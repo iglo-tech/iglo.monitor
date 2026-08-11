@@ -329,7 +329,7 @@ src/server/socket-handlers/general-socket-handler.ts	0	nocheck
 src/server/socket-handlers/maintenance-socket-handler.ts	0	nocheck
 src/server/socket-handlers/proxy-socket-handler.ts	0	nocheck
 src/server/socket-handlers/remote-browser-socket-handler.ts	0	nocheck
-src/server/sqlite-core.ts	112
+src/server/sqlite-core.ts	100
 src/server/sqlite-model-mapping.ts	0	nocheck
 src/server/time-object.ts	0	nocheck
 src/server/tls-cert.ts	0	nocheck
@@ -347,7 +347,7 @@ src/util/favicon-badge.ts	0	nocheck
 src/util/jwt-decode.ts	0	nocheck
 src/util/native-websocket-client.ts	0	nocheck
 src/util/version-compare.ts	0	nocheck
-test/backend-test/auth-settings-injection.test.ts	17
+test/backend-test/auth-settings-injection.test.ts	7
 test/backend-test/bun-websocket-server.test.ts	0	nocheck
 test/backend-test/cert-hostname-match.test.ts	0	nocheck
 test/backend-test/check-translations.test.ts	1
@@ -403,7 +403,7 @@ test/backend-test/startup-memory-harness.test.ts	0	nocheck
 test/backend-test/system-service.test.ts	0	nocheck
 test/backend-test/upgrade.test.ts	0	nocheck
 test/backend-test/uptime-calculator.test.ts	0	nocheck
-test/backend-test/user-resources-injection.test.ts	14
+test/backend-test/user-resources-injection.test.ts	6
 test/backend-test/util.test.ts	0	nocheck
 test/e2e/specs/auth-security.spec.ts	0	nocheck
 test/e2e/specs/domain-expiry-notification.spec.ts	0	nocheck

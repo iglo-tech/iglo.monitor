@@ -1,0 +1,265 @@
+import { sendInfo, sendNotificationList } from "@/server/client";
+import { log } from "@/server/logger";
+import { Notification } from "@/server/notification";
+import { passwordStrength } from "@/server/password-strength";
+import { doubleCheckPassword } from "@/server/server-auth-helpers";
+import { checkLogin } from "@/server/socket-auth";
+import { getWebpushVapidPublicKey } from "@/server/webpush-vapid";
+import TranslatableError from "@/server/translatable-error";
+import User from "@/server/model/user";
+
+import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import type { Settings } from "@/server/settings";
+import type { BunSQLiteRedbean } from "@/server/sqlite-core";
+import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
+import type { createVersionChecker } from "@/server/check-version";
+import type { NotificationProviderRegistry } from "@/server/notification-provider-registry";
+
+type SettingsSocket = {
+    id: string;
+    userID: number | null;
+    sessionID: string | null;
+    on(event: string, listener: (...args: never[]) => Promise<void>): void;
+};
+
+type SettingsError = Error & { msgi18n?: boolean };
+
+type SettingsAck = (result: Record<string, unknown>) => void;
+
+export function settingsSocketHandler(
+    socket: SettingsSocket,
+    store: BunSQLiteRedbean,
+    server: IgloMonitorServer,
+    io: BunRealtimeAdapter,
+    settings: Settings,
+    versionChecker: ReturnType<typeof createVersionChecker>,
+    notificationProviderRegistry: NotificationProviderRegistry
+): void {
+    socket.on(
+        "changePassword",
+        async (password: { newPassword: string; currentPassword: string }, callback: SettingsAck) => {
+            try {
+                checkLogin(socket);
+
+                if (!password.newPassword) {
+                    throw new Error("Invalid new password");
+                }
+
+                if (passwordStrength(password.newPassword).value === "Too weak") {
+                    throw new TranslatableError("passwordTooWeak");
+                }
+
+                let user = await doubleCheckPassword(store, socket, password.currentPassword);
+                await user.resetPassword(store, password.newPassword);
+                await User.revokeAllSessions(store, user.id);
+                const session = await User.createSession(store, user, server.jwtSecret);
+                socket.sessionID = session.id;
+
+                server.disconnectAllSocketClients(user.id, socket.id);
+
+                callback({
+                    ok: true,
+                    token: session.token,
+                    msg: "successAuthChangePassword",
+                    msgi18n: true,
+                });
+            } catch (e) {
+                callback({
+                    ok: false,
+                    msg: (e as SettingsError).message,
+                    msgi18n: !!(e as SettingsError).msgi18n,
+                });
+            }
+        }
+    );
+
+    socket.on("getSettings", async (callback: SettingsAck) => {
+        try {
+            checkLogin(socket);
+            const data = await settings.getSettings("general");
+
+            if (!data.serverTimezone) {
+                data.serverTimezone = await server.getTimezone();
+            }
+
+            callback({
+                ok: true,
+                data: data,
+            });
+        } catch (e) {
+            callback({
+                ok: false,
+                msg: (e as SettingsError).message,
+            });
+        }
+    });
+
+    socket.on(
+        "setSettings",
+        async (
+            data: Record<string, unknown> & { serverTimezone?: string },
+            currentPassword: string,
+            callback: SettingsAck
+        ) => {
+            try {
+                checkLogin(socket);
+
+                // If currently is disabled auth, don't need to check
+                // Disabled Auth + Want to Disable Auth => No Check
+                // Disabled Auth + Want to Enable Auth => No Check
+                // Enabled Auth + Want to Disable Auth => Check!!
+                // Enabled Auth + Want to Enable Auth => No Check
+                const currentDisabledAuth = await settings.get("disableAuth");
+                if (!currentDisabledAuth && data.disableAuth) {
+                    await doubleCheckPassword(store, socket, currentPassword);
+                }
+
+                // Log out all clients if enabling auth
+                // GHSA-23q2-5gf8-gjpp
+                if (currentDisabledAuth && !data.disableAuth) {
+                    server.disconnectAllSocketClients(socket.userID, socket.id);
+                }
+
+                const previousChromeExecutable = await settings.get("chromeExecutable");
+                const previousNSCDStatus = await settings.get("nscd");
+
+                await settings.setSettings("general", data);
+
+                // Also need to apply timezone globally
+                if (data.serverTimezone) {
+                    await server.setTimezone(data.serverTimezone);
+                }
+
+                // If Chrome Executable is changed, need to reset the browser
+                if (previousChromeExecutable !== data.chromeExecutable) {
+                    log.info("settings", "Chrome executable is changed. Resetting Chrome...");
+                    await server.getLoadedMonitorType("real-browser")?.resetChrome();
+                }
+
+                // Update nscd status
+                if (previousNSCDStatus !== data.nscd) {
+                    if (data.nscd) {
+                        await server.startNSCDServices();
+                    } else {
+                        await server.stopNSCDServices();
+                    }
+                }
+
+                callback({
+                    ok: true,
+                    msg: "Saved.",
+                    msgi18n: true,
+                });
+
+                await sendInfo(server, settings, versionChecker, socket);
+                await server.sendMaintenanceList(socket);
+            } catch (e) {
+                callback({
+                    ok: false,
+                    msg: (e as SettingsError).message,
+                });
+            }
+        }
+    );
+
+    // Add or Edit
+    socket.on(
+        "addNotification",
+        async (
+            notification: Record<string, unknown> & { name: string },
+            notificationID: number | null,
+            callback: SettingsAck
+        ) => {
+            try {
+                checkLogin(socket);
+
+                let notificationBean = await Notification.save(store, notification, notificationID, socket.userID);
+                await sendNotificationList(store, io, socket);
+
+                callback({
+                    ok: true,
+                    msg: "Saved.",
+                    msgi18n: true,
+                    id: notificationBean.id,
+                });
+            } catch (e) {
+                callback({
+                    ok: false,
+                    msg: (e as SettingsError).message,
+                });
+            }
+        }
+    );
+
+    socket.on("deleteNotification", async (notificationID: number | null, callback: SettingsAck) => {
+        try {
+            checkLogin(socket);
+
+            await Notification.delete(store, notificationID, socket.userID);
+            await sendNotificationList(store, io, socket);
+
+            callback({
+                ok: true,
+                msg: "successDeleted",
+                msgi18n: true,
+            });
+        } catch (e) {
+            callback({
+                ok: false,
+                msg: (e as SettingsError).message,
+            });
+        }
+    });
+
+    socket.on(
+        "testNotification",
+        async (notification: Record<string, unknown> & { name: string }, callback: SettingsAck) => {
+            try {
+                checkLogin(socket);
+
+                let msg = await Notification.send(
+                    notificationProviderRegistry,
+                    notification,
+                    notification.name + " Testing"
+                );
+
+                callback({
+                    ok: true,
+                    msg,
+                });
+            } catch (e) {
+                log.error("server", e);
+
+                callback({
+                    ok: false,
+                    msg: (e as SettingsError).message,
+                });
+            }
+        }
+    );
+
+    socket.on("checkApprise", async (callback: (installed: boolean) => void) => {
+        try {
+            checkLogin(socket);
+            callback(await Notification.checkApprise());
+        } catch (e) {
+            callback(false);
+        }
+    });
+
+    socket.on("getWebpushVapidPublicKey", async (callback: SettingsAck) => {
+        try {
+            const publicVapidKey = await getWebpushVapidPublicKey(settings);
+
+            callback({
+                ok: true,
+                msg: publicVapidKey,
+            });
+        } catch (e) {
+            callback({
+                ok: false,
+                msg: (e as SettingsError).message,
+            });
+        }
+    });
+}

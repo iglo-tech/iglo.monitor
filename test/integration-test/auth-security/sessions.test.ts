@@ -349,6 +349,37 @@ describe("production authentication boundaries", () => {
         cleanupDatabase.close();
     }, 120_000);
 
+    test("saves settings and manages notifications through their socket events", async () => {
+        ctx.dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-settings-notifications-"));
+        const socket = await connectRealtime(await startApp(), {});
+        expect(await socket.request("setup", "admin", "Settings-pass1!")).toMatchObject({ ok: true });
+        expect(await socket.request("login", { username: "admin", password: "Settings-pass1!" })).toMatchObject({
+            ok: true,
+        });
+
+        const saved = await socket.request("setSettings", { serverTimezone: "UTC" }, "");
+        expect(saved).toEqual({ ok: true, msg: "Saved.", msgi18n: true });
+        expect(await socket.request("getSettings")).toMatchObject({ ok: true, data: { serverTimezone: "UTC" } });
+
+        const added = await socket.request(
+            "addNotification",
+            { name: "Local webhook", type: "webhook", resendInterval: 5 },
+            null
+        );
+        expect(added).toMatchObject({ ok: true, msg: "Saved.", msgi18n: true, id: expect.any(Number) });
+        using db = new Database(path.join(ctx.dataDir, "kuma.db"), { readonly: true });
+        const savedNotification = db.query("SELECT name, config FROM notification WHERE id = ?").get(added.id);
+        expect(savedNotification.name).toBe("Local webhook");
+        expect(JSON.parse(savedNotification.config).resendInterval).toBe(5);
+
+        expect(await socket.request("deleteNotification", added.id)).toEqual({
+            ok: true,
+            msg: "successDeleted",
+            msgi18n: true,
+        });
+        expect(db.query("SELECT id FROM notification WHERE id = ?").get(added.id)).toBeNull();
+    });
+
     test("disabled authentication requires a password to enter and restores the boundary when re-enabled", async () => {
         ctx.dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-disabled-auth-"));
         const port = await startApp();

@@ -37,7 +37,7 @@ export const decodeJwt = (jwt) => {
  * @throws The current password is not a string
  * @throws The provided password is not correct
  */
-export const doubleCheckPassword = async (store, socket, currentPassword) => {
+export const doubleCheckPassword = async (store, socket, currentPassword: unknown) => {
     if (typeof currentPassword !== "string") {
         throw new Error("Wrong data type?");
     }

@@ -84,7 +84,7 @@ class HeartbeatDataPlane {
         };
     }
 
-    async importantCount(userID, monitorID = null) {
+    async importantCount(userID, monitorID: number | null = null) {
         const params = [userID];
         let monitorFilter = "";
         if (monitorID !== null && monitorID !== undefined) {

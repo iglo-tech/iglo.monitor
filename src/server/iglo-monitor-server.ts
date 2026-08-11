@@ -439,7 +439,7 @@ class IgloMonitorServer {
      * @param {string?} currentSocketID Current socket ID
      * @returns {void}
      */
-    disconnectAllSocketClients(userID, currentSocketID = undefined) {
+    disconnectAllSocketClients(userID, currentSocketID: string | undefined = undefined) {
         for (const socket of this.io.sockets.sockets.values()) {
             if (socket.userID === userID && socket.id !== currentSocketID) {
                 try {

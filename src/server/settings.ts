@@ -94,7 +94,7 @@ class Settings {
     async getSettings(type) {
         let list = await this.store.getAll("SELECT `key`, `value` FROM setting WHERE `type` = ? ", [type]);
 
-        let result = {};
+        let result: Record<string, unknown> = {};
 
         for (let row of list) {
             try {

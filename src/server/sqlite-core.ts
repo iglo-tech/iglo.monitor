@@ -240,13 +240,13 @@ class BunSQLiteRedbean {
         return this.#runDatabaseOperation(null, () => this.#trash(bean));
     }
 
-    #exec(sql, params = []) {
+    #exec(sql, params: unknown[] = []) {
         this.#database()
             .query(normalizeSql(sql))
             .run(...params);
     }
 
-    #getAll(sql, params = []) {
+    #getAll(sql, params: unknown[] = []) {
         try {
             return this.#database()
                 .query(normalizeSql(sql))
@@ -259,7 +259,7 @@ class BunSQLiteRedbean {
         }
     }
 
-    #getRow(sql, params = []) {
+    #getRow(sql, params: unknown[] = []) {
         try {
             return (
                 this.#database()
@@ -274,7 +274,7 @@ class BunSQLiteRedbean {
         }
     }
 
-    #getCell(sql, params = []) {
+    #getCell(sql, params: unknown[] = []) {
         const row = this.#getRow(sql, params);
         if (!row) {
             return null;
@@ -297,25 +297,25 @@ class BunSQLiteRedbean {
         return result;
     }
 
-    #find(table, condition = "", params = []) {
+    #find(table, condition = "", params: unknown[] = []) {
         const rows = this.#getAll(`SELECT * FROM "${table}" ${conditionSql(condition)}`, params);
         return rows.map((row) => this.#beanForTable(table, row));
     }
 
-    #findOne(table, condition = "", params = []) {
+    #findOne(table, condition = "", params: unknown[] = []) {
         const row = this.#getRow(`SELECT * FROM "${table}" ${conditionSql(condition)} LIMIT 1`, params);
         return row ? this.#beanForTable(table, row) : null;
     }
 
-    async exec(sql, params = []) {
+    async exec(sql, params: unknown[] = []) {
         return this.#runDatabaseOperation(null, () => this.#exec(sql, params));
     }
 
-    async getAll(sql, params = []) {
+    async getAll(sql, params: unknown[] = []) {
         return this.#runDatabaseOperation(null, () => this.#getAll(sql, params));
     }
 
-    async getRow(sql, params = []) {
+    async getRow(sql, params: unknown[] = []) {
         return this.#runDatabaseOperation(null, () => this.#getRow(sql, params));
     }
 
@@ -331,15 +331,15 @@ class BunSQLiteRedbean {
         return this.#runDatabaseOperation(null, () => this.#getAssoc(sql, params));
     }
 
-    async find(table, condition = "", params = []) {
+    async find(table, condition = "", params: unknown[] = []) {
         return this.#runDatabaseOperation(null, () => this.#find(table, condition, params));
     }
 
-    async findAll(table, condition = "", params = []) {
+    async findAll(table, condition = "", params: unknown[] = []) {
         return this.#runDatabaseOperation(null, () => this.#find(table, condition, params));
     }
 
-    async findOne(table, condition = "", params = []) {
+    async findOne(table, condition = "", params: unknown[] = []) {
         return this.#runDatabaseOperation(null, () => this.#findOne(table, condition, params));
     }
 
