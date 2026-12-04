@@ -141,7 +141,7 @@ wait_jobs() {
         echo "verify: ---- $name: $result in ${seconds:-?}s ----"
         if [ "$result" = ok ]; then
             # Passing runs only show their summary lines.
-            grep -E '^ *[0-9]+ (pass|fail|skip|passed|failed|flaky|skipped)|^Ran |^verify:' "$scratch/job-$name.log" || true
+            grep -E '^ *[0-9]+ (pass|fail|skip|passed|failed|flaky|skipped)|^Ran |^verify:|^ +\[(specs|run-once setup)\] ' "$scratch/job-$name.log" || true
         else
             cat "$scratch/job-$name.log"
             failed="$failed $name"
@@ -171,6 +171,9 @@ lint_and_typecheck() {
     fi
 }
 
+# --retries=2 and --forbid-only are what config/playwright.config.ts applies when
+# CI is set; passing them here keeps local runs identical to CI. A test that only
+# passes on retry is reported as flaky in the shard summary.
 e2e_tests() {
     # Installs the Chromium build that this Playwright version expects; a no-op when present.
     "$bun" x playwright install chromium > /dev/null || return 1
@@ -183,7 +186,8 @@ e2e_tests() {
                 IGLO_E2E_DATA_DIR="$scratch/e2e-data-$i" \
                 IGLO_E2E_OUTPUT_DIR="$root/private/e2e-shard-$i" \
                 "$bun" x playwright test --config ./config/playwright.config.ts \
-                --shard="$i/$shards" --reporter=line > "$scratch/e2e-shard-$i.log" 2>&1
+                --shard="$i/$shards" --retries=2 --forbid-only --reporter=line \
+                > "$scratch/e2e-shard-$i.log" 2>&1
         ) &
         pids="$pids $!"
         i=$((i + 1))
@@ -196,7 +200,8 @@ e2e_tests() {
     while [ "$i" -le "$shards" ]; do
         echo "verify: e2e shard $i/$shards"
         if [ "$status" = 0 ]; then
-            tail -n 3 "$scratch/e2e-shard-$i.log"
+            # The summary, including the names of tests that passed only on retry.
+            grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run)|^ +\[(specs|run-once setup)\] ' "$scratch/e2e-shard-$i.log" || true
         else
             cat "$scratch/e2e-shard-$i.log"
         fi
@@ -213,10 +218,12 @@ timing_tests=./test/integration-test/auth-security/rate-limits.test.ts
 timing_ignore=--path-ignore-patterns=**/rate-limits.test.ts
 
 binary="$root/dist/verify/iglo.monitor"
-# Job functions run inside `if`, where `set -e` does not apply: chain with &&.
+# Job functions run inside `if`, where `set -e` does not apply: track failures.
 binary_tests() {
-    IGLO_MONITOR_BINARY="$binary" "$bun" run test:notification-provider-binary &&
-        IGLO_MONITOR_BINARY="$binary" "$bun" run test:auth-security-binary "$timing_ignore"
+    binary_status=0
+    IGLO_MONITOR_BINARY="$binary" "$bun" run test:notification-provider-binary || binary_status=1
+    IGLO_MONITOR_BINARY="$binary" "$bun" run test:auth-security-binary "$timing_ignore" || binary_status=1
+    return "$binary_status"
 }
 
 if [ "$mode" = changed ]; then
