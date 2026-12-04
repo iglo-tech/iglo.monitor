@@ -48,7 +48,25 @@ iglo.monitor is growing from an uptime monitor into one self-hosted place for **
 
 ## Verification
 
-Use the command set that matches the changed area.
+`scripts/verify` is the one verification entrypoint. Local runs, the pre-push hook, and CI all call it, so a green local run means a green CI run.
+
+```bash
+scripts/verify --changed        # while iterating: lint, typecheck, and the backend tests affected by changes since origin/main (seconds to a minute)
+scripts/verify --changed HEAD~1 # same, against another base
+scripts/verify                  # the full gate (same as --full and as CI): about 3 minutes on a busy 6-core host
+```
+
+How it stays fast, and what to keep in mind when you add tests:
+
+- Backend tests run with `bun test --parallel`, one isolated process per file. A test must not use a fixed port or a shared directory: bind port `0` (or reserve one with `Bun.listen({ port: 0 })`) and create data directories with `fs.mkdtempSync(path.join(os.tmpdir(), ...))`.
+- `scripts/verify` points `TMPDIR` at `/dev/shm/iglo-monitor-verify-<pid>` on Linux and removes it on exit, so test SQLite databases live on tmpfs. It also unsets `DISPLAY` and sets `BROWSER=true`.
+- A whole test file is the unit of parallelism. Split a slow file by topic with a shared `harness.ts` next to it (see `test/integration-test/auth-security/` and `test/integration-test/maintenance/`) instead of growing it.
+- Integration tests that start a real server kill it with `SIGKILL` in cleanup, because the data directory is discarded. A graceful `SIGTERM` stop costs a fixed 2 s (`shutdownFunction` sleeps), so keep it for restarts inside a test.
+- Fixtures written straight into the database use `lowCostPasswordHash` (a minimal-cost Argon2id hash, auth-security harness), not production-cost hashing. `native-utils.test.ts` pins the production Argon2id parameters.
+- `test/integration-test/auth-security/rate-limits.test.ts` asserts exact token counts against the server's real-time refill clock, so `scripts/verify` runs it alone after the parallel phase. Add tests with that kind of timing assumption there.
+- End-to-end tests run as `IGLO_E2E_SHARDS` (default 3) Playwright shards at once, each with its own server port (`IGLO_E2E_PORT`), data directory (`IGLO_E2E_DATA_DIR`), and output directory (`IGLO_E2E_OUTPUT_DIR`). Plain `bun run test-e2e` still uses port 30001 and `data/playwright-test`. More shards are slower on a busy host, not faster. `scripts/verify` passes `--retries=2 --forbid-only`, which is what the Playwright config applies under `CI`, and lists tests that passed only on retry as flaky.
+- The binary build regenerates the `src/db/kuma.db` template and the frontend assets, so every build finishes before any test starts.
+- `--paths FILE` is the pre-push mode: it runs only the checks the listed paths need.
 
 Git hooks are the gate. Install them once per clone (the setting is shared by all worktrees of the clone):
 
@@ -57,20 +75,20 @@ bun run hooks:install
 ```
 
 - **pre-commit** (seconds): formats staged files with `oxfmt`, then lints them with `oxlint` and `stylelint`. Lint errors block the commit.
-- **pre-push** (a minute or two): runs `scripts/verify.sh` for the paths the push changes: lint, typecheck (once it exists), frontend build, backend tests, end-to-end tests when UI paths changed, and compiled-binary tests when build or runtime-loading paths changed. Documentation-only pushes skip the app checks. The tree must be clean, because the checks run against it.
-- `bun run verify` runs every check by hand.
+- **pre-push** (up to about 3 minutes): runs `scripts/verify --paths` for the paths the push changes: lint, typecheck (once it exists), frontend build, backend tests, end-to-end tests when UI paths changed, and compiled-binary tests when build or runtime-loading paths changed. Documentation-only pushes skip the app checks. The tree must be clean, because the checks run against it.
+- `scripts/verify` (or `bun run verify`) runs every check by hand.
 - Never bypass the hooks (`--no-verify`). If a hook fails, fix the cause. If `main` CI fails after a merge, fixing it comes before any other work.
 
 The pre-commit hook formats staged files with `oxfmt` before each commit. It formats whole files and re-stages them, so partial staging (`git add -p`) is not preserved. Requires Bun (auto-discovered), `perl`, and paths excluded in `.oxfmtrc.json` `ignorePatterns` to stay aligned with the hook’s pre-filter. If a Git GUI strips the environment, set `BUN_BIN` to the absolute path of your `bun` executable.
 
-Current Bun checks:
+Individual checks, when you need only one:
 
 ```bash
 bun install --frozen-lockfile
 bun run lint
 bun run typecheck   # once FND-001 lands
 bun run build
-bun run test:backend
+bun run test:backend   # parallel; includes the rate-limit file, which can flake on a saturated host
 bun run test-e2e
 ```
 

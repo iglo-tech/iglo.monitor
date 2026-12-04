@@ -1,0 +1,300 @@
+#!/bin/sh
+# The one verification entrypoint. CI runs `scripts/verify --full`, the pre-push
+# hook runs `scripts/verify --paths FILE`, and people and agents iterate with
+# `scripts/verify --changed`. Local and CI therefore run the same checks.
+#
+# Usage:
+#   scripts/verify [--full]          every check: lint, typecheck (once the
+#                                    script exists), frontend build, backend
+#                                    tests, end-to-end tests, compiled binary
+#   scripts/verify --changed [BASE]  fast iteration: lint, typecheck, and the
+#                                    backend tests affected by changes since BASE
+#                                    (default origin/main), via `bun test --changed`
+#   scripts/verify --paths FILE      the checks that the changed paths listed in
+#                                    FILE (one per line) need; .githooks/pre-push
+#
+# Speed: backend tests run with `bun test --parallel`; end-to-end tests run as
+# IGLO_E2E_SHARDS (default 3) Playwright shards, each with its own server; the
+# backend tests, the e2e shards, and the compiled-binary build and tests run at
+# the same time. Scratch files and test databases go to a tmpfs (/dev/shm) when
+# one is writable, so SQLite fsyncs do not hit the disk.
+set -eu
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+. "$root/.githooks/lib.sh"
+
+bun=$(find_bun) || {
+    echo "verify: bun not found. Install Bun (https://bun.sh) or set BUN_BIN." >&2
+    exit 1
+}
+
+mode=full
+paths_file=""
+base=origin/main
+case "${1:-}" in
+    "" | --full) ;;
+    --changed)
+        mode=changed
+        base=${2:-origin/main}
+        ;;
+    --paths)
+        mode=paths
+        paths_file=${2:?verify: --paths needs a file that lists changed paths}
+        ;;
+    -h | --help)
+        sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+        exit 0
+        ;;
+    *)
+        echo "verify: unknown argument '$1' (try --help)" >&2
+        exit 2
+        ;;
+esac
+
+# Isolated scratch space. Tests use os.tmpdir() for their databases and data
+# directories, so a tmpfs here keeps SQLite fsyncs off the disk. Removed on exit.
+scratch_parent=${TMPDIR:-/tmp}
+if [ "$(uname -s)" = Linux ] && [ -d /dev/shm ] && [ -w /dev/shm ]; then
+    scratch_parent=/dev/shm
+fi
+scratch="$scratch_parent/iglo-monitor-verify-$$"
+mkdir -p "$scratch"
+export TMPDIR="$scratch"
+
+# No test may open a window or a real browser by accident.
+unset DISPLAY
+export BROWSER=true
+
+# The frontend and binary builds rewrite src/server/generated/ and the
+# src/db/kuma.db template while those are still tracked (until PR #72 lands).
+# Restore them afterwards if they were clean before, so the gate leaves no diff.
+build_outputs="src/server/generated src/db/kuma.db"
+tracked_outputs=$(git ls-files -- $build_outputs)
+outputs_were_clean=1
+if [ -n "$tracked_outputs" ] && ! git diff --quiet -- $tracked_outputs; then
+    outputs_were_clean=0
+fi
+
+job_pids=""
+cleanup() {
+    status=$?
+    for pid in $job_pids; do
+        kill "$pid" 2>/dev/null || true
+    done
+    if [ -n "$tracked_outputs" ] && [ "$outputs_were_clean" = 1 ]; then
+        git checkout -- $tracked_outputs 2>/dev/null || true
+    fi
+    rm -rf "$scratch"
+    exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+now() {
+    date +%s
+}
+started=$(now)
+
+step() {
+    echo ""
+    echo "verify: $1"
+}
+
+timed() {
+    label=$1
+    shift
+    step "$label"
+    t0=$(now)
+    "$@"
+    echo "verify: $label done in $(($(now) - t0))s"
+}
+
+# Background jobs: each writes to its own log, which is printed when it ends.
+job() {
+    name=$1
+    shift
+    log="$scratch/job-$name.log"
+    (
+        t0=$(now)
+        if "$@" > "$log" 2>&1; then
+            echo "ok $(($(now) - t0))" > "$scratch/job-$name.status"
+        else
+            echo "failed $(($(now) - t0))" > "$scratch/job-$name.status"
+        fi
+    ) &
+    job_pids="$job_pids $!"
+    job_names="${job_names:-} $name"
+    echo "verify: started $name"
+}
+
+wait_jobs() {
+    for pid in $job_pids; do
+        wait "$pid" || true
+    done
+    job_pids=""
+    failed=""
+    for name in $job_names; do
+        read -r result seconds < "$scratch/job-$name.status" || result=failed
+        echo ""
+        echo "verify: ---- $name: $result in ${seconds:-?}s ----"
+        if [ "$result" = ok ]; then
+            # Passing runs only show their summary lines.
+            grep -E '^ *[0-9]+ (pass|fail|skip|passed|failed|flaky|skipped)|^Ran |^verify:|^ +\[(specs|run-once setup)\] ' "$scratch/job-$name.log" || true
+        else
+            cat "$scratch/job-$name.log"
+            failed="$failed $name"
+        fi
+    done
+    job_names=""
+    if [ -n "$failed" ]; then
+        echo ""
+        echo "verify: FAILED:$failed (after $(($(now) - started))s)" >&2
+        exit 1
+    fi
+}
+
+quiet() {
+    # Show a command's output only when it fails.
+    log="$scratch/quiet.log"
+    if ! "$@" > "$log" 2>&1; then
+        cat "$log"
+        return 1
+    fi
+}
+
+lint_and_typecheck() {
+    timed lint quiet "$bun" run lint
+    if "$bun" -e 'process.exit(require("./package.json").scripts?.typecheck ? 0 : 1)'; then
+        timed typecheck "$bun" run typecheck
+    fi
+}
+
+# --retries=2 and --forbid-only are what config/playwright.config.ts applies when
+# CI is set; passing them here keeps local runs identical to CI. A test that only
+# passes on retry is reported as flaky in the shard summary.
+e2e_tests() {
+    # Installs the Chromium build that this Playwright version expects; a no-op when present.
+    "$bun" x playwright install chromium > /dev/null || return 1
+    shards=${IGLO_E2E_SHARDS:-3}
+    pids=""
+    i=1
+    while [ "$i" -le "$shards" ]; do
+        (
+            IGLO_E2E_PORT=$((30100 + i)) \
+                IGLO_E2E_DATA_DIR="$scratch/e2e-data-$i" \
+                IGLO_E2E_OUTPUT_DIR="$root/private/e2e-shard-$i" \
+                "$bun" x playwright test --config ./config/playwright.config.ts \
+                --shard="$i/$shards" --retries=2 --forbid-only --reporter=line \
+                > "$scratch/e2e-shard-$i.log" 2>&1
+        ) &
+        pids="$pids $!"
+        i=$((i + 1))
+    done
+    status=0
+    for pid in $pids; do
+        wait "$pid" || status=1
+    done
+    i=1
+    while [ "$i" -le "$shards" ]; do
+        echo "verify: e2e shard $i/$shards"
+        if [ "$status" = 0 ]; then
+            # The summary, including the names of tests that passed only on retry.
+            grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run)|^ +\[(specs|run-once setup)\] ' "$scratch/e2e-shard-$i.log" || true
+        else
+            cat "$scratch/e2e-shard-$i.log"
+        fi
+        i=$((i + 1))
+    done
+    return "$status"
+}
+
+# These tests assert exact rate-limit token counts against the server's real-time
+# refill clock (one login token per 300 ms). Alone they pass on a busy host; next
+# to the parallel phase a starved server refills a token mid-burst. So they are
+# left out of the parallel phase and run alone after it.
+timing_tests=./test/integration-test/auth-security/rate-limits.test.ts
+timing_ignore=--path-ignore-patterns=**/rate-limits.test.ts
+
+binary="$root/dist/verify/iglo.monitor"
+# Job functions run inside `if`, where `set -e` does not apply: track failures.
+binary_tests() {
+    binary_status=0
+    IGLO_MONITOR_BINARY="$binary" "$bun" run test:notification-provider-binary || binary_status=1
+    IGLO_MONITOR_BINARY="$binary" "$bun" run test:auth-security-binary "$timing_ignore" || binary_status=1
+    return "$binary_status"
+}
+
+if [ "$mode" = changed ]; then
+    lint_and_typecheck
+    # Runs the backend test files (from the test:backend list) that import a file
+    # changed since $base, plus uncommitted changes.
+    timed "backend tests changed since $base" "$bun" run test:backend --changed="$base" "$timing_ignore"
+    timed "rate-limit tests (alone) if changed since $base" "$bun" test "$timing_tests" --changed="$base"
+    echo ""
+    echo "verify: changed checks passed in $(($(now) - started))s (run scripts/verify --full before pushing)"
+    exit 0
+fi
+
+changed=""
+if [ "$mode" = paths ]; then
+    changed=$(cat "$paths_file")
+fi
+
+# touches REGEX: true when running everything, or when a changed path matches.
+touches() {
+    [ -z "$changed" ] && return 0
+    printf '%s\n' "$changed" | grep -Eq "$1"
+}
+
+if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -Evq '^(docs/.*|.*\.md)$'; then
+    echo "verify: documentation-only change, app checks skipped"
+    exit 0
+fi
+
+ui_paths='^(src/(pages|components|composables|layouts|mixins|util|lang|assets|router|stores|i18n|icon)|src/[^/]+\.(vue|ts|js)$|config/(vite|playwright)|test/e2e/|scripts/test/|package\.json$|bun\.lock$)'
+binary_paths='^(scripts/build/|package\.json$|bun\.lock$|src/server/(server|bun-http-server|.*-loader|.*-registry|.*-loading)\.ts$|src/server/notification-providers/|test/integration-test/)'
+run_binary=0
+if touches "$binary_paths"; then
+    run_binary=1
+fi
+run_e2e=0
+if touches "$ui_paths"; then
+    run_e2e=1
+fi
+
+lint_and_typecheck
+
+# Every build step runs before any test starts: the tests read the generated
+# assets and the src/db/kuma.db template that the builds rewrite. The binary
+# build regenerates the template and builds the frontend itself, so when the
+# binary is needed it replaces the separate frontend build.
+if [ "$run_binary" = 1 ]; then
+    timed "frontend and binary build" sh -c '"$1" scripts/build/build-binary.ts --outfile="$2" > /dev/null' sh "$bun" "$binary"
+else
+    timed "frontend build" sh -c '"$1" run build:frontend > /dev/null' sh "$bun"
+fi
+
+step "tests (parallel jobs)"
+job backend "$bun" run test:backend "$timing_ignore"
+if [ "$run_e2e" = 1 ]; then
+    job e2e e2e_tests
+else
+    echo "verify: no UI paths changed, end-to-end tests skipped"
+fi
+if [ "$run_binary" = 1 ]; then
+    job binary binary_tests
+else
+    echo "verify: no build or runtime-loading paths changed, compiled-binary tests skipped"
+fi
+
+wait_jobs
+
+timed "rate-limit tests (alone)" "$bun" test "$timing_tests"
+if [ "$run_binary" = 1 ]; then
+    timed "rate-limit tests against the binary (alone)" env IGLO_MONITOR_BINARY="$binary" "$bun" test "$timing_tests"
+fi
+
+echo ""
+echo "verify: all checks passed in $(($(now) - started))s"

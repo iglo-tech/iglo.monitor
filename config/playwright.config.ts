@@ -1,8 +1,14 @@
 // @ts-nocheck
+import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
-const port = 30001;
+// One server per Playwright process. scripts/verify runs several shards at once
+// and gives each its own port, data directory, and output directory.
+const projectRoot = path.join(import.meta.dirname, "..");
+const port = Number(process.env.IGLO_E2E_PORT || 30001);
 export const url = `http://localhost:${port}`;
+export const dataDir = path.resolve(projectRoot, process.env.IGLO_E2E_DATA_DIR || "data/playwright-test");
+const outputRoot = path.resolve(projectRoot, process.env.IGLO_E2E_OUTPUT_DIR || "private");
 const chromiumExecutablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
 const reuseExistingServer = process.env.PLAYWRIGHT_REUSE_SERVER === "1";
 const desktopChrome = {
@@ -13,7 +19,7 @@ const desktopChrome = {
 export default defineConfig({
     // Look for test files in the "tests" directory, relative to this configuration file.
     testDir: "../test/e2e/specs",
-    outputDir: "../private/playwright-test-results",
+    outputDir: path.join(outputRoot, "playwright-test-results"),
     fullyParallel: false,
     locale: "en-US",
 
@@ -31,7 +37,7 @@ export default defineConfig({
         [
             "html",
             {
-                outputFolder: "../private/playwright-report",
+                outputFolder: path.join(outputRoot, "playwright-report"),
                 open: "never",
             },
         ],
@@ -66,7 +72,8 @@ export default defineConfig({
 
     // Run your local dev server before starting the tests.
     webServer: {
-        command: `bun scripts/test/remove-playwright-test-data.ts && NODE_ENV=development bun src/server/server.ts --port=${port} --data-dir=./data/playwright-test`,
+        command: `bun scripts/test/remove-playwright-test-data.ts && NODE_ENV=development bun src/server/server.ts --port=${port} --data-dir=${JSON.stringify(dataDir)}`,
+        env: { IGLO_E2E_DATA_DIR: dataDir },
         url,
         reuseExistingServer,
         cwd: "../",

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Shared helpers for the git hooks and scripts/verify.sh. Source it; do not run it.
+# Shared helpers for the git hooks and scripts/verify. Source it; do not run it.
 
 find_bun() {
     if [ -n "${BUN_BIN:-}" ] && [ -x "$BUN_BIN" ]; then
