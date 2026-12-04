@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { sync as rimrafSync } from "rimraf";
 import Database from "@/server/database";
 import { BunSQLiteRedbean } from "@/server/sqlite-core";
@@ -6,7 +9,9 @@ import "@/server/model-registry";
 class TestDB {
     dataDir;
 
-    constructor(dir = "./data/test") {
+    // A fresh directory under os.tmpdir() per instance: parallel test workers
+    // never share a database, and scripts/verify points TMPDIR at a tmpfs.
+    constructor(dir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-testdb-"))) {
         this.dataDir = dir;
         this.store = new BunSQLiteRedbean();
     }

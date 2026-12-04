@@ -1,8 +1,8 @@
 // @ts-nocheck
 import { expect } from "@playwright/test";
-import { url as serverUrl } from "../../config/playwright.config.ts";
+import { dataDir, url as serverUrl } from "../../config/playwright.config.ts";
 
-export { serverUrl };
+export { dataDir, serverUrl };
 
 /**
  * @param {TestInfo} testInfo Test info

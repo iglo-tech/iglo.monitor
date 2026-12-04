@@ -1,5 +1,5 @@
 #!/bin/sh
-# Pre-push hook (full gate): runs scripts/verify.sh on the paths this push
+# Pre-push hook (full gate): runs scripts/verify on the paths this push
 # changes. CI runs only after a merge to main, so this is the gate that matters.
 #
 # The checks run against the working tree, so the tree must match what is being
@@ -44,8 +44,8 @@ if ! git diff --quiet HEAD -- . ':(exclude)src/server/generated' ':(exclude)src/
 fi
 
 if [ "$check_all" = 1 ]; then
-    sh "$root/scripts/verify.sh"
+    sh "$root/scripts/verify" --full
 else
     sort -u "$list_file" -o "$list_file"
-    sh "$root/scripts/verify.sh" --changed "$list_file"
+    sh "$root/scripts/verify" --paths "$list_file"
 fi

@@ -5,9 +5,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { login, restoreSqliteSnapshot, serverUrl } from "../util-test";
+import { dataDir, login, restoreSqliteSnapshot, serverUrl } from "../util-test";
 
-const dataDir = path.join(import.meta.dirname, "../../../data/playwright-test");
 const errorLogPath = path.join(dataDir, "error.log");
 const snapshotPath = path.join(dataDir, "kuma.db.e2e-snapshot");
 

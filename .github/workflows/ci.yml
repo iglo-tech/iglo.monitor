@@ -1,7 +1,7 @@
 name: CI
 
 # Local git hooks are the gate (pre-commit: format and lint staged files;
-# pre-push: scripts/verify.sh). CI is only a post-merge safety net on main, so
+# pre-push: scripts/verify). CI is only a post-merge safety net on main, so
 # it does not run for every pull request push. Run it by hand from the Actions
 # tab (workflow_dispatch) when a branch needs a clean-machine check.
 on:
@@ -29,31 +29,12 @@ jobs:
             - name: Install dependencies
               run: bun install --frozen-lockfile
 
-            - name: Lint
-              run: bun run lint
+            # Only the system libraries need root; scripts/verify installs the
+            # matching Chromium build itself.
+            - name: Install Playwright system dependencies
+              run: bunx playwright install-deps chromium
 
-            - name: Build frontend
-              run: bun run build:frontend
-
-            - name: Backend tests
-              run: bun run test:backend
-
-            - name: Install Playwright Chromium
-              run: bunx playwright install --with-deps chromium
-
-            - name: End-to-end tests
-              run: bun run test-e2e
-
-            - name: Compile linux x64 binary
-              run: |
-                  bun scripts/build/build-binary.ts \
-                    --target=bun-linux-x64 \
-                    --outfile=dist/releases/iglo.monitor-linux-x64
-                  test -f dist/releases/iglo.monitor-linux-x64
-                  ls -lh dist/releases/iglo.monitor-linux-x64
-
-            - name: Test compiled SMTP provider loading
-              run: IGLO_MONITOR_BINARY=dist/releases/iglo.monitor-linux-x64 bun run test:notification-provider-binary
-
-            - name: Test compiled auth, API keys, and metrics
-              run: IGLO_MONITOR_BINARY=dist/releases/iglo.monitor-linux-x64 bun run test:auth-security-binary
+            # The same entrypoint as the local pre-push gate, so CI checks exactly
+            # what a developer or agent ran locally.
+            - name: Verify
+              run: scripts/verify --full

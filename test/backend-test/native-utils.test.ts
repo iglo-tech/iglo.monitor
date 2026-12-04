@@ -153,6 +153,14 @@ describe("native password hashes", () => {
         }
     });
 
+    test("hashes with the production Argon2id parameters", async () => {
+        // Integration fixtures write low-cost Argon2id hashes straight into the
+        // database to keep rate-limit timing deterministic; this pins the cost
+        // that real password storage uses (Bun's argon2id default: 64 MiB, t=2).
+        const hash = await passwordHash.generate("production-cost");
+        expect(hash).toMatch(/^\$argon2id\$v=19\$m=65536,t=2,p=1\$/);
+    });
+
     test("verifies legacy SHA-1 hashes and marks them for migration", async () => {
         const password = "legacy-password";
         const salt = "legacy-salt";

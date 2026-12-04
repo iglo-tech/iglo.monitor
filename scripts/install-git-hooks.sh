@@ -18,4 +18,4 @@ done
 git config --local core.hooksPath .githooks
 chmod +x .githooks/pre-commit .githooks/pre-push
 
-echo "Git hooks installed (core.hooksPath=.githooks): pre-commit formats and lints staged files, pre-push runs scripts/verify.sh."
+echo "Git hooks installed (core.hooksPath=.githooks): pre-commit formats and lints staged files, pre-push runs scripts/verify."
