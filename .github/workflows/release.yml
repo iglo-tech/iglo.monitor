@@ -9,11 +9,6 @@ on:
 permissions:
     contents: write
 
-# Queue, never cancel: a second tag push must not abort a release in flight.
-concurrency:
-    group: ${{ github.workflow }}-${{ github.ref }}
-    cancel-in-progress: false
-
 env:
     BUN_VERSION: "1.4.5"
 
@@ -40,7 +35,7 @@ jobs:
 
         steps:
             # Runner tuning; must run before checkout. See ci.yml.
-            - uses: lockyer-labs/github-actions-hacks@d8c6ba0b4215f5e1ea7df10ac4958cfa3df7c289 # v0.6.0
+            - uses: lockyer-labs/github-actions-hacks@d8c6ba0b4215f5e1ea7df10ac4958cfa3df7c289 # main after v0.5.0 (untagged), reviewed 2026-12-12
               with:
                   docker: false
 

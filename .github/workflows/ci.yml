@@ -13,10 +13,12 @@ on:
             - "**/*.md"
     workflow_dispatch:
 
+# Only pull request runs share a group (a newer push cancels the older run).
+# Every other run gets its own group: with a shared group GitHub would still
+# replace a *pending* main run even with cancel-in-progress false, so main runs
+# would be skipped. There is no pull_request trigger today.
 concurrency:
-    group: ${{ github.workflow }}-${{ github.ref }}
-    # Never cancel a main run; there is no pull_request trigger today, but keep
-    # the rule explicit in case one is added.
+    group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -29,7 +31,7 @@ jobs:
             # Runner tuning (no online discard on /, delayed dirty-page
             # writeback, parallel git checkout, lighter apt-get update). Must
             # run before checkout.
-            - uses: lockyer-labs/github-actions-hacks@d8c6ba0b4215f5e1ea7df10ac4958cfa3df7c289 # v0.6.0
+            - uses: lockyer-labs/github-actions-hacks@d8c6ba0b4215f5e1ea7df10ac4958cfa3df7c289 # main after v0.5.0 (untagged), reviewed 2026-12-12
               with:
                   docker: false
 
