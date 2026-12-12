@@ -9,6 +9,11 @@ on:
 permissions:
     contents: write
 
+# Queue, never cancel: a second tag push must not abort a release in flight.
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: false
+
 env:
     BUN_VERSION: "1.4.5"
 
@@ -34,6 +39,11 @@ jobs:
                       asset_name: iglo.monitor-windows-x64
 
         steps:
+            # Runner tuning; must run before checkout. See ci.yml.
+            - uses: lockyer-labs/github-actions-hacks@d8c6ba0b4215f5e1ea7df10ac4958cfa3df7c289 # v0.6.0
+              with:
+                  docker: false
+
             - uses: actions/checkout@v4
 
             - uses: oven-sh/setup-bun@v2
