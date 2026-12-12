@@ -34,6 +34,11 @@ jobs:
                       asset_name: iglo.monitor-windows-x64
 
         steps:
+            # Runner tuning; must run before checkout. See ci.yml.
+            - uses: lockyer-labs/github-actions-hacks@d8c6ba0b4215f5e1ea7df10ac4958cfa3df7c289 # main after v0.5.0 (untagged), reviewed 2026-12-12
+              with:
+                  docker: false
+
             - uses: actions/checkout@v4
 
             - uses: oven-sh/setup-bun@v2

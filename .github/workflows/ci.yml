@@ -13,6 +13,14 @@ on:
             - "**/*.md"
     workflow_dispatch:
 
+# Only pull request runs share a group (a newer push cancels the older run).
+# Every other run gets its own group: with a shared group GitHub would still
+# replace a *pending* main run even with cancel-in-progress false, so main runs
+# would be skipped. There is no pull_request trigger today.
+concurrency:
+    group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
     BUN_VERSION: "1.4.5"
 
@@ -20,6 +28,13 @@ jobs:
     verify:
         runs-on: ubuntu-latest
         steps:
+            # Runner tuning (no online discard on /, delayed dirty-page
+            # writeback, parallel git checkout, lighter apt-get update). Must
+            # run before checkout.
+            - uses: lockyer-labs/github-actions-hacks@d8c6ba0b4215f5e1ea7df10ac4958cfa3df7c289 # main after v0.5.0 (untagged), reviewed 2026-12-12
+              with:
+                  docker: false
+
             - uses: actions/checkout@v4
 
             - uses: oven-sh/setup-bun@v2
@@ -29,10 +44,36 @@ jobs:
             - name: Install dependencies
               run: bun install --frozen-lockfile
 
+            # install-deps spends most of its time downloading ~35 MB of .deb
+            # files from the runner's apt mirror (100-280 s). Cache those files
+            # per runner image and Playwright version; apt still resolves and
+            # verifies every package, it only skips the download.
+            - name: Apt cache key
+              id: apt-key
+              run: |
+                  playwright=$(jq -r '.devDependencies["@playwright/test"]' package.json)
+                  echo "key=apt-playwright-deps-${ImageOS}-${ImageVersion}-${playwright}" >> "$GITHUB_OUTPUT"
+                  echo "prefix=apt-playwright-deps-${ImageOS}-" >> "$GITHUB_OUTPUT"
+
+            - uses: actions/cache@v4
+              with:
+                  path: ~/apt-archives
+                  key: ${{ steps.apt-key.outputs.key }}
+                  restore-keys: ${{ steps.apt-key.outputs.prefix }}
+
             # Only the system libraries need root; scripts/verify installs the
             # matching Chromium build itself.
             - name: Install Playwright system dependencies
-              run: bunx playwright install-deps chromium
+              run: |
+                  mkdir -p ~/apt-archives
+                  echo 'Binary::apt-get::APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99keep-downloaded-packages > /dev/null
+                  sudo cp ~/apt-archives/*.deb /var/cache/apt/archives/ 2> /dev/null || true
+                  bunx playwright install-deps chromium
+                  # Drop versions the mirror no longer serves, so the cache does not grow.
+                  sudo apt-get autoclean -qq
+                  rm -f ~/apt-archives/*.deb
+                  cp /var/cache/apt/archives/*.deb ~/apt-archives/ 2> /dev/null || true
+                  echo "apt archive cache: $(ls ~/apt-archives | wc -l) .deb files"
 
             # The same entrypoint as the local pre-push gate, so CI checks exactly
             # what a developer or agent ran locally.

@@ -45,6 +45,7 @@ iglo.monitor is growing from an uptime monitor into one self-hosted place for **
 - Dependency update automation uses Renovate via `renovate.json`; do not restore Dependabot.
 - Release binaries are built and published by `.github/workflows/release.yml` on `v*` tag push.
 - Gates run locally, in git hooks. CI (`.github/workflows/ci.yml`) runs only after a merge to `main` (and by hand via `workflow_dispatch`); it is a safety net, not the gate. Do not add CI jobs or pull-request triggers to replace a local check.
+- `bunx playwright install-deps chromium` in `ci.yml` downloads about 36 MB of `.deb` files from the runner apt mirror, whose speed varies widely (0 s to about 250 s observed). `ci.yml` caches those files in `~/apt-archives`, keyed by runner image and Playwright version, so a warm run downloads nothing; keep that cache when changing the step. `scripts/verify --full` takes about 160 s. Workflow jobs start with the SHA-pinned `lockyer-labs/github-actions-hacks` step (before checkout, `docker: false`). Do not put main or release runs in a shared `concurrency` group: GitHub replaces a pending run in a shared group even with `cancel-in-progress: false`.
 
 ## Verification
 
