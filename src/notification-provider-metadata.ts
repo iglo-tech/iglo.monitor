@@ -158,9 +158,7 @@ function getNotificationProviderDisplayLabel(meta, translate) {
 }
 
 function sortProvidersByLabel(providers) {
-    return Object.fromEntries(
-        Object.entries(providers).sort(([, a], [, b]) => a.localeCompare(b))
-    );
+    return Object.fromEntries(Object.entries(providers).sort(([, a], [, b]) => a.localeCompare(b)));
 }
 
 /**

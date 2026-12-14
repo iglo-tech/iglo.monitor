@@ -69,7 +69,8 @@
             </p>
 
             <label class="form-label" for="vkteams-message-template">{{ $t("Message Template") }}</label>
-            <TemplatedField as="textarea"
+            <TemplatedField
+                as="textarea"
                 id="vkteams-message-template"
                 v-model="$parent.notification.vkteamsTemplate"
                 :required="true"

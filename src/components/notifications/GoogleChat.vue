@@ -66,7 +66,8 @@
 
     <template v-if="$parent.notification.googleChatUseTemplate">
         <div class="mb-3">
-            <TemplatedField as="textarea"
+            <TemplatedField
+                as="textarea"
                 id="google-chat-template"
                 v-model="$parent.notification.googleChatTemplate"
                 :required="true"

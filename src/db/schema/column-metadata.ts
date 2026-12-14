@@ -3,7 +3,7 @@
 import { expectedTableColumns } from "@/db/schema/expected-schema";
 
 const monitorColumnTypes = {
-    accepted_statuscodes_json: 'TEXT NOT NULL DEFAULT \'["200-299"]\'',
+    accepted_statuscodes_json: "TEXT NOT NULL DEFAULT '[\"200-299\"]'",
     auth_domain: "TEXT",
     auth_method: "TEXT",
     auth_workstation: "TEXT",

@@ -100,7 +100,7 @@ describe("production auth, API key, and metrics boundaries", () => {
         expect(basicMetrics.headers.get("content-type")).toBe("text/plain; version=0.0.4; charset=utf-8");
         const body = await basicMetrics.text();
         expect(body).toContain("# HELP monitor_status");
-        expect(body).toContain('monitor_name="quoted \\\\\\\"monitor\\\\\\\"\\nname"');
+        expect(body).toContain('monitor_name="quoted \\\\\\"monitor\\\\\\"\\nname"');
         expect(body).not.toContain("password");
         expect(body).not.toContain("token=secret");
 

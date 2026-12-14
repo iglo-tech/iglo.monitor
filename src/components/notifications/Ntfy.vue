@@ -123,7 +123,8 @@
     <div v-show="$parent.notification.ntfyUseTemplate">
         <div class="mb-3">
             <label for="ntfy-title" class="form-label">{{ $t("ntfyCustomTitle") }}</label>
-            <TemplatedField as="input"
+            <TemplatedField
+                as="input"
                 id="ntfy-title"
                 v-model="$parent.notification.ntfyCustomTitle"
                 :required="false"
@@ -134,7 +135,8 @@
 
         <div class="mb-3">
             <label for="ntfy-message" class="form-label">{{ $t("ntfyCustomMessage") }}</label>
-            <TemplatedField as="textarea"
+            <TemplatedField
+                as="textarea"
                 id="ntfy-message"
                 v-model="$parent.notification.ntfyCustomMessage"
                 :required="false"

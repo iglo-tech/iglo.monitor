@@ -65,7 +65,8 @@
 
     <template v-if="$parent.notification.evolutionUseCustomMessage">
         <div class="mb-3">
-            <TemplatedField as="textarea"
+            <TemplatedField
+                as="textarea"
                 id="evolution-custom-message"
                 v-model="$parent.notification.evolutionCustomMessage"
                 :required="true"

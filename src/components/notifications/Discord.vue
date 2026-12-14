@@ -49,7 +49,8 @@
     <div v-show="$parent.notification.discordMessageFormat === 'custom'">
         <div class="mb-3">
             <label for="discord-message-template" class="form-label">{{ $t("discordMessageTemplate") }}</label>
-            <TemplatedField as="textarea"
+            <TemplatedField
+                as="textarea"
                 id="discord-message-template"
                 v-model="$parent.notification.discordMessageTemplate"
                 :required="false"
