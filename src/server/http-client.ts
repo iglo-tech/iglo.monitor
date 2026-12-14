@@ -232,8 +232,10 @@ async function request(options) {
     return result;
 }
 
-const verb = (method) => (url, data, options = {}) =>
-    request({ ...options, url, ...(data !== undefined ? { data } : {}), method });
+const verb =
+    (method) =>
+    (url, data, options = {}) =>
+        request({ ...options, url, ...(data !== undefined ? { data } : {}), method });
 
 const get = (url, options = {}) => request({ ...options, url, method: "GET" });
 const post = verb("POST");

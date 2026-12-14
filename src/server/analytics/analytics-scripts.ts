@@ -48,8 +48,10 @@ function buildGoogleAnalyticsScript(tagId) {
 }
 
 function buildMatomoAnalyticsScript(matomoUrl, siteId) {
-    const { escapedScriptUrlHTMLAttribute: escapedMatomoUrlHTMLAttribute, escapedIdHTMLAttribute: escapedSiteIdHTMLAttribute } =
-        escapeScriptUrlAndId(matomoUrl, siteId);
+    const {
+        escapedScriptUrlHTMLAttribute: escapedMatomoUrlHTMLAttribute,
+        escapedIdHTMLAttribute: escapedSiteIdHTMLAttribute,
+    } = escapeScriptUrlAndId(matomoUrl, siteId);
 
     return `
         <script type="text/javascript">
@@ -89,7 +91,8 @@ const analyticsScripts = {
     },
     rybbit: {
         requiresScriptUrl: true,
-        build: (statusPage) => buildDeferScriptTag(statusPage.analyticsScriptUrl, statusPage.analyticsId, "data-site-id"),
+        build: (statusPage) =>
+            buildDeferScriptTag(statusPage.analyticsScriptUrl, statusPage.analyticsId, "data-site-id"),
     },
 };
 

@@ -56,7 +56,8 @@
             </p>
 
             <label class="form-label" for="max-message-template">{{ $t("Message Template") }}</label>
-            <TemplatedField as="textarea"
+            <TemplatedField
+                as="textarea"
                 id="max-message-template"
                 v-model="$parent.notification.maxTemplate"
                 :required="true"

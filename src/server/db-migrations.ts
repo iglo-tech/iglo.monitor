@@ -1,4 +1,7 @@
-import { upgrade001UpstreamBaselineData, upgrade001UpstreamBaselineSchema } from "../db/schema/upgrades/001-upstream-baseline.js";
+import {
+    upgrade001UpstreamBaselineData,
+    upgrade001UpstreamBaselineSchema,
+} from "../db/schema/upgrades/001-upstream-baseline.js";
 import { log } from "@/server/logger";
 
 export {

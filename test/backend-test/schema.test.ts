@@ -4,11 +4,7 @@ import { describe, test, expect } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { Database as BunDatabase } from "bun:sqlite";
-import {
-    expectedIndexes,
-    expectedTableColumns,
-    expectedTables,
-} from "@/db/schema/expected-schema";
+import { expectedIndexes, expectedTableColumns, expectedTables } from "@/db/schema/expected-schema";
 import { applySqlFile } from "@/db/schema/sql-utils";
 import { SCHEMA_VERSION_KEY } from "@/server/db-migrations";
 
@@ -24,7 +20,10 @@ function getTables(db) {
 }
 
 function getColumns(db, table) {
-    return db.query(`PRAGMA table_info("${table}")`).all().map((row) => row.name);
+    return db
+        .query(`PRAGMA table_info("${table}")`)
+        .all()
+        .map((row) => row.name);
 }
 
 function getIndexes(db) {
@@ -67,9 +66,7 @@ describe("Database schema contract", () => {
         try {
             assertExactSchemaContract(db);
 
-            const schemaVersion = db
-                .query('SELECT value FROM setting WHERE "key" = ?')
-                .get(SCHEMA_VERSION_KEY)?.value;
+            const schemaVersion = db.query('SELECT value FROM setting WHERE "key" = ?').get(SCHEMA_VERSION_KEY)?.value;
             expect(schemaVersion).toBe("1");
         } finally {
             db.close();

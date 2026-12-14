@@ -67,7 +67,8 @@
     <template v-if="$parent.notification.signalUseTemplate">
         <div class="mb-3">
             <label class="form-label" for="signal-template">{{ $t("Message Template") }}</label>
-            <TemplatedField as="textarea"
+            <TemplatedField
+                as="textarea"
                 id="signal-template"
                 v-model="$parent.notification.signalTemplate"
                 :required="true"

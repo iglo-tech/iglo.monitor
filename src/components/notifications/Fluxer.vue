@@ -49,7 +49,8 @@
     <div v-show="$parent.notification.fluxerMessageFormat === 'custom'">
         <div class="mb-3">
             <label for="fluxer-message-template" class="form-label">{{ $t("fluxerMessageTemplate") }}</label>
-            <TemplatedField as="textarea"
+            <TemplatedField
+                as="textarea"
                 id="fluxer-message-template"
                 v-model="$parent.notification.fluxerMessageTemplate"
                 :required="false"
