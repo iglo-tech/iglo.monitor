@@ -2007,7 +2007,7 @@ class Monitor extends BeanModel {
             `
             SELECT monitor_notification.monitor_id, monitor_notification.notification_id
             FROM monitor_notification
-            WHERE monitor_notification.monitor_id IN (${monitorIDs.map((_) => "?").join(",")})
+            WHERE monitor_notification.monitor_id IN (${monitorIDs.map(() => "?").join(",")})
         `,
             monitorIDs
         );
@@ -2024,7 +2024,7 @@ class Monitor extends BeanModel {
             SELECT monitor_tag.monitor_id, monitor_tag.tag_id, monitor_tag.value, tag.name, tag.color
             FROM monitor_tag
             JOIN tag ON monitor_tag.tag_id = tag.id
-            WHERE monitor_tag.monitor_id IN (${monitorIDs.map((_) => "?").join(",")})
+            WHERE monitor_tag.monitor_id IN (${monitorIDs.map(() => "?").join(",")})
         `,
             monitorIDs
         );
