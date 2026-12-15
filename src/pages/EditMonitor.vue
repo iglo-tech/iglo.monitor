@@ -1938,6 +1938,7 @@ export default {
             domainExpiryUnsupportedReason: null,
             checkDomainDebounce: null,
             requestGeneration: 0,
+            checkDomainGeneration: 0,
             acceptedStatusCodeOptions: [],
             acceptedWebsocketCodeOptions: [],
             dnsresolvetypeOptions: [],
@@ -2541,6 +2542,7 @@ message HealthCheckResponse {
     beforeUnmount() {
         // vue-i18n deletes this.$t on unmount; drop acks that arrive after it.
         this.requestGeneration++;
+        this.checkDomainGeneration++;
         clearTimeout(this.checkDomainDebounce);
     },
     methods: {
@@ -3044,6 +3046,9 @@ message HealthCheckResponse {
             if (this.checkDomainDebounce != null) {
                 clearTimeout(this.checkDomainDebounce);
             }
+            // Only a newer check or unmounting makes a reply stale; an edit save
+            // re-runs init() but the reply is still for the URL on the form.
+            const generation = ++this.checkDomainGeneration;
 
             if (!this.showDomainExpiryNotification) {
                 this.domainExpiryUnsupportedReason = null;
@@ -3051,7 +3056,6 @@ message HealthCheckResponse {
             }
 
             this.checkDomainDebounce = setTimeout(() => {
-                const generation = this.requestGeneration;
                 const { type, url, hostname, grpcUrl } = this.monitor;
                 const data = {
                     type,
@@ -3061,7 +3065,7 @@ message HealthCheckResponse {
                 };
 
                 this.$root.getSocket().emit("checkDomain", data, (res) => {
-                    if (generation !== this.requestGeneration) {
+                    if (generation !== this.checkDomainGeneration) {
                         return;
                     }
                     console.log(data);
