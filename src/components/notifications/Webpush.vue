@@ -17,6 +17,7 @@
 </template>
 
 <script>
+import { i18n } from "@/i18n";
 export default {
     data() {
         return {
@@ -63,7 +64,7 @@ export default {
                 if (permission !== "granted") {
                     this.appStore.toastRes({
                         ok: false,
-                        msg: this.$t("Unable to get permission to notify"),
+                        msg: i18n.global.t("Unable to get permission to notify"),
                     });
                     this.processing = false;
                     return;
@@ -79,7 +80,7 @@ export default {
                 this.$parent.notification.subscription = subscription;
                 this.btnEnabled = false;
                 this.browserSupportsServiceWorkers = true;
-                this.btnText = this.$t("Notifications Enabled");
+                this.btnText = i18n.global.t("Notifications Enabled");
             } catch (error) {
                 console.error("Subscription failed:", error);
                 this.appStore.toastRes({

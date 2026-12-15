@@ -129,6 +129,7 @@
 </template>
 
 <script>
+import { i18n } from "@/i18n";
 import Confirm from "@/components/Confirm.vue";
 import MonitorListItem from "@/components/MonitorListItem.vue";
 import MonitorListFilter from "@/components/MonitorListFilter.vue";
@@ -514,10 +515,10 @@ export default {
             this.bulkActionInProgress = false;
 
             if (successCount > 0) {
-                this.appStore.toastSuccess(this.$t("deletedMonitorsMsg", successCount));
+                this.appStore.toastSuccess(i18n.global.t("deletedMonitorsMsg", successCount));
             }
             if (errorCount > 0) {
-                this.appStore.toastError(this.$t("bulkDeleteErrorMsg", errorCount));
+                this.appStore.toastError(i18n.global.t("bulkDeleteErrorMsg", errorCount));
             }
 
             this.cancelSelectMode();

@@ -62,6 +62,7 @@
 </template>
 
 <script>
+import { i18n } from "@/i18n";
 import Confirm from "@/components/Confirm.vue";
 import { getDevBaseURL } from "@/util/dev-base-url";
 
@@ -96,7 +97,7 @@ export default {
         deleteStatusPage() {
             this.appStore.getSocket().emit("deleteStatusPage", this.$data.selectedStatusSlug, (res) => {
                 if (res.ok) {
-                    this.appStore.toastSuccess(this.$t("successDeleted"));
+                    this.appStore.toastSuccess(i18n.global.t("successDeleted"));
                     window.location.reload();
                 } else {
                     this.appStore.toastError(res.msg);

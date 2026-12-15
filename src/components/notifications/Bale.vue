@@ -50,6 +50,7 @@
 </template>
 
 <script>
+import { i18n } from "@/i18n";
 import HiddenInput from "@/components/HiddenInput.vue";
 
 export default {
@@ -97,10 +98,10 @@ export default {
                     } else if (update.message) {
                         this.$parent.notification.baleChatID = update.message.chat.id;
                     } else {
-                        throw new Error(this.$t("chatIDNotFound"));
+                        throw new Error(i18n.global.t("chatIDNotFound"));
                     }
                 } else {
-                    throw new Error(this.$t("chatIDNotFound"));
+                    throw new Error(i18n.global.t("chatIDNotFound"));
                 }
             } catch (error) {
                 this.appStore.toastError(error.message);
