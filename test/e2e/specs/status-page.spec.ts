@@ -9,11 +9,14 @@ async function saveStatusPage(page) {
     // the reload, and waitForLoadState then returns at once for the old document.
     // Armed before the click, while the editor page is fully loaded and nothing else
     // navigates, so the only main-frame DOMContentLoaded it can see is the save's.
-    const reloaded = page.waitForEvent("domcontentloaded");
-
-    await page.getByTestId("save-button").click();
-    await expect(page.getByTestId("edit-sidebar")).toHaveCount(0);
-    await reloaded;
+    // Awaiting both together reports a failed save once, without a dangling wait.
+    await Promise.all([
+        page.waitForEvent("domcontentloaded"),
+        (async () => {
+            await page.getByTestId("save-button").click();
+            await expect(page.getByTestId("edit-sidebar")).toHaveCount(0);
+        })(),
+    ]);
 }
 
 async function openStatusPageEditor(page) {
