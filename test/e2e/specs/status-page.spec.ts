@@ -3,17 +3,17 @@ import { expect, test } from "@playwright/test";
 import { login, restoreSqliteSnapshot, screenshot, serverUrl } from "../util-test";
 
 async function saveStatusPage(page) {
-    const navigation = page
-        .waitForEvent("framenavigated", {
-            predicate: (frame) => frame === page.mainFrame(),
-            timeout: 10000,
-        })
-        .catch(() => null);
+    // A successful save reloads the page (or opens /status/<slug>). Wait for the new
+    // document's DOMContentLoaded: "framenavigated" also fires on the old document,
+    // because vue-router's beforeunload handler calls history.replaceState just before
+    // the reload, and waitForLoadState then returns at once for the old document.
+    // Armed before the click, while the editor page is fully loaded and nothing else
+    // navigates, so the only main-frame DOMContentLoaded it can see is the save's.
+    const reloaded = page.waitForEvent("domcontentloaded");
 
     await page.getByTestId("save-button").click();
     await expect(page.getByTestId("edit-sidebar")).toHaveCount(0);
-    await navigation;
-    await page.waitForLoadState("domcontentloaded");
+    await reloaded;
 }
 
 async function openStatusPageEditor(page) {
@@ -125,8 +125,9 @@ test.describe("Status Page", () => {
             tagsManager.locator(".mb-2.p-1 .tag-text").filter({ hasText: `${tagName2}: ${tagValue2}` })
         ).toBeVisible();
         await page.getByTestId("save-button").click();
-        await expect(page.getByTestId("save-button")).toBeDisabled();
-        await expect(page.getByTestId("save-button")).toBeEnabled();
+        // The toast appears once the server has saved the monitor (after the tags); the
+        // button's brief disabled state can be over before the first check.
+        await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
         await page.goto(`./dashboard/${monitorId}`);
 
         // Create a new status page
