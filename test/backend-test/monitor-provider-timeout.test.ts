@@ -218,31 +218,33 @@ describe("monitor provider timeout cleanup", () => {
                 // The deadline and net-snmp's retry timers run on the fake clock, so host
                 // load cannot move them; the UDP socket and its datagrams stay real.
                 jest.useFakeTimers();
-                let settled = false;
                 let result;
                 let capture;
                 let error;
                 try {
                     result = new SNMPMonitorType()
                         .check(snmpMonitor({ port: fixture.port }), {})
-                        .catch((error) => error)
-                        .finally(() => {
-                            settled = true;
-                        });
+                        .catch((error) => error);
                     capture = await created.promise;
                     await fixture.requestArrived.promise;
                     await capture.requestRegistered.promise;
 
-                    // The 101 tries share the 100 ms budget (1 ms each) instead of each getting all of it.
+                    // The 101 tries share the 100 ms budget (1 ms each) instead of each getting all
+                    // of it. The split is checked through the session options: net-snmp re-arms a
+                    // retry only after the real send callback, so few retries run on the fake clock.
                     expect(capture.options.retries).toBe(100);
                     expect(capture.options.timeout).toBe(1);
 
+                    // Still live 1 ms before the deadline.
                     jest.advanceTimersByTime(99);
-                    await Promise.resolve();
-                    expect(settled).toBe(false);
                     expect(capture.session.reqCount).toBe(1);
 
+                    // The deadline fires synchronously inside advanceTimersByTime and cancels the
+                    // live request. Check that before awaiting, so a late or missing deadline fails
+                    // here instead of hanging until the test timeout with the fake clock still on.
                     jest.advanceTimersByTime(1);
+                    expect(capture.cancelErrors).toHaveLength(1);
+                    expect(capture.session.reqCount).toBe(0);
                     error = await result;
                     expect(error).toBeInstanceOf(Error);
                     expect(error.message).toBe("SNMP request timed out after 0.1 seconds");
