@@ -96,6 +96,7 @@
 </template>
 
 <script>
+import { i18n } from "@/i18n";
 import HiddenInput from "@/components/HiddenInput.vue";
 import TemplatedField from "@/components/TemplatedField.vue";
 import VueMultiselect from "vue-multiselect";
@@ -253,7 +254,7 @@ iglo.monitor Alert{% if monitorJSON %} - {{ monitorJSON['name'] }}{% endif %}
                 const token = this.$parent.notification.Whatsapp360messengerAuthToken;
 
                 if (!token) {
-                    this.errorMessage = this.$t("360messengerErrorNoApiKey");
+                    this.errorMessage = i18n.global.t("360messengerErrorNoApiKey");
                     this.isLoadingGroups = false;
                     this.isOptionsEnabled = false;
                     return;
@@ -272,18 +273,18 @@ iglo.monitor Alert{% if monitorJSON %} - {{ monitorJSON['name'] }}{% endif %}
                 if (result.success && result.data && result.data.groups) {
                     this.groups = result.data.groups;
                     if (this.groups.length === 0) {
-                        this.errorMessage = this.$t("360messengerErrorNoGroups");
+                        this.errorMessage = i18n.global.t("360messengerErrorNoGroups");
                         this.isOptionsEnabled = false;
                     }
                 } else {
                     // Handle API error response
                     const statusCode = result.statusCode || response.status;
                     const message = result.message || "Failed to load groups";
-                    this.errorMessage = this.$t("360messengerErrorApi", { statusCode, message });
+                    this.errorMessage = i18n.global.t("360messengerErrorApi", { statusCode, message });
                     this.isOptionsEnabled = false;
                 }
             } catch (error) {
-                this.errorMessage = this.$t("360messengerErrorGeneric", { message: error.message });
+                this.errorMessage = i18n.global.t("360messengerErrorGeneric", { message: error.message });
                 this.isOptionsEnabled = false;
                 console.error("Error fetching groups:", error);
             } finally {

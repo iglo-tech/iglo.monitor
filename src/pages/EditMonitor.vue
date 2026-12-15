@@ -1937,6 +1937,7 @@ export default {
             },
             domainExpiryUnsupportedReason: null,
             checkDomainDebounce: null,
+            requestGeneration: 0,
             acceptedStatusCodeOptions: [],
             acceptedWebsocketCodeOptions: [],
             dnsresolvetypeOptions: [],
@@ -2537,12 +2538,18 @@ message HealthCheckResponse {
         this.globalpingdnsresolvetypeoptions = globalpingdnsresolvetypeoptions;
         this.kafkaSaslMechanismOptions = kafkaSaslMechanismOptions;
     },
+    beforeUnmount() {
+        // vue-i18n deletes this.$t on unmount; drop acks that arrive after it.
+        this.requestGeneration++;
+        clearTimeout(this.checkDomainDebounce);
+    },
     methods: {
         /**
          * Initialize the edit monitor form
          * @returns {void}
          */
         init() {
+            const generation = ++this.requestGeneration;
             if (this.isAdd) {
                 this.monitor = {
                     ...monitorDefaults,
@@ -2567,6 +2574,9 @@ message HealthCheckResponse {
                 }
             } else if (this.isEdit || this.isClone) {
                 this.$root.getSocket().emit("getMonitor", this.$route.params.id, (res) => {
+                    if (generation !== this.requestGeneration) {
+                        return;
+                    }
                     if (res.ok) {
                         if (this.isClone) {
                             // Reset push token for cloned monitors
@@ -3041,6 +3051,7 @@ message HealthCheckResponse {
             }
 
             this.checkDomainDebounce = setTimeout(() => {
+                const generation = this.requestGeneration;
                 const { type, url, hostname, grpcUrl } = this.monitor;
                 const data = {
                     type,
@@ -3050,6 +3061,9 @@ message HealthCheckResponse {
                 };
 
                 this.$root.getSocket().emit("checkDomain", data, (res) => {
+                    if (generation !== this.requestGeneration) {
+                        return;
+                    }
                     console.log(data);
                     if (!res.ok) {
                         this.domainExpiryUnsupportedReason = res.msgi18n ? this.$t(res.msg, res.meta) : res.msg;
