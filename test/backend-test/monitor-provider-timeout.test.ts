@@ -149,16 +149,28 @@ async function captureRealSnmpSession(run) {
     snmp.createSession = (...args) => {
         const session = originalCreateSession(...args);
         const socketClosed = deferred();
+        const requestRegistered = deferred();
         const originalCancelRequests = session.cancelRequests.bind(session);
         const originalClose = session.close.bind(session);
+        const originalRegisterRequest = session.registerRequest.bind(session);
         capture = {
             session,
+            options: args[2],
             socketClosed,
+            requestRegistered,
             closeCalls: 0,
             canceledPendingRequestCounts: [],
+            cancelErrors: [],
+        };
+        // net-snmp arms a request's retry timer once the datagram has been sent.
+        session.registerRequest = (request) => {
+            const result = originalRegisterRequest(request);
+            requestRegistered.resolve();
+            return result;
         };
         session.cancelRequests = (error) => {
             capture.canceledPendingRequestCounts.push(session.reqCount);
+            capture.cancelErrors.push(error);
             return originalCancelRequests(error);
         };
         session.close = () => {
@@ -203,19 +215,48 @@ describe("monitor provider timeout cleanup", () => {
         const fixture = await createHangingUdpServer();
         try {
             await captureRealSnmpSession(async (created) => {
-                const started = performance.now();
-                const result = new SNMPMonitorType()
-                    .check(snmpMonitor({ port: fixture.port }), {})
-                    .catch((error) => error);
-                const capture = await created.promise;
-                await fixture.requestArrived.promise;
+                // The deadline and net-snmp's retry timers run on the fake clock, so host
+                // load cannot move them; the UDP socket and its datagrams stay real.
+                jest.useFakeTimers();
+                let result;
+                let capture;
+                let error;
+                try {
+                    result = new SNMPMonitorType()
+                        .check(snmpMonitor({ port: fixture.port }), {})
+                        .catch((error) => error);
+                    capture = await created.promise;
+                    await fixture.requestArrived.promise;
+                    await capture.requestRegistered.promise;
 
-                expect(await settleWithin(result, 120)).toBe(true);
-                expect(await result).toBeInstanceOf(Error);
-                expect(performance.now() - started).toBeLessThan(160);
-                expect(await settleWithin(capture.socketClosed.promise, 100)).toBe(true);
+                    // The 101 tries share the 100 ms budget (1 ms each) instead of each getting all
+                    // of it. The split is checked through the session options: net-snmp re-arms a
+                    // retry only after the real send callback, so few retries run on the fake clock.
+                    expect(capture.options.retries).toBe(100);
+                    expect(capture.options.timeout).toBe(1);
+
+                    // Still live 1 ms before the deadline.
+                    jest.advanceTimersByTime(99);
+                    expect(capture.session.reqCount).toBe(1);
+
+                    // The deadline fires synchronously inside advanceTimersByTime and cancels the
+                    // live request. Check that before awaiting, so a late or missing deadline fails
+                    // here instead of hanging until the test timeout with the fake clock still on.
+                    jest.advanceTimersByTime(1);
+                    expect(capture.cancelErrors).toHaveLength(1);
+                    expect(capture.session.reqCount).toBe(0);
+                    error = await result;
+                    expect(error).toBeInstanceOf(Error);
+                    expect(error.message).toBe("SNMP request timed out after 0.1 seconds");
+                } finally {
+                    jest.useRealTimers();
+                }
+
+                await capture.socketClosed.promise;
                 expect(capture.closeCalls).toBe(1);
-                expect(capture.canceledPendingRequestCounts).toContain(1);
+                // The deadline cancels the live request first; net-snmp's close handler cancels again.
+                expect(capture.cancelErrors[0]).toBe(error);
+                expect(capture.canceledPendingRequestCounts[0]).toBe(1);
                 expect(capture.session.reqCount).toBe(0);
                 expect(fixture.requests).toBeGreaterThan(0);
             });
