@@ -84,6 +84,13 @@ bun run hooks:install
 
 The pre-commit hook formats staged files with `oxfmt` before each commit. It formats whole files and re-stages them, so partial staging (`git add -p`) is not preserved. Requires Bun (auto-discovered), `perl`, and paths excluded in `.oxfmtrc.json` `ignorePatterns` to stay aligned with the hook’s pre-filter. If a Git GUI strips the environment, set `BUN_BIN` to the absolute path of your `bun` executable.
 
+Setting up a fresh Linux host (for example a new agent machine):
+
+- `bun install --frozen-lockfile`, `bunx playwright install --with-deps chromium` (the version pinned in `package.json`; `--with-deps` also installs Chromium's system libraries; it runs `apt-get` through sudo on every call, so drop it once they are installed), and `bun run hooks:install`.
+- The compiled-binary test records a `ping` monitor heartbeat, so the host needs the system `ping` binary (`iputils-ping` on Ubuntu). Without it the `binary` job fails with `Expected: 1, Received: 0` at `notification-provider-binary.test.ts`.
+- `scripts/verify` restores the tracked `src/server/generated/` files and `src/db/kuma.db` after its build (when they were clean before it ran), while `dist/` keeps the new build, so the status page document then points at entry scripts that no longer exist ("Expected a JavaScript-or-Wasm module script but the server responded with a MIME type of text/html"). Before an ad hoc Playwright run, run `bun run build:frontend`. Afterwards restore the files with `git checkout -- src/server/generated src/db/kuma.db`: never commit them, and the pre-push hook needs a clean tree.
+- To reproduce a load-dependent e2e flake, run the one test with `--repeat-each N --retries=0` and its own `IGLO_E2E_PORT`, `IGLO_E2E_DATA_DIR`, and `IGLO_E2E_OUTPUT_DIR`, next to about two busy loops per core, and kill the loops afterwards.
+
 Individual checks, when you need only one:
 
 ```bash
