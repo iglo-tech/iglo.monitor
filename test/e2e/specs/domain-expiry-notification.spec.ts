@@ -84,3 +84,77 @@ test.describe("Domain expiry check after leaving the page", () => {
         expect(pageErrors).toEqual([]);
     });
 });
+
+test.describe("Domain expiry check during an edit save", () => {
+    test.beforeEach(async ({ page }) => {
+        await restoreSqliteSnapshot(page);
+    });
+
+    // Saving in Edit mode re-runs init() while the form stays mounted. A checkDomain
+    // reply still in flight is for the URL that was just saved, so it must still apply.
+    test("applies a checkDomain reply that arrives after an edit save", async ({ page }) => {
+        let holdCheckDomain = false;
+        let heldMessage = null;
+        let heldArrived;
+        let held = null;
+        let afterSaveGetMonitor;
+        const getMonitorReplied = new Promise((resolve) => {
+            afterSaveGetMonitor = resolve;
+        });
+        let watchGetMonitorID = null;
+        let saveSent = false;
+        let server;
+
+        await page.routeWebSocket(/\/ws$/, (ws) => {
+            server = ws.connectToServer();
+            ws.onMessage((message) => {
+                const parsed = JSON.parse(message);
+                if (holdCheckDomain && parsed.event === "checkDomain" && heldMessage === null) {
+                    heldMessage = message;
+                    heldArrived();
+                    return;
+                }
+                if (parsed.event === "editMonitor") {
+                    saveSent = true;
+                }
+                if (saveSent && parsed.event === "getMonitor") {
+                    watchGetMonitorID = parsed.id;
+                }
+                server.send(message);
+            });
+            server.onMessage((message) => {
+                ws.send(message);
+                if (watchGetMonitorID !== null && JSON.parse(message).id === watchGetMonitorID) {
+                    afterSaveGetMonitor();
+                }
+            });
+        });
+
+        await page.goto("./add");
+        await login(page);
+        await page.getByTestId("monitor-type-select").selectOption("http");
+        await page.getByTestId("friendly-name-input").fill("Edit save checkDomain");
+        await page.getByTestId("url-input").fill("http://127.0.0.1:9");
+        await page.getByTestId("save-button").click();
+        await page.waitForURL("/dashboard/*");
+        const monitorID = page.url().split("/").pop();
+
+        await page.goto(`./edit/${monitorID}`);
+        // Neither host is an ICANN domain, and both refuse connections at once. The reason
+        // names the host, so each URL has its own text.
+        await expect(page.getByText('The domain "127.0.0.1" is not a candidate')).toBeVisible();
+
+        held = new Promise((resolve) => {
+            heldArrived = resolve;
+        });
+        holdCheckDomain = true;
+        await page.getByTestId("url-input").fill("http://localhost:9");
+        await held;
+
+        await page.getByTestId("save-button").click();
+        await getMonitorReplied;
+
+        server.send(heldMessage);
+        await expect(page.getByText('The domain "localhost" is not a candidate')).toBeVisible();
+    });
+});
