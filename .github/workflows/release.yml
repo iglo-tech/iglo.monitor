@@ -15,62 +15,62 @@ env:
 jobs:
     build:
         name: Build ${{ matrix.asset_name }}
-        runs-on: ubuntu-latest
+        runs-on: ${{ matrix.runner }}
         strategy:
             fail-fast: false
             matrix:
                 include:
                     - target: bun-linux-x64
+                      runner: ubuntu-latest
                       asset_name: iglo.monitor-linux-x64
                     - target: bun-linux-arm64
+                      runner: ubuntu-24.04-arm
                       asset_name: iglo.monitor-linux-arm64
                     - target: bun-linux-x64-musl
+                      runner: ubuntu-latest
                       asset_name: iglo.monitor-linux-x64-musl
                     - target: bun-darwin-x64
+                      runner: macos-15-intel
                       asset_name: iglo.monitor-darwin-x64
                     - target: bun-darwin-arm64
+                      runner: macos-15
                       asset_name: iglo.monitor-darwin-arm64
                     - target: bun-windows-x64
-                      asset_name: iglo.monitor-windows-x64
+                      runner: windows-latest
+                      asset_name: iglo.monitor-windows-x64.exe
 
         steps:
             # Runner tuning; must run before checkout. See ci.yml.
             - uses: lockyer-labs/github-actions-hacks@d8c6ba0b4215f5e1ea7df10ac4958cfa3df7c289 # main after v0.5.0 (untagged), reviewed 2026-12-12
+              if: runner.os == 'Linux'
               with:
                   docker: false
 
             - uses: actions/checkout@v4
 
             - uses: oven-sh/setup-bun@v2
+              if: matrix.target != 'bun-linux-x64-musl'
               with:
                   bun-version: ${{ env.BUN_VERSION }}
 
-            - name: Install dependencies
-              run: bun install --frozen-lockfile
-
-            - name: Compile binary
+            - name: Compile and smoke-test native AOT binary
+              shell: bash
               run: |
-                  mkdir -p dist/releases
-                  bun scripts/build/build-binary.ts \
-                    --target=${{ matrix.target }} \
-                    --outfile=dist/releases/${{ matrix.asset_name }}
-
-            - name: Resolve artifact path
-              id: artifact
-              run: |
-                  shopt -s nullglob
-                  files=(dist/releases/${{ matrix.asset_name }}*)
-                  if [ ${#files[@]} -eq 0 ]; then
-                    echo "No release binary found for ${{ matrix.asset_name }}" >&2
-                    exit 1
+                  native=()
+                  if [[ "${{ matrix.target }}" == bun-linux-x64-musl ]]; then
+                      # The compiler and its output both need a musl userspace.
+                      native=(docker run --rm -v "$PWD:/work" -w /work
+                          oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b)
                   fi
-                  echo "path=${files[0]}" >> "$GITHUB_OUTPUT"
-                  ls -lh "${files[@]}"
+                  binary="dist/releases/${{ matrix.asset_name }}"
+                  "${native[@]}" bun install --frozen-lockfile
+                  "${native[@]}" bun scripts/build/build-binary.ts --target=${{ matrix.target }} --outfile="$binary"
+                  "${native[@]}" bun scripts/build/smoke-aot.ts "$binary"
 
             - uses: actions/upload-artifact@v4
               with:
                   name: ${{ matrix.asset_name }}
-                  path: ${{ steps.artifact.outputs.path }}
+                  path: dist/releases/${{ matrix.asset_name }}
                   if-no-files-found: error
 
     release:
