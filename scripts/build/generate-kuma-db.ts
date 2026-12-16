@@ -26,7 +26,9 @@ function main() {
             throw new Error(`Failed to seed ${SCHEMA_VERSION_KEY} into generated kuma.db`);
         }
 
-        const seeded = db.query('SELECT value FROM setting WHERE "key" = ?').get(SCHEMA_VERSION_KEY)?.value;
+        const seeded = db
+            .query<{ value: string }, [string]>('SELECT value FROM setting WHERE "key" = ?')
+            .get(SCHEMA_VERSION_KEY)?.value;
         if (seeded !== "1") {
             throw new Error(`Expected ${SCHEMA_VERSION_KEY}=1 after generation, got ${seeded}`);
         }

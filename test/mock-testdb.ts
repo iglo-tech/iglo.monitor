@@ -7,7 +7,8 @@ import { BunSQLiteRedbean } from "@/server/sqlite-core";
 import "@/server/model-registry";
 
 class TestDB {
-    dataDir;
+    dataDir: string;
+    readonly store: BunSQLiteRedbean;
 
     // A fresh directory under os.tmpdir() per instance: parallel test workers
     // never share a database, and scripts/verify points TMPDIR at a tmpfs.

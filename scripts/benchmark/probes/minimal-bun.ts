@@ -1,5 +1,9 @@
 const memoryUsage = process.memoryUsage();
-const unsafeMemoryFootprint = typeof Bun.unsafe?.memoryFootprint === "function" ? Bun.unsafe.memoryFootprint() : null;
+const unsafe = Bun.unsafe;
+const unsafeMemoryFootprint =
+    unsafe && "memoryFootprint" in unsafe && typeof unsafe.memoryFootprint === "function"
+        ? unsafe.memoryFootprint()
+        : null;
 
 console.log(
     JSON.stringify({

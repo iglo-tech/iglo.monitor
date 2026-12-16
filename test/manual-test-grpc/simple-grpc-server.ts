@@ -4,6 +4,9 @@ import protoLoader from "@grpc/proto-loader";
 const packageDef = protoLoader.loadSync("echo.proto", {});
 const grpcObject = grpc.loadPackageDefinition(packageDef);
 const { echo } = grpcObject;
+if (!echo || !("EchoService" in echo) || typeof echo.EchoService !== "function") {
+    throw new Error("Missing echo.EchoService in echo.proto");
+}
 
 /**
  * Echo service implementation

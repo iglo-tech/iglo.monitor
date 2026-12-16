@@ -11,9 +11,9 @@
         "declaration": false,
         "esModuleInterop": true,
         "lib": ["es2022", "DOM"],
-        "module": "NodeNext",
+        "module": "Preserve",
         "moduleDetection": "force",
-        "moduleResolution": "NodeNext",
+        "moduleResolution": "Bundler",
         "newLine": "LF",
         "noEmit": true,
         "removeComments": true,
@@ -23,7 +23,7 @@
         "sourceMap": false,
         "strict": false,
         "target": "es2022",
-        "types": ["bun", "node"]
+        "types": ["bun", "node", "vite/client"]
     },
-    "files": []
+    "include": ["*.ts", "config/**/*.ts", "src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
 }

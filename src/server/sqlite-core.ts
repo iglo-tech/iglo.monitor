@@ -1,4 +1,3 @@
-// @ts-nocheck
 "use strict";
 
 import fs from "fs";
@@ -11,6 +10,7 @@ import {
     columnExists as schemaColumnExists,
     createIndexIfMissing as createSchemaIndexIfMissing,
     runPendingUpgrades,
+    type SQLiteTransaction,
     tableExists as schemaTableExists,
 } from "@/server/db-migrations";
 
@@ -28,6 +28,8 @@ function conditionSql(condition) {
     }
     return ` WHERE ${condition}`;
 }
+
+type StoreTransaction = SQLiteTransaction & Pick<BunSQLiteRedbean, "dispense" | "store" | "trash">;
 
 class BunSQLiteRedbean {
     #db = null;
@@ -437,7 +439,7 @@ class BunSQLiteRedbean {
         this.#rejectTransactionQueue(this.#poisonError);
     }
 
-    #createTransaction(owner) {
+    #createTransaction(owner: symbol): StoreTransaction {
         let finished = false;
         const run = (operation) => {
             if (finished) {
@@ -491,7 +493,7 @@ class BunSQLiteRedbean {
             getCell: async (sql, params = []) => run(() => this.#getCell(sql, params)),
             hasTable: async (table) =>
                 run(() => !!this.#getCell("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", [table])),
-            dispense: (...args) => this.dispense(...args),
+            dispense: (table) => this.dispense(table),
             store: async (bean) => run(() => this.#store(bean)),
             trash: async (bean) => run(() => this.#trash(bean)),
             commit: () => finish("COMMIT"),
@@ -504,7 +506,7 @@ class BunSQLiteRedbean {
             throw this.#poisonError;
         }
         this.#database();
-        return new Promise((resolve, reject) => {
+        return new Promise<StoreTransaction>((resolve, reject) => {
             this.#transactionQueue.push({ type: "transaction", resolve, reject });
             this.#drainTransactionQueue();
         });

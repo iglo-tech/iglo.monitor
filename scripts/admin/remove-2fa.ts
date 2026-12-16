@@ -51,7 +51,7 @@ const main = async () => {
  * @returns {Promise<string>} Users response
  */
 function question(question) {
-    return new Promise((resolve) => {
+    return new Promise<string>((resolve) => {
         rl.question(question, (answer) => {
             resolve(answer);
         });

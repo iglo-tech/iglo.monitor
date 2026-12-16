@@ -147,13 +147,16 @@ async function waitForReady({ processHandle, exited, stdout, readiness, timeoutM
 
 async function findFreePort() {
     const server = net.createServer();
-    await new Promise((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
         server.once("error", reject);
         server.listen(0, "127.0.0.1", resolve);
     });
-    const port = server.address().port;
+    const address = server.address();
     await new Promise((resolve) => server.close(resolve));
-    return port;
+    if (!address || typeof address === "string") {
+        throw new Error("Expected a TCP address for the benchmark server.");
+    }
+    return address.port;
 }
 
 async function runTrial({
@@ -286,8 +289,8 @@ async function runBenchmark({
     trials = 3,
     timeoutMs = defaultTimeoutMs,
     warmupMs = defaultWarmupMs,
-    variantName,
-    baselineSha,
+    variantName = "",
+    baselineSha = "",
 } = {}) {
     if (trials < 3) {
         throw new Error("Startup benchmark requires at least 3 trials per variant.");

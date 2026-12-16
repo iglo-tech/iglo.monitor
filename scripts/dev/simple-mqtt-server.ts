@@ -27,6 +27,10 @@ const main = async () => {
                 aedes.publish(
                     {
                         topic: "test",
+                        cmd: "publish",
+                        qos: 0,
+                        dup: false,
+                        retain: false,
                         payload: Buffer.from("ok"),
                     },
                     (error) => {
