@@ -35,6 +35,7 @@
         "hooks:install": "sh scripts/install-git-hooks.sh",
         "verify": "sh scripts/verify",
         "tsc": "tsc --project ./tsconfig-backend.json",
+        "typecheck": "tsc --project ./tsconfig.json && bun run tsc --noEmit",
         "audit": "bun audit",
         "test": "bun run test:backend && bun run test-e2e",
         "test-with-build": "bun run build:frontend && bun run test:backend",

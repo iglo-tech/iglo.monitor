@@ -1,4 +1,4 @@
-import { defineAsyncComponent } from "vue";
+import { type Component, defineAsyncComponent } from "vue";
 
 import {
     createGenericNotificationForm,
@@ -6,7 +6,7 @@ import {
 } from "@/components/notifications/create-generic-notification-form";
 import { genericNotificationFormTypes } from "@/components/notifications/notification-form-schemas";
 
-const notificationModules = import.meta.glob([
+const notificationModules = import.meta.glob<{ default: Component }>([
     "./*.vue",
     "!./GenericNotificationForm.vue",
     "!./GenericNotificationField.vue",

@@ -99,7 +99,7 @@ describe("optional startup integrations", () => {
         const runtime = createCloudflaredRuntime(io, settings, loadCloudflared);
 
         runtime.socketHandler(socket, {});
-        await runtime.autoStart();
+        await runtime.autoStart(undefined);
         await runtime.stop();
         expect(loadCloudflared).not.toHaveBeenCalled();
 

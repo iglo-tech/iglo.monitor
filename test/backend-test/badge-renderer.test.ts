@@ -184,8 +184,6 @@ describe("native badge renderer", () => {
         const result = await Bun.build({
             entrypoints: ["src/server/routers/api-router.ts", "src/server/routers/status-page-router.ts"],
             target: "bun",
-            bundle: true,
-            write: false,
             metafile: true,
         });
         expect(result.success).toBe(true);

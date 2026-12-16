@@ -12,11 +12,8 @@ async function expectDynamicDependency(entrypoint, dependency) {
     const result = await Bun.build({
         entrypoints: [entrypoint],
         target: "bun",
-        bundle: true,
         format: "esm",
         splitting: true,
-        outdir: "out",
-        write: false,
         metafile: true,
     });
 
@@ -37,7 +34,6 @@ describe("compiled import boundaries", () => {
         const result = await Bun.build({
             entrypoints: ["src/constants.ts", "src/server/logger.ts"],
             target: "bun",
-            write: false,
             metafile: true,
         });
 
@@ -49,11 +45,8 @@ describe("compiled import boundaries", () => {
         const result = await Bun.build({
             entrypoints: ["src/server/model/monitor.ts"],
             target: "bun",
-            bundle: true,
             format: "esm",
             splitting: true,
-            outdir: "out",
-            write: false,
             metafile: true,
         });
         const outputs = Object.values(result.metafile.outputs);

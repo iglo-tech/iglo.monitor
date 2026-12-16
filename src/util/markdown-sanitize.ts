@@ -8,7 +8,7 @@ import DOMPurify from "dompurify";
  */
 export function sanitizeMarkdown(content: string | null | undefined): string {
     if (content != null && content !== "") {
-        return DOMPurify.sanitize(marked(content));
+        return DOMPurify.sanitize(marked(content, { async: false }));
     }
     return "";
 }
