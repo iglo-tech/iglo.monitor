@@ -277,6 +277,9 @@ else
 fi
 
 step "tests (parallel jobs)"
+if touches "^([.]github/workflows/release[.]yml$|scripts/build/)"; then
+    job release "$bun" test ./scripts/build/release.test.ts
+fi
 job backend "$bun" run test:backend "$timing_ignore"
 if [ "$run_e2e" = 1 ]; then
     job e2e e2e_tests

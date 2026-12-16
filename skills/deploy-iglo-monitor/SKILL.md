@@ -34,10 +34,10 @@ For the known local instance, start with these discovered defaults but verify th
 
 ## 2. Select and verify the artifact
 
-Use:
+Select the Linux binary matching the host architecture and libc. Stop if none matches.
 
-- `iglo.monitor-linux-x64` for `x86_64` with glibc;
-- `iglo.monitor-linux-arm64` for `aarch64`;
+- `iglo.monitor-linux-x64` for `x86_64` with glibc.
+- `iglo.monitor-linux-arm64` for `aarch64` with glibc.
 - `iglo.monitor-linux-x64-musl` only for x64 musl systems.
 
 Download the artifact and checksum file from the exact release. Verify SHA-256 locally, upload the artifact under a versioned staging name, and verify SHA-256 again on the host.

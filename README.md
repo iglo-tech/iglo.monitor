@@ -27,9 +27,18 @@ Read [Why iglo.monitor exists](docs/why-iglo-monitor.md) for the full architectu
 
 ## Run
 
-Download the executable for your platform from [Releases](https://github.com/iglo-tech/iglo.monitor/releases), then run it:
+Production binaries are available only for Linux. Download the file matching your host from [Releases](https://github.com/iglo-tech/iglo.monitor/releases).
+
+| Architecture | libc          | Executable                    |
+| ------------ | ------------- | ----------------------------- |
+| x64          | glibc         | `iglo.monitor-linux-x64`      |
+| arm64        | glibc         | `iglo.monitor-linux-arm64`    |
+| x64          | musl (Alpine) | `iglo.monitor-linux-x64-musl` |
+
+Download `checksums-sha256.txt` from the same release. For x64 with glibc, verify and run the binary as follows.
 
 ```bash
+grep '  iglo[.]monitor-linux-x64$' checksums-sha256.txt | sha256sum -c -
 chmod +x iglo.monitor-linux-x64
 ./iglo.monitor-linux-x64
 ```
@@ -58,7 +67,7 @@ bun run hooks:install
 bun run dev
 ```
 
-Run `bun run build` to produce the local `iglo.monitor` executable. CI checks `main` and pull requests; pushing a `v*` tag builds release binaries through GitHub Actions.
+Run `bun run build` on a supported Linux host to produce the local `iglo.monitor` executable. AOT builds require the matching architecture and libc. Pushing a `v*` tag builds all three Linux binaries on native runners.
 
 ## Migrate from Uptime Kuma
 

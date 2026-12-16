@@ -52,8 +52,8 @@ original 11.350. Only the executable counts towards size. Remove scratch outputs
 ## Platform coverage
 
 Linux x64 glibc and Alpine musl both loaded an AOT image (61,505,832 machine-code bytes) and passed
-the isolated loopback smoke test. Linux arm64, both macOS targets and Windows x64 need their native
-runners. The release job checks the image and HTTP response before upload. All five cross-target
+the isolated loopback smoke test. Linux arm64 glibc requires its native
+runner. The release job checks the image and HTTP response before upload. All five cross-target
 probes on glibc x64 were rejected by the compiler. There is no application container distribution.
 
 Both original and AOT passed all 22 assertions of the copied standalone Chromium test without
