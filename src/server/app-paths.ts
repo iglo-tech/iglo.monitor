@@ -1,20 +1,11 @@
-// @ts-nocheck
 import path from "path";
 
-/**
- * True when running as a Bun-compiled standalone executable.
- *
- * Bun virtualizes the entrypoint under `/$bunfs/root/...` while `process.execPath`
- * remains the real binary path on disk, so a direct path equality check is wrong.
- */
-function isCompiledBinary() {
-    const metaPath = String(import.meta.path || "");
-    if (metaPath.includes("$bunfs")) {
-        return true;
-    }
+// Every iglo.monitor executable embeds the frontend and SQLite template.
+// Bun exposes no embedded files in source runs. Its virtual paths vary by OS.
+const compiled = Bun.embeddedFiles.length > 0;
 
-    // Fallback for older Bun versions that exposed the real binary path.
-    return metaPath === process.execPath;
+function isCompiledBinary() {
+    return compiled;
 }
 
 /**
@@ -38,7 +29,7 @@ function defaultDataDir() {
 /**
  * Resolve a path relative to the install directory.
  */
-function resolveFromInstall(...segments) {
+function resolveFromInstall(...segments: string[]) {
     return path.join(getInstallDir(), ...segments);
 }
 

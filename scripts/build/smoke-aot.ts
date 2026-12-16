@@ -31,6 +31,9 @@ try {
             if (response) {
                 assert.equal(response.status, 200);
                 assert.equal(((await response.json()) as { type: string }).type, "entryPage");
+                const icon = await fetch(new URL("/favicon.ico", url), { signal: AbortSignal.timeout(3000) });
+                assert.equal(icon.status, 200);
+                assert.deepEqual(await icon.bytes(), await Bun.file("public/favicon.ico").bytes());
                 break;
             }
             if (server.exitCode !== null || Date.now() > deadline) {
