@@ -29,20 +29,10 @@ jobs:
                     - target: bun-linux-x64-musl
                       runner: ubuntu-latest
                       asset_name: iglo.monitor-linux-x64-musl
-                    - target: bun-darwin-x64
-                      runner: macos-15-intel
-                      asset_name: iglo.monitor-darwin-x64
-                    - target: bun-darwin-arm64
-                      runner: macos-15
-                      asset_name: iglo.monitor-darwin-arm64
-                    - target: bun-windows-x64
-                      runner: windows-latest
-                      asset_name: iglo.monitor-windows-x64.exe
 
         steps:
             # Runner tuning; must run before checkout. See ci.yml.
             - uses: lockyer-labs/github-actions-hacks@d8c6ba0b4215f5e1ea7df10ac4958cfa3df7c289 # main after v0.5.0 (untagged), reviewed 2026-12-12
-              if: runner.os == 'Linux'
               with:
                   docker: false
 
@@ -88,7 +78,7 @@ jobs:
             - name: Generate checksums
               run: |
                   cd release-assets
-                  sha256sum iglo.monitor-* > checksums-sha256.txt
+                  sha256sum iglo.monitor-linux-arm64 iglo.monitor-linux-x64 iglo.monitor-linux-x64-musl > checksums-sha256.txt
                   cat checksums-sha256.txt
 
             - name: Create release
@@ -99,5 +89,7 @@ jobs:
                   make_latest: ${{ contains(github.ref_name, '-') && 'false' || 'true' }}
                   fail_on_unmatched_files: true
                   files: |
-                      release-assets/iglo.monitor-*
+                      release-assets/iglo.monitor-linux-arm64
+                      release-assets/iglo.monitor-linux-x64
+                      release-assets/iglo.monitor-linux-x64-musl
                       release-assets/checksums-sha256.txt

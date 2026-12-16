@@ -14,13 +14,10 @@ Use `.github/workflows/release.yml` as the release implementation. Drive and ver
 - Use SemVer tags such as `v1.2.0`, `v1.2.0-beta.1`, or `v1.2.0-rc.1`.
 - Keep `package.json` version equal to the tag without the leading `v`.
 - Treat tags containing `-` as prereleases. The workflow must not mark them as latest.
-- Expect six binaries plus `checksums-sha256.txt`:
+- Expect three Linux binaries plus `checksums-sha256.txt`:
     - `iglo.monitor-linux-x64`
     - `iglo.monitor-linux-arm64`
     - `iglo.monitor-linux-x64-musl`
-    - `iglo.monitor-darwin-x64`
-    - `iglo.monitor-darwin-arm64`
-    - `iglo.monitor-windows-x64.exe`
 - Let GitHub generate release notes through `generate_release_notes: true` and inspect the published result.
 - Keep Bun as the only release runtime and `bun.lock` as the lockfile. Do not add npm, Node, Docker, or another distribution path.
 
@@ -35,7 +32,7 @@ Use `.github/workflows/release.yml` as the release implementation. Drive and ver
 ## 2. Prepare the version
 
 1. Update `package.json` to the exact release version.
-2. Run `bun run build` so the embedded frontend records the same version in `src/server/generated/embedded-assets.bundle.ts`.
+2. On a supported Linux host, run `bun run build` so the embedded frontend records the same version in `src/server/generated/embedded-assets.bundle.ts`.
 3. Inspect the generated diff. Confirm both backend and frontend expose the intended version and that no stale version remains.
 4. Do not manually edit generated asset contents.
 
@@ -77,8 +74,8 @@ Wait for the tag-triggered Release workflow to finish, then verify:
 - the release exists at `releases/tag/vVERSION`;
 - prerelease/latest state matches the version;
 - GitHub generated non-empty release notes;
-- all seven expected assets exist;
-- `checksums-sha256.txt` contains one entry for every binary;
+- exactly the four expected assets exist;
+- `checksums-sha256.txt` contains exactly one entry for each of the three Linux binaries and no other entries;
 - at least one downloaded binary matches its published SHA-256.
 
 ## Final report
