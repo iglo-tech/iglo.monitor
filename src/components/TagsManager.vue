@@ -174,7 +174,7 @@
 </template>
 
 <script>
-import { Modal } from "bootstrap";
+import { createModalPreservingFocus } from "@/util/modal-focus";
 import VueMultiselect from "vue-multiselect";
 import { colorOptions } from "@/util-frontend";
 import Tag from "@/components/Tag.vue";
@@ -213,7 +213,7 @@ export default {
     },
     data() {
         return {
-            /** @type {Modal | null} */
+            /** @type {import("bootstrap").Modal | null} */
             modal: null,
             /** @type {Tag[]} */
             existingTags: [],
@@ -375,7 +375,7 @@ export default {
         },
     },
     mounted() {
-        this.modal = new Modal(this.$refs.modal);
+        this.modal = createModalPreservingFocus(this.$refs.modal);
         this.getExistingTags();
     },
     beforeUnmount() {
