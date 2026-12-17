@@ -110,8 +110,7 @@ test.describe("Status Page", () => {
         const monitorId = Number(new URL(page.url()).pathname.split("/").at(-1));
         await page.goto(`./edit/${monitorId}`);
         await page.getByTestId("add-tag-button").click();
-        // Bootstrap focuses the dialog once its fade-in transition ends. A color dropdown
-        // opened before that loses focus and closes, so wait for that focus first.
+        // With no early interaction, Bootstrap should still focus the dialog.
         await expect(page.getByRole("dialog")).toBeFocused();
         await page.getByTestId("tag-name-input").fill(tagName);
         await page.getByTestId("tag-value-input").fill(tagValue);

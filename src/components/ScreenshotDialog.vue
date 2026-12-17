@@ -16,7 +16,7 @@
 </template>
 
 <script lang="ts">
-import { Modal } from "bootstrap";
+import { createModalPreservingFocus } from "@/util/modal-focus";
 
 export default {
     props: {
@@ -31,7 +31,7 @@ export default {
         };
     },
     mounted() {
-        this.modal = new Modal(this.$refs.modal);
+        this.modal = createModalPreservingFocus(this.$refs.modal);
     },
     methods: {
         show() {

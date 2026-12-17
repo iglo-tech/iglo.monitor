@@ -85,7 +85,7 @@
 </template>
 
 <script lang="ts">
-import { Modal } from "bootstrap";
+import { createModalPreservingFocus } from "@/util/modal-focus";
 import dayjs from "dayjs";
 import Datepicker from "@vuepic/vue-datepicker";
 import CopyableInput from "@/components/CopyableInput.vue";
@@ -125,8 +125,8 @@ export default {
     },
 
     mounted() {
-        this.keyaddmodal = new Modal(this.$refs.keyaddmodal);
-        this.keymodal = new Modal(this.$refs.keymodal);
+        this.keyaddmodal = createModalPreservingFocus(this.$refs.keyaddmodal);
+        this.keymodal = createModalPreservingFocus(this.$refs.keymodal);
         this.$refs.keyaddmodal.addEventListener("show.bs.modal", () => (this.keyaddmodalShowing = true));
         this.$refs.keyaddmodal.addEventListener("shown.bs.modal", () => (this.keyaddmodalShowing = false));
         this.$refs.keymodal.addEventListener("show.bs.modal", () => (this.keymodalShowing = true));
@@ -210,7 +210,7 @@ export default {
 
         /**
          * Hide a modal after an in-progress show transition has completed.
-         * @param {Modal|null} modal Bootstrap modal instance
+         * @param {import("bootstrap").Modal|null} modal Bootstrap modal instance
          * @param {HTMLElement} element Modal element
          * @returns {Promise<void>}
          */

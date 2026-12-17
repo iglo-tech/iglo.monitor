@@ -69,7 +69,7 @@
 </template>
 
 <script lang="ts">
-import { Modal } from "bootstrap";
+import { createModalPreservingFocus } from "@/util/modal-focus";
 import BadgeLinkGeneratorDialog from "@/components/BadgeLinkGeneratorDialog.vue";
 import { usePublicApi } from "@/composables/usePublicApi";
 
@@ -94,7 +94,7 @@ export default {
     computed: {},
 
     mounted() {
-        this.MonitorSettingDialog = new Modal(this.$refs.MonitorSettingDialog);
+        this.MonitorSettingDialog = createModalPreservingFocus(this.$refs.MonitorSettingDialog);
     },
 
     methods: {

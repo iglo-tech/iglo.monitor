@@ -72,7 +72,7 @@
 </template>
 
 <script>
-import { Modal } from "bootstrap";
+import { createModalPreservingFocus } from "@/util/modal-focus";
 import Confirm from "@/components/Confirm.vue";
 
 export default {
@@ -95,7 +95,7 @@ export default {
     },
 
     mounted() {
-        this.modal = new Modal(this.$refs.modal);
+        this.modal = createModalPreservingFocus(this.$refs.modal);
     },
     methods: {
         /**

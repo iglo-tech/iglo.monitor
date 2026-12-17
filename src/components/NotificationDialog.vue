@@ -110,7 +110,7 @@
 </template>
 
 <script>
-import { Modal } from "bootstrap";
+import { createModalPreservingFocus } from "@/util/modal-focus";
 
 import Confirm from "@/components/Confirm.vue";
 import NotificationFormList, { notificationProviderTypes } from "@/components/notifications";
@@ -183,7 +183,7 @@ export default {
         },
     },
     mounted() {
-        this.modal = new Modal(this.$refs.modal);
+        this.modal = createModalPreservingFocus(this.$refs.modal);
         this.$refs.modal.addEventListener("shown.bs.modal", this.focusFirstInput);
         this.$refs.modal.addEventListener("hidden.bs.modal", this.restoreFocus);
     },
@@ -238,7 +238,9 @@ export default {
         },
 
         focusFirstInput() {
-            this.$refs.firstInput?.focus();
+            if (document.activeElement === this.$refs.modal) {
+                this.$refs.firstInput?.focus();
+            }
         },
 
         restoreFocus() {

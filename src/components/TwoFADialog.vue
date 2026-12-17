@@ -125,7 +125,7 @@
 </template>
 
 <script lang="ts">
-import { Modal } from "bootstrap";
+import { createModalPreservingFocus } from "@/util/modal-focus";
 import Confirm from "@/components/Confirm.vue";
 import VueQrcode from "vue-qrcode";
 
@@ -148,7 +148,7 @@ export default {
         };
     },
     mounted() {
-        this.modal = new Modal(this.$refs.modal);
+        this.modal = createModalPreservingFocus(this.$refs.modal);
         this.getStatus();
     },
     beforeUnmount() {

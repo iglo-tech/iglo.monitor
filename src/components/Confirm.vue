@@ -25,7 +25,7 @@
 </template>
 
 <script>
-import { Modal } from "bootstrap";
+import { createModalPreservingFocus } from "@/util/modal-focus";
 
 export default {
     props: {
@@ -56,7 +56,7 @@ export default {
         modalShowing: false,
     }),
     mounted() {
-        this.modal = new Modal(this.$refs.modal);
+        this.modal = createModalPreservingFocus(this.$refs.modal);
         this.$refs.modal.addEventListener("show.bs.modal", () => (this.modalShowing = true));
         this.$refs.modal.addEventListener("shown.bs.modal", () => (this.modalShowing = false));
     },
