@@ -2,8 +2,13 @@
     "$schema": "https://docs.renovatebot.com/renovate-schema.json",
     "extends": ["config:recommended"],
     "dependencyDashboard": true,
+    "minimumReleaseAge": "14 days",
     "labels": ["dependencies"],
     "packageRules": [
+        {
+            "matchPackageNames": ["@types/bun"],
+            "minimumReleaseAge": "0 days"
+        },
         {
             "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
             "groupName": "non-major dependencies"
