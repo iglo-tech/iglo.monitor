@@ -213,7 +213,7 @@
 </template>
 
 <script lang="ts">
-import { Modal } from "bootstrap";
+import { createModalPreservingFocus } from "@/util/modal-focus";
 import CopyableInput from "@/components/CopyableInput.vue";
 import { badgeConstants } from "@/constants";
 import { usePublicApi } from "@/composables/usePublicApi";
@@ -326,7 +326,7 @@ export default {
     },
 
     mounted() {
-        this.BadgeGeneratorModal = new Modal(this.$refs.BadgeGeneratorModal);
+        this.BadgeGeneratorModal = createModalPreservingFocus(this.$refs.BadgeGeneratorModal);
     },
 
     methods: {
