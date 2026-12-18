@@ -10,7 +10,7 @@ permissions:
     contents: write
 
 env:
-    BUN_VERSION: "1.4.5"
+    BUN_VERSION: "1.5.0"
 
 jobs:
     build:
@@ -50,7 +50,7 @@ jobs:
                   if [[ "${{ matrix.target }}" == bun-linux-x64-musl ]]; then
                       # The compiler and its output both need a musl userspace.
                       native=(docker run --rm -v "$PWD:/work" -w /work
-                          oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b)
+                          oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645)
                   fi
                   binary="dist/releases/${{ matrix.asset_name }}"
                   "${native[@]}" bun install --frozen-lockfile
