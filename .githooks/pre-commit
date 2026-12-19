@@ -1,10 +1,10 @@
 #!/bin/sh
-# Pre-commit hook (fast gate, seconds): format staged files with oxfmt, then lint
+# Pre-commit hook (fast gate, seconds): format staged files with bun fmt, then lint
 # them with oxlint and stylelint. Lint errors block the commit; warnings do not.
 # The full gate runs before push: see .githooks/pre-push and scripts/verify.
 #
 # Prerequisites:
-# - `bun install` so node_modules/.bin/oxfmt is present
+# - `bun install` for the linters
 # - Bun (discovered automatically; override with BUN_BIN if needed)
 # - perl (for null-delimited staged-file filtering)
 #
@@ -16,12 +16,6 @@ set -eu
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
-
-oxfmt_cli="$root/node_modules/.bin/oxfmt"
-if [ ! -f "$oxfmt_cli" ]; then
-    echo "Error: oxfmt not found. Run 'bun install' in the repository root." >&2
-    exit 1
-fi
 
 . "$root/.githooks/lib.sh"
 
@@ -48,7 +42,7 @@ if [ ! -s "$list_file" ]; then
     exit 0
 fi
 
-xargs -0 "$bun" "$oxfmt_cli" --write < "$list_file"
+xargs -0 "$bun" fmt --no-script -- < "$list_file"
 xargs -0 git add -- < "$list_file"
 
 # Lint the staged files that the linters cover. Paths ignored by .gitignore or
