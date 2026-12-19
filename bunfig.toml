@@ -5,7 +5,7 @@ minimumReleaseAge = 1209600
 minimumReleaseAgeExcludes = ["@types/bun"]
 
 [run]
-# Run package.json scripts with Bun instead of Node (vite, playwright, tsc, stylelint).
+# Run package.json scripts with Bun instead of Node (vite, playwright, stylelint).
 bun = true
 # Tear down child processes if this process or its parent dies.
 noOrphans = true

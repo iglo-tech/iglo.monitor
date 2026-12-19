@@ -2,9 +2,8 @@
     "compileOnSave": true,
     "compilerOptions": {
         "ignoreDeprecations": "6.0",
-        "baseUrl": ".",
         "paths": {
-            "@/*": ["src/*"]
+            "@/*": ["./src/*"]
         },
         "allowSyntheticDefaultImports": true,
         "checkJs": false,
