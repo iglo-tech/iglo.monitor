@@ -2,7 +2,7 @@
     "name": "iglo.monitor",
     "short_name": "iglo.monitor",
     "description": "An easy-to-use self-hosted monitoring tool.",
-    "theme_color": "#5cdd8b",
+    "theme_color": "#7ee2a8",
     "start_url": "/",
     "background_color": "#fff",
     "display": "standalone",

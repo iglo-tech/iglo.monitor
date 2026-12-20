@@ -65,7 +65,7 @@ describe("startup memory benchmark harness", () => {
     test("runTrial cleans up the child process and fresh data directory", async () => {
         const result = await runTrial({
             name: "lifecycle",
-            command: () => [process.execPath, "-e", 'console.log("READY"); await new Promise(() => {});'],
+            command: () => [process.execPath, "-e", 'console.log("READY"); setInterval(() => {}, 1000);'],
             readiness: () => ({ kind: "stdout", marker: "READY" }),
             warmupMs: 1,
             timeoutMs: 2_000,
@@ -91,7 +91,7 @@ describe("startup memory benchmark harness", () => {
         await expect(
             runTrial({
                 name: "timeout",
-                command: () => [process.execPath, "-e", "await new Promise(() => {});"],
+                command: () => [process.execPath, "-e", "setInterval(() => {}, 1000);"],
                 readiness: () => ({ kind: "stdout", marker: "READY" }),
                 timeoutMs: 50,
                 measureMetrics: false,
@@ -103,14 +103,14 @@ describe("startup memory benchmark harness", () => {
         "runTrial force-kills a SIGTERM-ignoring process and its child",
         async () => {
             let childPid;
-            const childScript = 'process.on("SIGTERM", () => {}); await new Promise(() => {});';
+            const childScript = 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);';
             const parentScript = `
             const child = Bun.spawn([${JSON.stringify(process.execPath)}, "-e", ${JSON.stringify(childScript)}], {
                 stdio: ["ignore", "ignore", "ignore"],
             });
             console.log("READY CHILD=" + child.pid);
             process.on("SIGTERM", () => {});
-            await new Promise(() => {});
+            setInterval(() => {}, 1000);
         `;
 
             const result = await runTrial({

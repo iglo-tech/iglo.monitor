@@ -1,4 +1,4 @@
-# iglo.monitor translations
+# <img src="../../public/icon.svg" width="36" height="36" align="center" alt=""> iglo.monitor translations
 
 Translations live in this repository under `src/lang/`. The English catalog, `en.json`, defines the translation keys. Existing catalogs were inherited from Uptime Kuma; that project's Weblate instance does not manage iglo.monitor translations.
 

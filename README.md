@@ -1,4 +1,4 @@
-# iglo.monitor
+# <img src="public/icon.svg" width="36" height="36" align="center" alt=""> iglo.monitor
 
 **iglo.monitor is a lightweight, self-hosted monitoring application for websites, APIs, networks, and services.**
 
