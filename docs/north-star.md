@@ -59,6 +59,7 @@ Anything that needs much more than this is a non-goal. The answer is a different
 - Users, organizations, teams, roles, SSO, invitations, compliance-grade audit logs. (A bounded agent activity log is in scope, D15.)
 - Anything public-facing: status pages, public incidents, badges, embeddable widgets, subscriber notifications, Prometheus or other scrape endpoints. The inherited ones are removed (SCOPE-001, #192).
 - Team and corporate process: on-call schedules, escalation policies, acknowledgement workflows, SLA or uptime reports, post-mortems, incident notes or write-ups.
+- UI conveniences that duplicate what an AI agent can already do from a URL or through MCP, such as "copy fix prompt" buttons.
 - A general REST admin API. MCP is the machine interface (D14). Plain HTTP stays only where a protocol needs it: ingest, push, source-map upload.
 - Database backends other than SQLite. Columnar or external stores.
 - Performance tracing UI, span waterfalls, profiling, release health, crash-free sessions.
