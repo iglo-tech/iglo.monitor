@@ -50,6 +50,10 @@ const brotliCompress = promisify(zlib.brotliCompress);
 const version = packageJson.version;
 let rootCertificates;
 
+function parseJSONColumn(value, fallback) {
+    return (value ? JSON.parse(value) : null) ?? fallback;
+}
+
 function normalizeNumber(value, { error, integer = false, safeInteger = false, min, max }) {
     if (
         (typeof value !== "number" && typeof value !== "string") ||
@@ -289,7 +293,7 @@ class Monitor extends BeanModel {
             expectedValue: this.expectedValue,
             system_service_name: this.system_service_name,
             kafkaProducerTopic: this.kafkaProducerTopic,
-            kafkaProducerBrokers: JSON.parse(this.kafkaProducerBrokers),
+            kafkaProducerBrokers: parseJSONColumn(this.kafkaProducerBrokers, []),
             kafkaProducerSsl: this.getKafkaProducerSsl(),
             kafkaProducerAllowAutoTopicCreation: this.getKafkaProducerAllowAutoTopicCreation(),
             kafkaProducerMessage: this.kafkaProducerMessage,
@@ -301,8 +305,8 @@ class Monitor extends BeanModel {
             jsonPathOperator: this.jsonPathOperator,
             snmpVersion: this.snmpVersion,
             smtpSecurity: this.smtpSecurity,
-            rabbitmqNodes: JSON.parse(this.rabbitmqNodes),
-            conditions: JSON.parse(this.conditions),
+            rabbitmqNodes: parseJSONColumn(this.rabbitmqNodes, []),
+            conditions: parseJSONColumn(this.conditions, []),
             ipFamily: this.ipFamily,
             expectedTlsAlert: this.expected_tls_alert,
 
@@ -347,7 +351,7 @@ class Monitor extends BeanModel {
                 tlsCa: this.tlsCa,
                 tlsCert: this.tlsCert,
                 tlsKey: this.tlsKey,
-                kafkaProducerSaslOptions: JSON.parse(this.kafkaProducerSaslOptions),
+                kafkaProducerSaslOptions: parseJSONColumn(this.kafkaProducerSaslOptions, { mechanism: "None" }),
                 rabbitmqUsername: this.rabbitmqUsername,
                 rabbitmqPassword: this.rabbitmqPassword,
             };
