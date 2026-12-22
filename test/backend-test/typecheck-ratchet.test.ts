@@ -9,6 +9,7 @@ import {
     readCheck,
     readStrictDirectories,
     regressions,
+    runCheck,
 } from "../../scripts/typecheck/ratchet";
 
 describe("typecheck ratchet", () => {
@@ -39,6 +40,18 @@ describe("typecheck ratchet", () => {
         expect(readCheck("bun", bunError, "", 1, null).diagnostics.size).toBe(1);
         expect(() => readCheck("bun", bunError, "", 2, null)).toThrow("bun failed");
         expect(() => readCheck("bun", bunError, "", 0, null)).toThrow("bun failed");
+    });
+
+    test("keeps all diagnostics when a checker writes a large response and exits", async () => {
+        const childCode = `
+            const lines = Array.from({ length: 2000 }, (_, i) =>
+                "src/App.vue(" + (i + 1) + ",1): error TS2339: " + "x".repeat(750) + "\\n");
+            process.stdout.write(lines.join(""));
+            process.exit(2);
+        `;
+        const result = await runCheck("vue-tsc", ["-e", childCode]);
+        expect(result.diagnostics.size).toBe(2000);
+        expect(result.diagnostics.get("src/App.vue:2000:1:TS2339")).toBe("src/App.vue");
     });
 
     test("rejects files that neither project checks and JavaScript outside the allowlist", () => {

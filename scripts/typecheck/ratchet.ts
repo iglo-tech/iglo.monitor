@@ -1,6 +1,7 @@
 import { lstatSync } from "node:fs";
-import { lstat } from "node:fs/promises";
-import { relative } from "node:path";
+import { lstat, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
 import { parse } from "@vue/compiler-sfc";
 import ts from "typescript";
 
@@ -113,14 +114,18 @@ export function readCheck(
     return { diagnostics, files };
 }
 
-async function check(tool: "bun" | "vue-tsc", args: string[]): Promise<CheckResult> {
-    const child = Bun.spawn([process.execPath, ...args], { stdout: "pipe", stderr: "pipe" });
-    const [stdout, stderr, status] = await Promise.all([
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-        child.exited,
-    ]);
-    return readCheck(tool, stdout, stderr, status, child.signalCode);
+export async function runCheck(tool: "bun" | "vue-tsc", args: string[]): Promise<CheckResult> {
+    const directory = await mkdtemp(join(tmpdir(), "iglo-typecheck-"));
+    try {
+        // A Bun child can drop queued pipe writes when it exits after emitting diagnostics.
+        const stdout = Bun.file(join(directory, "stdout"));
+        const stderr = Bun.file(join(directory, "stderr"));
+        const child = Bun.spawn([process.execPath, ...args], { stdout, stderr });
+        const status = await child.exited;
+        return readCheck(tool, await stdout.text(), await stderr.text(), status, child.signalCode);
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
 }
 
 export async function readStrictDirectories(contents: string): Promise<string[]> {
@@ -179,9 +184,9 @@ async function collect(): Promise<Baseline> {
     const bunCheck = ["check", "--no-script", "--strict", "--no-pretty", "--all", "--listFiles", "--project"];
     const [nocheckFiles, root, backend, vue, allowedJavaScript] = await Promise.all([
         ignored,
-        check("bun", [...bunCheck, "tsconfig.json"]),
-        check("bun", [...bunCheck, "tsconfig-backend.json"]),
-        check("vue-tsc", [
+        runCheck("bun", [...bunCheck, "tsconfig.json"]),
+        runCheck("bun", [...bunCheck, "tsconfig-backend.json"]),
+        runCheck("vue-tsc", [
             "node_modules/vue-tsc/bin/vue-tsc.js",
             "--project",
             "tsconfig-vue.json",
