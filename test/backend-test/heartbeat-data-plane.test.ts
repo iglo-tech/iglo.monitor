@@ -246,11 +246,11 @@ describe("heartbeat data plane", () => {
         expect(await data.latest(2)).not.toBeNull();
     });
 
-    test("keeps clear socket acknowledgements and monitor restart ordering", async () => {
+    test("clear socket acknowledgements follow stop, clear, restart and the list emission", async () => {
         const { data, server, store } = await createRuntime("clear-socket");
         const handlers = {};
         const emitted = [];
-        const lifecycle = [];
+        const trace = [];
         const socket = {
             userID: 1,
             emit: (...args) => emitted.push(args),
@@ -258,47 +258,57 @@ describe("heartbeat data plane", () => {
                 handlers[event] = handler;
             },
         };
-        const runningMonitor = {
+        for (const method of ["clearEvents", "clearMonitor", "clearAll"]) {
+            const original = data[method].bind(data);
+            data[method] = async (...args) => {
+                trace.push(`clear:${method}`);
+                return original(...args);
+            };
+        }
+        server.monitorList[1] = {
             id: 1,
             user_id: 1,
             active: 1,
-            stop: async () => lifecycle.push("stop"),
+            stop: async () => {
+                trace.push("stop");
+            },
         };
-        server.monitorList[1] = runningMonitor;
         const io = {
             to: () => ({
-                emit: (...args) => emitted.push(args),
+                emit: (...args) => {
+                    trace.push(`emit:${args[0]}`);
+                    emitted.push(args);
+                },
             }),
         };
-
         clearSocketHandler(socket, data, io, server, async (userID, monitorID) => {
-            lifecycle.push(["restart", userID, monitorID]);
+            trace.push(`restart:${userID}:${monitorID}`);
         });
+        const ack = (event) => (result) => trace.push(`ack:${event}:${JSON.stringify(result)}`);
 
         await data.write(heartbeat(store, { msg: "event" }));
-        let response;
-        await handlers.clearEvents(1, (result) => {
-            response = result;
-        });
-        expect(response).toEqual({ ok: true });
+        await handlers.clearEvents(1, ack("clearEvents"));
+        expect(trace).toEqual(["clear:clearEvents", 'ack:clearEvents:{"ok":true}']);
         expect((await data.latest(1)).toJSON()).toMatchObject({ msg: "", important: 0 });
 
+        trace.length = 0;
         await data.write(heartbeat(store, { msg: "heartbeat" }));
-        await handlers.clearHeartbeats(1, (result) => {
-            response = result;
-        });
-        expect(response).toEqual({ ok: true });
+        await handlers.clearHeartbeats(1, ack("clearHeartbeats"));
+        expect(trace).toEqual([
+            "stop",
+            "clear:clearMonitor",
+            "restart:1:1",
+            "emit:heartbeatList",
+            'ack:clearHeartbeats:{"ok":true}',
+        ]);
         expect(await data.list(1)).toEqual([]);
-        expect(lifecycle).toEqual(["stop", ["restart", 1, 1]]);
         expect(emitted).toContainEqual(["heartbeatList", 1, [], true]);
 
+        trace.length = 0;
         await data.write(heartbeat(store, { msg: "statistics" }));
-        await handlers.clearStatistics((result) => {
-            response = result;
-        });
-        expect(response).toEqual({ ok: true });
+        await handlers.clearStatistics(ack("clearStatistics"));
+        expect(trace).toEqual(["stop", "clear:clearAll", "restart:1:1", 'ack:clearStatistics:{"ok":true}']);
         expect(await data.list(1)).toEqual([]);
-        expect(lifecycle).toEqual(["stop", ["restart", 1, 1], "stop", ["restart", 1, 1]]);
     });
 
     test("filters recent heartbeat reads by the authenticated owner", async () => {

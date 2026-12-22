@@ -1,11 +1,28 @@
+import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { sendHeartbeatList } from "@/server/client";
+import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { log } from "@/server/logger";
 import { clearWithStoppedMonitors } from "@/server/monitor-clear";
 import { checkLogin } from "@/server/socket-auth";
 
+type ClearUserID = number | null;
+
+type ClearAck = { ok: true } | { ok: false; msg: unknown };
+
+type ClearCallback = (ack: ClearAck) => void;
+
+type ClearSocket = {
+    userID: ClearUserID;
+    on(
+        event: "clearEvents" | "clearHeartbeats",
+        listener: (monitorID: number, callback: ClearCallback) => Promise<void>
+    ): unknown;
+    on(event: "clearStatistics", listener: (callback: ClearCallback) => Promise<void>): unknown;
+};
+
 type ClearableMonitor = {
     id: number;
-    user_id: number;
+    user_id: ClearUserID;
     active: number;
     stop: () => Promise<void>;
 };
@@ -13,6 +30,22 @@ type ClearableMonitor = {
 type ClearableServer = {
     monitorList: Record<number, ClearableMonitor>;
 };
+
+type ClearRestart = (userID: ClearUserID, monitorID: number) => Promise<void>;
+
+/**
+ * Returns the `message` of a thrown value exactly as `error.message` would, without a cast. `null` and `undefined`
+ * throw here, as the property read did before, so no acknowledgement is sent for them.
+ */
+function errorMessage(error: unknown): unknown {
+    if (error === null || error === undefined) {
+        throw error;
+    }
+    if (typeof error !== "object" && typeof error !== "function") {
+        return undefined;
+    }
+    return Reflect.get(error, "message");
+}
 
 /**
  * Register socket events that clear monitor history and statistics.
@@ -23,7 +56,13 @@ type ClearableServer = {
  * @param server Runtime server owning monitor state
  * @param restartMonitor Existing monitor restart capability
  */
-export function clearSocketHandler(socket, heartbeatData, io, server: ClearableServer, restartMonitor) {
+export function clearSocketHandler(
+    socket: ClearSocket,
+    heartbeatData: HeartbeatDataPlane,
+    io: BunRealtimeAdapter,
+    server: ClearableServer,
+    restartMonitor: ClearRestart
+): void {
     socket.on("clearEvents", async (monitorID, callback) => {
         try {
             checkLogin(socket);
@@ -35,10 +74,10 @@ export function clearSocketHandler(socket, heartbeatData, io, server: ClearableS
             callback({
                 ok: true,
             });
-        } catch (e) {
+        } catch (e: unknown) {
             callback({
                 ok: false,
-                msg: e.message,
+                msg: errorMessage(e),
             });
         }
     });
@@ -54,7 +93,7 @@ export function clearSocketHandler(socket, heartbeatData, io, server: ClearableS
             await clearWithStoppedMonitors(
                 ownedMonitors,
                 () => heartbeatData.clearMonitor(socket.userID, monitorID),
-                (runningMonitor) => restartMonitor(socket.userID, runningMonitor.id)
+                (runningMonitor: ClearableMonitor) => restartMonitor(socket.userID, runningMonitor.id)
             );
 
             await sendHeartbeatList(heartbeatData, io, socket, monitorID, true, true);
@@ -62,10 +101,10 @@ export function clearSocketHandler(socket, heartbeatData, io, server: ClearableS
             callback({
                 ok: true,
             });
-        } catch (e) {
+        } catch (e: unknown) {
             callback({
                 ok: false,
-                msg: e.message,
+                msg: errorMessage(e),
             });
         }
     });
@@ -82,16 +121,16 @@ export function clearSocketHandler(socket, heartbeatData, io, server: ClearableS
             await clearWithStoppedMonitors(
                 ownedMonitors,
                 () => heartbeatData.clearAll(socket.userID),
-                (monitor) => restartMonitor(socket.userID, monitor.id)
+                (monitor: ClearableMonitor) => restartMonitor(socket.userID, monitor.id)
             );
 
             callback({
                 ok: true,
             });
-        } catch (e) {
+        } catch (e: unknown) {
             callback({
                 ok: false,
-                msg: e.message,
+                msg: errorMessage(e),
             });
         }
     });
