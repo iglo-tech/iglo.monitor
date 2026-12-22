@@ -59,14 +59,14 @@ xargs -0 "$bun" fmt --no-script -- < "$list_file"
 xargs -0 git add -- < "$list_file"
 
 # Lint the staged files that the linters cover. Paths ignored by .gitignore or
-# .oxlintrc.json are skipped by the linters themselves.
+# oxlint.config.ts are skipped by the linters themselves.
 js_list="$scratch/js"
 css_list="$scratch/css"
 perl -0ne 'for my $f (split(/\0/, $_, -1)) { print "$f\0" if $f =~ /\.(js|ts|vue)$/i }' < "$list_file" > "$js_list"
 perl -0ne 'for my $f (split(/\0/, $_, -1)) { print "$f\0" if $f =~ /\.(vue|css|scss)$/i }' < "$list_file" > "$css_list"
 
 if [ -s "$js_list" ]; then
-    xargs -0 "$bun" "$root/node_modules/.bin/oxlint" --config ./.oxlintrc.json --ignore-path .gitignore --quiet < "$js_list" || {
+    xargs -0 "$bun" "$root/node_modules/.bin/oxlint" --config ./oxlint.config.ts --ignore-path .gitignore --quiet < "$js_list" || {
         echo "pre-commit: oxlint found errors in staged files. Fix them, or run 'bun run lint:js:fix'." >&2
         exit 1
     }
