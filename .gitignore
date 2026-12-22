@@ -30,3 +30,4 @@ extra/exe-builder/obj
 # Build source maps emitted at repo root
 server.js.map
 *.js.map
+/iglo.monitor.map
