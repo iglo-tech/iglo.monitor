@@ -1,0 +1,2585 @@
+{
+    "note": "Interleaved startup-memory.ts runs of origin/main (side main, aa02c370) and the PR branch (side branch, fd70ff44). Both trees extracted to equal-length paths and built with the same bun run build. Reports as printed by the script; gitSha is empty because the extracted archives are not git checkouts.",
+    "runs": [
+        {
+            "label": "main-4",
+            "side": "main",
+            "variantFilter": "all",
+            "report": {
+                "schema": 1,
+                "measuredAt": "2026-12-22T13:00:42.282Z",
+                "bunVersion": "1.5.0",
+                "os": "linux 7.0.0-48-generic",
+                "arch": "x64",
+                "gitSha": "",
+                "baselineSha": null,
+                "trials": 5,
+                "warmupMs": 1000,
+                "timeoutMs": 30000,
+                "metrics": {
+                    "rss": "external process RSS in KiB (macOS/Linux)",
+                    "physicalFootprint": "unavailable (macOS only)"
+                },
+                "note": "Application variants use external RSS/footprint and existing GET / readiness. Synthetic variants also report Bun runtime metrics; those are separate metrics and are not application measurements. Results are a single-host baseline and must not be compared across hosts.",
+                "variants": [
+                    {
+                        "name": "minimal-bun",
+                        "synthetic": true,
+                        "trials": [
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16396,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14393344,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2971648
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 52,
+                                "rssKb": 16412,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14393344,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2767872
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16388,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14389248,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2789376
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16368,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14381056,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2724864
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16384,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14393344,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2718720
+                                },
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 50,
+                            "rssKb": 16388,
+                            "footprintBytes": null
+                        }
+                    },
+                    {
+                        "name": "minimal-bun-serve",
+                        "synthetic": true,
+                        "trials": [
+                            {
+                                "readinessMs": 51,
+                                "rssKb": 18440,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2886656
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 54,
+                                "rssKb": 18300,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15245312,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2838528
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 52,
+                                "rssKb": 18296,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15245312,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2835456
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 51,
+                                "rssKb": 18324,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15257600,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2774016
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 51,
+                                "rssKb": 18432,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15314944,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2719744
+                                },
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 51,
+                            "rssKb": 18324,
+                            "footprintBytes": null
+                        }
+                    },
+                    {
+                        "name": "source-backend",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 153,
+                                "rssKb": 49256,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 155,
+                                "rssKb": 49220,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 154,
+                                "rssKb": 49200,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 154,
+                                "rssKb": 48760,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 153,
+                                "rssKb": 48644,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 154,
+                            "rssKb": 49200,
+                            "footprintBytes": null
+                        }
+                    },
+                    {
+                        "name": "compiled-binary",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 63728,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 104,
+                                "rssKb": 63712,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 63144,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 108,
+                                "rssKb": 63260,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 63336,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 103,
+                            "rssKb": 63336,
+                            "footprintBytes": null
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "label": "branch-4",
+            "side": "branch",
+            "variantFilter": "all",
+            "report": {
+                "schema": 1,
+                "measuredAt": "2026-12-22T13:01:28.236Z",
+                "bunVersion": "1.5.0",
+                "os": "linux 7.0.0-48-generic",
+                "arch": "x64",
+                "gitSha": "",
+                "baselineSha": null,
+                "trials": 5,
+                "warmupMs": 1000,
+                "timeoutMs": 30000,
+                "metrics": {
+                    "rss": "external process RSS in KiB (macOS/Linux)",
+                    "physicalFootprint": "unavailable (macOS only)"
+                },
+                "note": "Application variants use external RSS/footprint and existing GET / readiness. Synthetic variants also report Bun runtime metrics; those are separate metrics and are not application measurements. Results are a single-host baseline and must not be compared across hosts.",
+                "variants": [
+                    {
+                        "name": "minimal-bun",
+                        "synthetic": true,
+                        "trials": [
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16468,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14528512,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2766848
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 58,
+                                "rssKb": 16388,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14393344,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2481152
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16376,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14262272,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2491392
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16432,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14393344,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2491392
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 51,
+                                "rssKb": 16376,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14393344,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2433024
+                                },
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 50,
+                            "rssKb": 16388,
+                            "footprintBytes": null
+                        }
+                    },
+                    {
+                        "name": "minimal-bun-serve",
+                        "synthetic": true,
+                        "trials": [
+                            {
+                                "readinessMs": 53,
+                                "rssKb": 18380,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2513920
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 51,
+                                "rssKb": 18368,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15249408,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2519040
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 51,
+                                "rssKb": 18380,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15245312,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2551808
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 51,
+                                "rssKb": 18380,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2627584
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 55,
+                                "rssKb": 18364,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2765824
+                                },
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 51,
+                            "rssKb": 18380,
+                            "footprintBytes": null
+                        }
+                    },
+                    {
+                        "name": "source-backend",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 156,
+                                "rssKb": 50996,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 153,
+                                "rssKb": 50728,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 104,
+                                "rssKb": 49664,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 153,
+                                "rssKb": 48948,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 153,
+                                "rssKb": 50724,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 153,
+                            "rssKb": 50724,
+                            "footprintBytes": null
+                        }
+                    },
+                    {
+                        "name": "compiled-binary",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 105,
+                                "rssKb": 65224,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 65276,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 106,
+                                "rssKb": 65004,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 65316,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 65184,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 103,
+                            "rssKb": 65224,
+                            "footprintBytes": null
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "label": "main-5",
+            "side": "main",
+            "variantFilter": "all",
+            "report": {
+                "schema": 1,
+                "measuredAt": "2026-12-22T13:02:14.401Z",
+                "bunVersion": "1.5.0",
+                "os": "linux 7.0.0-48-generic",
+                "arch": "x64",
+                "gitSha": "",
+                "baselineSha": null,
+                "trials": 5,
+                "warmupMs": 1000,
+                "timeoutMs": 30000,
+                "metrics": {
+                    "rss": "external process RSS in KiB (macOS/Linux)",
+                    "physicalFootprint": "unavailable (macOS only)"
+                },
+                "note": "Application variants use external RSS/footprint and existing GET / readiness. Synthetic variants also report Bun runtime metrics; those are separate metrics and are not application measurements. Results are a single-host baseline and must not be compared across hosts.",
+                "variants": [
+                    {
+                        "name": "minimal-bun",
+                        "synthetic": true,
+                        "trials": [
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16436,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14327808,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2999296
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16404,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14393344,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2991104
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16452,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14393344,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2722816
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16392,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14397440,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2649088
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16384,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14393344,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2581504
+                                },
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 50,
+                            "rssKb": 16404,
+                            "footprintBytes": null
+                        }
+                    },
+                    {
+                        "name": "minimal-bun-serve",
+                        "synthetic": true,
+                        "trials": [
+                            {
+                                "readinessMs": 52,
+                                "rssKb": 18368,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2643968
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 51,
+                                "rssKb": 18300,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15237120,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2677760
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 53,
+                                "rssKb": 18348,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2289664
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 54,
+                                "rssKb": 18360,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2255872
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 51,
+                                "rssKb": 18368,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2251776
+                                },
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 52,
+                            "rssKb": 18360,
+                            "footprintBytes": null
+                        }
+                    },
+                    {
+                        "name": "source-backend",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 167,
+                                "rssKb": 49136,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 155,
+                                "rssKb": 49412,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 171,
+                                "rssKb": 48668,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 170,
+                                "rssKb": 49032,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 213,
+                                "rssKb": 49228,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 170,
+                            "rssKb": 49136,
+                            "footprintBytes": null
+                        }
+                    },
+                    {
+                        "name": "compiled-binary",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 104,
+                                "rssKb": 63332,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 64120,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 63440,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 63248,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 63480,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 102,
+                            "rssKb": 63440,
+                            "footprintBytes": null
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "label": "branch-5",
+            "side": "branch",
+            "variantFilter": "all",
+            "report": {
+                "schema": 1,
+                "measuredAt": "2026-12-22T13:03:01.122Z",
+                "bunVersion": "1.5.0",
+                "os": "linux 7.0.0-48-generic",
+                "arch": "x64",
+                "gitSha": "",
+                "baselineSha": null,
+                "trials": 5,
+                "warmupMs": 1000,
+                "timeoutMs": 30000,
+                "metrics": {
+                    "rss": "external process RSS in KiB (macOS/Linux)",
+                    "physicalFootprint": "unavailable (macOS only)"
+                },
+                "note": "Application variants use external RSS/footprint and existing GET / readiness. Synthetic variants also report Bun runtime metrics; those are separate metrics and are not application measurements. Results are a single-host baseline and must not be compared across hosts.",
+                "variants": [
+                    {
+                        "name": "minimal-bun",
+                        "synthetic": true,
+                        "trials": [
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16400,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14393344,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2707456
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16476,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14389248,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2717696
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 52,
+                                "rssKb": 16388,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14393344,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2712576
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16380,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14393344,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2712576
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16456,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14528512,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2717696
+                                },
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 50,
+                            "rssKb": 16400,
+                            "footprintBytes": null
+                        }
+                    },
+                    {
+                        "name": "minimal-bun-serve",
+                        "synthetic": true,
+                        "trials": [
+                            {
+                                "readinessMs": 53,
+                                "rssKb": 18344,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2783232
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 57,
+                                "rssKb": 18372,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2787328
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 54,
+                                "rssKb": 18372,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2779136
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 51,
+                                "rssKb": 18352,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2717696
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 52,
+                                "rssKb": 18356,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2721792
+                                },
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 53,
+                            "rssKb": 18356,
+                            "footprintBytes": null
+                        }
+                    },
+                    {
+                        "name": "source-backend",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 163,
+                                "rssKb": 50924,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 245,
+                                "rssKb": 49652,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 313,
+                                "rssKb": 48644,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 331,
+                                "rssKb": 50812,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 218,
+                                "rssKb": 50872,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 245,
+                            "rssKb": 50812,
+                            "footprintBytes": null
+                        }
+                    },
+                    {
+                        "name": "compiled-binary",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 104,
+                                "rssKb": 65008,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 114,
+                                "rssKb": 65220,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 154,
+                                "rssKb": 65148,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 105,
+                                "rssKb": 65120,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 65100,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 105,
+                            "rssKb": 65120,
+                            "footprintBytes": null
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "label": "main-6",
+            "side": "main",
+            "variantFilter": "all",
+            "report": {
+                "schema": 1,
+                "measuredAt": "2026-12-22T13:03:47.585Z",
+                "bunVersion": "1.5.0",
+                "os": "linux 7.0.0-48-generic",
+                "arch": "x64",
+                "gitSha": "",
+                "baselineSha": null,
+                "trials": 5,
+                "warmupMs": 1000,
+                "timeoutMs": 30000,
+                "metrics": {
+                    "rss": "external process RSS in KiB (macOS/Linux)",
+                    "physicalFootprint": "unavailable (macOS only)"
+                },
+                "note": "Application variants use external RSS/footprint and existing GET / readiness. Synthetic variants also report Bun runtime metrics; those are separate metrics and are not application measurements. Results are a single-host baseline and must not be compared across hosts.",
+                "variants": [
+                    {
+                        "name": "minimal-bun",
+                        "synthetic": true,
+                        "trials": [
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16308,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14389248,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2523136
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16392,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14393344,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2594816
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16380,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14389248,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2593792
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16384,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14389248,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2597888
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 52,
+                                "rssKb": 16388,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14397440,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2573312
+                                },
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 50,
+                            "rssKb": 16384,
+                            "footprintBytes": null
+                        }
+                    },
+                    {
+                        "name": "minimal-bun-serve",
+                        "synthetic": true,
+                        "trials": [
+                            {
+                                "readinessMs": 57,
+                                "rssKb": 18440,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15314944,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2656256
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 54,
+                                "rssKb": 18324,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15257600,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2492416
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 51,
+                                "rssKb": 18376,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2544640
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 51,
+                                "rssKb": 18424,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15314944,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2497536
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 60,
+                                "rssKb": 18384,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2448384
+                                },
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 54,
+                            "rssKb": 18384,
+                            "footprintBytes": null
+                        }
+                    },
+                    {
+                        "name": "source-backend",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 222,
+                                "rssKb": 48720,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 207,
+                                "rssKb": 49308,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 211,
+                                "rssKb": 51056,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 154,
+                                "rssKb": 48784,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 213,
+                                "rssKb": 48784,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 211,
+                            "rssKb": 48784,
+                            "footprintBytes": null
+                        }
+                    },
+                    {
+                        "name": "compiled-binary",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 63472,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 101,
+                                "rssKb": 63432,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 63492,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 155,
+                                "rssKb": 63244,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 63296,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 103,
+                            "rssKb": 63432,
+                            "footprintBytes": null
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "label": "branch-6",
+            "side": "branch",
+            "variantFilter": "all",
+            "report": {
+                "schema": 1,
+                "measuredAt": "2026-12-22T13:04:33.295Z",
+                "bunVersion": "1.5.0",
+                "os": "linux 7.0.0-48-generic",
+                "arch": "x64",
+                "gitSha": "",
+                "baselineSha": null,
+                "trials": 5,
+                "warmupMs": 1000,
+                "timeoutMs": 30000,
+                "metrics": {
+                    "rss": "external process RSS in KiB (macOS/Linux)",
+                    "physicalFootprint": "unavailable (macOS only)"
+                },
+                "note": "Application variants use external RSS/footprint and existing GET / readiness. Synthetic variants also report Bun runtime metrics; those are separate metrics and are not application measurements. Results are a single-host baseline and must not be compared across hosts.",
+                "variants": [
+                    {
+                        "name": "minimal-bun",
+                        "synthetic": true,
+                        "trials": [
+                            {
+                                "readinessMs": 51,
+                                "rssKb": 16392,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14393344,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2589696
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16388,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14393344,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2579456
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16404,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14393344,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2601984
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16392,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14393344,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2554880
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 50,
+                                "rssKb": 16492,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 14262272,
+                                    "heapUsedBytes": 514048,
+                                    "unsafeMemoryFootprintBytes": 2606080
+                                },
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 50,
+                            "rssKb": 16392,
+                            "footprintBytes": null
+                        }
+                    },
+                    {
+                        "name": "minimal-bun-serve",
+                        "synthetic": true,
+                        "trials": [
+                            {
+                                "readinessMs": 51,
+                                "rssKb": 18376,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2672640
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 51,
+                                "rssKb": 18364,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2573312
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 51,
+                                "rssKb": 18356,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15261696,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2576384
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 51,
+                                "rssKb": 18404,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2580480
+                                },
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 51,
+                                "rssKb": 18360,
+                                "footprintBytes": null,
+                                "synthetic": {
+                                    "processRssBytes": 15310848,
+                                    "heapUsedBytes": 497664,
+                                    "unsafeMemoryFootprintBytes": 2580480
+                                },
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 51,
+                            "rssKb": 18364,
+                            "footprintBytes": null
+                        }
+                    },
+                    {
+                        "name": "source-backend",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 155,
+                                "rssKb": 48812,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 112,
+                                "rssKb": 49296,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 49364,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 105,
+                                "rssKb": 51336,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 155,
+                                "rssKb": 49348,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 112,
+                            "rssKb": 49348,
+                            "footprintBytes": null
+                        }
+                    },
+                    {
+                        "name": "compiled-binary",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 153,
+                                "rssKb": 61668,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 101,
+                                "rssKb": 61480,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 61860,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 61592,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 101,
+                                "rssKb": 61764,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 102,
+                            "rssKb": 61668,
+                            "footprintBytes": null
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "label": "src-main-1",
+            "side": "main",
+            "variantFilter": "source-backend",
+            "report": {
+                "schema": 1,
+                "measuredAt": "2026-12-22T13:05:19.412Z",
+                "bunVersion": "1.5.0",
+                "os": "linux 7.0.0-48-generic",
+                "arch": "x64",
+                "gitSha": "",
+                "baselineSha": null,
+                "trials": 8,
+                "warmupMs": 1000,
+                "timeoutMs": 30000,
+                "metrics": {
+                    "rss": "external process RSS in KiB (macOS/Linux)",
+                    "physicalFootprint": "unavailable (macOS only)"
+                },
+                "note": "Application variants use external RSS/footprint and existing GET / readiness. Synthetic variants also report Bun runtime metrics; those are separate metrics and are not application measurements. Results are a single-host baseline and must not be compared across hosts.",
+                "variants": [
+                    {
+                        "name": "source-backend",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 154,
+                                "rssKb": 49320,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 153,
+                                "rssKb": 49092,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 105,
+                                "rssKb": 49620,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 156,
+                                "rssKb": 48508,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 254,
+                                "rssKb": 51000,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 203,
+                                "rssKb": 50996,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 152,
+                                "rssKb": 49572,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 153,
+                                "rssKb": 51092,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 153.5,
+                            "rssKb": 49596,
+                            "footprintBytes": null
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "label": "src-branch-1",
+            "side": "branch",
+            "variantFilter": "source-backend",
+            "report": {
+                "schema": 1,
+                "measuredAt": "2026-12-22T13:05:48.455Z",
+                "bunVersion": "1.5.0",
+                "os": "linux 7.0.0-48-generic",
+                "arch": "x64",
+                "gitSha": "",
+                "baselineSha": null,
+                "trials": 8,
+                "warmupMs": 1000,
+                "timeoutMs": 30000,
+                "metrics": {
+                    "rss": "external process RSS in KiB (macOS/Linux)",
+                    "physicalFootprint": "unavailable (macOS only)"
+                },
+                "note": "Application variants use external RSS/footprint and existing GET / readiness. Synthetic variants also report Bun runtime metrics; those are separate metrics and are not application measurements. Results are a single-host baseline and must not be compared across hosts.",
+                "variants": [
+                    {
+                        "name": "source-backend",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 154,
+                                "rssKb": 50960,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 170,
+                                "rssKb": 50764,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 156,
+                                "rssKb": 48748,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 157,
+                                "rssKb": 48900,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 211,
+                                "rssKb": 48628,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 155,
+                                "rssKb": 48612,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 120,
+                                "rssKb": 49120,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 159,
+                                "rssKb": 50944,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 156.5,
+                            "rssKb": 49010,
+                            "footprintBytes": null
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "label": "src-main-2",
+            "side": "main",
+            "variantFilter": "source-backend",
+            "report": {
+                "schema": 1,
+                "measuredAt": "2026-12-22T13:06:17.170Z",
+                "bunVersion": "1.5.0",
+                "os": "linux 7.0.0-48-generic",
+                "arch": "x64",
+                "gitSha": "",
+                "baselineSha": null,
+                "trials": 8,
+                "warmupMs": 1000,
+                "timeoutMs": 30000,
+                "metrics": {
+                    "rss": "external process RSS in KiB (macOS/Linux)",
+                    "physicalFootprint": "unavailable (macOS only)"
+                },
+                "note": "Application variants use external RSS/footprint and existing GET / readiness. Synthetic variants also report Bun runtime metrics; those are separate metrics and are not application measurements. Results are a single-host baseline and must not be compared across hosts.",
+                "variants": [
+                    {
+                        "name": "source-backend",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 49700,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 49596,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 157,
+                                "rssKb": 48480,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 49304,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 153,
+                                "rssKb": 48856,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 206,
+                                "rssKb": 48872,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 204,
+                                "rssKb": 49020,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 156,
+                                "rssKb": 50416,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 154.5,
+                            "rssKb": 49162,
+                            "footprintBytes": null
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "label": "src-branch-2",
+            "side": "branch",
+            "variantFilter": "source-backend",
+            "report": {
+                "schema": 1,
+                "measuredAt": "2026-12-22T13:06:46.249Z",
+                "bunVersion": "1.5.0",
+                "os": "linux 7.0.0-48-generic",
+                "arch": "x64",
+                "gitSha": "",
+                "baselineSha": null,
+                "trials": 8,
+                "warmupMs": 1000,
+                "timeoutMs": 30000,
+                "metrics": {
+                    "rss": "external process RSS in KiB (macOS/Linux)",
+                    "physicalFootprint": "unavailable (macOS only)"
+                },
+                "note": "Application variants use external RSS/footprint and existing GET / readiness. Synthetic variants also report Bun runtime metrics; those are separate metrics and are not application measurements. Results are a single-host baseline and must not be compared across hosts.",
+                "variants": [
+                    {
+                        "name": "source-backend",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 166,
+                                "rssKb": 50988,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 155,
+                                "rssKb": 48900,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 154,
+                                "rssKb": 48832,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 220,
+                                "rssKb": 48972,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 211,
+                                "rssKb": 50856,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 109,
+                                "rssKb": 48824,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 153,
+                                "rssKb": 49268,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 169,
+                                "rssKb": 48984,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 160.5,
+                            "rssKb": 48978,
+                            "footprintBytes": null
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "label": "src-main-3",
+            "side": "main",
+            "variantFilter": "source-backend",
+            "report": {
+                "schema": 1,
+                "measuredAt": "2026-12-22T13:07:15.390Z",
+                "bunVersion": "1.5.0",
+                "os": "linux 7.0.0-48-generic",
+                "arch": "x64",
+                "gitSha": "",
+                "baselineSha": null,
+                "trials": 8,
+                "warmupMs": 1000,
+                "timeoutMs": 30000,
+                "metrics": {
+                    "rss": "external process RSS in KiB (macOS/Linux)",
+                    "physicalFootprint": "unavailable (macOS only)"
+                },
+                "note": "Application variants use external RSS/footprint and existing GET / readiness. Synthetic variants also report Bun runtime metrics; those are separate metrics and are not application measurements. Results are a single-host baseline and must not be compared across hosts.",
+                "variants": [
+                    {
+                        "name": "source-backend",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 161,
+                                "rssKb": 49312,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 178,
+                                "rssKb": 48988,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 111,
+                                "rssKb": 48936,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 153,
+                                "rssKb": 50708,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 161,
+                                "rssKb": 50540,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 155,
+                                "rssKb": 50844,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 159,
+                                "rssKb": 48604,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 158,
+                                "rssKb": 49300,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 158.5,
+                            "rssKb": 49306,
+                            "footprintBytes": null
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "label": "src-branch-3",
+            "side": "branch",
+            "variantFilter": "source-backend",
+            "report": {
+                "schema": 1,
+                "measuredAt": "2026-12-22T13:07:44.515Z",
+                "bunVersion": "1.5.0",
+                "os": "linux 7.0.0-48-generic",
+                "arch": "x64",
+                "gitSha": "",
+                "baselineSha": null,
+                "trials": 8,
+                "warmupMs": 1000,
+                "timeoutMs": 30000,
+                "metrics": {
+                    "rss": "external process RSS in KiB (macOS/Linux)",
+                    "physicalFootprint": "unavailable (macOS only)"
+                },
+                "note": "Application variants use external RSS/footprint and existing GET / readiness. Synthetic variants also report Bun runtime metrics; those are separate metrics and are not application measurements. Results are a single-host baseline and must not be compared across hosts.",
+                "variants": [
+                    {
+                        "name": "source-backend",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 164,
+                                "rssKb": 51020,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 169,
+                                "rssKb": 50776,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 127,
+                                "rssKb": 50996,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 160,
+                                "rssKb": 48480,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 156,
+                                "rssKb": 50836,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 153,
+                                "rssKb": 48404,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 210,
+                                "rssKb": 50916,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 225,
+                                "rssKb": 50848,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 162,
+                            "rssKb": 50842,
+                            "footprintBytes": null
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "label": "cmp-main-1",
+            "side": "main",
+            "variantFilter": "compiled-binary",
+            "report": {
+                "schema": 1,
+                "measuredAt": "2026-12-22T13:08:13.218Z",
+                "bunVersion": "1.5.0",
+                "os": "linux 7.0.0-48-generic",
+                "arch": "x64",
+                "gitSha": "",
+                "baselineSha": null,
+                "trials": 8,
+                "warmupMs": 1000,
+                "timeoutMs": 30000,
+                "metrics": {
+                    "rss": "external process RSS in KiB (macOS/Linux)",
+                    "physicalFootprint": "unavailable (macOS only)"
+                },
+                "note": "Application variants use external RSS/footprint and existing GET / readiness. Synthetic variants also report Bun runtime metrics; those are separate metrics and are not application measurements. Results are a single-host baseline and must not be compared across hosts.",
+                "variants": [
+                    {
+                        "name": "compiled-binary",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 104,
+                                "rssKb": 63044,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 173,
+                                "rssKb": 63064,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 63460,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 112,
+                                "rssKb": 62252,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 104,
+                                "rssKb": 62988,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 106,
+                                "rssKb": 62756,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 107,
+                                "rssKb": 63280,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 104,
+                                "rssKb": 62712,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 105,
+                            "rssKb": 63016,
+                            "footprintBytes": null
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "label": "cmp-branch-1",
+            "side": "branch",
+            "variantFilter": "compiled-binary",
+            "report": {
+                "schema": 1,
+                "measuredAt": "2026-12-22T13:08:42.078Z",
+                "bunVersion": "1.5.0",
+                "os": "linux 7.0.0-48-generic",
+                "arch": "x64",
+                "gitSha": "",
+                "baselineSha": null,
+                "trials": 8,
+                "warmupMs": 1000,
+                "timeoutMs": 30000,
+                "metrics": {
+                    "rss": "external process RSS in KiB (macOS/Linux)",
+                    "physicalFootprint": "unavailable (macOS only)"
+                },
+                "note": "Application variants use external RSS/footprint and existing GET / readiness. Synthetic variants also report Bun runtime metrics; those are separate metrics and are not application measurements. Results are a single-host baseline and must not be compared across hosts.",
+                "variants": [
+                    {
+                        "name": "compiled-binary",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 162,
+                                "rssKb": 61724,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 61704,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 156,
+                                "rssKb": 61804,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 61476,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 110,
+                                "rssKb": 61508,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 61528,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 105,
+                                "rssKb": 61448,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 104,
+                                "rssKb": 61584,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 104.5,
+                            "rssKb": 61556,
+                            "footprintBytes": null
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "label": "cmp-main-2",
+            "side": "main",
+            "variantFilter": "compiled-binary",
+            "report": {
+                "schema": 1,
+                "measuredAt": "2026-12-22T13:09:10.617Z",
+                "bunVersion": "1.5.0",
+                "os": "linux 7.0.0-48-generic",
+                "arch": "x64",
+                "gitSha": "",
+                "baselineSha": null,
+                "trials": 8,
+                "warmupMs": 1000,
+                "timeoutMs": 30000,
+                "metrics": {
+                    "rss": "external process RSS in KiB (macOS/Linux)",
+                    "physicalFootprint": "unavailable (macOS only)"
+                },
+                "note": "Application variants use external RSS/footprint and existing GET / readiness. Synthetic variants also report Bun runtime metrics; those are separate metrics and are not application measurements. Results are a single-host baseline and must not be compared across hosts.",
+                "variants": [
+                    {
+                        "name": "compiled-binary",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 105,
+                                "rssKb": 62628,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 62776,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 62844,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 63308,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 106,
+                                "rssKb": 63384,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 62668,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 105,
+                                "rssKb": 63300,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 62804,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 103,
+                            "rssKb": 62824,
+                            "footprintBytes": null
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "label": "cmp-branch-2",
+            "side": "branch",
+            "variantFilter": "compiled-binary",
+            "report": {
+                "schema": 1,
+                "measuredAt": "2026-12-22T13:09:39.156Z",
+                "bunVersion": "1.5.0",
+                "os": "linux 7.0.0-48-generic",
+                "arch": "x64",
+                "gitSha": "",
+                "baselineSha": null,
+                "trials": 8,
+                "warmupMs": 1000,
+                "timeoutMs": 30000,
+                "metrics": {
+                    "rss": "external process RSS in KiB (macOS/Linux)",
+                    "physicalFootprint": "unavailable (macOS only)"
+                },
+                "note": "Application variants use external RSS/footprint and existing GET / readiness. Synthetic variants also report Bun runtime metrics; those are separate metrics and are not application measurements. Results are a single-host baseline and must not be compared across hosts.",
+                "variants": [
+                    {
+                        "name": "compiled-binary",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 153,
+                                "rssKb": 61836,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 157,
+                                "rssKb": 61656,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 61736,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 61720,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 61740,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 61680,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 61880,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 61728,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 103,
+                            "rssKb": 61732,
+                            "footprintBytes": null
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "label": "cmp-main-3",
+            "side": "main",
+            "variantFilter": "compiled-binary",
+            "report": {
+                "schema": 1,
+                "measuredAt": "2026-12-22T13:10:07.559Z",
+                "bunVersion": "1.5.0",
+                "os": "linux 7.0.0-48-generic",
+                "arch": "x64",
+                "gitSha": "",
+                "baselineSha": null,
+                "trials": 8,
+                "warmupMs": 1000,
+                "timeoutMs": 30000,
+                "metrics": {
+                    "rss": "external process RSS in KiB (macOS/Linux)",
+                    "physicalFootprint": "unavailable (macOS only)"
+                },
+                "note": "Application variants use external RSS/footprint and existing GET / readiness. Synthetic variants also report Bun runtime metrics; those are separate metrics and are not application measurements. Results are a single-host baseline and must not be compared across hosts.",
+                "variants": [
+                    {
+                        "name": "compiled-binary",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 104,
+                                "rssKb": 63008,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 104,
+                                "rssKb": 63312,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 63400,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 108,
+                                "rssKb": 62788,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 63044,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 106,
+                                "rssKb": 62736,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 62776,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 107,
+                                "rssKb": 63296,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 104,
+                            "rssKb": 63026,
+                            "footprintBytes": null
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "label": "cmp-branch-3",
+            "side": "branch",
+            "variantFilter": "compiled-binary",
+            "report": {
+                "schema": 1,
+                "measuredAt": "2026-12-22T13:10:35.894Z",
+                "bunVersion": "1.5.0",
+                "os": "linux 7.0.0-48-generic",
+                "arch": "x64",
+                "gitSha": "",
+                "baselineSha": null,
+                "trials": 8,
+                "warmupMs": 1000,
+                "timeoutMs": 30000,
+                "metrics": {
+                    "rss": "external process RSS in KiB (macOS/Linux)",
+                    "physicalFootprint": "unavailable (macOS only)"
+                },
+                "note": "Application variants use external RSS/footprint and existing GET / readiness. Synthetic variants also report Bun runtime metrics; those are separate metrics and are not application measurements. Results are a single-host baseline and must not be compared across hosts.",
+                "variants": [
+                    {
+                        "name": "compiled-binary",
+                        "synthetic": false,
+                        "trials": [
+                            {
+                                "readinessMs": 106,
+                                "rssKb": 61600,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 61376,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 61640,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 101,
+                                "rssKb": 61492,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 102,
+                                "rssKb": 61772,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 104,
+                                "rssKb": 61612,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 61652,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            },
+                            {
+                                "readinessMs": 103,
+                                "rssKb": 61764,
+                                "footprintBytes": null,
+                                "synthetic": null,
+                                "forcedKill": false
+                            }
+                        ],
+                        "median": {
+                            "readinessMs": 103,
+                            "rssKb": 61626,
+                            "footprintBytes": null
+                        }
+                    }
+                ]
+            }
+        }
+    ]
+}
