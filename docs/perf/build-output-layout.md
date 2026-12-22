@@ -17,8 +17,8 @@ A source run regenerates `out/kuma.db` when it creates a new database. `startup-
 
 | Series | Before ready, ms | After ready, ms | Before RSS, KiB | After RSS, KiB |
 | -----: | ---------------: | --------------: | --------------: | -------------: |
-|      1 |              257 |             281 |          48,372 |         48,820 |
-|      2 |              170 |             307 |          48,524 |         50,340 |
-|      3 |              205 |             220 |          50,268 |         50,616 |
+|      1 |              103 |             103 |          49,404 |         49,412 |
+|      2 |              154 |             203 |          49,392 |         49,188 |
+|      3 |              153 |             154 |          48,744 |         48,980 |
 
-Load average was about 50. The generator sets `PRAGMA synchronous = OFF`: with an fsync per schema statement it took about 1.8 s, and source-backend readiness was 2,690 ms.
+Before is `aa23e9ac`. The host was shared, with load average rising from about 4 to 24 during the runs. The generator sets `PRAGMA synchronous = OFF`: with an fsync per schema statement it took about 1.8 s on a loaded host, and source-backend readiness was 2,690 ms.
