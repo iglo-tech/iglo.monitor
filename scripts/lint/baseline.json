@@ -11,11 +11,7 @@
     },
     "array-callback-return": {
         "reason": "temporary: the SMSIR provider never returns its send requests; fixing it changes delivery behaviour and needs its own change",
-        "files": [
-            "src/components/TagsManager.vue",
-            "src/pages/EditMaintenance.vue",
-            "src/server/notification-providers/smsir.ts"
-        ]
+        "files": ["src/server/notification-providers/smsir.ts"]
     },
     "eqeqeq": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",

@@ -517,7 +517,7 @@ export default {
                     }
                     tagId = newTagResult.id;
                     // Assign the new ID to the tags of the same name & color
-                    this.newTags.map((tag) => {
+                    this.newTags.forEach((tag) => {
                         if (tag.name === newTag.name && tag.color === newTag.color) {
                             tag.id = newTagResult.id;
                         }
