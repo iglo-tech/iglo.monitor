@@ -260,12 +260,14 @@ function readReverts(contents: string): Map<string, string> {
 
 function restoredDebt(path: string, commit: string, debt: Debt | undefined): Debt {
     const before = committedBaseline(`${commit}^1`)?.get(path);
-    const after = committedBaseline(commit)?.get(path);
+    const afterBaseline = committedBaseline(commit);
+    const after = afterBaseline?.get(path);
     const oldBlob = git(["rev-parse", "--verify", `${commit}^1:${path}`]);
     const currentBlob = git(["hash-object", "--no-filters", "--", path]);
     if (
         !git(["merge-base", "--is-ancestor", commit, "HEAD"]).ok ||
         !before ||
+        !afterBaseline ||
         !sameDebt(debt, before) ||
         (before.errors <= (after?.errors ?? 0) && (!before.nocheck || after?.nocheck)) ||
         !lstatSync(path, { throwIfNoEntry: false })?.isFile() ||
@@ -341,8 +343,10 @@ async function main(update: boolean): Promise<void> {
         }
         refs.push(mainBefore);
     }
+    const parentRef = git(["rev-parse", "--verify", "HEAD^1"]);
+    const parent = parentRef.ok ? parentRef.stdout.trim() : undefined;
     const history = [...new Set(refs)].flatMap((ref) => {
-        const baseline = committedBaseline(ref, ref === "HEAD^1");
+        const baseline = committedBaseline(ref, ref === "HEAD^1" || ref === parent);
         return baseline ? [{ ref, baseline }] : [];
     });
     if (!history.length) {
