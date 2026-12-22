@@ -79,7 +79,6 @@ const monitorColumnTypes = {
     radius_secret: "TEXT",
     radius_username: "TEXT",
     remote_browser: "INTEGER",
-    resend_interval: "INTEGER NOT NULL DEFAULT 0",
     response_max_length: "INTEGER NOT NULL DEFAULT 1024",
     retry_interval: "INTEGER NOT NULL DEFAULT 0",
     retry_only_on_status_code_failure: "BOOLEAN NOT NULL DEFAULT 0",

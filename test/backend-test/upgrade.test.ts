@@ -70,7 +70,7 @@ describe("Upstream Kuma upgrade", () => {
         fs.rmSync(dir, { recursive: true, force: true });
     });
 
-    test("001-upstream-baseline migrates upstream Kuma data and sets schema version", async () => {
+    test("upgrades upstream Kuma data to the final schema version", async () => {
         expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
 
         const schemaVersion = await store.getCell('SELECT value FROM setting WHERE "key" = ?', [SCHEMA_VERSION_KEY]);
@@ -98,11 +98,19 @@ describe("Upstream Kuma upgrade", () => {
         ]);
         expect(
             await store.getAll(
-                `SELECT id, monitor_id, notification_id
+                `SELECT id, monitor_id, notification_id, last_notification_at, last_notification_attempt_at
                  FROM monitor_notification
                  ORDER BY id`
             )
-        ).toEqual([{ id: 4, monitor_id: 1, notification_id: 4 }]);
+        ).toEqual([
+            {
+                id: 4,
+                monitor_id: 1,
+                notification_id: 4,
+                last_notification_at: null,
+                last_notification_attempt_at: null,
+            },
+        ]);
 
         const domainExpiryDisabled = await store.getCell(
             "SELECT domain_expiry_notification FROM monitor WHERE name = ?",
@@ -115,6 +123,208 @@ describe("Upstream Kuma upgrade", () => {
             ["Unsupported domain expiry"]
         );
         expect(Number(parsedDomainExpiryDisabled)).toBe(0);
+    });
+});
+
+describe("Resend interval migration", () => {
+    let dir;
+    let store;
+
+    beforeEach(() => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-resend-migration-"));
+        const dbPath = path.join(dir, "kuma.db");
+        loadSqlFixture(dbPath, fs.readFileSync(baselineFixturePath, "utf8"));
+
+        const db = new BunDatabase(dbPath, { create: true, strict: true });
+        try {
+            db.run("ALTER TABLE monitor ADD COLUMN resend_interval INTEGER NOT NULL DEFAULT 0");
+            db.run("UPDATE monitor SET interval = 20, resend_interval = 31 WHERE id = 1");
+            db.run('INSERT INTO setting ("key", value) VALUES (?, ?)', [SCHEMA_VERSION_KEY, "1"]);
+        } finally {
+            db.close();
+        }
+    });
+
+    afterEach(async () => {
+        if (store) {
+            await store.close();
+        }
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    test("moves legacy resend cadence to the notification configuration", async () => {
+        const dbPath = path.join(dir, "kuma.db");
+        store = new BunSQLiteRedbean();
+        await store.connect({
+            sqlitePath: dbPath,
+            templatePath: dbPath,
+            testMode: true,
+        });
+
+        expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
+        expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 4"))).toMatchObject({
+            resendInterval: 11,
+        });
+        expect(
+            await store.getAll("SELECT name FROM pragma_table_info('monitor') WHERE name IN (?, ?, ?)", [
+                "resend_interval",
+                "last_notification_at",
+                "last_notification_attempt_at",
+            ])
+        ).toEqual([]);
+    });
+
+    test("keeps repeats disabled when linked monitors had conflicting legacy settings", async () => {
+        const dbPath = path.join(dir, "kuma.db");
+        const db = new BunDatabase(dbPath, { create: true, strict: true });
+        try {
+            const result = db.run(
+                "INSERT INTO monitor (name, type, user_id, interval, resend_interval) VALUES ('Disabled monitor', 'http', 1, 20, 0)"
+            );
+            db.run("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (?, ?)", [
+                result.lastInsertRowid,
+                4,
+            ]);
+        } finally {
+            db.close();
+        }
+
+        store = new BunSQLiteRedbean();
+        await store.connect({
+            sqlitePath: dbPath,
+            templatePath: dbPath,
+            testMode: true,
+        });
+
+        expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 4"))).not.toHaveProperty(
+            "resendInterval"
+        );
+    });
+
+    test("upgrades version 2 without rewriting unrelated rows, indexes, or foreign keys", async () => {
+        const dbPath = path.join(dir, "kuma.db");
+        const sql = fs
+            .readFileSync(path.join(projectRoot, "src/db/schema/current.sql"), "utf8")
+            .replace(
+                ", `last_notification_at` datetime default null, `last_notification_attempt_at` datetime default null",
+                ""
+            );
+        loadSqlFixture(dbPath, sql);
+        const db = new BunDatabase(dbPath, { strict: true });
+        db.run("ALTER TABLE monitor ADD COLUMN resend_interval INTEGER");
+        db.run('INSERT INTO setting ("key", value) VALUES (?, ?)', [SCHEMA_VERSION_KEY, "2"]);
+        db.run(
+            "INSERT INTO monitor (id, name, interval, resend_interval) VALUES (1, 'short', 1, 1), (2, 'long', 20, 31), (3, 'unset', 20, NULL), (4, 'unlinked', 20, 4), (5, 'fallback', 0, 3)"
+        );
+        db.run(
+            "INSERT INTO notification (id, name, config) VALUES (1, 'shared', '{}'), (2, 'disabled', '{}'), (3, 'unlinked', '{}'), (4, 'malformed', '{broken'), (5, 'short', '{}'), (6, 'fallback', '{}')"
+        );
+        db.run(
+            "INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (1,1), (2,1), (1,2), (3,2), (2,4), (1,5), (5,6)"
+        );
+        const indexes = db.query("SELECT name, sql FROM sqlite_master WHERE type = 'index' ORDER BY name").all();
+        const monitorKeys = db.query("PRAGMA foreign_key_list(monitor)").all();
+        const relationKeys = db.query("PRAGMA foreign_key_list(monitor_notification)").all();
+        const monitorRows = db.query("SELECT id, name, interval FROM monitor ORDER BY id").all();
+        const relations = db
+            .query("SELECT id, monitor_id, notification_id FROM monitor_notification ORDER BY id")
+            .all();
+        db.close();
+
+        store = new BunSQLiteRedbean();
+        for (let start = 0; start < 2; start++) {
+            await store.connect({ sqlitePath: dbPath, templatePath: dbPath, testMode: true });
+            expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
+            expect(
+                await store.getAll("SELECT name, sql FROM sqlite_master WHERE type = 'index' ORDER BY name")
+            ).toEqual(indexes);
+            expect(await store.getAll("PRAGMA foreign_key_list(monitor)")).toEqual(monitorKeys);
+            expect(await store.getAll("PRAGMA foreign_key_list(monitor_notification)")).toEqual(relationKeys);
+            expect(await store.getAll("PRAGMA foreign_key_check")).toEqual([]);
+            expect(await store.getAll("SELECT id, name, interval FROM monitor ORDER BY id")).toEqual(monitorRows);
+            expect(
+                await store.getAll("SELECT id, monitor_id, notification_id FROM monitor_notification ORDER BY id")
+            ).toEqual(relations);
+            expect(
+                (await store.getAll("SELECT config FROM notification ORDER BY id")).map(({ config }) => config)
+            ).toEqual(['{"resendInterval":11}', "{}", "{}", "{broken", '{"resendInterval":1}', '{"resendInterval":3}']);
+            expect(
+                await store.getCell("SELECT COUNT(*) FROM pragma_table_info('monitor') WHERE name = 'resend_interval'")
+            ).toBe(0);
+            await store.close();
+        }
+    });
+
+    test("converts existing resend values while importing Kuma v2", async () => {
+        const dbPath = path.join(dir, "kuma.db");
+        const sql = fs.readFileSync(knexEndstateFixturePath, "utf8");
+        loadSqlFixture(dbPath, sql);
+        const db = new BunDatabase(dbPath, { strict: true });
+        db.run("ALTER TABLE monitor ADD COLUMN resend_interval INTEGER NOT NULL DEFAULT 0");
+        db.run("UPDATE monitor SET interval = 20, resend_interval = 4 WHERE id = 1");
+        db.run("UPDATE notification SET name = 'Existing SMTP', config = ? WHERE id = 1", ['{"type":"smtp"}']);
+        db.close();
+
+        store = new BunSQLiteRedbean();
+        await store.connect({ sqlitePath: dbPath, templatePath: dbPath, testMode: true });
+        expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
+        expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 1"))).toEqual({
+            type: "smtp",
+            resendInterval: 2,
+        });
+    });
+
+    test("preserves the configured push cadence and the latest legacy resend reset", async () => {
+        const dbPath = path.join(dir, "kuma.db");
+        const db = new BunDatabase(dbPath, { create: true, strict: true });
+        try {
+            db.run("UPDATE monitor SET type = 'push', interval = 300, resend_interval = 6 WHERE id = 1");
+            db.run(`CREATE TABLE heartbeat (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                monitor_id INTEGER NOT NULL,
+                status INTEGER NOT NULL,
+                time DATETIME NOT NULL,
+                important BOOLEAN NOT NULL DEFAULT 0,
+                down_count INTEGER NOT NULL DEFAULT 0
+            )`);
+            db.run("INSERT INTO heartbeat (monitor_id, status, time, important, down_count) VALUES (1, 0, ?, 1, 0)", [
+                "2026-08-07 12:00:00.000",
+            ]);
+            db.run("INSERT INTO heartbeat (monitor_id, status, time, important, down_count) VALUES (1, 0, ?, 0, 1)", [
+                "2026-08-07 12:00:10.000",
+            ]);
+            db.run("INSERT INTO heartbeat (monitor_id, status, time, important, down_count) VALUES (1, 0, ?, 0, 0)", [
+                "2026-08-07 12:00:20.000",
+            ]);
+        } finally {
+            db.close();
+        }
+
+        store = new BunSQLiteRedbean();
+        await store.connect({
+            sqlitePath: dbPath,
+            templatePath: dbPath,
+            testMode: true,
+        });
+
+        expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 4"))).toMatchObject({
+            resendInterval: 30,
+        });
+        expect(
+            await store.getRow(
+                "SELECT last_notification_at, last_notification_attempt_at FROM monitor_notification WHERE monitor_id = 1 AND notification_id = 4"
+            )
+        ).toEqual({
+            last_notification_at: "2026-08-07 12:00:20.000",
+            last_notification_attempt_at: "2026-08-07 12:00:20.000",
+        });
+        expect(
+            await store.getAll("SELECT name FROM pragma_table_info('monitor') WHERE name IN (?, ?, ?)", [
+                "resend_interval",
+                "last_notification_at",
+                "last_notification_attempt_at",
+            ])
+        ).toEqual([]);
     });
 });
 

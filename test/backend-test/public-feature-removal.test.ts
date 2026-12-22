@@ -139,6 +139,9 @@ test.each(["fresh", "upgraded iglo.monitor", "imported Uptime Kuma v2"] as const
             using previous = new Database(control);
             if (upstream) {
                 await applyBaselineOnly(previous);
+                addColumnIfMissing(previous, "monitor_notification", "last_notification_at", "DATETIME");
+                addColumnIfMissing(previous, "monitor_notification", "last_notification_attempt_at", "DATETIME");
+                previous.run("ALTER TABLE monitor DROP COLUMN resend_interval");
                 previous.run("INSERT INTO setting (key, value) VALUES (?, ?)", [
                     SCHEMA_VERSION_KEY,
                     String(LATEST_SCHEMA_VERSION),

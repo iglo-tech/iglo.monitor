@@ -24,6 +24,8 @@ class IgloMonitorServer {
      */
     monitorList = {};
 
+    monitorLifecycleOperations = new Map<number, Promise<void>>();
+
     /**
      * Main maintenance list
      * @type {{}}

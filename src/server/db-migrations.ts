@@ -3,6 +3,10 @@ import {
     upgrade001UpstreamBaselineSchema,
 } from "../db/schema/upgrades/001-upstream-baseline.js";
 import { upgrade002RemovePublicFeatures } from "@/db/schema/upgrades/002-remove-public-features";
+import {
+    upgrade003NotificationResendIntervalData,
+    upgrade003NotificationResendIntervalSchema,
+} from "@/db/schema/upgrades/003-notification-resend-interval";
 import { log } from "@/server/logger";
 
 export {
@@ -15,7 +19,7 @@ export {
 
 // Persisted by the first rewrite migration series. Keep the value for existing databases.
 export const SCHEMA_VERSION_KEY = "buna_schema_version";
-export const LATEST_SCHEMA_VERSION = 2;
+export const LATEST_SCHEMA_VERSION = 3;
 
 export interface SQLiteTransaction {
     exec(sql: string, params?: unknown[]): Promise<unknown>;
@@ -77,6 +81,12 @@ const upgrades: SchemaUpgrade[] = [
         version: 2,
         name: "002-remove-public-features",
         runData: upgrade002RemovePublicFeatures,
+    },
+    {
+        version: 3,
+        name: "003-notification-resend-interval",
+        runSchema: upgrade003NotificationResendIntervalSchema,
+        runData: upgrade003NotificationResendIntervalData,
     },
 ];
 
