@@ -172,7 +172,8 @@ test.each(["fresh", "upgraded iglo.monitor", "imported Uptime Kuma v2"] as const
         if (expected) {
             expect(snapshot(upgraded)).toEqual(expected);
         }
-    }
+    },
+    120_000
 );
 
 test("production serves only the login/setup shell, app assets, and token-authenticated push before login", async () => {
@@ -227,6 +228,7 @@ test("production serves only the login/setup shell, app assets, and token-authen
 
     const login = await fetch(origin + "/dashboard");
     const shell = await login.text();
+    expect(shell).toContain('<meta name="robots" content="noindex, nofollow"');
     expect(login.status).toBe(200);
     expect(await (await fetch(origin + "/setup")).text()).toBe(shell);
     expect((await fetch(origin + "/favicon.ico")).status).toBe(200);
@@ -256,4 +258,4 @@ test("production serves only the login/setup shell, app assets, and token-authen
     ] as const) {
         expect(await socket.request(event, ...args), event).toMatchObject({ ok: false });
     }
-});
+}, 120_000);

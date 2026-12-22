@@ -12,7 +12,7 @@ function getOwnedMaintenance(server, maintenanceID, userID) {
     return maintenance;
 }
 
-async function getUniqueRelationIDs(store, items, table, userID = null) {
+async function getUniqueRelationIDs(store, items, userID) {
     if (!Array.isArray(items)) {
         throw new Error("Invalid relation list");
     }
@@ -21,9 +21,7 @@ async function getUniqueRelationIDs(store, items, table, userID = null) {
         if (!Number.isInteger(id)) {
             throw new Error("Invalid relation id");
         }
-        const condition = userID === null ? " id = ? " : " id = ? AND user_id = ? ";
-        const params = userID === null ? [id] : [id, userID];
-        if (!(await store.findOne(table, condition, params))) {
+        if (!(await store.findOne("monitor", " id = ? AND user_id = ? ", [id, userID]))) {
             throw new Error("Relation not found");
         }
     }
@@ -58,7 +56,7 @@ async function validateRelations(store, relations, userID) {
         throw new Error("Invalid maintenance relations");
     }
     return {
-        monitorIDs: await getUniqueRelationIDs(store, relations.monitors, "monitor", userID),
+        monitorIDs: await getUniqueRelationIDs(store, relations.monitors, userID),
     };
 }
 
@@ -185,7 +183,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             checkLogin(socket);
 
             getOwnedMaintenance(server, maintenanceID, socket.userID);
-            const monitorIDs = await getUniqueRelationIDs(store, monitors, "monitor", socket.userID);
+            const monitorIDs = await getUniqueRelationIDs(store, monitors, socket.userID);
 
             await replaceRelations(store, maintenanceID, monitorIDs, "monitor_maintenance", "monitor_id");
 

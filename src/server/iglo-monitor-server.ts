@@ -30,8 +30,6 @@ class IgloMonitorServer {
      */
     maintenanceList = {};
 
-    /** @type {Record<string, string>} */
-
     httpServer = undefined;
     bunHttpServer = undefined;
     io = undefined;

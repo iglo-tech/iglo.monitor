@@ -8,13 +8,9 @@ export const expectedTables = [
     "api_key",
     "docker_host",
     "domain_expiry",
-
     "heartbeat",
-
     "maintenance",
-
     "monitor",
-
     "monitor_maintenance",
     "monitor_notification",
     "monitor_tag",
@@ -27,7 +23,6 @@ export const expectedTables = [
     "stat_daily",
     "stat_hourly",
     "stat_minutely",
-
     "tag",
     "user",
 ];
@@ -216,7 +211,6 @@ export const expectedHeartbeatColumns = expectedTableColumns.heartbeat;
 
 export const expectedIndexes = [
     "domain_expiry_domain_unique",
-
     "good_index",
     "heartbeat_important_index",
     "heartbeat_monitor_id_index",
@@ -235,6 +229,5 @@ export const expectedIndexes = [
     "stat_daily_monitor_id_timestamp_unique",
     "stat_hourly_monitor_id_timestamp_unique",
     "stat_minutely_monitor_id_timestamp_unique",
-
     "user_username_unique",
 ];

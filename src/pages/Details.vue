@@ -527,13 +527,8 @@ export default {
         },
 
         lastHeartBeat() {
-            if (this.monitor.id in this.$root.lastHeartbeatList && this.$root.lastHeartbeatList[this.monitor.id]) {
-                return this.$root.lastHeartbeatList[this.monitor.id];
-            }
-
-            return {
-                status: -1,
-            };
+            const monitorID = this.monitor?.id;
+            return (monitorID == null ? null : this.$root.lastHeartbeatList[monitorID]) ?? { status: -1 };
         },
 
         ping() {

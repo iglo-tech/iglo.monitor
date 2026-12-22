@@ -50,6 +50,7 @@ export const RESPONSE_BODY_LENGTH_DEFAULT = 1024;
  */
 export const RESPONSE_BODY_LENGTH_MAX = 1024 * 1024;
 
+// these types will have domain expiry support via the specified field
 export const TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD = {
     http: "url",
     keyword: "url",

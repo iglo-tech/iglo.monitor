@@ -66,10 +66,10 @@ export TMPDIR="$scratch"
 unset DISPLAY
 export BROWSER=true
 
-# The frontend and binary builds rewrite src/server/generated/ and the
+# The frontend and binary builds rewrite the embedded asset bundle and the
 # src/db/kuma.db template while those are still tracked (until PR #72 lands).
 # Restore them afterwards if they were clean before, so the gate leaves no diff.
-build_outputs="src/server/generated src/db/kuma.db"
+build_outputs="src/server/generated/embedded-assets.bundle.ts src/db/kuma.db"
 tracked_outputs=$(git ls-files -- $build_outputs)
 outputs_were_clean=1
 if [ -n "$tracked_outputs" ] && ! git diff --quiet -- $tracked_outputs; then

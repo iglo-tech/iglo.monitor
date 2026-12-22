@@ -28,12 +28,6 @@ class Database {
     static dataDir;
 
     /**
-     * User Upload Dir (Default: ./data/upload)
-     * @type {string}
-     */
-
-
-    /**
      * Chrome Screenshot Dir (Default: ./data/screenshots)
      * @type {string}
      */

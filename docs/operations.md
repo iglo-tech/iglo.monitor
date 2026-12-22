@@ -28,7 +28,7 @@ A monitor under maintenance reports maintenance status instead of its usual up/d
 
 ## API keys
 
-Create and manage keys in **Settings → API Keys**. Copy it when created and store it securely; the full value is not shown again. Keys can be disabled or deleted, and can have an expiry date.
+Create and manage keys in **Settings → API Keys**. Copy it when created and store it securely; the full value is not shown again. Keys can be disabled or deleted, and can have an expiry date. They currently authenticate no requests. Scoped agent authentication is tracked in [#83](https://github.com/iglo-tech/iglo.monitor/issues/83).
 
 ## Password recovery
 
