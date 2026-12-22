@@ -47,6 +47,19 @@ class Database {
 
 
 
+    // A source run regenerates the ignored template for every new database, so it is never missing or
+    // older than the schema. Spawned, not imported, to keep the generator out of the executable.
+    static generateSourceTemplate() {
+        if (isCompiledBinary() || fs.existsSync(Database.sqlitePath)) {
+            return;
+        }
+        const generator = path.join(import.meta.dirname, "../../scripts/build/generate-kuma-db.ts");
+        const result = runCommandSync(process.execPath, [generator]);
+        if (result.code !== 0) {
+            throw new Error(`Failed to generate the database template: ${result.stderr}`);
+        }
+    }
+
     /**
      * Initialize the data directory
      * @param {object} args Arguments to initialize DB with
@@ -138,6 +151,7 @@ class Database {
     static async connect(store: SQLiteStore, testMode = false, noLog = false) {
         Database.removeLegacyDbConfig();
         log.info("db", "Database Type: sqlite (bun:sqlite)");
+        Database.generateSourceTemplate();
         await store.connect({
             sqlitePath: Database.sqlitePath,
             templatePath: Database.getTemplatePath(),

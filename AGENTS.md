@@ -19,8 +19,8 @@ iglo.monitor is growing from an uptime monitor into one self-hosted place for **
 - Database layer: SQLite only through the Bun-native compatibility store; MariaDB/MySQL are not supported as application databases.
 - Package manager today: Bun with `bun.lock`.
 - Distribution today: one Linux executable produced by `bun run build`.
-- Development today: `bun run dev` for source runs; `bun src/server/server.ts` for backend-only work (run `bun run build:kuma-db` first).
-- Build output is never tracked: the SQLite template (`out/kuma.db`) and the compile entry that embeds it and `dist/` (`out/embedded-assets-entry.ts`) are generated into the ignored `out/` directory. The `dev`, `start`, backend-test and Playwright commands generate the template themselves; a direct `bun src/server/server.ts` or `bun test <file>` does not.
+- Development today: `bun run dev` for source runs; `bun src/server/server.ts` for backend-only work.
+- Build output is never tracked: the SQLite template (`out/kuma.db`) and the compile entry that embeds it and `dist/` (`out/embedded-assets-entry.ts`) are generated into the ignored `out/` directory. A source run generates the template whenever it creates a new database, and the backend-test commands generate it for tests that read it directly; a direct `bun test <file>` does not.
 
 ## Target Direction
 
@@ -115,7 +115,6 @@ Current backend smoke start:
 Development smoke start:
 
 ```bash
-bun run build:kuma-db
 bun src/server/server.ts --port=3001 --data-dir=./data/smoke
 ```
 
