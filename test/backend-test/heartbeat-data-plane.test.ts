@@ -19,6 +19,7 @@ import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { Settings } from "@/server/settings";
 import { handleApiRequest } from "@/server/routers/api-router";
 import { chartSocketHandler } from "@/server/socket-handlers/chart-socket-handler";
+import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
 
 const resources = [];
@@ -243,6 +244,72 @@ describe("heartbeat data plane", () => {
         await data.clearAll(1);
         expect(await data.latest(1)).toBeNull();
         expect(await data.latest(2)).not.toBeNull();
+    });
+
+    test("clear socket acknowledgements follow stop, clear, restart and the list emission", async () => {
+        const { data, server, store } = await createRuntime("clear-socket");
+        const handlers = {};
+        const emitted = [];
+        const trace = [];
+        const socket = {
+            userID: 1,
+            emit: (...args) => emitted.push(args),
+            on: (event, handler) => {
+                handlers[event] = handler;
+            },
+        };
+        for (const method of ["clearEvents", "clearMonitor", "clearAll"]) {
+            const original = data[method].bind(data);
+            data[method] = async (...args) => {
+                const result = await original(...args);
+                trace.push(`clear:${method}`);
+                return result;
+            };
+        }
+        server.monitorList[1] = {
+            id: 1,
+            user_id: 1,
+            active: 1,
+            stop: async () => {
+                trace.push("stop");
+            },
+        };
+        const io = {
+            to: () => ({
+                emit: (...args) => {
+                    trace.push(`emit:${args[0]}`);
+                    emitted.push(args);
+                },
+            }),
+        };
+        clearSocketHandler(socket, data, io, server, async (userID, monitorID) => {
+            trace.push(`restart:${userID}:${monitorID}`);
+        });
+        const ack = (event) => (result) => trace.push(`ack:${event}:${JSON.stringify(result)}`);
+
+        await data.write(heartbeat(store, { msg: "event" }));
+        await handlers.clearEvents(1, ack("clearEvents"));
+        expect(trace).toEqual(["clear:clearEvents", 'ack:clearEvents:{"ok":true}']);
+        expect((await data.latest(1)).toJSON()).toMatchObject({ msg: "", important: 0 });
+
+        trace.length = 0;
+        await data.write(heartbeat(store, { msg: "heartbeat" }));
+        await handlers.clearHeartbeats(1, ack("clearHeartbeats"));
+        expect(trace).toEqual([
+            "stop",
+            "clear:clearMonitor",
+            "restart:1:1",
+            "emit:heartbeatList",
+            'ack:clearHeartbeats:{"ok":true}',
+        ]);
+        expect(await data.list(1)).toEqual([]);
+        expect(emitted).toContainEqual(["heartbeatList", 1, [], true]);
+
+        trace.length = 0;
+        await data.write(heartbeat(store, { msg: "statistics" }));
+        await handlers.clearStatistics(ack("clearStatistics"));
+        expect(trace).toEqual(["stop", "clear:clearAll", "restart:1:1", 'ack:clearStatistics:{"ok":true}']);
+        expect(await data.list(1)).toEqual([]);
     });
 
     test("filters recent heartbeat reads by the authenticated owner", async () => {
