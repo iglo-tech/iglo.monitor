@@ -41,7 +41,13 @@ type MonitorDefinition = {
     load: (server: MonitorRuntimeServer) => MonitorContract | Promise<MonitorContract>;
 };
 
-type MonitorDefinitionMap = Record<string, MonitorDefinition>;
+type RealBrowserDefinition = MonitorDefinition & {
+    load: (server: MonitorRuntimeServer) => RealBrowserMonitor | Promise<RealBrowserMonitor>;
+};
+
+type MonitorDefinitionMap = Record<string, MonitorDefinition> & {
+    "real-browser"?: RealBrowserDefinition;
+};
 
 type MonitorTypeMetadata = {
     supportsConditions: boolean;
@@ -223,7 +229,7 @@ class MonitorRuntimeRegistry {
 }
 
 function isLoadedMonitor(value: unknown): value is MonitorContract {
-    return typeof value === "object" && value !== null && "check" in value && typeof value.check === "function";
+    return typeof value === "object" && value !== null && typeof Reflect.get(value, "check") === "function";
 }
 
 export { CORE_MONITOR_TYPES, MonitorRuntimeRegistry, OPTIONAL_MONITOR_TYPES, createMonitorTypeList };
