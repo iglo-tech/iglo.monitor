@@ -197,7 +197,6 @@
             "src/server/password-hash.ts",
             "src/server/ping.ts",
             "src/server/process-helper.ts",
-            "src/server/server.ts",
             "src/server/settings.ts",
             "src/server/socket-handlers/settings-socket-handler.ts",
             "src/stores/app.ts",
