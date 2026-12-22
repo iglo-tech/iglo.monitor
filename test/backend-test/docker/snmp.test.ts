@@ -1,10 +1,19 @@
-// @ts-nocheck
-
 import { describe, test, expect } from "bun:test";
 import { GenericContainer } from "testcontainers";
 import { SNMPMonitorType } from "@/server/monitor-types/snmp";
 import { UP } from "@/constants";
-import snmp from "net-snmp";
+import { createRequire } from "node:module";
+
+interface SessionOptions {
+    securityLevel: number;
+    timeout: number;
+}
+
+const snmp: {
+    createSession: (...args: unknown[]) => object;
+    createV3Session: (host: string, user: object, options: SessionOptions) => object;
+    SecurityLevel: { noAuthNoPriv: number };
+} = createRequire(import.meta.url)("net-snmp");
 
 describe("SNMPMonitorType", () => {
     test.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arch !== "x64"))(
@@ -35,9 +44,9 @@ describe("SNMPMonitorType", () => {
                 };
 
                 const snmpMonitor = new SNMPMonitorType();
-                const heartbeat = {};
+                const heartbeat: { status?: number; msg?: string } = {};
 
-                await snmpMonitor.check(monitor, heartbeat);
+                await snmpMonitor.check(monitor, heartbeat, {});
 
                 expect(heartbeat.status).toBe(UP);
                 expect(heartbeat.msg).toMatch(/JSON query passes/);
@@ -63,9 +72,9 @@ describe("SNMPMonitorType", () => {
             };
 
             const snmpMonitor = new SNMPMonitorType();
-            const heartbeat = {};
+            const heartbeat: { status?: number; msg?: string } = {};
 
-            await expect(snmpMonitor.check(monitor, heartbeat)).rejects.toThrow(/timed? ?out|timeout/i);
+            await expect(snmpMonitor.check(monitor, heartbeat, {})).rejects.toThrow(/timed? ?out|timeout/i);
         }
     );
 
@@ -75,18 +84,18 @@ describe("SNMPMonitorType", () => {
 
         let createV3Called = false;
         let createSessionCalled = false;
-        let receivedOptions = null;
+        const sessionOptions: SessionOptions[] = [];
 
         // Stub createV3Session
         snmp.createV3Session = function (_host, _username, options) {
             createV3Called = true;
-            receivedOptions = options;
+            sessionOptions.push(options);
 
             return {
                 on: () => {},
                 close: () => {},
                 // Stop execution after session creation to avoid real network I/O.
-                get: (_oids, cb) => cb(new Error("stop test here")),
+                get: (_oids: string[], cb: (error: Error) => void) => cb(new Error("stop test here")),
             };
         };
 
@@ -108,15 +117,14 @@ describe("SNMPMonitorType", () => {
         };
 
         const snmpMonitor = new SNMPMonitorType();
-        const heartbeat = {};
+        const heartbeat: { status?: number; msg?: string } = {};
 
-        await expect(snmpMonitor.check(monitor, heartbeat)).rejects.toThrow(/stop test here/);
+        await expect(snmpMonitor.check(monitor, heartbeat, {})).rejects.toThrow(/stop test here/);
 
         // Assertions
         expect(createV3Called).toBe(true);
         expect(createSessionCalled).toBe(false);
-        expect(receivedOptions.securityLevel).toBe(snmp.SecurityLevel.noAuthNoPriv);
-        expect(receivedOptions.timeout).toBe(2500);
+        expect(sessionOptions).toMatchObject([{ securityLevel: snmp.SecurityLevel.noAuthNoPriv, timeout: 2500 }]);
 
         // Restore originals
         snmp.createV3Session = originalCreateV3Session;

@@ -1,50 +1,46 @@
-// @ts-nocheck
-
-import { describe, test, expect } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { pingAsync } from "@/server/ping";
+import * as processHelper from "@/server/process-helper";
 
 describe("Server Utilities: pingAsync", () => {
-    test("should convert IDN domains to Punycode before pinging", async () => {
-        const idnDomain = "münchen.de";
-        const punycodeDomain = "xn--mnchen-3ya.de";
-
+    test.each([
+        ["münchen.de", false, "xn--mnchen-3ya.de"],
+        ["[::1]", true, "::1"],
+        ["iglo-monitor-unresolvable.invalid", false, "iglo-monitor-unresolvable.invalid"],
+    ] as const)("passes %s to ping in platform command-line form", async (input, ipv6, destination) => {
+        const runCommand = spyOn(processHelper, "runCommand").mockResolvedValue({
+            code: 0,
+            signal: null,
+            stdout: "time=1 ms",
+            stderr: "",
+        });
         try {
-            await pingAsync(idnDomain, false, 1, "", true, 56, 1, 1);
-            expect.unreachable();
-        } catch (err) {
-            if (err.message.includes("Parameter string not correctly encoded")) {
-                throw new Error("Ping failed with encoding error: IDN was not converted");
+            await expect(pingAsync(input, ipv6, 1, "", true, 56, 1, 1)).resolves.toBe(1);
+            expect(runCommand).toHaveBeenCalledTimes(1);
+            expect(runCommand.mock.calls[0]?.[0]).toBe("ping");
+            expect<string | undefined>(runCommand.mock.calls[0]?.[1]?.at(-1)).toBe(destination);
+            if (ipv6 && process.platform === "linux") {
+                expect<readonly string[] | undefined>(runCommand.mock.calls[0]?.[1]).toContain("-6");
             }
-            expect(err.message.includes(punycodeDomain)).toBe(true);
+        } finally {
+            runCommand.mockRestore();
         }
     });
 
-    test("should strip brackets from IPv6 addresses before pinging", async () => {
-        const ipv6WithBrackets = "[2606:4700:4700::1111]";
-        const ipv6Raw = "2606:4700:4700::1111";
-
+    test.each([
+        ["ping: Network is unreachable", "ping: Network is unreachable"],
+        ["", "time=1 ms"],
+    ])("rejects a failed ping with stderr %j", async (stderr, message) => {
+        const runCommand = spyOn(processHelper, "runCommand").mockResolvedValue({
+            code: 2,
+            signal: null,
+            stdout: "time=1 ms",
+            stderr,
+        });
         try {
-            await pingAsync(ipv6WithBrackets, true, 1, "", true, 56, 1, 1);
-            expect.unreachable();
-        } catch (err) {
-            expect(err.message.includes(ipv6WithBrackets)).toBe(false);
-            const containsIP = err.message.includes(ipv6Raw);
-            const isUnreachable =
-                err.message.includes("Network is unreachable") || err.message.includes("Network unreachable");
-            const isMacOSError = err.message.includes("nodename nor servname provided");
-            expect(containsIP || isUnreachable || isMacOSError).toBe(true);
-        }
-    });
-
-    test("should handle standard ASCII domains correctly", async () => {
-        const domain = "iglo-monitor-unresolvable.invalid";
-
-        try {
-            await pingAsync(domain, false, 1, "", true, 56, 1, 1);
-            expect.unreachable();
-        } catch (err) {
-            expect(err.message.includes("Parameter string not correctly encoded")).toBe(false);
-            expect(err.message.includes(domain)).toBe(true);
+            await expect(pingAsync("[::1]", true, 1, "", true, 56, 1, 1)).rejects.toThrow(message);
+        } finally {
+            runCommand.mockRestore();
         }
     });
 });

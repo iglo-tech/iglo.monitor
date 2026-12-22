@@ -27,7 +27,7 @@ let browserRuntime;
 beforeAll(async () => {
     ({ BunSQLiteRedbean: StoreClass } = await import("@/server/sqlite-core"));
     Database = (await import("@/server/database")).default;
-    Database.screenshotDir = "/tmp";
+    Database.screenshotDir = os.tmpdir();
     Monitor = (await import("@/server/model/monitor")).default;
     ({ MonitorRuntimeRegistry } = await import("@/server/monitor-runtime-registry"));
     ({ RealBrowserMonitorType } = await import("@/server/monitor-types/real-browser-monitor-type"));
@@ -82,12 +82,28 @@ async function settleWithin(promise, timeoutMs) {
     }
 }
 
-function monitor() {
+async function waitForCondition(condition: () => boolean, description: string) {
+    const deadline = performance.now() + 2_000;
+    while (!condition()) {
+        if (performance.now() >= deadline) {
+            throw new Error(`Timed out waiting for ${description}`);
+        }
+        await Bun.sleep(5);
+    }
+}
+
+function descendantWasReparented(pid: number, originalParent: number) {
+    const result = Bun.spawnSync(["ps", "-o", "ppid=", "-p", String(pid)], { stderr: "inherit" });
+    const parent = Number(result.stdout.toString().trim());
+    return result.exitCode === 0 && parent > 0 && parent !== originalParent;
+}
+
+function monitor(timeout = 30) {
     const monitor = new Monitor();
     Object.assign(monitor, {
         id: 1,
         interval: 1,
-        timeout: 0.1,
+        timeout,
         url: "https://example.test",
         screenshot_delay: 0,
     });
@@ -265,9 +281,7 @@ describe("real-browser monitor lifecycle", () => {
         const check = runtimeType()
             .check(monitor(), {}, { jwtSecret: "test" })
             .catch((error) => error);
-        for (let i = 0; i < 20 && chromium.launch.mock.calls.length === 0; i++) {
-            await Bun.sleep(1);
-        }
+        await waitForCondition(() => chromium.launch.mock.calls.length >= 1, "calls to chromium.launch");
 
         const resetting = resetChrome();
         const resetReturnedBeforeRetirement = await settleWithin(resetting, 25);
@@ -342,7 +356,7 @@ describe("real-browser monitor lifecycle", () => {
                     "/bin/sh",
                     [
                         "-c",
-                        'sleep 300 & printf "%s\\n" "$!" > "$1"',
+                        'sleep 300 & printf "%s %s\\n" "$$" "$!" > "$1.tmp" && mv "$1.tmp" "$1"',
                         "iglo-monitor-browser-fixture",
                         pidFile,
                         "--remote-debugging-pipe",
@@ -353,13 +367,12 @@ describe("real-browser monitor lifecycle", () => {
             });
             try {
                 await runtimeType().check(monitor(), {}, { jwtSecret: "test" });
-                for (let i = 0; i < 100 && !fs.existsSync(pidFile); i++) {
-                    await Bun.sleep(5);
-                }
-                const descendantPID = Number(fs.readFileSync(pidFile, "utf8"));
-                for (let i = 0; i < 100 && launched.exitCode === null; i++) {
-                    await Bun.sleep(5);
-                }
+                await waitForCondition(() => fs.existsSync(pidFile), "browser fixture PIDs");
+                const [browserPID, descendantPID] = fs.readFileSync(pidFile, "utf8").trim().split(" ").map(Number);
+                await waitForCondition(
+                    () => descendantWasReparented(descendantPID, browserPID),
+                    "browser fixture descendant to become orphaned"
+                );
 
                 expect(launched.exitCode).toBeNull();
                 expect(() => process.kill(descendantPID, 0)).not.toThrow();
@@ -369,7 +382,8 @@ describe("real-browser monitor lifecycle", () => {
                 await resetChrome().catch(() => {});
                 if (fs.existsSync(pidFile)) {
                     try {
-                        process.kill(Number(fs.readFileSync(pidFile, "utf8")), "SIGKILL");
+                        const descendantPID = Number(fs.readFileSync(pidFile, "utf8").trim().split(" ")[1]);
+                        process.kill(descendantPID, "SIGKILL");
                     } catch {}
                 }
                 fs.rmSync(directory, { recursive: true, force: true });
@@ -446,9 +460,7 @@ describe("real-browser monitor lifecycle", () => {
                 .check(instance, {}, { jwtSecret: "test" })
                 .catch((error) => error);
         });
-        for (let i = 0; i < 20 && chromium.launch.mock.calls.length === 0; i++) {
-            await Bun.sleep(1);
-        }
+        await waitForCondition(() => chromium.launch.mock.calls.length >= 1, "calls to chromium.launch");
 
         const resets = Promise.all([resetChrome(), resetChrome()]);
         const resetReturnedBeforeRetirement = await settleWithin(resets, 25);
@@ -474,12 +486,11 @@ describe("real-browser monitor lifecycle", () => {
             const first = runtimeType()
                 .check(monitor(), {}, { jwtSecret: "test" })
                 .catch((error) => error);
-            for (let i = 0; i < 20 && chromium.launch.mock.calls.length === 0; i++) {
-                await Bun.sleep(1);
-            }
+            await waitForCondition(() => chromium.launch.mock.calls.length >= 1, "calls to chromium.launch");
+            const [owner] = runtimeType().browserOwners.values();
             configuredExecutable = "/second/chromium";
             const second = runtimeType().check(monitor(), {}, { jwtSecret: "test" });
-            await Bun.sleep(25);
+            await waitForCondition(() => owner.abortController.signal.aborted, "old browser owner to be cancelled");
             const launchesBeforeRetirement = chromium.launch.mock.calls.length;
             firstLaunch.resolve(firstBrowser);
 
@@ -507,9 +518,10 @@ describe("real-browser monitor lifecycle", () => {
         const firstCheck = runtimeType()
             .check(monitor(), {}, { jwtSecret: "test" })
             .catch((error) => error);
-        for (let i = 0; i < 20 && firstBrowser.newContext.mock.calls.length === 0; i++) {
-            await Bun.sleep(1);
-        }
+        await waitForCondition(
+            () => firstBrowser.newContext.mock.calls.length >= 1,
+            "calls to firstBrowser.newContext"
+        );
 
         const resetting = resetChrome();
         await runtimeType().check(monitor(), {}, { jwtSecret: "test" });
@@ -551,9 +563,7 @@ describe("real-browser monitor lifecycle", () => {
                       : phase === "close"
                         ? context.close
                         : page[phase];
-            for (let i = 0; i < 20 && activeCall.mock.calls.length === 0; i++) {
-                await Bun.sleep(1);
-            }
+            await waitForCondition(() => activeCall.mock.calls.length >= 1, "calls to activeCall");
 
             await resetChrome();
 
@@ -605,9 +615,7 @@ describe("real-browser monitor lifecycle", () => {
             .check(instance, {}, { jwtSecret: "test" })
             .catch((error) => error);
         try {
-            for (let i = 0; i < 20 && chromium.connect.mock.calls.length === 0; i++) {
-                await Bun.sleep(1);
-            }
+            await waitForCondition(() => chromium.connect.mock.calls.length >= 1, "calls to chromium.connect");
             const resetting = resetChrome();
             const resetReturnedBeforeRetirement = await settleWithin(resetting, 25);
             connection.resolve(lateBrowser);
@@ -640,9 +648,7 @@ describe("real-browser monitor lifecycle", () => {
                     .check(instance, {}, { jwtSecret: "test" })
                     .catch((error) => error);
             });
-            for (let i = 0; i < 50 && chromium.connect.mock.calls.length < 100; i++) {
-                await Bun.sleep(1);
-            }
+            await waitForCondition(() => chromium.connect.mock.calls.length >= 100, "calls to chromium.connect");
 
             const resetting = resetChrome();
             const resetReturnedBeforeRetirement = await settleWithin(resetting, 25);
@@ -679,9 +685,7 @@ describe("real-browser monitor lifecycle", () => {
                 .catch((error) => error);
         });
         try {
-            for (let i = 0; i < 20 && chromium.connect.mock.calls.length < 2; i++) {
-                await Bun.sleep(1);
-            }
+            await waitForCondition(() => chromium.connect.mock.calls.length >= 2, "calls to chromium.connect");
 
             const resetting = resetRemoteBrowser(7, 11);
             const resetReturnedBeforeRetirement = await settleWithin(resetting, 25);
@@ -751,13 +755,12 @@ describe("real-browser monitor lifecycle", () => {
         };
         useBrowser(browser);
         const instance = monitor();
+        instance.activeHeartbeatAbortController = new AbortController();
         const check = runtimeType()
             .check(instance, {}, { jwtSecret: "test" })
             .catch((error) => error);
         instance.activeHeartbeat = check.then(() => {});
-        for (let i = 0; i < 20 && chromium.launch.mock.calls.length === 0; i++) {
-            await Bun.sleep(1);
-        }
+        await waitForCondition(() => browser.newContext.mock.calls.length >= 1, "calls to browser.newContext");
 
         const stopping = instance.stop();
         const stoppedWithoutReleasingProvider = await settleWithin(stopping, 350);
@@ -767,7 +770,7 @@ describe("real-browser monitor lifecycle", () => {
         await stopping;
 
         expect(stoppedWithoutReleasingProvider).toBe(true);
-        expect(await check).toBeInstanceOf(Error);
+        expect(await check).toMatchObject({ message: "Monitor stopped" });
         expect(close).toHaveBeenCalledTimes(1);
     });
 
@@ -785,11 +788,13 @@ describe("real-browser monitor lifecycle", () => {
         };
         useBrowser(browser);
         const instance = monitor();
+        instance.activeHeartbeatAbortController = new AbortController();
         const heartbeat = {};
         const check = runtimeType()
             .check(instance, heartbeat, { jwtSecret: "test" })
             .catch((error) => error);
         instance.activeHeartbeat = check.then(() => {});
+        await waitForCondition(() => context.close.mock.calls.length >= 1, "calls to context.close");
 
         const stopping = instance.stop();
         const stoppedWithoutReleasingProvider = await settleWithin(stopping, 350);
@@ -799,7 +804,7 @@ describe("real-browser monitor lifecycle", () => {
         await stopping;
 
         expect(stoppedWithoutReleasingProvider).toBe(true);
-        expect(await check).toBeInstanceOf(Error);
+        expect(await check).toMatchObject({ message: "Monitor stopped" });
         expect(close).toHaveBeenCalledTimes(1);
         expect(heartbeat.status).toBeUndefined();
     });
@@ -808,16 +813,13 @@ describe("real-browser monitor lifecycle", () => {
         const newContext = deferred();
         const browser = successfulBrowser({ newContext: mock(() => newContext.promise) });
         useBrowser(browser);
-        const instance = monitor();
-        instance.timeout = 5;
+        const instance = monitor(5);
         instance.activeHeartbeatAbortController = new AbortController();
         const check = runtimeType()
             .check(instance, {}, { jwtSecret: "test" })
             .catch((error) => error);
         instance.activeHeartbeat = check.then(() => {});
-        for (let i = 0; i < 20 && browser.newContext.mock.calls.length === 0; i++) {
-            await Bun.sleep(1);
-        }
+        await waitForCondition(() => browser.newContext.mock.calls.length >= 1, "calls to browser.newContext");
 
         const started = performance.now();
         await instance.stop();
@@ -837,9 +839,7 @@ describe("real-browser monitor lifecycle", () => {
             .check(instance, {}, { jwtSecret: "test" })
             .catch((error) => error);
         instance.activeHeartbeat = check.then(() => {});
-        for (let i = 0; i < 20 && chromium.launch.mock.calls.length === 0; i++) {
-            await Bun.sleep(1);
-        }
+        await waitForCondition(() => chromium.launch.mock.calls.length >= 1, "calls to chromium.launch");
 
         const stopping = instance.stop();
         const stopReturnedBeforeRetirement = await settleWithin(stopping, 25);
@@ -860,13 +860,10 @@ describe("real-browser monitor lifecycle", () => {
         const lateBrowser = successfulBrowser();
         chromium.launch.mockReturnValue(launch.promise);
         const instance = monitor();
-        instance.timeout = 30;
         const check = runtimeType()
             .check(instance, {}, { jwtSecret: "test" })
             .catch((error) => error);
-        for (let i = 0; i < 20 && chromium.launch.mock.calls.length === 0; i++) {
-            await Bun.sleep(1);
-        }
+        await waitForCondition(() => chromium.launch.mock.calls.length >= 1, "calls to chromium.launch");
 
         const started = performance.now();
         const resetting = resetChrome().catch((error) => error);
@@ -874,9 +871,7 @@ describe("real-browser monitor lifecycle", () => {
         const resetResult = await resetting;
         const elapsed = performance.now() - started;
         launch.resolve(lateBrowser);
-        for (let i = 0; i < 20 && lateBrowser.close.mock.calls.length === 0; i++) {
-            await Bun.sleep(5);
-        }
+        await waitForCondition(() => lateBrowser.close.mock.calls.length >= 1, "calls to lateBrowser.close");
 
         expect(elapsed).toBeGreaterThanOrEqual(5_400);
         expect(elapsed).toBeLessThan(6_000);
@@ -903,7 +898,7 @@ describe("real-browser monitor lifecycle", () => {
             const heartbeat = {};
 
             const result = await runtimeType()
-                .check(monitor(), heartbeat, { jwtSecret: "test" })
+                .check(monitor(0.1), heartbeat, { jwtSecret: "test" })
                 .catch((error) => error);
 
             expect(result).toBeInstanceOf(Error);
@@ -930,9 +925,7 @@ describe("real-browser monitor lifecycle", () => {
             .check(instance, {}, { jwtSecret: "test" })
             .catch((error) => error);
         instance.activeHeartbeat = check.then(() => {});
-        for (let i = 0; i < 20 && browser.newContext.mock.calls.length === 0; i++) {
-            await Bun.sleep(1);
-        }
+        await waitForCondition(() => browser.newContext.mock.calls.length >= 1, "calls to browser.newContext");
 
         await instance.stop();
 
@@ -959,9 +952,7 @@ describe("real-browser monitor lifecycle", () => {
             .check(instance, {}, { jwtSecret: "test" })
             .catch((error) => error);
         instance.activeHeartbeat = check.then(() => {});
-        for (let i = 0; i < 20 && browser.newContext.mock.calls.length === 0; i++) {
-            await Bun.sleep(1);
-        }
+        await waitForCondition(() => browser.newContext.mock.calls.length >= 1, "calls to browser.newContext");
 
         await instance.stop();
 
@@ -990,8 +981,8 @@ describe("real-browser monitor lifecycle", () => {
         });
         const secondBrowser = successfulBrowser();
         chromium.launch.mockResolvedValueOnce(firstBrowser).mockResolvedValueOnce(secondBrowser);
-        const first = monitor();
-        const second = monitor();
+        const first = monitor(0.1);
+        const second = monitor(0.1);
         second.id = 2;
 
         const results = await Promise.all([
@@ -1023,7 +1014,7 @@ describe("real-browser monitor lifecycle", () => {
 
         const results = await Promise.all(
             heartbeats.map((heartbeat, index) => {
-                const instance = monitor();
+                const instance = monitor(0.1);
                 instance.id = index + 1;
                 return runtimeType()
                     .check(instance, heartbeat, { jwtSecret: "test" })
@@ -1046,7 +1037,7 @@ describe("real-browser monitor lifecycle", () => {
         const connection = deferred();
         const lateBrowser = successfulBrowser();
         chromium.connect.mockReturnValue(connection.promise);
-        const instance = monitor();
+        const instance = monitor(0.1);
         Object.assign(instance, { remote_browser: 7, user_id: 11 });
         try {
             const check = runtimeType()
@@ -1086,9 +1077,7 @@ describe("real-browser monitor lifecycle", () => {
             .check(instance, {}, { jwtSecret: "test" })
             .catch((error) => error);
         instance.activeHeartbeat = check.then(() => {});
-        for (let i = 0; i < 20 && browser.newContext.mock.calls.length === 0; i++) {
-            await Bun.sleep(1);
-        }
+        await waitForCondition(() => browser.newContext.mock.calls.length >= 1, "calls to browser.newContext");
         try {
             await instance.stop();
             expect(await check).toBeInstanceOf(Error);

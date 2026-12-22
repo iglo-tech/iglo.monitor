@@ -84,7 +84,10 @@ When a directory rewrite lands, add its repository-relative path without a
 trailing slash to [strict-directories.txt](../scripts/typecheck/strict-directories.txt),
 one path per line. The ratchet requires zero strict diagnostics and zero
 `@ts-nocheck` directives for that directory and its descendants. Remove their
-baseline entries with the update command.
+baseline entries with the update command. For a rewritten source directory,
+add its measured line and function coverage floors to
+[coverage-floors.json](../scripts/test/coverage-floors.json) and verify them with
+`bun run test:coverage`.
 
 At the Stage F exit gate (#120), clear the remaining TypeScript debt and
 set `strict: true` in the shared `tsconfig.json` so both Bun projects enforce

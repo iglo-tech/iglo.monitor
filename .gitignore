@@ -12,6 +12,7 @@ dist-ssr
 /data*
 .vscode
 
+/coverage/
 /private
 /out
 /tmp

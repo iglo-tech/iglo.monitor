@@ -372,12 +372,6 @@ test/backend-test/monitor-scheduler.test.ts	0	nocheck
 test/backend-test/monitors/gamedig.test.ts	0	nocheck
 test/backend-test/monitors/grpc.test.ts	0	nocheck
 test/backend-test/monitors/kafka-producer.test.ts	0	nocheck
-test/backend-test/monitors/mqtt.test.ts	0	nocheck
-test/backend-test/monitors/mssql.test.ts	0	nocheck
-test/backend-test/monitors/mysql.test.ts	0	nocheck
-test/backend-test/monitors/oracledb.test.ts	0	nocheck
-test/backend-test/monitors/postgres.test.ts	0	nocheck
-test/backend-test/monitors/rabbitmq.test.ts	0	nocheck
 test/backend-test/monitors/steam.test.ts	0	nocheck
 test/backend-test/monitors/tcp.test.ts	0	nocheck
 test/backend-test/monitors/websocket.test.ts	0	nocheck
@@ -389,14 +383,12 @@ test/backend-test/notification-providers/notification-provider.test.ts	0	nocheck
 test/backend-test/oauth-client-credentials.test.ts	0	nocheck
 test/backend-test/optional-startup-integrations.test.ts	2
 test/backend-test/ping-chart.test.ts	0	nocheck
-test/backend-test/ping.test.ts	0	nocheck
 test/backend-test/proxy-validation.test.ts	0	nocheck
 test/backend-test/public-feature-removal.test.ts	5
 test/backend-test/radius.test.ts	0	nocheck
 test/backend-test/real-browser-monitor-lifecycle.test.ts	0	nocheck
 test/backend-test/runtime-registry-callsite.test.ts	0	nocheck
 test/backend-test/schema.test.ts	0	nocheck
-test/backend-test/snmp.test.ts	0	nocheck
 test/backend-test/sqlite-core.test.ts	0	nocheck
 test/backend-test/startup-memory-harness.test.ts	0	nocheck
 test/backend-test/system-service.test.ts	0	nocheck
