@@ -25,4 +25,4 @@ Ran the real monitor scheduler and SQLite heartbeat path with a controlled clock
 | 20 s           |              25 ms |          59.960 s |                 79.960 s |                59.960 s |
 | 10 s           |             300 ms |          59.960 s |                 69.960 s |                59.960 s |
 
-The revised scheduler uses the heartbeat's check time for the attempt and allows 100 ms of early jitter on scheduled checks. Push requests use zero tolerance. The separate throughput sample above measured the first rebased candidate before this review fix.
+The revised scheduler uses the heartbeat's check time for the attempt and allows 100 ms of early jitter on scheduled checks for non-push monitors. Both incoming pushes and the server’s missed-heartbeat checks for push monitors allow up to five seconds of early jitter so a slightly early push does not wait a full extra heartbeat. Every repeat requires a matched provider link when persisting its attempt. The separate throughput sample above measured the first rebased candidate before this review fix.

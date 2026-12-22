@@ -46,6 +46,7 @@ import { writeErrorLog } from "@/server/error-log";
 
 // Timer and wall-clock rounding can put a scheduled heartbeat just before its deadline.
 const RESEND_SCHEDULER_TOLERANCE_MS = 100;
+export const PUSH_RESEND_TOLERANCE_MS = 5_000;
 
 const brotliCompress = promisify(zlib.brotliCompress);
 const version = packageJson.version;
@@ -1048,7 +1049,7 @@ class Monitor extends BeanModel {
                                 this,
                                 heartbeatData.store,
                                 bean.time,
-                                RESEND_SCHEDULER_TOLERANCE_MS
+                                this.type === "push" ? PUSH_RESEND_TOLERANCE_MS : RESEND_SCHEDULER_TOLERANCE_MS
                             );
                         }
                         if (notificationsToSend?.length) {

@@ -107,7 +107,7 @@ describe("heartbeat data plane", () => {
         ).toBe(false);
     });
 
-    test("allows exactly 100 ms of early jitter for scheduled repeats and none for pushes", () => {
+    test("allows exactly 100 ms of early jitter for scheduled monitor repeats", () => {
         const notification = {
             config: JSON.stringify({ resendInterval: 1 }),
             last_notification_attempt_at: "2026-08-07T12:00:00Z",
@@ -116,7 +116,61 @@ describe("heartbeat data plane", () => {
 
         expect(Monitor.isResendDue(notification, deadline - 100, 100)).toBe(true);
         expect(Monitor.isResendDue(notification, deadline - 101, 100)).toBe(false);
-        expect(Monitor.isResendDue(notification, deadline - 1)).toBe(false);
+    });
+
+    test("uses the same five-second repeat window for pushes and missed-heartbeat checks", async () => {
+        const { data, server, settings, store } = await createRuntime("push-repeat-jitter");
+        await store.exec("UPDATE monitor SET type = 'push', interval = 90, push_token = 'jitter' WHERE id = 1");
+        await store.exec("INSERT INTO notification (id, name, user_id, config) VALUES (1, 'push', 1, ?)", [
+            JSON.stringify({ type: "test", resendInterval: 1 }),
+        ]);
+        await store.exec(
+            "INSERT INTO monitor_notification (monitor_id, notification_id, last_notification_attempt_at) VALUES (1, 1, ?)",
+            ["2026-08-07 12:00:00.000"]
+        );
+        await data.write(heartbeat(store, { status: DOWN }));
+        server.io = { rooms: new Map(), to: () => ({ emit: () => {} }) };
+        server.sendMaintenanceListByUserID = async () => {};
+        const deliveries = [];
+        Notification.send = async () => {
+            deliveries.push(Date.now());
+        };
+        const monitor = await store.load("monitor", 1);
+        let scheduled;
+        monitor.scheduleHeartbeat = (callback, delay) => {
+            scheduled = { callback, due: Date.now() + delay };
+        };
+        const start = Date.UTC(2026, 7, 7, 12);
+        const firstRepeat = start + 55_000;
+        setSystemTime(firstRepeat - 90_000);
+        await monitor.start(server.io, data, server);
+        expect(scheduled.due).toBe(firstRepeat);
+
+        async function push(at) {
+            setSystemTime(at);
+            const response = await handleApiRequest(new Request("http://localhost/api/push/jitter?status=down"), {
+                server,
+                store,
+                heartbeatData: data,
+                settings,
+                disableFrameSameOrigin: false,
+            });
+            expect(await response.json()).toEqual({ ok: true });
+        }
+
+        await push(firstRepeat - 1);
+        expect(deliveries).toEqual([]);
+        setSystemTime(firstRepeat);
+        scheduled.callback();
+        await monitor.activeHeartbeat;
+        await push(firstRepeat);
+        expect(deliveries).toEqual([firstRepeat]);
+
+        const nextRepeat = firstRepeat + 55_000;
+        await push(nextRepeat - 1);
+        expect(deliveries).toEqual([firstRepeat]);
+        await push(nextRepeat);
+        expect(deliveries).toEqual([firstRepeat, nextRepeat]);
     });
 
     test.each([

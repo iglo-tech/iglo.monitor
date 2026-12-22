@@ -1,7 +1,7 @@
 // @ts-nocheck
 "use strict";
 
-import Monitor from "@/server/model/monitor";
+import Monitor, { PUSH_RESEND_TOLERANCE_MS } from "@/server/model/monitor";
 import dayjs from "dayjs";
 import { UP, MAINTENANCE, DOWN, PENDING } from "@/constants";
 import { flipStatus } from "@/util/status";
@@ -72,7 +72,12 @@ async function pushResponse(url, pushToken, server, store, heartbeatData, settin
             if (Monitor.isImportantForNotification(isFirstBeat, previousHeartbeat?.status, bean.status)) {
                 shouldNotify = true;
             } else if (bean.status === DOWN) {
-                notificationsToSend = await Monitor.getNotificationListForResend(monitor, store, bean.time);
+                notificationsToSend = await Monitor.getNotificationListForResend(
+                    monitor,
+                    store,
+                    bean.time,
+                    PUSH_RESEND_TOLERANCE_MS
+                );
             }
 
             if (notificationsToSend?.length) {
