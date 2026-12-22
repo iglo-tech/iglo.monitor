@@ -16,4 +16,4 @@ console.log(
     })
 );
 
-await new Promise(() => {});
+setInterval(() => {}, 2 ** 31 - 1);
