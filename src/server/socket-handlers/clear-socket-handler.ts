@@ -3,6 +3,17 @@ import { log } from "@/server/logger";
 import { clearWithStoppedMonitors } from "@/server/monitor-clear";
 import { checkLogin } from "@/server/socket-auth";
 
+type ClearableMonitor = {
+    id: number;
+    user_id: number;
+    active: number;
+    stop: () => Promise<void>;
+};
+
+type ClearableServer = {
+    monitorList: Record<number, ClearableMonitor>;
+};
+
 /**
  * Register socket events that clear monitor history and statistics.
  *
@@ -12,7 +23,7 @@ import { checkLogin } from "@/server/socket-auth";
  * @param server Runtime server owning monitor state
  * @param restartMonitor Existing monitor restart capability
  */
-export function clearSocketHandler(socket, heartbeatData, io, server, restartMonitor) {
+export function clearSocketHandler(socket, heartbeatData, io, server: ClearableServer, restartMonitor) {
     socket.on("clearEvents", async (monitorID, callback) => {
         try {
             checkLogin(socket);
