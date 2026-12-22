@@ -4,8 +4,8 @@
 # `scripts/verify --changed`. Local and CI therefore run the same checks.
 #
 # Usage:
-#   scripts/verify [--full]          every check: lint, typecheck (once the
-#                                    script exists), frontend build, backend
+#   scripts/verify [--full]          every check: lint, typecheck and ratchet,
+#                                    frontend build, backend
 #                                    tests, end-to-end tests, compiled binary
 #   scripts/verify --changed [BASE]  fast iteration: lint, typecheck, and the
 #                                    backend tests affected by changes since BASE
@@ -166,9 +166,8 @@ quiet() {
 
 lint_and_typecheck() {
     timed lint quiet "$bun" run lint
-    if "$bun" -e 'process.exit(require("./package.json").scripts?.typecheck ? 0 : 1)'; then
-        timed typecheck "$bun" run typecheck
-    fi
+    timed typecheck "$bun" run typecheck
+    timed "typecheck ratchet" "$bun" run typecheck:ratchet
 }
 
 # --retries=2 and --forbid-only are what config/playwright.config.ts applies when

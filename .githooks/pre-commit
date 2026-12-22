@@ -1,6 +1,6 @@
 #!/bin/sh
 # Pre-commit hook (fast gate, seconds): format staged files with bun fmt, then lint
-# them with oxlint and stylelint. Lint errors block the commit; warnings do not.
+# them with oxlint and stylelint, then typecheck both Bun projects.
 # The full gate runs before push: see .githooks/pre-push and scripts/verify.
 #
 # Prerequisites:
@@ -39,7 +39,7 @@ git diff --cached --name-only -z --diff-filter=ACMR | perl -0ne '
 ' > "$list_file"
 
 if [ ! -s "$list_file" ]; then
-    exit 0
+    exec "$bun" run typecheck
 fi
 
 xargs -0 "$bun" fmt --no-script -- < "$list_file"
@@ -65,3 +65,5 @@ if [ -s "$css_list" ]; then
         exit 1
     }
 fi
+
+exec "$bun" run typecheck
