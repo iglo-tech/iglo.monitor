@@ -63,7 +63,7 @@ class KeyedRateLimiter {
         }
     }
 
-    canPersist(key = "global") {
+    canPersist(key: string | number | null = "global") {
         key = String(key);
         this.removeExpiredBuckets();
         return (
@@ -78,7 +78,7 @@ class KeyedRateLimiter {
         return bucket.tokens >= bucket.tokensPerInterval;
     }
 
-    getRateLimiter(key = "global") {
+    getRateLimiter(key: string | number | null = "global") {
         key = String(key);
         const now = Date.now();
         this.removeExpiredBuckets();
@@ -117,7 +117,7 @@ class KeyedRateLimiter {
      * @param {number} num Number of tokens to remove
      * @returns {Promise<boolean>} Should the request be allowed?
      */
-    async pass(callback, num = 1, key = "global") {
+    async pass(callback, num = 1, key: string | number | null = "global") {
         const remainingRequests = await this.removeTokens(num, key);
         log.info("rate-limit", "remaining requests: " + remainingRequests);
         if (remainingRequests < 0) {
@@ -137,11 +137,11 @@ class KeyedRateLimiter {
      * @param {number} num Number of tokens to remove
      * @returns {Promise<number>} Number of remaining tokens
      */
-    async removeTokens(num = 1, key = "global") {
+    async removeTokens(num = 1, key: string | number | null = "global") {
         return this.getRateLimiter(key).removeTokens(num);
     }
 
-    reset(key = "global") {
+    reset(key: string | number | null = "global") {
         this.rateLimiters.delete(String(key));
     }
 }
