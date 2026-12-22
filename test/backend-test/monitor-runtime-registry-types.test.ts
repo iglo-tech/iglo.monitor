@@ -22,7 +22,6 @@ describe("monitor runtime registry types", () => {
 
         const registry = new MonitorRuntimeRegistry(server, { "real-browser": { load: () => realBrowser } });
         const browser = await registry.get("real-browser");
-        expect(typeof browser?.resetChrome).toBe("function");
-        expect(typeof browser?.testRemoteBrowser).toBe("function");
+        expect(browser).toBe(realBrowser);
     });
 });

@@ -186,8 +186,6 @@ class MonitorRuntimeRegistry {
         this.loading = new Map();
     }
 
-    get(name: "real-browser"): Promise<RealBrowserMonitor | null>;
-    get(name: string): Promise<MonitorContract | null>;
     get(name: string): Promise<MonitorContract | null> {
         const definition = this.definitions[name];
         if (!definition) {
@@ -221,8 +219,6 @@ class MonitorRuntimeRegistry {
         return [...this.loaded.keys()];
     }
 
-    getLoaded(name: "real-browser"): RealBrowserMonitor | null;
-    getLoaded(name: string): MonitorContract | null;
     getLoaded(name: string): MonitorContract | null {
         return this.loaded.get(name) || null;
     }

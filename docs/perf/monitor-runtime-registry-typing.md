@@ -1,6 +1,6 @@
 # Monitor runtime registry typing: startup benchmark on Bun 1.5.0
 
-Date: 2026-12-22. Host: linux x64, 12 cores, shared with other workers. The 1-minute load average was 28.5–55.1 across the logged benchmark runs (36 readings, taken before and after each run), so absolute numbers are not comparable with other hosts or with an idle machine.
+Date: 2026-12-22. Host: linux x64, 12 cores, shared with other workers. The 1-minute load average was 28.5–55.1 across the logged benchmark runs (36 readings: before and after each batch A run, and before each batch B run), so absolute numbers are not comparable with other hosts or with an idle machine.
 
 Compared: `origin/main` at `aa02c370a1a2` (side `main`) and the branch at `fd70ff44f111` (side `branch`), the commit that was benchmarked. It contains the registry typing and the probe fix. Later commits on the branch change only types, tests and docs, plus the `isLoadedMonitor` predicate, which returns the same result. They were not benchmarked again. The two trees were extracted with `git archive` to directories of the same path length, then built with `bun run build`. The generated frontend bundle is byte-identical in both trees. The binaries differ because the registry code is compiled into them.
 
