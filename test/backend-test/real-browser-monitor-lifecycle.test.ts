@@ -98,20 +98,16 @@ function descendantWasReparented(pid: number, originalParent: number) {
     return result.exitCode === 0 && parent > 0 && parent !== originalParent;
 }
 
-function monitor() {
+function monitor(timeout = 30) {
     const monitor = new Monitor();
     Object.assign(monitor, {
         id: 1,
         interval: 1,
-        timeout: 0.1,
+        timeout,
         url: "https://example.test",
         screenshot_delay: 0,
     });
     return monitor;
-}
-
-function pendingMonitor() {
-    return Object.assign(monitor(), { timeout: 30 });
 }
 
 function successfulPage() {
@@ -283,7 +279,7 @@ describe("real-browser monitor lifecycle", () => {
         const lateBrowser = successfulBrowser();
         chromium.launch.mockReturnValue(launch.promise);
         const check = runtimeType()
-            .check(pendingMonitor(), {}, { jwtSecret: "test" })
+            .check(monitor(), {}, { jwtSecret: "test" })
             .catch((error) => error);
         await waitForCondition(() => chromium.launch.mock.calls.length >= 1, "calls to chromium.launch");
 
@@ -458,7 +454,7 @@ describe("real-browser monitor lifecycle", () => {
         const lateBrowser = successfulBrowser();
         chromium.launch.mockReturnValue(launch.promise);
         const checks = Array.from({ length: 100 }, (_, index) => {
-            const instance = pendingMonitor();
+            const instance = monitor();
             instance.id = index + 1;
             return runtimeType()
                 .check(instance, {}, { jwtSecret: "test" })
@@ -488,12 +484,12 @@ describe("real-browser monitor lifecycle", () => {
         configuredExecutable = "/first/chromium";
         try {
             const first = runtimeType()
-                .check(pendingMonitor(), {}, { jwtSecret: "test" })
+                .check(monitor(), {}, { jwtSecret: "test" })
                 .catch((error) => error);
             await waitForCondition(() => chromium.launch.mock.calls.length >= 1, "calls to chromium.launch");
             const [owner] = runtimeType().browserOwners.values();
             configuredExecutable = "/second/chromium";
-            const second = runtimeType().check(pendingMonitor(), {}, { jwtSecret: "test" });
+            const second = runtimeType().check(monitor(), {}, { jwtSecret: "test" });
             await waitForCondition(() => owner.abortController.signal.aborted, "old browser owner to be cancelled");
             const launchesBeforeRetirement = chromium.launch.mock.calls.length;
             firstLaunch.resolve(firstBrowser);
@@ -613,7 +609,7 @@ describe("real-browser monitor lifecycle", () => {
         const connection = deferred();
         const lateBrowser = successfulBrowser();
         chromium.connect.mockReturnValue(connection.promise);
-        const instance = pendingMonitor();
+        const instance = monitor();
         Object.assign(instance, { remote_browser: 7, user_id: 11 });
         const check = runtimeType()
             .check(instance, {}, { jwtSecret: "test" })
@@ -646,7 +642,7 @@ describe("real-browser monitor lifecycle", () => {
         chromium.connect.mockImplementation((url) => connections[Number(url.match(/remote-(\d+)/)?.[1]) - 1].promise);
         try {
             const checks = browsers.map((_, index) => {
-                const instance = pendingMonitor();
+                const instance = monitor();
                 Object.assign(instance, { id: index + 1, remote_browser: index + 1, user_id: 11 });
                 return runtimeType()
                     .check(instance, {}, { jwtSecret: "test" })
@@ -682,7 +678,7 @@ describe("real-browser monitor lifecycle", () => {
         }));
         chromium.connect.mockImplementation((url) => connections[Number(url.match(/remote-(\d+)/)?.[1]) - 7].promise);
         const checks = [7, 8].map((remoteBrowser) => {
-            const instance = pendingMonitor();
+            const instance = monitor();
             Object.assign(instance, { remote_browser: remoteBrowser, user_id: 11 });
             return runtimeType()
                 .check(instance, {}, { jwtSecret: "test" })
@@ -759,11 +755,12 @@ describe("real-browser monitor lifecycle", () => {
         };
         useBrowser(browser);
         const instance = monitor();
+        instance.activeHeartbeatAbortController = new AbortController();
         const check = runtimeType()
             .check(instance, {}, { jwtSecret: "test" })
             .catch((error) => error);
         instance.activeHeartbeat = check.then(() => {});
-        await waitForCondition(() => chromium.launch.mock.calls.length >= 1, "calls to chromium.launch");
+        await waitForCondition(() => browser.newContext.mock.calls.length >= 1, "calls to browser.newContext");
 
         const stopping = instance.stop();
         const stoppedWithoutReleasingProvider = await settleWithin(stopping, 350);
@@ -773,7 +770,7 @@ describe("real-browser monitor lifecycle", () => {
         await stopping;
 
         expect(stoppedWithoutReleasingProvider).toBe(true);
-        expect(await check).toBeInstanceOf(Error);
+        expect(await check).toMatchObject({ message: "Monitor stopped" });
         expect(close).toHaveBeenCalledTimes(1);
     });
 
@@ -791,11 +788,13 @@ describe("real-browser monitor lifecycle", () => {
         };
         useBrowser(browser);
         const instance = monitor();
+        instance.activeHeartbeatAbortController = new AbortController();
         const heartbeat = {};
         const check = runtimeType()
             .check(instance, heartbeat, { jwtSecret: "test" })
             .catch((error) => error);
         instance.activeHeartbeat = check.then(() => {});
+        await waitForCondition(() => context.close.mock.calls.length >= 1, "calls to context.close");
 
         const stopping = instance.stop();
         const stoppedWithoutReleasingProvider = await settleWithin(stopping, 350);
@@ -805,7 +804,7 @@ describe("real-browser monitor lifecycle", () => {
         await stopping;
 
         expect(stoppedWithoutReleasingProvider).toBe(true);
-        expect(await check).toBeInstanceOf(Error);
+        expect(await check).toMatchObject({ message: "Monitor stopped" });
         expect(close).toHaveBeenCalledTimes(1);
         expect(heartbeat.status).toBeUndefined();
     });
@@ -814,8 +813,7 @@ describe("real-browser monitor lifecycle", () => {
         const newContext = deferred();
         const browser = successfulBrowser({ newContext: mock(() => newContext.promise) });
         useBrowser(browser);
-        const instance = monitor();
-        instance.timeout = 5;
+        const instance = monitor(5);
         instance.activeHeartbeatAbortController = new AbortController();
         const check = runtimeType()
             .check(instance, {}, { jwtSecret: "test" })
@@ -835,7 +833,7 @@ describe("real-browser monitor lifecycle", () => {
         const launch = deferred();
         const lateBrowser = successfulBrowser();
         chromium.launch.mockReturnValue(launch.promise);
-        const instance = pendingMonitor();
+        const instance = monitor();
         instance.activeHeartbeatAbortController = new AbortController();
         const check = runtimeType()
             .check(instance, {}, { jwtSecret: "test" })
@@ -862,7 +860,6 @@ describe("real-browser monitor lifecycle", () => {
         const lateBrowser = successfulBrowser();
         chromium.launch.mockReturnValue(launch.promise);
         const instance = monitor();
-        instance.timeout = 30;
         const check = runtimeType()
             .check(instance, {}, { jwtSecret: "test" })
             .catch((error) => error);
@@ -901,7 +898,7 @@ describe("real-browser monitor lifecycle", () => {
             const heartbeat = {};
 
             const result = await runtimeType()
-                .check(monitor(), heartbeat, { jwtSecret: "test" })
+                .check(monitor(0.1), heartbeat, { jwtSecret: "test" })
                 .catch((error) => error);
 
             expect(result).toBeInstanceOf(Error);
@@ -984,8 +981,8 @@ describe("real-browser monitor lifecycle", () => {
         });
         const secondBrowser = successfulBrowser();
         chromium.launch.mockResolvedValueOnce(firstBrowser).mockResolvedValueOnce(secondBrowser);
-        const first = monitor();
-        const second = monitor();
+        const first = monitor(0.1);
+        const second = monitor(0.1);
         second.id = 2;
 
         const results = await Promise.all([
@@ -1017,7 +1014,7 @@ describe("real-browser monitor lifecycle", () => {
 
         const results = await Promise.all(
             heartbeats.map((heartbeat, index) => {
-                const instance = monitor();
+                const instance = monitor(0.1);
                 instance.id = index + 1;
                 return runtimeType()
                     .check(instance, heartbeat, { jwtSecret: "test" })
@@ -1040,7 +1037,7 @@ describe("real-browser monitor lifecycle", () => {
         const connection = deferred();
         const lateBrowser = successfulBrowser();
         chromium.connect.mockReturnValue(connection.promise);
-        const instance = monitor();
+        const instance = monitor(0.1);
         Object.assign(instance, { remote_browser: 7, user_id: 11 });
         try {
             const check = runtimeType()

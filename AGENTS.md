@@ -66,7 +66,7 @@ scripts/verify                  # the full gate (same as --full and as CI): abou
 How it stays fast, and what to keep in mind when you add tests:
 
 - The backend gate discovers tests under `test/backend-test/` and `test/integration-test/`. Put Testcontainers suites under `test/backend-test/docker/` and run them with `bun run test:docker`. The gate rejects test files outside a recognized group.
-- `bun run test:coverage` reports backend line and function coverage in `coverage/backend/lcov.info`. The full gate enforces the floors in `scripts/test/coverage-floors.json` in the same backend run. Add a measured floor when locking a rewritten source directory.
+- `bun run test:coverage` reports backend line and function coverage in `coverage/backend/lcov.info`. The full and pre-push gates enforce the floors in `scripts/test/coverage-floors.json` in the same backend run. Add a measured floor when locking a rewritten source directory.
 - Backend tests run with `bun test --parallel`, one isolated process per file. A test must not use a fixed port or a shared directory: bind port `0` (or reserve one with `Bun.listen({ port: 0 })`) and create data directories with `fs.mkdtempSync(path.join(os.tmpdir(), ...))`.
 - `scripts/verify` points `TMPDIR` at `/dev/shm/iglo-monitor-verify-<pid>` on Linux and removes it on exit, so test SQLite databases live on tmpfs. It also unsets `DISPLAY` and sets `BROWSER=true`.
 - A whole test file is the unit of parallelism. Split a slow file by topic with a shared `harness.ts` next to it (see `test/integration-test/auth-security/` and `test/integration-test/maintenance/`) instead of growing it.

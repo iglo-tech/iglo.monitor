@@ -7,6 +7,27 @@ const root = path.resolve(import.meta.dir, "../..");
 const testFile = /(?:[._](?:test|spec)|^(?:test|spec))\.[cm]?[jt]sx?$/;
 const artifactDirectories = new Set(["dist", "dist-ssr", "coverage", "private", "out", "tmp"]);
 
+const sourceFile = /\.[cm]?[jt]sx?$/;
+const sourceScanner = new Bun.Transpiler({ loader: "ts" });
+const jsxScanner = new Bun.Transpiler({ loader: "tsx" });
+
+const testHarnesses = new Set([
+    "test/integration-test/auth-security/harness.ts",
+    "test/integration-test/maintenance/harness.ts",
+]);
+
+function importsBunTest(file: string) {
+    if (testHarnesses.has(file) || !sourceFile.test(file)) {
+        return false;
+    }
+    const source = readFileSync(path.join(root, file), "utf8");
+    if (!source.includes("bun:test")) {
+        return false;
+    }
+    const scanner = file.endsWith("x") ? jsxScanner : sourceScanner;
+    return scanner.scanImports(source).some(({ path }) => path === "bun:test");
+}
+
 function* discover(directory = ""): Generator<string> {
     for (const entry of readdirSync(path.join(root, directory), { withFileTypes: true })) {
         if (entry.name.startsWith(".")) {
@@ -18,7 +39,7 @@ function* discover(directory = ""): Generator<string> {
             if (entry.name !== "node_modules" && !artifact) {
                 yield* discover(file);
             }
-        } else if (entry.isFile() && (testFile.test(entry.name) || file === browserSetup)) {
+        } else if (entry.isFile() && (testFile.test(entry.name) || file === browserSetup || importsBunTest(file))) {
             yield file;
         }
     }
@@ -93,7 +114,9 @@ if (mode !== "backend" && mode !== "parallel" && mode !== "serial" && mode !== "
 }
 
 const files = [...discover()].sort();
-const ungrouped = files.filter((file) => !group(file));
+const ungrouped = files.filter(
+    (file) => !group(file) || (file !== browserSetup && !testFile.test(path.basename(file)))
+);
 if (ungrouped.length) {
     throw new Error(`Test files with no verification group:\n${ungrouped.join("\n")}`);
 }
@@ -112,6 +135,7 @@ function run(selected: "parallel" | "serial" | "docker", extraOptions: string[] 
         [process.execPath, "test", ...flags, ...options, ...extraOptions, ...paths.map((file) => `./${file}`)],
         {
             cwd: root,
+            env: selected === "docker" ? process.env : { ...process.env, CI: "true" },
             stdin: "inherit",
             stdout: "inherit",
             stderr: "inherit",

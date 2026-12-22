@@ -64,7 +64,7 @@ compiled binary. Playwright and the notification-provider binary suite keep thei
 own entrypoints.
 
 Run `bun run build:frontend` before invoking the backend or coverage script from a
-fresh checkout. `bun run test:coverage` writes `coverage/backend/lcov.info`. The full gate checks
+fresh checkout. `bun run test:coverage` writes `coverage/backend/lcov.info`. The full and pre-push gates check
 the same line and function floors with its existing parallel backend run. Coverage
 counts TypeScript loaded in the test workers. Separate application processes
 started by integration tests are outside that report.
