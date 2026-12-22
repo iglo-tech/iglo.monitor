@@ -8,7 +8,7 @@ const binary = resolve(process.argv[2]);
 const cwd = mkdtempSync(join(tmpdir(), "monitor-aot-"));
 try {
     const database = join(cwd, "kuma.db");
-    copyFileSync("src/db/kuma.db", database);
+    copyFileSync("out/kuma.db", database);
     const db = new Database(database);
     db.run("INSERT INTO setting (key,value) VALUES ('checkUpdate','false')");
     db.close();

@@ -30,7 +30,7 @@ async function createRuntime(name, type = "owned") {
     const store = new BunSQLiteRedbean();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
-        templatePath: path.join(process.cwd(), "src/db/kuma.db"),
+        templatePath: path.join(process.cwd(), "out/kuma.db"),
         testMode: true,
     });
     await store.exec("INSERT INTO user (id, username, active) VALUES (1, ?, 1)", [`${name}-owner`]);

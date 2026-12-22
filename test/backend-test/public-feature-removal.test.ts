@@ -20,7 +20,7 @@ const removedTables = [
     "status_page",
     "status_page_cname",
 ];
-const template = join(import.meta.dirname, "../../src/db/kuma.db");
+const template = join(import.meta.dirname, "../../out/kuma.db");
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
 
 registerCleanup();

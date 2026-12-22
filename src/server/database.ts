@@ -11,15 +11,18 @@ import { log } from "@/server/logger";
 import { isDev } from "@/server/runtime-flags";
 import { runCommandSync } from "@/server/process-helper";
 import path from "path";
-import kumaDbTemplate from "@/db/kuma.db" with { type: "file" };
 import { defaultDataDir, isCompiledBinary } from "@/server/app-paths";
+import { getEmbeddedDatabaseTemplatePath } from "@/server/database-template";
+
+// Source runs only; the executable embeds its template.
+const checkoutRoot = path.join(import.meta.dirname, "../..");
 
 class Database {
     /**
      * Bootstrap database for SQLite
      * @type {string}
      */
-    static templatePath = "./src/db/kuma.db";
+    static templatePath = path.join(checkoutRoot, "out/kuma.db");
 
     /**
      * Data Dir (Default: ./data)
@@ -47,13 +50,25 @@ class Database {
 
 
 
+    // A source run regenerates the ignored template for every new database, so it is never missing or
+    // older than the schema. Run by package script name: Bun bundles a script whose path appears here.
+    static generateSourceTemplate() {
+        if (isCompiledBinary() || fs.existsSync(Database.sqlitePath)) {
+            return;
+        }
+        const result = runCommandSync(process.execPath, ["run", "build:kuma-db"], { cwd: checkoutRoot });
+        if (result.code !== 0) {
+            throw new Error(`Failed to generate the database template: ${result.stderr}`);
+        }
+    }
+
     /**
      * Initialize the data directory
      * @param {object} args Arguments to initialize DB with
      * @returns {void}
      */
     static getTemplatePath() {
-        return isCompiledBinary() ? kumaDbTemplate : Database.templatePath;
+        return isCompiledBinary() ? getEmbeddedDatabaseTemplatePath() : Database.templatePath;
     }
 
     static initDataDir(args) {
@@ -138,6 +153,7 @@ class Database {
     static async connect(store: SQLiteStore, testMode = false, noLog = false) {
         Database.removeLegacyDbConfig();
         log.info("db", "Database Type: sqlite (bun:sqlite)");
+        Database.generateSourceTemplate();
         await store.connect({
             sqlitePath: Database.sqlitePath,
             templatePath: Database.getTemplatePath(),

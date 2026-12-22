@@ -228,6 +228,12 @@ afterEach(async () => {
 });
 
 describe("compiled runtime loading", () => {
+    test("compiled executable does not contain the database template generator", () => {
+        const executable = fs.readFileSync(binaryPath);
+        expect(executable.includes("$bunfs/root/scripts/build/")).toBe(false);
+        expect(executable.includes("into generated out/kuma.db")).toBe(false);
+    });
+
     test("compiled executable runs SMTP provider and monitor factories through production flows", async () => {
         expect(binaryPath, "IGLO_MONITOR_BINARY must point to a compiled iglo.monitor executable").toBeTruthy();
         expect(fs.existsSync(binaryPath)).toBe(true);

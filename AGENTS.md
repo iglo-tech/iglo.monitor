@@ -20,6 +20,7 @@ iglo.monitor is growing from an uptime monitor into one self-hosted place for **
 - Package manager today: Bun with `bun.lock`.
 - Distribution today: one Linux executable produced by `bun run build`.
 - Development today: `bun run dev` for source runs; `bun src/server/server.ts` for backend-only work.
+- Build output is never tracked: the SQLite template (`out/kuma.db`) and the compile entry that embeds it and `dist/` (`out/embedded-assets-entry.ts`) are generated into the ignored `out/` directory. A source run generates the template whenever it creates a new database, and the backend-test commands generate it for tests that read it directly; a direct `bun test <file>` does not. A source checkout with a read-only `out/` cannot create a new database.
 
 ## Target Direction
 
@@ -71,7 +72,7 @@ How it stays fast, and what to keep in mind when you add tests:
 - Fixtures written straight into the database use `lowCostPasswordHash` (a minimal-cost Argon2id hash, auth-security harness), not production-cost hashing. `native-utils.test.ts` pins the production Argon2id parameters.
 - `test/integration-test/auth-security/rate-limits.test.ts` asserts exact token counts against the server's real-time refill clock, so `scripts/verify` runs it alone after the parallel phase. Add tests with that kind of timing assumption there.
 - End-to-end tests run as `IGLO_E2E_SHARDS` (default 3) Playwright shards at once, each with its own server port (`IGLO_E2E_PORT`), data directory (`IGLO_E2E_DATA_DIR`), and output directory (`IGLO_E2E_OUTPUT_DIR`). Plain `bun run test-e2e` still uses port 30001 and `data/playwright-test`. More shards are slower on a busy host, not faster. `scripts/verify` passes `--retries=2 --forbid-only`, which is what the Playwright config applies under `CI`, and lists tests that passed only on retry as flaky.
-- The binary build regenerates the `src/db/kuma.db` template and the frontend assets, so every build finishes before any test starts.
+- The binary build regenerates the frontend assets in `dist/`, so every build finishes before any test starts. Parallel jobs may regenerate `out/kuma.db` at once; the generator publishes it with a rename.
 - `--paths FILE` is the pre-push mode: it runs only the checks the listed paths need.
 
 Git hooks are the gate. Install them once per clone (the setting is shared by all worktrees of the clone):
@@ -91,7 +92,7 @@ Setting up a fresh Linux host (for example a new agent machine):
 
 - `bun install --frozen-lockfile`, `bunx playwright install --with-deps chromium` (the version pinned in `package.json`; `--with-deps` also installs Chromium's system libraries; it runs `apt-get` through sudo on every call, so drop it once they are installed), and `bun run hooks:install`.
 - The compiled-binary test records a `ping` monitor heartbeat, so the host needs the system `ping` binary (`iputils-ping` on Ubuntu). Without it the `binary` job fails with `Expected: 1, Received: 0` at `notification-provider-binary.test.ts`.
-- `scripts/verify` restores the tracked embedded asset bundle and `src/db/kuma.db` after its build when they were clean before it ran. Before an ad hoc Playwright run, run `bun run build:frontend` so `dist/` contains the current frontend. Afterwards, restore the generated bundle with `git restore src/server/generated/embedded-assets.bundle.ts` so the pre-push hook has a clean tree.
+- Before an ad hoc Playwright run, run `bun run build:frontend` so `dist/` contains the current frontend.
 - To reproduce a load-dependent e2e flake, run the one test with `--repeat-each N --retries=0` and its own `IGLO_E2E_PORT`, `IGLO_E2E_DATA_DIR`, and `IGLO_E2E_OUTPUT_DIR`, next to about two busy loops per core, and kill the loops afterwards.
 
 Individual checks, when you need only one:

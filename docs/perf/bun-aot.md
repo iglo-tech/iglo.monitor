@@ -40,7 +40,7 @@ time bun scripts/build/build-binary.ts --outfile="$D/final"
 scripts/build/compiler/node_modules/@oven/bun-linux-x64/bin/bun build --compile \
   --target=bun-linux-x64 --outfile "$D/control" --format=esm --splitting \
   --external 'chromium-bidi/*' --external deasync --define 'process.env.NODE_ENV="production"' \
-  --asset src/server/assets/push-examples --minify --sourcemap=linked src/server/server.ts
+  --asset src/server/assets/push-examples --minify --sourcemap=linked out/embedded-assets-entry.ts
 bun scripts/build/smoke-aot.ts "$D/final"
 bun scripts/benchmark/aot.ts "$D/base" "$D/control" "$D/final"
 ```

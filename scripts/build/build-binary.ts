@@ -33,5 +33,8 @@ await $`bun scripts/build/generate-kuma-db.ts`;
 console.log("Building frontend...");
 await $`bun run build:frontend`;
 
+console.log("Generating embedded asset entry...");
+await $`bun scripts/build/generate-embedded-assets.ts`;
+
 console.log(`Compiling ${target} with Bun ${revision} --compile --aot...`);
-await $`${compiler} build --compile --aot --target=${target} --outfile ${outfile} --format=esm --splitting --external 'chromium-bidi/*' --external deasync --define 'process.env.NODE_ENV="production"' --asset src/server/assets/push-examples --minify --sourcemap=linked src/server/server.ts`;
+await $`${compiler} build --compile --aot --target=${target} --outfile ${outfile} --format=esm --splitting --external 'chromium-bidi/*' --external deasync --define 'process.env.NODE_ENV="production"' --asset src/server/assets/push-examples --minify --sourcemap=linked out/embedded-assets-entry.ts`;
