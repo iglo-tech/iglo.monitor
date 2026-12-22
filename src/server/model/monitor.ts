@@ -1539,14 +1539,15 @@ class Monitor extends BeanModel {
 
     static async recordNotificationAttempt(notification, store, attemptedAt, deliveredAt = null) {
         try {
-            await store.exec(
+            const updated = await store.getRow(
                 `UPDATE monitor_notification
                  SET last_notification_attempt_at = ?,
                      last_notification_at = COALESCE(?, last_notification_at)
-                 WHERE id = ?`,
+                 WHERE id = ?
+                 RETURNING id`,
                 [attemptedAt, deliveredAt, notification.monitor_notification_id]
             );
-            return true;
+            return updated !== null;
         } catch (error) {
             log.error(
                 "monitor",

@@ -107,6 +107,18 @@ describe("heartbeat data plane", () => {
         ).toBe(false);
     });
 
+    test("allows exactly 100 ms of early jitter for scheduled repeats and none for pushes", () => {
+        const notification = {
+            config: JSON.stringify({ resendInterval: 1 }),
+            last_notification_attempt_at: "2026-08-07T12:00:00Z",
+        };
+        const deadline = Date.parse("2026-08-07T12:01:00Z");
+
+        expect(Monitor.isResendDue(notification, deadline - 100, 100)).toBe(true);
+        expect(Monitor.isResendDue(notification, deadline - 101, 100)).toBe(false);
+        expect(Monitor.isResendDue(notification, deadline - 1)).toBe(false);
+    });
+
     test.each([
         [60, 25],
         [20, 25],
@@ -193,6 +205,44 @@ describe("heartbeat data plane", () => {
         expect(await push(1)).toEqual(["one"]);
         expect(await push(1)).toEqual([]);
         expect(await push(2)).toEqual(["one", "two"]);
+    });
+
+    test("does not repeat for a provider unlinked during another provider's delivery", async () => {
+        const { data, server, settings, store } = await createRuntime("notification-unlink");
+        await store.exec("UPDATE monitor SET type = 'push', push_token = 'unlink' WHERE id = 1");
+        await store.exec(
+            "INSERT INTO notification (id, name, user_id, config) VALUES (1, 'one', 1, ?), (2, 'two', 1, ?)",
+            [JSON.stringify({ type: "one", resendInterval: 1 }), JSON.stringify({ type: "two", resendInterval: 1 })]
+        );
+        await store.exec(
+            "INSERT INTO monitor_notification (monitor_id, notification_id, last_notification_attempt_at) VALUES (1, 1, ?), (1, 2, ?)",
+            ["2026-08-07 12:00:00.000", "2026-08-07 12:00:00.000"]
+        );
+        await data.write(heartbeat(store, { status: DOWN }));
+        server.io = { rooms: new Map(), to: () => ({ emit: () => {} }) };
+        setSystemTime(Date.UTC(2026, 7, 7, 12, 1));
+        const deliveries = [];
+        Notification.send = async (_, config) => {
+            deliveries.push(config.type);
+            if (config.type === "one") {
+                await store.exec("DELETE FROM monitor_notification WHERE monitor_id = 1 AND notification_id = 2");
+            }
+        };
+
+        const response = await handleApiRequest(new Request("http://localhost/api/push/unlink?status=down"), {
+            server,
+            store,
+            heartbeatData: data,
+            settings,
+            disableFrameSameOrigin: false,
+        });
+        expect(await response.json()).toEqual({ ok: true });
+        expect(deliveries).toEqual(["one"]);
+        expect(
+            await store.getCell(
+                "SELECT last_notification_attempt_at FROM monitor_notification WHERE notification_id = 1"
+            )
+        ).toBe("2026-08-07 12:01:00.000");
     });
 
     test("filters repeated notifications by each notification config", async () => {
