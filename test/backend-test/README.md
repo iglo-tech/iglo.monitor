@@ -4,7 +4,7 @@ Documentation: https://bun.sh/docs/test
 
 Create a test file in this directory with the name `*.test.ts`.
 
-Bun discovers `*.test.ts` files when `./test/backend-test` is passed to `bun test`.
+The local gate discovers test files here and in `test/integration-test/`.
 
 > [!TIP]
 > Writing great tests is hard.
@@ -52,57 +52,22 @@ For standalone function mocks, use `mock()` from `bun:test` (`mock.fn()` in Node
 ## Run
 
 ```bash
-bun run test:backend          # fast unit gate plus auth and maintenance integration
-bun run test:backend:unit     # fast, offline unit subset
-bun run test:backend:all      # full suite (includes integration / Docker tests)
+bun run test:backend    # backend and integration suites, with rate limits run last
+bun run test:docker     # Docker-backed suites only, requires a working Docker daemon
+bun run test:coverage   # parallel backend and integration tests with an LCOV report
 ```
 
-### Fast unit gate (`test:backend:unit`)
+Put tests that use Testcontainers in `test/backend-test/docker/`. Verification checks
+that test files belong to a verification group. The Docker suite runs one isolated file at a time to avoid overlapping service startups. The
+rate-limit suite runs alone after the parallel tests, including when targeting the
+compiled binary. Playwright and the notification-provider binary suite keep their
+own entrypoints.
 
-The unit subset runs fast, hermetic tests (no Docker or public network):
-
-- `sqlite-core.test.ts` — SQLite store bootstrap and queries
-- `cert-hostname-match.test.ts` — certificate hostname matching
-- `http-client.test.ts` — fetch wrapper behavior
-- `globalping.test.ts` — mocked Globalping monitor behavior
-- `monitor-conditions/*.test.ts` — condition parsing and evaluation
-- `monitor-response.test.ts` — saved response serialization and truncation
-- `monitor-runtime-loading.test.ts` — lazy monitor/notification loading
-- `monitor-numeric-validation.test.ts` — timeout/retry/redirect save bounds and safe legacy-runtime fallbacks
-- `monitor-scheduler.test.ts` — scheduler timer control
-- `monitor-provider-timeout.test.ts` — loopback deadlines, SNMP retry quantization/cancellation, socket cleanup, and
-  process-kill behavior
-- `real-browser-monitor-lifecycle.test.ts` — browser acquisition/context/page deadlines, stop/reset cancellation,
-  configuration identity, pending-acquisition retirement, targeted remote-owner reset, shared-owner races, late-result
-  cleanup, supervised POSIX process-group identity, stale-PID rejection, and local/remote force-cleanup behavior
-- `check-translations.test.ts` — translation key and placeholder safety
-- `monitors/{gamedig,grpc,steam,tcp,websocket}.test.ts` — mocked or loopback protocol behavior
-- `notification-providers/notification-provider.test.ts` — provider error normalization
-- `ping-chart.test.ts`, `uptime-calculator.test.ts` — uptime and chart calculations
-- `public-feature-removal.test.ts` — database upgrades and the production HTTP boundary
-- `system-service.test.ts` — mocked host command behavior
-- `schema.test.ts` — generated `kuma.db` schema contract
-- `upgrade.test.ts` — upstream Kuma 2.x one-time upgrade path
-
-Add a file here only when it is fast, deterministic, and does not require external services.
-
-### Expected failure categories in `test:backend:all`
-
-The full suite discovers all `*.test.ts` files. Some failures are environmental, not migration regressions:
-
-| Category       | Examples                                                                         | Cause                             |
-| -------------- | -------------------------------------------------------------------------------- | --------------------------------- |
-| Testcontainers | `monitors/{mqtt,mssql,mysql,oracledb,postgres,rabbitmq}.test.ts`, `snmp.test.ts` | Requires Docker and live services |
-| Public network | `domain.test.ts`, opt-in TCP via `IGLO_MONITOR_PUBLIC_NETWORK_TESTS=1`           | Needs live RDAP/DNS/TLS           |
-| Host/process   | `ping.test.ts`, `monitors/kafka-producer.test.ts`                                | Needs host tools or a local mock  |
-
-The Testcontainers suites require a working local Docker daemon. The multi-case MySQL, Microsoft SQL Server, Oracle,
-RabbitMQ, and MQTT suites share one real service container across their cases. PostgreSQL and SNMP start a container
-only for their single live-service case. The suites use explicit startup or test bounds and await container teardown,
-keeping protocol coverage realistic while avoiding unnecessary startup noise and cleanup leaks.
-
-Use `test:backend` for the normal repository gate: it runs this unit subset, then the auth-security and maintenance
-integration suites. Use `test:backend:unit` for a focused offline iteration.
+Run `bun run build:frontend` before invoking the backend or coverage script from a
+fresh checkout. `bun run test:coverage` writes `coverage/backend/lcov.info`. The full gate checks
+the same line and function floors with its existing parallel backend run. Coverage
+counts TypeScript loaded in the test workers. Separate application processes
+started by integration tests are outside that report.
 
 The production WebSocket lifecycle tests can also target a compiled executable without changing their assertions:
 

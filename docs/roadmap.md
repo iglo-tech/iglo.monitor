@@ -28,7 +28,7 @@ Read the north star first. Its principles (P1–P8) and decisions (D1–D18) app
 Applies to every issue on top of its own acceptance criteria:
 
 - The local gates pass: the pre-commit hook on every commit and the pre-push hook (`scripts/verify`) on every push. Install them with `bun run hooks:install` and never bypass them. CI runs only after the merge to `main`.
-- New backend tests are added to the `test:backend:unit` list in `package.json` until FND-003 (#106) replaces the list with discovery.
+- New backend and integration tests are discovered under `test/backend-test/` and `test/integration-test/`. Put Docker-backed suites under `test/backend-test/docker/` and run them with `bun run test:docker`. Record measured line and function coverage floors for rewritten source directories.
 - New code has no `@ts-nocheck`, no barrels, and no new process-global state, and uses `@/` imports. Backend code is written in Effect following `docs/effect.md` (D16). No lint rule is disabled without a reason comment (D17).
 - Ingest, storage, scheduling, runtime, and dependency changes include before/after numbers under `docs/perf/`.
 - New UI strings go through i18n. New screens use the #91 visual system and shell.

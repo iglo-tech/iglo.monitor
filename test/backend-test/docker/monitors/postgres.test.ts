@@ -1,5 +1,3 @@
-// @ts-nocheck
-
 import { describe, test, expect, setDefaultTimeout } from "bun:test";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { PostgresMonitorType } from "@/server/monitor-types/postgres";
@@ -11,7 +9,6 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
     "Postgres Single Node",
     () => {
         test("check() sets status to UP when Postgres server is reachable", async () => {
-            // The default timeout of 30 seconds might not be enough for the container to start
             const postgresContainer = await new PostgreSqlContainer("postgres:latest")
                 .withStartupTimeout(60000)
                 .start();
@@ -26,12 +23,12 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
             };
 
             try {
-                await postgresMonitor.check(monitor, heartbeat);
+                await postgresMonitor.check(monitor, heartbeat, {});
                 expect(heartbeat.status).toBe(UP);
             } finally {
                 await postgresContainer.stop();
             }
-        }, 30_000);
+        }, 120_000);
 
         test("check() rejects when Postgres server is not reachable", async () => {
             const postgresMonitor = new PostgresMonitorType();
@@ -47,7 +44,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
             // regex match any string
             const regex = /.+/;
 
-            await expect(postgresMonitor.check(monitor, heartbeat)).rejects.toThrow(regex);
+            await expect(postgresMonitor.check(monitor, heartbeat, {})).rejects.toThrow(regex);
         });
     }
 );

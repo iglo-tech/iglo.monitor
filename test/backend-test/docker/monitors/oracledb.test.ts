@@ -1,12 +1,10 @@
-// @ts-nocheck
-
 import { describe, test, expect, beforeAll, afterAll, setDefaultTimeout } from "bun:test";
-import { OracleDbContainer } from "@testcontainers/oraclefree";
+import { OracleDbContainer, type StartedOracleDbContainer } from "@testcontainers/oraclefree";
 import { OracleDbMonitorType } from "@/server/monitor-types/oracledb";
 import { UP, PENDING } from "@/constants";
 
 const ORACLE_IMAGE = "gvenzl/oracle-free:23-slim-faststart";
-const APP_USER = "iglo-monitor";
+const APP_USER = "iglo_monitor";
 const APP_USER_PASSWORD = "Oracle123";
 
 setDefaultTimeout(180_000);
@@ -55,10 +53,9 @@ async function createAndStartOracleContainer() {
 describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arch !== "x64"))(
     "Oracle Database Monitor",
     () => {
-        /** @type {import("@testcontainers/oraclefree").StartedOracleDbContainer | undefined} */
-        let container;
-        /** @type {string | undefined} */
-        let connectString;
+        let container: StartedOracleDbContainer;
+
+        let connectString: string;
 
         beforeAll(async () => {
             const oracle = await createAndStartOracleContainer();

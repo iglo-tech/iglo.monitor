@@ -1,11 +1,9 @@
-// @ts-nocheck
-
 /**
  * Helper function to create and start a MySQL container
  * @returns {Promise<{container: MySqlContainer, connectionString: string}>} The started container and connection string
  */
 import { describe, test, expect, beforeAll, afterAll, setDefaultTimeout } from "bun:test";
-import { MySqlContainer } from "@testcontainers/mysql";
+import { MySqlContainer, type StartedMySqlContainer } from "@testcontainers/mysql";
 import { MysqlMonitorType } from "@/server/monitor-types/mysql";
 import { UP, PENDING } from "@/constants";
 
@@ -23,8 +21,8 @@ async function createAndStartMySQLContainer() {
 }
 
 describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arch !== "x64"))("MySQL Monitor", () => {
-    let container;
-    let connectionString;
+    let container: StartedMySqlContainer;
+    let connectionString: string;
 
     beforeAll(async () => {
         const mysql = await createAndStartMySQLContainer();

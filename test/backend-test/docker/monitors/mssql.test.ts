@@ -1,11 +1,9 @@
-// @ts-nocheck
-
 /**
  * Helper function to create and start a MSSQL container
  * @returns {Promise<{container: MSSQLServerContainer, connectionString: string}>} The started container and connection string
  */
 import { describe, test, expect, beforeAll, afterAll, setDefaultTimeout } from "bun:test";
-import { MSSQLServerContainer } from "@testcontainers/mssqlserver";
+import { MSSQLServerContainer, type StartedMSSQLServerContainer } from "@testcontainers/mssqlserver";
 import { MssqlMonitorType } from "@/server/monitor-types/mssql";
 import { UP, PENDING } from "@/constants";
 
@@ -25,8 +23,8 @@ async function createAndStartMSSQLContainer() {
 }
 
 describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arch !== "x64"))("MSSQL Monitor", () => {
-    let container;
-    let connectionString;
+    let container: StartedMSSQLServerContainer;
+    let connectionString: string;
 
     beforeAll(async () => {
         const mssql = await createAndStartMSSQLContainer();

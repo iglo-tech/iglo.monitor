@@ -20,6 +20,10 @@
 # one is writable, so SQLite fsyncs do not hit the disk.
 set -eu
 
+local_git_vars=$(git rev-parse --local-env-vars)
+for name in $local_git_vars; do
+    unset "$name"
+done
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 . "$root/.githooks/lib.sh"
@@ -128,7 +132,7 @@ wait_jobs() {
         echo "verify: ---- $name: $result in ${seconds:-?}s ----"
         if [ "$result" = ok ]; then
             # Passing runs only show their summary lines.
-            grep -E '^ *[0-9]+ (pass|fail|skip|passed|failed|flaky|skipped)|^Ran |^verify:|^ +\[(specs|run-once setup)\] ' "$scratch/job-$name.log" || true
+            grep -E '^ *[0-9]+ (pass|fail|skip|passed|failed|flaky|skipped)|^Ran |^Coverage |^verify:|^ +\[(specs|run-once setup)\] ' "$scratch/job-$name.log" || true
         else
             cat "$scratch/job-$name.log"
             failed="$failed $name"
@@ -200,7 +204,6 @@ e2e_tests() {
 # refill clock (one login token per 300 ms). Alone they pass on a busy host; next
 # to the parallel phase a starved server refills a token mid-burst. So they are
 # left out of the parallel phase and run alone after it.
-timing_tests=./test/integration-test/auth-security/rate-limits.test.ts
 timing_ignore=--path-ignore-patterns=**/rate-limits.test.ts
 
 binary="$root/dist/verify/iglo.monitor"
@@ -214,10 +217,11 @@ binary_tests() {
 
 if [ "$mode" = changed ]; then
     lint_and_typecheck
-    # Runs the backend test files (from the test:backend list) that import a file
+    timed "SQLite template build" quiet "$bun" run build:kuma-db
+    # Runs the backend test files (discovered in backend-test and integration-test) that import a file
     # changed since $base, plus uncommitted changes.
-    timed "backend tests changed since $base" "$bun" run test:backend --changed="$base" "$timing_ignore"
-    timed "rate-limit tests (alone) if changed since $base" "$bun" test "$timing_tests" --changed="$base"
+    timed "backend tests changed since $base" "$bun" scripts/test/run-backend.ts parallel --changed="$base"
+    timed "rate-limit tests (alone) if changed since $base" "$bun" scripts/test/run-backend.ts serial --changed="$base"
     echo ""
     echo "verify: changed checks passed in $(($(now) - started))s (run scripts/verify --full before pushing)"
     exit 0
@@ -259,12 +263,12 @@ fi
 
 lint_and_typecheck
 
-# Every build step runs before any test starts: the tests read the frontend
-# assets in dist/ that the build rewrites. The binary build builds the frontend
-# itself, so when the binary is needed it replaces the separate frontend build.
+# Tests read the frontend assets in dist/ and the SQLite template in out/.
+# The binary build generates both, so run separate builds only without it.
 if [ "$run_binary" = 1 ]; then
     timed "frontend and binary build" sh -c '"$1" scripts/build/build-binary.ts --outfile="$2" > /dev/null' sh "$bun" "$binary"
 else
+    timed "SQLite template build" quiet "$bun" run build:kuma-db
     timed "frontend build" sh -c '"$1" run build:frontend > /dev/null' sh "$bun"
 fi
 
@@ -272,7 +276,11 @@ step "tests (parallel jobs)"
 if touches "^([.]github/workflows/release[.]yml$|scripts/build/)"; then
     job release "$bun" test ./scripts/build/release.test.ts
 fi
-job backend "$bun" run test:backend "$timing_ignore"
+if [ "$mode" = full ]; then
+    job backend env IGLO_TEST_COVERAGE_DIR="$scratch/coverage" "$bun" scripts/test/run-backend.ts coverage
+else
+    job backend "$bun" scripts/test/run-backend.ts parallel
+fi
 if [ "$run_e2e" = 1 ]; then
     job e2e e2e_tests
 else
@@ -286,9 +294,9 @@ fi
 
 wait_jobs
 
-timed "rate-limit tests (alone)" "$bun" test "$timing_tests"
+timed "rate-limit tests (alone)" "$bun" scripts/test/run-backend.ts serial
 if [ "$run_binary" = 1 ]; then
-    timed "rate-limit tests against the binary (alone)" env IGLO_MONITOR_BINARY="$binary" "$bun" test "$timing_tests"
+    timed "rate-limit tests against the binary (alone)" env IGLO_MONITOR_BINARY="$binary" "$bun" scripts/test/run-backend.ts serial
 fi
 
 echo ""

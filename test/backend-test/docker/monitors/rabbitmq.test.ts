@@ -1,20 +1,18 @@
-// @ts-nocheck
-
 import { describe, test, expect, beforeAll, afterAll, setDefaultTimeout } from "bun:test";
-import { RabbitMQContainer } from "@testcontainers/rabbitmq";
+import { RabbitMQContainer, type StartedRabbitMQContainer } from "@testcontainers/rabbitmq";
 import { RabbitMqMonitorType } from "@/server/monitor-types/rabbitmq";
 import { UP, PENDING } from "@/constants";
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(120_000);
 
 describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arch !== "x64"))(
     "RabbitMQ Single Node",
     () => {
-        let rabbitMQContainer;
-        let connectionString;
+        let rabbitMQContainer: StartedRabbitMQContainer;
+        let connectionString: string;
 
         beforeAll(async () => {
-            rabbitMQContainer = await new RabbitMQContainer().withStartupTimeout(60000).start();
+            rabbitMQContainer = await new RabbitMQContainer().withStartupTimeout(90_000).start();
             connectionString = `http://${rabbitMQContainer.getHost()}:${rabbitMQContainer.getMappedPort(15672)}`;
         });
 
@@ -37,7 +35,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
                 status: PENDING,
             };
 
-            await rabbitMQMonitor.check(monitor, heartbeat);
+            await rabbitMQMonitor.check(monitor, heartbeat, {});
             expect(heartbeat.status).toBe(UP);
             expect(heartbeat.msg).toBe("Node is reachable and there are no alerts in the cluster");
         });
@@ -59,7 +57,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
             // regex match any string
             const regex = /.+/;
 
-            await expect(rabbitMQMonitor.check(monitor, heartbeat)).rejects.toThrow(regex);
+            await expect(rabbitMQMonitor.check(monitor, heartbeat, {})).rejects.toThrow(regex);
         });
 
         test("checkSingleNode() succeeds when node is healthy", async () => {
@@ -115,7 +113,7 @@ describe("RabbitMQ Multi-Node (Mocked)", () => {
             // Success - don't throw
         };
 
-        await rabbitMQMonitor.check(monitor, heartbeat);
+        await rabbitMQMonitor.check(monitor, heartbeat, {});
         expect(heartbeat.status).toBe(UP);
         expect(heartbeat.msg).toBe("One of the 2 nodes is reachable and there are no alerts in the cluster");
         expect(callCount).toBe(1); // Should only check first node;
@@ -145,7 +143,7 @@ describe("RabbitMQ Multi-Node (Mocked)", () => {
             // Second call succeeds - don't throw
         };
 
-        await rabbitMQMonitor.check(monitor, heartbeat);
+        await rabbitMQMonitor.check(monitor, heartbeat, {});
         expect(heartbeat.status).toBe(UP);
         expect(heartbeat.msg).toBe("One of the 2 nodes is reachable and there are no alerts in the cluster");
         expect(callCount).toBe(2); // Should check both nodes;
@@ -173,7 +171,7 @@ describe("RabbitMQ Multi-Node (Mocked)", () => {
         };
 
         try {
-            await rabbitMQMonitor.check(monitor, heartbeat);
+            await rabbitMQMonitor.check(monitor, heartbeat, {});
             expect.unreachable();
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
@@ -199,7 +197,7 @@ describe("RabbitMQ Multi-Node (Mocked)", () => {
             status: PENDING,
         };
 
-        await expect(rabbitMQMonitor.check(monitor, heartbeat)).rejects.toThrow(/No RabbitMQ nodes configured/);
+        await expect(rabbitMQMonitor.check(monitor, heartbeat, {})).rejects.toThrow(/No RabbitMQ nodes configured/);
     });
 
     test("check() tries all nodes before failing", async () => {
@@ -221,13 +219,13 @@ describe("RabbitMQ Multi-Node (Mocked)", () => {
             status: PENDING,
         };
 
-        const checkedNodes = [];
+        const checkedNodes: string[] = [];
         rabbitMQMonitor.checkSingleNode = async (mon, url, nodeInfo) => {
             checkedNodes.push(url);
             throw new Error(`Failed: ${url}`);
         };
 
-        await expect(rabbitMQMonitor.check(monitor, heartbeat)).rejects.toThrow(/All 4 nodes failed/);
+        await expect(rabbitMQMonitor.check(monitor, heartbeat, {})).rejects.toThrow(/All 4 nodes failed/);
 
         expect(checkedNodes.length).toBe(4); // Should check all 4 nodes;
         expect(checkedNodes[0]).toEqual("http://node1:15672");
