@@ -79,6 +79,8 @@ iglo.monitor can migrate a copy of an existing Uptime Kuma SQLite data directory
 
 Never run both applications against the same database. Migration support is still evolving, so keep the original backup.
 
+Notification repeat settings now belong to each notification provider. The upgrade multiplies the old failed-check count by the monitor check interval (60 seconds if missing or invalid) and rounds up to whole minutes, with a minimum of one minute for positive counts. If monitors share a provider, it uses the longest converted interval, unless any linked monitor had repeats off (0 or unset), in which case repeats stay off for that provider. Review the result in the notification setup dialog.
+
 ## Credits
 
 iglo.monitor is maintained under [iglo.tech](https://iglo.tech).

@@ -1,6 +1,6 @@
 // @ts-nocheck
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import dayjs from "dayjs";
 import timezone from "dayjs/plugin/timezone";
 import fs from "node:fs";
@@ -54,7 +54,7 @@ async function createRuntime(name, now = dayjs.utc("2026-08-07T12:00:00Z")) {
     const settings = new Settings(store);
     const server = new IgloMonitorServer(store, settings);
     resources.push({ directory, settings, store });
-    return { data, server, settings, store };
+    return { data, directory, server, settings, store };
 }
 
 function heartbeat(store, values = {}) {
@@ -72,6 +72,7 @@ function heartbeat(store, values = {}) {
 }
 
 afterEach(async () => {
+    setSystemTime();
     Monitor.sendNotification = originalSendNotification;
     Monitor.isUnderMaintenance = originalIsUnderMaintenance;
     Notification.send = originalNotificationSend;
@@ -83,6 +84,244 @@ afterEach(async () => {
 });
 
 describe("heartbeat data plane", () => {
+    test("treats resend interval as elapsed minutes", () => {
+        const monitor = {
+            config: JSON.stringify({ resendInterval: 10 }),
+            last_notification_at: "2026-08-07T12:00:00Z",
+            last_notification_attempt_at: "2026-08-07T12:05:00Z",
+        };
+
+        expect(Monitor.isResendDue(monitor, Date.parse("2026-08-07T12:14:59Z"))).toBe(false);
+        expect(Monitor.isResendDue(monitor, Date.parse("2026-08-07T12:15:00Z"))).toBe(true);
+        expect(
+            Monitor.isResendDue(
+                { ...monitor, last_notification_at: null, last_notification_attempt_at: null },
+                Date.parse("2026-08-07T12:10:00Z")
+            )
+        ).toBe(true);
+        expect(
+            Monitor.isResendDue(
+                { ...monitor, config: JSON.stringify({ resendInterval: 0 }) },
+                Date.parse("2026-08-07T12:10:00Z")
+            )
+        ).toBe(false);
+    });
+
+    test("allows exactly 100 ms of early jitter for scheduled monitor repeats", () => {
+        const notification = {
+            config: JSON.stringify({ resendInterval: 1 }),
+            last_notification_attempt_at: "2026-08-07T12:00:00Z",
+        };
+        const deadline = Date.parse("2026-08-07T12:01:00Z");
+
+        expect(Monitor.isResendDue(notification, deadline - 100, 100)).toBe(true);
+        expect(Monitor.isResendDue(notification, deadline - 101, 100)).toBe(false);
+    });
+
+    test("uses the same five-second repeat window for pushes and missed-heartbeat checks", async () => {
+        const { data, server, settings, store } = await createRuntime("push-repeat-jitter");
+        await store.exec("UPDATE monitor SET type = 'push', interval = 90, push_token = 'jitter' WHERE id = 1");
+        await store.exec("INSERT INTO notification (id, name, user_id, config) VALUES (1, 'push', 1, ?)", [
+            JSON.stringify({ type: "test", resendInterval: 1 }),
+        ]);
+        await store.exec(
+            "INSERT INTO monitor_notification (monitor_id, notification_id, last_notification_attempt_at) VALUES (1, 1, ?)",
+            ["2026-08-07 12:00:00.000"]
+        );
+        await data.write(heartbeat(store, { status: DOWN }));
+        server.io = { rooms: new Map(), to: () => ({ emit: () => {} }) };
+        server.sendMaintenanceListByUserID = async () => {};
+        const deliveries = [];
+        Notification.send = async () => {
+            deliveries.push(Date.now());
+        };
+        const monitor = await store.load("monitor", 1);
+        let scheduled;
+        monitor.scheduleHeartbeat = (callback, delay) => {
+            scheduled = { callback, due: Date.now() + delay };
+        };
+        const start = Date.UTC(2026, 7, 7, 12);
+        const firstRepeat = start + 55_000;
+        setSystemTime(firstRepeat - 90_000);
+        await monitor.start(server.io, data, server);
+        expect(scheduled.due).toBe(firstRepeat);
+
+        async function push(at) {
+            setSystemTime(at);
+            const response = await handleApiRequest(new Request("http://localhost/api/push/jitter?status=down"), {
+                server,
+                store,
+                heartbeatData: data,
+                settings,
+                disableFrameSameOrigin: false,
+            });
+            expect(await response.json()).toEqual({ ok: true });
+        }
+
+        await push(firstRepeat - 1);
+        expect(deliveries).toEqual([]);
+        setSystemTime(firstRepeat);
+        scheduled.callback();
+        await monitor.activeHeartbeat;
+        await push(firstRepeat);
+        expect(deliveries).toEqual([firstRepeat]);
+
+        const nextRepeat = firstRepeat + 55_000;
+        await push(nextRepeat - 1);
+        expect(deliveries).toEqual([firstRepeat]);
+        await push(nextRepeat);
+        expect(deliveries).toEqual([firstRepeat, nextRepeat]);
+    });
+
+    test.each([
+        [60, 25],
+        [20, 25],
+        [10, 300],
+    ])(
+        "repeats on the one-minute scheduled check with a %is interval and %ims delivery",
+        async (interval, deliveryMs) => {
+            const start = Date.UTC(2026, 7, 7, 12);
+            setSystemTime(start);
+            const { data, server, store } = await createRuntime("scheduled-resend");
+            await store.exec("UPDATE monitor SET interval = ?, manual_status = 0 WHERE id = 1", [interval]);
+            await store.exec("INSERT INTO notification (id, name, user_id, config) VALUES (1, 'scheduled', 1, ?)", [
+                JSON.stringify({ type: "test", resendInterval: 1 }),
+            ]);
+            await store.exec("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (1, 1)");
+            server.io = { rooms: new Map(), to: () => ({ emit: () => {} }) };
+            server.sendMaintenanceListByUserID = async () => {};
+            const deliveries = [];
+            Notification.send = async () => {
+                deliveries.push(Date.now() - start);
+                setSystemTime(Date.now() + deliveryMs);
+            };
+            const monitor = await store.load("monitor", 1);
+            let scheduled;
+            monitor.scheduleHeartbeat = (callback, delay) => {
+                scheduled = { callback, due: Date.now() + delay };
+            };
+            await monitor.start(server.io, data, server);
+            await monitor.activeHeartbeat;
+            for (let beat = 1; beat <= 60 / interval; beat++) {
+                setSystemTime(scheduled.due - (beat === 60 / interval ? 40 : 0));
+                await scheduled.callback();
+            }
+            expect(deliveries).toEqual([0, 59_960]);
+            expect(
+                await store.getRow(
+                    "SELECT last_notification_attempt_at, last_notification_at FROM monitor_notification"
+                )
+            ).toEqual({
+                last_notification_attempt_at: "2026-08-07 12:00:59.960",
+                last_notification_at: store.isoDateTimeMillis(dayjs.utc(start + 59_960 + deliveryMs)),
+            });
+        }
+    );
+
+    test("isolates timestamp write failures and bounds repeats when no attempt was recorded", async () => {
+        const { data, server, settings, store } = await createRuntime("notification-timestamp-failure");
+        await store.exec("UPDATE monitor SET type = 'push', push_token = 'timestamp-failure' WHERE id = 1");
+        await store.exec(
+            "INSERT INTO notification (id, name, user_id, config) VALUES (1, 'one', 1, ?), (2, 'two', 1, ?), (3, 'three', 1, ?)",
+            [
+                JSON.stringify({ type: "one", resendInterval: 1 }),
+                JSON.stringify({ type: "two", resendInterval: 1 }),
+                JSON.stringify({ type: "three", resendInterval: 0 }),
+            ]
+        );
+        await store.exec(
+            "INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (1, 1), (1, 2), (1, 3), (1, 1)"
+        );
+        await store.exec(`CREATE TRIGGER fail_notification_timestamp BEFORE UPDATE ON monitor_notification
+            WHEN OLD.notification_id = 1 BEGIN SELECT RAISE(ABORT, 'forced timestamp failure'); END`);
+        server.io = { rooms: new Map(), to: () => ({ emit: () => {} }) };
+        const deliveries = [];
+        Notification.send = async (_, config) => {
+            deliveries.push(config.type);
+        };
+        async function push(minutes, status = "down") {
+            setSystemTime(Date.UTC(2026, 7, 7, 12, minutes));
+            const response = await handleApiRequest(
+                new Request(`http://localhost/api/push/timestamp-failure?status=${status}`),
+                { server, store, heartbeatData: data, settings, disableFrameSameOrigin: false }
+            );
+            expect(await response.json()).toEqual({ ok: true });
+            return deliveries.splice(0);
+        }
+
+        expect(await push(0)).toEqual(["one", "two", "three"]);
+        expect(await push(0)).toEqual([]);
+        expect(await push(1)).toEqual(["two"]);
+        expect(await push(1, "up")).toEqual(["one", "two", "three"]);
+        expect(await push(1)).toEqual(["one", "two", "three"]);
+
+        await store.exec("DROP TRIGGER fail_notification_timestamp");
+        expect(await push(1)).toEqual(["one"]);
+        expect(await push(1)).toEqual([]);
+        expect(await push(2)).toEqual(["one", "two"]);
+    });
+
+    test("does not repeat for a provider unlinked during another provider's delivery", async () => {
+        const { data, server, settings, store } = await createRuntime("notification-unlink");
+        await store.exec("UPDATE monitor SET type = 'push', push_token = 'unlink' WHERE id = 1");
+        await store.exec(
+            "INSERT INTO notification (id, name, user_id, config) VALUES (1, 'one', 1, ?), (2, 'two', 1, ?)",
+            [JSON.stringify({ type: "one", resendInterval: 1 }), JSON.stringify({ type: "two", resendInterval: 1 })]
+        );
+        await store.exec(
+            "INSERT INTO monitor_notification (monitor_id, notification_id, last_notification_attempt_at) VALUES (1, 1, ?), (1, 2, ?)",
+            ["2026-08-07 12:00:00.000", "2026-08-07 12:00:00.000"]
+        );
+        await data.write(heartbeat(store, { status: DOWN }));
+        server.io = { rooms: new Map(), to: () => ({ emit: () => {} }) };
+        setSystemTime(Date.UTC(2026, 7, 7, 12, 1));
+        const deliveries = [];
+        Notification.send = async (_, config) => {
+            deliveries.push(config.type);
+            if (config.type === "one") {
+                await store.exec("DELETE FROM monitor_notification WHERE monitor_id = 1 AND notification_id = 2");
+            }
+        };
+
+        const response = await handleApiRequest(new Request("http://localhost/api/push/unlink?status=down"), {
+            server,
+            store,
+            heartbeatData: data,
+            settings,
+            disableFrameSameOrigin: false,
+        });
+        expect(await response.json()).toEqual({ ok: true });
+        expect(deliveries).toEqual(["one"]);
+        expect(
+            await store.getCell(
+                "SELECT last_notification_attempt_at FROM monitor_notification WHERE notification_id = 1"
+            )
+        ).toBe("2026-08-07 12:01:00.000");
+    });
+
+    test("filters repeated notifications by each notification config", async () => {
+        const { store } = await createRuntime("notification-cadence");
+        await store.exec("INSERT INTO notification (id, name, user_id, config) VALUES (1, 'email', 1, ?)", [
+            JSON.stringify({ type: "test", resendInterval: 30 }),
+        ]);
+        await store.exec("INSERT INTO notification (id, name, user_id, config) VALUES (2, 'api', 1, ?)", [
+            JSON.stringify({ type: "test", resendInterval: 0 }),
+        ]);
+        await store.exec(
+            "INSERT INTO monitor_notification (monitor_id, notification_id, last_notification_at, last_notification_attempt_at) VALUES (1, 1, ?, ?)",
+            ["2026-08-07 12:00:00.000", "2026-08-07 12:00:00.000"]
+        );
+        await store.exec(
+            "INSERT INTO monitor_notification (monitor_id, notification_id, last_notification_at, last_notification_attempt_at) VALUES (1, 2, ?, ?)",
+            ["2026-08-07 12:00:00.000", "2026-08-07 12:00:00.000"]
+        );
+
+        const monitor = await store.findOne("monitor", "id = ?", [1]);
+        const due = await Monitor.getNotificationListForResend(monitor, store, Date.parse("2026-08-07T12:30:00Z"));
+
+        expect(due.map((notification) => notification.id)).toEqual([1]);
+    });
+
     test("isolates writes, reads, rolling buckets, and cache ownership between two real stores", async () => {
         const first = await createRuntime("first");
         const second = await createRuntime("second");
@@ -328,14 +567,22 @@ describe("heartbeat data plane", () => {
         expect((await data.recentForOwner(2, 2, 24)).map((beat) => beat.msg)).toEqual(["foreign-secret"]);
     });
 
-    test("serializes concurrent push transitions and resend counters without lost updates", async () => {
+    test("serializes concurrent push transitions and time-based resends without duplicate notifications", async () => {
         const { data, server, settings, store } = await createRuntime("push-race");
-        await store.exec(
-            "UPDATE monitor SET type = 'push', push_token = 'race-token', maxretries = 0, resend_interval = 0 WHERE id = 1"
-        );
+        await store.exec("UPDATE monitor SET type = 'push', push_token = 'race-token', maxretries = 0 WHERE id = 1");
         await data.write(heartbeat(store, { important: 0 }));
         const notifications = [];
-        Monitor.sendNotification = async (...args) => notifications.push(args);
+        Monitor.sendNotification = async (...args) => {
+            notifications.push(args);
+            const [isFirstBeat, monitor, bean, notificationStore, , notificationsToSend] = args;
+            const list = notificationsToSend ?? ((await Monitor.getNotificationList(monitor, notificationStore)) || []);
+            if (!(isFirstBeat && bean.status !== DOWN)) {
+                for (const notification of list) {
+                    await Monitor.recordNotificationAttempt(notification, notificationStore, bean.time, bean.time);
+                }
+            }
+            return { attempted: true, sent: true };
+        };
         const io = { rooms: new Map(), to: () => ({ emit: () => {} }) };
         server.io = io;
         const context = { server, store, heartbeatData: data, settings, disableFrameSameOrigin: false };
@@ -359,7 +606,11 @@ describe("heartbeat data plane", () => {
         await store.exec("DELETE FROM heartbeat");
         data.reset();
         notifications.length = 0;
-        await store.exec("UPDATE monitor SET maxretries = 2, resend_interval = 2 WHERE id = 1");
+        await store.exec("UPDATE monitor SET maxretries = 2 WHERE id = 1");
+        await store.exec("INSERT INTO notification (id, name, user_id, config) VALUES (1, 'push', 1, ?)", [
+            JSON.stringify({ type: "test", resendInterval: 10 }),
+        ]);
+        await store.exec("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (1, 1)");
         await data.write(heartbeat(store, { important: 0 }));
         const retryResponses = await Promise.all(
             Array.from({ length: 5 }, (_, request) =>
@@ -375,17 +626,151 @@ describe("heartbeat data plane", () => {
             [PENDING, 1, 0],
             [PENDING, 2, 0],
             [DOWN, 3, 0],
-            [DOWN, 4, 1],
+            [DOWN, 4, 0],
             [DOWN, 5, 0],
         ]);
+        expect(notifications).toHaveLength(1);
+
+        await store.exec(
+            "UPDATE monitor_notification SET last_notification_at = datetime('now', '-11 minutes'), last_notification_attempt_at = datetime('now', '-11 minutes') WHERE monitor_id = 1 AND notification_id = 1"
+        );
+        await handleApiRequest(
+            new Request("http://localhost/api/push/race-token?status=down&msg=retry-after-interval"),
+            context
+        );
         expect(notifications).toHaveLength(2);
+    });
+
+    test("records push notification timestamps on the monitor/notification relation", async () => {
+        const { data, server, settings, store } = await createRuntime("push-notification-state");
+        await store.exec("UPDATE monitor SET type = 'push', push_token = 'state-token', maxretries = 0 WHERE id = 1");
+        await store.exec(
+            "UPDATE monitor SET kafka_producer_brokers = '[]', rabbitmq_nodes = '[]', conditions = '[]' WHERE id = 1"
+        );
+        await store.exec("INSERT INTO notification (id, name, user_id, config) VALUES (1, 'push', 1, ?)", [
+            JSON.stringify({ type: "test", resendInterval: 10 }),
+        ]);
+        await store.exec("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (1, 1)");
+        await data.write(heartbeat(store, { status: UP }));
+
+        Notification.send = async () => "sent";
+        server.io = { rooms: new Map(), to: () => ({ emit: () => {} }) };
+        const context = { server, store, heartbeatData: data, settings, disableFrameSameOrigin: false };
+
+        const response = await handleApiRequest(
+            new Request("http://localhost/api/push/state-token?status=down&msg=state-check"),
+            context
+        );
+        expect(await response.json()).toEqual({ ok: true });
+
+        const state = await store.getRow(
+            "SELECT last_notification_at, last_notification_attempt_at FROM monitor_notification WHERE monitor_id = 1 AND notification_id = 1"
+        );
+        expect(state.last_notification_at).not.toBeNull();
+        expect(state.last_notification_attempt_at).toBe((await data.latest(1)).time);
+    });
+
+    test("keeps resend attempts per monitor and provider across restart, recovery, maintenance, and pause", async () => {
+        const { data, directory, server, settings, store } = await createRuntime("push-resend-contract");
+        await store.exec("UPDATE monitor SET type = 'push', push_token = 'first' WHERE id = 1");
+        await store.exec(
+            "INSERT INTO monitor (id, name, user_id, type, push_token) VALUES (2, 'second', 1, 'push', 'second')"
+        );
+        await store.exec(
+            "INSERT INTO notification (id, name, user_id, config) VALUES (1, 'fast', 1, ?), (2, 'slow', 1, ?)",
+            [JSON.stringify({ type: "fast", resendInterval: 2 }), JSON.stringify({ type: "slow", resendInterval: 5 })]
+        );
+        await store.exec(
+            "INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (1, 1), (1, 2), (2, 1)"
+        );
+        server.io = { rooms: new Map(), to: () => ({ emit: () => {} }) };
+        const context = { server, store, heartbeatData: data, settings, disableFrameSameOrigin: false };
+        const deliveries = [];
+        let failFast = true;
+        Notification.send = async (_, config, _message, monitor, beat) => {
+            deliveries.push([monitor.id, config.type, beat.status]);
+            if (failFast && monitor.id === 1 && config.type === "fast") {
+                throw new Error("synthetic delivery failure");
+            }
+        };
+        function clock(minutes) {
+            setSystemTime(Date.UTC(2026, 7, 7, 12, 0) + minutes * 60_000);
+        }
+        async function push(token, status = "down", accepted = true) {
+            const response = await handleApiRequest(
+                new Request(`http://localhost/api/push/${token}?status=${status}`),
+                context
+            );
+            expect(response.ok).toBe(accepted);
+            return deliveries.splice(0).sort();
+        }
+
+        clock(0);
+        expect(await push("first")).toEqual([
+            [1, "fast", DOWN],
+            [1, "slow", DOWN],
+        ]);
+        expect(
+            await store.getRow(
+                "SELECT last_notification_at, last_notification_attempt_at FROM monitor_notification WHERE monitor_id = 1 AND notification_id = 1"
+            )
+        ).toMatchObject({ last_notification_at: null, last_notification_attempt_at: "2026-08-07 12:00:00.000" });
+        clock(1);
+        expect(await push("first")).toEqual([]);
+        expect(await push("second")).toEqual([[2, "fast", DOWN]]);
+
+        await store.close();
+        await store.connect({
+            sqlitePath: path.join(directory, "kuma.db"),
+            templatePath: path.join(process.cwd(), "out/kuma.db"),
+            testMode: true,
+        });
+        context.heartbeatData = new HeartbeatDataPlane(store);
+        expect(await push("first")).toEqual([]);
+        failFast = false;
+        clock(2);
+        expect(await push("first")).toEqual([[1, "fast", DOWN]]);
+        expect(await push("second")).toEqual([]);
+
+        clock(1.5);
+        expect(await push("first")).toEqual([[1, "fast", DOWN]]);
+        expect(await push("first")).toEqual([]);
+        clock(5);
+        expect(await push("first")).toEqual([
+            [1, "fast", DOWN],
+            [1, "slow", DOWN],
+        ]);
+        expect(await push("first", "up")).toEqual([
+            [1, "fast", UP],
+            [1, "slow", UP],
+        ]);
+        expect(await push("first")).toEqual([
+            [1, "fast", DOWN],
+            [1, "slow", DOWN],
+        ]);
+        expect(await push("first")).toEqual([]);
+
+        clock(10);
+        Monitor.isUnderMaintenance = async () => true;
+        expect(await push("first")).toEqual([]);
+        Monitor.isUnderMaintenance = async () => false;
+        expect(await push("first")).toEqual([
+            [1, "fast", DOWN],
+            [1, "slow", DOWN],
+        ]);
+        await store.exec("UPDATE monitor SET active = 0 WHERE id = 1");
+        clock(15);
+        expect(await push("first", "down", false)).toEqual([]);
+        await store.exec("UPDATE monitor SET active = 1 WHERE id = 1");
+        expect(await push("first")).toEqual([
+            [1, "fast", DOWN],
+            [1, "slow", DOWN],
+        ]);
     });
 
     test("publishes concurrent push transitions in commit order and never publishes a failed commit", async () => {
         const { data, server, settings, store } = await createRuntime("push-publication-order");
-        await store.exec(
-            "UPDATE monitor SET type = 'push', push_token = 'ordered-token', maxretries = 0, resend_interval = 0 WHERE id = 1"
-        );
+        await store.exec("UPDATE monitor SET type = 'push', push_token = 'ordered-token', maxretries = 0 WHERE id = 1");
         await data.write(heartbeat(store, { important: 0 }));
 
         const downNotificationStarted = deferred();
@@ -398,6 +783,7 @@ describe("heartbeat data plane", () => {
                 await releaseDownNotification.promise;
             }
             notificationStatuses.push(bean.status);
+            return { attempted: true, sent: true };
         };
         const io = {
             rooms: new Map(),
@@ -459,6 +845,36 @@ describe("heartbeat data plane", () => {
         expect((await data.latest(1)).status).toBe(UP);
     });
 
+    test("keeps retrying after all notification providers fail", async () => {
+        const { server, store } = await createRuntime("notification-failure");
+        await store.exec("UPDATE monitor SET kafka_producer_brokers = '[]', rabbitmq_nodes = '[]' WHERE id = 1");
+        await store.exec("INSERT INTO notification (id, name, user_id, config) VALUES (1, 'broken', 1, ?)", [
+            JSON.stringify({ type: "test" }),
+        ]);
+        await store.exec("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (1, 1)");
+        server.maintenanceList = {};
+        server.getTimezone = async () => "UTC";
+        server.getTimezoneOffset = () => "+00:00";
+        Notification.send = async () => {
+            throw new Error("provider unavailable");
+        };
+
+        const monitor = await store.findOne("monitor", "id = ?", [1]);
+        const result = await Monitor.sendNotification(
+            false,
+            monitor,
+            heartbeat(store, { status: DOWN }),
+            store,
+            server
+        );
+
+        expect(result).toEqual({ attempted: true, sent: false });
+        expect(await store.getCell("SELECT last_notification_at FROM monitor_notification WHERE id = 1")).toBeNull();
+        expect(
+            await store.getCell("SELECT last_notification_attempt_at FROM monitor_notification WHERE id = 1")
+        ).not.toBeNull();
+    });
+
     test("revalidates a push scheduler timeout behind a concurrent API heartbeat", async () => {
         const { data, server, settings, store } = await createRuntime("push-scheduler-revalidate");
         await store.exec(
@@ -484,7 +900,10 @@ describe("heartbeat data plane", () => {
         };
         const notifications = [];
         const socketStatuses = [];
-        Monitor.sendNotification = async (_isFirstBeat, _monitor, bean) => notifications.push(bean.status);
+        Monitor.sendNotification = async (_isFirstBeat, _monitor, bean) => {
+            notifications.push(bean.status);
+            return { attempted: true, sent: true };
+        };
         const io = {
             rooms: new Map(),
             to: () => ({
@@ -532,7 +951,10 @@ describe("heartbeat data plane", () => {
 
         const notifications = [];
         const socketStatuses = [];
-        Monitor.sendNotification = async (_isFirstBeat, _monitor, bean) => notifications.push(bean.status);
+        Monitor.sendNotification = async (_isFirstBeat, _monitor, bean) => {
+            notifications.push(bean.status);
+            return { attempted: true, sent: true };
+        };
         const io = {
             rooms: new Map(),
             to: () => ({

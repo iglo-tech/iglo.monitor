@@ -198,7 +198,6 @@
     "Primary Base URL": "Peamine baas URL",
     "Passive Monitor Type": "Passiivne monitori tüüp",
     "Specific Monitor Type": "Spetsiifiline monitori tüüp",
-    "resendDisabled": "Uuesti saatmine keelatud",
     "Push URL": "Lükka URL",
     "needPushEvery": "Sa peaksid kutsuma seda URL-i iga {0} sekundi tagant.",
     "pushOptionalParams": "Valikulised parameetrid: {0}",
@@ -224,7 +223,6 @@
     "Installed": "Paigaldatud",
     "Not installed": "Ei ole installeeritud",
     "Running": "Töötab",
-    "resendEveryXTimes": "Saada uuesti {0} korda",
     "statusMaintenance": "Hooldus",
     "Server URL": "Serveri URL",
     "Priority": "Tähtsus",
@@ -280,6 +278,5 @@
     "steamApiKeyDescription": "Steam Game Serveri monitoorimiseks on vaja sul Steam Web-API võtit. Sa saad registreerida enda API võtme siin: ",
     "Done": "Tehtud",
     "Pick Accepted Status Codes...": "Vali vastu võetud staatuse koodid…",
-    "Switch to Light Theme": "Vaheta heledale teemale",
-    "Resend Notification if Down X times consecutively": "Saada teavitus uuesti kui monitor on rikkis X korda järjest"
+    "Switch to Light Theme": "Vaheta heledale teemale"
 }

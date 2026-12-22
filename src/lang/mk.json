@@ -50,8 +50,6 @@
     "Advanced": "Напредно",
     "checkEverySecond": "Провери секоја {0} секунда",
     "retryCheckEverySecond": "Повтори секои {0} секунди",
-    "resendEveryXTimes": "Препрати на секои {0} пати",
-    "resendDisabled": "Повторно испраќање е оневозможено",
     "ignoreTLSError": "Игнорирај TLS/SSL errors за HTTPS websites",
     "ignoreTLSErrorGeneral": "Игнорирај TLS/SSL грешки при конекција",
     "upsideDownModeDescription": "Превртете го статусот наопаку. Ако услугата е достапна, таа е ДОЛУ.",
@@ -85,7 +83,6 @@
     "Either enter the hostname of the server you want to connect to or localhost if you intend to use a locally configured mail transfer agent": "Или внесете го името на домаќинот на серверот на кој сакате да се поврзете или {localhost} ако имате намера да користите {local_mta}",
     "timeoutAfter": "Истекување на времето по {0} секунди",
     "Heartbeat Retry Interval": "Интервал на повторно обиди за отчукување на срцето",
-    "Resend Notification if Down X times consecutively": "Повторно испратете известување ако е долу X пати последователно",
     "retriesDescription": "Максимално повторување пред услугата да биде означена како неискористена и да се испрати известување",
     "maxRedirectDescription": "Максимален број пренасочувања што треба да се следат. Поставете на 0 за да ги оневозможите пренасочувањата.",
     "needPushEvery": "Треба да ја повикувате оваа URL на секои {0} секунди."

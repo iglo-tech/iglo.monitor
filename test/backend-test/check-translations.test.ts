@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import fs from "node:fs/promises";
 
-const EN_PLACEHOLDER_CONTRACT_SHA256 = "c31c990305d183b96dad4afc8c901eaa2e1d98eee5b1abe695304927d680a8eb";
+const EN_PLACEHOLDER_CONTRACT_SHA256 = "0f3105e98ee4ec6863a30487ec052da5b131d7df712efaa126b241f04b0344e7";
 
 function extractParams(value) {
     if (typeof value !== "string") {
