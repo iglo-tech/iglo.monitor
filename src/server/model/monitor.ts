@@ -44,6 +44,9 @@ import packageJson from "@/package-meta";
 import { buildProxyFetchOption, resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { writeErrorLog } from "@/server/error-log";
 
+// Timer and wall-clock rounding can put a scheduled heartbeat just before its deadline.
+const RESEND_SCHEDULER_TOLERANCE_MS = 100;
+
 const brotliCompress = promisify(zlib.brotliCompress);
 const version = packageJson.version;
 let rootCertificates;
@@ -1041,7 +1044,12 @@ class Monitor extends BeanModel {
                     } else {
                         bean.important = false;
                         if (bean.status === DOWN) {
-                            notificationsToSend = await Monitor.getNotificationListForResend(this, heartbeatData.store);
+                            notificationsToSend = await Monitor.getNotificationListForResend(
+                                this,
+                                heartbeatData.store,
+                                bean.time,
+                                RESEND_SCHEDULER_TOLERANCE_MS
+                            );
                         }
                         if (notificationsToSend?.length) {
                             log.debug("monitor", `[${this.name}] sendNotification again`);
@@ -1501,9 +1509,10 @@ class Monitor extends BeanModel {
      * The interval is configured in the notification config and measured from the last attempt.
      * @param {object} notification Notification relation and config
      * @param {number|Date|object} now Current time, useful for deterministic tests
+     * @param {number} toleranceMs Allowed early timer jitter for scheduled beats
      * @returns {boolean} True when a resend is due
      */
-    static isResendDue(notification, now = dayjs.utc()) {
+    static isResendDue(notification, now = dayjs.utc(), toleranceMs = 0) {
         let config = notification;
         if (typeof notification?.config === "string") {
             try {
@@ -1523,62 +1532,28 @@ class Monitor extends BeanModel {
             return false;
         }
 
-        const lastNotificationAt =
-            notification?.lastNotificationAttemptAt ??
-            notification?.last_notification_attempt_at ??
-            notification?.lastNotificationAt ??
-            notification?.last_notification_at;
-        if (!lastNotificationAt) {
-            return false;
-        }
-
-        const lastNotificationTime = dayjs.utc(lastNotificationAt).valueOf();
-        const currentTime = dayjs.utc(now).valueOf();
-        const intervalMilliseconds = resendInterval * 60 * 1000;
-
-        return (
-            Number.isFinite(lastNotificationTime) &&
-            Number.isFinite(currentTime) &&
-            currentTime - lastNotificationTime >= intervalMilliseconds
-        );
+        const attemptAt = notification?.last_notification_attempt_at;
+        const elapsedMs = attemptAt ? dayjs.utc(now).diff(dayjs.utc(attemptAt)) : NaN;
+        return !Number.isFinite(elapsedMs) || elapsedMs < 0 || elapsedMs + toleranceMs >= resendInterval * 60_000;
     }
 
-    /**
-     * Persist the timestamp after a notification attempt for one monitor/notification relation.
-     * @param {object} notification Notification relation
-     * @param {object} store SQLite store
-     * @returns {Promise<void>}
-     */
-    static async recordNotificationAttempt(notification, store, sent) {
-        const timestamp = store.isoDateTimeMillis(dayjs.utc());
-        const relationID = notification.monitor_notification_id ?? notification.monitorNotificationId;
-        const where = relationID
-            ? ["id = ?", [relationID]]
-            : ["monitor_id = ? AND notification_id = ?", [notification.monitor_id, notification.notification_id]];
-
-        if (!relationID && (notification.monitor_id === undefined || notification.notification_id === undefined)) {
-            return;
-        }
-
-        if (sent) {
+    static async recordNotificationAttempt(notification, store, attemptedAt, deliveredAt = null) {
+        try {
             await store.exec(
                 `UPDATE monitor_notification
-                 SET last_notification_at = ?, last_notification_attempt_at = ?
-                 WHERE ${where[0]}`,
-                [timestamp, timestamp, ...where[1]]
+                 SET last_notification_attempt_at = ?,
+                     last_notification_at = COALESCE(?, last_notification_at)
+                 WHERE id = ?`,
+                [attemptedAt, deliveredAt, notification.monitor_notification_id]
             );
-        } else {
-            await store.exec(`UPDATE monitor_notification SET last_notification_attempt_at = ? WHERE ${where[0]}`, [
-                timestamp,
-                ...where[1],
-            ]);
-        }
-
-        notification.last_notification_attempt_at = timestamp;
-        notification.lastNotificationAttemptAt = timestamp;
-        if (sent) {
-            notification.last_notification_at = timestamp;
-            notification.lastNotificationAt = timestamp;
+            return true;
+        } catch (error) {
+            log.error(
+                "monitor",
+                `Cannot persist notification timing for relation ${notification.monitor_notification_id}`
+            );
+            log.error("monitor", error);
+            return false;
         }
     }
 
@@ -1678,9 +1653,18 @@ class Monitor extends BeanModel {
             }
         }
 
+        const attemptedAt = bean.time;
+        const isRepeat = notificationsToSend !== undefined;
+        let attempted = false;
         let sent = false;
-        for (let notification of notificationList) {
-            let notificationSent = false;
+        for (const notification of notificationList) {
+            // Reserve repeats before delivery so a write failure cannot resend on every check.
+            if (isRepeat && !(await Monitor.recordNotificationAttempt(notification, store, attemptedAt))) {
+                continue;
+            }
+
+            attempted = true;
+            let deliveredAt = null;
             try {
                 await Notification.send(
                     server.notificationProviderRegistry,
@@ -1689,17 +1673,19 @@ class Monitor extends BeanModel {
                     monitor.toJSON(preloadData, false),
                     heartbeatJSON
                 );
-                notificationSent = true;
+                deliveredAt = store.isoDateTimeMillis(dayjs.utc());
+                sent = true;
             } catch (e) {
                 log.error("monitor", "Cannot send notification to " + notification.name);
                 log.error("monitor", e);
             }
 
-            await Monitor.recordNotificationAttempt(notification, store, notificationSent);
-            sent ||= notificationSent;
+            if (!isRepeat || deliveredAt !== null) {
+                await Monitor.recordNotificationAttempt(notification, store, attemptedAt, deliveredAt);
+            }
         }
 
-        return { attempted: true, sent };
+        return { attempted, sent };
     }
 
     /**
@@ -1707,9 +1693,9 @@ class Monitor extends BeanModel {
      * @param {Monitor} monitor Monitor to check
      * @returns {Promise<LooseObject<any>[]>} Due notification relations
      */
-    static async getNotificationListForResend(monitor, store, now = dayjs.utc()) {
+    static async getNotificationListForResend(monitor, store, now = dayjs.utc(), toleranceMs = 0) {
         const notificationList = (await Monitor.getNotificationList(monitor, store)) || [];
-        return notificationList.filter((notification) => Monitor.isResendDue(notification, now));
+        return notificationList.filter((notification) => Monitor.isResendDue(notification, now, toleranceMs));
     }
 
     /**
@@ -1722,9 +1708,15 @@ class Monitor extends BeanModel {
             `SELECT notification.*, monitor_notification.id AS monitor_notification_id,
                     monitor_notification.last_notification_at,
                     monitor_notification.last_notification_attempt_at
-             FROM notification
-             JOIN monitor_notification ON monitor_notification.notification_id = notification.id
-             WHERE monitor_notification.monitor_id = ?`,
+             FROM (
+                 SELECT MIN(id) AS id, notification_id
+                 FROM monitor_notification
+                 WHERE monitor_id = ?
+                 GROUP BY notification_id
+             ) AS links
+             JOIN monitor_notification ON monitor_notification.id = links.id
+             JOIN notification ON notification.id = links.notification_id
+             ORDER BY links.id`,
             [monitor.id]
         );
         return notificationList;

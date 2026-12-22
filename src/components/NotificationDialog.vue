@@ -57,11 +57,7 @@
 
                         <div class="mb-3 mt-4">
                             <label for="notification-resend-interval" class="form-label">
-                                {{ $t("Resend notification while down") }}
-                                <span v-if="notification.resendInterval > 0">
-                                    ({{ $t("resendEveryXMinutes", [notification.resendInterval]) }})
-                                </span>
-                                <span v-else>({{ $t("resendDisabled") }})</span>
+                                {{ $t("Repeat interval (minutes)") }}
                             </label>
                             <input
                                 id="notification-resend-interval"

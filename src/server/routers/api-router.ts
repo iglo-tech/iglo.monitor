@@ -72,7 +72,7 @@ async function pushResponse(url, pushToken, server, store, heartbeatData, settin
             if (Monitor.isImportantForNotification(isFirstBeat, previousHeartbeat?.status, bean.status)) {
                 shouldNotify = true;
             } else if (bean.status === DOWN) {
-                notificationsToSend = await Monitor.getNotificationListForResend(monitor, store);
+                notificationsToSend = await Monitor.getNotificationListForResend(monitor, store, bean.time);
             }
 
             if (notificationsToSend?.length) {

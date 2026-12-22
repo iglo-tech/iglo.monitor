@@ -160,7 +160,8 @@ test.describe("Notification dialog", () => {
         await expect(resendInterval).toHaveAttribute("step", "1");
         await resendInterval.fill("10");
         expect(await resendInterval.evaluate((input) => input.checkValidity())).toBe(true);
-        await expect(page.getByText("Resend every 10 minutes")).toBeVisible();
+        await expect(page.getByLabel("Repeat interval (minutes)")).toHaveValue("10");
+        await expect(page.getByText("Set to 0 to disable repeats.", { exact: false })).toBeVisible();
 
         expect(pageErrors).toEqual([]);
     });

@@ -14,3 +14,15 @@ Each checkout generated a SQLite template. Each run made a fresh disk-backed cop
 | 6   | Candidate |       98.1 |        9.49 |    16.13 |            65.9 |
 
 The candidate handled about 117 requests/s on average versus 119 on main. The paired differences changed direction, and the 2% average difference was within the observed variation on the shared host. Median and tail latency also varied substantially between runs. This sample does not resolve the cost of the new lookup independently of host load.
+
+## Scheduled repeat timing after review
+
+Ran the real monitor scheduler and SQLite heartbeat path with a controlled clock on Bun 1.5.0. Each case started with a DOWN notification, then advanced the clock through the scheduler's callbacks. A delivery stub advanced the clock by the indicated latency. The check scheduled for 60 seconds ran 40 ms early to exercise timer jitter. Main at `c4d80625` used failed-check counts chosen to target one minute. Both PR revisions used a one-minute provider setting.
+
+| Check interval | Simulated delivery | Main first repeat | Original PR first repeat | Revised PR first repeat |
+| -------------- | -----------------: | ----------------: | -----------------------: | ----------------------: |
+| 60 s           |              25 ms |          59.960 s |                119.960 s |                59.960 s |
+| 20 s           |              25 ms |          59.960 s |                 79.960 s |                59.960 s |
+| 10 s           |             300 ms |          59.960 s |                 69.960 s |                59.960 s |
+
+The revised scheduler uses the heartbeat's check time for the attempt and allows 100 ms of early jitter on scheduled checks. Push requests use zero tolerance. The separate throughput sample above measured the first rebased candidate before this review fix.

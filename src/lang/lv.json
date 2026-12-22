@@ -82,16 +82,13 @@
     "locally configured mail transfer agent": "vietējā līmenī konfigurēts pasta pārraides aģents",
     "Retries": "Atkārtotas mēģinājums",
     "Heartbeat Retry Interval": "Sirdsdarbības atkārtojuma intervāls",
-    "Resend Notification if Down X times consecutively": "Nosūtīt atkārtotu paziņojumu, ja sistēma ir nedarbīga X reizes pēc kārtas",
     "Advanced": "Papildu",
     "checkEverySecond": "Pārbaudīt ik pēc {0} sekundēm",
     "retryCheckEverySecond": "Mēģināt atkārtot ik pēc {0} sekundēm",
-    "resendDisabled": "Atkārtota nosūtīšana ir atspējota",
     "oracledbConnectionString": "Oracle datubāze: {connectionString}",
     "Keyword": "Atslēgvārds",
     "Invert Keyword": "Apgriezt atslēgvārdu",
     "Expected Value": "Paredzamā vērtība",
-    "resendEveryXTimes": "Nosūtīt atkārtoti ik pēc {0} reizēm",
     "retriesDescription": "Maksimālais atkārtoto mēģinājumu skaits, pirms pakalpojums tiek atzīmēts kā nedarbojošs un tiek nosūtīts paziņojums",
     "Only retry if status code check fails": "Atkārtot mēģinājumu tikai tad, ja statusa koda pārbaude neizdodas"
 }

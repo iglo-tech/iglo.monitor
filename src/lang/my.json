@@ -58,8 +58,6 @@
     "Advanced": "အဆင့်မြင့်ပြင်ဆင်မှုများ",
     "checkEverySecond": "{0} စက္ကန့်တိုင်း‌စောင့်ကြည့်မည်",
     "retryCheckEverySecond": "{0} စက္ကန့်တိုင်း‌ထပ်မံကြိုးစားမည်",
-    "resendEveryXTimes": "{0} စက္ကန့်တိုင်း‌ထပ်မံပေးပို့မည်",
-    "resendDisabled": "ပိတ်ဆို့ထားခြင်းအားပေးပို့မ်",
     "ignoreTLSError": "HTTPS ဝက်ဘ်ဆိုဒ်များအတွက် TLS/SSL အပြစ်အား‌လျစ်လျှူရှုမည်",
     "Save": "သိမ်းဆည်းမည်",
     "Notifications": "သတိပေးချက်များ",
@@ -86,7 +84,6 @@
     "Heartbeat Interval": "ကွန်ယက်ချိတ်ဆက်နိုင်မှုတိုင်းတာခြင်း အချိန်ကွာဟချက်",
     "Retries": "ထပ်မံကြိုးစားမှုများ",
     "Heartbeat Retry Interval": "ကွန်ယက်ချိတ်ဆက်နိုင်မှုတိုင်းတာခြင်း ထပ်မံကြိုးစားခြင်း အချိန်ကွာဟချက်",
-    "Resend Notification if Down X times consecutively": "ကွန်ယက်ချိတ်ဆက်မှု X အကြိမ်ထိ ဆက်တိုက်ကျနေပါက သတိပေးချက်ထပ်မံပေးပို့ရန်",
     "retriesDescription": "ဝန်ဆောင်မှုကွန်ယက်ပြတ်တောက်နေ၍ သတိပေးချက်ပေးပို့ပြီး အများဆုံးထပ်မံကြိုးစားနိုင်မှု",
     "setupDatabaseEmbeddedMariaDB": "You don't need to set anything. This docker image has embedded and configured MariaDB for you automatically. iglo.monitor will connect to this database via unix socket.",
     "setupDatabaseChooseDatabase": "English"
