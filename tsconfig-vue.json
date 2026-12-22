@@ -2,7 +2,8 @@
     "extends": "./tsconfig.json",
     "compilerOptions": {
         "allowJs": true,
-        "checkJs": true
+        "checkJs": true,
+        "types": ["bun", "node", "vite/client", "vue-i18n"]
     },
     "include": ["src/**/*.d.ts", "src/**/*.vue"]
 }

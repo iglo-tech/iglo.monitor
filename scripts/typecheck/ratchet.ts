@@ -1,7 +1,10 @@
+import { lstat } from "node:fs/promises";
+import { relative } from "node:path";
 import { parse } from "@vue/compiler-sfc";
 import ts from "typescript";
 
 const baselinePath = "scripts/typecheck/baseline.txt";
+const allowedJavaScriptPath = "scripts/typecheck/allowed-src-js.txt";
 const strictDirectoriesPath = "scripts/typecheck/strict-directories.txt";
 const updateCommand = "bun run typecheck:ratchet --update";
 
@@ -14,7 +17,7 @@ type Baseline = Map<string, Debt>;
 
 export function hasNoCheck(source: string): boolean {
     return (ts.getLeadingCommentRanges(source, 0) ?? []).some(({ pos, end }) =>
-        /^\/\/\/?\s*@ts-nocheck(?=\s|:|$)/i.test(source.slice(pos, end))
+        /@ts-nocheck/i.test(source.slice(pos, end))
     );
 }
 
@@ -71,32 +74,80 @@ function isTypeScript(file: string): boolean {
     return /\.(?:[cm]?ts|tsx)$/.test(file);
 }
 
-async function check(args: string[], includes: (file: string) => boolean): Promise<Map<string, string>> {
-    const child = Bun.spawn([process.execPath, ...args], { stdout: "pipe", stderr: "pipe" });
-    const [stdout, stderr, status] = await Promise.all([
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-        child.exited,
-    ]);
+interface CheckResult {
+    diagnostics: Map<string, string>;
+    files: Set<string>;
+}
+
+export function readCheck(
+    tool: "bun" | "vue-tsc",
+    stdout: string,
+    stderr: string,
+    status: number | null,
+    signal: string | null
+): CheckResult {
     const diagnostics = new Map<string, string>();
+    const files = new Set<string>();
     let sawError = false;
     for (const line of stdout.split("\n")) {
         const error = /^(.*)\((\d+),(\d+)\): error (TS\d+):/.exec(line);
         if (error) {
             sawError = true;
             const [, file, row, column, code] = error;
-            if (includes(file)) {
+            if (tool === "bun" ? isTypeScript(file) : file.endsWith(".vue")) {
                 diagnostics.set(`${file}:${row}:${column}:${code}`, file);
             }
+        } else if (tool === "bun" && line.startsWith("/")) {
+            files.add(relative(process.cwd(), line));
         }
         if (/^(?:error TS\d+|[^\s].*\.(?:json|jsonc)\(\d+,\d+\): error)/.test(line)) {
             throw new Error(line);
         }
     }
-    if ((status !== 0 && !sawError) || (status !== 0 && status !== 1 && status !== 2)) {
-        throw new Error(`${args.join(" ")} failed (exit ${status}):\n${stdout}${stderr}`);
+    const expectedStatus = sawError ? (tool === "bun" ? 1 : 2) : 0;
+    if (signal || status !== expectedStatus) {
+        throw new Error(`${tool} failed (exit ${status}, signal ${signal}):\n${stdout}${stderr}`);
     }
-    return diagnostics;
+    return { diagnostics, files };
+}
+
+async function check(tool: "bun" | "vue-tsc", args: string[]): Promise<CheckResult> {
+    const child = Bun.spawn([process.execPath, ...args], { stdout: "pipe", stderr: "pipe" });
+    const [stdout, stderr, status] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+    ]);
+    return readCheck(tool, stdout, stderr, status, child.signalCode);
+}
+
+export async function readStrictDirectories(contents: string): Promise<string[]> {
+    const directories = contents.split(/\r?\n/).filter(Boolean);
+    for (const directory of directories) {
+        const badSpelling =
+            directory !== directory.trim() ||
+            directory.includes("\\") ||
+            directory.split("/").some((part) => part === "" || part === "." || part === "..");
+        if (badSpelling || !(await lstat(directory).catch(() => undefined))?.isDirectory()) {
+            throw new Error(
+                `${strictDirectoriesPath}: '${directory}' must name an existing repository-relative directory without a trailing slash.`
+            );
+        }
+    }
+    return directories;
+}
+
+export function coverageProblems(files: string[], checked: Set<string>, allowedJavaScript: Set<string>): string[] {
+    const problems: string[] = [];
+    for (const file of files) {
+        if (isTypeScript(file) && !checked.has(file)) {
+            problems.push(`${file}: include this TypeScript file in a Bun typecheck project.`);
+        }
+        if (file.startsWith("src/") && /\.(?:[cm]?js|jsx)$/.test(file) && !allowedJavaScript.has(file)) {
+            problems.push(`${file}: use TypeScript for new source files in src/.`);
+        }
+    }
+    return problems;
 }
 
 async function collect(): Promise<Baseline> {
@@ -105,35 +156,49 @@ async function collect(): Promise<Baseline> {
         throw new Error(files.stderr);
     }
     const sourceFiles = [...new Set(files.stdout.split("\0"))].filter(
-        (file) => isTypeScript(file) || (file.startsWith("src/") && file.endsWith(".vue"))
+        (file) => isTypeScript(file) || (file.startsWith("src/") && /\.(?:vue|[cm]?js|jsx)$/.test(file))
     );
+    const presentFiles = (
+        await Promise.all(sourceFiles.map(async (file) => ((await Bun.file(file).exists()) ? file : undefined)))
+    ).filter((file) => file !== undefined);
     const ignored = Promise.all(
-        sourceFiles.map(async (file) => {
-            const input = Bun.file(file);
-            if (!(await input.exists())) {
-                return undefined;
-            }
-            const source = await input.text();
-            if (file.endsWith(".vue")) {
-                const { script, scriptSetup } = parse(source, { filename: file }).descriptor;
-                return [script, scriptSetup].some((block) => block && hasNoCheck(block.content)) ? file : undefined;
-            }
-            return hasNoCheck(source) ? file : undefined;
-        })
+        presentFiles
+            .filter((file) => isTypeScript(file) || (file.startsWith("src/") && file.endsWith(".vue")))
+            .map(async (file) => {
+                const source = await Bun.file(file).text();
+                if (file.endsWith(".vue")) {
+                    const { script, scriptSetup } = parse(source, { filename: file }).descriptor;
+                    return [script, scriptSetup].some((block) => block && hasNoCheck(block.content)) ? file : undefined;
+                }
+                return hasNoCheck(source) ? file : undefined;
+            })
     );
 
-    const bunCheck = ["check", "--no-script", "--strict", "--no-pretty", "--all", "--project"];
-    const [nocheckFiles, root, backend, vue] = await Promise.all([
+    const bunCheck = ["check", "--no-script", "--strict", "--no-pretty", "--all", "--listFiles", "--project"];
+    const [nocheckFiles, root, backend, vue, allowedJavaScript] = await Promise.all([
         ignored,
-        check([...bunCheck, "tsconfig.json"], isTypeScript),
-        check([...bunCheck, "tsconfig-backend.json"], isTypeScript),
-        check(
-            ["node_modules/vue-tsc/bin/vue-tsc.js", "--project", "tsconfig-vue.json", "--strict", "--pretty", "false"],
-            (file) => file.endsWith(".vue")
-        ),
+        check("bun", [...bunCheck, "tsconfig.json"]),
+        check("bun", [...bunCheck, "tsconfig-backend.json"]),
+        check("vue-tsc", [
+            "node_modules/vue-tsc/bin/vue-tsc.js",
+            "--project",
+            "tsconfig-vue.json",
+            "--strict",
+            "--pretty",
+            "false",
+        ]),
+        Bun.file(allowedJavaScriptPath).text(),
     ]);
+    const problems = coverageProblems(
+        presentFiles,
+        new Set([...root.files, ...backend.files]),
+        new Set(allowedJavaScript.split(/\r?\n/))
+    );
+    if (problems.length) {
+        throw new Error(problems.sort().join("\n"));
+    }
     const baseline: Baseline = new Map();
-    for (const file of new Map([...root, ...backend, ...vue]).values()) {
+    for (const file of new Map([...root.diagnostics, ...backend.diagnostics, ...vue.diagnostics]).values()) {
         const debt = baseline.get(file) ?? { errors: 0, nocheck: false };
         debt.errors++;
         baseline.set(file, debt);
@@ -146,49 +211,85 @@ async function collect(): Promise<Baseline> {
     return baseline;
 }
 
-async function main(update: boolean): Promise<void> {
-    const file = Bun.file(baselinePath);
-    const [saved, directories, current] = await Promise.all([
-        file.text(),
-        Bun.file(strictDirectoriesPath).text(),
-        collect(),
-    ]);
-    const strictDirectories = directories
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean);
-    const previous = readBaseline(saved);
-    const problems = new Set(regressions(previous, current, strictDirectories));
-    for (const ref of ["HEAD", "origin/main"]) {
-        const committed = git(["show", `${ref}:${baselinePath}`]);
-        if (committed.ok) {
-            for (const problem of regressions(readBaseline(committed.stdout), current, strictDirectories)) {
+function committedBaseline(ref: string): Baseline | undefined {
+    const result = git(["show", `${ref}:${baselinePath}`]);
+    return result.ok ? readBaseline(result.stdout) : undefined;
+}
+
+export function assessBaseline(
+    current: Baseline,
+    saved: Baseline | undefined,
+    ceilings: Baseline[],
+    strictDirectories: string[]
+): string[] {
+    const problems = new Set(saved ? regressions(saved, current, strictDirectories) : []);
+    for (const ceiling of ceilings) {
+        for (const problem of regressions(ceiling, current, strictDirectories)) {
+            problems.add(problem);
+        }
+        if (saved) {
+            for (const problem of regressions(ceiling, saved, [])) {
                 problems.add(problem);
             }
         }
     }
-    if (problems.size) {
-        throw new Error([...problems].sort().join("\n"));
+    return [...problems].sort();
+}
+
+async function main(update: boolean): Promise<void> {
+    const file = Bun.file(baselinePath);
+    const [directories, current] = await Promise.all([
+        Bun.file(strictDirectoriesPath).text().then(readStrictDirectories),
+        collect(),
+    ]);
+    const onMain =
+        git(["branch", "--show-current"]).stdout.trim() === "main" || process.env.GITHUB_REF === "refs/heads/main";
+    const fork = git(["merge-base", "HEAD", "origin/main"]);
+    const mainBefore = process.env.TYPECHECK_MAIN_BEFORE;
+    const refs = ["HEAD", "HEAD^1"];
+    if (onMain) {
+        if (mainBefore && /^[a-f0-9]{40}$/.test(mainBefore) && !/^0+$/.test(mainBefore)) {
+            refs.push(mainBefore);
+        }
+    } else if (fork.ok) {
+        refs.push(fork.stdout.trim());
+    } else {
+        throw new Error("Cannot find the fork point with origin/main. Fetch origin/main and its history.");
+    }
+    const ceilings = refs.map(committedBaseline).filter((baseline) => baseline !== undefined);
+    if (!ceilings.length) {
+        throw new Error(`No committed ${baselinePath} found. Fetch the branch history.`);
+    }
+
+    const saved = update ? undefined : await file.text();
+    const previous = saved === undefined ? undefined : readBaseline(saved);
+    const problems = assessBaseline(current, previous, ceilings, directories);
+    if (problems.length) {
+        throw new Error(problems.join("\n"));
     }
 
     const next = formatBaseline(current);
-    if (saved === next) {
-        return;
-    }
     if (update) {
         await Bun.write(file, next);
         console.log(`Updated ${baselinePath}.`);
         return;
     }
+    if (saved === next) {
+        return;
+    }
 
-    const changed = [...new Set([...previous.keys(), ...current.keys()])].filter(
+    const before = previous ?? new Map();
+    const changed = [...new Set([...before.keys(), ...current.keys()])].filter(
         (path) =>
-            previous.get(path)?.errors !== current.get(path)?.errors ||
-            previous.get(path)?.nocheck !== current.get(path)?.nocheck
+            before.get(path)?.errors !== current.get(path)?.errors ||
+            before.get(path)?.nocheck !== current.get(path)?.nocheck
     );
-    throw new Error(
-        `Refresh ${baselinePath} with '${updateCommand}' and commit it. Changed files:\n${changed.sort().join("\n")}`
-    );
+    const message = `Refresh ${baselinePath} with '${updateCommand}' and commit it. Changed files:\n${changed.sort().join("\n")}`;
+    if (onMain) {
+        console.warn(`typecheck ratchet: ${message}`);
+    } else {
+        throw new Error(message);
+    }
 }
 
 if (import.meta.main) {

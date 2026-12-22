@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { formatBaseline, hasNoCheck, readBaseline, regressions } from "../../scripts/typecheck/ratchet";
+import {
+    assessBaseline,
+    coverageProblems,
+    formatBaseline,
+    hasNoCheck,
+    readBaseline,
+    readCheck,
+    readStrictDirectories,
+    regressions,
+} from "../../scripts/typecheck/ratchet";
 
 describe("typecheck ratchet", () => {
     test("rejects a new nocheck directive, even if another is removed", () => {
@@ -8,6 +17,60 @@ describe("typecheck ratchet", () => {
         expect(regressions(readBaseline("a.ts\t0\tnocheck\n"), readBaseline("b.ts\t0\tnocheck\n"), [])).toEqual([
             "b.ts: remove the @ts-nocheck directive.",
         ]);
+    });
+
+    test.each([",", ".", ";", "(", "—", ":", " ", ""])("recognizes nocheck followed by %j", (suffix) => {
+        expect(hasNoCheck(`// @ts-nocheck${suffix}\nexport {};`)).toBe(true);
+    });
+
+    test("recognizes directives after a shebang and in leading block comments", () => {
+        expect(hasNoCheck("#!/usr/bin/env bun\n// @ts-nocheck\nexport {};")).toBe(true);
+        expect(hasNoCheck("/* @ts-nocheck */\nexport {};")).toBe(true);
+    });
+
+    test("requires an exact checker exit status even after parsing diagnostics", () => {
+        const error = "src/App.vue(1,1): error TS2339: Missing property.";
+        expect(readCheck("vue-tsc", error, "", 2, null).diagnostics.size).toBe(1);
+        expect(() => readCheck("vue-tsc", error, "", 1, null)).toThrow("vue-tsc failed");
+        expect(() => readCheck("vue-tsc", error, "", null, "SIGKILL")).toThrow("SIGKILL");
+        expect(() => readCheck("vue-tsc", "", "", 2, null)).toThrow("vue-tsc failed");
+        const bunError = "src/main.ts(1,1): error TS2339: Missing property.";
+        expect(readCheck("bun", bunError, "", 1, null).diagnostics.size).toBe(1);
+        expect(() => readCheck("bun", bunError, "", 2, null)).toThrow("bun failed");
+        expect(() => readCheck("bun", bunError, "", 0, null)).toThrow("bun failed");
+    });
+
+    test("rejects files that neither project checks and JavaScript outside the allowlist", () => {
+        const files = [
+            "sdk/zz.ts",
+            "src/zz.tsx",
+            "src/server/zz.mts",
+            "src/server/zz.js",
+            "src/allowed.js",
+            "src/server/covered.ts",
+        ];
+        expect(coverageProblems(files, new Set(["src/server/covered.ts"]), new Set(["src/allowed.js"]))).toEqual([
+            "sdk/zz.ts: include this TypeScript file in a Bun typecheck project.",
+            "src/zz.tsx: include this TypeScript file in a Bun typecheck project.",
+            "src/server/zz.mts: include this TypeScript file in a Bun typecheck project.",
+            "src/server/zz.js: use TypeScript for new source files in src/.",
+        ]);
+    });
+
+    test("validates strict directories against the checkout", async () => {
+        expect(await readStrictDirectories("src/server\n")).toEqual(["src/server"]);
+        for (const path of ["src/server/", "./src/server", "src/sevrer", "tsconfig.json", "src/../src/server"]) {
+            await expect(readStrictDirectories(path)).rejects.toThrow("existing repository-relative directory");
+        }
+    });
+
+    test("rejects inflated snapshots even if the current errors match the old count", () => {
+        const ceiling = readBaseline("a.ts\t2\n");
+        const inflated = readBaseline("a.ts\t3\n");
+        expect(assessBaseline(ceiling, inflated, [ceiling], [])).toEqual([
+            "a.ts: fix strict type errors (3 found, 2 allowed).",
+        ]);
+        expect(assessBaseline(readBaseline("a.ts\t1\n"), ceiling, [ceiling], [])).toEqual([]);
     });
 
     test("rejects a new strict error or an increase in existing errors", () => {

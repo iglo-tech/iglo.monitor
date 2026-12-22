@@ -26,12 +26,32 @@ After fixing errors or removing a directive, run:
 bun run typecheck:ratchet --update
 ```
 
-Commit the resulting baseline with the fix. Verification is read-only and
-fails on a stale baseline, naming the files to refresh. The checked-in
-snapshots at `HEAD` and `origin/main` also act as ceilings when available.
-Refresh `origin/main` and rebase if another branch has reduced the same debt.
-If baseline lines conflict, keep the lower count where both sides reduced
-it, carry forward directive removals, and rerun the update.
+Commit the resulting baseline with the fix. On a branch, verification is
+read-only and fails on a stale baseline, naming the files to refresh. The
+committed snapshot and the branch's common ancestor with `origin/main` set the
+ceilings. Another branch reducing its baseline on main does not change your
+branch's ceilings until you integrate that change.
+
+On main, the first parent and the push's starting commit (when available in CI)
+also serve as ceilings. Increases still fail. If two fixes already on main give
+a count below the committed line, verification warns and a later update can
+record the lower count.
+
+If baseline rows conflict, resolve source conflicts first and run this command
+to regenerate and stage the baseline. The update reads the committed ceilings
+and can replace a baseline with conflict markers.
+
+```sh
+bun run typecheck:ratchet --update && git add scripts/typecheck/baseline.txt
+```
+
+Debt is attached to its path. Clear a file's strict errors and remove its
+directive before moving it. A move of a file that still has debt fails at its
+new path.
+
+Every tracked or new TypeScript source must appear in one of the Bun projects.
+Use TypeScript for new files in `src/`. The
+[JavaScript allowlist](../scripts/typecheck/allowed-src-js.txt) is empty.
 
 Removing a grandfathered `@ts-nocheck` may expose strict diagnostics in that
 file. The update can record those diagnostics for that path when it drops the

@@ -24,6 +24,10 @@ bun=$(find_bun) || {
     exit 1
 }
 
+typecheck_needed() {
+    git diff --cached --name-only --no-renames | grep -Eq '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|vue|json|jsonc)$|(^|/)(bun\.lockb?|bunfig\.toml)$'
+}
+
 list_file=$(mktemp)
 trap 'rm -f "$list_file"' EXIT INT TERM
 
@@ -39,7 +43,10 @@ git diff --cached --name-only -z --diff-filter=ACMR | perl -0ne '
 ' > "$list_file"
 
 if [ ! -s "$list_file" ]; then
-    exec "$bun" run typecheck
+    if typecheck_needed; then
+        "$bun" run typecheck
+    fi
+    exit 0
 fi
 
 xargs -0 "$bun" fmt --no-script -- < "$list_file"
@@ -66,4 +73,6 @@ if [ -s "$css_list" ]; then
     }
 fi
 
-exec "$bun" run typecheck
+if typecheck_needed; then
+    "$bun" run typecheck
+fi
