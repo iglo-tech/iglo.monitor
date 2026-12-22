@@ -1,4 +1,6 @@
 // @ts-nocheck
+import type { ConditionOperator } from "@/server/monitor-conditions/operators";
+
 /**
  * Represents a variable used in a condition and the set of operators that can be applied to this variable.
  *
@@ -21,7 +23,7 @@ class ConditionVariable {
      * @param {string} id ID of variable
      * @param {import("@/server/monitor-conditions/operators").ConditionOperator[]} operators Operators the condition supports
      */
-    constructor(id, operators: import("@/server/monitor-conditions/operators").ConditionOperator[] = []) {
+    constructor(id, operators: ConditionOperator[] = []) {
         this.id = id;
         this.operators = operators;
     }

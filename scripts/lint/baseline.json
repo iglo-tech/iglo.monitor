@@ -601,10 +601,6 @@
             "test/backend-test/user-resources-injection.test.ts"
         ]
     },
-    "typescript/consistent-type-imports": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
-        "files": ["src/modules/dayjs/plugin/timezone/index.d.ts", "src/server/monitor-conditions/variables.ts"]
-    },
     "typescript/no-floating-promises": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
         "files": [

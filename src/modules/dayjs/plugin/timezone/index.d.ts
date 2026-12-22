@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { PluginFunc, ConfigType } from "dayjs/esm";
+import type { PluginFunc, ConfigType } from "dayjs/esm";
 
 declare const plugin: PluginFunc;
 export = plugin;
