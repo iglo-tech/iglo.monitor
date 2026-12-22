@@ -2552,6 +2552,7 @@ message HealthCheckResponse {
             if (this.isAdd) {
                 this.monitor = {
                     ...monitorDefaults,
+                    notificationIDList: {},
                     ping_count: 3,
                     ping_numeric: true,
                     packetSize: 56,

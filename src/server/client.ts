@@ -19,7 +19,7 @@ async function sendNotificationList(store, io, socket) {
 
     for (let bean of list) {
         let notificationObject = bean.export();
-        notificationObject.isDefault = notificationObject.isDefault === 1;
+        notificationObject.isDefault = notificationObject.is_default === 1;
         notificationObject.active = notificationObject.active === 1;
         result.push(notificationObject);
     }
