@@ -239,18 +239,22 @@ fi
 paths_match() {
     perl -0777 -e '
         my ($pattern, $invert) = @ARGV;
+        local $! = 0;
         my $paths = <STDIN> // "";
+        die "Cannot read changed paths: $!" if $!;
         my $delimiter = index($paths, "\0") >= 0 ? "\0" : "\n";
-        exit((grep { length && (!! /$pattern/) != $invert } split($delimiter, $paths)) ? 0 : 1);
+        print((grep { length && (!! /$pattern/) != $invert } split($delimiter, $paths)) ? "match" : "no-match");
     ' "$1" "$2" < "$paths_file"
 }
 
 # touches REGEX: true when running everything, or when a changed path matches.
 touches() {
-    [ "$mode" != paths ] || [ ! -s "$paths_file" ] || paths_match "$1" 0
+    [ "$mode" != paths ] || [ ! -s "$paths_file" ] ||
+        ! result=$(paths_match "$1" 0) || [ "$result" != no-match ]
 }
 
-if [ "$mode" = paths ] && [ -s "$paths_file" ] && ! paths_match '^(docs/.*|.*\.md)$' 1; then
+if [ "$mode" = paths ] && [ -s "$paths_file" ] &&
+    result=$(paths_match '^(docs/.*|.*\.md)$' 1) && [ "$result" = no-match ]; then
     echo "verify: documentation-only change, app checks skipped"
     exit 0
 fi

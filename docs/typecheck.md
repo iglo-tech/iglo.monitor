@@ -27,8 +27,9 @@ bun run typecheck:ratchet --update
 ```
 
 Commit the resulting baseline with the fix. Verification is read-only. The
-committed snapshot, first parent, and common ancestor with `origin/main` set
-the ceilings. Another branch reducing its baseline on main does not change your
+committed snapshot and common ancestor with `origin/main` set the ceilings.
+The first parent also applies on main and while the common ancestor predates
+the ratchet. Another branch reducing its baseline on main does not change your
 branch's ceilings until you integrate that change.
 
 On main, the push's starting commit also serves as a ceiling when GitHub
@@ -69,9 +70,13 @@ and regenerate the baseline with `bun run typecheck:ratchet --update`.
 
 An allowance requires the reverted commit to be in the branch's history and
 to have lowered debt on that path. The file contents and measured debt must
-exactly match the state before that commit. An allowance applies only against
-snapshots that do not already record it. Later ceilings ratchet normally, and
-strict directories continue to require zero debt.
+exactly match the state before that commit. Keep the reverted file
+byte-identical until the revert lands. Remove its allowance row before fixing
+the restored debt.
+
+An allowance can raise a historical ceiling only when the reverted commit is
+already in that ceiling's history and the ceiling does not record the
+allowance. Strict directories continue to require zero debt.
 
 ## Locking a rewritten directory
 

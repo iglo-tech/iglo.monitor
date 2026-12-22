@@ -111,6 +111,11 @@ export function readCheck(
     if (signal || status !== expectedStatus) {
         throw new Error(`${tool} failed (exit ${status}, signal ${signal}):\n${stdout}${stderr}`);
     }
+    if (tool === "vue-tsc" && !/^Total time:\s*[\d.]+s$/.test(stdout.trimEnd().split("\n").at(-1) ?? "")) {
+        throw new Error(
+            "vue-tsc output is incomplete (missing final Total time line). Check available scratch space and file limits."
+        );
+    }
     return { diagnostics, files };
 }
 
@@ -193,6 +198,7 @@ async function collect(): Promise<Baseline> {
             "--strict",
             "--pretty",
             "false",
+            "--diagnostics",
         ]),
         Bun.file(allowedJavaScriptPath).text(),
     ]);
@@ -294,7 +300,7 @@ function restoreCeiling(ref: string, baseline: Baseline, current: Baseline, allo
     const previous = git(["show", `${ref}:${revertsPath}`]);
     const existing = readReverts(previous.ok ? previous.stdout : "");
     for (const [path, commit] of allowances) {
-        if (existing.get(path) === commit) {
+        if (existing.get(path) === commit || !git(["merge-base", "--is-ancestor", commit, ref]).ok) {
             continue;
         }
         const debt = restoredDebt(path, commit, current.get(path));
@@ -334,7 +340,13 @@ async function main(update: boolean): Promise<void> {
     const fork = git(["merge-base", "HEAD", "origin/main"]);
     const forkRef = fork.ok ? fork.stdout.trim() : undefined;
     const mainBefore = process.env.TYPECHECK_MAIN_BEFORE;
-    const refs = ["HEAD", "HEAD^1"];
+    const parentRef = git(["rev-parse", "--verify", "HEAD^1"]);
+    const parent = parentRef.ok ? parentRef.stdout.trim() : undefined;
+    const forkBaseline = forkRef ? committedBaseline(forkRef, forkRef === parent) : undefined;
+    const refs = ["HEAD"];
+    if (onMain || !forkBaseline) {
+        refs.push("HEAD^1");
+    }
     if (forkRef) {
         refs.push(forkRef);
     } else if (!onMain) {
@@ -348,10 +360,8 @@ async function main(update: boolean): Promise<void> {
         }
         refs.push(mainBefore);
     }
-    const parentRef = git(["rev-parse", "--verify", "HEAD^1"]);
-    const parent = parentRef.ok ? parentRef.stdout.trim() : undefined;
     const history = [...new Set(refs)].flatMap((ref) => {
-        const baseline = committedBaseline(ref, ref === "HEAD^1" || ref === parent);
+        const baseline = ref === forkRef ? forkBaseline : committedBaseline(ref, ref === "HEAD^1" || ref === parent);
         return baseline ? [{ ref, baseline }] : [];
     });
     if (!history.length) {
@@ -363,7 +373,6 @@ async function main(update: boolean): Promise<void> {
         collect(),
         Bun.file(revertsPath).text().then(readReverts),
     ]);
-    const forkBaseline = history.find(({ ref }) => ref === forkRef)?.baseline;
     const ceilings = history.map(({ ref, baseline }) => restoreCeiling(ref, new Map(baseline), current, allowances));
 
     const saved = update ? undefined : await file.text();
