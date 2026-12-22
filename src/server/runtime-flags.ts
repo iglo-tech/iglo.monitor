@@ -9,12 +9,12 @@ declare global {
 
 export function polyfill() {
     if (!String.prototype.replaceAll) {
-        (String.prototype as any).replaceAll = function (str: string, newStr: string) {
+        Reflect.set(String.prototype, "replaceAll", function (this: string, str: string, newStr: string) {
             if (Object.prototype.toString.call(str).toLowerCase() === "[object regexp]") {
                 return this.replace(str, newStr);
             }
 
             return this.replace(new RegExp(str, "g"), newStr);
-        };
+        });
     }
 }

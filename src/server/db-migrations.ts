@@ -148,7 +148,7 @@ export async function runPendingUpgrades(
             await upgrade.runSchema(migration);
         }
 
-        const transaction: any = await store.begin();
+        const transaction = await store.begin();
         try {
             if (upgrade.runData) {
                 await upgrade.runData(transaction);

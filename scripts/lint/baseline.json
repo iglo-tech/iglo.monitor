@@ -605,15 +605,6 @@
         "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
         "files": ["src/modules/dayjs/plugin/timezone/index.d.ts", "src/server/monitor-conditions/variables.ts"]
     },
-    "typescript/no-explicit-any": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
-        "files": [
-            "src/server/db-migrations.ts",
-            "src/server/json-query.ts",
-            "src/server/runtime-flags.ts",
-            "src/util/time.ts"
-        ]
-    },
     "typescript/no-floating-promises": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
         "files": [

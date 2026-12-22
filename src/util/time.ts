@@ -15,7 +15,9 @@ export function parseTimeObject(time: string) {
     return result;
 }
 
-export function parseTimeFromTimeObject(obj: any) {
+export function parseTimeFromTimeObject(
+    obj: { hours: number | string; minutes: number | string; seconds?: number | string } | null | undefined
+) {
     if (!obj) {
         return obj;
     }

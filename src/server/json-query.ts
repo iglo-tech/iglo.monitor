@@ -5,17 +5,21 @@ export async function evaluateJsonata(expression: string, data: unknown) {
 }
 
 export async function evaluateJsonQuery(
-    data: any,
+    data: unknown,
     jsonPath: string,
     jsonPathOperator: string,
-    expectedValue: any
-): Promise<{ status: boolean; response: any }> {
-    let response: any;
+    expectedValue: { toString(): string }
+): Promise<{ status: boolean; response: unknown }> {
+    if (data === undefined) {
+        throw new TypeError("Cannot evaluate a JSON query without response data");
+    }
+
+    let response: unknown;
     try {
-        response = JSON.parse(data);
+        response = JSON.parse(String(data));
     } catch {
         response =
-            (typeof data === "object" || typeof data === "number") && !Buffer.isBuffer(data) ? data : data.toString();
+            (typeof data === "object" || typeof data === "number") && !Buffer.isBuffer(data) ? data : String(data);
     }
 
     try {
@@ -63,7 +67,7 @@ export async function evaluateJsonQuery(
         }
 
         const expression = jsonata(jsonQueryExpression);
-        const status = await expression.evaluate({ value: response.toString(), expected: expectedValue.toString() });
+        const status = await expression.evaluate({ value: String(response), expected: expectedValue.toString() });
         if (status === undefined) {
             throw new Error(
                 "Query evaluation returned undefined. Check query syntax and the structure of the response data"
@@ -71,9 +75,10 @@ export async function evaluateJsonQuery(
         }
 
         return { status, response };
-    } catch (err: any) {
-        response = JSON.stringify(response);
-        response = response && response.length > 50 ? `${response.substring(0, 100)}… (truncated)` : response;
-        throw new Error(`Error evaluating JSON query: ${err.message}. Response from server was: ${response}`);
+    } catch (err) {
+        const text = JSON.stringify(response);
+        const shown = text && text.length > 50 ? `${text.substring(0, 100)}… (truncated)` : text;
+        const message = typeof err === "object" && err !== null && "message" in err ? err.message : undefined;
+        throw new Error(`Error evaluating JSON query: ${message}. Response from server was: ${shown}`);
     }
 }
