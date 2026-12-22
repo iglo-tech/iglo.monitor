@@ -43,6 +43,12 @@ if ! git diff --quiet HEAD; then
     exit 1
 fi
 
+# Let commands started by verification discover their own repository.
+local_git_vars=$(git rev-parse --local-env-vars)
+for name in $local_git_vars; do
+    unset "$name"
+done
+
 if [ "$check_all" = 1 ]; then
     sh "$root/scripts/verify" --full
 else
