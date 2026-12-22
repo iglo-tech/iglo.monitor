@@ -5,21 +5,11 @@ import { Database } from "bun:sqlite";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {
-    basic,
-    connectRealtime,
-    ctx,
-    lowCostPasswordHash,
-    metrics,
-    registerCleanup,
-    startApp,
-    stopApp,
-    totp,
-} from "./harness";
+import { connectRealtime, ctx, lowCostPasswordHash, registerCleanup, startApp, stopApp, totp } from "./harness";
 
 registerCleanup();
 
-describe("production auth, API key, and metrics boundaries", () => {
+describe("production authentication boundaries", () => {
     test("claims setup before hashing and releases the claim after concurrent setup attempts", async () => {
         ctx.dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-setup-concurrency-"));
         const port = await startApp();
@@ -95,93 +85,23 @@ describe("production auth, API key, and metrics boundaries", () => {
         const restarted = await connectRealtime(port);
         expect(await restarted.request("loginByToken", freshLogin.token)).toEqual({ ok: true });
 
-        const basicMetrics = await metrics(port, basic(winner.username, winner.password));
-        expect(basicMetrics.status).toBe(200);
-        expect(basicMetrics.headers.get("content-type")).toBe("text/plain; version=0.0.4; charset=utf-8");
-        const body = await basicMetrics.text();
-        expect(body).toContain("# HELP monitor_status");
-        expect(body).toContain('monitor_name="quoted \\\\\\"monitor\\\\\\"\\nname"');
-        expect(body).not.toContain("password");
-        expect(body).not.toContain("token=secret");
-
-        expect((await metrics(port, `Bearer ${freshLogin.token}`)).status).toBe(401);
-        expect((await metrics(port, null, `?api_key=${freshLogin.token}`)).status).toBe(401);
-        expect((await metrics(port, null)).status).toBe(401);
-
         const ownerKey = await restarted.request("addAPIKey", {
             name: "owner key",
             active: 1,
             expires: null,
         });
         expect(ownerKey).toMatchObject({ ok: true });
-        const ownerKeyMetrics = await metrics(port, basic("", ownerKey.key));
-        expect(ownerKeyMetrics.status).toBe(200);
-        expect(await ownerKeyMetrics.text()).not.toContain(ownerKey.key);
-        expect((await metrics(port, basic("", ownerKey.key.replace(/^uk/, "xx")))).status).toBe(401);
-        expect((await metrics(port, `bAsIc ${Buffer.from(`:${ownerKey.key}`).toString("base64")}`)).status).toBe(200);
-        expect(
-            (
-                await fetch(`http://127.0.0.1:${port}/metrics`, {
-                    headers: [
-                        ["authorization", basic("", ownerKey.key)],
-                        ["authorization", basic("", "wrong-key")],
-                    ],
-                })
-            ).status
-        ).toBe(401);
-        const ownerKeySecret = ownerKey.key.split("_")[1];
-        const nonCanonicalKeys = [
-            `uk000${ownerKey.keyID}_${ownerKeySecret}`,
-            `uk0_${ownerKeySecret}`,
-            `UK${ownerKey.keyID}_${ownerKeySecret}`,
-            `${ownerKey.key} `,
-            `${ownerKey.key}x`,
-            `${ownerKey.key}?query=secret`,
-        ];
-        for (const malformedKey of nonCanonicalKeys) {
-            expect((await metrics(port, basic("", malformedKey))).status).toBe(401);
-        }
-        expect((await metrics(port, `Bearer ${ownerKey.key}`)).status).toBe(401);
-        expect((await metrics(port, null, `?api_key=${ownerKey.key}`)).status).toBe(401);
-        expect(
-            (
-                await fetch(`http://127.0.0.1:${port}/metrics`, {
-                    headers: { cookie: `api_key=${ownerKey.key}` },
-                })
-            ).status
-        ).toBe(401);
         const keyDatabase = new Database(path.join(ctx.dataDir, "kuma.db"), { readonly: true });
         const storedOwnerKey = keyDatabase.query("SELECT key, user_id FROM api_key WHERE id = ?").get(ownerKey.keyID);
         keyDatabase.close();
         expect(storedOwnerKey.key).not.toContain(ownerKey.key.split("_")[1]);
         expect(storedOwnerKey.key).toStartWith("$argon2id$");
         expect(storedOwnerKey.user_id).toBe(ownerID);
-        const concurrentMetrics = await Promise.all(
-            Array.from({ length: 20 }, () => metrics(port, basic("", ownerKey.key)))
-        );
-        expect(concurrentMetrics.every((response) => response.status === 200)).toBe(true);
-        const headMetrics = await fetch(`http://127.0.0.1:${port}/metrics`, {
-            method: "HEAD",
-            headers: { authorization: basic("", ownerKey.key) },
-        });
-        expect(headMetrics.status).toBe(200);
-        expect(await headMetrics.text()).toBe("");
         const ownerList = await restarted.request("getAPIKeyList");
         expect(ownerList.ok).toBe(true);
-
-        await restarted.request("disableAPIKey", ownerKey.keyID);
-        expect((await metrics(port, basic("", ownerKey.key))).status).toBe(401);
-        await restarted.request("enableAPIKey", ownerKey.keyID);
-        expect((await metrics(port, basic("", ownerKey.key))).status).toBe(200);
-
-        const expiredKey = await restarted.request("addAPIKey", {
-            name: "expired key",
-            active: 1,
-            expires: "2000-01-01 00:00:00",
-        });
-        expect(expiredKey.ok).toBe(true);
-        expect((await metrics(port, basic("", expiredKey.key))).status).toBe(401);
-
+        expect(JSON.stringify(ownerList)).not.toContain(ownerKey.key);
+        expect((await restarted.request("disableAPIKey", ownerKey.keyID)).ok).toBe(true);
+        expect((await restarted.request("enableAPIKey", ownerKey.keyID)).ok).toBe(true);
         const other = await connectRealtime(port);
         expect(
             (
@@ -197,21 +117,14 @@ describe("production auth, API key, and metrics boundaries", () => {
             active: 1,
             expires: null,
         });
-        const otherMetrics = await metrics(port, basic("", otherKey.key));
-        expect(otherMetrics.status).toBe(200);
-        expect(await otherMetrics.text()).not.toContain("quoted");
-
         await restarted.request("disableAPIKey", otherKey.keyID);
-        expect((await metrics(port, basic("", otherKey.key))).status).toBe(200);
-
-        await other.request("disableAPIKey", otherKey.keyID);
-        expect((await metrics(port, basic("", otherKey.key))).status).toBe(401);
-        await other.request("enableAPIKey", otherKey.keyID);
-        expect((await metrics(port, basic("", otherKey.key))).status).toBe(200);
-        await other.request("deleteAPIKey", otherKey.keyID);
-        expect((await metrics(port, basic("", otherKey.key))).status).toBe(401);
-        await restarted.request("deleteAPIKey", ownerKey.keyID);
-        expect((await metrics(port, basic("", ownerKey.key))).status).toBe(401);
+        const keyState = new Database(path.join(ctx.dataDir, "kuma.db"), { readonly: true });
+        expect(keyState.query("SELECT active FROM api_key WHERE id = ?").get(otherKey.keyID)).toEqual({ active: 1 });
+        keyState.close();
+        expect((await other.request("disableAPIKey", otherKey.keyID)).ok).toBe(true);
+        expect((await other.request("enableAPIKey", otherKey.keyID)).ok).toBe(true);
+        expect((await other.request("deleteAPIKey", otherKey.keyID)).ok).toBe(true);
+        expect((await restarted.request("deleteAPIKey", ownerKey.keyID)).ok).toBe(true);
     }, 120_000);
 
     test("private events, password changes, and 2FA reject invalid and replayed credentials", async () => {
@@ -453,7 +366,6 @@ describe("production auth, API key, and metrics boundaries", () => {
 
         expect((await socket.request("setSettings", { disableAuth: true }, "wrong-password")).ok).toBe(false);
         expect((await socket.request("setSettings", { disableAuth: true }, "admin-password")).ok).toBe(true);
-        expect((await metrics(port, null)).status).toBe(200);
 
         const autoLogin = await connectRealtime(port);
         expect((await autoLogin.request("getSettings")).ok).toBe(true);
@@ -464,6 +376,5 @@ describe("production auth, API key, and metrics boundaries", () => {
             ok: false,
             msg: "You are not logged in.",
         });
-        expect((await metrics(port, null)).status).toBe(401);
     }, 120_000);
 });

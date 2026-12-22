@@ -559,10 +559,6 @@ class GlobalpingMonitorType extends MonitorType {
         tlsInfoBean.info_json = JSON.stringify(certResult);
         await this.store.store(tlsInfoBean);
 
-        if (monitor.prometheus) {
-            monitor.prometheus.update(null, certResult);
-        }
-
         if (!monitor.ignoreTls && monitor.expiryNotification) {
             await checkCertExpiryNotifications(this.store, this.settings, monitor, certResult, providerRegistry);
         }

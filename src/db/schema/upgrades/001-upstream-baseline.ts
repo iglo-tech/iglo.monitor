@@ -1,5 +1,4 @@
 import { gameDig4to5IdMap } from "../gamedig-v4-to-v5-map.js";
-import { expectedIndexes } from "../expected-schema.js";
 import type { SchemaMigration, SQLiteTransaction } from "@/server/db-migrations";
 import rdapDnsData from "../../../server/assets/rdap-dns.json" with { type: "json" };
 
@@ -423,7 +422,7 @@ async function disableUnsupportedDomainExpiryNotifications(store: SQLiteTransact
 }
 
 async function ensureCoreIndexes(migration: SchemaMigration) {
-    for (const indexName of expectedIndexes) {
+    for (const indexName of Object.keys(coreIndexStatements) as (keyof typeof coreIndexStatements)[]) {
         const requiredTable = coreIndexTables[indexName];
         if (requiredTable && !migration.hasTable(requiredTable)) {
             continue;

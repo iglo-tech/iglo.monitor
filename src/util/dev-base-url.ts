@@ -50,30 +50,3 @@ export function getDevBaseURL() {
 
     return cachedDevBaseURL;
 }
-
-/**
- * Resolve a relative API path against the development backend base URL.
- * @param {string} path API path.
- * @returns {string} Fully qualified URL.
- */
-export function resolveDevApiUrl(path) {
-    const baseURL = getDevBaseURL();
-    if (!baseURL) {
-        return path;
-    }
-    return new URL(path, baseURL).toString();
-}
-
-/**
- * Fetch a development API endpoint and throw on non-2xx responses.
- * @param {string} path API path.
- * @param {object} options Fetch options.
- * @returns {Promise<Response>} Successful fetch response.
- */
-export async function fetchDevApi(path, options = {}) {
-    const response = await fetch(resolveDevApiUrl(path), options);
-    if (!response.ok) {
-        throw new Error(`Request failed with status ${response.status}`);
-    }
-    return response;
-}

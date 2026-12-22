@@ -28,12 +28,6 @@ class Database {
     static dataDir;
 
     /**
-     * User Upload Dir (Default: ./data/upload)
-     * @type {string}
-     */
-    static uploadDir;
-
-    /**
      * Chrome Screenshot Dir (Default: ./data/screenshots)
      * @type {string}
      */
@@ -72,11 +66,7 @@ class Database {
             fs.mkdirSync(Database.dataDir, { recursive: true });
         }
 
-        Database.uploadDir = path.join(Database.dataDir, "upload/");
 
-        if (!fs.existsSync(Database.uploadDir)) {
-            fs.mkdirSync(Database.uploadDir, { recursive: true });
-        }
 
         // Create screenshot dir
         Database.screenshotDir = path.join(Database.dataDir, "screenshots/");

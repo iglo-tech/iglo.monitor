@@ -1,7 +1,6 @@
 // @ts-nocheck
 import "bootstrap";
 import { createApp, h } from "vue";
-import contenteditable from "vue-contenteditable";
 import Toast from "vue-toastification";
 import "vue-toastification/dist/index.css";
 import App from "@/App.vue";
@@ -49,7 +48,6 @@ initMobile();
 initLang();
 
 app.use(Toast, loadToastSettings());
-app.component("Editable", contenteditable);
 app.component("AppIcon", AppIcon);
 
 initAppStoreWatchers();

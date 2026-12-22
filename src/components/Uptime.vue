@@ -26,20 +26,11 @@ export default {
 
     computed: {
         uptime() {
-            if (this.type === "maintenance") {
-                return this.$t("statusMaintenance");
-            }
-
             let key = this.monitor.id + "_" + this.type;
 
             if (this.appStore.uptimeList[key] !== undefined) {
-                let result = Math.round(this.appStore.uptimeList[key] * 10000) / 100;
-                // Only perform sanity check on status page. See louislam/uptime-kuma#2628
-                if (this.$route.path.startsWith("/status") && result > 100) {
-                    return "100%";
-                } else {
-                    return result + "%";
-                }
+                const result = Math.round(this.appStore.uptimeList[key] * 10000) / 100;
+                return result + "%";
             }
 
             return this.$t("notAvailableShort");

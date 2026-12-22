@@ -5,49 +5,11 @@ import { Database } from "bun:sqlite";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {
-    basic,
-    connectRealtime,
-    ctx,
-    lowCostPasswordHash,
-    metrics,
-    registerCleanup,
-    startApp,
-    stopApp,
-} from "./harness";
+import { connectRealtime, ctx, lowCostPasswordHash, registerCleanup, startApp, stopApp } from "./harness";
 
 registerCleanup();
 
-describe("production auth, API key, and metrics boundaries", () => {
-    test("throttles HTTP Basic and API-key attempts before verification", async () => {
-        ctx.dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-http-auth-concurrency-"));
-        const port = await startApp();
-        const socket = await connectRealtime(port);
-        expect((await socket.request("setup", "admin", "admin-password")).ok).toBe(true);
-        expect(
-            (
-                await socket.request("login", {
-                    username: "admin",
-                    password: "admin-password",
-                    token: "",
-                })
-            ).ok
-        ).toBe(true);
-        const basicResults = await Promise.all(
-            Array.from({ length: 25 }, () => metrics(port, basic("admin", "wrong-password")))
-        );
-        const ownerKey = await socket.request("addAPIKey", { name: "burst key", active: 1, expires: null });
-        expect(ownerKey.ok).toBe(true);
-
-        const wrongKey = `${ownerKey.key.slice(0, -1)}${ownerKey.key.endsWith("a") ? "b" : "a"}`;
-        const apiResults = await Promise.all(Array.from({ length: 65 }, () => metrics(port, basic("", wrongKey))));
-        expect(basicResults.every((response) => response.status === 401)).toBe(true);
-        expect(apiResults.every((response) => response.status === 401)).toBe(true);
-
-        expect((await metrics(port, basic("admin", "admin-password"))).status).toBe(401);
-        expect((await metrics(port, basic("", ownerKey.key))).status).toBe(401);
-    }, 120_000);
-
+describe("production authentication boundaries", () => {
     test("reserves a password-login token before concurrent credential verification", async () => {
         ctx.dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-login-concurrency-"));
         const port = await startApp();
@@ -142,7 +104,7 @@ describe("production auth, API key, and metrics boundaries", () => {
         ).toMatchObject({ msg: "Too frequently, try again later." });
     }, 120_000);
 
-    test("preserves WebSocket, HTTP Basic, and API-key partial penalties through adversarial churn", async () => {
+    test("preserves WebSocket partial penalties through adversarial churn", async () => {
         ctx.dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-rate-limit-churn-"));
         let port = await startApp();
         let socket = await connectRealtime(port);
@@ -192,35 +154,5 @@ describe("production auth, API key, and metrics boundaries", () => {
         ).toMatchObject({
             msg: "Too frequently, try again later.",
         });
-
-        for (let attempt = 0; attempt < 19; attempt++) {
-            expect((await metrics(port, basic("admin", "wrong-password"))).status).toBe(401);
-        }
-        for (let identity = 0; identity < 100; identity++) {
-            expect((await metrics(port, basic(`basic-churn-${identity}`, "wrong-password"))).status).toBe(401);
-        }
-        const basicAttemptsAfterChurn = await Promise.all(
-            Array.from({ length: 10 }, () => metrics(port, basic("admin", "wrong-password")))
-        );
-        expect(basicAttemptsAfterChurn.every((response) => response.status === 401)).toBe(true);
-        expect((await metrics(port, basic("admin", "admin-password"))).status).toBe(401);
-        expect((await metrics(port, basic("other", "other-password"))).status).toBe(200);
-
-        const ownerKey = await socket.request("addAPIKey", { name: "churn owner", active: 1, expires: null });
-        const otherKey = await socket.request("addAPIKey", { name: "churn other", active: 1, expires: null });
-        const wrongOwnerKey = `${ownerKey.key.slice(0, -1)}${ownerKey.key.endsWith("a") ? "b" : "a"}`;
-        for (let attempt = 0; attempt < 59; attempt++) {
-            expect((await metrics(port, basic("", wrongOwnerKey))).status).toBe(401);
-        }
-        for (let identity = 0; identity < 100; identity++) {
-            const secret = "a".repeat(40);
-            expect((await metrics(port, basic("", `uk${100_000 + identity}_${secret}`))).status).toBe(401);
-        }
-        const apiAttemptsAfterChurn = await Promise.all(
-            Array.from({ length: 40 }, () => metrics(port, basic("", wrongOwnerKey)))
-        );
-        expect(apiAttemptsAfterChurn.every((response) => response.status === 401)).toBe(true);
-        expect((await metrics(port, basic("", ownerKey.key))).status).toBe(401);
-        expect((await metrics(port, basic("", otherKey.key))).status).toBe(200);
     }, 120_000);
 });

@@ -333,7 +333,7 @@ async function waitForApp() {
             throw new Error(`iglo.monitor exited before readiness with code ${appProcess.exitCode}`);
         }
         try {
-            if ((await fetch(`http://127.0.0.1:${appPort}/api/entry-page`)).ok) {
+            if ((await fetch(`http://127.0.0.1:${appPort}/dashboard`)).ok) {
                 return;
             }
         } catch {}
@@ -1522,10 +1522,10 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 const response = await realtime.request("getMonitor", monitorID);
                 expect(response.ok).toBe(true);
                 expect(response.monitor.screenshot_delay).toBe(100);
-                const screenshot = await fetch(`http://127.0.0.1:${appPort}${response.monitor.screenshot}`);
-                expect(screenshot.status).toBe(200);
-                expect(screenshot.headers.get("content-type")).toBe("image/png");
-                expect(Array.from(new Uint8Array(await screenshot.arrayBuffer()).slice(0, 8))).toEqual([
+                const screenshot = await realtime.request("getMonitorScreenshot", monitorID);
+                expect(screenshot.ok).toBe(true);
+                expect(screenshot.image).toStartWith("data:image/png;base64,");
+                expect(Array.from(Buffer.from(screenshot.image.split(",")[1], "base64").subarray(0, 8))).toEqual([
                     137, 80, 78, 71, 13, 10, 26, 10,
                 ]);
 

@@ -5,14 +5,13 @@
  * @param {Socket} socket Socket.io instance
  * @returns {void}
  */
+import APIKey from "@/server/model/api_key";
+import passwordHash from "@/server/password-hash";
 import { checkLogin } from "@/server/socket-auth";
 import { log } from "@/server/logger";
-import passwordHash from "@/server/password-hash";
-import { clearResponseCache } from "@/server/bun-response";
-import APIKey from "@/server/model/api_key";
 import { sendAPIKeyList } from "@/server/client";
 
-export const apiKeySocketHandler = (socket, store, io, settings, responseCache) => {
+export const apiKeySocketHandler = (socket, store, io) => {
     // Add a new api key
     socket.on("addAPIKey", async (key, callback) => {
         try {
@@ -33,10 +32,6 @@ export const apiKeySocketHandler = (socket, store, io, settings, responseCache) 
             // correct hash when validating key.
             let formattedKey = "uk" + bean.id + "_" + clearKey;
             await sendAPIKeyList(store, io, socket);
-
-            // Enable API auth if the user creates a key, otherwise only basic
-            // auth will be used for API.
-            await settings.set("apiKeysEnabled", true);
 
             callback({
                 ok: true,
@@ -77,8 +72,6 @@ export const apiKeySocketHandler = (socket, store, io, settings, responseCache) 
 
             await store.exec("DELETE FROM api_key WHERE id = ? AND user_id = ? ", [keyID, socket.userID]);
 
-            clearResponseCache(responseCache);
-
             callback({
                 ok: true,
                 msg: "successDeleted",
@@ -102,8 +95,6 @@ export const apiKeySocketHandler = (socket, store, io, settings, responseCache) 
 
             await store.exec("UPDATE api_key SET active = 0 WHERE id = ? AND user_id = ? ", [keyID, socket.userID]);
 
-            clearResponseCache(responseCache);
-
             callback({
                 ok: true,
                 msg: "successDisabled",
@@ -126,8 +117,6 @@ export const apiKeySocketHandler = (socket, store, io, settings, responseCache) 
             log.debug("apikeys", `Enabled Key: ${keyID} User ID: ${socket.userID}`);
 
             await store.exec("UPDATE api_key SET active = 1 WHERE id = ? AND user_id = ? ", [keyID, socket.userID]);
-
-            clearResponseCache(responseCache);
 
             callback({
                 ok: true,

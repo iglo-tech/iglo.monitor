@@ -68,16 +68,6 @@ export default {
             type: Number,
             required: true,
         },
-        /** Array of the monitors heartbeats */
-        heartbeatList: {
-            type: Array,
-            default: null,
-        },
-        /** Heartbeat bar days */
-        heartbeatBarDays: {
-            type: Number,
-            default: 0,
-        },
     },
     data() {
         return {
@@ -99,37 +89,15 @@ export default {
         };
     },
     computed: {
-        /**
-         * Normalized heartbeatBarDays as a number
-         * @returns {number} Number of days for heartbeat bar
-         */
-        normalizedHeartbeatBarDays() {
-            return Math.max(0, Math.min(365, Math.floor(this.heartbeatBarDays || 0)));
-        },
-
-        /**
-         * If heartbeatList is null, get it from appStore.heartbeatList
-         * @returns {object} Heartbeat list
-         */
         beatList() {
-            if (this.heartbeatList === null) {
-                return this.appStore.heartbeatList[this.monitorId];
-            } else {
-                return this.heartbeatList;
-            }
+            return this.appStore.heartbeatList[this.monitorId];
         },
-
         /**
          * Calculates the amount of beats of padding needed to fill the length of shortBeatList.
          * @returns {number} The amount of beats of padding needed to fill the length of shortBeatList.
          */
         numPadding() {
             if (!this.beatList) {
-                return 0;
-            }
-
-            // For configured ranges, no padding needed since we show all beats
-            if (this.normalizedHeartbeatBarDays > 0) {
                 return 0;
             }
 
@@ -151,13 +119,6 @@ export default {
                 return [];
             }
 
-            // If heartbeat days is configured (not auto), data is already aggregated from server
-            if (this.normalizedHeartbeatBarDays > 0 && this.beatList.length > 0) {
-                // Show all beats from server - they are already properly aggregated
-                return this.beatList;
-            }
-
-            // Original logic for auto mode (heartbeatBarDays = 0)
             let placeholders = [];
 
             // Handle case where maxBeat is -1 (no limit)
@@ -235,13 +196,6 @@ export default {
          * @returns {string} The time elapsed in minutes or hours.
          */
         timeSinceFirstBeat() {
-            if (this.normalizedHeartbeatBarDays === 1) {
-                return this.normalizedHeartbeatBarDays * 24 + "h";
-            }
-            if (this.normalizedHeartbeatBarDays >= 2) {
-                return this.normalizedHeartbeatBarDays + "d";
-            }
-
             // Need to calculate from actual data
             const firstValidBeat = this.shortBeatList.at(this.numPadding);
             const minutes = dayjs().diff(dayjs.utc(firstValidBeat?.time), "minutes");
@@ -342,11 +296,7 @@ export default {
         }
     },
     beforeMount() {
-        if (this.heartbeatList === null) {
-            if (!(this.monitorId in this.appStore.heartbeatList)) {
-                this.appStore.heartbeatList[this.monitorId] = [];
-            }
-        }
+        this.appStore.heartbeatList[this.monitorId] ??= [];
     },
 
     mounted() {
@@ -387,22 +337,7 @@ export default {
                 const newMaxBeat = Math.floor(
                     this.$refs.wrap.clientWidth / (this.beatWidth + this.beatHoverAreaPadding * 2)
                 );
-
-                // If maxBeat changed and we're in configured days mode, notify parent to reload data
-                if (newMaxBeat !== this.maxBeat && this.normalizedHeartbeatBarDays > 0) {
-                    this.maxBeat = newMaxBeat;
-
-                    // Find the closest parent with reloadHeartbeatData method (StatusPage)
-                    let parent = this.$parent;
-                    while (parent && !parent.reloadHeartbeatData) {
-                        parent = parent.$parent;
-                    }
-                    if (parent && parent.reloadHeartbeatData) {
-                        parent.reloadHeartbeatData(newMaxBeat);
-                    }
-                } else {
-                    this.maxBeat = newMaxBeat;
-                }
+                this.maxBeat = newMaxBeat;
             }
         },
 
@@ -417,7 +352,6 @@ export default {
                 return "";
             }
 
-            // Show timestamp for all beats (both individual and aggregated)
             return `${this.datetime(beat.time)}${beat.msg ? ` - ${beat.msg}` : ""}`;
         },
 

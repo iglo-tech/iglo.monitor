@@ -11,21 +11,9 @@ import config from "@/server/config";
 import Database from "@/server/database";
 import type { SQLiteStore } from "@/server/db-migrations";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
-import StatusPage from "@/server/model/status_page";
-import { Prometheus } from "@/server/prometheus";
 import { initBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
-import { authenticateAPIRequest } from "@/server/auth";
 import { handleApiRequest } from "@/server/routers/api-router";
-import { handleStatusPageRequest } from "@/server/routers/status-page-router";
-import {
-    applyCommonHeaders,
-    clearResponseCache,
-    createResponseCache,
-    htmlResponse,
-    jsonResponse,
-    redirectResponse,
-    textResponse,
-} from "@/server/bun-response";
+import { applyCommonHeaders, htmlResponse, jsonResponse, redirectResponse, textResponse } from "@/server/bun-response";
 import { isCompiledBinary } from "@/server/app-paths";
 
 const MIME_TYPES = {
@@ -73,7 +61,7 @@ function validateSqliteSnapshot(snapshotPath) {
     }
 }
 
-async function stopRuntimeForSnapshot(server, settings, heartbeatData, backgroundJobs, responseCache) {
+async function stopRuntimeForSnapshot(server, settings, heartbeatData, backgroundJobs) {
     stopBackgroundJobs(backgroundJobs);
     for (const maintenance of Object.values(server.maintenanceList)) {
         maintenance.stop();
@@ -84,8 +72,6 @@ async function stopRuntimeForSnapshot(server, settings, heartbeatData, backgroun
     server.maintenanceList = {};
     heartbeatData.reset();
     settings.cacheList = {};
-    server.statusPageDomainMappingList = {};
-    clearResponseCache(responseCache);
 }
 
 async function reloadRuntimeAfterSnapshot(
@@ -94,26 +80,17 @@ async function reloadRuntimeAfterSnapshot(
     databaseMaintenance: DatabaseMaintenanceCoordinator,
     settings,
     heartbeatData,
-    backgroundJobs,
-    responseCache
+    backgroundJobs
 ) {
     settings.cacheList = {};
     const jwtSecret = await store.findOne("setting", " `key` = ? ", ["jwtSecret"]);
     server.jwtSecret = jwtSecret?.value || null;
-    await server.initAfterDatabaseReady(responseCache);
-    server.entryPage = await settings.get("entryPage");
-    await StatusPage.loadDomainMappingList(store, server.statusPageDomainMappingList);
+    await server.initAfterDatabaseReady();
 
     const monitors = await store.find("monitor", " active = 1 ");
     for (const monitor of monitors) {
         server.monitorList[monitor.id] = monitor;
-        await monitor.start(
-            server.io,
-            heartbeatData,
-            server,
-            (operation) => databaseMaintenance.run(operation),
-            responseCache
-        );
+        await monitor.start(server.io, heartbeatData, server, (operation) => databaseMaintenance.run(operation));
     }
     await initBackgroundJobs(
         store,
@@ -123,10 +100,9 @@ async function reloadRuntimeAfterSnapshot(
         heartbeatData,
         backgroundJobs
     );
-    clearResponseCache(responseCache);
 }
 
-function createSnapshotMonitorRuntime(server, heartbeatData, databaseMaintenance, responseCache) {
+function createSnapshotMonitorRuntime(server, heartbeatData, databaseMaintenance) {
     let runningMonitors = [];
 
     return {
@@ -137,13 +113,7 @@ function createSnapshotMonitorRuntime(server, heartbeatData, databaseMaintenance
         async reload() {
             await Promise.all(
                 runningMonitors.map((monitor) =>
-                    monitor.start(
-                        server.io,
-                        heartbeatData,
-                        server,
-                        (operation) => databaseMaintenance.run(operation),
-                        responseCache
-                    )
+                    monitor.start(server.io, heartbeatData, server, (operation) => databaseMaintenance.run(operation))
                 )
             );
             runningMonitors = [];
@@ -219,21 +189,12 @@ async function restoreSqliteSnapshot(
     settings,
     heartbeatData,
     backgroundJobs = [],
-    snapshotState = { phase: "idle" },
-    responseCache = createResponseCache()
+    snapshotState = { phase: "idle" }
 ) {
     runtime ||= {
-        stop: () => stopRuntimeForSnapshot(server, settings, heartbeatData, backgroundJobs, responseCache),
+        stop: () => stopRuntimeForSnapshot(server, settings, heartbeatData, backgroundJobs),
         reload: () =>
-            reloadRuntimeAfterSnapshot(
-                server,
-                store,
-                databaseMaintenance,
-                settings,
-                heartbeatData,
-                backgroundJobs,
-                responseCache
-            ),
+            reloadRuntimeAfterSnapshot(server, store, databaseMaintenance, settings, heartbeatData, backgroundJobs),
     };
     return databaseMaintenance.maintain(async () => {
         const snapshotPath = `${Database.sqlitePath}.e2e-snapshot`;
@@ -324,30 +285,6 @@ async function restoreSqliteSnapshot(
             snapshotState.phase = "idle";
         }
     });
-}
-
-function getHostname(request) {
-    const url = new URL(request.url);
-    const host = request.headers.get("host");
-    if (!host) {
-        return url.hostname;
-    }
-
-    if (host.startsWith("[")) {
-        const end = host.indexOf("]");
-        return end === -1 ? host : host.slice(1, end);
-    }
-
-    return host.split(":")[0];
-}
-
-async function resolveTrustedHostname(request, settings) {
-    let hostname = getHostname(request);
-    const forwardedHost = request.headers.get("x-forwarded-host");
-    if ((await settings.get("trustProxy")) && forwardedHost) {
-        hostname = forwardedHost;
-    }
-    return hostname;
 }
 
 function resolveRequestPath(root, requestPath) {
@@ -476,50 +413,6 @@ async function serveFile(root, urlPathname, request, disableFrameSameOrigin, opt
     return new Response(request.method === "HEAD" ? null : picked.file, { headers });
 }
 
-async function rootResponse(request, server, store, settings, disableFrameSameOrigin) {
-    const hostname = await resolveTrustedHostname(request, settings);
-    log.debug("entry", `Request Domain: ${hostname}`);
-
-    if (hostname in server.statusPageDomainMappingList) {
-        const slug = server.statusPageDomainMappingList[hostname];
-        const result = await StatusPage.renderHTMLBySlug(store, server, slug);
-        return htmlResponse(result.body, {
-            status: result.status,
-            disableFrameSameOrigin,
-        });
-    }
-
-    const entryPage = server.entryPage;
-    if (entryPage && entryPage.startsWith("statusPage-")) {
-        return redirectResponse("/status/" + entryPage.replace("statusPage-", ""), {
-            disableFrameSameOrigin,
-        });
-    }
-
-    return redirectResponse("/dashboard", {
-        disableFrameSameOrigin,
-    });
-}
-
-async function parseDevBody(request) {
-    const contentType = request.headers.get("content-type") || "";
-    const body = await request.text();
-
-    if (contentType.includes("application/json")) {
-        try {
-            return JSON.parse(body);
-        } catch {
-            return body;
-        }
-    }
-
-    if (contentType.includes("application/x-www-form-urlencoded")) {
-        return Object.fromEntries(new URLSearchParams(body).entries());
-    }
-
-    return body;
-}
-
 function isSnapshotControlRequest(request) {
     if (request.method !== "GET") {
         return false;
@@ -539,7 +432,6 @@ async function handleDevRequest(
     heartbeatData,
     backgroundJobs,
     snapshotState,
-    responseCache,
     disableFrameSameOrigin,
     development = isDev
 ) {
@@ -551,15 +443,6 @@ async function handleDevRequest(
 
     if (request.method === "GET" && url.pathname === "/_e2e/sqlite-snapshot-state") {
         return jsonResponse({ phase: snapshotState.phase }, { disableFrameSameOrigin });
-    }
-
-    if (
-        request.method === "POST" &&
-        (url.pathname === "/test-webhook" || url.pathname === "/test-x-www-form-urlencoded")
-    ) {
-        log.debug("test", Object.fromEntries(request.headers.entries()));
-        log.debug("test", await parseDevBody(request));
-        return textResponse("OK", { disableFrameSameOrigin });
     }
 
     if (request.method === "GET" && url.pathname === "/_e2e/take-sqlite-snapshot") {
@@ -577,8 +460,7 @@ async function handleDevRequest(
             settings,
             heartbeatData,
             backgroundJobs,
-            snapshotState,
-            responseCache
+            snapshotState
         );
 
         return textResponse("Snapshot restored.", { disableFrameSameOrigin });
@@ -587,22 +469,13 @@ async function handleDevRequest(
     return null;
 }
 
-async function metricsResponse(request, bunServer, server, store, settings, disableFrameSameOrigin) {
-    const source = await server.getClientIPwithProxy(
-        bunServer.requestIP(request)?.address || "",
-        Object.fromEntries(request.headers)
-    );
-    const auth = await authenticateAPIRequest(store, settings, request, { disableFrameSameOrigin, source });
-    if (auth.response) {
-        return auth.response;
-    }
-
-    const metrics = await Prometheus.metrics(store, auth.userID);
-    return textResponse(metrics.body, {
-        type: metrics.contentType,
-        disableFrameSameOrigin,
-    });
-}
+const appDocumentRoutes = [
+    /^\/(?:index\.html|setup|empty|list|add|add-maintenance)\/?$/i,
+    /^\/dashboard(?:\/[^/]+)?\/?$/i,
+    /^\/(?:clone|edit)\/[^/]+\/?$/i,
+    /^\/settings(?:\/(?:general|appearance|notifications|reverse-proxy|tags|monitor-history|docker-hosts|remote-browsers|security|api-keys|proxies|about))?\/?$/i,
+    /^\/maintenance(?:\/(?:edit|clone)\/[^/]+)?\/?$/i,
+];
 
 function createBunFetchHandler({
     server,
@@ -613,8 +486,7 @@ function createBunFetchHandler({
     disableFrameSameOrigin,
     settings,
     development = isDev,
-    responseCache = createResponseCache(),
-    snapshotRuntime = createSnapshotMonitorRuntime(server, heartbeatData, databaseMaintenance, responseCache),
+    snapshotRuntime = createSnapshotMonitorRuntime(server, heartbeatData, databaseMaintenance),
 }) {
     const snapshotState = { phase: "idle" };
     const fetch = async function (request, bunServer) {
@@ -632,7 +504,7 @@ function createBunFetchHandler({
         }
 
         if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/") {
-            return rootResponse(request, server, store, settings, disableFrameSameOrigin);
+            return redirectResponse("/dashboard", { disableFrameSameOrigin });
         }
 
         const devResponse = await handleDevRequest(
@@ -645,7 +517,6 @@ function createBunFetchHandler({
             heartbeatData,
             backgroundJobs,
             snapshotState,
-            responseCache,
             disableFrameSameOrigin,
             development
         );
@@ -653,78 +524,26 @@ function createBunFetchHandler({
             return devResponse;
         }
 
-        if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/robots.txt") {
-            let body = "User-agent: *\nDisallow:";
-            if (!(await settings.get("searchEngineIndex"))) {
-                body += " /";
-            }
-            return textResponse(body, { disableFrameSameOrigin });
-        }
-
-        if (
-            (request.method === "GET" || request.method === "HEAD") &&
-            url.pathname === "/.well-known/change-password"
-        ) {
-            return redirectResponse(
-                "https://github.com/iglo-tech/iglo.monitor/blob/main/docs/operations.md#password-recovery",
-                {
-                    disableFrameSameOrigin,
-                }
-            );
-        }
-
-        if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/metrics") {
-            return metricsResponse(request, bunServer, server, store, settings, disableFrameSameOrigin);
-        }
-
         const apiResponse = await handleApiRequest(request, {
             server,
             store,
             heartbeatData,
             settings,
-            responseCache,
             disableFrameSameOrigin,
         });
         if (apiResponse) {
             return apiResponse;
         }
 
-        const statusPageResponse = await handleStatusPageRequest(request, {
-            server,
-            store,
-            heartbeatData,
-            settings,
-            responseCache,
-            disableFrameSameOrigin,
-        });
-        if (statusPageResponse) {
-            return statusPageResponse;
+        if (
+            (request.method === "GET" || request.method === "HEAD") &&
+            appDocumentRoutes.some((route) => route.test(url.pathname))
+        ) {
+            return htmlResponse(server.indexHTML, { disableFrameSameOrigin });
         }
 
-        if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/upload/")) {
-            const response = await serveFile(
-                Database.uploadDir,
-                url.pathname.replace(/^\/upload\//, ""),
-                request,
-                disableFrameSameOrigin
-            );
-            return response || textResponse("File not found.", { status: 404, disableFrameSameOrigin });
-        }
-
-        if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/screenshots/")) {
-            const response = await serveFile(
-                Database.screenshotDir,
-                url.pathname.replace(/^\/screenshots\//, ""),
-                request,
-                disableFrameSameOrigin
-            );
-            if (response) {
-                return response;
-            }
-        }
-
-        if (request.method === "GET" || request.method === "HEAD") {
-            const staticPath = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
+        if ((request.method === "GET" || request.method === "HEAD") && !url.pathname.endsWith(".html")) {
+            const staticPath = url.pathname.slice(1);
             const staticResponse = await serveFile("dist", staticPath, request, disableFrameSameOrigin, {
                 precompressed: true,
             });
@@ -733,7 +552,7 @@ function createBunFetchHandler({
             }
         }
 
-        return htmlResponse(server.indexHTML, { disableFrameSameOrigin });
+        return textResponse("Not found.", { status: 404, disableFrameSameOrigin });
     };
 
     return async function gatedFetch(request, bunServer) {
@@ -748,7 +567,6 @@ function createBunFetchHandler({
                 heartbeatData,
                 backgroundJobs,
                 snapshotState,
-                responseCache,
                 disableFrameSameOrigin,
                 development
             );
@@ -765,7 +583,6 @@ function listenWithBunServe({
     heartbeatData,
     backgroundJobs,
     settings,
-    responseCache,
     hostname,
     port,
     disableFrameSameOrigin,
@@ -780,7 +597,6 @@ function listenWithBunServe({
             heartbeatData,
             backgroundJobs,
             settings,
-            responseCache,
             disableFrameSameOrigin,
         }),
         websocket: {

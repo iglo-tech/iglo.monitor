@@ -1,8 +1,7 @@
 // @ts-nocheck
 
-import dayjs from "dayjs";
 import httpClient from "@/server/http-client";
-import { Prometheus } from "@/server/prometheus";
+import dayjs from "dayjs";
 import { log } from "@/server/logger";
 import {
     UP,
@@ -38,11 +37,9 @@ import { BeanModel } from "@/server/bean-model";
 import { Notification } from "@/server/notification";
 import { demoMode } from "@/server/config";
 import { DockerHost } from "@/server/docker";
-import jwt from "@/server/jwt";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
 import packageJson from "@/package-meta";
-import { clearResponseCache } from "@/server/bun-response";
 import { buildProxyFetchOption, resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { writeErrorLog } from "@/server/error-log";
 
@@ -180,39 +177,6 @@ class Monitor extends BeanModel {
     }
 
     /**
-     * Return an object that ready to parse to JSON for public Only show
-     * necessary data to public
-     * @param {boolean} showTags Include tags in JSON
-     * @param {boolean} certExpiry Include certificate expiry info in
-     * JSON
-     * @returns {Promise<object>} Object ready to parse
-     */
-    async toPublicJSON(showTags = false, certExpiry = false) {
-        let obj = {
-            id: this.id,
-            name: this.name,
-            sendUrl: this.sendUrl,
-            type: this.type,
-        };
-
-        if (this.sendUrl) {
-            obj.url = this.customUrl ?? this.url;
-        }
-
-        if (showTags) {
-            obj.tags = await this.getTags();
-        }
-
-        if (certExpiry) {
-            const { certExpiryDaysRemaining, validCert } = await this.getCertExpiry(this.id);
-            obj.certExpiryDaysRemaining = certExpiryDaysRemaining;
-            obj.validCert = validCert;
-        }
-
-        return obj;
-    }
-
-    /**
      * Return an object that ready to parse to JSON
      * @param {object} preloadData to prevent n+1 problems, we query the data in a batch outside of this function
      * @param {boolean} includeSensitiveData Include sensitive data in
@@ -220,12 +184,6 @@ class Monitor extends BeanModel {
      * @returns {object} Object ready to parse
      */
     toJSON(preloadData = {}, includeSensitiveData = true) {
-        let screenshot = null;
-
-        if (this.type === "real-browser") {
-            screenshot = "/screenshots/" + jwt.sign(this.id, preloadData.jwtSecret) + ".png";
-        }
-
         const path = preloadData.paths.get(this.id) || [];
         const pathName = path.join(" / ");
 
@@ -297,7 +255,6 @@ class Monitor extends BeanModel {
             kafkaProducerSsl: this.getKafkaProducerSsl(),
             kafkaProducerAllowAutoTopicCreation: this.getKafkaProducerAllowAutoTopicCreation(),
             kafkaProducerMessage: this.kafkaProducerMessage,
-            screenshot,
             screenshot_delay: this.screenshot_delay,
             cacheBust: this.getCacheBust(),
             remote_browser: this.remote_browser,
@@ -371,30 +328,6 @@ class Monitor extends BeanModel {
             "SELECT mt.*, tag.name, tag.color FROM monitor_tag mt JOIN tag ON mt.tag_id = tag.id WHERE mt.monitor_id = ? ORDER BY tag.name",
             [this.id]
         );
-    }
-
-    /**
-     * Gets certificate expiry for this monitor
-     * @param {number} monitorID ID of monitor to send
-     * @returns {Promise<LooseObject<any>>} Certificate expiry info for
-     * monitor
-     */
-    async getCertExpiry(monitorID, store = this.__store) {
-        let tlsInfoBean = await store.findOne("monitor_tls_info", "monitor_id = ?", [monitorID]);
-        let tlsInfo;
-        if (tlsInfoBean) {
-            tlsInfo = JSON.parse(tlsInfoBean?.info_json);
-            if (tlsInfo?.valid && tlsInfo?.certInfo?.daysRemaining) {
-                return {
-                    certExpiryDaysRemaining: tlsInfo.certInfo.daysRemaining,
-                    validCert: true,
-                };
-            }
-        }
-        return {
-            certExpiryDaysRemaining: "",
-            validCert: false,
-        };
     }
 
     /**
@@ -514,7 +447,7 @@ class Monitor extends BeanModel {
      * @param {Server} io Socket server instance
      * @returns {Promise<void>}
      */
-    async start(io, heartbeatData, server, runHeartbeatWrite = (operation) => operation(), responseCache) {
+    async start(io, heartbeatData, server, runHeartbeatWrite = (operation) => operation()) {
         const store = heartbeatData.store;
         this.normalizeRuntimeConfig();
         this.clearHeartbeatTimer();
@@ -525,12 +458,6 @@ class Monitor extends BeanModel {
         let previousBeat = null;
         let retries = 0;
         const isStale = () => this.isStop || this.heartbeatGeneration !== generation;
-
-        try {
-            this.prometheus = new Prometheus(this, await this.getTags(heartbeatData.store));
-        } catch (e) {
-            log.error("prometheus", "Please submit an issue to our GitHub repo. Prometheus update error: ", e.message);
-        }
 
         const beat = async () => {
             if (isStale()) {
@@ -548,10 +475,6 @@ class Monitor extends BeanModel {
                     beatInterval = 20;
                 }
             }
-
-            // Expose here for prometheus update
-            // undefined if not https
-            let tlsInfo = undefined;
 
             if (!previousBeat || this.type === "push") {
                 previousBeat = await heartbeatData.latest(this.id);
@@ -701,9 +624,8 @@ class Monitor extends BeanModel {
                                     remainingTimeout()
                                 );
                                 if (inspected) {
-                                    tlsInfo = inspected;
                                     await this.handleTlsInfo(
-                                        tlsInfo,
+                                        inspected,
                                         server.notificationProviderRegistry,
                                         server.settings,
                                         store
@@ -1170,20 +1092,12 @@ class Monitor extends BeanModel {
                     }
 
                     if (isImportant) {
-                        log.debug("monitor", `[${this.name}] response cache clear`);
-                        clearResponseCache(responseCache);
                         await server.sendMaintenanceListByUserID(this.user_id);
                     }
 
                     log.debug("monitor", `[${this.name}] Send to socket`);
                     io.to(this.user_id).emit("heartbeat", bean.toJSON());
                     await Monitor.sendStats(heartbeatData, io, this.id, this.user_id, server.settings);
-
-                    log.debug("monitor", `[${this.name}] prometheus.update`);
-                    const data24h = calculator.get24Hour();
-                    const data30d = calculator.get30Day();
-                    const data1y = calculator.get1Year();
-                    this.prometheus?.update(bean, tlsInfo, { data24h, data30d, data1y });
 
                     previousBeat = bean;
                     return calculator;
@@ -1388,16 +1302,6 @@ class Monitor extends BeanModel {
         if (this.activeHeartbeat) {
             await this.activeHeartbeat;
         }
-
-        this.prometheus?.remove();
-    }
-
-    /**
-     * Get prometheus instance
-     * @returns {Prometheus|undefined} Current prometheus instance
-     */
-    getPrometheus() {
-        return this.prometheus;
     }
 
     /**
@@ -2110,7 +2014,6 @@ class Monitor extends BeanModel {
         }
 
         return {
-            jwtSecret: server.jwtSecret,
             notifications: notificationsMap,
             tags: tagsMap,
             maintenanceStatus: maintenanceStatusMap,
@@ -2302,7 +2205,6 @@ class Monitor extends BeanModel {
         }
         this.rootCertificates = rootCertificates;
         await this.updateTlsInfo(tlsInfo, store);
-        this.prometheus?.update(null, tlsInfo, null);
 
         if (!this.getIgnoreTls() && this.isEnabledExpiryNotification()) {
             log.debug("monitor", `[${this.name}] call checkCertExpiryNotifications`);

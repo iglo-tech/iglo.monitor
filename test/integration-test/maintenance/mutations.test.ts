@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { connect, ctx, maintenance, publicMaintenance, registerCleanup, startApp, stopApp } from "./harness";
+import { connect, ctx, maintenance, registerCleanup, startApp, stopApp } from "./harness";
 
 registerCleanup();
 
@@ -19,20 +19,11 @@ describe("maintenance ownership boundaries", () => {
 
         const db = new Database(path.join(ctx.dataDir, "kuma.db"));
         const ownerID = db.query("SELECT id FROM user WHERE username = ?").get("owner").id;
-        const statusPageID = Number(
-            db
-                .query("INSERT INTO status_page (slug, title, icon, theme) VALUES (?, ?, '', 'auto')")
-                .run("legacy-timezone", "Legacy timezone").lastInsertRowid
-        );
         const insertMaintenance = db.query(
             "INSERT INTO maintenance (title, description, user_id, active, strategy, weekdays, days_of_month, timezone) VALUES (?, '', ?, ?, 'manual', '[]', '[]', ?)"
         );
         const legacyID = Number(insertMaintenance.run("Malformed legacy", ownerID, 0, "Mars/Olympus").lastInsertRowid);
         const existingID = Number(insertMaintenance.run("Before edit", ownerID, 1, "UTC").lastInsertRowid);
-        db.query("INSERT INTO maintenance_status_page (status_page_id, maintenance_id) VALUES (?, ?)").run(
-            statusPageID,
-            existingID
-        );
         db.close();
 
         port = await startApp();
@@ -40,19 +31,16 @@ describe("maintenance ownership boundaries", () => {
         expect((await owner.request("login", { username: "owner", password: "owner-password", token: "" })).ok).toBe(
             true
         );
-        expect(await publicMaintenance(port, "legacy-timezone")).toEqual([
-            expect.objectContaining({ id: existingID, title: "Before edit" }),
-        ]);
 
         const editReplies = await owner.requestReplies(
             "editMaintenance",
             { ...maintenance(), id: existingID, title: "After edit" },
-            { monitors: [], statusPages: [{ id: statusPageID }] }
+            { monitors: [] }
         );
         const addReplies = await owner.requestReplies(
             "addMaintenance",
             { ...maintenance(), title: "Added once" },
-            { monitors: [], statusPages: [{ id: statusPageID }] }
+            { monitors: [] }
         );
         const stateDB = new Database(path.join(ctx.dataDir, "kuma.db"), { readonly: true });
         const addedID = stateDB.query("SELECT id FROM maintenance WHERE title = ?").get("Added once").id;
@@ -73,9 +61,6 @@ describe("maintenance ownership boundaries", () => {
         expect(paused).toBe(false);
         expect(resumed).toBe(true);
         expect((await owner.request("getMaintenance", existingID)).maintenance.title).toBe("After edit");
-        expect(await publicMaintenance(port, "legacy-timezone")).toEqual([
-            expect.objectContaining({ id: existingID, title: "After edit" }),
-        ]);
 
         const listEvent = owner.nextEvent("maintenanceList");
         expect((await owner.request("getMaintenanceList")).ok).toBe(true);
@@ -94,9 +79,6 @@ describe("maintenance ownership boundaries", () => {
             count: 0,
         });
         resultDB.close();
-        expect(await publicMaintenance(port, "legacy-timezone")).toEqual([
-            expect.objectContaining({ id: existingID, title: "After edit" }),
-        ]);
     }, 120_000);
 
     test("keeps schedules and every mutation scoped to their owner", async () => {
@@ -183,9 +165,7 @@ describe("maintenance ownership boundaries", () => {
             ["getMaintenance", [id]],
             ["editMaintenance", [{ ...maintenance(), id, title: "Stolen" }]],
             ["getMonitorMaintenance", [id]],
-            ["getMaintenanceStatusPage", [id]],
             ["addMonitorMaintenance", [id, []]],
-            ["addMaintenanceStatusPage", [id, []]],
             ["pauseMaintenance", [id]],
             ["resumeMaintenance", [id]],
             ["deleteMaintenance", [id]],
@@ -197,7 +177,7 @@ describe("maintenance ownership boundaries", () => {
         expect((await owner.request("getMonitorMaintenance", id)).monitors).toEqual([{ id: monitorID }]);
     }, 120_000);
 
-    test("saves schedule and monitor, group, and status-page relations atomically", async () => {
+    test("saves schedule and monitor and group relations atomically", async () => {
         ctx.dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-maintenance-"));
         let port = await startApp();
         const bootstrap = await connect(port);
@@ -218,9 +198,6 @@ describe("maintenance ownership boundaries", () => {
         const monitorID = Number(insertMonitor.run("Owner monitor", ownerID, "manual").lastInsertRowid);
         const groupID = Number(insertMonitor.run("Owner group", ownerID, "group").lastInsertRowid);
         const foreignMonitorID = Number(insertMonitor.run("Foreign monitor", otherID, "manual").lastInsertRowid);
-        const insertPage = db.query("INSERT INTO status_page (slug, title, icon, theme) VALUES (?, ?, '', 'auto')");
-        const pageID = Number(insertPage.run("maintenance-one", "Maintenance one").lastInsertRowid);
-        const pageTwoID = Number(insertPage.run("maintenance-two", "Maintenance two").lastInsertRowid);
         db.close();
 
         port = await startApp();
@@ -234,7 +211,6 @@ describe("maintenance ownership boundaries", () => {
             { ...maintenance(), title: "Rejected atomic" },
             {
                 monitors: [{ id: monitorID }, { id: foreignMonitorID }],
-                statusPages: [{ id: pageID }],
             }
         );
         expect(rejectedAdd.ok).toBe(false);
@@ -244,7 +220,6 @@ describe("maintenance ownership boundaries", () => {
             { ...maintenance(), title: "Atomic relations" },
             {
                 monitors: [{ id: monitorID }, { id: monitorID }, { id: groupID }],
-                statusPages: [{ id: pageID }, { id: pageID }],
             }
         );
         const id = created.maintenanceID;
@@ -253,9 +228,6 @@ describe("maintenance ownership boundaries", () => {
         const createdMonitors = await owner.request("getMonitorMaintenance", id);
         expect(createdMonitors).toMatchObject({ ok: true });
         expect(createdMonitors.monitors.map(({ id }) => id).sort()).toEqual([monitorID, groupID].sort());
-        expect((await owner.request("getMaintenanceStatusPage", id)).statusPages).toEqual([
-            { id: pageID, title: "Maintenance one" },
-        ]);
 
         const before = (await owner.request("getMaintenance", id)).maintenance;
         const rejectedEdit = await owner.request(
@@ -263,7 +235,6 @@ describe("maintenance ownership boundaries", () => {
             { ...before, title: "Must roll back" },
             {
                 monitors: [{ id: foreignMonitorID }],
-                statusPages: [{ id: pageTwoID }],
             }
         );
         expect(rejectedEdit.ok).toBe(false);
@@ -271,24 +242,17 @@ describe("maintenance ownership boundaries", () => {
         expect((await owner.request("getMonitorMaintenance", id)).monitors.map(({ id }) => id).sort()).toEqual(
             [monitorID, groupID].sort()
         );
-        expect((await owner.request("getMaintenanceStatusPage", id)).statusPages).toEqual([
-            { id: pageID, title: "Maintenance one" },
-        ]);
 
         const saved = await owner.request(
             "editMaintenance",
             { ...before, title: "Atomic relations edited" },
             {
                 monitors: [{ id: groupID }],
-                statusPages: [{ id: pageTwoID }],
             }
         );
         expect(saved.ok).toBe(true);
         expect((await owner.request("getMaintenance", id)).maintenance.title).toBe("Atomic relations edited");
         expect((await owner.request("getMonitorMaintenance", id)).monitors).toEqual([{ id: groupID }]);
-        expect((await owner.request("getMaintenanceStatusPage", id)).statusPages).toEqual([
-            { id: pageTwoID, title: "Maintenance two" },
-        ]);
 
         expect((await owner.request("deleteMaintenance", id)).ok).toBe(true);
         await stopApp();
@@ -300,9 +264,6 @@ describe("maintenance ownership boundaries", () => {
         });
         expect(
             resultDB.query("SELECT COUNT(*) AS count FROM monitor_maintenance WHERE maintenance_id = ?").get(id)
-        ).toEqual({ count: 0 });
-        expect(
-            resultDB.query("SELECT COUNT(*) AS count FROM maintenance_status_page WHERE maintenance_id = ?").get(id)
         ).toEqual({ count: 0 });
         resultDB.close();
     }, 120_000);

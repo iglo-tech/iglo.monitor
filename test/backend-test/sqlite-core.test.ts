@@ -95,72 +95,6 @@ describe("Bun SQLite Redbean compatibility store", () => {
         }
     });
 
-    test("bootstraps status-page and incident columns used by Bun runtime queries", async () => {
-        const monitorColumns = await store.getCol("SELECT name FROM pragma_table_info('monitor')");
-        const incidentColumns = await store.getCol("SELECT name FROM pragma_table_info('incident')");
-        const statusPageColumns = await store.getCol("SELECT name FROM pragma_table_info('status_page')");
-
-        expect(monitorColumns.includes("dns_last_result")).toBe(true);
-        expect(incidentColumns.includes("pin")).toBe(true);
-        expect(incidentColumns.includes("active")).toBe(true);
-        expect(statusPageColumns.includes("auto_refresh_interval")).toBe(true);
-        expect(statusPageColumns.includes("analytics_id")).toBe(true);
-        expect(statusPageColumns.includes("analytics_script_url")).toBe(true);
-        expect(statusPageColumns.includes("analytics_type")).toBe(true);
-        expect(statusPageColumns.includes("rss_title")).toBe(true);
-        expect(statusPageColumns.includes("show_certificate_expiry")).toBe(true);
-        expect(statusPageColumns.includes("show_only_last_heartbeat")).toBe(true);
-
-        await store.exec(
-            "INSERT INTO status_page (id, slug, title, icon, theme, auto_refresh_interval, analytics_id, analytics_script_url, analytics_type, rss_title, show_certificate_expiry, show_only_last_heartbeat) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [1, "test", "Test", "", "auto", 30, "G-123", "https://analytics.example/script.js", "google", "RSS", 1, 1]
-        );
-        await store.exec(
-            "INSERT INTO incident (title, content, style, pin, active, status_page_id, created_date) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            ["Incident", "Content", "warning", 1, 1, 1, "2026-01-01 00:00:00"]
-        );
-        await store.exec("UPDATE monitor SET dns_last_result = ? WHERE id = ?", ["127.0.0.1", -1]);
-
-        const incidents = await store.find(
-            "incident",
-            "pin = 1 AND active = 1 AND status_page_id = ? ORDER BY created_date DESC",
-            [1]
-        );
-        expect(incidents.length).toBe(1);
-
-        const statusPage = await store.findOne("status_page", " slug = ? ", ["test"]);
-        expect(statusPage.analyticsId).toBe("G-123");
-        expect(statusPage.analyticsScriptUrl).toBe("https://analytics.example/script.js");
-        expect(statusPage.analyticsType).toBe("google");
-        expect(statusPage.rssTitle).toBe("RSS");
-    });
-
-    test("transaction handle supports status-page domain mapping operations", async () => {
-        await store.exec("INSERT INTO status_page (id, slug, title, icon, theme) VALUES (?, ?, ?, ?, ?)", [
-            1,
-            "test",
-            "Test",
-            "",
-            "auto",
-        ]);
-
-        const trx = await store.begin();
-        try {
-            await trx.exec("DELETE FROM status_page_cname WHERE status_page_id = ?", [1]);
-            const mapping = trx.dispense("status_page_cname");
-            mapping.status_page_id = 1;
-            mapping.domain = "status.example.com";
-            await trx.store(mapping);
-            await trx.commit();
-        } catch (error) {
-            await trx.rollback();
-            throw error;
-        }
-
-        const domain = await store.getCell("SELECT domain FROM status_page_cname WHERE status_page_id = ?", [1]);
-        expect(domain).toBe("status.example.com");
-    });
-
     test("keeps every ordinary database operation outside an active transaction", async () => {
         await store.exec("INSERT INTO notification (name, config) VALUES (?, ?)", ["existing", "{}"]);
         const existing = await store.findOne("notification", " name = ? ", ["existing"]);
@@ -518,16 +452,16 @@ describe("Bun SQLite Redbean compatibility store", () => {
     });
 
     test("finishes an already-started ordinary operation before begin and makes close wait", async () => {
-        await store.exec("DROP TABLE incident");
-        await store.exec("CREATE TABLE incident (id INTEGER PRIMARY KEY AUTOINCREMENT)");
-        const bean = store.dispense("incident");
-        bean.pin = 1;
+        await store.exec("DROP TABLE heartbeat");
+        await store.exec("CREATE TABLE heartbeat (id INTEGER PRIMARY KEY AUTOINCREMENT)");
+        const bean = store.dispense("heartbeat");
+        bean.retries = 1;
 
         const storing = store.store(bean);
         const transaction = await store.begin();
         await transaction.rollback();
         await storing;
-        expect(await store.getCell("SELECT pin FROM incident WHERE id = ?", [bean.id])).toBe(1);
+        expect(await store.getCell("SELECT retries FROM heartbeat WHERE id = ?", [bean.id])).toBe(1);
 
         const blocker = await store.begin();
         let closed = false;
@@ -603,70 +537,16 @@ describe("Bun SQLite Redbean compatibility store", () => {
         });
     });
 
-    test("returns model beans for status-page group relations", async () => {
-        await store.exec("INSERT INTO user (id, username, password, active) VALUES (?, ?, ?, ?)", [
-            1,
-            "smoke",
-            "hash",
-            1,
-        ]);
-        await store.exec("INSERT INTO status_page (id, slug, title, icon, theme) VALUES (?, ?, ?, ?, ?)", [
-            1,
-            "test",
-            "Test",
-            "",
-            "auto",
-        ]);
-        await store.exec("INSERT INTO `group` (id, name, public, status_page_id, weight) VALUES (?, ?, ?, ?, ?)", [
-            1,
-            "Public",
-            1,
-            1,
-            1,
-        ]);
-        await store.exec(
-            "INSERT INTO monitor (id, name, type, url, interval, retry_interval, accepted_statuscodes_json, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            [1, "Monitor", "http", "http://127.0.0.1", 60, 20, '["200-299"]', 1]
-        );
-        await store.exec(
-            "INSERT INTO monitor_group (monitor_id, group_id, weight, send_url, custom_url) VALUES (?, ?, ?, ?, ?)",
-            [1, 1, 1, 1, "https://example.com"]
-        );
-
-        const group = await store.findOne("group", " status_page_id = ? ", [1]);
-        expect(typeof group.toPublicJSON).toBe("function");
-
-        const monitorRows = await store.getAll(
-            `
-            SELECT monitor.*, monitor_group.send_url, monitor_group.custom_url
-            FROM monitor, monitor_group
-            WHERE monitor.id = monitor_group.monitor_id
-            AND group_id = ?
-            ORDER BY monitor_group.weight
-        `,
-            [1]
-        );
-
-        const [monitor] = store.convertToBeans("monitor", monitorRows);
-        expect(typeof monitor.getIgnoreTls).toBe("function");
-        expect(monitor.getIgnoreTls()).toBe(false);
-        expect(monitor.sendUrl).toBe(true);
-        expect(monitor.customUrl).toBe("https://example.com");
-    });
-
     test("uses the explicit static registry and falls back for unknown tables", () => {
         expect(Object.keys(MODEL_REGISTRY).sort()).toEqual([
             "api_key",
             "docker_host",
             "domain_expiry",
-            "group",
             "heartbeat",
-            "incident",
             "maintenance",
             "monitor",
             "proxy",
             "remote_browser",
-            "status_page",
             "tag",
             "user",
         ]);

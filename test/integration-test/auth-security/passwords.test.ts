@@ -10,7 +10,7 @@ import { connectRealtime, ctx, registerCleanup, runAdminScript, startApp, stopAp
 
 registerCleanup();
 
-describe("production auth, API key, and metrics boundaries", () => {
+describe("production authentication boundaries", () => {
     test("a successful legacy SHA-1 login migrates the stored password to Argon2id", async () => {
         ctx.dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-legacy-password-"));
         let port = await startApp();

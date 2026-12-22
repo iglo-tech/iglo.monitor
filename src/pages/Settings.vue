@@ -1,10 +1,6 @@
 <template>
     <div>
         <div v-if="isMobile" class="shadow-box mb-3">
-            <router-link to="/manage-status-page" class="nav-link">
-                <app-icon icon="stream" />
-                {{ $t("Status Pages") }}
-            </router-link>
             <router-link to="/maintenance" class="nav-link">
                 <app-icon icon="wrench" />
                 {{ $t("Maintenance") }}
@@ -162,14 +158,6 @@ export default {
 
                 if (this.settings.checkUpdate === undefined) {
                     this.settings.checkUpdate = true;
-                }
-
-                if (this.settings.searchEngineIndex === undefined) {
-                    this.settings.searchEngineIndex = false;
-                }
-
-                if (this.settings.entryPage === undefined) {
-                    this.settings.entryPage = "dashboard";
                 }
 
                 if (this.settings.nscd === undefined) {

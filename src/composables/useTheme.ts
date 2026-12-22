@@ -5,8 +5,6 @@ const system = ref(window.matchMedia("(prefers-color-scheme: dark)").matches ? "
 const userTheme = ref(localStorage.theme || "auto");
 const userHeartbeatBar = ref(localStorage.heartbeatBarTheme || "normal");
 const styleElapsedTime = ref(localStorage.styleElapsedTime || "no-line");
-const statusPageTheme = ref("light");
-const forceStatusPageTheme = ref(false);
 const path = ref("");
 
 let initialized = false;
@@ -29,22 +27,8 @@ function updateThemeColorMeta() {
 }
 
 const theme = computed(() => {
-    if (forceStatusPageTheme.value) {
-        if (statusPageTheme.value === "auto") {
-            return system.value;
-        }
-        return statusPageTheme.value;
-    }
-
     if (path.value === "") {
         return "light";
-    }
-
-    if (path.value.startsWith("/status-page") || path.value.startsWith("/status")) {
-        if (statusPageTheme.value === "auto") {
-            return system.value;
-        }
-        return statusPageTheme.value;
     }
 
     if (userTheme.value === "auto") {
@@ -108,8 +92,6 @@ export function useTheme() {
         userTheme,
         userHeartbeatBar,
         styleElapsedTime,
-        statusPageTheme,
-        forceStatusPageTheme,
         path,
         theme,
         isDark,

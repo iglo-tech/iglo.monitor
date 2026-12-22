@@ -5,7 +5,14 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { dataDir, login, restoreSqliteSnapshot, serverUrl } from "../util-test";
+import {
+    createManualMonitor,
+    dataDir,
+    login,
+    selectAffectedMonitor,
+    restoreSqliteSnapshot,
+    serverUrl,
+} from "../util-test";
 
 const errorLogPath = path.join(dataDir, "error.log");
 const snapshotPath = path.join(dataDir, "kuma.db.e2e-snapshot");
@@ -72,18 +79,14 @@ test.describe("SQLite E2E snapshot isolation", () => {
         const errorsBefore = readErrorLog();
 
         try {
-            await page.goto("./add-status-page");
+            const monitorName = "Snapshot maintenance target";
+            await page.goto("./dashboard");
             await login(page);
-            await page.getByTestId("name-input").fill("Snapshot cache page");
-            await page.getByTestId("slug-input").fill("snapshot-cache");
-            await page.getByTestId("submit-button").click();
-            await page.waitForURL("/status/snapshot-cache?edit");
-            expect((await fetch(`${serverUrl}/api/status-page/snapshot-cache`)).ok).toBe(true);
-
+            await createManualMonitor(page, monitorName);
             await page.goto("./add-maintenance");
             await page.locator("#name").fill("Snapshot timer maintenance");
             await page.locator("#strategy").selectOption("single");
-            await page.locator("#show-on-all-pages").check();
+            await selectAffectedMonitor(page, monitorName);
             const localDateTime = (offsetMinutes) => {
                 const value = new Date(Date.now() + offsetMinutes * 60_000);
                 return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -91,7 +94,6 @@ test.describe("SQLite E2E snapshot isolation", () => {
             await page.locator("input[type='datetime-local']").nth(0).fill(localDateTime(5));
             await page.locator("input[type='datetime-local']").nth(1).fill(localDateTime(10));
             await page.locator("#monitor-submit-btn").click();
-            await page.getByRole("button", { name: "Yes" }).click();
             await page.waitForURL("/maintenance");
 
             await page.goto("./add");
@@ -119,7 +121,6 @@ test.describe("SQLite E2E snapshot isolation", () => {
             await page.goto("./dashboard");
             await login(page);
             await expect(page.getByText("Snapshot barrier monitor", { exact: true })).toHaveCount(0);
-            expect((await fetch(`${serverUrl}/api/status-page/snapshot-cache`)).status).toBe(404);
 
             await page.goto("./maintenance");
             await expect(page.getByText("Snapshot timer maintenance", { exact: true })).toHaveCount(0);
@@ -165,12 +166,12 @@ test.describe("SQLite E2E snapshot isolation", () => {
         try {
             fs.renameSync(snapshotPath, movedSnapshot);
             expect((await restoreSqliteSnapshot()).status).toBe(500);
-            expect((await fetch(`${serverUrl}/api/entry-page`)).ok).toBe(true);
+            expect((await fetch(`${serverUrl}/dashboard`)).ok).toBe(true);
             fs.renameSync(movedSnapshot, snapshotPath);
 
             fs.writeFileSync(snapshotPath, "not a sqlite database");
             expect((await restoreSqliteSnapshot()).status).toBe(500);
-            expect((await fetch(`${serverUrl}/api/entry-page`)).ok).toBe(true);
+            expect((await fetch(`${serverUrl}/dashboard`)).ok).toBe(true);
 
             fs.writeFileSync(snapshotPath, validSnapshot);
             const malformed = spawnSync(
@@ -184,7 +185,7 @@ test.describe("SQLite E2E snapshot isolation", () => {
             );
             expect(malformed.status, malformed.stderr).toBe(0);
             expect((await restoreSqliteSnapshot()).status).toBe(500);
-            expect((await fetch(`${serverUrl}/api/entry-page`)).ok).toBe(true);
+            expect((await fetch(`${serverUrl}/dashboard`)).ok).toBe(true);
             expect(await snapshotPhase()).toBe("idle");
         } finally {
             if (fs.existsSync(movedSnapshot)) {

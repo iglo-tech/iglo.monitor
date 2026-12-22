@@ -453,7 +453,6 @@ import { getMonitorRelativeURL } from "@/util/monitor-url";
 
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { getDevBaseURL } from "@/util/dev-base-url";
 import { formatDuration } from "@/util-frontend";
 import { highlight, languages } from "prismjs/components/prism-core";
 import "prismjs/components/prism-clike";
@@ -462,12 +461,8 @@ import "prismjs/components/prism-css";
 import { PrismEditor } from "vue-prism-editor";
 import "vue-prism-editor/dist/prismeditor.min.css";
 import ScreenshotDialog from "@/components/ScreenshotDialog.vue";
-import { usePublicApi } from "@/composables/usePublicApi";
 
 export default {
-    setup() {
-        return usePublicApi();
-    },
     components: {
         Uptime,
         CountUp,
@@ -493,7 +488,8 @@ export default {
                 hideCount: true,
                 chunksNavigation: "scroll",
             },
-            cacheTime: Date.now(),
+            screenshotURL: null,
+            screenshotRequest: 0,
             importantHeartBeatListLength: 0,
             displayedRecords: [],
             pushMonitor: {
@@ -531,17 +527,8 @@ export default {
         },
 
         lastHeartBeat() {
-            // Also trigger screenshot refresh here
-            // eslint-disable-next-line vue/no-side-effects-in-computed-properties
-            this.cacheTime = Date.now();
-
-            if (this.monitor.id in this.$root.lastHeartbeatList && this.$root.lastHeartbeatList[this.monitor.id]) {
-                return this.$root.lastHeartbeatList[this.monitor.id];
-            }
-
-            return {
-                status: -1,
-            };
+            const monitorID = this.monitor?.id;
+            return (monitorID == null ? null : this.$root.lastHeartbeatList[monitorID]) ?? { status: -1 };
         },
 
         ping() {
@@ -592,11 +579,7 @@ export default {
         },
 
         pushURL() {
-            return this.baseURL + "/api/push/" + this.monitor.pushToken + "?status=up&msg=OK&ping=";
-        },
-
-        screenshotURL() {
-            return getDevBaseURL() + this.monitor.screenshot + "?time=" + this.cacheTime;
+            return this.appStore.baseURL + "/api/push/" + this.monitor.pushToken + "?status=up&msg=OK&ping=";
         },
 
         descriptionHTML() {
@@ -613,8 +596,13 @@ export default {
             this.getImportantHeartbeatListPaged();
         },
 
-        monitor(to) {
+        monitor() {
             this.getImportantHeartbeatListLength();
+            this.screenshotURL = null;
+            this.loadScreenshot();
+        },
+        lastHeartBeat() {
+            this.loadScreenshot();
         },
         "monitor.type"() {
             if (this.monitor && this.monitor.type === "push") {
@@ -627,6 +615,7 @@ export default {
     },
 
     mounted() {
+        this.loadScreenshot();
         this.getImportantHeartbeatListLength();
 
         this.$root.emitter.on("newImportantHeartbeat", this.onNewImportantHeartbeat);
@@ -640,11 +629,22 @@ export default {
     },
 
     beforeUnmount() {
+        this.screenshotRequest++;
         this.$root.emitter.off("newImportantHeartbeat", this.onNewImportantHeartbeat);
     },
 
     methods: {
-        getDevBaseURL,
+        loadScreenshot() {
+            const request = ++this.screenshotRequest;
+            if (this.monitor?.type === "real-browser") {
+                this.appStore.getSocket().emit("getMonitorScreenshot", this.monitor.id, (result) => {
+                    if (request === this.screenshotRequest) {
+                        this.screenshotURL = result.ok ? result.image : null;
+                    }
+                });
+            }
+        },
+
         /**
          * Request a test notification be sent for this monitor
          * @returns {void}

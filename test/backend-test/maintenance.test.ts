@@ -12,7 +12,6 @@ import path from "node:path";
 import Maintenance from "@/server/model/maintenance";
 import { BunSQLiteRedbean } from "@/server/sqlite-core";
 import "@/server/model-registry";
-import { cachedResponse, clearResponseCache, createResponseCache, textResponse } from "@/server/bun-response";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { Settings } from "@/server/settings";
 import { maintenanceSocketHandler } from "@/server/socket-handlers/maintenance-socket-handler";
@@ -25,14 +24,12 @@ describe("maintenance validation and timer lifecycle", () => {
     let runtimeStore;
     let runtimeSettings;
     let runtimeServer;
-    let responseCache;
     let originals;
 
     beforeEach(() => {
         runtimeStore = new BunSQLiteRedbean();
         runtimeSettings = new Settings(runtimeStore);
         runtimeServer = new IgloMonitorServer(runtimeStore, runtimeSettings);
-        responseCache = createResponseCache();
         originals = {
             begin: runtimeStore.begin,
             store: runtimeStore.store,
@@ -198,7 +195,7 @@ describe("maintenance validation and timer lifecycle", () => {
             beanMeta: { job: { stop() {} }, durationTimeout: 99, status: "under-maintenance" },
         });
 
-        await maintenance.run(runtimeStore, runtimeServer, true, false, responseCache);
+        await maintenance.run(runtimeStore, runtimeServer, true, false);
 
         expect(maintenance.beanMeta.job).toBeUndefined();
         expect(maintenance.beanMeta.durationTimeout).toBeUndefined();
@@ -362,7 +359,7 @@ describe("maintenance validation and timer lifecycle", () => {
             end_date: date(60_000),
         });
 
-        await active.run(runtimeStore, runtimeServer, true, false, responseCache);
+        await active.run(runtimeStore, runtimeServer, true, false);
         expect(active.beanMeta.job).toBeUndefined();
         expect(active.beanMeta.endJob).toBeDefined();
         const staleEnd = active.beanMeta.endJob.fn;
@@ -380,7 +377,7 @@ describe("maintenance validation and timer lifecycle", () => {
             start_date: date(60_000),
             end_date: date(120_000),
         });
-        await future.run(runtimeStore, runtimeServer, true, false, responseCache);
+        await future.run(runtimeStore, runtimeServer, true, false);
         expect(future.beanMeta.job).toBeDefined();
         expect(future.beanMeta.endJob).toBeDefined();
         future.stop();
@@ -394,7 +391,7 @@ describe("maintenance validation and timer lifecycle", () => {
             start_date: date(-120_000),
             end_date: date(-60_000),
         });
-        await ended.run(runtimeStore, runtimeServer, true, false, responseCache);
+        await ended.run(runtimeStore, runtimeServer, true, false);
         expect(ended.beanMeta.job).toBeUndefined();
         expect(ended.beanMeta.endJob).toBeUndefined();
     });
@@ -413,7 +410,7 @@ describe("maintenance validation and timer lifecycle", () => {
         const previousJobs = [];
 
         for (let index = 0; index < 20; index++) {
-            await maintenance.run(runtimeStore, runtimeServer, true, false, responseCache);
+            await maintenance.run(runtimeStore, runtimeServer, true, false);
             expect(maintenance.beanMeta.job).toBeDefined();
             expect(previousJobs.every((job) => job.isStopped())).toBe(true);
             previousJobs.push(maintenance.beanMeta.job);
@@ -428,7 +425,7 @@ describe("maintenance validation and timer lifecycle", () => {
             }
             return new Promise((resolve) => (releaseTimezone = resolve));
         };
-        await maintenance.run(runtimeStore, runtimeServer, true, false, responseCache);
+        await maintenance.run(runtimeStore, runtimeServer, true, false);
         const pendingCallback = maintenance.beanMeta.job.fn();
         maintenance.stop();
         runtimeStore.store = async () => {
@@ -453,7 +450,7 @@ describe("maintenance validation and timer lifecycle", () => {
             duration: 60,
             timezone: "UTC",
         });
-        await maintenance.run(runtimeStore, runtimeServer, true, false, responseCache);
+        await maintenance.run(runtimeStore, runtimeServer, true, false);
 
         let releaseDuration;
         maintenance.inferDuration = () => new Promise((resolve) => (releaseDuration = resolve));
@@ -490,7 +487,7 @@ describe("maintenance validation and timer lifecycle", () => {
         const previousJobs = [];
 
         for (let index = 0; index < 20; index++) {
-            await maintenance.run(runtimeStore, runtimeServer, true, true, responseCache);
+            await maintenance.run(runtimeStore, runtimeServer, true, true);
             expect(maintenance.beanMeta.job).toBeDefined();
             expect(maintenance.beanMeta.durationTimeout).toBeDefined();
             expect(previousJobs.every((job) => job.isStopped())).toBe(true);
@@ -506,12 +503,11 @@ describe("maintenance validation and timer lifecycle", () => {
         maintenance.stop();
     });
 
-    test("keeps a concurrent pause outside a failed edit transaction until callback and cache publication", async () => {
+    test("keeps a concurrent pause outside a failed edit transaction until the edit callback", async () => {
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-maintenance-isolation-"));
         const sqlitePath = path.join(directory, "kuma.db");
         const server = runtimeServer;
         const previousMaintenanceList = server.maintenanceList;
-        clearResponseCache(responseCache);
 
         try {
             await runtimeStore.connect({
@@ -576,12 +572,10 @@ describe("maintenance validation and timer lifecycle", () => {
                     },
                 },
                 runtimeStore,
-                server,
-                responseCache
+                server
             );
             const editCallbacks = [];
             const pauseCallbacks = [];
-            await cachedResponse(responseCache, "maintenance-isolation", "1 hour", () => textResponse("before"));
 
             const editTask = handlers.get("editMaintenance")(
                 {
@@ -631,15 +625,10 @@ describe("maintenance validation and timer lifecycle", () => {
                 title: "Before edit",
                 active: 0,
             });
-            const refreshed = await cachedResponse(responseCache, "maintenance-isolation", "1 hour", () =>
-                textResponse("after")
-            );
-            expect(await refreshed.text()).toBe("after");
         } finally {
             runtimeStore.begin = originals.begin;
             server.sendMaintenanceList = originals.sendMaintenanceList;
             server.maintenanceList = previousMaintenanceList;
-            clearResponseCache(responseCache);
             await runtimeStore.close();
             fs.rmSync(directory, { recursive: true, force: true });
         }
@@ -672,8 +661,7 @@ describe("maintenance validation and timer lifecycle", () => {
                     },
                 },
                 runtimeStore,
-                runtimeServer,
-                responseCache
+                runtimeServer
             );
             const callbacks = [];
             await handlers.get("addMaintenance")(schedule("manual", { timezoneOption: "UTC" }), (result) =>
@@ -729,8 +717,7 @@ describe("maintenance validation and timer lifecycle", () => {
                     },
                 },
                 runtimeStore,
-                server,
-                responseCache
+                server
             );
             const callbacks = [];
             await handlers.get("addMonitorMaintenance")(1, [{ id: 2 }], (result) => callbacks.push(result));
@@ -787,8 +774,7 @@ describe("maintenance validation and timer lifecycle", () => {
                     },
                 },
                 runtimeStore,
-                server,
-                responseCache
+                server
             );
             const callbacks = [];
             await handlers.get("editMaintenance")(
@@ -873,10 +859,8 @@ describe("maintenance validation and timer lifecycle", () => {
             const secondHandlers = new Map();
             const firstRuntime = runtime();
             const secondRuntime = runtime();
-            const firstCache = createResponseCache();
-            const secondCache = createResponseCache();
-            maintenanceSocketHandler(socket(1, firstHandlers), first, firstRuntime, firstCache);
-            maintenanceSocketHandler(socket(2, secondHandlers), second, secondRuntime, secondCache);
+            maintenanceSocketHandler(socket(1, firstHandlers), first, firstRuntime);
+            maintenanceSocketHandler(socket(2, secondHandlers), second, secondRuntime);
 
             const firstResult = [];
             const secondResult = [];
@@ -895,7 +879,7 @@ describe("maintenance validation and timer lifecycle", () => {
             expect(await second.getCell("SELECT title FROM maintenance WHERE id = 1")).toBe("Second");
 
             const foreignHandlers = new Map();
-            maintenanceSocketHandler(socket(3, foreignHandlers), first, firstRuntime, firstCache);
+            maintenanceSocketHandler(socket(3, foreignHandlers), first, firstRuntime);
             const denied = [];
             await foreignHandlers.get("deleteMaintenance")(1, (result) => denied.push(result));
             expect(denied).toEqual([{ ok: false, msg: "Maintenance not found" }]);

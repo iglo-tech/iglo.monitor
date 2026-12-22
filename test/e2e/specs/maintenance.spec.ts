@@ -1,7 +1,7 @@
 // @ts-nocheck
 
 import { expect, test } from "@playwright/test";
-import { login, restoreSqliteSnapshot } from "../util-test";
+import { createManualMonitor, login, restoreSqliteSnapshot, selectAffectedMonitor } from "../util-test";
 
 test.describe("Maintenance", () => {
     test.beforeEach(async ({ page }) => {
@@ -11,18 +11,14 @@ test.describe("Maintenance", () => {
     test("creates, pauses, resumes, and deletes a manual maintenance window", async ({ page }) => {
         const monitorName = "Maintenance target";
 
-        await page.goto("./add");
+        await page.goto("./dashboard");
         await login(page);
-        await page.getByTestId("monitor-type-select").selectOption("manual");
-        await page.getByTestId("friendly-name-input").fill(monitorName);
-        await page.getByTestId("save-button").click();
-        await page.waitForURL("/dashboard/*");
+        await createManualMonitor(page, monitorName);
 
         await page.goto("./add-maintenance");
         await page.locator("#name").fill("Manual maintenance");
         await page.locator("#strategy").selectOption("manual");
-        await page.locator("#affected_monitors").locator("..").click();
-        await page.getByRole("option", { name: monitorName }).click();
+        await selectAffectedMonitor(page, monitorName);
         await page.locator("#monitor-submit-btn").click();
         await page.waitForURL("/maintenance");
 
@@ -81,58 +77,6 @@ test.describe("Maintenance", () => {
         expect(consoleErrors).toEqual([]);
     });
 
-    test("resets all-status-pages selection when the reused edit route becomes add", async ({ page }) => {
-        const pageErrors = [];
-        const consoleErrors = [];
-        page.on("pageerror", (error) => pageErrors.push(error.message));
-        page.on("console", (message) => {
-            if (message.type() === "error") {
-                consoleErrors.push(message.text());
-            }
-        });
-
-        await page.goto("./add-maintenance");
-        await login(page);
-        await page.locator("#name").fill("All pages route reuse");
-        await page.locator("#strategy").selectOption("manual");
-        await page.locator("#show-on-all-pages").check();
-        await page.locator("#monitor-submit-btn").click();
-        await page.getByRole("button", { name: "Yes" }).click();
-        await page.waitForURL("/maintenance");
-
-        const row = page.locator(".item").filter({ hasText: "All pages route reuse" });
-        await row.getByRole("link", { name: "Edit this maintenance schedule" }).click();
-        await expect(page.locator("#show-on-all-pages")).toBeChecked();
-        await page.evaluate(() => window.app._vnode.component.proxy.$router.push("/add-maintenance"));
-        await page.waitForURL("/add-maintenance");
-        await expect(page.locator("#show-on-all-pages")).not.toBeChecked();
-        await page.locator("#show-on-all-pages").check();
-        await page.evaluate(() => {
-            const findView = (vnode) => {
-                if (!vnode) {
-                    return null;
-                }
-                if (Array.isArray(vnode)) {
-                    for (const child of vnode) {
-                        const match = findView(child);
-                        if (match) {
-                            return match;
-                        }
-                    }
-                    return null;
-                }
-                if (typeof vnode.component?.proxy?.init === "function" && "showOnAllPages" in vnode.component.proxy) {
-                    return vnode.component.proxy;
-                }
-                return findView(vnode.component?.subTree) || findView(vnode.children);
-            };
-            findView(window.app._vnode).init();
-        });
-        await expect(page.locator("#show-on-all-pages")).not.toBeChecked();
-        expect(pageErrors).toEqual([]);
-        expect(consoleErrors).toEqual([]);
-    });
-
     test("ignores a delayed edit response after the reused route becomes add", async ({ page }) => {
         const pageErrors = [];
         const consoleErrors = [];
@@ -143,18 +87,20 @@ test.describe("Maintenance", () => {
             }
         });
 
-        await page.goto("./add-maintenance");
+        const monitorName = "Stale submit target";
+        await page.goto("./dashboard");
         await login(page);
+        await createManualMonitor(page, monitorName);
+        await page.goto("./add-maintenance");
         await page.locator("#name").fill("Stale submit");
         await page.locator("#strategy").selectOption("manual");
-        await page.locator("#show-on-all-pages").check();
+        await selectAffectedMonitor(page, monitorName);
         await page.locator("#monitor-submit-btn").click();
-        await page.getByRole("button", { name: "Yes" }).click();
         await page.waitForURL("/maintenance");
 
         const row = page.locator(".item").filter({ hasText: "Stale submit" });
         await row.getByRole("link", { name: "Edit this maintenance schedule" }).click();
-        await expect(page.locator("#show-on-all-pages")).toBeChecked();
+        await expect(page.locator(".multiselect__tag")).toHaveText(monitorName);
         await page.evaluate(() => {
             const socket = window.app._vnode.component.proxy.appStore.getSocket();
             const emit = socket.emit.bind(socket);
@@ -167,12 +113,11 @@ test.describe("Maintenance", () => {
             };
         });
         await page.locator("#monitor-submit-btn").click();
-        await page.getByRole("button", { name: "Yes" }).click();
         await expect.poll(() => page.evaluate(() => typeof window.__maintenanceSubmitCallback)).toBe("function");
         await page.evaluate(() => window.app._vnode.component.proxy.$router.push("/add-maintenance"));
         await page.waitForURL("/add-maintenance");
         await expect(page.locator("#monitor-submit-btn")).toBeEnabled();
-        await expect(page.locator("#show-on-all-pages")).not.toBeChecked();
+        await expect(page.locator(".multiselect__tag")).toHaveCount(0);
         await page.evaluate(() =>
             window.__maintenanceSubmitCallback({
                 ok: true,
@@ -190,8 +135,10 @@ test.describe("Maintenance", () => {
 
     test("saves, reloads, edits, and deletes every supported strategy", async ({ page }) => {
         test.setTimeout(120_000);
-        await page.goto("./add-maintenance");
+        const monitorName = "Maintenance lifecycle target";
+        await page.goto("./dashboard");
         await login(page);
+        await createManualMonitor(page, monitorName);
 
         const pageErrors = [];
         const consoleErrors = [];
@@ -218,14 +165,13 @@ test.describe("Maintenance", () => {
             await page.locator("#name").fill(title);
             await page.locator("#strategy").selectOption(strategy);
             await configure();
-            await page.locator("#show-on-all-pages").check();
-            await page.locator("#monitor-submit-btn").click();
             if (index === 0) {
-                await page.getByRole("button", { name: "No" }).click();
-                await expect(page.locator("#name")).toHaveValue(title);
                 await page.locator("#monitor-submit-btn").click();
+                await expect(page).toHaveURL("/add-maintenance");
+                await expect(page.locator("#name")).toHaveValue(title);
             }
-            await page.getByRole("button", { name: "Yes" }).click();
+            await selectAffectedMonitor(page, monitorName);
+            await page.locator("#monitor-submit-btn").click();
             await page.waitForURL("/maintenance");
             await page.reload();
             await expect(page.getByText(title, { exact: true })).toBeVisible();
@@ -236,7 +182,6 @@ test.describe("Maintenance", () => {
             await expect(page.locator("#strategy")).toHaveValue(strategy);
             await page.locator("#name").fill(updatedTitle);
             await page.locator("#monitor-submit-btn").click();
-            await page.getByRole("button", { name: "Yes" }).click();
             await page.waitForURL("/maintenance");
             await expect(page.getByText(updatedTitle, { exact: true })).toBeVisible();
             let updatedRow = page.locator(".item").filter({ hasText: updatedTitle });

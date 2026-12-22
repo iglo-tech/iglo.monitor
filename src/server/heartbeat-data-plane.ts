@@ -74,10 +74,6 @@ class HeartbeatDataPlane {
         );
     }
 
-    async publicList(monitorID, limit = 100) {
-        return (await this.list(monitorID, limit)).map((heartbeat) => heartbeat.toPublicJSON());
-    }
-
     async stats(monitorID) {
         const calculator = await this.uptime.get(monitorID);
         return {

@@ -17,14 +17,11 @@ import Monitor from "@/server/model/monitor";
 import { Notification } from "@/server/notification";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { Settings } from "@/server/settings";
-import { Prometheus } from "@/server/prometheus";
 import { handleApiRequest } from "@/server/routers/api-router";
 import { chartSocketHandler } from "@/server/socket-handlers/chart-socket-handler";
-import { createResponseCache } from "@/server/bun-response";
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
 
 const resources = [];
-const originalPrometheusUpdate = Prometheus.prototype.update;
 const originalSendNotification = Monitor.sendNotification;
 const originalIsUnderMaintenance = Monitor.isUnderMaintenance;
 const originalNotificationSend = Notification.send;
@@ -55,9 +52,8 @@ async function createRuntime(name, now = dayjs.utc("2026-08-07T12:00:00Z")) {
     const data = new HeartbeatDataPlane(store, { now: () => now });
     const settings = new Settings(store);
     const server = new IgloMonitorServer(store, settings);
-    const responseCache = createResponseCache();
     resources.push({ directory, settings, store });
-    return { data, responseCache, server, settings, store };
+    return { data, server, settings, store };
 }
 
 function heartbeat(store, values = {}) {
@@ -75,7 +71,6 @@ function heartbeat(store, values = {}) {
 }
 
 afterEach(async () => {
-    Prometheus.prototype.update = originalPrometheusUpdate;
     Monitor.sendNotification = originalSendNotification;
     Monitor.isUnderMaintenance = originalIsUnderMaintenance;
     Notification.send = originalNotificationSend;
@@ -268,7 +263,6 @@ describe("heartbeat data plane", () => {
 
     test("serializes concurrent push transitions and resend counters without lost updates", async () => {
         const { data, server, settings, store } = await createRuntime("push-race");
-        Prometheus.prototype.update = () => {};
         await store.exec(
             "UPDATE monitor SET type = 'push', push_token = 'race-token', maxretries = 0, resend_interval = 0 WHERE id = 1"
         );
@@ -322,7 +316,6 @@ describe("heartbeat data plane", () => {
 
     test("publishes concurrent push transitions in commit order and never publishes a failed commit", async () => {
         const { data, server, settings, store } = await createRuntime("push-publication-order");
-        Prometheus.prototype.update = () => {};
         await store.exec(
             "UPDATE monitor SET type = 'push', push_token = 'ordered-token', maxretries = 0, resend_interval = 0 WHERE id = 1"
         );
@@ -400,8 +393,7 @@ describe("heartbeat data plane", () => {
     });
 
     test("revalidates a push scheduler timeout behind a concurrent API heartbeat", async () => {
-        const { data, responseCache, server, settings, store } = await createRuntime("push-scheduler-revalidate");
-        Prometheus.prototype.update = () => {};
+        const { data, server, settings, store } = await createRuntime("push-scheduler-revalidate");
         await store.exec(
             "UPDATE monitor SET type = 'push', push_token = 'scheduler-token', interval = 60, maxretries = 0 WHERE id = 1"
         );
@@ -443,7 +435,7 @@ describe("heartbeat data plane", () => {
         monitor.scheduleHeartbeat = (callback, delay) => {
             scheduled = { callback, delay };
         };
-        await monitor.start(io, data, server, undefined, responseCache);
+        await monitor.start(io, data, server);
         scheduled.callback();
         await schedulerPaused.promise;
 
@@ -462,8 +454,7 @@ describe("heartbeat data plane", () => {
     });
 
     test("writes one DOWN when a push scheduler timeout remains stale", async () => {
-        const { data, responseCache, server: runtimeServer, store } = await createRuntime("push-scheduler-timeout");
-        Prometheus.prototype.update = () => {};
+        const { data, server: runtimeServer, store } = await createRuntime("push-scheduler-timeout");
         await store.exec("UPDATE monitor SET type = 'push', interval = 60, maxretries = 0 WHERE id = 1");
         await data.write(
             heartbeat(store, {
@@ -491,7 +482,7 @@ describe("heartbeat data plane", () => {
         monitor.scheduleHeartbeat = (callback, delay) => {
             scheduled = { callback, delay };
         };
-        await monitor.start(io, data, runtimeServer, undefined, responseCache);
+        await monitor.start(io, data, runtimeServer);
         scheduled.callback();
         await monitor.activeHeartbeat;
 
@@ -537,21 +528,8 @@ describe("heartbeat data plane", () => {
         expect(data.uptime.list.size).toBeLessThanOrEqual(1);
     });
 
-    test("does not allocate uptime buckets for anonymous or read-only requests and bounds the registry", async () => {
-        const { data, responseCache, server, settings, store } = await createRuntime("read-only", dayjs.utc());
-        const io = { rooms: new Map(), to: () => ({ emit: () => {} }) };
-        server.io = io;
-        const context = { server, store, heartbeatData: data, settings, responseCache, disableFrameSameOrigin: false };
-
-        for (let id = 1; id <= 50; id++) {
-            const response = await handleApiRequest(
-                new Request(`http://localhost/api/badge/${id}/ping?cache=${id}`),
-                context
-            );
-            expect(await response.text()).toContain("N/A");
-        }
-        expect(data.uptime.list.size).toBe(0);
-
+    test("does not allocate uptime buckets for read-only requests and bounds the registry", async () => {
+        const { data, store } = await createRuntime("read-only", dayjs.utc());
         const empty = await data.uptime.get(1);
         for (let i = 0; i < 20; i++) {
             await data.stats(1);
@@ -744,7 +722,6 @@ describe("heartbeat data plane", () => {
             to: () => ({ emit: (...args) => emitted.push(args) }),
         };
         server.io = io;
-        Prometheus.prototype.update = () => {};
 
         const pendingResponse = await handleApiRequest(
             new Request("http://localhost/api/push/retry-token?status=down&ping=0&msg=retry"),

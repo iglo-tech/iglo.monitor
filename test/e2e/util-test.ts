@@ -32,6 +32,19 @@ export async function login(page) {
     await expect(page.getByRole("link", { name: "Add New Monitor" })).toBeVisible();
 }
 
+export async function createManualMonitor(page, name) {
+    await page.goto("./add");
+    await page.getByTestId("monitor-type-select").selectOption("manual");
+    await page.getByTestId("friendly-name-input").fill(name);
+    await page.getByTestId("save-button").click();
+    await page.waitForURL("/dashboard/*");
+}
+
+export async function selectAffectedMonitor(page, name) {
+    await page.locator("#affected_monitors").locator("..").click();
+    await page.getByRole("option", { name, exact: true }).click();
+}
+
 /**
  * Makes a request to the server to take a snapshot of the SQLite database.
  * @param {Page|null} page Page

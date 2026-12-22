@@ -46,8 +46,6 @@ textarea.form-control {
 .text-maintenance {
     color: $maintenance !important;
 }
-
-.incident a,
 .bg-maintenance a {
     color: inherit;
 }
@@ -298,8 +296,6 @@ optgroup {
             color: white;
         }
     }
-
-    .incident a,
     .bg-maintenance a {
         color: inherit;
     }
@@ -549,38 +545,6 @@ optgroup {
     border-color: #4caf50;
 }
 
-[contenteditable="true"] {
-    transition: all $easing-in 0.2s;
-    background-color: rgba(239, 239, 239, 0.7);
-    border-radius: 8px;
-
-    &.no-bg {
-        background-color: transparent !important;
-    }
-
-    &:focus {
-        outline: 0 solid #eee;
-        background-color: rgba(245, 245, 245, 0.9);
-    }
-
-    &:hover {
-        background-color: rgba(239, 239, 239, 0.8);
-    }
-
-    .dark & {
-        background-color: rgba(239, 239, 239, 0.2);
-    }
-
-    /*
-    &::after {
-        margin-left: 5px;
-        content: "🖊️";
-        font-size: 13px;
-        color: #eee;
-    }
-    */
-}
-
 .action {
     transition: all $easing-in 0.2s;
 
@@ -588,10 +552,6 @@ optgroup {
         cursor: pointer;
         transform: scale(1.2);
     }
-}
-
-.vue-image-crop-upload .vicp-wrap {
-    border-radius: 10px !important;
 }
 
 .spinner {

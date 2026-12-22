@@ -13,17 +13,14 @@ import DomainExpiry from "@/server/model/domain_expiry";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
-import { Prometheus } from "@/server/prometheus";
 import { handleApiRequest } from "@/server/routers/api-router";
 import { BunSQLiteRedbean } from "@/server/sqlite-core";
 import { Settings } from "@/server/settings";
 import { checkCertExpiryNotifications } from "@/server/tls-cert";
 import { UP } from "@/constants";
-import { createResponseCache } from "@/server/bun-response";
 
 const resources = [];
 const mocks = [];
-const originalPrometheusUpdate = Prometheus.prototype.update;
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -42,10 +39,9 @@ async function createRuntime(name, type = "owned") {
         type,
     ]);
     const heartbeatData = new HeartbeatDataPlane(store);
-    const responseCache = createResponseCache();
     const settings = new Settings(store);
     resources.push({ directory, settings, store });
-    return { heartbeatData, responseCache, settings, store };
+    return { heartbeatData, settings, store };
 }
 
 function createServer(owner, store, settings, monitorInstances = [], sends = []) {
@@ -91,7 +87,6 @@ function createServer(owner, store, settings, monitorInstances = [], sends = [])
 }
 
 afterEach(async () => {
-    Prometheus.prototype.update = originalPrometheusUpdate;
     for (const mock of mocks.splice(0)) {
         mock.mockRestore();
     }
@@ -104,7 +99,6 @@ afterEach(async () => {
 
 describe("runtime registry production call sites", () => {
     test("parallel scheduler checks use their own monitor and domain provider owners", async () => {
-        Prometheus.prototype.update = () => {};
         const firstInstances = [];
         const secondInstances = [];
         const firstRuntime = await createRuntime("first");
@@ -132,8 +126,8 @@ describe("runtime registry production call sites", () => {
         firstMonitor.scheduleHeartbeat = () => {};
         secondMonitor.scheduleHeartbeat = () => {};
         await Promise.all([
-            firstMonitor.start(first.io, firstRuntime.heartbeatData, first, undefined, firstRuntime.responseCache),
-            secondMonitor.start(second.io, secondRuntime.heartbeatData, second, undefined, secondRuntime.responseCache),
+            firstMonitor.start(first.io, firstRuntime.heartbeatData, first),
+            secondMonitor.start(second.io, secondRuntime.heartbeatData, second),
         ]);
         await Promise.all([firstMonitor.activeHeartbeat, secondMonitor.activeHeartbeat].filter(Boolean));
         await Promise.all(domainLoads);
@@ -151,7 +145,6 @@ describe("runtime registry production call sites", () => {
         const sends = [];
         const { heartbeatData, settings, store } = await createRuntime("notifications", "push");
         const runtimeServer = createServer("runtime", store, settings, [], sends);
-        Prometheus.prototype.update = () => {};
         await store.exec(
             "UPDATE monitor SET push_token = 'owner-token', maxretries = 0, kafka_producer_brokers = '[]', rabbitmq_nodes = '[]', conditions = '[]' WHERE id = 1"
         );
