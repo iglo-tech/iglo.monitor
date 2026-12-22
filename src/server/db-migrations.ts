@@ -66,7 +66,7 @@ export interface SchemaMigration {
     exec(sql: string, params?: unknown[]): unknown;
     hasTable(table: string): boolean;
     hasColumn(table: string, column: string): boolean;
-    addColumnIfMissing(table: string, column: string, type?: string): boolean;
+    addColumnIfMissing(table: string, column: string, type: string): boolean;
     createIndexIfMissing(sql: string, indexName: string): boolean;
 }
 

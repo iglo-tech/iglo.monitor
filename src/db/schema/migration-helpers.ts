@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
-import { resolveColumnType } from "./column-metadata.js";
+import { validateColumnTypeFragment } from "@/db/schema/column-metadata";
 
-type SqliteDatabase = Database;
+type SqliteDatabase = Pick<Database, "query" | "run">;
 
 export function columnExists(db: SqliteDatabase, table: string, column: string) {
     return (db.query(`PRAGMA table_info("${table}")`).all() as Array<{ name: string }>).some(
@@ -9,10 +9,10 @@ export function columnExists(db: SqliteDatabase, table: string, column: string) 
     );
 }
 
-export function addColumnIfMissing(db: SqliteDatabase, table: string, column: string, type?: string) {
+export function addColumnIfMissing(db: SqliteDatabase, table: string, column: string, type: string) {
     if (!columnExists(db, table, column)) {
-        const resolvedType = resolveColumnType(table, column, type);
-        db.run(`ALTER TABLE "${table}" ADD COLUMN "${column}" ${resolvedType}`);
+        validateColumnTypeFragment(type);
+        db.run(`ALTER TABLE "${table}" ADD COLUMN "${column}" ${type}`);
         return true;
     }
     return false;

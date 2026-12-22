@@ -1,21 +1,30 @@
-// @ts-nocheck
-
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Database as BunDatabase } from "bun:sqlite";
-import { BunSQLiteRedbean } from "@/server/sqlite-core";
-import { BeanModel } from "@/server/bean-model";
-import { MODEL_REGISTRY } from "@/server/model-registry";
+import { Database as BunDatabase, type SQLQueryBindings } from "bun:sqlite";
+import { SQLiteStore } from "@/server/sqlite-store";
+import { SQLiteModel, type StoredModel } from "@/server/sqlite-model";
+import type Monitor from "@/server/model/monitor";
+import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 
-function createFaultingStore(faults) {
-    return new BunSQLiteRedbean({
+type Faults = { commit?: boolean; rollback?: string };
+type QueuedValues = {
+    getAssoc: Record<string, unknown>;
+    find: SQLiteModel[];
+    findAll: SQLiteModel[];
+    findOne: SQLiteModel;
+    [name: string]: unknown;
+};
+
+function createFaultingStore(faults: Faults) {
+    return new SQLiteStore({
+        modelMapping: SQLITE_MODEL_MAPPING,
         databaseFactory(sqlitePath, options) {
             const db = new BunDatabase(sqlitePath, options);
             return {
                 query: db.query.bind(db),
-                run(sql, ...params) {
+                run(sql: string, ...params: SQLQueryBindings[][]) {
                     if (sql === "COMMIT" && faults.commit) {
                         throw new Error("forced commit failure");
                     }
@@ -30,22 +39,25 @@ function createFaultingStore(faults) {
     });
 }
 
-function importInOrder(first, second, core, registry) {
+class FirstNotification extends SQLiteModel {}
+class SecondNotification extends SQLiteModel {}
+
+function importInOrder(first: string, second: string, storeModule: string, mappingModule: string) {
     const result = Bun.spawnSync([
         process.execPath,
         "-e",
-        `await import(${JSON.stringify(first)}); await import(${JSON.stringify(second)}); const { BunSQLiteRedbean } = await import(${JSON.stringify(core)}); const { MODEL_REGISTRY } = await import(${JSON.stringify(registry)}); const store = new BunSQLiteRedbean(); if (!(store.dispense("monitor") instanceof MODEL_REGISTRY.monitor) || !(store.dispense("heartbeat") instanceof MODEL_REGISTRY.heartbeat)) throw new Error("explicit store lost typed beans");`,
+        `await import(${JSON.stringify(first)}); await import(${JSON.stringify(second)}); const { SQLiteStore } = await import(${JSON.stringify(storeModule)}); const { SQLITE_MODEL_MAPPING } = await import(${JSON.stringify(mappingModule)}); const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING }); if (!(store.createModel("monitor") instanceof SQLITE_MODEL_MAPPING.monitor) || !(store.createModel("heartbeat") instanceof SQLITE_MODEL_MAPPING.heartbeat)) throw new Error("explicit store lost typed models");`,
     ]);
     return { exitCode: result.exitCode, stderr: new TextDecoder().decode(result.stderr) };
 }
 
-describe("Bun SQLite Redbean compatibility store", () => {
-    let dir;
-    let store;
+describe("SQLite store", () => {
+    let dir: string;
+    let store: SQLiteStore;
 
     beforeEach(async () => {
         dir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-store-"));
-        store = new BunSQLiteRedbean();
+        store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         await store.connect({
             sqlitePath: path.join(dir, "kuma.db"),
             templatePath: path.join(process.cwd(), "out/kuma.db"),
@@ -60,15 +72,13 @@ describe("Bun SQLite Redbean compatibility store", () => {
 
     test("keeps the SQLite core bundle outside domain and runtime boundaries", async () => {
         const build = await Bun.build({
-            entrypoints: [path.join(process.cwd(), "src/server/sqlite-core.ts")],
-            bundle: true,
+            entrypoints: [path.join(process.cwd(), "src/server/sqlite-store.ts")],
             metafile: true,
-            write: false,
             target: "bun",
         });
         expect(build.success).toBe(true);
 
-        const inputs = Object.keys(build.metafile.inputs).map((input) => input.replaceAll("\\", "/"));
+        const inputs = Object.keys(build.metafile!.inputs).map((input) => input.replaceAll("\\", "/"));
         const forbidden = [
             "src/server/model/",
             "src/server/monitor-types/",
@@ -82,31 +92,31 @@ describe("Bun SQLite Redbean compatibility store", () => {
         expect(inputs.filter((input) => forbidden.some((boundary) => input.includes(boundary)))).toEqual([]);
     });
 
-    test("allows core and registry imports in either order", () => {
-        const core = path.join(process.cwd(), "src/server/sqlite-core.ts");
-        const registry = path.join(process.cwd(), "src/server/model-registry.ts");
+    test("allows store and mapping imports in either order", () => {
+        const storeModule = path.join(process.cwd(), "src/server/sqlite-store.ts");
+        const mappingModule = path.join(process.cwd(), "src/server/sqlite-model-mapping.ts");
 
         for (const [first, second] of [
-            [core, registry],
-            [registry, core],
+            [storeModule, mappingModule],
+            [mappingModule, storeModule],
         ]) {
-            const result = importInOrder(first, second, core, registry);
+            const result = importInOrder(first, second, storeModule, mappingModule);
             expect(result.exitCode, result.stderr).toBe(0);
         }
     });
 
     test("keeps every ordinary database operation outside an active transaction", async () => {
         await store.exec("INSERT INTO notification (name, config) VALUES (?, ?)", ["existing", "{}"]);
-        const existing = await store.findOne("notification", " name = ? ", ["existing"]);
+        const existing = (await store.findOne("notification", " name = ? ", ["existing"]))!;
         const transaction = await store.begin();
         await transaction.exec("INSERT INTO notification (name, config) VALUES (?, ?)", ["transaction", "{}"]);
 
-        const queuedBean = store.dispense("notification");
-        queuedBean.name = "queued-store";
-        queuedBean.config = "{}";
-        const completed = [];
-        const values = {};
-        const queue = (name, operation) =>
+        const queuedModel = store.createModel("notification");
+        queuedModel.name = "queued-store";
+        queuedModel.config = "{}";
+        const completed: string[] = [];
+        const values = {} as QueuedValues;
+        const queue = (name: string, operation: () => unknown) =>
             Promise.resolve()
                 .then(operation)
                 .then((value) => {
@@ -117,9 +127,8 @@ describe("Bun SQLite Redbean compatibility store", () => {
             queue("exec", () =>
                 store.exec("INSERT INTO notification (name, config) VALUES (?, ?)", ["queued-exec", "{}"])
             ),
-            queue("store", () => store.store(queuedBean)),
-            queue("trash", () => store.trash(existing)),
-            queue("addColumnIfMissing", () => store.addColumnIfMissing("notification", "isolation_probe", "TEXT")),
+            queue("saveModel", () => store.saveModel(queuedModel)),
+            queue("deleteModel", () => store.deleteModel(existing)),
             queue("getAll", () => store.getAll("SELECT name FROM notification ORDER BY name")),
             queue("getRow", () => store.getRow("SELECT name FROM notification WHERE name = ?", ["transaction"])),
             queue("getCell", () => store.getCell("SELECT COUNT(*) FROM notification")),
@@ -151,9 +160,8 @@ describe("Bun SQLite Redbean compatibility store", () => {
         const names = ["queued-exec", "queued-store", "transaction"];
         expect(completed).toEqual([
             "exec",
-            "store",
-            "trash",
-            "addColumnIfMissing",
+            "saveModel",
+            "deleteModel",
             "getAll",
             "getRow",
             "getCell",
@@ -178,11 +186,6 @@ describe("Bun SQLite Redbean compatibility store", () => {
         expect(values.load).toBeNull();
         expect(values.count).toBe(3);
         expect(values.hasTable).toBe(true);
-        expect(
-            await store.getCell("SELECT COUNT(*) FROM pragma_table_info('notification') WHERE name = ?", [
-                "isolation_probe",
-            ])
-        ).toBe(1);
     });
 
     test("queues transactions and later ordinary work fairly without nested transactions", async () => {
@@ -190,15 +193,15 @@ describe("Bun SQLite Redbean compatibility store", () => {
         const first = await store.begin();
         await first.exec("INSERT INTO isolation_order VALUES (?)", ["first"]);
 
-        const completed = [];
+        const completed: string[] = [];
         const secondPromise = store.begin().then(
             (transaction) => {
                 completed.push("second");
-                return { transaction };
+                return { transaction, error: undefined };
             },
-            (error) => {
+            (error: Error) => {
                 completed.push(`second-error:${error.message}`);
-                return { error };
+                return { transaction: undefined, error };
             }
         );
         const ordinary = store.exec("INSERT INTO isolation_order VALUES (?)", ["ordinary"]).then(() => {
@@ -207,11 +210,11 @@ describe("Bun SQLite Redbean compatibility store", () => {
         const thirdPromise = store.begin().then(
             (transaction) => {
                 completed.push("third");
-                return { transaction };
+                return { transaction, error: undefined };
             },
-            (error) => {
+            (error: Error) => {
                 completed.push(`third-error:${error.message}`);
-                return { error };
+                return { transaction: undefined, error };
             }
         );
 
@@ -232,21 +235,21 @@ describe("Bun SQLite Redbean compatibility store", () => {
         expect(completed).toEqual(["second"]);
         await Bun.sleep(20);
         expect(completed).toEqual(["second"]);
-        await second.exec("INSERT INTO isolation_order VALUES (?)", ["second"]);
-        await second.rollback();
+        await second!.exec("INSERT INTO isolation_order VALUES (?)", ["second"]);
+        await second!.rollback();
 
         await ordinary;
         const { transaction: third, error: thirdError } = await thirdPromise;
         expect(thirdError).toBeUndefined();
         expect(completed).toEqual(["second", "ordinary", "third"]);
-        await third.exec("INSERT INTO isolation_order VALUES (?)", ["third"]);
-        await third.commit();
-        await expect(third.commit()).resolves.toBeUndefined();
-        await expect(third.rollback()).resolves.toBeUndefined();
+        await third!.exec("INSERT INTO isolation_order VALUES (?)", ["third"]);
+        await third!.commit();
+        await expect(third!.commit()).resolves.toBeUndefined();
+        await expect(third!.rollback()).resolves.toBeUndefined();
 
         const fourth = await store.begin();
-        await expect(third.rollback()).resolves.toBeUndefined();
-        await expect(third.exec("INSERT INTO isolation_order VALUES ('stale')")).rejects.toThrow(
+        await expect(third!.rollback()).resolves.toBeUndefined();
+        await expect(third!.exec("INSERT INTO isolation_order VALUES ('stale')")).rejects.toThrow(
             "Transaction has finished"
         );
         await fourth.exec("INSERT INTO isolation_order VALUES (?)", ["fourth"]);
@@ -285,12 +288,14 @@ describe("Bun SQLite Redbean compatibility store", () => {
         await expect(transaction.exec("INSERT INTO isolation_log VALUES ('stale')")).rejects.toThrow(
             "Transaction has finished"
         );
-        await expect(transaction.store(store.dispense("notification"))).rejects.toThrow("Transaction has finished");
+        await expect(transaction.saveModel(store.createModel("notification"))).rejects.toThrow(
+            "Transaction has finished"
+        );
     });
 
     test("quarantines the connection when a failed commit cannot roll back", async () => {
         await store.close();
-        const faults = {};
+        const faults: Faults = {};
         store = createFaultingStore(faults);
         await store.connect({
             sqlitePath: path.join(dir, "kuma.db"),
@@ -313,7 +318,7 @@ describe("Bun SQLite Redbean compatibility store", () => {
 
         const error = await transaction.commit().catch((failure) => failure);
         expect(error).toBeInstanceOf(AggregateError);
-        expect(error.errors.map(({ message }) => message)).toEqual([
+        expect((error as AggregateError).errors.map(({ message }: Error) => message)).toEqual([
             "forced commit failure",
             "forced rollback failure",
         ]);
@@ -332,7 +337,9 @@ describe("Bun SQLite Redbean compatibility store", () => {
 
         const observer = new BunDatabase(path.join(dir, "kuma.db"), { readonly: true });
         try {
-            expect(observer.query("SELECT COUNT(*) AS count FROM poison_probe").get().count).toBe(0);
+            expect(
+                observer.query<{ count: number }, []>("SELECT COUNT(*) AS count FROM poison_probe").get()?.count
+            ).toBe(0);
         } finally {
             observer.close();
         }
@@ -341,7 +348,7 @@ describe("Bun SQLite Redbean compatibility store", () => {
 
     test("quarantines the connection when an explicit rollback fails", async () => {
         await store.close();
-        const faults = {};
+        const faults: Faults = {};
         store = createFaultingStore(faults);
         await store.connect({
             sqlitePath: path.join(dir, "kuma.db"),
@@ -369,7 +376,10 @@ describe("Bun SQLite Redbean compatibility store", () => {
 
         const observer = new BunDatabase(path.join(dir, "kuma.db"), { readonly: true });
         try {
-            expect(observer.query("SELECT COUNT(*) AS count FROM rollback_poison_probe").get().count).toBe(0);
+            expect(
+                observer.query<{ count: number }, []>("SELECT COUNT(*) AS count FROM rollback_poison_probe").get()
+                    ?.count
+            ).toBe(0);
         } finally {
             observer.close();
         }
@@ -381,7 +391,7 @@ describe("Bun SQLite Redbean compatibility store", () => {
         await store.close();
 
         for (let cycle = 0; cycle < 100; cycle++) {
-            const faults = {};
+            const faults: Faults = {};
             store = createFaultingStore(faults);
             await store.connect({
                 sqlitePath: path.join(dir, "kuma.db"),
@@ -415,7 +425,9 @@ describe("Bun SQLite Redbean compatibility store", () => {
 
         const observer = new BunDatabase(path.join(dir, "kuma.db"), { readonly: true });
         try {
-            expect(observer.query("SELECT COUNT(*) AS count FROM poison_stress").get().count).toBe(0);
+            expect(
+                observer.query<{ count: number }, []>("SELECT COUNT(*) AS count FROM poison_stress").get()?.count
+            ).toBe(0);
         } finally {
             observer.close();
         }
@@ -453,15 +465,15 @@ describe("Bun SQLite Redbean compatibility store", () => {
 
     test("finishes an already-started ordinary operation before begin and makes close wait", async () => {
         await store.exec("DROP TABLE heartbeat");
-        await store.exec("CREATE TABLE heartbeat (id INTEGER PRIMARY KEY AUTOINCREMENT)");
-        const bean = store.dispense("heartbeat");
-        bean.retries = 1;
+        await store.exec("CREATE TABLE heartbeat (id INTEGER PRIMARY KEY AUTOINCREMENT, retries INTEGER)");
+        const model = store.createModel("heartbeat");
+        model.retries = 1;
 
-        const storing = store.store(bean);
+        const storing = store.saveModel(model);
         const transaction = await store.begin();
         await transaction.rollback();
         await storing;
-        expect(await store.getCell("SELECT retries FROM heartbeat WHERE id = ?", [bean.id])).toBe(1);
+        expect(await store.getCell("SELECT retries FROM heartbeat WHERE id = ?", [model.id])).toBe(1);
 
         const blocker = await store.begin();
         let closed = false;
@@ -494,27 +506,29 @@ describe("Bun SQLite Redbean compatibility store", () => {
         expect(store.isOpen()).toBe(false);
     });
 
-    test("trash deletes stored beans, clears their identity, and ignores unsaved beans", async () => {
-        const notification = store.dispense("notification");
+    test("deleteModel deletes stored models, clears their identity, and ignores unsaved models", async () => {
+        const notification = store.createModel("notification");
         notification.name = "Trash regression";
         notification.config = "{}";
-        const id = await store.store(notification);
+        const id = await store.saveModel(notification);
 
         expect(await store.load("notification", id)).not.toBeNull();
 
-        await store.trash(notification);
+        await store.deleteModel(notification);
 
         expect(notification.id).toBe(0);
         expect(await store.load("notification", id)).toBeNull();
-        await expect(store.trash(notification)).resolves.toBeUndefined();
+        await expect(store.deleteModel(notification)).resolves.toBeUndefined();
 
-        const unsaved = store.dispense("notification");
-        await expect(store.trash(unsaved)).resolves.toBeUndefined();
-        await expect(store.trash({ id })).rejects.toThrow("Cannot trash bean without table metadata");
+        const unsaved = store.createModel("notification");
+        await expect(store.deleteModel(unsaved)).resolves.toBeUndefined();
+        await expect(store.deleteModel(Object.assign(new SQLiteModel(), { id }))).rejects.toThrow(
+            "Cannot delete model that is not owned by this SQLite store"
+        );
     });
 
-    test("serializes freshly dispensed heartbeat beans for live socket events", async () => {
-        const heartbeat = store.dispense("heartbeat");
+    test("serializes freshly created heartbeat models for live socket events", async () => {
+        const heartbeat = store.createModel("heartbeat");
         heartbeat.monitor_id = 7;
         heartbeat.status = 1;
         heartbeat.time = "2026-01-01 00:00:00.000";
@@ -537,8 +551,8 @@ describe("Bun SQLite Redbean compatibility store", () => {
         });
     });
 
-    test("uses the explicit static registry and falls back for unknown tables", () => {
-        expect(Object.keys(MODEL_REGISTRY).sort()).toEqual([
+    test("uses the explicit immutable model mapping and falls back for unknown tables", () => {
+        expect(Object.keys(SQLITE_MODEL_MAPPING).sort()).toEqual([
             "api_key",
             "docker_host",
             "domain_expiry",
@@ -550,24 +564,129 @@ describe("Bun SQLite Redbean compatibility store", () => {
             "tag",
             "user",
         ]);
-        expect(store.dispense("monitor")).toBeInstanceOf(MODEL_REGISTRY.monitor);
-        expect(store.dispense("not_a_model")).toBeInstanceOf(BeanModel);
+        expect(store.createModel("monitor")).toBeInstanceOf(SQLITE_MODEL_MAPPING.monitor);
+        expect(store.createModel("not_a_model")).toBeInstanceOf(SQLiteModel);
     });
 
-    test("each explicit store creates typed monitor and heartbeat beans", () => {
-        expect(store.dispense("monitor")).toBeInstanceOf(MODEL_REGISTRY.monitor);
-        expect(store.convertToBean("heartbeat", { monitor_id: 1 })).toBeInstanceOf(MODEL_REGISTRY.heartbeat);
+    test("each explicit store creates every supported typed model", () => {
+        for (const [table, Model] of Object.entries(SQLITE_MODEL_MAPPING)) {
+            expect(store.createModel(table)).toBeInstanceOf(Model);
+        }
+        expect(store.hydrateModel("heartbeat", { monitor_id: 1 })).toBeInstanceOf(SQLITE_MODEL_MAPPING.heartbeat);
+    });
+
+    test("keeps model constructors, models, and persistence isolated per store", async () => {
+        const firstDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-mapping-first-"));
+        const secondDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-mapping-second-"));
+        const firstMapping = { notification: FirstNotification };
+        const secondMapping = { notification: SecondNotification };
+        const first = new SQLiteStore({ modelMapping: firstMapping });
+        const second = new SQLiteStore({ modelMapping: secondMapping });
+
+        try {
+            await Promise.all([
+                first.connect({
+                    sqlitePath: path.join(firstDirectory, "kuma.db"),
+                    templatePath: path.join(process.cwd(), "out/kuma.db"),
+                    testMode: true,
+                }),
+                second.connect({
+                    sqlitePath: path.join(secondDirectory, "kuma.db"),
+                    templatePath: path.join(process.cwd(), "out/kuma.db"),
+                    testMode: true,
+                }),
+            ]);
+
+            firstMapping.notification = SecondNotification;
+            const firstModel = first.createModel("notification");
+            const secondModel = second.createModel("notification");
+            expect(firstModel).toBeInstanceOf(FirstNotification);
+            expect(secondModel).toBeInstanceOf(SecondNotification);
+            expect(firstModel).not.toBe(secondModel);
+            expect(firstModel.constructor).not.toBe(secondModel.constructor);
+
+            firstModel.name = "first-store";
+            secondModel.name = "second-store";
+            await first.saveModel(firstModel);
+            await second.saveModel(secondModel);
+
+            expect(await first.getCell("SELECT name FROM notification")).toBe("first-store");
+            expect(await second.getCell("SELECT name FROM notification")).toBe("second-store");
+            await expect(second!.saveModel(firstModel)).rejects.toThrow(
+                "Cannot save model that is not owned by this SQLite store"
+            );
+            await expect(second!.deleteModel(firstModel)).rejects.toThrow(
+                "Cannot delete model that is not owned by this SQLite store"
+            );
+            await expect(first.saveModel(secondModel)).rejects.toThrow(
+                "Cannot save model that is not owned by this SQLite store"
+            );
+            await expect(first.deleteModel(secondModel)).rejects.toThrow(
+                "Cannot delete model that is not owned by this SQLite store"
+            );
+            expect(await first.getCell("SELECT name FROM notification")).toBe("first-store");
+            expect(await second.getCell("SELECT name FROM notification")).toBe("second-store");
+        } finally {
+            await first.close();
+            await second.close();
+            fs.rmSync(firstDirectory, { recursive: true, force: true });
+            fs.rmSync(secondDirectory, { recursive: true, force: true });
+        }
+    });
+
+    test("rejects unknown model properties without changing the SQLite schema", async () => {
+        const before = await store.getAll("PRAGMA table_info('notification')");
+        const model = store.createModel("notification");
+        model.name = "unknown-property";
+        model.schemaProbe = "must-not-become-a-column";
+
+        await expect(store.saveModel(model)).rejects.toThrow(
+            "Refusing to store unknown column notification.schemaProbe"
+        );
+
+        expect(await store.getAll("PRAGMA table_info('notification')")).toEqual(before);
+        expect(await store.getCell("SELECT COUNT(*) FROM notification WHERE name = ?", ["unknown-property"])).toBe(0);
+    });
+
+    test("does not add a missing known column while saving a model", async () => {
+        await store.exec("ALTER TABLE monitor DROP COLUMN ws_subprotocol");
+        const before = await store.getAll("PRAGMA table_info('monitor')");
+        const model = store.createModel("monitor");
+        model.import({ name: "missing-column", wsSubprotocol: "chat" });
+
+        await expect(store.saveModel(model)).rejects.toThrow("ws_subprotocol");
+
+        expect(await store.getAll("PRAGMA table_info('monitor')")).toEqual(before);
+        expect(await store.count("monitor", " name = ? ", ["missing-column"])).toBe(0);
+    });
+
+    test("loads a row with an unmapped column and refuses to save it without changing the row", async () => {
+        await store.exec("ALTER TABLE notification ADD COLUMN custom_note TEXT");
+        await store.exec("INSERT INTO notification (name, config, custom_note) VALUES (?, ?, ?)", [
+            "customized",
+            "{}",
+            "keep",
+        ]);
+        const before = await store.getAll("SELECT * FROM notification");
+        const loaded = (await store.findOne("notification", " name = ? ", ["customized"]))!;
+
+        expect(loaded.custom_note).toBe("keep");
+        loaded.name = "renamed";
+        await expect(store.saveModel(loaded)).rejects.toThrow(
+            "Refusing to store unknown column notification.custom_note"
+        );
+        expect(await store.getAll("SELECT * FROM notification")).toEqual(before);
     });
 
     test("registered model serializers preserve stored identifiers", () => {
-        expect(store.convertToBean("tag", { id: 7, name: "monitor_name", color: "#D97706" }).toJSON()).toEqual({
+        expect(store.hydrateModel("tag", { id: 7, name: "monitor_name", color: "#D97706" }).toJSON()).toEqual({
             id: 7,
             name: "monitor_name",
             color: "#D97706",
         });
         expect(
             store
-                .convertToBean("proxy", {
+                .hydrateModel("proxy", {
                     id: 8,
                     user_id: 3,
                     protocol: "http",
@@ -590,8 +709,8 @@ describe("Bun SQLite Redbean compatibility store", () => {
             1,
         ]);
 
-        const bean = store.dispense("monitor");
-        bean.import({
+        const model = store.createModel("monitor");
+        model.import({
             active: true,
             accepted_statuscodes_json: '["200-299"]',
             domainExpiryNotification: false,
@@ -616,7 +735,7 @@ describe("Bun SQLite Redbean compatibility store", () => {
             wsSubprotocol: "chat",
         });
 
-        const id = await store.store(bean);
+        const id = await store.saveModel(model);
         const columns = await store.getCol("SELECT name FROM pragma_table_info('monitor')");
 
         expect(columns.includes("ignoreTls")).toBe(false);
@@ -630,10 +749,10 @@ describe("Bun SQLite Redbean compatibility store", () => {
         expect(columns.includes("wsSubprotocol")).toBe(false);
         expect(columns.includes("ipFamily")).toBe(false);
 
-        const row = await store.getRow(
+        const row = (await store.getRow(
             "SELECT ignore_tls, expiry_notification, domain_expiry_notification, retry_interval, save_response, save_error_response, response_max_length, push_token, ws_subprotocol, ip_family FROM monitor WHERE id = ?",
             [id]
-        );
+        ))!;
         expect(Number(row.ignore_tls)).toBe(0);
         expect(Number(row.expiry_notification)).toBe(0);
         expect(Number(row.domain_expiry_notification)).toBe(0);
@@ -645,7 +764,7 @@ describe("Bun SQLite Redbean compatibility store", () => {
         expect(row.ws_subprotocol).toBe("chat");
         expect(row.ip_family).toBe("ipv4");
 
-        const loaded = await store.load("monitor", id);
+        const loaded = (await store.load("monitor", id)) as StoredModel<Monitor>;
         expect(loaded.getIgnoreTls()).toBe(false);
         expect(loaded.isEnabledExpiryNotification()).toBe(false);
         expect(loaded.domainExpiryNotification).toBe(false);
@@ -663,7 +782,7 @@ describe("Bun SQLite Redbean compatibility store", () => {
             ["Legacy mapping", "http", "http://127.0.0.1", 60, 20, 0, "1", '["200-299"]']
         );
 
-        const loaded = await store.findOne("monitor", " name = ? ", ["Legacy mapping"]);
+        const loaded = (await store.findOne("monitor", " name = ? ", ["Legacy mapping"])) as StoredModel<Monitor>;
 
         expect(loaded.ignore_tls).toBe(false);
         expect(loaded.ignoreTls).toBe(false);
@@ -704,11 +823,11 @@ describe("Bun SQLite Redbean compatibility store", () => {
             wsSubprotocol: "graphql-ws",
         };
 
-        const bean = store.dispense("monitor");
-        bean.import(createPayload);
-        const id = await store.store(bean);
+        const model = store.createModel("monitor");
+        model.import(createPayload);
+        const id = await store.saveModel(model);
 
-        const created = await store.load("monitor", id);
+        const created = (await store.load("monitor", id)) as StoredModel<Monitor>;
         expect(created.getIgnoreTls()).toBe(true);
         expect(created.isInvertKeyword()).toBe(true);
         expect(created.domainExpiryNotification).toBe(true);
@@ -729,9 +848,9 @@ describe("Bun SQLite Redbean compatibility store", () => {
             pushToken: "updated-token",
             wsSubprotocol: "json",
         });
-        await store.store(created);
+        await store.saveModel(created);
 
-        const updated = await store.load("monitor", id);
+        const updated = (await store.load("monitor", id)) as StoredModel<Monitor>;
         expect(updated.name).toBe("Updated round-trip monitor");
         expect(updated.getIgnoreTls()).toBe(false);
         expect(updated.pushToken).toBe("updated-token");

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import "@/server/model-registry";
+import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import APIKey from "@/server/model/api_key";
 import {
     sendAPIKeyList,
@@ -11,7 +11,7 @@ import {
     sendProxyList,
     sendRemoteBrowserList,
 } from "@/server/client";
-import { BunSQLiteRedbean } from "@/server/sqlite-core";
+import { SQLiteStore } from "@/server/sqlite-store";
 import { DockerHost } from "@/server/docker";
 import { Notification } from "@/server/notification";
 import { Proxy } from "@/server/proxy";
@@ -23,7 +23,7 @@ const directories = [];
 async function createStore() {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-user-resources-"));
     directories.push(directory);
-    const store = new BunSQLiteRedbean();
+    const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),

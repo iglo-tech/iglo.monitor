@@ -3,11 +3,12 @@ import { NotificationProviderRegistry, OPTIONAL_NOTIFICATION_PROVIDERS } from "@
 import DomainExpiry from "@/server/model/domain_expiry";
 import { createCloudflaredRuntime } from "@/server/socket-handlers/cloudflared-socket-handler";
 import { getWebpushVapidPublicKey } from "@/server/webpush-vapid";
-import { BunSQLiteRedbean } from "@/server/sqlite-core";
+import { SQLiteStore } from "@/server/sqlite-store";
+import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { Settings } from "@/server/settings";
 
 const settings = { get: async () => null };
-const store = new BunSQLiteRedbean();
+const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
 const server = { store, settings: new Settings(store), getUserAgent: () => "iglo.monitor compiled loader smoke" };
 const monitorRegistry = new MonitorRuntimeRegistry(server);
 const notificationRegistry = new NotificationProviderRegistry(settings);

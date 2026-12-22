@@ -3,14 +3,14 @@
 import type Heartbeat from "@/server/model/heartbeat";
 import type Monitor from "@/server/model/monitor";
 import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
-import type { BunSQLiteRedbean } from "@/server/sqlite-core";
+import type { SQLiteStore } from "@/server/sqlite-store";
 import type { Settings } from "@/server/settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { ConditionVariable } from "@/server/monitor-conditions/variables";
 import { defaultStringOperators } from "@/server/monitor-conditions/operators";
 
 type MonitorRuntimeServer = {
-    store: BunSQLiteRedbean;
+    store: SQLiteStore;
     settings: Settings;
     getUserAgent: () => string;
 };

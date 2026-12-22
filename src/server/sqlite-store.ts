@@ -1,24 +1,44 @@
 "use strict";
 
 import fs from "fs";
-import { BeanModel } from "@/server/bean-model";
-import { Database as BunDatabase } from "bun:sqlite";
+import { SQLiteModel, type StoredModel } from "@/server/sqlite-model";
+import { Database as BunDatabase, type SQLQueryBindings } from "bun:sqlite";
 import dayjs from "dayjs";
-import { beanForTable, filterStoreRow, normalizeRowForStore, registerModel } from "@/server/sqlite-model-mapping";
+import { filterStoreRow } from "@/db/schema/column-metadata";
+import {
+    hydrateModelFromRow,
+    normalizeRowForStore,
+    type ModelConstructor,
+    type ModelRow,
+} from "@/server/sqlite-model-hydration";
 import {
     addColumnIfMissing as addSchemaColumnIfMissing,
     columnExists as schemaColumnExists,
     createIndexIfMissing as createSchemaIndexIfMissing,
     runPendingUpgrades,
+    type SchemaMigration,
     type SQLiteTransaction,
     tableExists as schemaTableExists,
 } from "@/server/db-migrations";
 
-function normalizeSql(sql) {
+type SQLiteModelMapping = Readonly<Record<string, ModelConstructor>>;
+type SQLiteDatabase = Pick<BunDatabase, "query" | "run" | "close">;
+type DatabaseFactory = (sqlitePath: string, options: { create: boolean; strict: boolean }) => SQLiteDatabase;
+type StoreTransaction = SQLiteTransaction & Pick<SQLiteStore, "createModel" | "saveModel" | "deleteModel">;
+type QueueItem =
+    | { type: "transaction"; resolve: (transaction: StoreTransaction) => void; reject: (error: unknown) => void }
+    | {
+          type: "operation";
+          operation: () => unknown;
+          resolve: (value: unknown) => void;
+          reject: (error: unknown) => void;
+      };
+
+function normalizeSql(sql: string) {
     return sql.replace(/`/g, '"');
 }
 
-function conditionSql(condition) {
+function conditionSql(condition: string) {
     const trimmed = condition.trim();
     if (!trimmed) {
         return "";
@@ -29,20 +49,34 @@ function conditionSql(condition) {
     return ` WHERE ${condition}`;
 }
 
-type StoreTransaction = SQLiteTransaction & Pick<BunSQLiteRedbean, "dispense" | "store" | "trash">;
+function isMissingTableError(error: unknown) {
+    return error instanceof Error && error.message.includes("no such table");
+}
 
-class BunSQLiteRedbean {
-    #db = null;
-    #databaseFactory;
-    #poisonError = null;
-    sqlitePath = null;
+class SQLiteStore {
+    #db: SQLiteDatabase | null = null;
+    #databaseFactory: DatabaseFactory;
+    #modelMapping: SQLiteModelMapping;
+    #modelTables = new WeakMap<SQLiteModel, string>();
+    #poisonError: Error | null = null;
+    sqlitePath: string | null = null;
     dbConfig = { type: "sqlite" };
-    #transactionOwner = null;
-    #transactionQueue = [];
+    #transactionOwner: symbol | null = null;
+    #transactionQueue: QueueItem[] = [];
     #processingQueue = false;
 
-    constructor({ databaseFactory = (sqlitePath, options) => new BunDatabase(sqlitePath, options) } = {}) {
+    constructor({
+        modelMapping,
+        databaseFactory = (sqlitePath, options) => new BunDatabase(sqlitePath, options),
+    }: {
+        modelMapping: SQLiteModelMapping;
+        databaseFactory?: DatabaseFactory;
+    }) {
+        if (!modelMapping || typeof modelMapping !== "object") {
+            throw new TypeError("SQLiteStore requires an explicit model mapping");
+        }
         this.#databaseFactory = databaseFactory;
+        this.#modelMapping = Object.freeze({ ...modelMapping });
     }
 
     isOpen() {
@@ -59,7 +93,15 @@ class BunSQLiteRedbean {
         return this.#db;
     }
 
-    async connect({ sqlitePath, templatePath, testMode = false }) {
+    async connect({
+        sqlitePath,
+        templatePath,
+        testMode = false,
+    }: {
+        sqlitePath: string;
+        templatePath: string;
+        testMode?: boolean;
+    }) {
         if (this.#poisonError) {
             throw this.#poisonError;
         }
@@ -87,9 +129,9 @@ class BunSQLiteRedbean {
         }
     }
 
-    #createSchemaMigrationHandle() {
+    #createSchemaMigrationHandle(): { handle: SchemaMigration; finish: () => void } {
         let active = true;
-        const run = (operation) => {
+        const run = <Result>(operation: (db: SQLiteDatabase) => Result) => {
             if (!active) {
                 throw new Error("Schema migration has finished");
             }
@@ -97,7 +139,8 @@ class BunSQLiteRedbean {
         };
         return {
             handle: {
-                exec: (sql, params = []) => run((db) => db.query(normalizeSql(sql)).run(...params)),
+                exec: (sql: string, params: unknown[] = []) =>
+                    run((db) => db.query(normalizeSql(sql)).run(...(params as SQLQueryBindings[]))),
                 hasTable: (table) => run((db) => schemaTableExists(db, table)),
                 hasColumn: (table, column) => run((db) => schemaColumnExists(db, table, column)),
                 addColumnIfMissing: (table, column, type) =>
@@ -108,10 +151,6 @@ class BunSQLiteRedbean {
                 active = false;
             },
         };
-    }
-
-    async addColumnIfMissing(table, column, type) {
-        return this.#runDatabaseOperation(null, () => addSchemaColumnIfMissing(this.#database(), table, column, type));
     }
 
     async close() {
@@ -131,32 +170,38 @@ class BunSQLiteRedbean {
         }
     }
 
-    #beanForTable(table, row = {}) {
-        const bean = beanForTable(table, row);
-        Object.defineProperty(bean, "__store", { value: this, configurable: true });
-        return bean;
+    #modelForTable(table: string, row: ModelRow = {}) {
+        const Model = this.#modelMapping[table] || SQLiteModel;
+        const model = hydrateModelFromRow(Model, table, row);
+        this.#modelTables.set(model, table);
+        return model;
     }
 
-    dispense(table) {
-        return this.#beanForTable(table);
+    createModel(table: string) {
+        return this.#modelForTable(table);
     }
 
-    convertToBean(table, row = {}) {
-        return this.#beanForTable(table, row);
+    hydrateModel(table: string, row: ModelRow = {}) {
+        return this.#modelForTable(table, row);
     }
 
-    convertToBeans(table, rows = []) {
-        return rows.map((row) => this.#beanForTable(table, row));
+    hydrateModels(table: string, rows: ModelRow[] = []) {
+        return rows.map((row) => this.#modelForTable(table, row));
     }
 
-    #store(bean) {
-        const table = bean.__table;
+    #tableForModel(model: SQLiteModel, operation: string) {
+        const table = this.#modelTables.get(model);
         if (!table) {
-            throw new Error("Cannot store bean without table metadata");
+            throw new Error(`Cannot ${operation} model that is not owned by this SQLite store`);
         }
+        return table;
+    }
 
-        let row = {};
-        for (const [key, value] of Object.entries(bean)) {
+    #saveModel(model: SQLiteModel) {
+        const table = this.#tableForModel(model, "save");
+
+        let row: ModelRow = {};
+        for (const [key, value] of Object.entries(model)) {
             if (key === "id" || key.startsWith("_") || typeof value === "function") {
                 continue;
             }
@@ -166,115 +211,84 @@ class BunSQLiteRedbean {
         row = filterStoreRow(table, row);
 
         const columns = Object.keys(row);
-        if (bean.id) {
+        if (model.id) {
             if (columns.length > 0) {
                 const assignments = columns.map((column) => `"${column}" = ?`).join(", ");
-                try {
-                    this.#exec(`UPDATE "${table}" SET ${assignments} WHERE id = ?`, [
-                        ...columns.map((column) => row[column]),
-                        bean.id,
-                    ]);
-                } catch (error) {
-                    if (!String(error.message).includes("no such column")) {
-                        throw error;
-                    }
-                    for (const column of columns) {
-                        addSchemaColumnIfMissing(this.#database(), table, column);
-                    }
-                    this.#exec(`UPDATE "${table}" SET ${assignments} WHERE id = ?`, [
-                        ...columns.map((column) => row[column]),
-                        bean.id,
-                    ]);
-                }
+                this.#exec(`UPDATE "${table}" SET ${assignments} WHERE id = ?`, [
+                    ...columns.map((column) => row[column]),
+                    model.id,
+                ]);
             }
-            return bean.id;
+            return model.id;
         }
 
         if (columns.length === 0) {
             const result = this.#database().query(`INSERT INTO "${table}" DEFAULT VALUES`).run();
-            bean.id = Number(result.lastInsertRowid);
-            return bean.id;
+            model.id = Number(result.lastInsertRowid);
+            return model.id;
         }
 
         const placeholders = columns.map(() => "?").join(", ");
-        let result;
-        try {
-            result = this.#database()
-                .query(
-                    `INSERT INTO "${table}" (${columns.map((column) => `"${column}"`).join(", ")}) VALUES (${placeholders})`
-                )
-                .run(...columns.map((column) => row[column]));
-        } catch (error) {
-            if (!String(error.message).includes("no column named")) {
-                throw error;
-            }
-            for (const column of columns) {
-                addSchemaColumnIfMissing(this.#database(), table, column);
-            }
-            result = this.#database()
-                .query(
-                    `INSERT INTO "${table}" (${columns.map((column) => `"${column}"`).join(", ")}) VALUES (${placeholders})`
-                )
-                .run(...columns.map((column) => row[column]));
-        }
-        bean.id = Number(result.lastInsertRowid);
-        return bean.id;
+        const result = this.#database()
+            .query(
+                `INSERT INTO "${table}" (${columns.map((column) => `"${column}"`).join(", ")}) VALUES (${placeholders})`
+            )
+            .run(...columns.map((column) => row[column] as SQLQueryBindings));
+        model.id = Number(result.lastInsertRowid);
+        return model.id;
     }
 
-    async store(bean) {
-        return this.#runDatabaseOperation(null, () => this.#store(bean));
+    async saveModel(model: SQLiteModel) {
+        return this.#runDatabaseOperation(null, () => this.#saveModel(model));
     }
 
-    #trash(bean) {
-        const table = bean.__table;
-        if (!table) {
-            throw new Error("Cannot trash bean without table metadata");
-        }
-        if (bean.id) {
-            this.#exec(`DELETE FROM "${table}" WHERE id = ?`, [bean.id]);
-            bean.id = 0;
+    #deleteModel(model: SQLiteModel) {
+        const table = this.#tableForModel(model, "delete");
+        if (model.id) {
+            this.#exec(`DELETE FROM "${table}" WHERE id = ?`, [model.id]);
+            model.id = 0;
         }
     }
 
-    async trash(bean) {
-        return this.#runDatabaseOperation(null, () => this.#trash(bean));
+    async deleteModel(model: SQLiteModel) {
+        return this.#runDatabaseOperation(null, () => this.#deleteModel(model));
     }
 
-    #exec(sql, params: unknown[] = []) {
+    #exec(sql: string, params: unknown[] = []) {
         this.#database()
             .query(normalizeSql(sql))
-            .run(...params);
+            .run(...(params as SQLQueryBindings[]));
     }
 
-    #getAll(sql, params: unknown[] = []) {
+    #getAll(sql: string, params: unknown[] = []) {
         try {
             return this.#database()
-                .query(normalizeSql(sql))
-                .all(...params);
+                .query<ModelRow, SQLQueryBindings[]>(normalizeSql(sql))
+                .all(...(params as SQLQueryBindings[]));
         } catch (error) {
-            if (String(error.message).includes("no such table")) {
+            if (isMissingTableError(error)) {
                 return [];
             }
             throw error;
         }
     }
 
-    #getRow(sql, params: unknown[] = []) {
+    #getRow(sql: string, params: unknown[] = []) {
         try {
             return (
                 this.#database()
-                    .query(normalizeSql(sql))
-                    .get(...params) || null
+                    .query<ModelRow, SQLQueryBindings[]>(normalizeSql(sql))
+                    .get(...(params as SQLQueryBindings[])) || null
             );
         } catch (error) {
-            if (String(error.message).includes("no such table")) {
+            if (isMissingTableError(error)) {
                 return null;
             }
             throw error;
         }
     }
 
-    #getCell(sql, params: unknown[] = []) {
+    #getCell(sql: string, params: unknown[] = []) {
         const row = this.#getRow(sql, params);
         if (!row) {
             return null;
@@ -282,85 +296,85 @@ class BunSQLiteRedbean {
         return row[Object.keys(row)[0]];
     }
 
-    #getCol(sql, params = []) {
+    #getCol(sql: string, params: unknown[] = []) {
         const rows = this.#getAll(sql, params);
         return rows.map((row) => row[Object.keys(row)[0]]);
     }
 
-    #getAssoc(sql, params = []) {
+    #getAssoc(sql: string, params: unknown[] = []) {
         const rows = this.#getAll(sql, params);
-        const result = {};
+        const result: ModelRow = {};
         for (const row of rows) {
             const keys = Object.keys(row);
-            result[row[keys[0]]] = row[keys[1]];
+            result[String(row[keys[0]])] = row[keys[1]];
         }
         return result;
     }
 
-    #find(table, condition = "", params: unknown[] = []) {
+    #find(table: string, condition = "", params: unknown[] = []) {
         const rows = this.#getAll(`SELECT * FROM "${table}" ${conditionSql(condition)}`, params);
-        return rows.map((row) => this.#beanForTable(table, row));
+        return rows.map((row) => this.#modelForTable(table, row) as StoredModel);
     }
 
-    #findOne(table, condition = "", params: unknown[] = []) {
+    #findOne(table: string, condition = "", params: unknown[] = []) {
         const row = this.#getRow(`SELECT * FROM "${table}" ${conditionSql(condition)} LIMIT 1`, params);
-        return row ? this.#beanForTable(table, row) : null;
+        return row ? (this.#modelForTable(table, row) as StoredModel) : null;
     }
 
-    async exec(sql, params: unknown[] = []) {
+    async exec(sql: string, params: unknown[] = []) {
         return this.#runDatabaseOperation(null, () => this.#exec(sql, params));
     }
 
-    async getAll(sql, params: unknown[] = []) {
+    async getAll(sql: string, params: unknown[] = []) {
         return this.#runDatabaseOperation(null, () => this.#getAll(sql, params));
     }
 
-    async getRow(sql, params: unknown[] = []) {
+    async getRow(sql: string, params: unknown[] = []) {
         return this.#runDatabaseOperation(null, () => this.#getRow(sql, params));
     }
 
-    async getCell(sql, params = []) {
+    async getCell(sql: string, params: unknown[] = []) {
         return this.#runDatabaseOperation(null, () => this.#getCell(sql, params));
     }
 
-    async getCol(sql, params = []) {
+    async getCol(sql: string, params: unknown[] = []) {
         return this.#runDatabaseOperation(null, () => this.#getCol(sql, params));
     }
 
-    async getAssoc(sql, params = []) {
+    async getAssoc(sql: string, params: unknown[] = []) {
         return this.#runDatabaseOperation(null, () => this.#getAssoc(sql, params));
     }
 
-    async find(table, condition = "", params: unknown[] = []) {
+    async find(table: string, condition = "", params: unknown[] = []) {
         return this.#runDatabaseOperation(null, () => this.#find(table, condition, params));
     }
 
-    async findAll(table, condition = "", params: unknown[] = []) {
+    async findAll(table: string, condition = "", params: unknown[] = []) {
         return this.#runDatabaseOperation(null, () => this.#find(table, condition, params));
     }
 
-    async findOne(table, condition = "", params: unknown[] = []) {
+    async findOne(table: string, condition = "", params: unknown[] = []) {
         return this.#runDatabaseOperation(null, () => this.#findOne(table, condition, params));
     }
 
-    async load(table, id) {
+    async load(table: string, id: unknown) {
         return this.#runDatabaseOperation(null, () => this.#findOne(table, " id = ? ", [id]));
     }
 
-    async count(table, condition = "", params = []) {
+    async count(table: string, condition = "", params: unknown[] = []) {
         return this.#runDatabaseOperation(null, () =>
             Number(this.#getCell(`SELECT COUNT(*) FROM "${table}"${conditionSql(condition)}`, params))
         );
     }
 
-    async hasTable(table) {
+    async hasTable(table: string) {
         return this.#runDatabaseOperation(
             null,
             () => !!this.#getCell("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", [table])
         );
     }
 
-    #runDatabaseOperation(owner, operation) {
+    #runDatabaseOperation<Result>(owner: symbol | null, operation: () => Result): Result | Promise<Result> {
         if (this.#poisonError) {
             throw this.#poisonError;
         }
@@ -375,8 +389,13 @@ class BunSQLiteRedbean {
             return operation();
         }
 
-        return new Promise((resolve, reject) => {
-            this.#transactionQueue.push({ type: "operation", operation, resolve, reject });
+        return new Promise<Result>((resolve, reject) => {
+            this.#transactionQueue.push({
+                type: "operation",
+                operation,
+                resolve: resolve as (value: unknown) => void,
+                reject,
+            });
             this.#drainTransactionQueue();
         });
     }
@@ -419,13 +438,13 @@ class BunSQLiteRedbean {
             });
     }
 
-    #rejectTransactionQueue(error) {
+    #rejectTransactionQueue(error: unknown) {
         for (const item of this.#transactionQueue.splice(0)) {
             item.reject(error);
         }
     }
 
-    #quarantine(error) {
+    #quarantine(error: unknown) {
         const db = this.#db;
         this.#db = null;
         this.#transactionOwner = null;
@@ -441,13 +460,13 @@ class BunSQLiteRedbean {
 
     #createTransaction(owner: symbol): StoreTransaction {
         let finished = false;
-        const run = (operation) => {
+        const run = <Result>(operation: () => Result) => {
             if (finished) {
                 throw new Error("Transaction has finished");
             }
             return this.#runDatabaseOperation(owner, operation);
         };
-        const finish = async (command) => {
+        const finish = async (command: "COMMIT" | "ROLLBACK") => {
             if (finished) {
                 return;
             }
@@ -487,15 +506,15 @@ class BunSQLiteRedbean {
             release();
         };
         return {
-            exec: async (sql, params = []) => run(() => this.#exec(sql, params)),
-            getAll: async (sql, params = []) => run(() => this.#getAll(sql, params)),
-            getRow: async (sql, params = []) => run(() => this.#getRow(sql, params)),
-            getCell: async (sql, params = []) => run(() => this.#getCell(sql, params)),
+            exec: async (sql: string, params: unknown[] = []) => run(() => this.#exec(sql, params)),
+            getAll: async (sql: string, params: unknown[] = []) => run(() => this.#getAll(sql, params)),
+            getRow: async (sql: string, params: unknown[] = []) => run(() => this.#getRow(sql, params)),
+            getCell: async (sql: string, params: unknown[] = []) => run(() => this.#getCell(sql, params)),
             hasTable: async (table) =>
                 run(() => !!this.#getCell("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", [table])),
-            dispense: (table) => this.dispense(table),
-            store: async (bean) => run(() => this.#store(bean)),
-            trash: async (bean) => run(() => this.#trash(bean)),
+            createModel: (table) => this.createModel(table),
+            saveModel: async (model) => run(() => this.#saveModel(model)),
+            deleteModel: async (model) => run(() => this.#deleteModel(model)),
             commit: () => finish("COMMIT"),
             rollback: () => finish("ROLLBACK"),
         };
@@ -512,13 +531,13 @@ class BunSQLiteRedbean {
         });
     }
 
-    isoDateTime(value = dayjs.utc()) {
+    isoDateTime(value: dayjs.ConfigType = dayjs.utc()) {
         return dayjs(value).utc().format("YYYY-MM-DD HH:mm:ss");
     }
 
-    isoDateTimeMillis(value = dayjs.utc()) {
+    isoDateTimeMillis(value: dayjs.ConfigType = dayjs.utc()) {
         return dayjs(value).utc().format("YYYY-MM-DD HH:mm:ss.SSS");
     }
 }
 
-export { BeanModel, BunSQLiteRedbean, registerModel };
+export { SQLiteStore };

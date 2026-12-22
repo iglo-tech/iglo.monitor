@@ -62,22 +62,17 @@ type HttpMonitor = {
     oauth_scopes?: string | null;
     oauth_audience?: string | null;
     oauth_auth_method?: string;
-    __store?: unknown;
     getAcceptedStatuscodes(): string[];
     getIgnoreTls(): boolean;
     isInvertKeyword(): boolean;
     isEnabledExpiryNotification(): boolean;
     getSaveResponse(): boolean;
     getSaveErrorResponse(): boolean;
-    saveResponseData(bean: HttpHeartbeat, data: unknown): Promise<void>;
+    saveResponseData(model: HttpHeartbeat, data: unknown): Promise<void>;
     handleTlsInfo(tlsInfo: unknown, providerRegistry: unknown, settings: unknown, store: unknown): Promise<void>;
 };
 
-async function assertFetchHttpTransportSupported(
-    monitor: HttpMonitor,
-    options: HttpRequestOptions = {},
-    store: unknown = monitor.__store
-) {
+async function assertFetchHttpTransportSupported(monitor: HttpMonitor, options: HttpRequestOptions, store: unknown) {
     if (monitor.auth_method === "ntlm") {
         throw new Error("NTLM monitor authentication is not supported by the Bun fetch HTTP client");
     }
@@ -171,8 +166,8 @@ async function makeOAuthClientCredentialsRequest(monitor: HttpMonitor, timeout =
     return oAuthAccessToken;
 }
 
-async function checkHttpMonitor(monitor: HttpMonitor, bean: HttpHeartbeat, store: unknown, server: HttpServer) {
-    // Do not do any queries/high loading things before the "bean.ping"
+async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, store: unknown, server: HttpServer) {
+    // Do not do any queries/high loading things before the "model.ping"
     let startTime = dayjs().valueOf();
     const deadline = startTime + monitor.timeout * 1000;
     const remainingTimeout = () => {
@@ -278,8 +273,8 @@ async function checkHttpMonitor(monitor: HttpMonitor, bean: HttpHeartbeat, store
     // Make Request
     let res = await makeHttpMonitorRequest(monitor, options, false, deadline);
 
-    bean.msg = `${res.status} - ${res.statusText}`;
-    bean.ping = dayjs().valueOf() - startTime;
+    model.msg = `${res.status} - ${res.statusText}`;
+    model.ping = dayjs().valueOf() - startTime;
 
     // Bun fetch does not expose peer certificates, so inspect TLS separately when needed.
     if (monitor.isEnabledExpiryNotification()) {
@@ -300,7 +295,7 @@ async function checkHttpMonitor(monitor: HttpMonitor, bean: HttpHeartbeat, store
 
     // in the frontend, the save response is only shown if the saveErrorResponse is set
     if (monitor.getSaveResponse() && monitor.getSaveErrorResponse()) {
-        await monitor.saveResponseData(bean, res.data);
+        await monitor.saveResponseData(model, res.data);
     }
 
     // eslint-disable-next-line eqeqeq
@@ -309,7 +304,7 @@ async function checkHttpMonitor(monitor: HttpMonitor, bean: HttpHeartbeat, store
     }
 
     if (monitor.type === "http") {
-        bean.status = UP;
+        model.status = UP;
     } else if (monitor.type === "keyword") {
         let data = res.data;
 
@@ -320,14 +315,16 @@ async function checkHttpMonitor(monitor: HttpMonitor, bean: HttpHeartbeat, store
 
         let keywordFound = data.includes(monitor.keyword);
         if (keywordFound === !monitor.isInvertKeyword()) {
-            bean.msg += ", keyword " + (keywordFound ? "is" : "not") + " found";
-            bean.status = UP;
+            model.msg += ", keyword " + (keywordFound ? "is" : "not") + " found";
+            model.status = UP;
         } else {
             data = data.replace(/<[^>]*>?|[\n\r]|\s+/gm, " ").trim();
             if (data.length > 50) {
                 data = data.substring(0, 47) + "...";
             }
-            throw new Error(bean.msg + ", but keyword is " + (keywordFound ? "present" : "not") + " in [" + data + "]");
+            throw new Error(
+                model.msg + ", but keyword is " + (keywordFound ? "present" : "not") + " in [" + data + "]"
+            );
         }
     } else if (monitor.type === "json-query") {
         let data = res.data;
@@ -341,8 +338,8 @@ async function checkHttpMonitor(monitor: HttpMonitor, bean: HttpHeartbeat, store
         );
 
         if (status) {
-            bean.status = UP;
-            bean.msg = `JSON query passes (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
+            model.status = UP;
+            model.msg = `JSON query passes (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
         } else {
             throw new Error(
                 `JSON query does not pass (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`

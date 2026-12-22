@@ -26,7 +26,8 @@ import { genSecret } from "@/util/random";
 import type { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { Settings } from "@/server/settings";
-import type { BunSQLiteRedbean } from "@/server/sqlite-core";
+import type { StoredModel } from "@/server/sqlite-model";
+import type { SQLiteStore } from "@/server/sqlite-store";
 import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import type { createVersionChecker } from "@/server/check-version";
 import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
@@ -58,7 +59,7 @@ const twoFAVerifyOptions = {
     time: 30,
 };
 
-async function consumeTwoFAToken(store: BunSQLiteRedbean, userID: number, token: string) {
+async function consumeTwoFAToken(store: SQLiteStore, userID: number, token: string) {
     return !!(await store.getRow(
         `
             UPDATE user
@@ -78,7 +79,7 @@ export function clearTwoFAState(socket: TwoFAState) {
 
 export function authSocketHandler(
     socket: AuthSocket,
-    store: BunSQLiteRedbean,
+    store: SQLiteStore,
     server: Pick<IgloMonitorServer, "getClientIP" | "sendMonitorList" | "sendMaintenanceList"> & {
         jwtSecret: string;
         monitorTypeList: MonitorRuntimeRegistry["monitorTypeList"];
@@ -293,7 +294,7 @@ export function authSocketHandler(
             }
             await doubleCheckPassword(store, socket, currentPassword);
 
-            let user = await store.findOne("user", " id = ? AND active = 1 ", [socket.userID]);
+            let user = (await store.findOne("user", " id = ? AND active = 1 ", [socket.userID])) as StoredModel;
 
             if (user.twofa_status === 0) {
                 let newSecret = genSecret();
@@ -413,7 +414,7 @@ export function authSocketHandler(
             }
             await doubleCheckPassword(store, socket, currentPassword);
 
-            let user = await store.findOne("user", " id = ? AND active = 1 ", [socket.userID]);
+            let user = (await store.findOne("user", " id = ? AND active = 1 ", [socket.userID])) as StoredModel;
             if (!socket.pendingTwoFASecret) {
                 throw new Error("Prepare 2FA before verifying a token");
             }
@@ -448,7 +449,7 @@ export function authSocketHandler(
         try {
             checkLogin(socket);
 
-            let user = await store.findOne("user", " id = ? AND active = 1 ", [socket.userID]);
+            let user = (await store.findOne("user", " id = ? AND active = 1 ", [socket.userID])) as StoredModel;
 
             if (user.twofa_status === 1) {
                 callback({
