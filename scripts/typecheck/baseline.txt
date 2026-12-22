@@ -359,7 +359,6 @@ test/backend-test/gamedig-map.test.ts	0	nocheck
 test/backend-test/globalping.test.ts	0	nocheck
 test/backend-test/heartbeat-data-plane.test.ts	0	nocheck
 test/backend-test/http-client.test.ts	0	nocheck
-test/backend-test/import-boundaries.test.ts	10
 test/backend-test/maintenance.test.ts	0	nocheck
 test/backend-test/monitor-conditions/evaluator.test.ts	0	nocheck
 test/backend-test/monitor-conditions/expressions.test.ts	0	nocheck
