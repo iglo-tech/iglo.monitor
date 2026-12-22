@@ -227,14 +227,6 @@ const loginRateLimiter = new CredentialRateLimiter({
     errorMessage: "Too frequently, try again later.",
 });
 
-const apiRateLimiter = new CredentialRateLimiter({
-    tokensPerInterval: 60,
-    sourceTokensPerInterval: 600,
-    interval: "minute",
-    fireImmediately: true,
-    errorMessage: "Too frequently, try again later.",
-});
-
 const twoFaRateLimiter = new KeyedRateLimiter({
     tokensPerInterval: 30,
     interval: "minute",
@@ -242,4 +234,4 @@ const twoFaRateLimiter = new KeyedRateLimiter({
     errorMessage: "Too frequently, try again later.",
 });
 
-export { CredentialRateLimiter, TokenBucket, KeyedRateLimiter, loginRateLimiter, apiRateLimiter, twoFaRateLimiter };
+export { CredentialRateLimiter, TokenBucket, KeyedRateLimiter, loginRateLimiter, twoFaRateLimiter };

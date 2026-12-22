@@ -7,7 +7,7 @@ import path from "node:path";
 import { Database as BunDatabase } from "bun:sqlite";
 import { applySqlFile } from "@/db/schema/sql-utils";
 import { BunSQLiteRedbean } from "@/server/sqlite-core";
-import { SCHEMA_VERSION_KEY, getSchemaVersion } from "@/server/db-migrations";
+import { LATEST_SCHEMA_VERSION, SCHEMA_VERSION_KEY, getSchemaVersion } from "@/server/db-migrations";
 
 const projectRoot = path.join(import.meta.dirname, "../..");
 const baselineFixturePath = path.join(import.meta.dirname, "fixtures/upstream-kuma-baseline.sql");
@@ -71,10 +71,10 @@ describe("Upstream Kuma upgrade", () => {
     });
 
     test("001-upstream-baseline migrates upstream Kuma data and sets schema version", async () => {
-        expect(await getSchemaVersion(store)).toBe(1);
+        expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
 
         const schemaVersion = await store.getCell('SELECT value FROM setting WHERE "key" = ?', [SCHEMA_VERSION_KEY]);
-        expect(schemaVersion).toBe("1");
+        expect(schemaVersion).toBe(String(LATEST_SCHEMA_VERSION));
 
         const gamedigGame = await store.getCell("SELECT game FROM monitor WHERE name = ?", ["GameDig TF2"]);
         expect(gamedigGame).toBe("teamfortress2");
@@ -83,17 +83,6 @@ describe("Upstream Kuma upgrade", () => {
             "SNMP monitor",
         ]);
         expect(snmpOperator).toBe("==");
-
-        const analyticsId = await store.getCell("SELECT analytics_id FROM status_page WHERE slug = ?", ["default"]);
-        expect(analyticsId).toBe("G-LEGACY");
-
-        const analyticsType = await store.getCell("SELECT analytics_type FROM status_page WHERE slug = ?", ["default"]);
-        expect(analyticsType).toBe("google");
-
-        const refreshInterval = await store.getCell("SELECT auto_refresh_interval FROM status_page WHERE slug = ?", [
-            "default",
-        ]);
-        expect(refreshInterval).toBe(120);
 
         expect(
             await store.getAll("SELECT id, name, active, user_id, is_default, config FROM notification ORDER BY id")
@@ -155,7 +144,7 @@ describe("Upstream Kuma Knex end-state", () => {
     });
 
     test("001-upstream-baseline runs when marker columns exist but the schema-version setting is absent", async () => {
-        expect(await getSchemaVersion(store)).toBe(1);
+        expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
 
         const gamedigGame = await store.getCell("SELECT game FROM monitor WHERE name = ?", ["GameDig TF2"]);
         expect(gamedigGame).toBe("teamfortress2");
@@ -196,7 +185,7 @@ describe("Fresh iglo.monitor template", () => {
         fs.copyFileSync(templatePath, dbPath);
 
         const beforeVersion = readSettingValue(dbPath, SCHEMA_VERSION_KEY);
-        expect(beforeVersion).toBe("1");
+        expect(beforeVersion).toBe(String(LATEST_SCHEMA_VERSION));
 
         const beforeUserCount = readUserCount(dbPath);
 
@@ -207,7 +196,7 @@ describe("Fresh iglo.monitor template", () => {
             testMode: true,
         });
 
-        expect(await getSchemaVersion(store)).toBe(1);
+        expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
         expect(await store.count("user")).toBe(beforeUserCount);
         expect(await store.count("notification")).toBe(0);
     });

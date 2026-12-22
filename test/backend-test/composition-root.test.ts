@@ -7,12 +7,10 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import "@/server/model-registry";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
-import StatusPage from "@/server/model/status_page";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { BunSQLiteRedbean } from "@/server/sqlite-core";
 import { Settings } from "@/server/settings";
 import { UP } from "@/constants";
-import { createResponseCache } from "@/server/bun-response";
 
 const runtimes = [];
 
@@ -27,7 +25,6 @@ async function createRuntime(name, timezone, trustProxy) {
     const settings = new Settings(store);
     const server = new IgloMonitorServer(store, settings);
     const heartbeatData = new HeartbeatDataPlane(store);
-    const responseCache = createResponseCache();
     const emissions = [];
     const scheduled = [];
     server.environmentTimezone = undefined;
@@ -51,16 +48,12 @@ async function createRuntime(name, timezone, trustProxy) {
         "INSERT INTO maintenance (id, title, description, user_id, active, strategy, start_time, end_time, weekdays, days_of_month, timezone, duration) VALUES (1, ?, '', 1, 0, 'manual', '00:00', '00:00', '[]', '[]', 'SAME_AS_SERVER', 0)",
         [`${name}-maintenance`]
     );
-    await store.exec("INSERT INTO status_page (id, slug, title, icon, theme) VALUES (1, ?, ?, '/icon.svg', 'light')", [
-        `${name}-status`,
-        `${name}-status`,
-    ]);
     await settings.set("serverTimezone", timezone, "general");
     await settings.set("trustProxy", trustProxy, "general");
     await settings.set("primaryBaseURL", `https://${name}.example`, "general");
     await settings.set("apiKey", `${name}-token`, "general");
 
-    const runtime = { directory, emissions, heartbeatData, name, responseCache, scheduled, server, settings, store };
+    const runtime = { directory, emissions, heartbeatData, name, scheduled, server, settings, store };
     runtimes.push(runtime);
     return runtime;
 }
@@ -147,41 +140,24 @@ describe("explicit composition root", () => {
         firstMonitor.scheduleHeartbeat = (_callback, delay) => first.scheduled.push(delay);
         secondMonitor.scheduleHeartbeat = (_callback, delay) => second.scheduled.push(delay);
         await Promise.all([
-            firstMonitor.start(first.server.io, first.heartbeatData, first.server, undefined, first.responseCache),
-            secondMonitor.start(second.server.io, second.heartbeatData, second.server, undefined, second.responseCache),
+            firstMonitor.start(first.server.io, first.heartbeatData, first.server),
+            secondMonitor.start(second.server.io, second.heartbeatData, second.server),
         ]);
         expect(first.scheduled).toEqual([60_000]);
         expect(second.scheduled).toEqual([60_000]);
 
-        await Promise.all([
-            first.server.loadMaintenanceList(first.responseCache),
-            second.server.loadMaintenanceList(second.responseCache),
-        ]);
+        await Promise.all([first.server.loadMaintenanceList(), second.server.loadMaintenanceList()]);
         await Promise.all([
             first.server.sendMonitorList({ userID: 1 }),
             second.server.sendMonitorList({ userID: 1 }),
             first.server.sendMaintenanceListByUserID(1),
             second.server.sendMaintenanceListByUserID(1),
-            StatusPage.sendStatusPageList(
-                first.store,
-                first.server.io,
-                { userID: 1 },
-                first.server.statusPageDomainMappingList
-            ),
-            StatusPage.sendStatusPageList(
-                second.store,
-                second.server.io,
-                { userID: 1 },
-                second.server.statusPageDomainMappingList
-            ),
         ]);
         expect(JSON.stringify(first.emissions)).toContain("first-monitor");
         expect(JSON.stringify(first.emissions)).toContain("first-maintenance");
-        expect(JSON.stringify(first.emissions)).toContain("first-status");
         expect(JSON.stringify(first.emissions)).not.toContain("second-");
         expect(JSON.stringify(second.emissions)).toContain("second-monitor");
         expect(JSON.stringify(second.emissions)).toContain("second-maintenance");
-        expect(JSON.stringify(second.emissions)).toContain("second-status");
         expect(JSON.stringify(second.emissions)).not.toContain("first-");
 
         const [firstDns, secondDns, firstSmtp, secondSmtp] = await Promise.all([

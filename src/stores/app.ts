@@ -4,11 +4,10 @@ import { watch } from "vue";
 import { useToast } from "vue-toastification";
 import jwtDecode from "@/util/jwt-decode";
 import { createEventEmitter } from "@/util/event-emitter";
-import { getSocket, initSocket, noSocketIOPages, socketEmit } from "@/composables/useSocket";
+import { getSocket, initSocket, socketEmit } from "@/composables/useSocket";
 import { updateFaviconBadge } from "@/util/favicon-badge";
-import { getDevApiBaseURL } from "@/util/dev-api-base";
+import { getDevBaseURL } from "@/util/dev-base-url";
 import { i18n } from "@/i18n";
-import { router } from "@/router";
 
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
 
@@ -43,8 +42,6 @@ export const useAppStore = defineStore("app", {
         notificationList: [],
         dockerHostList: [],
         remoteBrowserList: [],
-        statusPageListLoaded: false,
-        statusPageList: [],
         proxyList: [],
         connectionErrorMsg: "",
         showReverseProxyGuide: true,
@@ -56,7 +53,6 @@ export const useAppStore = defineStore("app", {
             errorMessage: "",
             currentPassword: "",
         },
-        publicGroupList: [],
         emitter: createEventEmitter(),
     }),
 
@@ -159,36 +155,13 @@ export const useAppStore = defineStore("app", {
             return result;
         },
 
-        publicMonitorList(state) {
-            const result = {};
-
-            for (const group of state.publicGroupList) {
-                for (const monitor of group.monitorList) {
-                    result[monitor.id] = monitor;
-                }
-            }
-            return result;
-        },
-
-        publicLastHeartbeatList() {
-            const result = {};
-
-            for (const monitorID in this.publicMonitorList) {
-                if (this.lastHeartbeatList[monitorID]) {
-                    result[monitorID] = this.lastHeartbeatList[monitorID];
-                }
-            }
-
-            return result;
-        },
-
         baseURL(state) {
             if (state.info.primaryBaseURL) {
                 return state.info.primaryBaseURL;
             }
 
             if (env === "development" || localStorage.dev === "dev") {
-                return getDevApiBaseURL();
+                return getDevBaseURL();
             }
             return location.protocol + "//" + location.host;
         },
@@ -200,8 +173,8 @@ export const useAppStore = defineStore("app", {
             this.connectionErrorMsg = `${t("Cannot connect to the socket server.")} ${t("Reconnecting...")}`;
         },
 
-        initSocketIO(bypass = false) {
-            initSocket(this, bypass);
+        initSocketIO() {
+            initSocket(this);
         },
 
         assignMonitorUrlParser(data) {
@@ -368,16 +341,8 @@ export const useAppStore = defineStore("app", {
             socketEmit("addMonitorMaintenance", maintenanceID, monitors, callback);
         },
 
-        addMaintenanceStatusPage(maintenanceID, statusPages, callback) {
-            socketEmit("addMaintenanceStatusPage", maintenanceID, statusPages, callback);
-        },
-
         getMonitorMaintenance(maintenanceID, callback) {
             socketEmit("getMonitorMaintenance", maintenanceID, callback);
-        },
-
-        getMaintenanceStatusPage(maintenanceID, callback) {
-            socketEmit("getMaintenanceStatusPage", maintenanceID, callback);
         },
 
         deleteMonitor(monitorID, deleteChildren, callback) {
@@ -463,21 +428,6 @@ export function initAppStoreWatchers() {
         () => store.remember,
         (remember) => {
             localStorage.remember = remember ? "1" : "0";
-        }
-    );
-
-    watch(
-        () => router.currentRoute.value.fullPath,
-        (newValue) => {
-            if (newValue) {
-                for (const page of noSocketIOPages) {
-                    if (newValue.match(page)) {
-                        return;
-                    }
-                }
-            }
-
-            store.initSocketIO();
         }
     );
 }

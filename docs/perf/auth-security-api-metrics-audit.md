@@ -1,5 +1,7 @@
 # Auth, API key, and metrics security benchmark
 
+This audit describes the retired metrics endpoint. Reproduce its commands from the historical checkout linked below.
+
 Date: 2026-07-13 (Europe/Warsaw)
 
 ## Scope
@@ -27,7 +29,7 @@ detached local worktree. Each sample used a fresh temporary SQLite database and 
 
 ## Repo-native harness
 
-The deterministic harness is [scripts/benchmark/auth-security-api-metrics.ts](../../scripts/benchmark/auth-security-api-metrics.ts).
+The deterministic harness is [scripts/benchmark/auth-security-api-metrics.ts](https://github.com/iglo-tech/iglo.monitor/blob/8bd044d4d7b91c48303b9d98ca1faae58e0d40a9/scripts/benchmark/auth-security-api-metrics.ts).
 For each sample it boots once to create the SQLite schema, inserts exactly two Argon2id users and two active `push`
 monitors owned by different users, boots again, sends one real local `/api/push/:token` sample per monitor, warms each
 authenticated metrics request once, then measures one concurrent pair of full-body `GET /metrics` responses. It records

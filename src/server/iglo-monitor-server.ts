@@ -31,9 +31,7 @@ class IgloMonitorServer {
     maintenanceList = {};
 
     /** @type {Record<string, string>} */
-    statusPageDomainMappingList = {};
 
-    entryPage = "dashboard";
     httpServer = undefined;
     bunHttpServer = undefined;
     io = undefined;
@@ -98,12 +96,12 @@ class IgloMonitorServer {
      * Initialise app after the database has been set up
      * @returns {Promise<void>}
      */
-    async initAfterDatabaseReady(responseCache) {
+    async initAfterDatabaseReady() {
         const timezone = await this.getTimezone();
         log.debug("DEBUG", "Timezone: " + timezone);
         log.debug("DEBUG", "Current Time: " + dayjs().tz(timezone).format());
 
-        await this.loadMaintenanceList(responseCache);
+        await this.loadMaintenanceList();
     }
 
     /**
@@ -225,13 +223,13 @@ class IgloMonitorServer {
      * @param {any} userID Unused
      * @returns {Promise<void>}
      */
-    async loadMaintenanceList(responseCache) {
+    async loadMaintenanceList() {
         let maintenanceList = await this.store.findAll("maintenance", " ORDER BY end_date DESC, title", []);
 
         for (let maintenance of maintenanceList) {
             this.maintenanceList[maintenance.id] = maintenance;
             if (maintenance.active) {
-                await maintenance.run(this.store, this, false, true, responseCache);
+                await maintenance.run(this.store, this, false, true);
             }
         }
     }

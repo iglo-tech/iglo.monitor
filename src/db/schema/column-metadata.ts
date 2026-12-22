@@ -158,23 +158,10 @@ export function normalizeMonitorColumnValue(column, value) {
 
 const tableColumnTypes = {
     monitor: monitorColumnTypes,
-    status_page: {
-        analytics_id: "TEXT",
-        analytics_script_url: "TEXT",
-        analytics_type: "TEXT",
-        auto_refresh_interval: "INTEGER DEFAULT 300",
-        rss_title: "TEXT",
-        show_certificate_expiry: "BOOLEAN NOT NULL DEFAULT 0",
-        show_only_last_heartbeat: "BOOLEAN NOT NULL DEFAULT 0",
-    },
     user: {
         twofa_secret: "TEXT",
         twofa_status: "INTEGER NOT NULL DEFAULT 0",
         twofa_last_token: "TEXT",
-    },
-    incident: {
-        pin: "BOOLEAN NOT NULL DEFAULT 1",
-        active: "BOOLEAN NOT NULL DEFAULT 1",
     },
     heartbeat: {
         end_time: "DATETIME",

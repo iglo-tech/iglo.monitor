@@ -2,6 +2,7 @@ import {
     upgrade001UpstreamBaselineData,
     upgrade001UpstreamBaselineSchema,
 } from "../db/schema/upgrades/001-upstream-baseline.js";
+import { upgrade002RemovePublicFeatures } from "@/db/schema/upgrades/002-remove-public-features";
 import { log } from "@/server/logger";
 
 export {
@@ -14,7 +15,7 @@ export {
 
 // Persisted by the first rewrite migration series. Keep the value for existing databases.
 export const SCHEMA_VERSION_KEY = "buna_schema_version";
-export const LATEST_SCHEMA_VERSION = 1;
+export const LATEST_SCHEMA_VERSION = 2;
 
 export interface SQLiteTransaction {
     exec(sql: string, params?: unknown[]): Promise<unknown>;
@@ -42,8 +43,8 @@ export interface SQLiteStore {
 
 /**
  * Upgrade recovery notes:
- * - SQLite implicitly commits DDL (CREATE/ALTER/CREATE INDEX) even inside BEGIN.
- * - Schema-phase changes from 001 may persist if the data-phase transaction fails.
+ * - SQLite DDL in runData participates in the upgrade transaction.
+ * - The separate schema phase runs outside the transaction and may persist if the data phase fails.
  * - DML (GameDig rewrites, LINE Notify deletes, etc.) rolls back with the data transaction.
  * - SCHEMA_VERSION_KEY is only bumped after the data phase succeeds.
  * - On failure: restart to retry; schema steps are idempotent, data migrations re-run.
@@ -71,6 +72,11 @@ const upgrades: SchemaUpgrade[] = [
         name: "001-upstream-baseline",
         runSchema: upgrade001UpstreamBaselineSchema,
         runData: upgrade001UpstreamBaselineData,
+    },
+    {
+        version: 2,
+        name: "002-remove-public-features",
+        runData: upgrade002RemovePublicFeatures,
     },
 ];
 
@@ -122,7 +128,7 @@ export async function runPendingUpgrades(
         log.info("db", `Running schema upgrade ${upgrade.name} (v${upgrade.version})`);
 
         if (upgrade.runSchema) {
-            log.debug("db", `Applying schema phase for ${upgrade.name} (DDL auto-commits in SQLite)`);
+            log.debug("db", `Applying schema phase for ${upgrade.name} (outside the upgrade transaction)`);
             await upgrade.runSchema(migration);
         }
 
@@ -139,7 +145,7 @@ export async function runPendingUpgrades(
             await transaction.rollback();
             log.error(
                 "db",
-                `Schema upgrade ${upgrade.name} data phase failed; DML rolled back (DDL changes from schema phase may persist)`
+                `Schema upgrade ${upgrade.name} data phase failed; transaction rolled back (separate schema phase may persist)`
             );
             throw error;
         }

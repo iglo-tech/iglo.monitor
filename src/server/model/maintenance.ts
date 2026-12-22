@@ -6,7 +6,6 @@ import { log } from "@/server/logger";
 import { SQL_DATETIME_FORMAT } from "@/constants";
 import dayjs from "dayjs";
 import Cron from "croner";
-import { clearResponseCache } from "@/server/bun-response";
 
 class Maintenance extends BeanModel {
     constructor() {
@@ -15,11 +14,10 @@ class Maintenance extends BeanModel {
     }
 
     /**
-     * Return an object that ready to parse to JSON for public
-     * Only show necessary data to public
+     * Serialize the maintenance window for the dashboard.
      * @returns {Promise<object>} Object ready to parse
      */
-    async toPublicJSON(server) {
+    async toJSON(server) {
         let dateRange = [];
         if (this.start_date) {
             dateRange.push(this.start_date);
@@ -98,15 +96,6 @@ class Maintenance extends BeanModel {
         }
 
         return obj;
-    }
-
-    /**
-     * Return an object that ready to parse to JSON
-     * @param {string} timezone If not specified, the timeRange will be in UTC
-     * @returns {Promise<object>} Object ready to parse
-     */
-    async toJSON(server) {
-        return this.toPublicJSON(server);
     }
 
     /**
@@ -361,7 +350,7 @@ class Maintenance extends BeanModel {
      * @param {boolean} recovery Restore an already-running timeslot without persistence or publication
      * @returns {Promise<void>}
      */
-    async run(store, server, throwError = false, recovery = false, responseCache) {
+    async run(store, server, throwError = false, recovery = false) {
         this.stop();
         if (!this.active) {
             return;
@@ -395,7 +384,6 @@ class Maintenance extends BeanModel {
                 if (!this.active || this.beanMeta.generation !== generation) {
                     return;
                 }
-                clearResponseCache(responseCache);
                 await server.sendMaintenanceListByUserID(this.user_id);
             };
 
@@ -444,7 +432,6 @@ class Maintenance extends BeanModel {
                     }
 
                     if (notify) {
-                        clearResponseCache(responseCache);
                         server.sendMaintenanceListByUserID(this.user_id);
                     }
 
@@ -455,7 +442,6 @@ class Maintenance extends BeanModel {
                         // End of maintenance for this timeslot
                         this.beanMeta.status = "scheduled";
                         delete this.beanMeta.durationTimeout;
-                        clearResponseCache(responseCache);
                         server.sendMaintenanceListByUserID(this.user_id);
                     }, duration);
 

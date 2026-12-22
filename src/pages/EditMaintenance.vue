@@ -65,43 +65,6 @@
                                 </VueMultiselect>
                             </div>
 
-                            <!-- Status pages to display maintenance info on -->
-                            <h2 class="mt-5">{{ $t("Status Pages") }}</h2>
-                            {{ $t("affectedStatusPages") }}
-
-                            <div class="my-3">
-                                <!-- Show on all pages -->
-                                <div class="form-check mb-2">
-                                    <input
-                                        id="show-on-all-pages"
-                                        v-model="showOnAllPages"
-                                        class="form-check-input"
-                                        type="checkbox"
-                                    />
-                                    <label class="form-check-label" for="show-on-all-pages">
-                                        {{ $t("All Status Pages") }}
-                                    </label>
-                                </div>
-
-                                <div v-if="!showOnAllPages">
-                                    <VueMultiselect
-                                        id="selected_status_pages"
-                                        v-model="selectedStatusPages"
-                                        :options="selectedStatusPagesOptions"
-                                        track-by="id"
-                                        label="name"
-                                        :multiple="true"
-                                        :close-on-select="false"
-                                        :clear-on-select="false"
-                                        :preserve-search="true"
-                                        :placeholder="$t('Select status pages...')"
-                                        :preselect-first="false"
-                                        :max-height="600"
-                                        :taggable="false"
-                                    ></VueMultiselect>
-                                </div>
-                            </div>
-
                             <h2 class="mt-5">{{ $t("Date and Time") }}</h2>
 
                             <!-- Strategy -->
@@ -434,10 +397,6 @@
                     </div>
                 </div>
             </form>
-
-            <Confirm ref="confirmNoMonitors" :yes-text="$t('Yes')" :no-text="$t('No')" @yes="doSubmit">
-                {{ $t("noMonitorsSelectedWarning") }}
-            </Confirm>
         </div>
     </transition>
 </template>
@@ -447,7 +406,6 @@ import VueMultiselect from "vue-multiselect";
 import Datepicker from "@vuepic/vue-datepicker";
 import { timezoneList } from "@/util-frontend";
 import cronstrue from "cronstrue/i18n";
-import Confirm from "@/components/Confirm.vue";
 import { useLang } from "@/composables/useLang";
 import { useTheme } from "@/composables/useTheme";
 
@@ -455,7 +413,6 @@ export default {
     components: {
         VueMultiselect,
         Datepicker,
-        Confirm,
     },
 
     setup() {
@@ -472,8 +429,6 @@ export default {
             maintenance: {},
             affectedMonitors: [],
             affectedMonitorsOptions: [],
-            showOnAllPages: false,
-            selectedStatusPages: [],
             neverEnd: false,
             lastDays: [
                 {
@@ -549,15 +504,6 @@ export default {
             }
         },
 
-        selectedStatusPagesOptions() {
-            return Object.values(this.appStore.statusPageList).map((statusPage) => {
-                return {
-                    id: statusPage.id,
-                    name: statusPage.title,
-                };
-            });
-        },
-
         affectedMonitorsOptionsWithSelectAll() {
             return [
                 {
@@ -603,14 +549,6 @@ export default {
          */
         hasMonitors() {
             return this.affectedMonitors.length > 0;
-        },
-
-        /**
-         * Check if maintenance status pages assigned
-         * @returns {boolean} True if maintenance status pages
-         */
-        hasStatusPages() {
-            return this.showOnAllPages || this.selectedStatusPages.length > 0;
         },
 
         /**
@@ -689,8 +627,6 @@ export default {
             const generation = ++this.requestGeneration;
             this.processing = false;
             this.affectedMonitors = [];
-            this.selectedStatusPages = [];
-            this.showOnAllPages = false;
 
             if (this.isAdd) {
                 // Get current date/time in local timezone
@@ -757,25 +693,6 @@ export default {
                                 this.appStore.toastError(res.msg);
                             }
                         });
-
-                        this.appStore.getSocket().emit("getMaintenanceStatusPage", maintenanceID, (res) => {
-                            if (this.requestGeneration !== generation || this.$route.params.id !== maintenanceID) {
-                                return;
-                            }
-                            if (res.ok) {
-                                Object.values(res.statusPages).map((statusPage) => {
-                                    this.selectedStatusPages.push({
-                                        id: statusPage.id,
-                                        name: statusPage.title,
-                                    });
-                                });
-
-                                this.showOnAllPages =
-                                    Object.values(res.statusPages).length === this.selectedStatusPagesOptions.length;
-                            } else {
-                                this.appStore.toastError(res.msg);
-                            }
-                        });
                     } else {
                         this.appStore.toastError(res.msg);
                     }
@@ -826,36 +743,22 @@ export default {
         },
 
         /**
-         * Handle form submission - show confirmation if no monitors selected
-         * @returns {void}
-         */
-        submit() {
-            // While unusual, not requiring montiors can allow showing on status pages if a "currently unmonitored" service goes down
-            if (!this.hasMonitors && this.hasStatusPages) {
-                this.$refs.confirmNoMonitors.show();
-                return;
-            }
-            this.doSubmit();
-        },
-
-        /**
          * Create new maintenance
          * @returns {Promise<void>}
          */
-        async doSubmit() {
+        async submit() {
             this.processing = true;
             const generation = this.requestGeneration;
             const route = this.$route.fullPath;
 
-            if (!this.hasMonitors && !this.hasStatusPages) {
-                this.appStore.toastError(this.$t("noMonitorsOrStatusPagesSelectedError"));
+            if (!this.hasMonitors) {
+                this.appStore.toastError(this.$t("Pick Affected Monitors..."));
                 this.processing = false;
                 return;
             }
 
             const relations = {
                 monitors: this.affectedMonitors,
-                statusPages: this.showOnAllPages ? this.selectedStatusPagesOptions : this.selectedStatusPages,
             };
 
             if (this.isAdd || this.isClone) {

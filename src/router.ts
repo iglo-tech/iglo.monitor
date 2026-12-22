@@ -11,10 +11,6 @@ import EditMaintenance from "@/pages/EditMaintenance.vue";
 import List from "@/pages/List.vue";
 const Settings = () => import("@/pages/Settings.vue");
 import Setup from "@/pages/Setup.vue";
-import StatusPage from "@/pages/StatusPage.vue";
-import Entry from "@/pages/Entry.vue";
-import ManageStatusPage from "@/pages/ManageStatusPage.vue";
-import AddStatusPage from "@/pages/AddStatusPage.vue";
 import NotFound from "@/pages/NotFound.vue";
 import DockerHosts from "@/components/settings/Docker.vue";
 import ManageMaintenance from "@/pages/ManageMaintenance.vue";
@@ -35,7 +31,7 @@ import RemoteBrowsers from "@/components/settings/RemoteBrowsers.vue";
 const routes = [
     {
         path: "/",
-        component: Entry,
+        redirect: "/dashboard",
     },
     {
         // If it is "/dashboard", the active link is not working
@@ -138,14 +134,6 @@ const routes = [
                         ],
                     },
                     {
-                        path: "/manage-status-page",
-                        component: ManageStatusPage,
-                    },
-                    {
-                        path: "/add-status-page",
-                        component: AddStatusPage,
-                    },
-                    {
                         path: "/maintenance",
                         component: ManageMaintenance,
                     },
@@ -168,18 +156,6 @@ const routes = [
     {
         path: "/setup",
         component: Setup,
-    },
-    {
-        path: "/status-page",
-        component: StatusPage,
-    },
-    {
-        path: "/status",
-        component: StatusPage,
-    },
-    {
-        path: "/status/:slug",
-        component: StatusPage,
     },
     {
         path: "/:pathMatch(.*)*",

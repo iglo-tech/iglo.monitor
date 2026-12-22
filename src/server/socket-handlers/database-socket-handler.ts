@@ -10,7 +10,6 @@ import Database from "@/server/database";
 import type { SQLiteStore } from "@/server/db-migrations";
 
 export const databaseSocketHandler = (socket, store: SQLiteStore) => {
-    // Post or edit incident
     socket.on("getDatabaseSize", async (callback) => {
         try {
             checkLogin(socket);

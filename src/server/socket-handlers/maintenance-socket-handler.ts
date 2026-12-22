@@ -1,9 +1,8 @@
 // @ts-nocheck
 
+import Maintenance from "@/server/model/maintenance";
 import { checkLogin } from "@/server/socket-auth";
 import { log } from "@/server/logger";
-import { clearResponseCache } from "@/server/bun-response";
-import Maintenance from "@/server/model/maintenance";
 
 function getOwnedMaintenance(server, maintenanceID, userID) {
     const maintenance = server.getMaintenance(maintenanceID);
@@ -60,7 +59,6 @@ async function validateRelations(store, relations, userID) {
     }
     return {
         monitorIDs: await getUniqueRelationIDs(store, relations.monitors, "monitor", userID),
-        statusPageIDs: await getUniqueRelationIDs(store, relations.statusPages, "status_page"),
     };
 }
 
@@ -77,7 +75,7 @@ async function publishMaintenanceList(server, socket) {
  * @param {Socket} socket Socket.io instance
  * @returns {void}
  */
-export const maintenanceSocketHandler = (socket, store, server, responseCache) => {
+export const maintenanceSocketHandler = (socket, store, server) => {
     // Add a new maintenance
     socket.on("addMaintenance", async (maintenance, relations, callback) => {
         if (typeof relations === "function") {
@@ -105,15 +103,8 @@ export const maintenanceSocketHandler = (socket, store, server, responseCache) =
                     "monitor_maintenance",
                     "monitor_id"
                 );
-                await writeRelations(
-                    transaction,
-                    maintenanceID,
-                    relationIDs.statusPageIDs,
-                    "maintenance_status_page",
-                    "status_page_id"
-                );
             }
-            await bean.run(store, server, true, true, responseCache);
+            await bean.run(store, server, true, true);
             await transaction.commit();
             transaction = null;
         } catch (e) {
@@ -126,7 +117,6 @@ export const maintenanceSocketHandler = (socket, store, server, responseCache) =
             return;
         }
         server.maintenanceList[maintenanceID] = bean;
-        clearResponseCache(responseCache);
         callback({
             ok: true,
             msg: "successAdded",
@@ -162,20 +152,13 @@ export const maintenanceSocketHandler = (socket, store, server, responseCache) =
                         "monitor_maintenance",
                         "monitor_id"
                     );
-                    await writeRelations(
-                        transaction,
-                        draft.id,
-                        relationIDs.statusPageIDs,
-                        "maintenance_status_page",
-                        "status_page_id"
-                    );
                 }
-                await draft.run(store, server, true, true, responseCache);
+                await draft.run(store, server, true, true);
                 await transaction.commit();
             } catch (error) {
                 draft.stop();
                 await transaction.rollback();
-                await bean.run(store, server, true, true, responseCache);
+                await bean.run(store, server, true, true);
                 throw error;
             }
         } catch (e) {
@@ -187,7 +170,6 @@ export const maintenanceSocketHandler = (socket, store, server, responseCache) =
             return;
         }
         server.maintenanceList[bean.id] = draft;
-        clearResponseCache(responseCache);
         callback({
             ok: true,
             msg: "Saved.",
@@ -206,34 +188,6 @@ export const maintenanceSocketHandler = (socket, store, server, responseCache) =
             const monitorIDs = await getUniqueRelationIDs(store, monitors, "monitor", socket.userID);
 
             await replaceRelations(store, maintenanceID, monitorIDs, "monitor_maintenance", "monitor_id");
-
-            clearResponseCache(responseCache);
-
-            callback({
-                ok: true,
-                msg: "successAdded",
-                msgi18n: true,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: e.message,
-            });
-        }
-    });
-
-    // Add a new monitor_maintenance
-    socket.on("addMaintenanceStatusPage", async (maintenanceID, statusPages, callback) => {
-        try {
-            checkLogin(socket);
-
-            getOwnedMaintenance(server, maintenanceID, socket.userID);
-            // Status pages have no user_id in this SQLite schema, so their ownership is global.
-            const statusPageIDs = await getUniqueRelationIDs(store, statusPages, "status_page");
-
-            await replaceRelations(store, maintenanceID, statusPageIDs, "maintenance_status_page", "status_page_id");
-
-            clearResponseCache(responseCache);
 
             callback({
                 ok: true,
@@ -311,32 +265,6 @@ export const maintenanceSocketHandler = (socket, store, server, responseCache) =
         }
     });
 
-    socket.on("getMaintenanceStatusPage", async (maintenanceID, callback) => {
-        try {
-            checkLogin(socket);
-
-            getOwnedMaintenance(server, maintenanceID, socket.userID);
-
-            log.debug("maintenance", `Get Status Pages for Maintenance: ${maintenanceID} User ID: ${socket.userID}`);
-
-            let statusPages = await store.getAll(
-                "SELECT status_page.id, status_page.title FROM maintenance_status_page msp JOIN status_page ON msp.status_page_id = status_page.id WHERE msp.maintenance_id = ? ",
-                [maintenanceID]
-            );
-
-            callback({
-                ok: true,
-                statusPages,
-            });
-        } catch (e) {
-            log.error("maintenance", e);
-            callback({
-                ok: false,
-                msg: e.message,
-            });
-        }
-    });
-
     socket.on("deleteMaintenance", async (maintenanceID, callback) => {
         try {
             checkLogin(socket);
@@ -348,8 +276,6 @@ export const maintenanceSocketHandler = (socket, store, server, responseCache) =
             maintenance.active = false;
             maintenance.stop();
             delete server.maintenanceList[maintenanceID];
-
-            clearResponseCache(responseCache);
 
             callback({
                 ok: true,
@@ -384,8 +310,6 @@ export const maintenanceSocketHandler = (socket, store, server, responseCache) =
             }
             maintenance.stop();
 
-            clearResponseCache(responseCache);
-
             callback({
                 ok: true,
                 msg: "successPaused",
@@ -413,15 +337,13 @@ export const maintenanceSocketHandler = (socket, store, server, responseCache) =
             maintenance.active = true;
             try {
                 await store.store(maintenance);
-                await maintenance.run(store, server, true, true, responseCache);
+                await maintenance.run(store, server, true, true);
             } catch (error) {
                 maintenance.stop();
                 maintenance.active = active;
                 await store.store(maintenance);
                 throw error;
             }
-
-            clearResponseCache(responseCache);
 
             callback({
                 ok: true,

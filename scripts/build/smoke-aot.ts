@@ -25,16 +25,19 @@ try {
     const logs = new Response(server.stderr).text();
     try {
         const deadline = Date.now() + 30000;
-        const url = `http://127.0.0.1:${port}/api/entry-page`;
-        for (;;) {
+        const url = `http://127.0.0.1:${port}/dashboard`;
+        let ready = false;
+        while (!ready) {
             const response = await fetch(url, { signal: AbortSignal.timeout(3000) }).catch(() => null);
             if (response) {
                 assert.equal(response.status, 200);
-                assert.equal(((await response.json()) as { type: string }).type, "entryPage");
+                assert.match(response.headers.get("content-type") ?? "", /^text\/html/);
+                assert.match(await response.text(), /<div id="app"/);
                 const icon = await fetch(new URL("/favicon.ico", url), { signal: AbortSignal.timeout(3000) });
                 assert.equal(icon.status, 200);
                 assert.deepEqual(await icon.bytes(), await Bun.file("public/favicon.ico").bytes());
-                break;
+                ready = true;
+                continue;
             }
             if (server.exitCode !== null || Date.now() > deadline) {
                 throw new Error("Server failed to start");

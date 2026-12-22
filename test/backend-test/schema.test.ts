@@ -6,7 +6,7 @@ import path from "node:path";
 import { Database as BunDatabase } from "bun:sqlite";
 import { expectedIndexes, expectedTableColumns, expectedTables } from "@/db/schema/expected-schema";
 import { applySqlFile } from "@/db/schema/sql-utils";
-import { SCHEMA_VERSION_KEY } from "@/server/db-migrations";
+import { LATEST_SCHEMA_VERSION, SCHEMA_VERSION_KEY } from "@/server/db-migrations";
 
 const projectRoot = path.join(import.meta.dirname, "../..");
 const kumaDbPath = path.join(projectRoot, "src/db/kuma.db");
@@ -67,7 +67,7 @@ describe("Database schema contract", () => {
             assertExactSchemaContract(db);
 
             const schemaVersion = db.query('SELECT value FROM setting WHERE "key" = ?').get(SCHEMA_VERSION_KEY)?.value;
-            expect(schemaVersion).toBe("1");
+            expect(schemaVersion).toBe(String(LATEST_SCHEMA_VERSION));
         } finally {
             db.close();
         }

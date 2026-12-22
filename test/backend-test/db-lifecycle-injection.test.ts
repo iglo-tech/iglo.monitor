@@ -7,7 +7,6 @@ import os from "node:os";
 import path from "node:path";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { createBunFetchHandler, restoreSqliteSnapshot, takeSqliteSnapshot } from "@/server/bun-http-server";
-import { clearResponseCache, createResponseCache } from "@/server/bun-response";
 import Database from "@/server/database";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { runPendingUpgrades } from "@/server/db-migrations";
@@ -213,7 +212,7 @@ describe("database lifecycle wiring", () => {
             disableFrameSameOrigin: false,
             development: false,
         });
-        const response = await fetchHandler(new Request("http://localhost/.well-known/change-password"), {});
+        const response = await fetchHandler(new Request("http://localhost/"), {});
 
         const adapter = new BunRealtimeAdapter({}, { get: async () => false });
         adapter.setDatabaseMaintenanceCoordinator(coordinator);
@@ -236,66 +235,6 @@ describe("database lifecycle wiring", () => {
 
         expect(response.status).toBe(302);
         expect(calls).toEqual(["run", "run", "socket-store", "run", "socket-store", "maintain", "socket-store"]);
-    });
-
-    test("two HTTP runtimes do not share badge responses for the same URL", async () => {
-        const createRuntime = (status, responseCache) => {
-            let latestCalls = 0;
-            let latestError;
-            const heartbeatData = {
-                latest: async () => {
-                    latestCalls++;
-                    if (latestError) {
-                        throw latestError;
-                    }
-                    return { status };
-                },
-            };
-            const fetch = createBunFetchHandler({
-                server: { indexHTML: "", io: {} },
-                store: { getRow: async () => ({ monitor_id: 1 }) },
-                databaseMaintenance: new DatabaseMaintenanceCoordinator(),
-                heartbeatData,
-                responseCache,
-                disableFrameSameOrigin: false,
-                development: false,
-            });
-            return {
-                failLatest(error) {
-                    latestError = error;
-                },
-                fetch,
-                latestCalls: () => latestCalls,
-            };
-        };
-        const firstCache = createResponseCache();
-        const secondCache = createResponseCache();
-        const first = createRuntime(1, firstCache);
-        const second = createRuntime(0, secondCache);
-        const request = new Request("http://localhost/api/badge/1/status");
-
-        const firstBody = await (await first.fetch(request, {})).text();
-        const secondBody = await (await second.fetch(request, {})).text();
-
-        expect(first.latestCalls()).toBe(1);
-        expect(second.latestCalls()).toBe(1);
-        expect(secondBody).not.toBe(firstBody);
-
-        clearResponseCache(firstCache);
-        expect(await (await second.fetch(request, {})).text()).toBe(secondBody);
-        expect(second.latestCalls()).toBe(1);
-
-        clearResponseCache(secondCache);
-        expect(await (await second.fetch(request, {})).text()).toBe(secondBody);
-        expect(second.latestCalls()).toBe(2);
-
-        first.failLatest(new Error("first runtime failed"));
-        clearResponseCache(firstCache);
-        const failedBody = await (await first.fetch(request, {})).text();
-        expect(failedBody).not.toBe(firstBody);
-        expect(first.latestCalls()).toBe(2);
-        expect(await (await second.fetch(request, {})).text()).toBe(secondBody);
-        expect(second.latestCalls()).toBe(2);
     });
 
     test("closes through the injected store after checkpointing WAL", async () => {
@@ -434,12 +373,10 @@ describe("database maintenance coordination", () => {
                 fs.cpSync(source, destination);
             }
         );
-        const newWork = fetchHandler(new Request("http://localhost/.well-known/change-password"), {}).then(
-            (response) => {
-                newWorkFinished = true;
-                return response;
-            }
-        );
+        const newWork = fetchHandler(new Request("http://localhost/"), {}).then((response) => {
+            newWorkFinished = true;
+            return response;
+        });
 
         await Bun.sleep(0);
         expect(copyHasStarted).toBe(false);

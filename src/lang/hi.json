@@ -40,7 +40,6 @@
     "Down": "बंद",
     "Passive Monitor Type": "निष्क्रिय मॉनिटर प्रकार",
     "Status": "स्थिति",
-    "showCertificateExpiry": "प्रमाणपत्र समाप्ति दिखाएँ",
     "setupDatabaseEmbeddedMariaDB": "आपको कुछ भी सेट करने की जरूरत नहीं है. इस डॉकर छवि ने आपके लिए मारियाडीबी को स्वचालित रूप से एम्बेड और कॉन्फ़िगर किया है। अपटाइम कुमा यूनिक्स सॉकेट के माध्यम से इस डेटाबेस से कनेक्ट होगा।",
     "setupDatabaseChooseDatabase": "आप कौन सा डेटाबेस प्रयोग करना चाहते हैं ?",
     "setupDatabaseMariaDB": "किसी बाहरी मारियाडीबी डेटाबेस से कनेक्ट करें। आपको डेटाबेस कनेक्शन जानकारी सेट करने की आवश्यकता है।",
@@ -119,13 +118,10 @@
     "enableSSL": "SSL/TLS सक्रिय करें",
     "mariadbUseSSLHelptext": "अपने डेटाबेस से एन्क्रिप्टेड कनेक्शन का उपयोग करने के लिए इसे चालू करें। अधिकांश क्लाउड डेटाबेस के लिए ज़रूरी है।",
     "mariadbCaCertificateLabel": "CA सर्टिफिकेट",
-    "No incidents recorded": "कोई घटना दर्ज नहीं की गई",
-    "unknownDays": "अनजाने दिन",
     "mariadbCaCertificateHelptext": "CA सर्टिफिकेट को PEM format में पेस्ट करें, ताकि स्व-हस्ताक्षरित सर्टिफिकेट के साथ इस्तेमाल किया जा सके। अगर आपका डेटाबेस पब्लिक CA द्वारा हस्ताक्षरित सर्टिफिकेट का उपयोग करता है तो खाली छोड़ दें।",
     "versionIs": "संस्करण: {version}",
     "monitorTypeGameServer": "गेम सर्वर",
     "monitorTypeSpecial": "विशेष",
-    "Load More": "और दिखायें",
     "monitorTypeDatabase": "डेटाबेस निगरानी प्रकार",
     "oracledbConnectionString": "Oracle डेटाबेस: {connectionString}"
 }

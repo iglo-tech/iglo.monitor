@@ -1896,13 +1896,11 @@ const monitorDefaults = {
 };
 
 import { useMobile } from "@/composables/useMobile";
-import { usePublicApi } from "@/composables/usePublicApi";
 
 export default {
     setup() {
         return {
             ...useMobile(),
-            ...usePublicApi(),
         };
     },
     components: {
@@ -2040,7 +2038,7 @@ export default {
         },
 
         pushURL() {
-            return this.baseURL + "/api/push/" + this.monitor.pushToken + "?status=up&msg=OK&ping=";
+            return this.appStore.baseURL + "/api/push/" + this.monitor.pushToken + "?status=up&msg=OK&ping=";
         },
 
         protoServicePlaceholder() {

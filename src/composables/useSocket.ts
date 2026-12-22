@@ -11,35 +11,12 @@ const toast = useToast();
 
 let socket;
 
-export const noSocketIOPages = [
-    /^\/status-page$/, //  /status-page
-    /^\/status/, // /status**
-    /^\/$/, //  /
-];
-
 /**
  * Resolve WebSocket server URL for the current environment.
  * @returns {string | undefined} Socket server URL
  */
 export function resolveSocketUrl() {
     return getDevBaseURL() || undefined;
-}
-
-/**
- * Whether realtime socket connection should be skipped for the current route.
- * @param {boolean} bypass Should the status-page check be bypassed?
- * @returns {boolean} True when connection should be skipped
- */
-export function shouldSkipSocketConnection(bypass = false) {
-    if (!bypass && location.pathname) {
-        for (const page of noSocketIOPages) {
-            if (location.pathname.match(page)) {
-                return true;
-            }
-        }
-    }
-
-    return false;
 }
 
 /**
@@ -145,11 +122,6 @@ function registerSocketHandlers(store) {
 
     socket.on("notificationList", (data) => {
         store.notificationList = data;
-    });
-
-    socket.on("statusPageList", (data) => {
-        store.statusPageListLoaded = true;
-        store.statusPageList = data;
     });
 
     socket.on("proxyList", (data) => {
@@ -269,15 +241,10 @@ function registerSocketHandlers(store) {
 /**
  * Initialize connection to socket server.
  * @param {object} store Pinia app store
- * @param {boolean} bypass Should the check for status pages be bypassed?
  * @returns {void}
  */
-export function initSocket(store, bypass = false) {
+export function initSocket(store) {
     if (store.socket.initedSocketIO) {
-        return;
-    }
-
-    if (shouldSkipSocketConnection(bypass)) {
         return;
     }
 

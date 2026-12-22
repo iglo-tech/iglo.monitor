@@ -151,10 +151,6 @@ export function lowCostPasswordHash(password) {
     return Bun.password.hash(password, { algorithm: "argon2id", memoryCost: 256, timeCost: 1 });
 }
 
-export function basic(username, password) {
-    return `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`;
-}
-
 export function totp(uri, offset = 0) {
     const encoded = new URL(uri).searchParams.get("secret");
     const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -170,12 +166,6 @@ export function totp(uri, offset = 0) {
     const digest = createHmac("sha1", secret).update(buffer).digest();
     const index = digest[digest.length - 1] & 0x0f;
     return String((digest.readUInt32BE(index) & 0x7fffffff) % 1_000_000).padStart(6, "0");
-}
-
-export async function metrics(port, authorization, suffix = "") {
-    return fetch(`http://127.0.0.1:${port}/metrics${suffix}`, {
-        headers: authorization ? { authorization } : {},
-    });
 }
 
 export async function runAdminScript(script, args = [], stdin = null) {

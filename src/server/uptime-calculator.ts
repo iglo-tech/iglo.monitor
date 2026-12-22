@@ -652,39 +652,6 @@ class UptimeCalculator {
     }
 
     /**
-     * Get the uptime data for given duration.
-     * @param {string} duration  A string with a number and a unit (m,h,d,w,M,y), such as 24h, 30d, 1y.
-     * @returns {UptimeDataResult} UptimeDataResult
-     * @throws {Error} Invalid duration / Unsupported unit
-     */
-    getDataByDuration(duration) {
-        const durationNumStr = duration.slice(0, -1);
-
-        if (!/^[0-9]+$/.test(durationNumStr)) {
-            throw new Error(`Invalid duration: ${duration}`);
-        }
-        const num = Number(durationNumStr);
-        const unit = duration.slice(-1);
-
-        switch (unit) {
-            case "m":
-                return this.getData(num, "minute");
-            case "h":
-                return this.getData(num, "hour");
-            case "d":
-                return this.getData(num, "day");
-            case "w":
-                return this.getData(7 * num, "day");
-            case "M":
-                return this.getData(30 * num, "day");
-            case "y":
-                return this.getData(365 * num, "day");
-            default:
-                throw new Error(`Unsupported unit (${unit}) for badge duration ${duration}`);
-        }
-    }
-
-    /**
      * 1440 = 24 * 60mins
      * @returns {UptimeDataResult} UptimeDataResult
      */

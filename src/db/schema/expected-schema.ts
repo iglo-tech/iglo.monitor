@@ -8,13 +8,13 @@ export const expectedTables = [
     "api_key",
     "docker_host",
     "domain_expiry",
-    "group",
+
     "heartbeat",
-    "incident",
+
     "maintenance",
-    "maintenance_status_page",
+
     "monitor",
-    "monitor_group",
+
     "monitor_maintenance",
     "monitor_notification",
     "monitor_tag",
@@ -27,8 +27,7 @@ export const expectedTables = [
     "stat_daily",
     "stat_hourly",
     "stat_minutely",
-    "status_page",
-    "status_page_cname",
+
     "tag",
     "user",
 ];
@@ -37,7 +36,6 @@ export const expectedTableColumns = {
     api_key: ["id", "key", "name", "user_id", "created_date", "active", "expires"],
     docker_host: ["id", "user_id", "docker_daemon", "docker_type", "name"],
     domain_expiry: ["id", "last_check", "domain", "expiry", "last_expiry_notification_sent"],
-    group: ["id", "name", "created_date", "public", "active", "weight", "status_page_id"],
     heartbeat: [
         "id",
         "important",
@@ -51,17 +49,6 @@ export const expectedTableColumns = {
         "end_time",
         "retries",
         "response",
-    ],
-    incident: [
-        "id",
-        "title",
-        "content",
-        "style",
-        "created_date",
-        "last_updated_date",
-        "pin",
-        "active",
-        "status_page_id",
     ],
     maintenance: [
         "id",
@@ -82,7 +69,6 @@ export const expectedTableColumns = {
         "duration",
         "last_start_date",
     ],
-    maintenance_status_page: ["id", "status_page_id", "maintenance_id"],
     monitor: [
         "id",
         "name",
@@ -196,7 +182,6 @@ export const expectedTableColumns = {
         "bearer_token",
         "gamedig_token",
     ],
-    monitor_group: ["id", "monitor_id", "group_id", "weight", "send_url", "custom_url"],
     monitor_maintenance: ["id", "monitor_id", "maintenance_id"],
     monitor_notification: ["id", "monitor_id", "notification_id"],
     monitor_tag: ["id", "monitor_id", "tag_id", "value"],
@@ -221,43 +206,17 @@ export const expectedTableColumns = {
     stat_daily: ["id", "monitor_id", "timestamp", "ping", "up", "down", "ping_min", "ping_max", "extras"],
     stat_hourly: ["id", "monitor_id", "timestamp", "ping", "ping_min", "ping_max", "up", "down", "extras"],
     stat_minutely: ["id", "monitor_id", "timestamp", "ping", "up", "down", "ping_min", "ping_max", "extras"],
-    status_page: [
-        "id",
-        "slug",
-        "title",
-        "description",
-        "icon",
-        "theme",
-        "published",
-        "search_engine_index",
-        "show_tags",
-        "password",
-        "created_date",
-        "modified_date",
-        "footer_text",
-        "custom_css",
-        "show_powered_by",
-        "analytics_id",
-        "show_certificate_expiry",
-        "auto_refresh_interval",
-        "analytics_script_url",
-        "analytics_type",
-        "show_only_last_heartbeat",
-        "rss_title",
-    ],
-    status_page_cname: ["id", "status_page_id", "domain"],
     tag: ["id", "name", "color", "created_date"],
     user: ["id", "username", "password", "active", "timezone", "twofa_secret", "twofa_status", "twofa_last_token"],
 };
 
 export const expectedMonitorColumns = expectedTableColumns.monitor;
-export const expectedStatusPageColumns = expectedTableColumns.status_page;
 export const expectedUserColumns = expectedTableColumns.user;
 export const expectedHeartbeatColumns = expectedTableColumns.heartbeat;
 
 export const expectedIndexes = [
     "domain_expiry_domain_unique",
-    "fk",
+
     "good_index",
     "heartbeat_important_index",
     "heartbeat_monitor_id_index",
@@ -276,7 +235,6 @@ export const expectedIndexes = [
     "stat_daily_monitor_id_timestamp_unique",
     "stat_hourly_monitor_id_timestamp_unique",
     "stat_minutely_monitor_id_timestamp_unique",
-    "status_page_cname_domain_unique",
-    "status_page_slug_unique",
+
     "user_username_unique",
 ];

@@ -2,7 +2,7 @@
 
 import { expect, test } from "@playwright/test";
 import { createHmac } from "node:crypto";
-import { login, restoreSqliteSnapshot, serverUrl } from "../util-test";
+import { login, restoreSqliteSnapshot } from "../util-test";
 
 function totp(uri, offset = 0) {
     const encoded = new URL(uri).searchParams.get("secret");
@@ -54,13 +54,13 @@ test.describe("Auth security UI", () => {
         expect(await page.evaluate(() => sessionStorage.getItem("token"))).toBeNull();
     });
 
-    test("creates, uses, disables, enables, and deletes an API key", async ({ page }) => {
+    test("creates, disables, enables, and deletes an API key", async ({ page }) => {
         await page.goto("./settings/api-keys");
         await login(page);
 
         await page.getByRole("button", { name: "Add API Key" }).click();
         let modal = page.locator(".modal.show");
-        await modal.getByLabel("Name").fill("Playwright metrics key");
+        await modal.getByLabel("Name").fill("Playwright owner key");
         await modal.getByLabel("Don't expire").check();
         await modal.getByRole("button", { name: "Generate" }).click();
 
@@ -72,15 +72,8 @@ test.describe("Auth security UI", () => {
         await expect(modal).toBeHidden();
         await expectBootstrapModalCleanup(page);
 
-        const item = page.locator(".item").filter({ hasText: "Playwright metrics key" });
+        const item = page.locator(".item").filter({ hasText: "Playwright owner key" });
         await expect(item).toContainText("Active");
-        const metrics = await page.request.get(`${serverUrl}/metrics`, {
-            headers: {
-                authorization: `Basic ${Buffer.from(`:${key}`).toString("base64")}`,
-            },
-        });
-        expect(metrics.status()).toBe(200);
-        expect(await metrics.text()).toContain("# HELP monitor_status");
 
         await item.getByRole("button", { name: "Disable" }).click();
         await page.locator(".modal.show").getByRole("button", { name: "Yes" }).click();

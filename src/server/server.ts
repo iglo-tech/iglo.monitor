@@ -4,6 +4,7 @@
  * bun "src/server/server.ts"
  * DO NOT require("./server") in other modules, it likely creates circular dependency!
  */
+import { join } from "node:path";
 import dayjs from "dayjs";
 import customParseFormat from "dayjs/plugin/customParseFormat";
 import { getRuntimeInfo, isBunRuntime } from "@/server/runtime";
@@ -67,7 +68,6 @@ import { initBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { loginRateLimiter, twoFaRateLimiter } from "@/server/rate-limiter";
 import { login } from "@/server/auth";
 import * as passwordHash from "@/server/password-hash";
-import { Prometheus } from "@/server/prometheus";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import {
     sendNotificationList,
@@ -79,11 +79,9 @@ import {
     sendRemoteBrowserList,
     sendMonitorTypeList,
 } from "@/server/client";
-import { statusPageSocketHandler } from "@/server/socket-handlers/status-page-socket-handler";
 import { databaseSocketHandler } from "@/server/socket-handlers/database-socket-handler";
 import { remoteBrowserSocketHandler } from "@/server/socket-handlers/remote-browser-socket-handler";
 import TwoFA from "@/server/2fa";
-import StatusPage from "@/server/model/status_page";
 import { createCloudflaredRuntime } from "@/server/socket-handlers/cloudflared-socket-handler";
 import { proxySocketHandler } from "@/server/socket-handlers/proxy-socket-handler";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
@@ -91,7 +89,6 @@ import { dockerSocketHandler } from "@/server/socket-handlers/docker-socket-hand
 import { maintenanceSocketHandler } from "@/server/socket-handlers/maintenance-socket-handler";
 import { apiKeySocketHandler } from "@/server/socket-handlers/api-key-socket-handler";
 import { generalSocketHandler } from "@/server/socket-handlers/general-socket-handler";
-import { clearResponseCache, createResponseCache } from "@/server/bun-response";
 import { chartSocketHandler } from "@/server/socket-handlers/chart-socket-handler";
 import { writeErrorLog } from "@/server/error-log";
 
@@ -146,7 +143,6 @@ const databaseMaintenance = new DatabaseMaintenanceCoordinator();
 const heartbeatData = new HeartbeatDataPlane(store);
 const versionChecker = createVersionChecker(settings);
 const backgroundJobs = [];
-const responseCache = createResponseCache();
 const runHeartbeatWrite = (operation) => databaseMaintenance.run(operation);
 server.io.setDatabaseMaintenanceCoordinator(databaseMaintenance);
 server.io.setMaintenanceEvents(["clearEvents", "clearHeartbeats", "clearStatistics"]);
@@ -223,12 +219,7 @@ let needSetup = false;
     }
 
     // Database should be ready now
-    await server.initAfterDatabaseReady(responseCache);
-    server.entryPage = await settings.get("entryPage");
-    await StatusPage.loadDomainMappingList(store, server.statusPageDomainMappingList);
-
-    log.debug("server", "Initializing Prometheus");
-    await Prometheus.init(store);
+    await server.initAfterDatabaseReady();
 
     log.debug("server", "Adding Bun.serve route handler");
 
@@ -236,7 +227,6 @@ let needSetup = false;
     io.setConnectionInitializer(async (socket) => {
         clearTwoFAState(socket);
         socket.on("disconnect", () => clearTwoFAState(socket));
-        await sendInfo(server, settings, versionChecker, socket, true);
 
         if (needSetup) {
             log.info("server", "Redirect to setup page");
@@ -942,6 +932,25 @@ let needSetup = false;
             }
         });
 
+        socket.on("getMonitorScreenshot", async (monitorID, callback) => {
+            try {
+                checkLogin(socket);
+                const monitor = await store.findOne("monitor", " id = ? AND user_id = ? AND type = 'real-browser' ", [
+                    monitorID,
+                    socket.userID,
+                ]);
+                if (!monitor) {
+                    callback({ ok: false });
+                    return;
+                }
+                const filename = jwt.sign(monitor.id, server.jwtSecret) + ".png";
+                const screenshot = await Bun.file(join(Database.screenshotDir, filename)).arrayBuffer();
+                callback({ ok: true, image: "data:image/png;base64," + Buffer.from(screenshot).toString("base64") });
+            } catch {
+                callback({ ok: false });
+            }
+        });
+
         // partial { type, url, hostname, grpcUrl }
         socket.on("checkDomain", async (partial, callback) => {
             try {
@@ -1079,9 +1088,6 @@ let needSetup = false;
 
                 // Delete the monitor itself
                 await Monitor.deleteMonitor(store, server, monitorID, socket.userID);
-
-                // Fix #2880
-                clearResponseCache(responseCache);
 
                 const endTime = Date.now();
 
@@ -1396,7 +1402,6 @@ let needSetup = false;
                 const previousNSCDStatus = await settings.get("nscd");
 
                 await settings.setSettings("general", data);
-                server.entryPage = data.entryPage;
 
                 // Also need to apply timezone globally
                 if (data.serverTimezone) {
@@ -1597,14 +1602,12 @@ let needSetup = false;
             }
         });
 
-        // Status Page Socket Handler for admin only
-        statusPageSocketHandler(socket, store, server, settings, responseCache);
         cloudflared.socketHandler(socket, store);
         databaseSocketHandler(socket, store);
         proxySocketHandler(socket, store, io, server);
         dockerSocketHandler(socket, store, io);
-        maintenanceSocketHandler(socket, store, server, responseCache);
-        apiKeySocketHandler(socket, store, io, settings, responseCache);
+        maintenanceSocketHandler(socket, store, server);
+        apiKeySocketHandler(socket, store, io);
         remoteBrowserSocketHandler(socket, store, io, server);
         generalSocketHandler(socket, server, settings, versionChecker);
         chartSocketHandler(socket, store, heartbeatData);
@@ -1653,7 +1656,6 @@ let needSetup = false;
         heartbeatData,
         backgroundJobs,
         settings,
-        responseCache,
         hostname,
         port,
         disableFrameSameOrigin,
@@ -1721,8 +1723,6 @@ async function afterLogin(socket, user) {
         sendRemoteBrowserList(store, io, socket),
         sendMonitorTypeList(server.monitorTypeList, io, socket),
     ]);
-
-    await StatusPage.sendStatusPageList(store, io, socket, server.statusPageDomainMappingList);
 
     // Push recent heartbeat history + stats so the dashboard/bars/charts are populated
     // immediately on login, not only after the next live check arrives.
@@ -1792,7 +1792,7 @@ async function startMonitor(userID, monitorID) {
     }
 
     server.monitorList[monitor.id] = monitor;
-    await monitor.start(io, heartbeatData, server, runHeartbeatWrite, responseCache);
+    await monitor.start(io, heartbeatData, server, runHeartbeatWrite);
 }
 
 /**
@@ -1837,7 +1837,7 @@ async function startMonitors() {
 
     for (let monitor of list) {
         try {
-            await monitor.start(io, heartbeatData, server, runHeartbeatWrite, responseCache);
+            await monitor.start(io, heartbeatData, server, runHeartbeatWrite);
         } catch (e) {
             log.error("monitor", e);
         }
@@ -1896,9 +1896,6 @@ process.once("SIGTERM", async () => {
     await shutdownFunction("SIGTERM");
     finalFunction();
     process.exit(0);
-});
-process.on("memoryPressure", () => {
-    clearResponseCache(responseCache);
 });
 
 // Catch unexpected errors here

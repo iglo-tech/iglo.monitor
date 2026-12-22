@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 const binaries = process.argv.slice(2).map((file) => resolve(file));
 assert.equal(binaries.length, 3);
 const tickMs = 1000 / Number((await Bun.$`getconf CLK_TCK`.text()).trim());
-const paths = ["/api/entry-page", "/"];
+const paths = ["/dashboard", "/"];
 const bodies = new Map<string, string>();
 function cpu(pid: number) {
     const fields = readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1].split(" ");

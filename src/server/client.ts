@@ -116,22 +116,19 @@ async function sendAPIKeyList(store, io, socket) {
 /**
  * Emits the version information to the client.
  * @param {Socket} socket Socket.io socket instance
- * @param {boolean} hideVersion Should we hide the version information in the response?
  * @returns {Promise<void>}
  */
-async function sendInfo(server, settings, versionChecker, socket, hideVersion = false) {
+async function sendInfo(server, settings, versionChecker, socket) {
     const info = {
         primaryBaseURL: await settings.get("primaryBaseURL"),
         serverTimezone: await server.getTimezone(),
         serverTimezoneOffset: server.getTimezoneOffset(),
+        version: versionChecker.version,
+        latestVersion: versionChecker.latestVersion,
+        isContainer: process.env.IGLO_MONITOR_IS_CONTAINER === "1",
+        dbType: "sqlite",
+        runtime: getRuntimeInfo(),
     };
-    if (!hideVersion) {
-        info.version = versionChecker.version;
-        info.latestVersion = versionChecker.latestVersion;
-        info.isContainer = process.env.IGLO_MONITOR_IS_CONTAINER === "1";
-        info.dbType = "sqlite";
-        info.runtime = getRuntimeInfo();
-    }
 
     socket.emit("info", info);
 }

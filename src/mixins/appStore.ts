@@ -66,12 +66,6 @@ export default {
         remoteBrowserList() {
             return this.appStore.remoteBrowserList;
         },
-        statusPageListLoaded() {
-            return this.appStore.statusPageListLoaded;
-        },
-        statusPageList() {
-            return this.appStore.statusPageList;
-        },
         proxyList() {
             return this.appStore.proxyList;
         },
@@ -83,9 +77,6 @@ export default {
         },
         cloudflared() {
             return this.appStore.cloudflared;
-        },
-        publicGroupList() {
-            return this.appStore.publicGroupList;
         },
         info() {
             return this.appStore.info;
@@ -102,20 +93,14 @@ export default {
         stats() {
             return this.appStore.stats;
         },
-        publicMonitorList() {
-            return this.appStore.publicMonitorList;
-        },
-        publicLastHeartbeatList() {
-            return this.appStore.publicLastHeartbeatList;
-        },
         baseURL() {
             return this.appStore.baseURL;
         },
     },
 
     methods: {
-        initSocketIO(bypass = false) {
-            return this.appStore.initSocketIO(bypass);
+        initSocketIO() {
+            return this.appStore.initSocketIO();
         },
         storage() {
             return this.appStore.storage();
@@ -180,14 +165,8 @@ export default {
         addMonitorMaintenance(maintenanceID, monitors, callback) {
             return this.appStore.addMonitorMaintenance(maintenanceID, monitors, callback);
         },
-        addMaintenanceStatusPage(maintenanceID, statusPages, callback) {
-            return this.appStore.addMaintenanceStatusPage(maintenanceID, statusPages, callback);
-        },
         getMonitorMaintenance(maintenanceID, callback) {
             return this.appStore.getMonitorMaintenance(maintenanceID, callback);
-        },
-        getMaintenanceStatusPage(maintenanceID, callback) {
-            return this.appStore.getMaintenanceStatusPage(maintenanceID, callback);
         },
         deleteMonitor(monitorID, deleteChildren, callback) {
             return this.appStore.deleteMonitor(monitorID, deleteChildren, callback);

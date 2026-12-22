@@ -1,9 +1,7 @@
 // @ts-nocheck
 
-import { afterEach, expect } from "bun:test";
-import { Database } from "bun:sqlite";
+import { afterEach } from "bun:test";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 export const projectRoot = path.join(import.meta.dirname, "../../..");
@@ -178,35 +176,6 @@ export function maintenance() {
         durationMinutes: 60,
         cron: "0 10 * * *",
     };
-}
-
-export async function setupStatusPage(slug) {
-    ctx.dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-maintenance-"));
-    let port = await startApp();
-    const bootstrap = await connect(port);
-    expect((await bootstrap.request("setup", "owner", "owner-password")).ok).toBe(true);
-    await stopApp();
-
-    const db = new Database(path.join(ctx.dataDir, "kuma.db"));
-    const statusPageID = Number(
-        db.query("INSERT INTO status_page (slug, title, icon, theme) VALUES (?, ?, '', 'auto')").run(slug, slug)
-            .lastInsertRowid
-    );
-    db.close();
-    port = await startApp();
-    const owner = await connect(port);
-    expect((await owner.request("login", { username: "owner", password: "owner-password", token: "" })).ok).toBe(true);
-    return { owner, port, statusPageID };
-}
-
-export async function publicStatusPage(port, slug) {
-    const response = await fetch(`http://127.0.0.1:${port}/api/status-page/${slug}`);
-    expect(response.ok).toBe(true);
-    return response.json();
-}
-
-export async function publicMaintenance(port, slug) {
-    return (await publicStatusPage(port, slug)).maintenanceList;
 }
 
 export function registerCleanup() {

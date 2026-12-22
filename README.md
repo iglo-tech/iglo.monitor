@@ -4,7 +4,7 @@
 
 Canonical repository: [iglo-tech/iglo.monitor](https://github.com/iglo-tech/iglo.monitor). The default branch is `main`.
 
-It provides the familiar essentials of an uptime monitor—scheduled checks, history, notifications, maintenance windows, incidents, and public status pages—while being built around a smaller and more maintainable architecture.
+It provides the familiar essentials of an uptime monitor—scheduled checks, history, notifications, maintenance windows—while being built around a smaller and more maintainable architecture.
 
 > iglo.monitor is under active development. Expect breaking changes until the first stable release.
 
@@ -13,7 +13,7 @@ It provides the familiar essentials of an uptime monitor—scheduled checks, his
 - HTTP, TCP, ping, DNS, certificate, database, and other service monitors
 - uptime history, response times, and operational dashboards
 - notification integrations and configurable alerting
-- public status pages, incidents, and maintenance windows
+- maintenance windows
 - SQLite storage with no external database server
 - a single executable for deployment
 
@@ -53,7 +53,7 @@ Open `http://localhost:3001` to complete setup.
 
 Application data is stored in `./data` by default. Real-browser monitors also require Chrome or Chromium on the host.
 
-See [Operations](docs/operations.md) for reverse proxies, maintenance, API keys, badges, and password recovery.
+See [Operations](docs/operations.md) for reverse proxies, maintenance, API keys, and password recovery.
 
 ## Develop
 

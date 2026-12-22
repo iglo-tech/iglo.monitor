@@ -79,7 +79,7 @@ The unit subset runs fast, hermetic tests (no Docker or public network):
 - `monitors/{gamedig,grpc,steam,tcp,websocket}.test.ts` — mocked or loopback protocol behavior
 - `notification-providers/notification-provider.test.ts` — provider error normalization
 - `ping-chart.test.ts`, `uptime-calculator.test.ts` — uptime and chart calculations
-- `status-page.test.ts` — status descriptions and RSS formatting
+- `public-feature-removal.test.ts` — database upgrades and the production HTTP boundary
 - `system-service.test.ts` — mocked host command behavior
 - `schema.test.ts` — generated `kuma.db` schema contract
 - `upgrade.test.ts` — upstream Kuma 2.x one-time upgrade path

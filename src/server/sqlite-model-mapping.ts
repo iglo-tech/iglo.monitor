@@ -33,22 +33,6 @@ const tablePropertyColumns = {
         pingMax: "ping_max",
         monitorId: "monitor_id",
     },
-    status_page: {
-        analyticsId: "analytics_id",
-        analyticsScriptUrl: "analytics_script_url",
-        analyticsType: "analytics_type",
-        autoRefreshInterval: "auto_refresh_interval",
-        rssTitle: "rss_title",
-        showCertificateExpiry: "show_certificate_expiry",
-        showOnlyLastHeartbeat: "show_only_last_heartbeat",
-        searchEngineIndex: "search_engine_index",
-        showTags: "show_tags",
-        footerText: "footer_text",
-        customCss: "custom_css",
-        showPoweredBy: "show_powered_by",
-        createdDate: "created_date",
-        modifiedDate: "modified_date",
-    },
 };
 
 export function registerModel(table, model) {
