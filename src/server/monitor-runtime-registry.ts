@@ -1,13 +1,13 @@
 "use strict";
 
-import type Heartbeat from "@/server/model/heartbeat.js";
-import type Monitor from "@/server/model/monitor.js";
-import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane.js";
-import type { BunSQLiteRedbean } from "@/server/sqlite-core.js";
-import type { Settings } from "@/server/settings.js";
-import type { UptimeMakuServer } from "@/server/uptime-maku-server.js";
-import { ConditionVariable } from "@/server/monitor-conditions/variables.js";
-import { defaultStringOperators } from "@/server/monitor-conditions/operators.js";
+import type Heartbeat from "@/server/model/heartbeat";
+import type Monitor from "@/server/model/monitor";
+import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
+import type { BunSQLiteRedbean } from "@/server/sqlite-core";
+import type { Settings } from "@/server/settings";
+import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import { ConditionVariable } from "@/server/monitor-conditions/variables";
+import { defaultStringOperators } from "@/server/monitor-conditions/operators";
 
 type MonitorRuntimeServer = {
     store: BunSQLiteRedbean;
@@ -18,7 +18,7 @@ type MonitorRuntimeServer = {
 type MonitorCheck = (
     monitor: Monitor,
     heartbeat: Heartbeat,
-    server: UptimeMakuServer,
+    server: IgloMonitorServer,
     heartbeatData: HeartbeatDataPlane
 ) => Promise<void>;
 
@@ -56,24 +56,24 @@ const CORE_MONITOR_TYPES = ["http", "keyword", "json-query", "ping", "push", "do
 const optionalMonitorDefinitions = {
     "real-browser": {
         load: async (server) =>
-            new (await import("@/server/monitor-types/real-browser-monitor-type.js")).RealBrowserMonitorType(
+            new (await import("@/server/monitor-types/real-browser-monitor-type")).RealBrowserMonitorType(
                 server.store,
                 server.settings
             ),
     },
     "tailscale-ping": {
-        load: async () => new (await import("@/server/monitor-types/tailscale-ping.js")).TailscalePing(),
+        load: async () => new (await import("@/server/monitor-types/tailscale-ping")).TailscalePing(),
     },
     "websocket-upgrade": {
-        load: async () => new (await import("@/server/monitor-types/websocket-upgrade.js")).WebSocketMonitorType(),
+        load: async () => new (await import("@/server/monitor-types/websocket-upgrade")).WebSocketMonitorType(),
     },
     dns: {
         supportsConditions: true,
         conditionVariables: [new ConditionVariable("record", defaultStringOperators)],
-        load: async (server) => new (await import("@/server/monitor-types/dns.js")).DnsMonitorType(server.store),
+        load: async (server) => new (await import("@/server/monitor-types/dns")).DnsMonitorType(server.store),
     },
     postgres: {
-        load: async () => new (await import("@/server/monitor-types/postgres.js")).PostgresMonitorType(),
+        load: async () => new (await import("@/server/monitor-types/postgres")).PostgresMonitorType(),
     },
     mqtt: {
         supportsConditions: true,
@@ -81,72 +81,72 @@ const optionalMonitorDefinitions = {
             new ConditionVariable("message", defaultStringOperators),
             new ConditionVariable("topic", defaultStringOperators),
         ],
-        load: async () => new (await import("@/server/monitor-types/mqtt.js")).MqttMonitorType(),
+        load: async () => new (await import("@/server/monitor-types/mqtt")).MqttMonitorType(),
     },
     smtp: {
-        load: async () => new (await import("@/server/monitor-types/smtp.js")).SMTPMonitorType(),
+        load: async () => new (await import("@/server/monitor-types/smtp")).SMTPMonitorType(),
     },
     group: {
         allowCustomStatus: true,
-        load: async () => new (await import("@/server/monitor-types/group.js")).GroupMonitorType(),
+        load: async () => new (await import("@/server/monitor-types/group")).GroupMonitorType(),
     },
     snmp: {
-        load: async () => new (await import("@/server/monitor-types/snmp.js")).SNMPMonitorType(),
+        load: async () => new (await import("@/server/monitor-types/snmp")).SNMPMonitorType(),
     },
     "grpc-keyword": {
-        load: async () => new (await import("@/server/monitor-types/grpc.js")).GrpcKeywordMonitorType(),
+        load: async () => new (await import("@/server/monitor-types/grpc")).GrpcKeywordMonitorType(),
     },
     mongodb: {
-        load: async () => new (await import("@/server/monitor-types/mongodb.js")).MongodbMonitorType(),
+        load: async () => new (await import("@/server/monitor-types/mongodb")).MongodbMonitorType(),
     },
     rabbitmq: {
-        load: async () => new (await import("@/server/monitor-types/rabbitmq.js")).RabbitMqMonitorType(),
+        load: async () => new (await import("@/server/monitor-types/rabbitmq")).RabbitMqMonitorType(),
     },
     "sip-options": {
-        load: async () => new (await import("@/server/monitor-types/sip-options.js")).SIPMonitorType(),
+        load: async () => new (await import("@/server/monitor-types/sip-options")).SIPMonitorType(),
     },
     gamedig: {
-        load: async () => new (await import("@/server/monitor-types/gamedig.js")).GameDigMonitorType(),
+        load: async () => new (await import("@/server/monitor-types/gamedig")).GameDigMonitorType(),
     },
     steam: {
         load: async (server) =>
-            new (await import("@/server/monitor-types/steam.js")).SteamMonitorType({ settings: server.settings }),
+            new (await import("@/server/monitor-types/steam")).SteamMonitorType({ settings: server.settings }),
     },
     port: {
-        load: async () => new (await import("@/server/monitor-types/tcp.js")).TCPMonitorType(),
+        load: async () => new (await import("@/server/monitor-types/tcp")).TCPMonitorType(),
     },
     manual: {
         allowCustomStatus: true,
-        load: async () => new (await import("@/server/monitor-types/manual.js")).ManualMonitorType(),
+        load: async () => new (await import("@/server/monitor-types/manual")).ManualMonitorType(),
     },
     globalping: {
         load: async (server) =>
-            new (await import("@/server/monitor-types/globalping.js")).GlobalpingMonitorType(
+            new (await import("@/server/monitor-types/globalping")).GlobalpingMonitorType(
                 server.store,
                 server.settings,
                 server.getUserAgent()
             ),
     },
     redis: {
-        load: async () => new (await import("@/server/monitor-types/redis.js")).RedisMonitorType(),
+        load: async () => new (await import("@/server/monitor-types/redis")).RedisMonitorType(),
     },
     "system-service": {
-        load: async () => new (await import("@/server/monitor-types/system-service.js")).SystemServiceMonitorType(),
+        load: async () => new (await import("@/server/monitor-types/system-service")).SystemServiceMonitorType(),
     },
     sqlserver: {
         supportsConditions: true,
         conditionVariables: [new ConditionVariable("result", defaultStringOperators)],
-        load: async () => new (await import("@/server/monitor-types/mssql.js")).MssqlMonitorType(),
+        load: async () => new (await import("@/server/monitor-types/mssql")).MssqlMonitorType(),
     },
     mysql: {
         supportsConditions: true,
         conditionVariables: [new ConditionVariable("result", defaultStringOperators)],
-        load: async () => new (await import("@/server/monitor-types/mysql.js")).MysqlMonitorType(),
+        load: async () => new (await import("@/server/monitor-types/mysql")).MysqlMonitorType(),
     },
     oracledb: {
         supportsConditions: true,
         conditionVariables: [new ConditionVariable("result", defaultStringOperators)],
-        load: async () => new (await import("@/server/monitor-types/oracledb.js")).OracleDbMonitorType(),
+        load: async () => new (await import("@/server/monitor-types/oracledb")).OracleDbMonitorType(),
     },
 } satisfies MonitorDefinitionMap;
 
@@ -188,12 +188,14 @@ class MonitorRuntimeRegistry {
             return Promise.resolve(null);
         }
 
-        if (this.loaded.has(name)) {
-            return Promise.resolve(this.loaded.get(name)!);
+        const loaded = this.loaded.get(name);
+        if (loaded) {
+            return Promise.resolve(loaded);
         }
 
-        if (!this.loading.has(name)) {
-            const loading = Promise.resolve()
+        let loading = this.loading.get(name);
+        if (!loading) {
+            loading = Promise.resolve()
                 .then(() => definition.load(this.server))
                 .then((instance) => {
                     if (!isLoadedMonitor(instance)) {
@@ -206,7 +208,7 @@ class MonitorRuntimeRegistry {
             this.loading.set(name, loading);
         }
 
-        return this.loading.get(name)!;
+        return loading;
     }
 
     getLoadedTypes(): string[] {
