@@ -21,7 +21,7 @@ class ConditionVariable {
      * @param {string} id ID of variable
      * @param {import("@/server/monitor-conditions/operators").ConditionOperator[]} operators Operators the condition supports
      */
-    constructor(id, operators = []) {
+    constructor(id, operators: import("@/server/monitor-conditions/operators").ConditionOperator[] = []) {
         this.id = id;
         this.operators = operators;
     }

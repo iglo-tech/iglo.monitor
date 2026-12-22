@@ -1,0 +1,27 @@
+import { describe, expect, test } from "bun:test";
+import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
+import { Settings } from "@/server/settings";
+import { BunSQLiteRedbean } from "@/server/sqlite-core";
+
+const store = new BunSQLiteRedbean();
+const server = { store, settings: new Settings(store), getUserAgent: () => "registry types test" };
+
+const checkOnly = { check: async () => {} };
+const realBrowser = {
+    check: async () => {},
+    resetChrome: async () => {},
+    resetRemoteBrowser: async () => {},
+    testChrome: async () => "",
+    testRemoteBrowser: async () => true,
+};
+
+describe("monitor runtime registry types", () => {
+    test("a real-browser factory must provide the RealBrowserMonitor methods", async () => {
+        // @ts-expect-error a custom real-browser factory that only implements check() is a type error
+        new MonitorRuntimeRegistry(server, { "real-browser": { load: () => checkOnly } });
+
+        const registry = new MonitorRuntimeRegistry(server, { "real-browser": { load: () => realBrowser } });
+        const browser = await registry.get("real-browser");
+        expect(browser).toBe(realBrowser);
+    });
+});

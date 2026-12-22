@@ -1,8 +1,61 @@
-// @ts-nocheck
 "use strict";
 
+import type Heartbeat from "@/server/model/heartbeat";
+import type Monitor from "@/server/model/monitor";
+import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
+import type { BunSQLiteRedbean } from "@/server/sqlite-core";
+import type { Settings } from "@/server/settings";
+import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { ConditionVariable } from "@/server/monitor-conditions/variables";
 import { defaultStringOperators } from "@/server/monitor-conditions/operators";
+
+type MonitorRuntimeServer = {
+    store: BunSQLiteRedbean;
+    settings: Settings;
+    getUserAgent: () => string;
+};
+
+type MonitorCheck = (
+    monitor: Monitor,
+    heartbeat: Heartbeat,
+    server: IgloMonitorServer,
+    heartbeatData: HeartbeatDataPlane
+) => Promise<void>;
+
+type MonitorContract = {
+    check: MonitorCheck;
+    allowCustomStatus?: boolean;
+};
+
+type RealBrowserMonitor = MonitorContract & {
+    resetChrome: () => Promise<void>;
+    resetRemoteBrowser: (remoteBrowserID: string | number, userID: string | number) => Promise<void>;
+    testChrome: (executablePath: string) => Promise<string>;
+    testRemoteBrowser: (remoteBrowserURL: string) => Promise<boolean>;
+};
+
+type MonitorDefinition = {
+    supportsConditions?: boolean;
+    conditionVariables?: ConditionVariable[];
+    allowCustomStatus?: boolean;
+    load: (server: MonitorRuntimeServer) => MonitorContract | Promise<MonitorContract>;
+};
+
+type RealBrowserDefinition = MonitorDefinition & {
+    load: (server: MonitorRuntimeServer) => RealBrowserMonitor | Promise<RealBrowserMonitor>;
+};
+
+type MonitorDefinitionMap = Record<string, MonitorDefinition> & {
+    "real-browser"?: RealBrowserDefinition;
+};
+
+type MonitorTypeMetadata = {
+    supportsConditions: boolean;
+    conditionVariables: ConditionVariable[];
+    allowCustomStatus: boolean;
+};
+
+type MonitorTypeList = Record<string, MonitorTypeMetadata>;
 
 const CORE_MONITOR_TYPES = ["http", "keyword", "json-query", "ping", "push", "docker", "radius", "kafka-producer"];
 
@@ -101,11 +154,11 @@ const optionalMonitorDefinitions = {
         conditionVariables: [new ConditionVariable("result", defaultStringOperators)],
         load: async () => new (await import("@/server/monitor-types/oracledb")).OracleDbMonitorType(),
     },
-};
+} satisfies MonitorDefinitionMap;
 
 const OPTIONAL_MONITOR_TYPES = Object.keys(optionalMonitorDefinitions);
 
-function createMonitorTypeList(definitions = optionalMonitorDefinitions) {
+function createMonitorTypeList(definitions: MonitorDefinitionMap = optionalMonitorDefinitions): MonitorTypeList {
     return Object.fromEntries(
         Object.entries(definitions).map(([name, definition]) => [
             name,
@@ -119,7 +172,13 @@ function createMonitorTypeList(definitions = optionalMonitorDefinitions) {
 }
 
 class MonitorRuntimeRegistry {
-    constructor(server, definitions = optionalMonitorDefinitions) {
+    server: MonitorRuntimeServer;
+    definitions: MonitorDefinitionMap;
+    monitorTypeList: MonitorTypeList;
+    loaded: Map<string, MonitorContract>;
+    loading: Map<string, Promise<MonitorContract>>;
+
+    constructor(server: MonitorRuntimeServer, definitions: MonitorDefinitionMap = optionalMonitorDefinitions) {
         this.server = server;
         this.definitions = definitions;
         this.monitorTypeList = createMonitorTypeList(definitions);
@@ -127,21 +186,23 @@ class MonitorRuntimeRegistry {
         this.loading = new Map();
     }
 
-    get(name) {
+    get(name: string): Promise<MonitorContract | null> {
         const definition = this.definitions[name];
         if (!definition) {
             return Promise.resolve(null);
         }
 
-        if (this.loaded.has(name)) {
-            return Promise.resolve(this.loaded.get(name));
+        const loaded = this.loaded.get(name);
+        if (loaded) {
+            return Promise.resolve(loaded);
         }
 
-        if (!this.loading.has(name)) {
-            const loading = Promise.resolve()
+        let loading = this.loading.get(name);
+        if (!loading) {
+            loading = Promise.resolve()
                 .then(() => definition.load(this.server))
                 .then((instance) => {
-                    if (!instance || typeof instance !== "object" || typeof instance.check !== "function") {
+                    if (!isLoadedMonitor(instance)) {
                         throw new Error(`Invalid monitor type factory for "${name}": expected an object with check()`);
                     }
                     this.loaded.set(name, instance);
@@ -151,16 +212,20 @@ class MonitorRuntimeRegistry {
             this.loading.set(name, loading);
         }
 
-        return this.loading.get(name);
+        return loading;
     }
 
-    getLoadedTypes() {
+    getLoadedTypes(): string[] {
         return [...this.loaded.keys()];
     }
 
-    getLoaded(name) {
+    getLoaded(name: string): MonitorContract | null {
         return this.loaded.get(name) || null;
     }
+}
+
+function isLoadedMonitor(value: unknown): value is MonitorContract {
+    return typeof value === "object" && value !== null && typeof Reflect.get(value, "check") === "function";
 }
 
 export { CORE_MONITOR_TYPES, MonitorRuntimeRegistry, OPTIONAL_MONITOR_TYPES, createMonitorTypeList };
