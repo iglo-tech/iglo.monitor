@@ -6,7 +6,7 @@ files, and `scripts/verify` runs them on the whole repository.
 oxlint uses the [`@cloudflare/oxlint-config`](https://github.com/cloudflare/oxlint-config) preset from
 [`oxlint.config.ts`](../oxlint.config.ts) (decision D17). Every finding is an error. `tsrs` supplies the type
 information for the type-aware rules; it needs no Node executable. It is a lint backend only, and
-`bun run typecheck` stays the typechecker.
+`bun run typecheck` stays the typechecker. See [lint time](perf/lint-preset.md).
 
 ## What the lint does not cover
 
