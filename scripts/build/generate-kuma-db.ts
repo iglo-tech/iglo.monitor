@@ -18,6 +18,8 @@ function main() {
     fs.rmSync(temporaryPath, { force: true });
     const db = new BunDatabase(temporaryPath, { create: true, strict: true });
     try {
+        // The template is disposable, and an fsync per statement costs seconds on a source run's first start.
+        db.run("PRAGMA synchronous = OFF");
         applySqlFile(db, sql);
 
         const result = db
