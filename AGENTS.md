@@ -104,7 +104,7 @@ bun install --frozen-lockfile
 bun run lint
 bun run typecheck
 bun run build
-bun run test:backend   # parallel; includes the rate-limit file, which can flake on a saturated host
+bun run test:backend   # runs rate-limit tests alone after the parallel tests
 bun run test-e2e
 ```
 

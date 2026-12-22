@@ -67,6 +67,12 @@ function group(file: string) {
     }
 }
 
+function emitsRuntimeCode(file: string) {
+    const transpiler = file.endsWith(".tsx") ? jsxScanner : sourceScanner;
+    const output = transpiler.transformSync(readFileSync(path.join(root, file), "utf8")).trim();
+    return output !== "" && output !== "export {};";
+}
+
 function checkCoverage(report: string) {
     const records = new Map<string, Map<string, number>>();
     let counts: Map<string, number> | undefined;
@@ -90,7 +96,7 @@ function checkCoverage(report: string) {
         const sources = [...new Bun.Glob("**/*.{ts,tsx}").scanSync({ cwd: path.join(root, directory) })]
             .filter((file) => !file.endsWith(".d.ts"))
             .map((file) => path.join(directory, file));
-        const uncovered = sources.filter((file) => !records.has(file));
+        const uncovered = sources.filter((file) => !records.has(file) && emitsRuntimeCode(file));
         if (sources.length === 0 || uncovered.length > 0) {
             console.error(`Coverage data missing for ${uncovered.join(", ") || directory}`);
             process.exitCode = 1;
@@ -118,7 +124,11 @@ const ungrouped = files.filter(
     (file) => !group(file) || (file !== browserSetup && !testFile.test(path.basename(file)))
 );
 if (ungrouped.length) {
-    throw new Error(`Test files with no verification group:\n${ungrouped.join("\n")}`);
+    throw new Error(
+        `Test files with no verification group:\n${ungrouped.join("\n")}\n` +
+            "Use Bun test filenames under test/backend-test/ or test/integration-test/, " +
+            "or Playwright test filenames under test/e2e/specs/."
+    );
 }
 
 function run(selected: "parallel" | "serial" | "docker", extraOptions: string[] = []) {
