@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -144,7 +144,7 @@ describe("typecheck ratchet", () => {
     });
 
     test("revert allowances cannot mint debt before a branch or CI ceiling", () => {
-        const cwd = mkdtempSync(join(tmpdir(), "iglo-ratchet-history-"));
+        const cwd = realpathSync(mkdtempSync(join(tmpdir(), "iglo-ratchet-history-")));
         const baseline = "scripts/typecheck/baseline.txt";
         const allowances = "scripts/typecheck/revert-allowances.txt";
         const file = "src/legacy.ts";
