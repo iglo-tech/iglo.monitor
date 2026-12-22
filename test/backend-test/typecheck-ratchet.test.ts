@@ -149,9 +149,15 @@ describe("typecheck ratchet", () => {
         const allowances = "scripts/typecheck/revert-allowances.txt";
         const file = "src/legacy.ts";
         const row = `${file}\t0\tnocheck\n`;
+        const localGitEnv = Bun.spawnSync(["git", "rev-parse", "--local-env-vars"]);
+        expect(localGitEnv.exitCode).toBe(0);
+        const env = { ...process.env };
+        for (const name of localGitEnv.stdout.toString().trim().split("\n")) {
+            delete env[name];
+        }
         const write = (path: string, value: string) => writeFileSync(join(cwd, path), value);
         const git = (...args: string[]) => {
-            const result = Bun.spawnSync(["git", ...args], { cwd });
+            const result = Bun.spawnSync(["git", ...args], { cwd, env });
             if (result.exitCode !== 0) {
                 throw new Error(result.stderr.toString());
             }
@@ -167,7 +173,7 @@ describe("typecheck ratchet", () => {
             Bun.spawnSync([process.execPath, ratchet, ...args], {
                 cwd,
                 env: {
-                    ...process.env,
+                    ...env,
                     GITHUB_REF: mainBefore ? "refs/heads/main" : "",
                     TYPECHECK_MAIN_BEFORE: mainBefore,
                 },
@@ -178,6 +184,7 @@ describe("typecheck ratchet", () => {
                 mkdirSync(join(cwd, dir), { recursive: true });
             }
             git("init", "-b", "main");
+            expect(git("rev-parse", "--show-toplevel")).toBe(cwd);
             git("config", "user.name", "Typecheck fixture");
             git("config", "user.email", "fixture@example.test");
             write(".gitignore", "node_modules/\n");
