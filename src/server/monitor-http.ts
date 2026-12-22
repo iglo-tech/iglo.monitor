@@ -1,0 +1,359 @@
+import dayjs from "dayjs";
+import httpClient from "@/server/http-client";
+import { checkStatusCode, encodeBase64 } from "@/server/http-utils";
+import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credentials";
+import { buildProxyFetchOption, resolveCoreHttpProxy } from "@/server/proxy-validation";
+import { log } from "@/server/logger";
+import { UP } from "@/constants";
+
+type OAuthAccessToken = Awaited<ReturnType<typeof getOAuthClientCredentialsToken>>;
+
+type HttpRequestOptions = {
+    url?: string;
+    method?: string;
+    timeout?: number;
+    headers?: Record<string, string>;
+    maxRedirects?: number;
+    validateStatus?: (status: number) => boolean;
+    data?: unknown;
+    params?: Record<string, string>;
+    proxy?: ReturnType<typeof buildProxyFetchOption>;
+    rejectUnauthorized?: boolean;
+};
+
+type HttpHeartbeat = {
+    msg?: string;
+    ping?: number;
+    status?: number;
+};
+
+type HttpServer = {
+    notificationProviderRegistry: unknown;
+    settings: unknown;
+};
+
+type HttpMonitor = {
+    id: number | string;
+    name: string;
+    type: string;
+    url: string;
+    method?: string | null;
+    timeout: number;
+    headers?: string | null;
+    body?: unknown;
+    httpBodyEncoding?: string | null;
+    maxredirects: number;
+    cacheBust?: boolean;
+    keyword: string;
+    jsonPath: string;
+    jsonPathOperator: string;
+    expectedValue: string;
+    ipFamily?: string | null;
+    proxy_id?: number | null;
+    user_id: number;
+    auth_method?: string | null;
+    basic_auth_user?: string | null;
+    basic_auth_pass?: string | null;
+    bearer_token?: string | null;
+    oauthAccessToken?: OAuthAccessToken;
+    oauth_token_url: string;
+    oauth_client_id: string;
+    oauth_client_secret: string;
+    oauth_scopes?: string | null;
+    oauth_audience?: string | null;
+    oauth_auth_method?: string;
+    __store?: unknown;
+    getAcceptedStatuscodes(): string[];
+    getIgnoreTls(): boolean;
+    isInvertKeyword(): boolean;
+    isEnabledExpiryNotification(): boolean;
+    getSaveResponse(): boolean;
+    getSaveErrorResponse(): boolean;
+    saveResponseData(bean: HttpHeartbeat, data: unknown): Promise<void>;
+    handleTlsInfo(tlsInfo: unknown, providerRegistry: unknown, settings: unknown, store: unknown): Promise<void>;
+};
+
+async function assertFetchHttpTransportSupported(
+    monitor: HttpMonitor,
+    options: HttpRequestOptions = {},
+    store: unknown = monitor.__store
+) {
+    if (monitor.auth_method === "ntlm") {
+        throw new Error("NTLM monitor authentication is not supported by the Bun fetch HTTP client");
+    }
+
+    if (monitor.auth_method === "mtls") {
+        throw new Error("mTLS monitor authentication is not supported by the Bun fetch HTTP client");
+    }
+
+    if (monitor.ipFamily === "ipv4" || monitor.ipFamily === "ipv6") {
+        throw new Error("Forced IP family selection is not supported by the Bun fetch HTTP client");
+    }
+
+    // TLS cert expiry is handled by a separate inspectRemoteCertificate() pass.
+
+    const proxy = await resolveCoreHttpProxy(
+        store,
+        monitor.type,
+        monitor.proxy_id,
+        monitor.user_id,
+        monitor.getIgnoreTls()
+    );
+    if (proxy) {
+        options.proxy = buildProxyFetchOption(proxy);
+    }
+
+    if (monitor.getIgnoreTls()) {
+        options.rejectUnauthorized = false;
+    }
+}
+
+async function makeHttpMonitorRequest(
+    monitor: HttpMonitor,
+    options: HttpRequestOptions,
+    finalCall = false,
+    deadline = Date.now() + (options.timeout as number)
+): ReturnType<typeof httpClient.request> {
+    try {
+        return await httpClient.request(options);
+    } catch (error) {
+        /**
+         * Make a single attempt to obtain an new access token in the event that
+         * the recent api request failed for authentication purposes
+         */
+        if (
+            monitor.auth_method === "oauth2-cc" &&
+            (error as { response?: { status?: number } }).response?.status === 401 &&
+            !finalCall
+        ) {
+            let remaining = deadline - Date.now();
+            if (remaining <= 0) {
+                throw new Error("HTTP monitor timed out while refreshing OAuth credentials");
+            }
+            monitor.oauthAccessToken = await makeOAuthClientCredentialsRequest(monitor, remaining);
+            let oauth2AuthHeader = {
+                Authorization: monitor.oauthAccessToken.token_type + " " + monitor.oauthAccessToken.access_token,
+            };
+            options.headers = { ...options.headers, ...oauth2AuthHeader };
+            remaining = deadline - Date.now();
+            if (remaining <= 0) {
+                throw new Error("HTTP monitor timed out after refreshing OAuth credentials");
+            }
+            options.timeout = remaining;
+
+            return makeHttpMonitorRequest(monitor, options, true, deadline);
+        }
+
+        throw error;
+    }
+}
+
+async function makeOAuthClientCredentialsRequest(monitor: HttpMonitor, timeout = monitor.timeout * 1000) {
+    log.debug("monitor", `[${monitor.name}] The oauth access-token undefined or expired. Requesting a new token`);
+    const oAuthAccessToken = await getOAuthClientCredentialsToken(
+        monitor.oauth_token_url,
+        monitor.oauth_client_id,
+        monitor.oauth_client_secret,
+        monitor.oauth_scopes,
+        monitor.oauth_audience,
+        monitor.oauth_auth_method,
+        timeout
+    );
+    if (monitor.oauthAccessToken?.expires_at) {
+        log.debug(
+            "monitor",
+            `[${monitor.name}] Obtained oauth access-token. Expires at ${new Date(monitor.oauthAccessToken?.expires_at * 1000)}`
+        );
+    } else {
+        log.debug("monitor", `[${monitor.name}] Obtained oauth access-token. Time until expiry was not provided`);
+    }
+
+    return oAuthAccessToken;
+}
+
+async function checkHttpMonitor(monitor: HttpMonitor, bean: HttpHeartbeat, store: unknown, server: HttpServer) {
+    // Do not do any queries/high loading things before the "bean.ping"
+    let startTime = dayjs().valueOf();
+    const deadline = startTime + monitor.timeout * 1000;
+    const remainingTimeout = () => {
+        const remaining = deadline - dayjs().valueOf();
+        if (remaining <= 0) {
+            throw new Error("HTTP monitor timed out");
+        }
+        return remaining;
+    };
+
+    // HTTP basic auth
+    let basicAuthHeader = {};
+    if (monitor.auth_method === "basic") {
+        basicAuthHeader = {
+            Authorization: "Basic " + encodeBase64(monitor.basic_auth_user, monitor.basic_auth_pass),
+        };
+    }
+
+    // Bearer token auth
+    let bearerAuthHeader = {};
+    if (monitor.auth_method === "bearer") {
+        bearerAuthHeader = {
+            Authorization: "Bearer " + monitor.bearer_token,
+        };
+    }
+
+    // OIDC: Basic client credential flow.
+    // Additional grants might be implemented in the future
+    let oauth2AuthHeader = {};
+    if (monitor.auth_method === "oauth2-cc") {
+        try {
+            if (
+                monitor.oauthAccessToken === undefined ||
+                new Date(monitor.oauthAccessToken.expires_at * 1000) <= new Date()
+            ) {
+                monitor.oauthAccessToken = await makeOAuthClientCredentialsRequest(monitor, remainingTimeout());
+            }
+            oauth2AuthHeader = {
+                Authorization: monitor.oauthAccessToken.token_type + " " + monitor.oauthAccessToken.access_token,
+            };
+        } catch (e) {
+            throw new Error("The oauth config is invalid. " + (e as Error).message);
+        }
+    }
+
+    let contentType = null;
+    let bodyValue = null;
+
+    if (monitor.body && typeof monitor.body === "string" && monitor.body.trim().length > 0) {
+        if (!monitor.httpBodyEncoding || monitor.httpBodyEncoding === "json") {
+            try {
+                bodyValue = JSON.parse(monitor.body);
+                contentType = "application/json";
+            } catch (e) {
+                throw new Error("Your JSON body is invalid. " + (e as Error).message);
+            }
+        } else if (monitor.httpBodyEncoding === "form") {
+            bodyValue = monitor.body;
+            contentType = "application/x-www-form-urlencoded";
+        } else if (monitor.httpBodyEncoding === "xml") {
+            bodyValue = monitor.body;
+            contentType = "text/xml; charset=utf-8";
+        }
+    }
+
+    // HTTP client options
+    const options: HttpRequestOptions = {
+        url: monitor.url,
+        method: (monitor.method || "get").toLowerCase(),
+        timeout: remainingTimeout(),
+        headers: {
+            Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+            ...(contentType ? { "Content-Type": contentType } : {}),
+            ...basicAuthHeader,
+            ...bearerAuthHeader,
+            ...oauth2AuthHeader,
+            ...(monitor.headers ? JSON.parse(monitor.headers) : {}),
+        },
+        maxRedirects: monitor.maxredirects,
+        validateStatus: (status) => {
+            return checkStatusCode(status, monitor.getAcceptedStatuscodes());
+        },
+    };
+
+    if (bodyValue) {
+        options.data = bodyValue;
+    }
+
+    if (monitor.cacheBust) {
+        const randomFloatString = Math.random().toString(36);
+        const cacheBust = randomFloatString.substring(2);
+        options.params = {
+            iglo_monitor_cachebuster: cacheBust,
+        };
+    }
+
+    log.debug("monitor", `[${monitor.name}] Prepare Options for fetch`);
+    await assertFetchHttpTransportSupported(monitor, options, store);
+
+    log.debug("monitor", `[${monitor.name}] Fetch Options prepared (proxy: ${Boolean(options.proxy)})`);
+    log.debug("monitor", `[${monitor.name}] Fetch Request`);
+
+    // Make Request
+    let res = await makeHttpMonitorRequest(monitor, options, false, deadline);
+
+    bean.msg = `${res.status} - ${res.statusText}`;
+    bean.ping = dayjs().valueOf() - startTime;
+
+    // Bun fetch does not expose peer certificates, so inspect TLS separately when needed.
+    if (monitor.isEnabledExpiryNotification()) {
+        try {
+            const target = new URL(monitor.url);
+            if (target.protocol === "https:") {
+                const port = target.port ? Number(target.port) : 443;
+                const { inspectRemoteCertificate } = await import("@/server/tls-cert");
+                const inspected = await inspectRemoteCertificate(target.hostname, port, remainingTimeout());
+                if (inspected) {
+                    await monitor.handleTlsInfo(inspected, server.notificationProviderRegistry, server.settings, store);
+                }
+            }
+        } catch (error) {
+            log.debug("monitor", `[${monitor.name}] TLS certificate inspection skipped: ${(error as Error).message}`);
+        }
+    }
+
+    // in the frontend, the save response is only shown if the saveErrorResponse is set
+    if (monitor.getSaveResponse() && monitor.getSaveErrorResponse()) {
+        await monitor.saveResponseData(bean, res.data);
+    }
+
+    // eslint-disable-next-line eqeqeq
+    if (process.env.IGLO_MONITOR_LOG_RESPONSE_BODY_MONITOR_ID == monitor.id) {
+        log.info("monitor", res.data);
+    }
+
+    if (monitor.type === "http") {
+        bean.status = UP;
+    } else if (monitor.type === "keyword") {
+        let data = res.data;
+
+        // Convert to string for object/array
+        if (typeof data !== "string") {
+            data = JSON.stringify(data);
+        }
+
+        let keywordFound = data.includes(monitor.keyword);
+        if (keywordFound === !monitor.isInvertKeyword()) {
+            bean.msg += ", keyword " + (keywordFound ? "is" : "not") + " found";
+            bean.status = UP;
+        } else {
+            data = data.replace(/<[^>]*>?|[\n\r]|\s+/gm, " ").trim();
+            if (data.length > 50) {
+                data = data.substring(0, 47) + "...";
+            }
+            throw new Error(bean.msg + ", but keyword is " + (keywordFound ? "present" : "not") + " in [" + data + "]");
+        }
+    } else if (monitor.type === "json-query") {
+        let data = res.data;
+
+        const { evaluateJsonQuery } = await import("@/server/json-query");
+        const { status, response } = await evaluateJsonQuery(
+            data,
+            monitor.jsonPath,
+            monitor.jsonPathOperator,
+            monitor.expectedValue
+        );
+
+        if (status) {
+            bean.status = UP;
+            bean.msg = `JSON query passes (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
+        } else {
+            throw new Error(
+                `JSON query does not pass (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`
+            );
+        }
+    }
+}
+
+export {
+    assertFetchHttpTransportSupported,
+    checkHttpMonitor,
+    makeHttpMonitorRequest,
+    makeOAuthClientCredentialsRequest,
+};

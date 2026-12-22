@@ -7,8 +7,58 @@ const lazyMonitorInputs = [
     "src/server/json-query.ts",
     "src/server/tls-cert.ts",
 ];
+const lazyCoreHttpMonitorInputs = [
+    "src/server/monitor-http.ts",
+    "src/server/oauth-client-credentials.ts",
+    "src/server/proxy-validation.ts",
+];
+const sharedCoreHttpInputs = ["src/server/http-client.ts", "src/server/http-utils.ts"];
 
-async function expectDynamicDependency(entrypoint, dependency) {
+type Metafile = NonNullable<Awaited<ReturnType<typeof Bun.build>>["metafile"]>;
+
+function collectStaticInputs(metafile: Metafile, outputPath: string, visited = new Set<string>()): string[] {
+    if (visited.has(outputPath)) {
+        return [];
+    }
+    visited.add(outputPath);
+
+    const output = metafile.outputs[outputPath];
+    if (!output) {
+        return [];
+    }
+
+    return [
+        ...Object.keys(output.inputs || {}),
+        ...output.imports
+            .filter((item) => item.kind !== "dynamic-import")
+            .flatMap((item) => collectStaticInputs(metafile, item.path, visited)),
+    ];
+}
+
+function collectOutputInputs(metafile: Metafile, outputPath: string, visited = new Set<string>()): string[] {
+    if (visited.has(outputPath)) {
+        return [];
+    }
+    visited.add(outputPath);
+
+    const output = metafile.outputs[outputPath];
+    if (!output) {
+        return [];
+    }
+
+    return [
+        ...Object.keys(output.inputs || {}),
+        ...output.imports.flatMap((item) => collectOutputInputs(metafile, item.path, visited)),
+    ];
+}
+
+function collectDynamicInputs(metafile: Metafile, outputPath: string) {
+    return metafile.outputs[outputPath]!.imports.filter((item) => item.kind === "dynamic-import").flatMap((item) =>
+        collectOutputInputs(metafile, item.path)
+    );
+}
+
+async function bundleInputs(entrypoint: string) {
     const result = await Bun.build({
         entrypoints: [entrypoint],
         target: "bun",
@@ -18,12 +68,19 @@ async function expectDynamicDependency(entrypoint, dependency) {
     });
 
     expect(result.success).toBe(true);
-    const outputs = Object.values(result.metafile.outputs);
-    const entryOutput = outputs.find((output) => output.entryPoint === entrypoint);
-    const eagerInputs = Object.keys(entryOutput.inputs);
-    const dynamicInputs = entryOutput.imports
-        .filter((output) => output.kind === "dynamic-import")
-        .flatMap((output) => Object.keys(result.metafile.outputs[output.path].inputs));
+    const metafile = result.metafile!;
+    const entryOutputPath = Object.keys(metafile.outputs).find(
+        (outputPath) => metafile.outputs[outputPath]!.entryPoint === entrypoint
+    );
+    expect(entryOutputPath).toBeDefined();
+    return {
+        eagerInputs: collectStaticInputs(metafile, entryOutputPath!),
+        dynamicInputs: collectDynamicInputs(metafile, entryOutputPath!),
+    };
+}
+
+async function expectDynamicDependency(entrypoint: string, dependency: string) {
+    const { eagerInputs, dynamicInputs } = await bundleInputs(entrypoint);
 
     expect(eagerInputs.some((input) => input.includes(`node_modules/${dependency}/`))).toBe(false);
     expect(dynamicInputs.some((input) => input.includes(`node_modules/${dependency}/`))).toBe(true);
@@ -42,21 +99,20 @@ describe("compiled import boundaries", () => {
     });
 
     test("loads optional monitor features through dynamic bundle edges", async () => {
-        const result = await Bun.build({
-            entrypoints: ["src/server/model/monitor.ts"],
-            target: "bun",
-            format: "esm",
-            splitting: true,
-            metafile: true,
-        });
-        const outputs = Object.values(result.metafile.outputs);
-        const monitorOutput = outputs.find((output) => output.entryPoint === "src/server/model/monitor.ts");
-        const dynamicInputs = monitorOutput.imports
-            .filter((output) => output.kind === "dynamic-import")
-            .flatMap((output) => Object.keys(result.metafile.outputs[output.path].inputs));
+        const { eagerInputs, dynamicInputs } = await bundleInputs("src/server/model/monitor.ts");
 
-        expect(Object.keys(monitorOutput.inputs)).not.toEqual(expect.arrayContaining(lazyMonitorInputs));
+        expect(eagerInputs).not.toEqual(expect.arrayContaining(lazyMonitorInputs));
         expect(dynamicInputs).toEqual(expect.arrayContaining(lazyMonitorInputs));
+    });
+
+    test("keeps core HTTP monitor behavior behind its runtime boundary", async () => {
+        const { eagerInputs, dynamicInputs } = await bundleInputs("src/server/model/monitor.ts");
+
+        for (const input of lazyCoreHttpMonitorInputs) {
+            expect(eagerInputs).not.toContain(input);
+        }
+        expect(eagerInputs).toEqual(expect.arrayContaining(sharedCoreHttpInputs));
+        expect(dynamicInputs).toEqual(expect.arrayContaining(lazyCoreHttpMonitorInputs));
     });
 
     test("loads optional startup integrations through dynamic bundle edges", async () => {
