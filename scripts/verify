@@ -11,7 +11,7 @@
 #                                    backend tests affected by changes since BASE
 #                                    (default origin/main), via `bun test --changed`
 #   scripts/verify --paths FILE      the checks that the changed paths listed in
-#                                    FILE (one per line) need; .githooks/pre-push
+#                                    FILE (NUL or newline delimited) need; .githooks/pre-push
 #
 # Speed: backend tests run with `bun test --parallel`; end-to-end tests run as
 # IGLO_E2E_SHARDS (default 3) Playwright shards, each with its own server; the
@@ -236,18 +236,21 @@ if [ "$mode" = changed ]; then
     exit 0
 fi
 
-changed=""
-if [ "$mode" = paths ]; then
-    changed=$(cat "$paths_file")
-fi
+paths_match() {
+    perl -0777 -e '
+        my ($pattern, $invert) = @ARGV;
+        my $paths = <STDIN> // "";
+        my $delimiter = index($paths, "\0") >= 0 ? "\0" : "\n";
+        exit((grep { length && (!! /$pattern/) != $invert } split($delimiter, $paths)) ? 0 : 1);
+    ' "$1" "$2" < "$paths_file"
+}
 
 # touches REGEX: true when running everything, or when a changed path matches.
 touches() {
-    [ -z "$changed" ] && return 0
-    printf '%s\n' "$changed" | grep -Eq "$1"
+    [ "$mode" != paths ] || [ ! -s "$paths_file" ] || paths_match "$1" 0
 }
 
-if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -Evq '^(docs/.*|.*\.md)$'; then
+if [ "$mode" = paths ] && [ -s "$paths_file" ] && ! paths_match '^(docs/.*|.*\.md)$' 1; then
     echo "verify: documentation-only change, app checks skipped"
     exit 0
 fi

@@ -1,8 +1,10 @@
+import { lstatSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { relative } from "node:path";
 import { parse } from "@vue/compiler-sfc";
 import ts from "typescript";
 
+const revertsPath = "scripts/typecheck/revert-allowances.txt";
 const baselinePath = "scripts/typecheck/baseline.txt";
 const allowedJavaScriptPath = "scripts/typecheck/allowed-src-js.txt";
 const strictDirectoriesPath = "scripts/typecheck/strict-directories.txt";
@@ -211,9 +213,91 @@ async function collect(): Promise<Baseline> {
     return baseline;
 }
 
-function committedBaseline(ref: string): Baseline | undefined {
+function committedBaseline(ref: string, skipInvalid = false): Baseline | undefined {
     const result = git(["show", `${ref}:${baselinePath}`]);
-    return result.ok ? readBaseline(result.stdout) : undefined;
+    if (result.ok) {
+        try {
+            return readBaseline(result.stdout);
+        } catch (error) {
+            if (!skipInvalid) {
+                throw error;
+            }
+        }
+    }
+}
+
+function sameDebt(a: Debt | undefined, b: Debt | undefined): boolean {
+    return a?.errors === b?.errors && a?.nocheck === b?.nocheck;
+}
+
+export function inheritedStaleRow(
+    saved: Debt | undefined,
+    current: Debt | undefined,
+    fork: Debt | undefined,
+    changed: boolean
+): boolean {
+    return (
+        !changed &&
+        !!saved &&
+        !!fork &&
+        sameDebt(saved, fork) &&
+        (current?.errors ?? 0) <= saved.errors &&
+        (!current?.nocheck || saved.nocheck)
+    );
+}
+
+function readReverts(contents: string): Map<string, string> {
+    const reverts = new Map<string, string>();
+    for (const line of contents.split("\n").filter(Boolean)) {
+        const [commit, path, extra] = line.split("\t");
+        if (!/^[a-f0-9]{40}$/.test(commit) || !path || extra !== undefined || reverts.has(path)) {
+            throw new Error(`${revertsPath}: expected a full commit SHA and one repository path per line: ${line}`);
+        }
+        reverts.set(path, commit);
+    }
+    return reverts;
+}
+
+function restoredDebt(path: string, commit: string, debt: Debt | undefined): Debt {
+    const before = committedBaseline(`${commit}^1`)?.get(path);
+    const after = committedBaseline(commit)?.get(path);
+    const oldBlob = git(["rev-parse", "--verify", `${commit}^1:${path}`]);
+    const currentBlob = git(["hash-object", "--no-filters", "--", path]);
+    if (
+        !git(["merge-base", "--is-ancestor", commit, "HEAD"]).ok ||
+        !before ||
+        !sameDebt(debt, before) ||
+        (before.errors <= (after?.errors ?? 0) && (!before.nocheck || after?.nocheck)) ||
+        !lstatSync(path, { throwIfNoEntry: false })?.isFile() ||
+        !oldBlob.ok ||
+        !currentBlob.ok ||
+        oldBlob.stdout !== currentBlob.stdout
+    ) {
+        throw new Error(
+            `${path}: revert allowance requires the exact file and debt from before ${commit}, which must have lowered its debt.`
+        );
+    }
+    return before;
+}
+
+function restoreCeiling(ref: string, baseline: Baseline, current: Baseline, allowances: Map<string, string>): Baseline {
+    if (!allowances.size) {
+        return baseline;
+    }
+    const previous = git(["show", `${ref}:${revertsPath}`]);
+    const existing = readReverts(previous.ok ? previous.stdout : "");
+    for (const [path, commit] of allowances) {
+        if (existing.get(path) === commit) {
+            continue;
+        }
+        const debt = restoredDebt(path, commit, current.get(path));
+        const limit = baseline.get(path);
+        baseline.set(path, {
+            errors: Math.max(debt.errors, limit?.errors ?? 0),
+            nocheck: debt.nocheck || !!limit?.nocheck,
+        });
+    }
+    return baseline;
 }
 
 export function assessBaseline(
@@ -238,28 +322,40 @@ export function assessBaseline(
 
 async function main(update: boolean): Promise<void> {
     const file = Bun.file(baselinePath);
-    const [directories, current] = await Promise.all([
-        Bun.file(strictDirectoriesPath).text().then(readStrictDirectories),
-        collect(),
-    ]);
     const onMain =
         git(["branch", "--show-current"]).stdout.trim() === "main" || process.env.GITHUB_REF === "refs/heads/main";
     const fork = git(["merge-base", "HEAD", "origin/main"]);
+    const forkRef = fork.ok ? fork.stdout.trim() : undefined;
     const mainBefore = process.env.TYPECHECK_MAIN_BEFORE;
     const refs = ["HEAD", "HEAD^1"];
-    if (onMain) {
-        if (mainBefore && /^[a-f0-9]{40}$/.test(mainBefore) && !/^0+$/.test(mainBefore)) {
-            refs.push(mainBefore);
-        }
-    } else if (fork.ok) {
-        refs.push(fork.stdout.trim());
-    } else {
+    if (forkRef) {
+        refs.push(forkRef);
+    } else if (!onMain) {
         throw new Error("Cannot find the fork point with origin/main. Fetch origin/main and its history.");
     }
-    const ceilings = refs.map(committedBaseline).filter((baseline) => baseline !== undefined);
-    if (!ceilings.length) {
-        throw new Error(`No committed ${baselinePath} found. Fetch the branch history.`);
+    if (onMain && mainBefore && mainBefore !== "0".repeat(40)) {
+        if (!/^[a-f0-9]{40}$/.test(mainBefore) || !git(["cat-file", "-e", `${mainBefore}^{commit}`]).ok) {
+            throw new Error(
+                `TYPECHECK_MAIN_BEFORE names an unavailable commit (${mainBefore}). Fetch the previous main tip before verifying.`
+            );
+        }
+        refs.push(mainBefore);
     }
+    const history = [...new Set(refs)].flatMap((ref) => {
+        const baseline = committedBaseline(ref, ref === "HEAD^1");
+        return baseline ? [{ ref, baseline }] : [];
+    });
+    if (!history.length) {
+        throw new Error(`No valid committed ${baselinePath} found. Fetch the branch history.`);
+    }
+
+    const [directories, current, allowances] = await Promise.all([
+        Bun.file(strictDirectoriesPath).text().then(readStrictDirectories),
+        collect(),
+        Bun.file(revertsPath).text().then(readReverts),
+    ]);
+    const forkBaseline = history.find(({ ref }) => ref === forkRef)?.baseline;
+    const ceilings = history.map(({ ref, baseline }) => restoreCeiling(ref, new Map(baseline), current, allowances));
 
     const saved = update ? undefined : await file.text();
     const previous = saved === undefined ? undefined : readBaseline(saved);
@@ -278,14 +374,20 @@ async function main(update: boolean): Promise<void> {
         return;
     }
 
-    const before = previous ?? new Map();
+    const before = previous ?? new Map<string, Debt>();
     const changed = [...new Set([...before.keys(), ...current.keys()])].filter(
-        (path) =>
-            before.get(path)?.errors !== current.get(path)?.errors ||
-            before.get(path)?.nocheck !== current.get(path)?.nocheck
+        (path) => !sameDebt(before.get(path), current.get(path))
     );
     const message = `Refresh ${baselinePath} with '${updateCommand}' and commit it. Changed files:\n${changed.sort().join("\n")}`;
-    if (onMain) {
+    const diff = forkRef && git(["diff", "--no-renames", "--name-only", "-z", forkRef, "--"]);
+    const touched = new Set(diff && diff.ok ? diff.stdout.split("\0") : changed);
+    if (
+        onMain ||
+        (changed.length > 0 &&
+            changed.every((path) =>
+                inheritedStaleRow(before.get(path), current.get(path), forkBaseline?.get(path), touched.has(path))
+            ))
+    ) {
         console.warn(`typecheck ratchet: ${message}`);
     } else {
         throw new Error(message);

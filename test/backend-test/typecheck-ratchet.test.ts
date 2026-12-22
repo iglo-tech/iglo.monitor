@@ -4,6 +4,7 @@ import {
     coverageProblems,
     formatBaseline,
     hasNoCheck,
+    inheritedStaleRow,
     readBaseline,
     readCheck,
     readStrictDirectories,
@@ -62,6 +63,15 @@ describe("typecheck ratchet", () => {
         for (const path of ["src/server/", "./src/server", "src/sevrer", "tsconfig.json", "src/../src/server"]) {
             await expect(readStrictDirectories(path)).rejects.toThrow("existing repository-relative directory");
         }
+    });
+
+    test("only warns for a lower inherited row on an untouched path", () => {
+        const saved = { errors: 2, nocheck: false };
+        const improved = { errors: 1, nocheck: false };
+        expect(inheritedStaleRow(saved, improved, saved, false)).toBe(true);
+        expect(inheritedStaleRow(saved, improved, saved, true)).toBe(false);
+        expect(inheritedStaleRow(saved, improved, improved, false)).toBe(false);
+        expect(inheritedStaleRow(saved, { errors: 3, nocheck: false }, saved, false)).toBe(false);
     });
 
     test("rejects inflated snapshots even if the current errors match the old count", () => {

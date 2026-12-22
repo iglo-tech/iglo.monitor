@@ -25,7 +25,11 @@ bun=$(find_bun) || {
 }
 
 typecheck_needed() {
-    git diff --cached --name-only --no-renames | grep -Eq '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|vue|json|jsonc)$|(^|/)(bun\.lockb?|bunfig\.toml)$'
+    git diff --cached --name-only --no-renames -z | perl -0ne '
+        chomp;
+        $matches = 1 if /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|vue|json|jsonc)$|(^|\/)(bun\.lockb?|bunfig\.toml)$/;
+        END { exit !$matches }
+    '
 }
 
 list_file=$(mktemp)

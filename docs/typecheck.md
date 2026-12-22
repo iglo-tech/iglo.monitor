@@ -26,16 +26,16 @@ After fixing errors or removing a directive, run:
 bun run typecheck:ratchet --update
 ```
 
-Commit the resulting baseline with the fix. On a branch, verification is
-read-only and fails on a stale baseline, naming the files to refresh. The
-committed snapshot and the branch's common ancestor with `origin/main` set the
-ceilings. Another branch reducing its baseline on main does not change your
+Commit the resulting baseline with the fix. Verification is read-only. The
+committed snapshot, first parent, and common ancestor with `origin/main` set
+the ceilings. Another branch reducing its baseline on main does not change your
 branch's ceilings until you integrate that change.
 
-On main, the first parent and the push's starting commit (when available in CI)
-also serve as ceilings. Increases still fail. If two fixes already on main give
-a count below the committed line, verification warns and a later update can
-record the lower count.
+On main, the push's starting commit also serves as a ceiling when GitHub
+supplies a nonzero SHA. Fetch that commit if it is missing. Increases still
+fail. If fixes already on main give a lower count than the committed row,
+verification warns. A branch cut from main inherits that warning for rows that
+match the fork point and whose source files it has not changed.
 
 If baseline rows conflict, resolve source conflicts first and run this command
 to regenerate and stage the baseline. The update reads the committed ceilings
@@ -58,6 +58,20 @@ file. The update can record those diagnostics for that path when it drops the
 marker. Subsequent changes ratchet from the exposed count. The regular
 `bun run typecheck` still has to pass, and a directory registered as strict
 has to clear both kinds of debt.
+
+## Reverting a change that reduced debt
+
+Use `git revert` and add a row to
+[revert-allowances.txt](../scripts/typecheck/revert-allowances.txt) for each path
+whose debt the revert restores. Each row is the full SHA of the reverted commit,
+a tab, and the repository-relative path. Review the allowance with the revert
+and regenerate the baseline with `bun run typecheck:ratchet --update`.
+
+An allowance requires the reverted commit to be in the branch's history and
+to have lowered debt on that path. The file contents and measured debt must
+exactly match the state before that commit. An allowance applies only against
+snapshots that do not already record it. Later ceilings ratchet normally, and
+strict directories continue to require zero debt.
 
 ## Locking a rewritten directory
 
