@@ -10,3 +10,15 @@ Date: 2026-12-22. Linux x64, 12 threads, Bun 1.5.0, the pinned native AOT compil
 | RSS, median of 5, 2 series, KiB  |   66,668, 66,540 |   64,760, 65,300 |
 
 The host was shared and heavily loaded (load average 27–40), so build times only show that there is no clear change. Startup series used `scripts/benchmark/startup-memory.ts --variant=compiled-binary --trials=5`.
+
+## First start of a source run
+
+A source run regenerates `out/kuma.db` when it creates a new database. `startup-memory.ts --variant=source-backend --trials=7` starts every trial on an empty data directory, so its readiness includes that step. Starts with an existing database and the compiled binary do not run it.
+
+| Series | Before ready, ms | After ready, ms | Before RSS, KiB | After RSS, KiB |
+| -----: | ---------------: | --------------: | --------------: | -------------: |
+|      1 |              257 |             281 |          48,372 |         48,820 |
+|      2 |              170 |             307 |          48,524 |         50,340 |
+|      3 |              205 |             220 |          50,268 |         50,616 |
+
+Load average was about 50. The generator sets `PRAGMA synchronous = OFF`: with an fsync per schema statement it took about 1.8 s, and source-backend readiness was 2,690 ms.
