@@ -16,31 +16,38 @@ function main() {
     const temporaryPath = `${outputPath}.${process.pid}.tmp`;
     fs.mkdirSync(path.dirname(outputPath), { recursive: true });
     fs.rmSync(temporaryPath, { force: true });
-    const db = new BunDatabase(temporaryPath, { create: true, strict: true });
     try {
-        // The template is disposable, and an fsync per statement costs seconds on a source run's first start.
-        db.run("PRAGMA synchronous = OFF");
-        applySqlFile(db, sql);
+        const db = new BunDatabase(temporaryPath, { create: true, strict: true });
+        try {
+            // The template is disposable, and an fsync per statement costs seconds on a source run's first start.
+            db.run("PRAGMA synchronous = OFF");
+            applySqlFile(db, sql);
 
-        const result = db
-            .query('INSERT INTO setting ("key", value) VALUES (?, ?)')
-            .run(SCHEMA_VERSION_KEY, String(LATEST_SCHEMA_VERSION));
+            const result = db
+                .query('INSERT INTO setting ("key", value) VALUES (?, ?)')
+                .run(SCHEMA_VERSION_KEY, String(LATEST_SCHEMA_VERSION));
 
-        if (!result || Number(result.changes) !== 1) {
-            throw new Error(`Failed to seed ${SCHEMA_VERSION_KEY} into generated out/kuma.db`);
+            if (!result || Number(result.changes) !== 1) {
+                throw new Error(`Failed to seed ${SCHEMA_VERSION_KEY} into generated out/kuma.db`);
+            }
+
+            const seeded = db
+                .query<{ value: string }, [string]>('SELECT value FROM setting WHERE "key" = ?')
+                .get(SCHEMA_VERSION_KEY)?.value;
+            if (seeded !== String(LATEST_SCHEMA_VERSION)) {
+                throw new Error(
+                    `Expected ${SCHEMA_VERSION_KEY}=${LATEST_SCHEMA_VERSION} after generation, got ${seeded}`
+                );
+            }
+        } finally {
+            db.close();
         }
 
-        const seeded = db
-            .query<{ value: string }, [string]>('SELECT value FROM setting WHERE "key" = ?')
-            .get(SCHEMA_VERSION_KEY)?.value;
-        if (seeded !== String(LATEST_SCHEMA_VERSION)) {
-            throw new Error(`Expected ${SCHEMA_VERSION_KEY}=${LATEST_SCHEMA_VERSION} after generation, got ${seeded}`);
-        }
+        fs.renameSync(temporaryPath, outputPath);
     } finally {
-        db.close();
+        fs.rmSync(temporaryPath, { force: true });
     }
 
-    fs.renameSync(temporaryPath, outputPath);
     console.log(`Generated ${outputPath} from ${schemaPath}`);
 }
 

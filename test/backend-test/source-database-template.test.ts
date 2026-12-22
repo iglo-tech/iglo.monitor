@@ -1,6 +1,17 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { appendFileSync, cpSync, existsSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import {
+    appendFileSync,
+    cpSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { reservePort } from "../integration-test/auth-security/harness";
@@ -19,11 +30,17 @@ beforeAll(() => {
 
 afterAll(() => rmSync(checkout, { recursive: true, force: true }));
 
-async function startAndStop(dataDir: string) {
+async function startAndStop(dataDir: string, cwd = checkout) {
     const port = reservePort();
     const server = Bun.spawn(
-        [process.execPath, "src/server/server.ts", "--host=127.0.0.1", `--port=${port}`, `--data-dir=${dataDir}`],
-        { cwd: checkout, env: { ...process.env, NODE_ENV: "development" }, stdout: "ignore", stderr: "pipe" }
+        [
+            process.execPath,
+            join(checkout, "src/server/server.ts"),
+            "--host=127.0.0.1",
+            `--port=${port}`,
+            `--data-dir=${dataDir}`,
+        ],
+        { cwd, env: { ...process.env, NODE_ENV: "development" }, stdout: "ignore", stderr: "pipe" }
     );
     const stderr = new Response(server.stderr).text();
     try {
@@ -65,6 +82,31 @@ test("a source run does not copy a template older than the schema", async () => 
     appendFileSync(join(checkout, "src/db/schema/current.sql"), "\nCREATE TABLE schema_probe (id integer);\n");
     await startAndStop("stale");
     expect(tables("stale")).toContain("schema_probe");
+}, 60_000);
+
+test("a source run started elsewhere uses the checkout template", async () => {
+    const elsewhere = join(checkout, "elsewhere");
+    mkdirSync(join(elsewhere, "out"), { recursive: true });
+    {
+        using foreign = new Database(join(elsewhere, "out/kuma.db"));
+        foreign.run("CREATE TABLE foreign_marker (id integer)");
+    }
+    await startAndStop(join(checkout, "from-elsewhere"), elsewhere);
+    expect(tables("from-elsewhere")).toContain("monitor");
+    expect(tables("from-elsewhere")).not.toContain("foreign_marker");
+}, 60_000);
+
+test("a failed generation leaves no temporary file", () => {
+    const schema = join(checkout, "src/db/schema/current.sql");
+    const original = readFileSync(schema, "utf8");
+    appendFileSync(schema, "\nNOT VALID SQL;\n");
+    try {
+        const generated = Bun.spawnSync([process.execPath, "run", "build:kuma-db"], { cwd: checkout });
+        expect(generated.exitCode).not.toBe(0);
+        expect(readdirSync(join(checkout, "out")).filter((file) => file.endsWith(".tmp"))).toEqual([]);
+    } finally {
+        writeFileSync(schema, original);
+    }
 }, 60_000);
 
 test("a source run leaves an existing database alone", async () => {

@@ -14,12 +14,15 @@ import path from "path";
 import { defaultDataDir, isCompiledBinary } from "@/server/app-paths";
 import { getEmbeddedDatabaseTemplatePath } from "@/server/database-template";
 
+// Source runs only; the executable embeds its template.
+const checkoutRoot = path.join(import.meta.dirname, "../..");
+
 class Database {
     /**
      * Bootstrap database for SQLite
      * @type {string}
      */
-    static templatePath = "./out/kuma.db";
+    static templatePath = path.join(checkoutRoot, "out/kuma.db");
 
     /**
      * Data Dir (Default: ./data)
@@ -48,13 +51,12 @@ class Database {
 
 
     // A source run regenerates the ignored template for every new database, so it is never missing or
-    // older than the schema. Spawned, not imported, to keep the generator out of the executable.
+    // older than the schema. Run by package script name: Bun bundles a script whose path appears here.
     static generateSourceTemplate() {
         if (isCompiledBinary() || fs.existsSync(Database.sqlitePath)) {
             return;
         }
-        const generator = path.join(import.meta.dirname, "../../scripts/build/generate-kuma-db.ts");
-        const result = runCommandSync(process.execPath, [generator]);
+        const result = runCommandSync(process.execPath, ["run", "build:kuma-db"], { cwd: checkoutRoot });
         if (result.code !== 0) {
             throw new Error(`Failed to generate the database template: ${result.stderr}`);
         }
