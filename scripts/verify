@@ -4,14 +4,14 @@
 # `scripts/verify --changed`. Local and CI therefore run the same checks.
 #
 # Usage:
-#   scripts/verify [--full]          every check: lint, typecheck (once the
-#                                    script exists), frontend build, backend
+#   scripts/verify [--full]          every check: lint, typecheck and ratchet,
+#                                    frontend build, backend
 #                                    tests, end-to-end tests, compiled binary
 #   scripts/verify --changed [BASE]  fast iteration: lint, typecheck, and the
 #                                    backend tests affected by changes since BASE
 #                                    (default origin/main), via `bun test --changed`
 #   scripts/verify --paths FILE      the checks that the changed paths listed in
-#                                    FILE (one per line) need; .githooks/pre-push
+#                                    FILE (NUL or newline delimited) need; .githooks/pre-push
 #
 # Speed: backend tests run with `bun test --parallel`; end-to-end tests run as
 # IGLO_E2E_SHARDS (default 3) Playwright shards, each with its own server; the
@@ -166,9 +166,8 @@ quiet() {
 
 lint_and_typecheck() {
     timed lint quiet "$bun" run lint
-    if "$bun" -e 'process.exit(require("./package.json").scripts?.typecheck ? 0 : 1)'; then
-        timed typecheck "$bun" run typecheck
-    fi
+    timed typecheck "$bun" run typecheck
+    timed "typecheck ratchet" "$bun" run typecheck:ratchet
 }
 
 # --retries=2 and --forbid-only are what config/playwright.config.ts applies when
@@ -237,18 +236,25 @@ if [ "$mode" = changed ]; then
     exit 0
 fi
 
-changed=""
-if [ "$mode" = paths ]; then
-    changed=$(cat "$paths_file")
-fi
+paths_match() {
+    perl -0777 -e '
+        my ($pattern, $invert) = @ARGV;
+        local $! = 0;
+        my $paths = <STDIN> // "";
+        die "Cannot read changed paths: $!" if $!;
+        my $delimiter = index($paths, "\0") >= 0 ? "\0" : "\n";
+        print((grep { length && (!! /$pattern/) != $invert } split($delimiter, $paths)) ? "match" : "no-match");
+    ' "$1" "$2" < "$paths_file"
+}
 
 # touches REGEX: true when running everything, or when a changed path matches.
 touches() {
-    [ -z "$changed" ] && return 0
-    printf '%s\n' "$changed" | grep -Eq "$1"
+    [ "$mode" != paths ] || [ ! -s "$paths_file" ] ||
+        ! result=$(paths_match "$1" 0) || [ "$result" != no-match ]
 }
 
-if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -Evq '^(docs/.*|.*\.md)$'; then
+if [ "$mode" = paths ] && [ -s "$paths_file" ] &&
+    result=$(paths_match '^(docs/.*|.*\.md)$' 1) && [ "$result" = no-match ]; then
     echo "verify: documentation-only change, app checks skipped"
     exit 0
 fi

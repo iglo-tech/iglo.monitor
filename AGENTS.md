@@ -14,7 +14,7 @@ iglo.monitor is growing from an uptime monitor into one self-hosted place for **
 
 ## Current Stack
 
-- Backend: Bun 1.4 runtime, native ESM modules (`import`/`export`), Express compatibility routes, and Bun-native HTTP/WebSocket paths.
+- Backend: Bun 1.5 runtime, native ESM modules (`import`/`export`), Express compatibility routes, and Bun-native HTTP/WebSocket paths.
 - Frontend: Vue 3, Vite, Bootstrap-based UI.
 - Database layer: SQLite only through the Bun-native compatibility store; MariaDB/MySQL are not supported as application databases.
 - Package manager today: Bun with `bun.lock`.
@@ -80,9 +80,9 @@ Git hooks are the gate. Install them once per clone (the setting is shared by al
 bun run hooks:install
 ```
 
-- **pre-commit** (seconds): formats staged files with `bun fmt`, then lints them with `oxlint` and `stylelint`. Lint errors block the commit.
-- **pre-push** (up to about 3 minutes): runs `scripts/verify --paths` for the paths the push changes: lint, typecheck (once it exists), frontend build, backend tests, end-to-end tests when UI paths changed, and compiled-binary tests when build or runtime-loading paths changed. Documentation-only pushes skip the app checks. The tree must be clean, because the checks run against it.
-- `scripts/verify` (or `bun run verify`) runs every check by hand.
+- **pre-commit** (seconds): formats staged files with `bun fmt`, then lints them with `oxlint` and `stylelint` and runs `bun run typecheck`.
+- **pre-push** (up to about 3 minutes): runs `scripts/verify --paths` for the paths the push changes: lint, typecheck and its ratchet, frontend build, backend tests, end-to-end tests when UI paths changed, and compiled-binary tests when build or runtime-loading paths changed. Documentation-only pushes skip the app checks. The tree must be clean, because the checks run against it.
+- `scripts/verify` (or `bun run verify`) runs every check by hand. The [typecheck ratchet and strict rollout](docs/typecheck.md) explains how to lock a rewritten directory and refresh the baseline with `bun run typecheck:ratchet --update`.
 - Never bypass the hooks (`--no-verify`). If a hook fails, fix the cause. If `main` CI fails after a merge, fixing it comes before any other work.
 
 The pre-commit hook formats staged files with `bun fmt` before each commit. It formats whole files and re-stages them, so partial staging (`git add -p`) is not preserved. Requires Bun (auto-discovered), `perl`, and paths excluded in `.oxfmtrc.json` `ignorePatterns` to stay aligned with the hook’s pre-filter. If a Git GUI strips the environment, set `BUN_BIN` to the absolute path of your `bun` executable.
@@ -99,7 +99,7 @@ Individual checks, when you need only one:
 ```bash
 bun install --frozen-lockfile
 bun run lint
-bun run typecheck   # once FND-001 lands
+bun run typecheck
 bun run build
 bun run test:backend   # parallel; includes the rate-limit file, which can flake on a saturated host
 bun run test-e2e

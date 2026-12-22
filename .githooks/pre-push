@@ -26,7 +26,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     fi
 
     if [ -n "$base" ]; then
-        git diff --name-only "$base" "$local_sha" >> "$list_file"
+        git diff --no-renames --name-only -z "$base" "$local_sha" >> "$list_file"
     else
         # No common history with origin/main: check everything.
         check_all=1
@@ -46,6 +46,5 @@ fi
 if [ "$check_all" = 1 ]; then
     sh "$root/scripts/verify" --full
 else
-    sort -u "$list_file" -o "$list_file"
     sh "$root/scripts/verify" --paths "$list_file"
 fi

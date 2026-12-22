@@ -36,6 +36,8 @@ jobs:
                   docker: false
 
             - uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
 
             - uses: oven-sh/setup-bun@v2
               with:
@@ -78,4 +80,6 @@ jobs:
             # The same entrypoint as the local pre-push gate, so CI checks exactly
             # what a developer or agent ran locally.
             - name: Verify
+              env:
+                  TYPECHECK_MAIN_BEFORE: ${{ github.event.before }}
               run: scripts/verify --full

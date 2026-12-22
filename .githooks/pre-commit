@@ -1,6 +1,6 @@
 #!/bin/sh
 # Pre-commit hook (fast gate, seconds): format staged files with bun fmt, then lint
-# them with oxlint and stylelint. Lint errors block the commit; warnings do not.
+# them with oxlint and stylelint, then typecheck both Bun projects.
 # The full gate runs before push: see .githooks/pre-push and scripts/verify.
 #
 # Prerequisites:
@@ -24,11 +24,21 @@ bun=$(find_bun) || {
     exit 1
 }
 
-list_file=$(mktemp)
-trap 'rm -f "$list_file"' EXIT INT TERM
+typecheck_needed() {
+    ! git diff --cached --quiet --no-renames -- ':(glob)**/*.ts' ':(glob)**/*.tsx' ':(glob)**/*.mts' ':(glob)**/*.cts' \
+        ':(glob)**/*.js' ':(glob)**/*.jsx' ':(glob)**/*.mjs' ':(glob)**/*.cjs' \
+        ':(glob)**/*.vue' ':(glob)**/*.json' ':(glob)**/*.jsonc' ':(glob)**/bun.lock' \
+        ':(glob)**/bun.lockb' ':(glob)**/bunfig.toml'
+}
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT INT TERM
+staged_file="$scratch/staged"
+list_file="$scratch/format"
 
 # Ignore rules must stay aligned with ignorePatterns in .oxfmtrc.json.
-git diff --cached --name-only -z --diff-filter=ACMR | perl -0ne '
+git diff --cached --name-only -z --diff-filter=ACMR > "$staged_file"
+perl -0ne '
     for my $file (split(/\0/, $_, -1)) {
         next if $file eq "";
         next unless $file =~ /\.(js|ts|vue|css|scss|json|md|yml|yaml)$/i;
@@ -36,9 +46,12 @@ git diff --cached --name-only -z --diff-filter=ACMR | perl -0ne '
         next if $file =~ m{(?:^|/)data[^/]*(?:/|$)};
         print "$file\0";
     }
-' > "$list_file"
+' < "$staged_file" > "$list_file"
 
 if [ ! -s "$list_file" ]; then
+    if typecheck_needed; then
+        "$bun" run typecheck
+    fi
     exit 0
 fi
 
@@ -47,9 +60,8 @@ xargs -0 git add -- < "$list_file"
 
 # Lint the staged files that the linters cover. Paths ignored by .gitignore or
 # .oxlintrc.json are skipped by the linters themselves.
-js_list=$(mktemp)
-css_list=$(mktemp)
-trap 'rm -f "$list_file" "$js_list" "$css_list"' EXIT INT TERM
+js_list="$scratch/js"
+css_list="$scratch/css"
 perl -0ne 'for my $f (split(/\0/, $_, -1)) { print "$f\0" if $f =~ /\.(js|ts|vue)$/i }' < "$list_file" > "$js_list"
 perl -0ne 'for my $f (split(/\0/, $_, -1)) { print "$f\0" if $f =~ /\.(vue|css|scss)$/i }' < "$list_file" > "$css_list"
 
@@ -64,4 +76,8 @@ if [ -s "$css_list" ]; then
         echo "pre-commit: stylelint found errors in staged files. Fix them, or run 'bun run lint:style:fix'." >&2
         exit 1
     }
+fi
+
+if typecheck_needed; then
+    "$bun" run typecheck
 fi
