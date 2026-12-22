@@ -66,25 +66,12 @@ export TMPDIR="$scratch"
 unset DISPLAY
 export BROWSER=true
 
-# The frontend and binary builds rewrite the embedded asset bundle and the
-# src/db/kuma.db template while those are still tracked (until PR #72 lands).
-# Restore them afterwards if they were clean before, so the gate leaves no diff.
-build_outputs="src/server/generated/embedded-assets.bundle.ts src/db/kuma.db"
-tracked_outputs=$(git ls-files -- $build_outputs)
-outputs_were_clean=1
-if [ -n "$tracked_outputs" ] && ! git diff --quiet -- $tracked_outputs; then
-    outputs_were_clean=0
-fi
-
 job_pids=""
 cleanup() {
     status=$?
     for pid in $job_pids; do
         kill "$pid" 2>/dev/null || true
     done
-    if [ -n "$tracked_outputs" ] && [ "$outputs_were_clean" = 1 ]; then
-        git checkout -- $tracked_outputs 2>/dev/null || true
-    fi
     rm -rf "$scratch"
     exit "$status"
 }
@@ -260,7 +247,7 @@ if [ "$mode" = paths ] && [ -s "$paths_file" ] &&
 fi
 
 ui_paths='^(src/(pages|components|composables|layouts|mixins|util|lang|assets|router|stores|i18n|icon)|src/[^/]+\.(vue|ts|js)$|config/(vite|playwright)|test/e2e/|scripts/test/|package\.json$|bun\.lock$)'
-binary_paths='^(scripts/build/|package\.json$|bun\.lock$|src/server/(server|bun-http-server|.*-loader|.*-registry|.*-loading)\.ts$|src/server/notification-providers/|test/integration-test/)'
+binary_paths='^(scripts/build/|package\.json$|bun\.lock$|src/server/(server|embedded-assets|database-template|bun-http-server|.*-loader|.*-registry|.*-loading)\.ts$|src/server/notification-providers/|test/integration-test/)'
 run_binary=0
 if touches "$binary_paths"; then
     run_binary=1
@@ -272,10 +259,9 @@ fi
 
 lint_and_typecheck
 
-# Every build step runs before any test starts: the tests read the generated
-# assets and the src/db/kuma.db template that the builds rewrite. The binary
-# build regenerates the template and builds the frontend itself, so when the
-# binary is needed it replaces the separate frontend build.
+# Every build step runs before any test starts: the tests read the frontend
+# assets in dist/ that the build rewrites. The binary build builds the frontend
+# itself, so when the binary is needed it replaces the separate frontend build.
 if [ "$run_binary" = 1 ]; then
     timed "frontend and binary build" sh -c '"$1" scripts/build/build-binary.ts --outfile="$2" > /dev/null' sh "$bun" "$binary"
 else

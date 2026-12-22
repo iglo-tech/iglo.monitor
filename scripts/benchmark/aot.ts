@@ -20,7 +20,7 @@ function memory(pid: number, field: string) {
 }
 async function run(binary: string) {
     const cwd = mkdtempSync(resolve(tmpdir(), "monitor-bench-"));
-    copyFileSync("src/db/kuma.db", resolve(cwd, "kuma.db"));
+    copyFileSync("out/kuma.db", resolve(cwd, "kuma.db"));
     const db = new Database(resolve(cwd, "kuma.db"));
     db.run("INSERT INTO setting (key,value) VALUES ('checkUpdate','false')");
     db.close();

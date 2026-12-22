@@ -72,7 +72,7 @@ export default defineConfig({
 
     // Run your local dev server before starting the tests.
     webServer: {
-        command: `bun scripts/test/remove-playwright-test-data.ts && NODE_ENV=development bun src/server/server.ts --port=${port} --data-dir=${JSON.stringify(dataDir)}`,
+        command: `bun scripts/build/generate-kuma-db.ts && bun scripts/test/remove-playwright-test-data.ts && NODE_ENV=development bun src/server/server.ts --port=${port} --data-dir=${JSON.stringify(dataDir)}`,
         env: { IGLO_E2E_DATA_DIR: dataDir },
         url,
         reuseExistingServer,

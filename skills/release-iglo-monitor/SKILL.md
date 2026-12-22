@@ -32,9 +32,9 @@ Use `.github/workflows/release.yml` as the release implementation. Drive and ver
 ## 2. Prepare the version
 
 1. Update `package.json` to the exact release version.
-2. On a supported Linux host, run `bun run build` so the embedded frontend records the same version in `src/server/generated/embedded-assets.bundle.ts`.
-3. Inspect the generated diff. Confirm both backend and frontend expose the intended version and that no stale version remains.
-4. Do not manually edit generated asset contents.
+2. On a supported Linux host, run `bun run build`. The binary embeds the freshly built frontend; build staging goes to the ignored `dist/` and `out/` directories.
+3. Confirm both backend and frontend expose the intended version and that no stale version remains.
+4. Never commit build output.
 
 ## 3. Verify before publishing
 
@@ -54,7 +54,7 @@ Also require `git diff --check`. Do not tag a failing revision; report the exact
 
 ## 4. Publish
 
-1. Commit only the intended version, generated assets, and explicitly requested release-system changes.
+1. Commit only the intended version and explicitly requested release-system changes.
 2. Push the release commit to `main`.
 3. Wait for `.github/workflows/ci.yml` on that exact commit to succeed.
 4. Create and push an annotated tag on that exact commit:

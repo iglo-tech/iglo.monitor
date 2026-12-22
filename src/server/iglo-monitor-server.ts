@@ -71,7 +71,7 @@ class IgloMonitorServer {
     async loadFrontendAssets() {
         try {
             if (isCompiledBinary()) {
-                const { getEmbeddedAssetRef } = await import("@/server/generated/embedded-assets");
+                const { getEmbeddedAssetRef } = await import("@/server/embedded-assets");
                 const embeddedIndex = getEmbeddedAssetRef("index.html");
                 if (!embeddedIndex) {
                     throw new Error("Embedded index.html is missing from the compiled binary.");
