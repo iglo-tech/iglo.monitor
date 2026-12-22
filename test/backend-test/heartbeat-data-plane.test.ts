@@ -261,8 +261,9 @@ describe("heartbeat data plane", () => {
         for (const method of ["clearEvents", "clearMonitor", "clearAll"]) {
             const original = data[method].bind(data);
             data[method] = async (...args) => {
+                const result = await original(...args);
                 trace.push(`clear:${method}`);
-                return original(...args);
+                return result;
             };
         }
         server.monitorList[1] = {

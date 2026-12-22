@@ -34,8 +34,7 @@ type ClearableServer = {
 type ClearRestart = (userID: ClearUserID, monitorID: number) => Promise<void>;
 
 /**
- * Returns the `message` of a thrown value exactly as `error.message` would, without a cast. `null` and `undefined`
- * throw here, as the property read did before, so no acknowledgement is sent for them.
+ * Returns the `message` of a thrown value. `null` and `undefined` are rethrown, so no acknowledgement is sent for them.
  */
 function errorMessage(error: unknown): unknown {
     if (error === null || error === undefined) {
