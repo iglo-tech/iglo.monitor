@@ -7,7 +7,6 @@ import { Database as SQLiteDatabase } from "bun:sqlite";
 import { isDev } from "@/server/runtime-flags";
 import { log } from "@/server/logger";
 import { printServerUrls } from "@/server/server-urls";
-import config from "@/server/config";
 import Database from "@/server/database";
 import type { SQLiteStoreContract } from "@/server/db-migrations";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
@@ -593,11 +592,13 @@ function listenWithBunServe({
     settings,
     hostname,
     port,
+    tls,
     disableFrameSameOrigin,
 }) {
     const bunServer = Bun.serve({
         hostname,
         port,
+        tls,
         fetch: createBunFetchHandler({
             server,
             store,
@@ -626,7 +627,7 @@ function listenWithBunServe({
     });
 
     server.bunHttpServer = bunServer;
-    printServerUrls("server", port, hostname, config.isSSL);
+    printServerUrls("server", port, hostname, tls !== undefined);
     return bunServer;
 }
 
