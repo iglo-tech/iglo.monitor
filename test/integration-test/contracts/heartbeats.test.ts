@@ -92,13 +92,15 @@ describe("the push route", () => {
 
     test("sends uptime and average ping after a beat", async () => {
         const id = await add({ type: "push", pushToken: "stats" });
-        for (const query of ["?ping=10", "?ping=20", "?status=down"]) {
+        let sent: ReturnType<Client["since"]> = [];
+        for (const query of ["?ping=10", "?ping=20", "?status=down", "?ping=30.126"]) {
+            const mark = client.mark();
             await push("stats", query);
+            // The answer and the events use different connections: the events can arrive after the answer.
+            await client.next(mark, "uptime", ([monitor, period]) => monitor === id && period === "1y");
+            sent = client.since(mark, "avgPing", "uptime");
         }
-        const mark = client.mark();
-        await push("stats", "?ping=30.126");
-        await client.next(mark, "uptime", ([monitor, period]) => monitor === id && period === "1y");
-        expect(client.since(mark, "avgPing", "uptime")).toEqual([
+        expect(sent).toEqual([
             { event: "avgPing", args: [id, 20.04] },
             { event: "uptime", args: [id, 24, 0.75] },
             { event: "uptime", args: [id, 720, 0.75] },

@@ -35,7 +35,11 @@ beforeAll(async () => {
     for (const [event, ...args] of rows) {
         expect(await admin.request(event, ...args)).toMatchObject({ ok: true });
     }
+    // The list follows its reply, and the statistics can arrive after the answer to the push. A test below expects silence.
+    await admin.next(0, "apiKeyList", ([keys]) => Array.isArray(keys) && keys.some((key) => record(key).active === 0));
+    const mark = admin.mark();
     await fetch(`${server.url}/api/push/admin?msg=hello`);
+    await admin.next(mark, "uptime", ([, period]) => period === "1y");
     other = await server.connectOtherAccount();
 });
 
