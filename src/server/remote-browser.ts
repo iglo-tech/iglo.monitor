@@ -1,5 +1,7 @@
 // @ts-nocheck
 
+import { CheckError } from "@/server/connection-error";
+
 class RemoteBrowser {
     /**
      * Gets remote browser from ID
@@ -11,7 +13,7 @@ class RemoteBrowser {
         let model = await store.findOne("remote_browser", " id = ? AND user_id = ? ", [remoteBrowserID, userID]);
 
         if (!model) {
-            throw new Error("Remote browser not found");
+            throw new CheckError("Remote browser not found");
         }
 
         return model;
@@ -31,7 +33,7 @@ class RemoteBrowser {
             model = await store.findOne("remote_browser", " id = ? AND user_id = ? ", [remoteBrowserID, userID]);
 
             if (!model) {
-                throw new Error("Remote browser not found");
+                throw new CheckError("Remote browser not found");
             }
         } else {
             model = store.createModel("remote_browser");
@@ -56,7 +58,7 @@ class RemoteBrowser {
         let model = await store.findOne("remote_browser", " id = ? AND user_id = ? ", [remoteBrowserID, userID]);
 
         if (!model) {
-            throw new Error("Remote Browser not found");
+            throw new CheckError("Remote Browser not found");
         }
 
         // Delete removed remote browser from monitors if exists

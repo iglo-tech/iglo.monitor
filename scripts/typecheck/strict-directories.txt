@@ -10,3 +10,4 @@ src/server/private-text.ts
 src/server/db-migrations.ts
 src/db/schema/migration-helpers.ts
 src/db/schema/upgrades
+src/server/connection-error.ts

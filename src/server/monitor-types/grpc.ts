@@ -1,5 +1,7 @@
 // @ts-nocheck
 
+import { checkedText, checkError, Excerpt } from "@/server/connection-error";
+import { parseJsonSetting } from "@/server/json-setting";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import { log } from "@/server/logger";
@@ -29,22 +31,24 @@ class GrpcKeywordMonitorType extends MonitorType {
             client.close();
         }
         heartbeat.ping = dayjs().valueOf() - startTime;
-        log.debug(this.name, "gRPC response:", response);
+        log.debug(this.name, `gRPC response: ${response.length} characters`);
         let keywordFound = response.toString().includes(monitor.keyword);
         if (keywordFound !== !monitor.isInvertKeyword()) {
             log.debug(
                 this.name,
-                `GRPC response [${response}] + ", but keyword [${monitor.keyword}] is ${keywordFound ? "present" : "not"} in [" + ${response} + "]"`
+                `gRPC keyword is ${keywordFound ? "present" : "not"} in ${response.length} characters`
             );
 
-            let truncatedResponse = response.length > 50 ? response.toString().substring(0, 47) + "..." : response;
+            const shown = response.length > 50 ? new Excerpt(response.toString(), 47) : response;
 
-            throw new Error(
-                `keyword [${monitor.keyword}] is ${keywordFound ? "present" : "not"} in [" + ${truncatedResponse} + "]`
-            );
+            throw keywordFound
+                ? checkError`keyword [${monitor.keyword}] is present in [" + ${shown} + "]`
+                : checkError`keyword [${monitor.keyword}] is not in [" + ${shown} + "]`;
         }
         heartbeat.status = UP;
-        heartbeat.msg = `${response}, keyword [${monitor.keyword}] ${keywordFound ? "is" : "not"} found`;
+        heartbeat.msg = keywordFound
+            ? checkedText(monitor)`${response}, keyword [${monitor.keyword}] is found`
+            : checkedText(monitor)`${response}, keyword [${monitor.keyword}] not found`;
     }
 
     /**
@@ -98,10 +102,10 @@ class GrpcKeywordMonitorType extends MonitorType {
     async grpcQuery(service, method, body) {
         return new Promise((resolve, reject) => {
             try {
-                service[method](JSON.parse(body), (err, response) => {
+                service[method](parseJsonSetting(body), (err, response) => {
                     if (err) {
                         if (err.code === 1) {
-                            log.debug(this.name, `ignoring ${err.code} ${err.details}, as code=1 is considered OK`);
+                            log.debug(this.name, `ignoring ${err.code}, as code=1 is considered OK`);
                             resolve(`${err.code} is considered OK because ${err.details}`);
                         } else {
                             reject(err);

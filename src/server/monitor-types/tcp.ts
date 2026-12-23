@@ -4,6 +4,7 @@
  * TLS Alert codes as defined in RFC 5246 and RFC 8446
  * @see https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml#tls-parameters-6
  */
+import { CheckError, checkError } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP, PING_GLOBAL_TIMEOUT_DEFAULT } from "@/constants";
 import { log } from "@/server/logger";
@@ -91,7 +92,7 @@ const tcping = (hostname, port, timeout = TIMEOUT) => {
         });
         socket.on("timeout", () => {
             socket.destroy();
-            reject(new Error("Connection timed out"));
+            reject(new CheckError("Connection timed out"));
         });
         socket.on("error", reject);
     });
@@ -129,7 +130,7 @@ class TCPMonitorType extends MonitorType {
             heartbeat.msg = `${resp} ms`;
             heartbeat.status = UP;
         } catch {
-            throw new Error("Connection failed");
+            throw new CheckError("Connection failed");
         }
 
         let socket_;
@@ -188,13 +189,13 @@ class TCPMonitorType extends MonitorType {
             };
 
             socket_.on("connect", () => {
-                log.debug(this.name, `[${monitor.name}] Pre-TLS connection: ${JSON.stringify(socket_)}`);
+                log.debug(this.name, `[${monitor.name}] Pre-TLS connection`);
             });
 
             socket_.on("data", (data) => {
                 const response = data.toString();
                 const response_ = response.toLowerCase();
-                log.debug(this.name, `[${monitor.name}] Pre-TLS response: ${response}`);
+                log.debug(this.name, `[${monitor.name}] Pre-TLS response: ${response.length} characters`);
                 clearTimeout(bannerTimeout);
                 switch (true) {
                     case response_.includes("start tls") || response_.includes("begin tls"):
@@ -272,7 +273,7 @@ class TCPMonitorType extends MonitorType {
 
                 socket.setTimeout((monitor.timeout ?? TIMEOUT) * 1000, () => {
                     socket.destroy();
-                    reject(new Error("Connection timed out"));
+                    reject(new CheckError("Connection timed out"));
                 });
             });
 
@@ -283,11 +284,11 @@ class TCPMonitorType extends MonitorType {
                 heartbeatData.store
             );
             if (!tlsInfoObject.valid) {
-                throw new Error("Certificate is invalid");
+                throw new CheckError("Certificate is invalid");
             }
         } catch (error) {
-            const message = error instanceof Error ? error.message : "Unknown error";
-            throw new Error(`TLS Connection failed: ${message}`);
+            const reason = error instanceof Error ? error : new CheckError("Unknown error");
+            throw checkError`TLS Connection failed: ${reason}`;
         } finally {
             if (socket && !socket.destroyed) {
                 socket.end();
@@ -344,17 +345,11 @@ class TCPMonitorType extends MonitorType {
             heartbeat.status = UP;
             heartbeat.msg = `TLS alert received as expected: ${result.alertName} (${result.alertNumber})`;
         } else if (result.success) {
-            throw new Error(
-                `Expected TLS alert '${expectedTlsAlert}' but connection succeeded. The server accepted the connection without requiring a client certificate.`
-            );
+            throw checkError`Expected TLS alert '${expectedTlsAlert}' but connection succeeded. The server accepted the connection without requiring a client certificate.`;
         } else if (result.alertNumber !== null) {
-            throw new Error(
-                `Expected TLS alert '${expectedTlsAlert}' but received '${result.alertName}' (${result.alertNumber})`
-            );
+            throw checkError`Expected TLS alert '${expectedTlsAlert}' but received '${result.alertName}' (${result.alertNumber})`;
         } else {
-            throw new Error(
-                `Expected TLS alert '${expectedTlsAlert}' but got unexpected error: ${result.errorMessage}`
-            );
+            throw checkError`Expected TLS alert '${expectedTlsAlert}' but got unexpected error: ${result.errorMessage}`;
         }
     }
 
@@ -372,7 +367,7 @@ class TCPMonitorType extends MonitorType {
 
             const timeoutId = setTimeout(() => {
                 socket.destroy();
-                reject(new Error("TLS connection timed out"));
+                reject(new CheckError("TLS connection timed out"));
             }, timeout);
 
             socket.on("secureConnect", () => {
@@ -424,7 +419,7 @@ class TCPMonitorType extends MonitorType {
             socket.on("timeout", () => {
                 clearTimeout(timeoutId);
                 socket.destroy();
-                reject(new Error("TLS connection timed out"));
+                reject(new CheckError("TLS connection timed out"));
             });
         });
     }

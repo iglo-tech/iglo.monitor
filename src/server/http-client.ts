@@ -369,6 +369,11 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
         if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
             throw new HttpClientError(`timeout of ${timeout}ms exceeded`, null, "ECONNABORTED");
         }
+        // The error repeats what the proxy answered.
+        if (error instanceof Error && "code" in error && error.code === "ERR_PROXY_TUNNEL") {
+            const status = "status" in error && typeof error.status === "number" ? ` (HTTP ${error.status})` : "";
+            throw new HttpClientError(`The proxy refused the connection${status}`, null, "ERR_PROXY_TUNNEL");
+        }
         throw error instanceof Error ? redactHttpErrorUrls(error, !isNotification) : error;
     }
 

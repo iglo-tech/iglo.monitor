@@ -6,6 +6,7 @@
  * @returns {boolean} Whether the expression evaluates true or false
  * @throws {Error}
  */
+import { CheckError, checkError } from "@/server/connection-error";
 import { ConditionExpressionGroup, ConditionExpression, LOGICAL } from "@/server/monitor-conditions/expression";
 import { operatorMap } from "@/server/monitor-conditions/operators";
 
@@ -15,17 +16,11 @@ function evaluateExpression(expression, context) {
      */
     const operator = operatorMap.get(expression.operator) || null;
     if (operator === null) {
-        throw new Error(
-            "Unexpected expression operator ID '" +
-                expression.operator +
-                "'. Expected one of [" +
-                operatorMap.keys().join(",") +
-                "]"
-        );
+        throw checkError`Unexpected expression operator ID '${expression.operator}'. Expected one of [${operatorMap.keys().join(",")}]`;
     }
 
     if (!Object.hasOwn(context, expression.variable)) {
-        throw new Error("Variable missing in context: " + expression.variable);
+        throw checkError`Variable missing in context: ${expression.variable}`;
     }
 
     return operator.test(context[expression.variable], expression.value);
@@ -39,7 +34,7 @@ function evaluateExpression(expression, context) {
  */
 function evaluateExpressionGroup(group, context) {
     if (!group.children.length) {
-        throw new Error("ConditionExpressionGroup must contain at least one child.");
+        throw new CheckError("ConditionExpressionGroup must contain at least one child.");
     }
 
     let result = null;
@@ -52,7 +47,7 @@ function evaluateExpressionGroup(group, context) {
         } else if (child instanceof ConditionExpressionGroup) {
             childResult = evaluateExpressionGroup(child, context);
         } else {
-            throw new Error(
+            throw new CheckError(
                 "Invalid child type in ConditionExpressionGroup. Expected ConditionExpression or ConditionExpressionGroup"
             );
         }
@@ -64,16 +59,12 @@ function evaluateExpressionGroup(group, context) {
         } else if (child.andOr === LOGICAL.AND) {
             result = result && childResult;
         } else {
-            throw new Error(
-                "Invalid logical operator in child of ConditionExpressionGroup. Expected 'and' or 'or'. Got '" +
-                    group.andOr +
-                    "'"
-            );
+            throw checkError`Invalid logical operator in child of ConditionExpressionGroup. Expected 'and' or 'or'. Got '${group.andOr}'`;
         }
     }
 
     if (result === null) {
-        throw new Error("ConditionExpressionGroup did not result in a boolean.");
+        throw new CheckError("ConditionExpressionGroup did not result in a boolean.");
     }
 
     return result;
