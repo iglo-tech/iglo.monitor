@@ -71,6 +71,10 @@ export default defineConfig({
             : []),
     ],
     css: {
+        preprocessorOptions: {
+            // sass 1.42 does not have the modern API, which is the default of Vite 6.
+            scss: { api: "legacy" },
+        },
         postcss: {
             parser: postCssScss,
             map: false,
