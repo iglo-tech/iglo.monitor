@@ -55,7 +55,7 @@ const teardown: Teardown = (exit, onExit) => {
 
 const exitOnNextSignal = Effect.sync(() => onSignal((_signal, exitCode) => process.exit(exitCode)));
 
-const isConfigurationProblem = (error: unknown): error is ListenerTlsError | DataDirectoryError =>
+const isConfigurationProblem = <E>(error: E): error is E & (ListenerTlsError | DataDirectoryError) =>
     error instanceof ListenerTlsError || error instanceof DataDirectoryError;
 
 const configurationError = ({ message }: Error) => Effect.fail(new ConfigurationError({ message }));
@@ -67,17 +67,13 @@ const printDetails = (error: Error) =>
 /** The details go to `error.log`, or to the console when the data directory is the problem. */
 const recordConfigurationError = (error: ListenerTlsError | DataDirectoryError) =>
     ErrorLog.use(({ append }) => append(error)).pipe(
-        Effect.catchTag("ErrorLogError", ({ message }) =>
-            Effect.andThen(Effect.logInfo(message), printDetails(error))
-        ),
+        Effect.catchTag("ErrorLogError", ({ message }) => Effect.andThen(Effect.logInfo(message), printDetails(error))),
         Effect.andThen(configurationError(error))
     );
 
 /** Without the services there is no `error.log`. */
 const failWithoutServices = <E>(error: E): Effect.Effect<never, ConfigurationError | E> =>
-    isConfigurationProblem(error)
-        ? Effect.andThen(printDetails(error), configurationError(error))
-        : Effect.fail(error);
+    isConfigurationProblem(error) ? Effect.andThen(printDetails(error), configurationError(error)) : Effect.fail(error);
 
 const runServer = ({ start, afterStart, stop, reportError }: ServerPhases) => {
     const run = (phase: () => Promise<void>, message: string) =>

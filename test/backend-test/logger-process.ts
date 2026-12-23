@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer";
 import { log } from "@/server/logger";
 import { DataDirectory, dataPathsIn } from "@/server/services/data-directory";
 import { ErrorLog } from "@/server/services/error-log";
+import { printServerUrls } from "@/server/server-urls";
 import { layerLogging } from "@/server/services/logging";
 import { TimeLogger } from "@/server/time-logger";
 
@@ -37,6 +38,9 @@ const scenarios = {
     values() {
         log.info("server", "text", 1, null, undefined, [1], 5n, cyclic);
         log.error("server", new Error("the reason"));
+    },
+    listening() {
+        printServerUrls("server", 3001, "127.0.0.1");
     },
     timeLogger() {
         new TimeLogger().print("query");

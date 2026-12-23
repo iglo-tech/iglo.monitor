@@ -193,6 +193,9 @@ The same rules hold from the moment the services are built. `server.ts` calls `r
 | Later start work fails (monitors, jobs, tunnel)            | Logs the cause and keeps running                      |
 | Building a service, stopping or a finalizer fails          | Logs the cause, exits with 1                          |
 
+A configuration error, which is a `ListenerTlsError` or a `DataDirectoryError`, also exits with 1, but its last line is
+`The server did not start: <reason>`. The details go to `error.log`, or to the console if that file cannot be written.
+
 ## Config
 
 [`AppConfig`](../src/server/services/app-config.ts) holds every argument and variable that the server reads. It is built
@@ -207,7 +210,7 @@ These reads stay outside:
 | `NODE_ENV` in `runtime-flags.ts`                                             | The build replaces the literal. `Config` would let the environment open the `/_e2e` routes of the executable |
 | The defaults set in `runtime-flags.ts`                                       | Child processes inherit them                                                                                 |
 | `process-helper.ts`                                                          | Passes the environment on to child processes                                                                 |
-| `logger.ts`, `time-logger.ts`, `TIMELOGGER` in `tls-cert.ts`                 | Until the logging part of #111                                                                               |
+| `logger.ts`                                                                  | It prints before the services exist. It reads the environment once, when it loads                            |
 | Windows browser paths, `notification_proxy`, the test hooks of `tls-cert.ts` | Until the rewrite of these modules (#113, #117)                                                              |
 
 Two groups of embedded files are also still read outside a service. #116 moves the frontend files, which
@@ -218,7 +221,12 @@ which `database.ts` reads from `database-template.ts`. The registration by the g
 
 Use `Effect.logDebug`, `logInfo`, `logWarning` and `logError`. Name the module once per operation with
 `Effect.annotateLogs(logModule("clearOldData"))`. [`services/logging.ts`](../src/server/services/logging.ts) sends them
-to the existing logger, so the format, the JSON mode and `IGLO_MONITOR_HIDE_LOG` keep working. Never log secrets.
+to `writeLog` in [`logger.ts`](../src/server/logger.ts), so the format, the JSON mode and `IGLO_MONITOR_HIDE_LOG` are the
+same for both. The synchronous `log` in `logger.ts` is for modules that are not rewritten yet, until #118. Never log
+secrets.
+
+[`ErrorLog`](../src/server/services/error-log.ts) writes unexpected errors to `error.log` in the data directory. Use
+`record` for an error that is printed as well. `append` fails with `ErrorLogError` if the file cannot be written.
 
 ## Time and tests
 

@@ -46,6 +46,15 @@ const visible = async (hideLog: string) => {
     return messages(stdout + stderr).filter((message) => /^(info|warn|debug) /.test(message));
 };
 
+// Scripts wait for this line, see #302.
+test("the line with the address keeps its text in both formats", async () => {
+    const text = await run("listening");
+    const json = await run("listening", { IGLO_MONITOR_LOG_FORMAT: "json" });
+
+    expect(messages(text.stdout)).toEqual(["Listening on:  http://127.0.0.1:3001"]);
+    expect(JSON.parse(json.stdout).msg).toBe("Listening on:  http://127.0.0.1:3001");
+});
+
 describe("text format", () => {
     test("colours the time, module and level, and sends warnings and errors to stderr", async () => {
         const { stdout, stderr } = await run("levels");
