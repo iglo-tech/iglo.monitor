@@ -251,16 +251,30 @@ describe("MysqlMonitorType with a fake server", () => {
         const { address, received } = startServer((_packet, step) =>
             step === 0 ? [Buffer.from("\u00femysql_clear_password\0", "latin1")] : [ok]
         );
-        expect(await failure(`mysql://user:secret@${address}/`)).toContain("mysql_clear_password");
-        expect(received.some((packet) => packet.includes("secret"))).toBe(false);
-        expect(await check(`mysql://user:secret@${address}/?enableCleartextPlugin=true`)).toMatchObject({ status: UP });
-        expect(received.some((packet) => packet.equals(Buffer.from("secret\0")))).toBe(true);
+        const message = await failure(`mysql://user:s3cret@${address}/`);
+        expect(message).toContain("mysql_clear_password");
+        expect(message).toContain("set the `enableCleartextPlugin` option to `true`");
+        expect(message).not.toContain("s3cret");
+        expect(received.some((packet) => packet.includes("s3cret"))).toBe(false);
+        expect(await check(`mysql://user:s3cret@${address}/?enableCleartextPlugin=true`)).toMatchObject({ status: UP });
+        expect(received.some((packet) => packet.equals(Buffer.from("s3cret\0")))).toBe(true);
     });
 
-    test("takes the login from the authority of the connection string, not from its query", async () => {
+    test.each([
+        ["user:s3cret", "user=s3cret", "user"],
+        ["user", "password=s3cret", "password"],
+        ["user:s3cret", "host=s3cret.test", "host"],
+        ["user:s3cret", "port=1", "port"],
+        ["user:s3cret", "database=s3cret", "database"],
+        ["", "charset=utf8mb4&password=s3cret&user=s3cret", "user, password"],
+    ])("explains that the options of %p with ?%s belong in the address", async (login, query, names) => {
         const { address, received } = startServer(accept);
-        await check(`mysql://user@${address}/shop?user=other&database=other`);
-        expect(received[0]?.toString("latin1")).toContain("user\0");
-        expect(received[0]?.toString("latin1")).not.toContain("other");
+        const message = await failure(`mysql://${login}@${address}/shop?${query}`);
+        expect(message).toBe(
+            `Error: Database connection/query failed: The connection string sets ${names} after the "?". ` +
+                "Login details, host, port and database belong in the address itself: mysql://user:password@host:port/database"
+        );
+        expect(message).not.toContain("s3cret");
+        expect(received).toEqual([]);
     });
 });
