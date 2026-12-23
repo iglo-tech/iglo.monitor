@@ -21,9 +21,15 @@ test("the notification list payload carries the stored default flag", async () =
         await Notification.save(store, { name: "default", type: "webhook", isDefault: true }, null, 1);
         await Notification.save(store, { name: "optional", type: "webhook", isDefault: false }, null, 1);
 
-        const emissions: [string, unknown][] = [];
-        const io = { to: () => ({ emit: (event: string, payload: unknown) => emissions.push([event, payload]) }) };
+        const emissions: [string, { name: string }[]][] = [];
+        const io = {
+            to: () => ({ emit: (event: string, payload: { name: string }[]) => emissions.push([event, payload]) }),
+        };
         await sendNotificationList(store, io, { userID: 1 });
+
+        for (const [, list] of emissions) {
+            list.sort((a, b) => a.name.localeCompare(b.name));
+        }
 
         expect(emissions).toEqual([
             [

@@ -2551,8 +2551,7 @@ message HealthCheckResponse {
             const generation = ++this.requestGeneration;
             if (this.isAdd) {
                 this.monitor = {
-                    ...monitorDefaults,
-                    notificationIDList: {},
+                    ...structuredClone(monitorDefaults),
                     ping_count: 3,
                     ping_numeric: true,
                     packetSize: 56,
