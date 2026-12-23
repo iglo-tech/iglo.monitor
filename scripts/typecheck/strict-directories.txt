@@ -7,3 +7,4 @@ src/server/jobs/clear-old-data.ts
 src/server/listener-tls.ts
 src/server/notification-error.ts
 src/server/private-text.ts
+src/server/readable-error.ts

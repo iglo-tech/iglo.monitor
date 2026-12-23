@@ -2,6 +2,7 @@
 
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
+import { readableError } from "@/server/readable-error";
 import nodemailer from "nodemailer";
 
 class SMTPMonitorType extends MonitorType {
@@ -30,7 +31,7 @@ class SMTPMonitorType extends MonitorType {
             heartbeat.status = UP;
             heartbeat.msg = "SMTP connection verifies successfully";
         } catch (e) {
-            throw new Error(`SMTP connection doesn't verify: ${e}`);
+            throw new Error(`SMTP connection doesn't verify: ${readableError(e)}`);
         } finally {
             transporter.close();
         }
