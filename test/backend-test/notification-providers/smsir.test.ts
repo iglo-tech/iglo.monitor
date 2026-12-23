@@ -10,7 +10,7 @@ const notification = {
 };
 
 /** Sends a message to both numbers. A local server answers in place of SMS.ir. */
-async function deliver(answer: (mobile: string) => Response) {
+async function deliver(answer: (mobile: string) => Response | Promise<Response>) {
     const requests: Array<{ method: string; url: string; key: string | null; type: string | null; body: unknown }> = [];
     const progress = { answered: 0 };
     using server = Bun.serve({
@@ -25,9 +25,9 @@ async function deliver(answer: (mobile: string) => Response) {
                 type: request.headers.get("content-type"),
                 body,
             });
-            await Bun.sleep(50);
+            const response = await answer(body.mobile);
             progress.answered++;
-            return answer(body.mobile);
+            return response;
         },
     });
     const { fetch: send } = globalThis;
@@ -54,7 +54,10 @@ const requestFor = (mobile: string) => ({
 });
 
 test("reports success after SMS.ir has accepted the message for every number", async () => {
-    const { result, answeredBeforeResult, requests } = await deliver(() => Response.json({ status: 1 }));
+    const { result, answeredBeforeResult, requests } = await deliver(async () => {
+        await Bun.sleep(50);
+        return Response.json({ status: 1 });
+    });
 
     expect(result).toBe("Sent Successfully.");
     expect(answeredBeforeResult).toBe(2);
@@ -69,8 +72,16 @@ test.each([400, 401, 500])("reports status %d as an error", async (status) => {
     expect(String(result)).toContain(String(status));
 });
 
-test("reports an error when one of the numbers is refused", async () => {
-    const { result } = await deliver((mobile) => Response.json({}, { status: mobile === "9987654321" ? 400 : 200 }));
+test("reports a quick refusal of one number after the slow success of the other", async () => {
+    const { result, answeredBeforeResult } = await deliver(async (mobile) => {
+        if (mobile === "9123456789") {
+            return Response.json({}, { status: 400 });
+        }
+        await Bun.sleep(100);
+        return Response.json({ status: 1 });
+    });
 
     expect(result).toBeInstanceOf(Error);
+    expect(String(result)).toContain("400");
+    expect(answeredBeforeResult).toBe(2);
 });

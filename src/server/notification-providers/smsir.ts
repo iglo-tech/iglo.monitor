@@ -65,7 +65,11 @@ class SMSIR extends NotificationProvider {
                 )
             );
 
-            await Promise.all(requestPromises);
+            const results = await Promise.allSettled(requestPromises);
+            const failure = results.find(({ status }) => status === "rejected");
+            if (failure) {
+                throw failure.reason;
+            }
 
             return okMsg;
         } catch (error) {
