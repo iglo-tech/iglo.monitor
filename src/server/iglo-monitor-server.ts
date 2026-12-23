@@ -127,8 +127,9 @@ class IgloMonitorServer {
      * @returns {Promise<object>} List of monitors
      */
     async sendMonitorList(socket) {
-        let list = await this.getMonitorJSONList(socket.userID);
-        this.io.to(socket.userID).emit("monitorList", list);
+        const { userID } = socket;
+        let list = await this.getMonitorJSONList(userID);
+        this.io.to(userID).emit("monitorList", list);
         return list;
     }
 
@@ -139,9 +140,10 @@ class IgloMonitorServer {
      * @returns {Promise<void>}
      */
     async sendUpdateMonitorIntoList(socket, monitorID) {
-        let list = await this.getMonitorJSONList(socket.userID, monitorID);
+        const { userID } = socket;
+        let list = await this.getMonitorJSONList(userID, monitorID);
         if (list && list[monitorID]) {
-            this.io.to(socket.userID).emit("updateMonitorIntoList", list);
+            this.io.to(userID).emit("updateMonitorIntoList", list);
         }
     }
 

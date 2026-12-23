@@ -1,0 +1,141 @@
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { apiKeySocketHandler } from "@/server/socket-handlers/api-key-socket-handler";
+import { dockerSocketHandler } from "@/server/socket-handlers/docker-socket-handler";
+import { proxySocketHandler } from "@/server/socket-handlers/proxy-socket-handler";
+import { remoteBrowserSocketHandler } from "@/server/socket-handlers/remote-browser-socket-handler";
+import { SQLiteStore } from "@/server/sqlite-store";
+import { accounts, createSocketHandlers, interruptions } from "@/../test/backend-test/socket-handler-harness";
+import type { Client } from "@/../test/backend-test/socket-handler-harness";
+
+const { admin, other } = accounts;
+const id = 1;
+
+let handlers: Awaited<ReturnType<typeof createSocketHandlers>>;
+let client: Client;
+/** Another client of each account, which gets the updates of that account. */
+let adminTab: Client;
+let otherTab: Client;
+
+const updates = ({ received }: Client, list: string) =>
+    received.filter((message) => message.includes(`"${list}"`)).length;
+
+/** Each runs `act` once, right after a handler has written its change to the database. */
+const writes = {
+    save: (act: () => Promise<object>) =>
+        spyOn(handlers.store, "saveModel").mockImplementationOnce(async (model) => {
+            const saved = Number(await SQLiteStore.prototype.saveModel.call(handlers.store, model));
+            await act();
+            return saved;
+        }),
+    remove: (act: () => Promise<object>) =>
+        spyOn(handlers.store, "deleteModel").mockImplementationOnce(async (model) => {
+            await SQLiteStore.prototype.deleteModel.call(handlers.store, model);
+            await act();
+        }),
+    exec: (act: () => Promise<object>) =>
+        spyOn(handlers.store, "exec").mockImplementationOnce(async (sql, params) => {
+            await SQLiteStore.prototype.exec.call(handlers.store, sql, params);
+            await act();
+        }),
+    settings: (act: () => Promise<object>) => {
+        const { settings } = handlers;
+        const setSettings: typeof settings.setSettings = settings.setSettings.bind(settings);
+        return spyOn(settings, "setSettings").mockImplementationOnce(async (type, data) => {
+            await setSettings(type, data);
+            await act();
+        });
+    },
+};
+
+const proxy = { protocol: "http", host: "127.0.0.1", port: 8080, auth: false, active: true, default: false };
+const dockerHost = { name: "docker", dockerType: "tcp", dockerDaemon: "http://127.0.0.1:1" };
+const remoteBrowser = { name: "browser", url: "ws://127.0.0.1:1" };
+
+const events: Array<[string, string, keyof typeof writes, Array<unknown>]> = [
+    ["addProxy", "proxyList", "save", [proxy, null]],
+    ["deleteProxy", "proxyList", "remove", [id]],
+    ["addDockerHost", "dockerHostList", "save", [dockerHost, null]],
+    ["deleteDockerHost", "dockerHostList", "remove", [id]],
+    ["addRemoteBrowser", "remoteBrowserList", "save", [remoteBrowser, null]],
+    ["deleteRemoteBrowser", "remoteBrowserList", "remove", [id]],
+    ["addNotification", "notificationList", "save", [{ name: "mail", type: "smtp" }, null]],
+    ["deleteNotification", "notificationList", "remove", [id]],
+    ["deleteAPIKey", "apiKeyList", "exec", [id]],
+    ["disableAPIKey", "apiKeyList", "exec", [id]],
+    ["enableAPIKey", "apiKeyList", "exec", [id]],
+    ["setSettings", "maintenanceList", "settings", [{ disableAuth: false }, ""]],
+];
+
+beforeEach(async () => {
+    handlers = await createSocketHandlers();
+    const { store, server, realtime } = handlers;
+    for (const sql of [
+        "INSERT INTO proxy (id, user_id, protocol, host, port, auth) VALUES (?, ?, 'http', '127.0.0.1', 8080, 0)",
+        "INSERT INTO docker_host (id, user_id, name, docker_type, docker_daemon) VALUES (?, ?, 'docker', 'tcp', '')",
+        "INSERT INTO remote_browser (id, user_id, name, url) VALUES (?, ?, 'browser', 'ws://127.0.0.1:1')",
+        "INSERT INTO notification (id, user_id, name, config) VALUES (?, ?, 'mail', '{}')",
+        "INSERT INTO api_key (id, user_id, name, key, active) VALUES (?, ?, 'key', 'hash', 1)",
+    ]) {
+        await store.exec(sql, [id, admin.id]);
+    }
+
+    client = await handlers.connect();
+    adminTab = await handlers.connect();
+    otherTab = await handlers.connect();
+    for (const [tab, account] of [
+        [client, admin],
+        [adminTab, admin],
+        [otherTab, other],
+    ] as const) {
+        expect(await tab.loginAs(account)).toEqual({ ok: true });
+    }
+    proxySocketHandler(client.socket, store, realtime, server);
+    dockerSocketHandler(client.socket, store, realtime);
+    remoteBrowserSocketHandler(client.socket, store, realtime, server);
+    apiKeySocketHandler(client.socket, store, realtime);
+});
+
+afterEach(() => handlers.dispose());
+
+describe.each(interruptions)("after %s", (_name, interrupt) => {
+    /** Sends an event whose login changes after the write, and counts the lists that each account gets for it. */
+    async function send(event: string, list: string, write: keyof typeof writes, args: Array<unknown>) {
+        const counts = { admin: 0, other: 0 };
+        const spy = writes[write](async () => {
+            const result = await interrupt(client);
+            counts.admin -= updates(adminTab, list);
+            counts.other -= updates(otherTab, list);
+            return result;
+        });
+        try {
+            const reply = await client.request(event, ...args);
+            // Some events answer before they send the list.
+            await Bun.sleep(20);
+            counts.admin += updates(adminTab, list);
+            counts.other += updates(otherTab, list);
+            return { reply, counts };
+        } finally {
+            spy.mockRestore();
+        }
+    }
+
+    test.each(events)("%s sends the %s to the account that made the change", async (event, list, write, args) => {
+        const { reply, counts } = await send(event, list, write, args);
+        expect(reply).toMatchObject({ ok: true });
+        expect(counts).toEqual({ admin: 1, other: 0 });
+    });
+
+    test("applying a proxy to all monitors sends the monitors to the account that made the change", async () => {
+        const args = [{ ...proxy, applyExisting: true }, null];
+        const { reply, counts } = await send("addProxy", "monitorList", "save", args);
+        expect(reply).toMatchObject({ ok: true });
+        expect(counts).toEqual({ admin: 1, other: 0 });
+    });
+
+    test("addAPIKey does not send the key", async () => {
+        const key = { name: "key", active: true, expires: null };
+        const { reply, counts } = await send("addAPIKey", "apiKeyList", "save", [key]);
+        expect(reply).toEqual({ ok: false, msg: "You are not logged in." });
+        expect(counts).toEqual({ admin: 1, other: 0 });
+    });
+});

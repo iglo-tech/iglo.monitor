@@ -20,12 +20,15 @@ const TIME_LIMIT = 5000;
 const REPLY_LIMIT = 2000;
 
 type Handler = (...args: Array<unknown>) => Promise<void>;
+type Socket = { userID: number | undefined; on(event: string, handler: Handler): void };
 
 let directory: string;
 let store: SQLiteStore;
 let settings: Settings;
 let server: IgloMonitorServer;
 let handlers: Map<string, Handler>;
+let socket: Socket;
+let publishedTo: Array<number | undefined>;
 
 const announce = async () => ({});
 
@@ -43,10 +46,14 @@ beforeEach(async () => {
     server = new IgloMonitorServer(store, settings);
     // A TZ in the environment of the tests would replace the setting.
     Object.assign(server, { environmentTimezone: undefined });
-    server.sendMaintenanceList = announce;
+    publishedTo = [];
+    server.sendMaintenanceList = async ({ userID }: Pick<Socket, "userID">) => {
+        publishedTo.push(userID);
+        return {};
+    };
     server.sendMaintenanceListByUserID = announce;
     handlers = new Map();
-    const socket = { userID: 1, on: (event: string, handler: Handler) => handlers.set(event, handler) };
+    socket = { userID: 1, on: (event, handler) => handlers.set(event, handler) };
     maintenanceSocketHandler(socket, store, server);
 });
 
@@ -161,14 +168,16 @@ const act = (event: "resumeMaintenance" | "pauseMaintenance" | "deleteMaintenanc
         })
     );
 const resume = () => act("resumeMaintenance");
-/** Sends both requests while another transaction is open, and ends that transaction then. */
-const behindTransaction = async (...requests: Array<() => ReturnType<typeof request>>) => {
+/** Sends the requests while another transaction is open. The account of the socket changes before that one ends. */
+const behindTransactionAs = async (account: number | undefined, requests: Array<() => ReturnType<typeof request>>) => {
     const transaction = await store.begin();
     const replies = requests.map((send) => send());
     await Bun.sleep(5);
+    socket.userID = account;
     await transaction.rollback();
     return Promise.all(replies);
 };
+const behindTransaction = (...requests: Array<() => ReturnType<typeof request>>) => behindTransactionAs(1, requests);
 /** Makes the commit fail, after every write of the request has succeeded. */
 const refuseCommit = async () => {
     await store.exec(
@@ -367,17 +376,26 @@ describe.each(["UTC", "America/New_York"])("the start of a running window, on a 
     };
     const names = ["edit", "pause", "resume", "delete"] as const;
     const pairs = names.flatMap((first) => names.map((second) => ({ first, second })));
-    const matrix = pairs.flatMap((pair) => [true, false].map((active) => ({ ...pair, active })));
+    const accounts = [
+        { login: "the same login", account: 1 },
+        { login: "a logout", account: undefined },
+        { login: "a login to another account", account: 2 },
+    ];
+    const matrix = pairs.flatMap((pair) =>
+        [true, false].flatMap((active) => accounts.map((login) => ({ ...pair, active, ...login })))
+    );
 
     test.each(matrix)(
-        "agrees with the model and its job after $first and $second at once, if active was $active",
-        async ({ first, second, active }) => {
+        "agrees with the model and its job after $first and $second at once, if active was $active, with $login",
+        async ({ first, second, active, account }) => {
             setSystemTime(night.now);
             await request("addMaintenance", { ...night.values, active });
             await setLast(night.last);
             const [original] = maintenances();
-            const replies = await behindTransaction(actions[first], actions[second]);
+            publishedTo = [];
+            const replies = await behindTransactionAs(account, [actions[first], actions[second]]);
             expect(replies).toMatchObject([{ ok: true }, { ok: first !== "delete" }]);
+            expect(publishedTo).toEqual(first === "delete" ? [1] : [1, 1]);
 
             const rows = await store.getAll("SELECT * FROM maintenance");
             if (first === "delete" || second === "delete") {
@@ -397,6 +415,20 @@ describe.each(["UTC", "America/New_York"])("the start of a running window, on a 
             if (runs) {
                 expect(running.last_start_date).toBe(night.start);
             }
+        },
+        TIME_LIMIT
+    );
+
+    test.each([...names])(
+        "keeps the running maintenance if %s finds no row",
+        async (name) => {
+            setSystemTime(night.now);
+            await request("addMaintenance", night.values);
+            await store.exec("DELETE FROM maintenance");
+            const before = maintenances();
+            expect(await actions[name]()).toMatchObject({ ok: false, msg: "Maintenance not found" });
+            expect(maintenances()).toEqual(before);
+            expect(await before[0].getStatus(server)).toBe("under-maintenance");
         },
         TIME_LIMIT
     );

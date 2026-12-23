@@ -141,9 +141,17 @@ async function replaceMaintenance(store, server, model, change) {
     server.maintenanceList[model.id] = draft;
 }
 
-async function publishMaintenanceList(server, socket) {
+/** Runs a statement that returns the rows it changes, and refuses the request if there are none. */
+async function changeRow(store, sql, params) {
+    const rows = await store.getAll(sql, params);
+    if (rows.length === 0) {
+        throw new Error("Maintenance not found");
+    }
+}
+
+async function publishMaintenanceList(server, userID) {
     try {
-        await server.sendMaintenanceList(socket);
+        await server.sendMaintenanceList({ userID });
     } catch (error) {
         log.error("maintenance", `Could not publish maintenance list: ${error.message}`);
     }
@@ -161,6 +169,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             callback = relations;
             relations = null;
         }
+        const { userID } = socket;
         let model;
         let transaction;
         let maintenanceID;
@@ -169,9 +178,9 @@ export const maintenanceSocketHandler = (socket, store, server) => {
 
             log.debug("maintenance", maintenance);
 
-            const relationIDs = await validateRelations(store, relations, socket.userID);
+            const relationIDs = await validateRelations(store, relations, userID);
             model = await Maintenance.jsonToModel(store.createModel("maintenance"), maintenance);
-            model.user_id = socket.userID;
+            model.user_id = userID;
             const start = await prepareStart(store, server);
             transaction = await store.begin();
             maintenanceID = await transaction.saveModel(model);
@@ -205,7 +214,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             msgi18n: true,
             maintenanceID,
         });
-        await publishMaintenanceList(server, socket);
+        await publishMaintenanceList(server, userID);
     });
 
     // Edit a maintenance
@@ -214,12 +223,13 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             callback = relations;
             relations = null;
         }
+        const { userID } = socket;
         let maintenanceID;
         try {
             checkLogin(socket);
 
-            maintenanceID = await runMaintenanceOperation(server, maintenance?.id, socket.userID, async (model) => {
-                const relationIDs = await validateRelations(store, relations, socket.userID);
+            maintenanceID = await runMaintenanceOperation(server, maintenance?.id, userID, async (model) => {
+                const relationIDs = await validateRelations(store, relations, userID);
                 await replaceMaintenance(store, server, model, async (draft, transaction) => {
                     await Maintenance.jsonToModel(draft, maintenance);
                     if (relationIDs) {
@@ -248,7 +258,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             msgi18n: true,
             maintenanceID,
         });
-        await publishMaintenanceList(server, socket);
+        await publishMaintenanceList(server, userID);
     });
 
     // Add a new monitor_maintenance
@@ -340,13 +350,14 @@ export const maintenanceSocketHandler = (socket, store, server) => {
     socket.on("deleteMaintenance", async (maintenanceID, callback) => {
         try {
             checkLogin(socket);
+            const { userID } = socket;
 
-            log.debug("maintenance", `Delete Maintenance: ${maintenanceID} User ID: ${socket.userID}`);
+            log.debug("maintenance", `Delete Maintenance: ${maintenanceID} User ID: ${userID}`);
 
-            await runMaintenanceOperation(server, maintenanceID, socket.userID, async (maintenance) => {
-                await store.exec("DELETE FROM maintenance WHERE id = ? AND user_id = ? ", [
+            await runMaintenanceOperation(server, maintenanceID, userID, async (maintenance) => {
+                await changeRow(store, "DELETE FROM maintenance WHERE id = ? AND user_id = ? RETURNING id", [
                     maintenance.id,
-                    socket.userID,
+                    userID,
                 ]);
                 maintenance.active = false;
                 maintenance.stop();
@@ -359,7 +370,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
                 msgi18n: true,
             });
 
-            await publishMaintenanceList(server, socket);
+            await publishMaintenanceList(server, userID);
         } catch (e) {
             callback({
                 ok: false,
@@ -371,11 +382,15 @@ export const maintenanceSocketHandler = (socket, store, server) => {
     socket.on("pauseMaintenance", async (maintenanceID, callback) => {
         try {
             checkLogin(socket);
+            const { userID } = socket;
 
-            log.debug("maintenance", `Pause Maintenance: ${maintenanceID} User ID: ${socket.userID}`);
+            log.debug("maintenance", `Pause Maintenance: ${maintenanceID} User ID: ${userID}`);
 
-            await runMaintenanceOperation(server, maintenanceID, socket.userID, async (maintenance) => {
-                await store.saveModel(store.createModel("maintenance").import({ id: maintenance.id, active: false }));
+            await runMaintenanceOperation(server, maintenanceID, userID, async (maintenance) => {
+                await changeRow(store, "UPDATE maintenance SET active = 0 WHERE id = ? AND user_id = ? RETURNING id", [
+                    maintenance.id,
+                    userID,
+                ]);
                 maintenance.active = false;
                 maintenance.stop();
             });
@@ -386,7 +401,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
                 msgi18n: true,
             });
 
-            await publishMaintenanceList(server, socket);
+            await publishMaintenanceList(server, userID);
         } catch (e) {
             callback({
                 ok: false,
@@ -398,10 +413,11 @@ export const maintenanceSocketHandler = (socket, store, server) => {
     socket.on("resumeMaintenance", async (maintenanceID, callback) => {
         try {
             checkLogin(socket);
+            const { userID } = socket;
 
-            log.debug("maintenance", `Resume Maintenance: ${maintenanceID} User ID: ${socket.userID}`);
+            log.debug("maintenance", `Resume Maintenance: ${maintenanceID} User ID: ${userID}`);
 
-            await runMaintenanceOperation(server, maintenanceID, socket.userID, (maintenance) =>
+            await runMaintenanceOperation(server, maintenanceID, userID, (maintenance) =>
                 replaceMaintenance(store, server, maintenance, (draft) => {
                     draft.active = true;
                 })
@@ -413,7 +429,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
                 msgi18n: true,
             });
 
-            await publishMaintenanceList(server, socket);
+            await publishMaintenanceList(server, userID);
         } catch (e) {
             callback({
                 ok: false,
