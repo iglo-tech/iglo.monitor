@@ -67,8 +67,30 @@ export function isHttpUrl(url: URL): boolean {
     return url.protocol === "http:" || url.protocol === "https:";
 }
 
+// "myhost:8080/path" parses as a URL with the scheme "myhost:". Treat it as an HTTP address, except for
+// names that are schemes themselves.
+const HOST_AND_PORT = /^\s*([\w.-]+):\d+(?=[/?#]|\s*$)/;
+const RESERVED_SCHEMES = new Set([
+    "about",
+    "blob",
+    "data",
+    "file",
+    "ftp",
+    "http",
+    "https",
+    "javascript",
+    "s3",
+    "ws",
+    "wss",
+]);
+
+function addDefaultScheme(input: string): string {
+    const name = HOST_AND_PORT.exec(input)?.[1].toLowerCase();
+    return name && !RESERVED_SCHEMES.has(name) ? `http://${input.trim()}` : input;
+}
+
 function resolveRequestUrl(options: HttpClientOptions): URL {
-    const input = options.url || options.baseURL || "";
+    const input = addDefaultScheme(options.url || options.baseURL || "");
     const url = URL.parse(input, options.baseURL);
     if (!url || !isHttpUrl(url)) {
         throw new HttpClientError("Request URL must use HTTP or HTTPS", null, "ERR_INVALID_HTTP_URL");
@@ -172,6 +194,10 @@ function buildFetchTransportOptions(options: HttpClientOptions) {
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const NATIVE_REDIRECT_LIMIT = 126; // Last redirect count followed by Bun 1.5.0.
+// Apps Script serves the output of a processed request from a second origin.
+// https://developers.google.com/apps-script/guides/content#redirects
+const APPS_SCRIPT_ORIGIN = "https://script.google.com";
+const APPS_SCRIPT_RESULT_ORIGIN = "https://script.googleusercontent.com";
 const ORIGIN_CREDENTIAL_HEADERS = ["Authorization", "Cookie", "Proxy-Authorization"];
 
 async function fetchWithRedirects(
@@ -179,7 +205,7 @@ async function fetchWithRedirects(
     init: BunFetchRequestInit & { method: string; headers: Headers },
     crossOriginHeaders: Headers,
     maxRedirects: number | undefined,
-    preservePost: boolean
+    isNotification: boolean
 ) {
     let { method, headers, body, signal, ...transport } = init;
     const limit = maxRedirects ?? NATIVE_REDIRECT_LIMIT;
@@ -208,6 +234,14 @@ async function fetchWithRedirects(
             throw new HttpClientError("max redirects exceeded", null, "ERR_FR_TOO_MANY_REDIRECTS");
         }
 
+        const target = URL.parse(location, url);
+        if (!target) {
+            throw new HttpClientError("Invalid redirect URL", null, "ERR_INVALID_REDIRECT");
+        }
+        if (!isHttpUrl(target)) {
+            throw new HttpClientError("Redirect URL must use HTTP or HTTPS", null, "ERR_INVALID_REDIRECT");
+        }
+
         if (
             method !== "GET" &&
             method !== "HEAD" &&
@@ -215,11 +249,15 @@ async function fetchWithRedirects(
                 ((response.status === 301 || response.status === 302) &&
                     (maxRedirects !== undefined || method === "POST")))
         ) {
-            if (preservePost && method === "POST") {
+            const isAppsScriptResult =
+                response.status === 302 &&
+                url.origin === APPS_SCRIPT_ORIGIN &&
+                target.origin === APPS_SCRIPT_RESULT_ORIGIN;
+            if (isNotification && !isAppsScriptResult) {
                 throw new HttpClientError(
-                    "The endpoint redirected the POST to a GET. Use the final URL.",
+                    `The endpoint redirected the ${method} to a GET. Use the final URL.`,
                     null,
-                    "ERR_POST_REDIRECT_TO_GET"
+                    "ERR_REDIRECT_TO_GET"
                 );
             }
             method = "GET";
@@ -236,14 +274,6 @@ async function fetchWithRedirects(
                     headers.delete(header);
                 }
             }
-        }
-
-        const target = URL.parse(location, url);
-        if (!target) {
-            throw new HttpClientError("Invalid redirect URL", null, "ERR_INVALID_REDIRECT");
-        }
-        if (!isHttpUrl(target)) {
-            throw new HttpClientError("Redirect URL must use HTTP or HTTPS", null, "ERR_INVALID_REDIRECT");
         }
 
         if (target.origin !== url.origin) {
@@ -275,7 +305,7 @@ async function fetchWithRedirects(
     throw new HttpClientError("max redirects exceeded", null, "ERR_FR_TOO_MANY_REDIRECTS");
 }
 
-async function request(options: HttpClientOptions, preservePost = false): Promise<HttpClientResponse> {
+async function send(options: HttpClientOptions, isNotification: boolean): Promise<HttpClientResponse> {
     assertSupportedOptions(options);
 
     const method = (options.method || "GET").toUpperCase();
@@ -286,7 +316,9 @@ async function request(options: HttpClientOptions, preservePost = false): Promis
     const headers = new Headers({ ...defaults, ...options.headers });
     const crossOriginHeaders = new Headers(defaults);
     for (const name of Object.keys(options.headers ?? {})) {
-        crossOriginHeaders.delete(name);
+        if (name.toLowerCase() !== "user-agent") {
+            crossOriginHeaders.delete(name);
+        }
     }
     for (const name of ORIGIN_CREDENTIAL_HEADERS) {
         crossOriginHeaders.delete(name);
@@ -307,7 +339,7 @@ async function request(options: HttpClientOptions, preservePost = false): Promis
             { method, headers, body, signal, ...transport },
             crossOriginHeaders,
             maxRedirects,
-            preservePost
+            isNotification
         );
         data = await readResponse(response);
     } catch (error) {
@@ -337,13 +369,21 @@ async function request(options: HttpClientOptions, preservePost = false): Promis
     return result;
 }
 
-const verb =
-    (method: string, preservePost = false) =>
-    (url: string, data?: unknown, options: HttpClientOptions = {}) =>
-        request({ ...options, url, ...(data !== undefined ? { data } : {}), method }, preservePost);
+const request = (options: HttpClientOptions) => send(options, false);
 
-const get = (url: string, options: HttpClientOptions = {}) => request({ ...options, url, method: "GET" });
-const post = verb("POST", true);
+// Callers without types pass a stored setting of any kind. `resolveRequestUrl` refuses what is not a URL.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Parsed on use, until #117 rewrites the providers.
+const untypedUrl = (url: unknown) => url as string;
+
+// For notification providers: a redirect must not drop the payload.
+const verb =
+    (method: string) =>
+    (url: unknown, data?: unknown, options: HttpClientOptions = {}) =>
+        send({ ...options, url: untypedUrl(url), ...(data !== undefined ? { data } : {}), method }, true);
+
+const get = (url: unknown, options: HttpClientOptions = {}) =>
+    send({ ...options, url: untypedUrl(url), method: "GET" }, true);
+const post = verb("POST");
 const put = verb("PUT");
 
 function isCancel(error: unknown) {

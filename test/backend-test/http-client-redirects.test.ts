@@ -1,13 +1,14 @@
 /* oxlint-disable typescript/await-thenable -- Bun's types do not say that a `rejects` matcher returns a promise. */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:https";
 import type { TLSSocket } from "node:tls";
-import { request } from "@/server/http-client";
+import httpClient, { request } from "@/server/http-client";
 import { checkHttpMonitor } from "@/server/monitor-http";
 import { DockerHost } from "@/server/docker";
+import GoogleSheets from "@/server/notification-providers/google-sheets";
 import Webhook from "@/server/notification-providers/webhook";
 
 const headers = {
@@ -400,6 +401,71 @@ for (const status of [301, 302, 303]) {
     });
 }
 
+const appsScriptUrl = "https://script.google.com/macros/s/fixture/exec";
+const appsScriptResult = "https://script.googleusercontent.com/macros/echo?user_content_key=fixture";
+
+function mockFetch(respond: (url: string) => Response) {
+    const calls: Array<{ url: string; method?: string; headers: Headers; body: unknown }> = [];
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The client always calls `fetch` with these arguments.
+    const mock = spyOn(globalThis, "fetch").mockImplementation(((url: URL, init: RequestInit) => {
+        calls.push({ url: url.href, method: init.method, headers: new Headers(init.headers), body: init.body });
+        return Promise.resolve(respond(url.href));
+    }) as typeof fetch);
+    cleanups.push(() => mock.mockRestore());
+    return calls;
+}
+
+const appsScriptSenders = {
+    "Google Sheets": () => new GoogleSheets({}).send({ googleSheetsWebhookUrl: appsScriptUrl }, "fixture"),
+    webhook: () =>
+        new Webhook({}).send(
+            { webhookURL: appsScriptUrl, webhookAdditionalHeaders: '{"Authorization":"fixture"}' },
+            "fixture"
+        ),
+};
+
+for (const [name, send] of Object.entries(appsScriptSenders)) {
+    test(`${name} accepts the Apps Script result redirect without forwarding headers or the body`, async () => {
+        const calls = mockFetch((url) =>
+            url === appsScriptUrl ? redirect(appsScriptResult) : Response.json({ result: "success" })
+        );
+        expect(await send()).toBe("Sent Successfully.");
+        expect(calls.map(({ url, method }) => [method, url])).toEqual([
+            ["POST", appsScriptUrl],
+            ["GET", appsScriptResult],
+        ]);
+        expect(calls[0].body).toContain("fixture");
+        expect(calls[1].body).toBeUndefined();
+        expect(calls[1].headers.has("authorization")).toBe(false);
+        expect(calls[1].headers.has("content-type")).toBe(false);
+    });
+
+    test(`${name} fails when the Apps Script result is an error`, async () => {
+        mockFetch((url) => (url === appsScriptUrl ? redirect(appsScriptResult) : new Response("", { status: 500 })));
+        await expect(send()).rejects.toThrow("Request failed with status code 500");
+    });
+
+    test.each([
+        "https://accounts.google.com/ServiceLogin",
+        "http://script.googleusercontent.com/macros/echo",
+        "https://script.googleusercontent.com:8443/macros/echo",
+        "https://script.googleusercontent.com.example.test/",
+        "/macros/s/fixture/other",
+    ])(`${name} fails when Apps Script redirects to %s`, async (location) => {
+        const calls = mockFetch(() => redirect(location));
+        await expect(send()).rejects.toThrow("Use the final URL");
+        expect(calls).toHaveLength(1);
+    });
+}
+
+test("another origin cannot use the Apps Script result redirect", async () => {
+    const calls = mockFetch(() => redirect(appsScriptResult));
+    await expect(new Webhook({}).send({ webhookURL: "https://example.test/" }, "fixture")).rejects.toThrow(
+        "Use the final URL"
+    );
+    expect(calls).toHaveLength(1);
+});
+
 for (const status of [307, 308]) {
     test(`webhook delivers the POST payload after a same-origin ${status}`, async () => {
         const url = serve(async (req) => {
@@ -470,4 +536,96 @@ test("Docker TCP daemon addresses are converted to HTTP before resolving a relat
     const url = serve((req) => new Response(new URL(req.url).pathname));
     const baseURL = DockerHost.patchDockerURL(url.href.replace(/^http:/, "tcp:"));
     expect((await request({ baseURL, url: "/containers/json" })).data).toBe("/containers/json");
+});
+
+const settings = { get: () => Promise.resolve("") };
+const monitor = { id: 1, name: "fixture", type: "http", url: "http://fixture.test" };
+const heartbeat = { status: 0, msg: "fixture", time: "fixture", monitorID: 1 };
+
+test.each([
+    ["aliyun-sms", { phonenumber: "1", templateCode: "1", signName: "1", accessKeyId: "1", secretAccessKey: "1" }],
+    ["dingding", { webHookUrl: "http://fixture.test/?a=1", secretKey: "1" }],
+    ["flashduty", { flashdutyIntegrationKey: "http://fixture.test/" }],
+    ["pagerduty", { pagerdutyIntegrationUrl: "http://fixture.test/" }],
+    ["pagertree", { pagertreeIntegrationUrl: "http://fixture.test/" }],
+    ["splunk", { splunkRestURL: "http://fixture.test/" }],
+])("%s does not treat the GET after a 302 as successful delivery", async (name, config) => {
+    const { default: Provider } = await import(`@/server/notification-providers/${name}`);
+    const calls = mockFetch(() => redirect("/final"));
+    // oxlint-disable-next-line typescript/no-unsafe-call -- The providers have no types until #117.
+    await expect(new Provider(settings).send(config, "fixture", monitor, heartbeat)).rejects.toThrow(
+        "Use the final URL"
+    );
+    expect(calls.map(({ method }) => method)).toEqual(["POST"]);
+});
+
+test("a PUT redirected to a GET is not a delivery either", async () => {
+    const url = serve(() => redirect("/final", 303));
+    await expect(httpClient.put(url.href, { fixture: true })).rejects.toMatchObject({ code: "ERR_REDIRECT_TO_GET" });
+});
+
+test("a cross-origin redirect restores the default User-Agent", async () => {
+    httpClient.setDefaults({ headers: { "User-Agent": "fixture-default" } });
+    cleanups.push(() => httpClient.setDefaults({ headers: {} }));
+    const seen: Array<string | null> = [];
+    const destination = serve((req) => {
+        seen.push(req.headers.get("user-agent"));
+        return new Response("ok");
+    });
+    const first = serve((req) => {
+        seen.push(req.headers.get("user-agent"));
+        return redirect(destination);
+    });
+    await request({ url: first.href, headers: { "User-Agent": "fixture-custom" } });
+    expect(seen).toEqual(["fixture-custom", "fixture-default"]);
+});
+
+test.each(["localhost:PORT", "LocalHost:PORT/x?a=1", " localhost:PORT/x", "127.0.0.1:PORT/x", "localhost:PORT#x"])(
+    "treats %s as an HTTP address",
+    async (address) => {
+        const url = serve(() => new Response("ok"));
+        for (const send of [
+            (target: string) => request({ url: target }),
+            (target: string) => httpClient.post(target),
+        ]) {
+            expect((await send(address.replace("PORT", url.port))).data).toBe("ok");
+        }
+    }
+);
+
+test.each([
+    ["myhost:80/x", "http://myhost/x"],
+    ["my-host.lan:8088/x", "http://my-host.lan:8088/x"],
+    ["my_host:8088", "http://my_host:8088/"],
+    ["database:80/x", "http://database/x"],
+])("sends %s to %s", async (address, expected) => {
+    const calls = mockFetch(() => new Response("ok"));
+    await request({ url: address });
+    expect(calls.map(({ url }) => url)).toEqual([expected]);
+});
+
+test.each([
+    "data:80/x",
+    "DaTa:80/x",
+    " data:80/x",
+    "da\tta:80/x",
+    "\u0001data:80/x",
+    "file:80",
+    "file:80/x",
+    "s3:80/x",
+    "blob:80/x",
+    "blob:http://127.0.0.1/x",
+    "about:80",
+    "ftp:80/x",
+    "ws:80/x",
+    "javascript:80/x",
+    "data:80,x",
+    "myhost:99999/x",
+    "myhost:80abc/x",
+    "myhost:/x",
+    "mailto:80@x",
+])("refuses %j without sending a request", async (address) => {
+    const calls = mockFetch(() => new Response("unexpected"));
+    await expect(request({ url: address })).rejects.toMatchObject({ code: "ERR_INVALID_HTTP_URL" });
+    expect(calls).toHaveLength(0);
 });

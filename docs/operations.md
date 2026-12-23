@@ -26,7 +26,13 @@ HTTP, keyword, and JSON-query monitors require an HTTP or HTTPS URL. The shared 
 
 On a cross-origin redirect, monitor and notification requests drop configured headers, including authentication and cookies. Outbound requests also drop TLS client credentials. Later redirects never restore those credentials or configured headers, even if they return to the original origin. Proxy authentication stays scoped to the configured proxy. A request fails if following a cross-origin redirect would resend its body, such as a POST redirected with HTTP 307 or 308. Configure the final URL directly if that endpoint requires the original credentials or body.
 
-A webhook POST fails on an HTTP 301, 302, or 303 redirect because the follow-up GET would omit the payload. Enter the final URL in the webhook settings. A same-origin 307 or 308 can still deliver the POST with its payload.
+### Notification requests
+
+The following applies to all notification providers that send over HTTP, not only webhooks:
+
+- A notification fails if a redirect turns its POST or PUT into a GET, because the follow-up request would omit the payload. This is the usual result of HTTP 301, 302, or 303, for example when a server redirects `http://` to `https://`. Enter the final URL in the notification settings. A same-origin 307 or 308 can still deliver the payload.
+- Google Apps Script is the exception. It processes the POST and then redirects from `https://script.google.com` to its result on `https://script.googleusercontent.com`. Google Sheets notifications and webhooks that point to Apps Script follow that redirect, without configured headers or the payload, and fail if the result is an error.
+- A server address in the form `name:port`, such as `localhost:8088/push`, is treated as `http://`. Any other address needs `http://` or `https://`.
 
 ## Maintenance
 
