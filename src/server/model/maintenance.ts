@@ -453,21 +453,17 @@ class Maintenance extends SQLiteModel {
 
                 // Create Cron
                 if (this.strategy === "recurring-interval") {
-                    // For recurring-interval, Croner needs to have interval and startAt
-                    const startDate = dayjs(this.start_date);
-                    const [hour, minute] = this.start_time.split(":");
-                    const startDateTime = startDate.hour(hour).minute(minute);
-
-                    // Fix #6118, since the startDateTime is optional, it will throw error if the date is null when using toISOString()
-                    let startAt = undefined;
-                    try {
-                        startAt = startDateTime.toISOString();
-                    } catch (_) {}
+                    const timezone = await this.getTimezone(server);
+                    const rangeStart = this.start_date ? dayjs.tz(this.start_date, timezone) : null;
+                    // Croner only looks for runs after startAt, so a window that opens with the range needs an earlier one.
+                    const startAt = rangeStart?.isValid()
+                        ? rangeStart.subtract(1, "millisecond").toISOString()
+                        : undefined;
 
                     this.modelMeta.job = new Cron(
                         this.cron,
                         {
-                            timezone: await this.getTimezone(server),
+                            timezone,
                             startAt,
                         },
                         () => {
