@@ -44,7 +44,7 @@ function frameProblem(frame: unknown) {
         return "it is not an object";
     }
     const { type, event, args, id, message } = frame;
-    const fields = frameFields.get(String(type));
+    const fields = typeof type === "string" ? frameFields.get(type) : undefined;
     if (!fields) {
         return "its type is unknown";
     }
@@ -336,8 +336,7 @@ export class ContractServer {
         try {
             await server.boot();
         } catch (error) {
-            await server.dispose();
-            throw error;
+            return server.#fail(error);
         }
         return server;
     }
@@ -354,8 +353,7 @@ export class ContractServer {
             await client.login();
             return { server, client };
         } catch (error) {
-            await server.dispose();
-            throw error;
+            return server.#fail(error);
         }
     }
 
@@ -473,11 +471,30 @@ export class ContractServer {
         await this.#process?.exited;
         await this.outbound.stop();
         fs.rmSync(this.dataDir, { recursive: true, force: true });
-        for (const client of this.#clients) {
-            client.checkFrames();
-            if (client.errors.length > 0) {
-                throw new Error(`The server sent errors that no test expects: ${JSON.stringify(client.errors)}`);
-            }
+        const problems = this.#clients.flatMap((client) => [
+            ...client.problems,
+            ...client.errors.map((error) => `The server sent an error that no test expects: ${JSON.stringify(error)}`),
+        ]);
+        if (problems.length > 0) {
+            throw new Error(problems.join("\n"));
         }
+    }
+
+    /** Runs `work`, then disposes of the server, also when `work` fails. */
+    async during<T>(work: () => Promise<T>) {
+        let result: T;
+        try {
+            result = await work();
+        } catch (error) {
+            return this.#fail(error);
+        }
+        await this.dispose();
+        return result;
+    }
+
+    /** Disposes of the server and throws `failure`. If that fails too, both errors are reported. */
+    async #fail(failure: unknown): Promise<never> {
+        const [disposal] = await Promise.allSettled([this.dispose()]);
+        throw disposal.status === "rejected" ? new AggregateError([failure, disposal.reason]) : failure;
     }
 }

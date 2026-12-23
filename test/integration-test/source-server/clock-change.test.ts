@@ -14,14 +14,12 @@ async function tokyoOffset(host: string, time: string) {
             TZ: host,
         },
     });
-    try {
+    return server.during(async () => {
         const values = { ...manualMaintenance, timezoneOption: "Asia/Tokyo" };
         const { maintenanceID } = record(await client.request("addMaintenance", values, { monitors: [] }));
         const { maintenance } = record(await client.request("getMaintenance", maintenanceID));
         return record(maintenance).timezoneOffset;
-    } finally {
-        await server.dispose();
-    }
+    });
 }
 
 // Warsaw changes its clock at 01:00 UTC on both days. A compiled binary cannot load the preload.
