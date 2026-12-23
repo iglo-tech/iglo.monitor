@@ -273,6 +273,34 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
             }
         });
 
+        test("check() rejects when the connection drops during the call, also with an inverted keyword", async () => {
+            for (const invertKeyword of [false, true]) {
+                const { server, port } = await createTestGrpcServer({
+                    Echo: () => {
+                        server.forceShutdown();
+                    },
+                });
+                const monitor = {
+                    grpcUrl: `127.0.0.1:${port}`,
+                    grpcProtobuf: testProto,
+                    grpcServiceName: "test.TestService",
+                    grpcMethod: "echo",
+                    grpcBody: JSON.stringify({ message: "test" }),
+                    keyword: "SUCCESS",
+                    grpcEnableTls: false,
+                    timeout: 5,
+                    isInvertKeyword: () => invertKeyword,
+                };
+                const heartbeat = { msg: "", status: PENDING };
+                try {
+                    await expect(new GrpcKeywordMonitorType().check(monitor, heartbeat)).rejects.toThrow();
+                    expect(heartbeat.status).toBe(PENDING);
+                } finally {
+                    server.forceShutdown();
+                }
+            }
+        });
+
         test("check() rejects when gRPC server is unreachable", async () => {
             const grpcMonitor = new GrpcKeywordMonitorType();
             const monitor = {
