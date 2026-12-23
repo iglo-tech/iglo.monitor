@@ -4,6 +4,7 @@ import type { Arguments } from "@/server/args";
 import { DataRetention } from "@/server/jobs/clear-old-data";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
+import { ErrorLog } from "@/server/services/error-log";
 import { HeartbeatCache } from "@/server/services/heartbeat-cache";
 import { layerLogging } from "@/server/services/logging";
 import { SettingsStore } from "@/server/services/settings-store";
@@ -27,10 +28,10 @@ export function makeAppRuntime(args: Arguments, { store, settings, heartbeatData
         HeartbeatCache.layerFromDataPlane(heartbeatData)
     );
     return ManagedRuntime.make(
-        Layer.mergeAll(DataRetention.layer.pipe(Layer.provide(interop)), DataDirectory.layer).pipe(
-            Layer.provideMerge(AppConfig.layerFromArgs(args)),
-            Layer.provideMerge(layerLogging)
-        )
+        Layer.mergeAll(
+            DataRetention.layer.pipe(Layer.provide(interop)),
+            ErrorLog.layer.pipe(Layer.provideMerge(DataDirectory.layer))
+        ).pipe(Layer.provideMerge(AppConfig.layerFromArgs(args)), Layer.provideMerge(layerLogging))
     );
 }
 

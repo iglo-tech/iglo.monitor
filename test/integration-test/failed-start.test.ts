@@ -5,6 +5,8 @@ import { createDataDirectory, freePort, startServer } from "@/../test/integratio
 
 const reason = "HTTPS needs a file path in both --ssl-key and --ssl-cert (or their environment variables).";
 
+const lastLine = /The server did not start: HTTPS needs a file path in both .*\.$/;
+
 // The order inside one stream is fixed, but not between stdout and stderr.
 const expectInOrder = (text: string, parts: Array<string>) => {
     const positions = parts.map((part) => text.indexOf(part));
@@ -12,7 +14,7 @@ const expectInOrder = (text: string, parts: Array<string>) => {
     expect(positions).toEqual(Array.from(positions).sort((a, b) => a - b));
 };
 
-test.concurrent("a failed start prints the reason, stops the server and repeats the reason", async () => {
+test.concurrent("a configuration error stops the server and ends with one line that says why", async () => {
     const { directory } = createDataDirectory();
     await using server = startServer(directory, freePort(), {
         args: ["--ssl-key=key.pem"],
@@ -20,18 +22,15 @@ test.concurrent("a failed start prints the reason, stops the server and repeats 
     });
 
     expect(await server.exit()).toBe(1);
-    expectInOrder(server.output.text, ["Data Dir:", reason, "Shutdown requested", "Graceful shutdown successful!"]);
-    expectInOrder(server.output.text, [
-        "If you keep encountering errors, please report to",
-        "Stopped by a failure\nServerStartError: The server did not start",
-        `[cause]: ListenerTlsError: ${reason}`,
-    ]);
+    expectInOrder(server.output.text, ["Data Dir:", "Shutdown requested", "Graceful shutdown successful!"]);
+    expect(server.output.text.match(/ERROR.*/g)).toEqual([expect.stringMatching(lastLine)]);
+    expect(server.output.text).not.toContain("    at ");
     expect(fs.readFileSync(path.join(directory, "error.log"), "utf8")).toMatch(
         /^\[[\d :-]{19}\] \{\n {2}_tag: 'ListenerTlsError',\n {2}message: 'HTTPS needs a file path in both .*'\n\}\n$/
     );
 }, 40_000);
 
-test.concurrent("a failed start in the JSON format ends with a JSON line", async () => {
+test.concurrent("in the JSON format that line is JSON as well", async () => {
     const { directory } = createDataDirectory();
     await using server = startServer(directory, freePort(), {
         args: ["--ssl-key=key.pem"],
@@ -40,7 +39,22 @@ test.concurrent("a failed start in the JSON format ends with a JSON line", async
 
     expect(await server.exit()).toBe(1);
     const lines = server.output.text.trim().split("\n");
-    expect(lines.filter((line) => line.startsWith('{"time"')).at(-1)).toContain(`[cause]: ListenerTlsError: ${reason}`);
-    // Bug #306
-    expect(lines).toContain('  _tag: "ListenerTlsError",');
+    expect(lines.filter((line) => line.includes('"level":"error"'))).toEqual([
+        expect.stringContaining(`"msg":"The server did not start: ${reason}"`),
+    ]);
+}, 40_000);
+
+test.concurrent("the details are printed when the data directory is the problem", async () => {
+    const { directory } = createDataDirectory();
+    const file = path.join(directory, "a-file");
+    fs.writeFileSync(file, "");
+    await using server = startServer(directory, freePort(), {
+        dataDirectory: path.join(file, "data"),
+        env: { IGLO_MONITOR_LOG_FORMAT: undefined, IGLO_MONITOR_HIDE_LOG: undefined },
+    });
+
+    expect(await server.exit()).toBe(1);
+    expect(server.output.text).toContain("Cannot write to error.log");
+    expect(server.output.text).toContain("DataDirectoryError");
+    expect(server.output.text).toMatch(/The server did not start: Cannot create the data directory: .*ENOTDIR/);
 }, 40_000);

@@ -40,7 +40,6 @@ import { DockerHost } from "@/server/docker";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
 import { version } from "@/package-meta";
-import { writeErrorLog } from "@/server/error-log";
 
 // Timer and wall-clock rounding can put a scheduled heartbeat just before its deadline.
 const RESEND_SCHEDULER_TOLERANCE_MS = 100;
@@ -964,7 +963,7 @@ class Monitor extends SQLiteModel {
                         return;
                     }
                     console.trace(e);
-                    writeErrorLog(server.dataPaths.dataDir, e, false);
+                    server.recordError(e);
                     log.error("monitor", "Please report to https://github.com/iglo-tech/iglo.monitor/issues");
 
                     if (!isStale()) {

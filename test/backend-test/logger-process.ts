@@ -2,8 +2,12 @@
 import dayjs from "dayjs";
 import timezone from "dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
-import { writeErrorLog } from "@/server/error-log";
-import { debug, log } from "@/server/logger";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { log } from "@/server/logger";
+import { DataDirectory, dataPathsIn } from "@/server/services/data-directory";
+import { ErrorLog } from "@/server/services/error-log";
+import { layerLogging } from "@/server/services/logging";
 import { TimeLogger } from "@/server/time-logger";
 
 dayjs.extend(utc);
@@ -21,8 +25,6 @@ const scenarios = {
         log.warn("server", "careful");
         log.error("server", "broken");
         log.debug("server", "details");
-        log.exception("server", "the exception", "comes last");
-        debug("without a module");
     },
     modules() {
         log.info("db", "info db");
@@ -39,13 +41,23 @@ const scenarios = {
     timeLogger() {
         new TimeLogger().print("query");
     },
-    errorLog() {
-        writeErrorLog(directory, new Error("first", { cause: new Error("its cause") }), false);
-        writeErrorLog(directory, { _tag: "Second", message: "not an Error" });
-    },
+    errorLog: () =>
+        Effect.gen(function* () {
+            const { record } = yield* ErrorLog;
+            yield* record(new Error("first", { cause: new Error("its cause") }));
+            yield* record({ _tag: "Second", message: "not an Error" });
+        }).pipe(
+            Effect.provide(
+                ErrorLog.layer.pipe(
+                    Layer.provide(Layer.succeed(DataDirectory, { paths: dataPathsIn(directory), create: Effect.void })),
+                    Layer.provideMerge(layerLogging)
+                )
+            ),
+            Effect.runPromise
+        ),
 };
 for (const [name, start] of Object.entries(scenarios)) {
     if (name === scenario) {
-        start();
+        await start();
     }
 }

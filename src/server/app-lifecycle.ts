@@ -5,11 +5,19 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import type * as ManagedRuntime from "effect/ManagedRuntime";
 import type { Teardown } from "effect/Runtime";
+import { ListenerTlsError } from "@/server/listener-tls";
 import { log } from "@/server/logger";
+import { DataDirectoryError } from "@/server/services/data-directory";
+import { ErrorLog } from "@/server/services/error-log";
 
 class ServerStartError extends Schema.TaggedError<ServerStartError>()("ServerStartError", {
     message: Schema.String,
     cause: Schema.Defect(),
+}) {}
+
+/** The owner has to change an option or a directory, so the reason is enough. Its message says what is wrong. */
+class ConfigurationError extends Schema.TaggedError<ConfigurationError>()("ConfigurationError", {
+    message: Schema.String,
 }) {}
 
 export interface ServerPhases {
@@ -34,19 +42,55 @@ function onSignal(listener: (signal: string, exitCode: number) => void) {
 const teardown: Teardown = (exit, onExit) => {
     if (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) {
         onExit(0);
+        return;
+    }
+    const [reason, ...others] = exit.cause.reasons;
+    if (others.length === 0 && Cause.isFailReason(reason) && reason.error instanceof ConfigurationError) {
+        log.error("server", `The server did not start: ${reason.error.message}`);
     } else {
         log.error("server", `Stopped by a failure\n${Cause.pretty(exit.cause)}`);
-        onExit(1);
     }
+    onExit(1);
 };
 
 const exitOnNextSignal = Effect.sync(() => onSignal((_signal, exitCode) => process.exit(exitCode)));
 
+const isConfigurationProblem = (error: unknown): error is ListenerTlsError | DataDirectoryError =>
+    error instanceof ListenerTlsError || error instanceof DataDirectoryError;
+
+const configurationError = ({ message }: Error) => Effect.fail(new ConfigurationError({ message }));
+
+const printDetails = (error: Error) =>
+    // oxlint-disable-next-line no-console -- The JSON format prints an error as {}, see #306.
+    Effect.sync(() => console.error(error));
+
+/** The details go to `error.log`, or to the console when the data directory is the problem. */
+const recordConfigurationError = (error: ListenerTlsError | DataDirectoryError) =>
+    ErrorLog.use(({ append }) => append(error)).pipe(
+        Effect.catchTag("ErrorLogError", ({ message }) =>
+            Effect.andThen(Effect.logInfo(message), printDetails(error))
+        ),
+        Effect.andThen(configurationError(error))
+    );
+
+/** Without the services there is no `error.log`. */
+const failWithoutServices = <E>(error: E): Effect.Effect<never, ConfigurationError | E> =>
+    isConfigurationProblem(error)
+        ? Effect.andThen(printDetails(error), configurationError(error))
+        : Effect.fail(error);
+
 const runServer = ({ start, afterStart, stop, reportError }: ServerPhases) => {
     const run = (phase: () => Promise<void>, message: string) =>
-        Effect.tryPromise({ try: phase, catch: (cause) => new ServerStartError({ message, cause }) }).pipe(
+        Effect.tryPromise({
+            try: phase,
+            catch: (cause) => (isConfigurationProblem(cause) ? cause : new ServerStartError({ message, cause })),
+        }).pipe(
             // Reported at once, because stopping takes a while.
-            Effect.tapError(({ cause }) => Effect.sync(() => reportError(cause)))
+            Effect.tapErrorTag("ServerStartError", ({ cause }) => Effect.sync(() => reportError(cause))),
+            Effect.catchTags({
+                ListenerTlsError: recordConfigurationError,
+                DataDirectoryError: recordConfigurationError,
+            })
         );
 
     return Effect.gen(function* () {
@@ -64,11 +108,12 @@ const runServer = ({ start, afterStart, stop, reportError }: ServerPhases) => {
  * services, so that a signal is handled in the same way from the beginning. `phases` resolves once the parts of
  * the server that are not services exist.
  */
-export function runApp<R, E>(runtime: ManagedRuntime.ManagedRuntime<R, E>, phases: Promise<ServerPhases>) {
+export function runApp<R, E>(runtime: ManagedRuntime.ManagedRuntime<R | ErrorLog, E>, phases: Promise<ServerPhases>) {
     // Before `runMain` adds its own listeners, because its stop can end the process at once.
     onSignal((signal) => log.info("server", `Called signal: ${signal}`));
     BunRuntime.runMain(
         runtime.contextEffect.pipe(
+            Effect.catch(failWithoutServices),
             Effect.flatMap((context) =>
                 Effect.promise(() => phases).pipe(Effect.flatMap(runServer), Effect.provideContext(context))
             ),

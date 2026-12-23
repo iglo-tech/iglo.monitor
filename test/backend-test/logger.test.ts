@@ -57,7 +57,6 @@ describe("text format", () => {
             [
                 "\u001B[36m<time>\u001B[0m [\u001B[32mSERVER\u001B[0m] \u001B[33mWARN:\u001B[0m careful",
                 "\u001B[36m<time>\u001B[0m [\u001B[32mSERVER\u001B[0m] \u001B[31mERROR:\u001B[0m broken",
-                "\u001B[36m<time>\u001B[0m [\u001B[32mSERVER\u001B[0m] \u001B[31mERROR:\u001B[0m comes last the exception",
                 "",
             ].join("\n")
         );
@@ -66,7 +65,7 @@ describe("text format", () => {
     test("prints debug lines in development only", async () => {
         const { stdout } = await run("levels", { NODE_ENV: "development" });
 
-        expect(messages(stdout)).toEqual(["one {", "details", "without a module"]);
+        expect(messages(stdout)).toEqual(["one {", "details"]);
         expect(hideTime(stdout)).toContain(
             "\u001B[90m<time>\u001B[0m [\u001B[32mSERVER\u001B[0m] \u001B[90mDEBUG:\u001B[0m details"
         );
@@ -89,7 +88,6 @@ describe("JSON format", () => {
             String.raw`{"time":"<time>","module":"SERVER","level":"info","msg":"one {\"two\":2}"}`,
             '{"time":"<time>","module":"SERVER","level":"warn","msg":"careful"}',
             '{"time":"<time>","module":"SERVER","level":"error","msg":"broken"}',
-            '{"time":"<time>","module":"SERVER","level":"error","msg":"comes last the exception"}',
         ]);
     });
 
@@ -162,9 +160,7 @@ describe("error.log", () => {
         );
         expect(content).toContain("[cause]: Error: its cause\n");
         expect(content).toMatch(/\n\[[\d :-]{19}\] \{ _tag: 'Second', message: 'not an Error' \}\n$/);
-        expect(stdout).toBe("");
-        expect(stderr).not.toContain("first");
-        expect(stderr).toContain("not an Error");
+        expect(stdout + stderr).toBe("");
     });
 
     test("reports a directory that does not exist and goes on", async () => {

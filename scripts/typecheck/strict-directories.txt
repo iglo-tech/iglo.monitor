@@ -8,3 +8,5 @@ src/server/listener-tls.ts
 src/server/args.ts
 src/server/app-paths.ts
 src/server/runtime-flags.ts
+src/server/logger.ts
+src/server/time-logger.ts
