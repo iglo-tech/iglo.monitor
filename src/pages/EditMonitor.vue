@@ -1952,6 +1952,7 @@ export default {
                 mongodb: "mongodb://username:password@host:port/database",
             },
             draftGroupName: null,
+            draftGroupID: null,
             remoteBrowsersEnabled: false,
             lowIntervalConfirmation: {
                 confirmed: false,
@@ -2566,11 +2567,7 @@ message HealthCheckResponse {
                     }
                 }
 
-                for (let i = 0; i < this.$root.notificationList.length; i++) {
-                    if (this.$root.notificationList[i].isDefault === true) {
-                        this.monitor.notificationIDList[this.$root.notificationList[i].id] = true;
-                    }
-                }
+                Object.assign(this.monitor.notificationIDList, this.defaultNotificationIDList());
             } else if (this.isEdit || this.isClone) {
                 this.$root.getSocket().emit("getMonitor", this.$route.params.id, (res) => {
                     if (generation !== this.requestGeneration) {
@@ -2644,6 +2641,15 @@ message HealthCheckResponse {
             }
 
             this.draftGroupName = null;
+            this.draftGroupID = null;
+        },
+
+        defaultNotificationIDList() {
+            return Object.fromEntries(
+                this.$root.notificationList
+                    .filter((notification) => notification.isDefault === true)
+                    .map((notification) => [notification.id, true])
+            );
         },
 
         addKafkaProducerBroker(newBroker) {
@@ -2874,8 +2880,6 @@ message HealthCheckResponse {
                 }
             }
 
-            let createdNewParent = false;
-
             if (this.draftGroupName && this.monitor.parent === -1) {
                 // Create Monitor with name of draft group
                 const res = await new Promise((resolve) => {
@@ -2885,6 +2889,8 @@ message HealthCheckResponse {
                             type: "group",
                             name: this.draftGroupName,
                             interval: this.monitor.interval,
+                            timeout: this.clampTimeout(48),
+                            notificationIDList: this.defaultNotificationIDList(),
                             active: false,
                         },
                         resolve
@@ -2892,7 +2898,9 @@ message HealthCheckResponse {
                 });
 
                 if (res.ok) {
-                    createdNewParent = true;
+                    // A retry after a failed save must use this group instead of creating another
+                    this.draftGroupName = null;
+                    this.draftGroupID = res.monitorID;
                     this.monitor.parent = res.monitorID;
                 } else {
                     this.$root.toastError(res.msg);
@@ -2900,6 +2908,8 @@ message HealthCheckResponse {
                     return;
                 }
             }
+
+            const createdNewParent = this.draftGroupID !== null && this.monitor.parent === this.draftGroupID;
 
             if (this.isAdd || this.isClone) {
                 this.$root.add(this.monitor, async (res) => {
