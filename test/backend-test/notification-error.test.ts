@@ -73,6 +73,12 @@ function expectNothingPrivate(error: unknown) {
     }
 }
 
+function closedPort() {
+    const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+    server.stop(true);
+    return server.port;
+}
+
 describe("a failed delivery over a real connection", () => {
     const servers: Array<{ stop: (force: boolean) => Promise<void> }> = [];
     let ports: Record<"refused" | "timeout" | "tls" | "redirect" | "loop" | "status" | "echo", number>;
@@ -86,8 +92,7 @@ describe("a failed delivery over a real connection", () => {
     beforeAll(() => {
         setDefaults({ timeout: 1000 });
         ports = {
-            // Another process can take a port that was just closed, but this one needs special rights.
-            refused: 1,
+            refused: closedPort(),
             timeout: serve(() => new Promise(() => {})),
             tls: serve(() => new Response(), stubCertificate),
             redirect: serve((incoming) => Response.redirect(`${incoming.url}/moved`, 302)),

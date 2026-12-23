@@ -1,6 +1,6 @@
 // @ts-nocheck
 
-import { CheckError, describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
+import { CheckError, checkError, describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import dayjs from "dayjs";
@@ -71,7 +71,7 @@ class MysqlMonitorType extends MonitorType {
                 const conditionsResult = evaluateExpressionGroup(conditions, { result: String(result) });
 
                 if (!conditionsResult) {
-                    throw new Error(`Query result did not meet the specified conditions (${result})`);
+                    throw checkError`Query result did not meet the specified conditions (${result})`;
                 }
 
                 heartbeat.status = UP;
@@ -184,13 +184,13 @@ class MysqlMonitorType extends MonitorType {
 
                 // Check if we have results
                 if (!Array.isArray(res) || res.length === 0) {
-                    reject(new Error("Query returned no results"));
+                    reject(new CheckError("Query returned no results"));
                     return;
                 }
 
                 // Check if we have multiple rows
                 if (res.length > 1) {
-                    reject(new Error("Multiple values were found, expected only one value"));
+                    reject(new CheckError("Multiple values were found, expected only one value"));
                     return;
                 }
 
@@ -199,7 +199,7 @@ class MysqlMonitorType extends MonitorType {
 
                 // Check if we have multiple columns
                 if (columnNames.length > 1) {
-                    reject(new Error("Multiple columns were found, expected only one value"));
+                    reject(new CheckError("Multiple columns were found, expected only one value"));
                     return;
                 }
 

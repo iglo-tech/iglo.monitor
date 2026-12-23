@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { checkError, Excerpt } from "@/server/connection-error";
 import { parseJsonSetting } from "@/server/json-setting";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
@@ -38,11 +39,11 @@ class GrpcKeywordMonitorType extends MonitorType {
                 `GRPC response [${response}] + ", but keyword [${monitor.keyword}] is ${keywordFound ? "present" : "not"} in [" + ${response} + "]"`
             );
 
-            let truncatedResponse = response.length > 50 ? response.toString().substring(0, 47) + "..." : response;
+            const shown = response.length > 50 ? new Excerpt(response.toString(), 47) : response;
 
-            throw new Error(
-                `keyword [${monitor.keyword}] is ${keywordFound ? "present" : "not"} in [" + ${truncatedResponse} + "]`
-            );
+            throw keywordFound
+                ? checkError`keyword [${monitor.keyword}] is present in [" + ${shown} + "]`
+                : checkError`keyword [${monitor.keyword}] is not in [" + ${shown} + "]`;
         }
         heartbeat.status = UP;
         heartbeat.msg = `${response}, keyword [${monitor.keyword}] ${keywordFound ? "is" : "not"} found`;

@@ -1,7 +1,7 @@
 // @ts-nocheck
 
 import { MonitorType } from "@/server/monitor-types/monitor-type";
-import { CheckError, describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
+import { CheckError, checkError, describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { log } from "@/server/logger";
 import { UP } from "@/constants";
 import dayjs from "dayjs";
@@ -44,7 +44,7 @@ class OracleDbMonitorType extends MonitorType {
                 const conditionsResult = evaluateExpressionGroup(conditions, { result: String(result) });
 
                 if (!conditionsResult) {
-                    throw new Error(`Query result did not meet the specified conditions (${result})`);
+                    throw checkError`Query result did not meet the specified conditions (${result})`;
                 }
 
                 heartbeat.status = UP;
@@ -92,7 +92,7 @@ class OracleDbMonitorType extends MonitorType {
             });
             const remaining = deadline - Date.now();
             if (remaining <= 0) {
-                throw new Error("Oracle monitor timed out");
+                throw new CheckError("Oracle monitor timed out");
             }
             connection.callTimeout = remaining;
             const result = await connection.execute(query, [], {
@@ -139,7 +139,7 @@ class OracleDbMonitorType extends MonitorType {
             });
             const remaining = deadline - Date.now();
             if (remaining <= 0) {
-                throw new Error("Oracle monitor timed out");
+                throw new CheckError("Oracle monitor timed out");
             }
             connection.callTimeout = remaining;
             const result = await connection.execute(query, [], {
@@ -147,18 +147,18 @@ class OracleDbMonitorType extends MonitorType {
             });
 
             if (!result.rows || result.rows.length === 0) {
-                throw new Error("Query returned no results");
+                throw new CheckError("Query returned no results");
             }
 
             if (result.rows.length > 1) {
-                throw new Error("Multiple values were found, expected only one value");
+                throw new CheckError("Multiple values were found, expected only one value");
             }
 
             const firstRow = result.rows[0];
             const columnNames = Object.keys(firstRow);
 
             if (columnNames.length > 1) {
-                throw new Error("Multiple columns were found, expected only one value");
+                throw new CheckError("Multiple columns were found, expected only one value");
             }
 
             return firstRow[columnNames[0]];

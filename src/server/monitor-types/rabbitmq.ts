@@ -1,6 +1,6 @@
 // @ts-nocheck
 
-import { CheckError, describeConnectionError, hostOf, secretsOfMonitor } from "@/server/connection-error";
+import { CheckError, checkError, describeConnectionError, hostOf, secretsOfMonitor } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { log } from "@/server/logger";
 import { UP } from "@/constants";
@@ -18,11 +18,11 @@ class RabbitMqMonitorType extends MonitorType {
         try {
             baseUrls = JSON.parse(monitor.rabbitmqNodes);
         } catch (error) {
-            throw new Error("Invalid RabbitMQ Nodes");
+            throw new CheckError("Invalid RabbitMQ Nodes");
         }
 
         if (baseUrls.length === 0) {
-            throw new Error("No RabbitMQ nodes configured");
+            throw new CheckError("No RabbitMQ nodes configured");
         }
 
         const errors = [];
@@ -98,12 +98,12 @@ class RabbitMqMonitorType extends MonitorType {
             } else if (res.status === 503) {
                 throw Object.assign(new Error(res.data.reason), { code: "HTTP 503" });
             } else {
-                throw new Error(`${res.status} - ${res.statusText}`);
+                throw checkError`${res.status} - ${res.statusText}`;
             }
         } catch (error) {
             if (httpClient.isCancel(error)) {
-                throw new Error("Request timed out");
-            } else if (error.response) {
+                throw new CheckError("Request timed out");
+            } else if (error instanceof CheckError || error.name === "HttpClientError") {
                 // Re-throw with the original error message if it's already formatted
                 throw error;
             } else {

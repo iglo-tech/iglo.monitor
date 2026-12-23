@@ -8,6 +8,7 @@
  *
  * API documentation: https://globalping.io/docs/api.globalping.io
  */
+import { CheckError, checkError, Excerpt } from "@/server/connection-error";
 import { parseJsonSetting } from "@/server/json-setting";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { Globalping, IpVersion, MeasurementStatus } from "globalping";
@@ -101,9 +102,9 @@ class GlobalpingMonitorType extends MonitorType {
 
         if (!res.ok) {
             if (Globalping.isHttpStatus(429, res)) {
-                throw new Error(`Failed to create measurement: ${this.formatTooManyRequestsError(hasAPIToken)}`);
+                throw checkError`Failed to create measurement: ${new CheckError(this.formatTooManyRequestsError(hasAPIToken))}`;
             }
-            throw new Error(`Failed to create measurement: ${this.formatApiError(res.data.error)}`);
+            throw checkError`Failed to create measurement: ${this.formatApiError(res.data.error)}`;
         }
 
         log.debug("monitor", `Globalping fetch measurement: ${res.data.id}`);
@@ -112,20 +113,18 @@ class GlobalpingMonitorType extends MonitorType {
             : await client.awaitMeasurement(res.data.id);
 
         if (!measurement.ok) {
-            throw new Error(
-                `Failed to fetch measurement (${res.data.id}): ${this.formatApiError(measurement.data.error)}`
-            );
+            throw checkError`Failed to fetch measurement (${res.data.id}): ${this.formatApiError(measurement.data.error)}`;
         }
 
         const probe = measurement.data.results[0].probe;
         const result = measurement.data.results[0].result;
 
         if (result.status === "failed") {
-            throw new Error(this.formatResponse(probe, `Failed: ${result.rawOutput}`));
+            throw checkError`${this.formatProbeLocation(probe)} : Failed: ${result.rawOutput}`;
         }
 
         if (!result.timings?.length) {
-            throw new Error(this.formatResponse(probe, `Failed: ${result.rawOutput}`));
+            throw checkError`${this.formatProbeLocation(probe)} : Failed: ${result.rawOutput}`;
         }
 
         heartbeat.ping = result.stats.avg || 0;
@@ -210,9 +209,9 @@ class GlobalpingMonitorType extends MonitorType {
 
         if (!res.ok) {
             if (Globalping.isHttpStatus(429, res)) {
-                throw new Error(`Failed to create measurement: ${this.formatTooManyRequestsError(hasAPIToken)}`);
+                throw checkError`Failed to create measurement: ${new CheckError(this.formatTooManyRequestsError(hasAPIToken))}`;
             }
-            throw new Error(`Failed to create measurement: ${this.formatApiError(res.data.error)}`);
+            throw checkError`Failed to create measurement: ${this.formatApiError(res.data.error)}`;
         }
 
         log.debug("monitor", `Globalping fetch measurement: ${res.data.id}`);
@@ -221,24 +220,20 @@ class GlobalpingMonitorType extends MonitorType {
             : await client.awaitMeasurement(res.data.id);
 
         if (!measurement.ok) {
-            throw new Error(
-                `Failed to fetch measurement (${res.data.id}): ${this.formatApiError(measurement.data.error)}`
-            );
+            throw checkError`Failed to fetch measurement (${res.data.id}): ${this.formatApiError(measurement.data.error)}`;
         }
 
         const probe = measurement.data.results[0].probe;
         const result = measurement.data.results[0].result;
 
         if (result.status === "failed") {
-            throw new Error(this.formatResponse(probe, `Failed: ${result.rawOutput}`));
+            throw checkError`${this.formatProbeLocation(probe)} : Failed: ${result.rawOutput}`;
         }
 
         heartbeat.ping = result.timings.total || 0;
 
         if (!checkStatusCode(result.statusCode, JSON.parse(monitor.accepted_statuscodes_json))) {
-            throw new Error(
-                this.formatResponse(probe, `Status code ${result.statusCode} not accepted. Output: ${result.rawOutput}`)
-            );
+            throw checkError`${this.formatProbeLocation(probe)} : Status code ${result.statusCode} not accepted. Output: ${result.rawOutput}`;
         }
 
         heartbeat.msg = this.formatResponse(probe, `${result.statusCode} - ${result.statusCodeName}`);
@@ -308,9 +303,9 @@ class GlobalpingMonitorType extends MonitorType {
 
         if (!res.ok) {
             if (Globalping.isHttpStatus(429, res)) {
-                throw new Error(`Failed to create measurement: ${this.formatTooManyRequestsError(hasAPIToken)}`);
+                throw checkError`Failed to create measurement: ${new CheckError(this.formatTooManyRequestsError(hasAPIToken))}`;
             }
-            throw new Error(`Failed to create measurement: ${this.formatApiError(res.data.error)}`);
+            throw checkError`Failed to create measurement: ${this.formatApiError(res.data.error)}`;
         }
 
         log.debug("monitor", `Globalping fetch measurement: ${res.data.id}`);
@@ -319,16 +314,14 @@ class GlobalpingMonitorType extends MonitorType {
             : await client.awaitMeasurement(res.data.id);
 
         if (!measurement.ok) {
-            throw new Error(
-                `Failed to fetch measurement (${res.data.id}): ${this.formatApiError(measurement.data.error)}`
-            );
+            throw checkError`Failed to fetch measurement (${res.data.id}): ${this.formatApiError(measurement.data.error)}`;
         }
 
         const probe = measurement.data.results[0].probe;
         const result = measurement.data.results[0].result;
 
         if (result.status === "failed") {
-            throw new Error(this.formatResponse(probe, `Failed: ${result.rawOutput}`));
+            throw checkError`${this.formatProbeLocation(probe)} : Failed: ${result.rawOutput}`;
         }
 
         let dnsMessage = (result.answers || []).map((answer) => answer.value).join(" | ");
@@ -352,7 +345,7 @@ class GlobalpingMonitorType extends MonitorType {
         }
 
         if (!recordMatched) {
-            throw new Error(this.formatResponse(probe, "No record matched. " + dnsMessage));
+            throw checkError`${this.formatProbeLocation(probe)} : No record matched. ${dnsMessage}`;
         }
 
         heartbeat.msg = this.formatResponse(probe, dnsMessage);
@@ -380,7 +373,7 @@ class GlobalpingMonitorType extends MonitorType {
             }
             await Bun.sleep(Math.max(0, Math.min(500, deadline - Date.now())));
         }
-        throw new Error(`Timed out waiting for measurement ${id} to finish.`);
+        throw checkError`Timed out waiting for measurement ${id} to finish.`;
     }
 
     /**
@@ -407,7 +400,7 @@ class GlobalpingMonitorType extends MonitorType {
     remaining(deadline) {
         const remaining = deadline - Date.now();
         if (remaining <= 0) {
-            throw new Error("Globalping monitor timed out.");
+            throw new CheckError("Globalping monitor timed out.");
         }
         return remaining;
     }
@@ -459,12 +452,10 @@ class GlobalpingMonitorType extends MonitorType {
 
         if (keywordFound === Boolean(monitor.invertKeyword)) {
             data = data.replace(/<[^>]*>?|[\n\r]|\s+/gm, " ").trim();
-            if (data.length > 50) {
-                data = data.substring(0, 47) + "...";
-            }
-            throw new Error(
-                heartbeat.msg + ", but keyword is " + (keywordFound ? "present" : "not") + " in [" + data + "]"
-            );
+            const shown = data.length > 50 ? new Excerpt(data, 47) : data;
+            throw keywordFound
+                ? checkError`${heartbeat.msg}, but keyword is present in [${shown}]`
+                : checkError`${heartbeat.msg}, but keyword is not in [${shown}]`;
         }
 
         heartbeat.msg += ", keyword " + (keywordFound ? "is" : "not") + " found";
@@ -488,12 +479,7 @@ class GlobalpingMonitorType extends MonitorType {
         );
 
         if (!status) {
-            throw new Error(
-                this.formatResponse(
-                    probe,
-                    `JSON query does not pass (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`
-                )
-            );
+            throw checkError`${this.formatProbeLocation(probe)} : JSON query does not pass (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
         }
 
         heartbeat.msg = this.formatResponse(
@@ -517,7 +503,7 @@ class GlobalpingMonitorType extends MonitorType {
         }
 
         if (!monitor.ignoreTls && protocol === "HTTPS" && !tlsInfo.authorized) {
-            throw new Error(this.formatResponse(probe, `TLS certificate is not authorized: ${tlsInfo.error}`));
+            throw checkError`${this.formatProbeLocation(probe)} : TLS certificate is not authorized: ${tlsInfo.error}`;
         }
 
         let tlsInfoModel = await this.store.findOne("monitor_tls_info", "monitor_id = ?", [monitor.id]);
@@ -597,7 +583,7 @@ class GlobalpingMonitorType extends MonitorType {
                 Authorization: monitor.oauthAccessToken.token_type + " " + monitor.oauthAccessToken.access_token,
             };
         } catch (e) {
-            throw new Error("The oauth config is invalid. " + e.message);
+            throw checkError`The oauth config is invalid. ${e}`;
         }
     }
 

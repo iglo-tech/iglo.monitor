@@ -1,4 +1,4 @@
-import { describeConnectionError, secretsOfAddress } from "@/server/connection-error";
+import { CheckError, checkError, describeConnectionError, secretsOfAddress } from "@/server/connection-error";
 import { redactHttpErrorUrls } from "@/server/http-error-url";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -22,7 +22,7 @@ function tokenEndpointUrl(tokenEndpoint) {
         // Use the same safe error for malformed and unsupported URLs.
     }
 
-    throw new Error("OAuth token endpoint must be an absolute HTTP(S) URL");
+    throw new CheckError("OAuth token endpoint must be an absolute HTTP(S) URL");
 }
 
 function parseJson(body) {
@@ -56,10 +56,10 @@ export async function getOAuthClientCredentialsToken(
     timeout = DEFAULT_TIMEOUT_MS
 ) {
     if (typeof clientId !== "string" || !clientId) {
-        throw new Error("OAuth client ID must be a non-empty string");
+        throw new CheckError("OAuth client ID must be a non-empty string");
     }
     if (typeof clientSecret !== "string") {
-        throw new Error("OAuth client secret must be a string");
+        throw new CheckError("OAuth client secret must be a string");
     }
 
     const url = tokenEndpointUrl(tokenEndpoint);
@@ -84,7 +84,7 @@ export async function getOAuthClientCredentialsToken(
         form.set("client_id", clientId);
         form.set("client_secret", clientSecret);
     } else {
-        throw new Error(`Unsupported OAuth client authentication method: ${authMethod}`);
+        throw checkError`Unsupported OAuth client authentication method: ${authMethod}`;
     }
 
     const controller = new AbortController();
@@ -102,11 +102,11 @@ export async function getOAuthClientCredentialsToken(
         body = await response.text();
     } catch (error) {
         const redacted = redactHttpErrorUrls(error, true);
-        const message = controller.signal.aborted
-            ? `OAuth token request timed out after ${timeoutMs}ms`
-            : `OAuth token request failed: ${redacted.message}`;
-        // oxlint-disable-next-line preserve-caught-error -- The caught error may contain the credentials of the URL.
-        throw new Error(message, { cause: redacted });
+        const failure = controller.signal.aborted
+            ? checkError`OAuth token request timed out after ${timeoutMs}ms`
+            : checkError`OAuth token request failed: ${redacted}`;
+        failure.cause = redacted;
+        throw failure;
     } finally {
         clearTimeout(timeoutId);
     }
@@ -115,20 +115,20 @@ export async function getOAuthClientCredentialsToken(
     if (error) {
         const secrets = secretsOfAddress(tokenEndpoint);
         secrets.addSetting(clientSecret, "", true);
-        throw new Error(
+        throw new CheckError(
             describeConnectionError({ message: error, code: `HTTP ${response.status}` }, secrets, url.host)
         );
     }
     if (response.status !== 200) {
-        throw new Error(`expected 200 OK, got: ${response.status} ${response.statusText}`);
+        throw checkError`expected 200 OK, got: ${response.status} ${response.statusText}`;
     }
 
     const token = parseJson(body);
     if (!token || typeof token !== "object") {
-        throw new Error("OAuth token endpoint returned a non-JSON response");
+        throw new CheckError("OAuth token endpoint returned a non-JSON response");
     }
     if (typeof token.access_token !== "string" || !token.access_token) {
-        throw new Error("OAuth token response did not include an access_token");
+        throw new CheckError("OAuth token response did not include an access_token");
     }
 
     if (token.expires_in === undefined) {
@@ -137,7 +137,7 @@ export async function getOAuthClientCredentialsToken(
 
     const expiresIn = Number(token.expires_in);
     if (!Number.isFinite(expiresIn) || expiresIn < 0) {
-        throw new Error("OAuth token response has an invalid expires_in value");
+        throw new CheckError("OAuth token response has an invalid expires_in value");
     }
 
     return {

@@ -1,6 +1,6 @@
 // @ts-nocheck
 
-import { CheckError, describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
+import { CheckError, checkError, describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { log } from "@/server/logger";
 import { UP } from "@/constants";
@@ -44,7 +44,7 @@ class MssqlMonitorType extends MonitorType {
                 const conditionsResult = evaluateExpressionGroup(conditions, { result: String(result) });
 
                 if (!conditionsResult) {
-                    throw new Error(`Query result did not meet the specified conditions (${result})`);
+                    throw checkError`Query result did not meet the specified conditions (${result})`;
                 }
 
                 heartbeat.status = UP;
@@ -88,7 +88,7 @@ class MssqlMonitorType extends MonitorType {
             await pool.connect();
             const remaining = deadline - Date.now();
             if (remaining <= 0) {
-                throw new Error("MSSQL monitor timed out");
+                throw new CheckError("MSSQL monitor timed out");
             }
             pool.config.requestTimeout = remaining;
             const result = await pool.request().query(query);
@@ -125,19 +125,19 @@ class MssqlMonitorType extends MonitorType {
             await pool.connect();
             const remaining = deadline - Date.now();
             if (remaining <= 0) {
-                throw new Error("MSSQL monitor timed out");
+                throw new CheckError("MSSQL monitor timed out");
             }
             pool.config.requestTimeout = remaining;
             const result = await pool.request().query(query);
 
             // Check if we have results
             if (!result.recordset || result.recordset.length === 0) {
-                throw new Error("Query returned no results");
+                throw new CheckError("Query returned no results");
             }
 
             // Check if we have multiple rows
             if (result.recordset.length > 1) {
-                throw new Error("Multiple values were found, expected only one value");
+                throw new CheckError("Multiple values were found, expected only one value");
             }
 
             const firstRow = result.recordset[0];
@@ -145,7 +145,7 @@ class MssqlMonitorType extends MonitorType {
 
             // Check if we have multiple columns
             if (columnNames.length > 1) {
-                throw new Error("Multiple columns were found, expected only one value");
+                throw new CheckError("Multiple columns were found, expected only one value");
             }
 
             // Return the single value from the first (and only) column

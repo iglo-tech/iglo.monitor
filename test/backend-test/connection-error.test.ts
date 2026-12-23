@@ -3,14 +3,19 @@ import net from "node:net";
 import Database from "@/server/database";
 import {
     CheckError,
+    checkError,
     describeConnectionError,
+    Excerpt,
     hostOf,
     secretsOfAddress,
     secretsOfMonitor,
+    SENSITIVE_SETTINGS,
 } from "@/server/connection-error";
 import { DockerHost } from "@/server/docker";
 import { request } from "@/server/http-client";
 import { kafkaProducerAsync } from "@/server/kafka";
+import Monitor from "@/server/model/monitor";
+import { checkHttpMonitor } from "@/server/monitor-http";
 import { GlobalpingMonitorType } from "@/server/monitor-types/globalping";
 import { GrpcKeywordMonitorType } from "@/server/monitor-types/grpc";
 import { MongodbMonitorType } from "@/server/monitor-types/mongodb";
@@ -28,7 +33,7 @@ import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credential
 
 const SECRET = "fixtureSecret7";
 const servers: Array<{ close(): void }> = [];
-const ports = { redis: 0, postgres: 0, mysql: 0, http: 0 };
+const ports = { redis: 0, postgres: 0, mysql: 0, http: 0, proxy: 0 };
 
 const listen = (answer: (socket: net.Socket) => void) =>
     new Promise<number>((resolve) => {
@@ -67,11 +72,22 @@ beforeAll(async () => {
         const body = Buffer.concat([Buffer.from([0xff, 0x15, 0x04]), Buffer.from(`#28000refused ${SECRET}`)]);
         socket.end(Buffer.concat([Buffer.from([body.length, 0, 0, 0]), body]));
     });
+    // Repeats the request in the status line and in the answer.
+    ports.proxy = await listen((socket) =>
+        socket.on("data", (chunk) => {
+            const echo = chunk.toString().replaceAll(/\s+/g, " ");
+            socket.end(`HTTP/1.1 407 ${echo}\r\nContent-Length: ${echo.length}\r\n\r\n${echo}`);
+        })
+    );
     const http = Bun.serve({
         port: 0,
         hostname: "127.0.0.1",
         fetch: async (incoming) => {
-            const echo = `${incoming.url} ${Array.from(incoming.headers).join(";")} ${await incoming.text()}`;
+            const body = await incoming.text();
+            const echo = `${incoming.url} ${Array.from(incoming.headers).join(";")} ${body}`;
+            if (incoming.url.includes("/page")) {
+                return new Response(body);
+            }
             if (incoming.url.includes("/alarms")) {
                 return Response.json({ reason: echo }, { status: 503 });
             }
@@ -89,6 +105,7 @@ afterAll(() => {
 });
 
 interface Settings {
+    timeout?: number;
     databaseConnectionString?: string;
     url?: string;
 }
@@ -307,5 +324,230 @@ describe("the reason", () => {
         for (const thrown of [undefined, null, 5, {}, new Error("")]) {
             expect(typeof describeConnectionError(thrown, secrets)).toBe("string");
         }
+    });
+});
+
+const httpMonitor = {
+    ...defaults,
+    id: 1,
+    name: "m",
+    type: "keyword",
+    url: "http://x.test",
+    maxredirects: 0,
+    keyword: "absent",
+    jsonPath: "$",
+    jsonPathOperator: "==",
+    expectedValue: "q",
+    user_id: 1,
+    oauth_token_url: "",
+    oauth_client_id: "",
+    oauth_client_secret: "",
+    getAcceptedStatuscodes: () => ["200-499"],
+    getIgnoreTls: () => false,
+    isEnabledExpiryNotification: () => false,
+    getSaveResponse: () => false,
+    getSaveErrorResponse: () => false,
+    saveResponseData: () => Promise.resolve(),
+    handleTlsInfo: () => Promise.resolve(),
+};
+const proxyStore = {
+    findOne: () =>
+        Promise.resolve({
+            protocol: "http",
+            host: "127.0.0.1",
+            port: ports.proxy,
+            auth: 1,
+            username: "proxyLogin5",
+            password: SECRET,
+            active: 1,
+        }),
+};
+const checkHttp = async (
+    settings: Partial<typeof httpMonitor> & { body?: string; method?: string; proxy_id?: number }
+) => {
+    const monitor = { ...httpMonitor, url: `http://127.0.0.1:${ports.http}/page`, method: "post", ...settings };
+    return await outcomeOf(
+        () => checkHttpMonitor(monitor, {}, proxyStore, { notificationProviderRegistry: {}, settings: {} }),
+        monitor
+    );
+};
+
+describe("a proxy that repeats the request", () => {
+    test("refuses the tunnel", async () => {
+        const { failure, reason } = await checkHttp({ url: "https://x.test/", method: "get", proxy_id: 1 });
+
+        expectNoSecret(Bun.inspect(failure));
+        expect(reason).toBe("The proxy refused the connection (HTTP 407)");
+    });
+
+    test("answers the request itself", async () => {
+        const { reason } = await checkHttp({ url: "http://x.test/", method: "get", proxy_id: 1 });
+
+        expectNoSecret(reason);
+        expect(reason).not.toContain("proxyLogin5");
+        expect(reason).toBe("407 - [hidden], but keyword is not in [[hidden]]");
+    });
+});
+
+describe("our own words stay, and what a server repeats does not", () => {
+    const body = JSON.stringify({ password: SECRET });
+
+    test("page content", async () => {
+        const { reason } = await checkHttp({ body });
+
+        expect(reason).toBe("200 - OK, but keyword is not in [[hidden]]");
+    });
+
+    test("a compared value", async () => {
+        const { reason } = await checkHttp({ body, type: "json-query", jsonPath: "password" });
+
+        expect(reason).toBe("JSON query does not pass (comparing [hidden] == q)");
+    });
+
+    test("a value that is not a single one", async () => {
+        const { reason } = await checkHttp({ body, type: "json-query", jsonPath: "[password, password]" });
+
+        expectNoSecret(reason);
+        expect(reason).toStartWith("Error evaluating JSON query: JSON query returned the array [hidden], but a ");
+    });
+
+    test("ordinary text of a body", async () => {
+        const { reason } = await checkHttp({ body: '{"a":"hello"}' });
+
+        expect(reason).toBe('200 - OK, but keyword is not in [{"a":"hello"}]');
+    });
+
+    test.each([
+        [
+            "pass",
+            { type: "json-query", body: '{"a":"x"}', jsonPath: "a" },
+            "JSON query does not pass (comparing x == q)",
+        ],
+        ["keyword", { body: '{"a":"x"}' }, '200 - OK, but keyword is not in [{"a":"x"}]'],
+        ["present", { body: '{"a":"x"}', keyword: "x", isInvertKeyword: () => true }, "but keyword is present in"],
+    ])("the password %s", async (password, settings, text) => {
+        const { reason } = await checkHttp({ ...settings, basic_auth_pass: password });
+
+        expect(reason).toContain(text);
+    });
+
+    test("a gRPC answer and a gRPC error", async () => {
+        const type = new GrpcKeywordMonitorType();
+        const settings = { ...defaults, ...grpc, grpcUrl: "127.0.0.1:1", keyword: "absent", grpcBody: body };
+        const query = spyOn(type, "grpcQuery").mockResolvedValue(body);
+        const answer = await outcomeOf(() => type.check(settings, {}, {}), settings);
+        query.mockRejectedValue(Object.assign(new Error(`3 INVALID_ARGUMENT: invalid ${SECRET}`), { code: 3 }));
+        const error = await outcomeOf(() => type.check(settings, {}, {}), settings);
+
+        expect(answer.reason).toBe('keyword [absent] is not in [" + [hidden] + "]');
+        expect(error.reason).toBe("Connection failed (3)");
+    });
+
+    test("an MQTT timeout", async () => {
+        const port = await listen(() => {});
+        const settings = { ...defaults, timeout: 0.05, hostname: "127.0.0.1", port, mqttPassword: "message" };
+        const type = new MqttMonitorType();
+        const { reason } = await outcomeOf(() => type.check(settings, {}, {}), settings);
+
+        expect(reason).toBe("Timeout, Message not received");
+    });
+});
+
+describe("a text with inserted parts", () => {
+    const secrets = secretsOfMonitor({ basic_auth_pass: SECRET });
+
+    test("the message has every part", () => {
+        const inner = checkError`inner ${1}`;
+
+        expect(checkError`a ${inner} b ${new Excerpt("cdef", 2)} ${undefined}`.message).toBe(
+            "a inner 1 b cd... undefined"
+        );
+    });
+
+    test("each part is checked on its own, also inside another error", () => {
+        const driver = Object.assign(new Error(`refused ${SECRET}`), { code: "EACCES" });
+        const error = checkError`outer: ${checkError`inner ${SECRET} ${"fine"}`}; ${driver}`;
+
+        expect(describeConnectionError(error, secrets, "h")).toBe(
+            "outer: inner [hidden] fine; Connection to h failed (EACCES)"
+        );
+    });
+
+    test("a secret at the cut of an excerpt is found", () => {
+        const text = `${"- ".repeat(20)}${SECRET}`;
+
+        expect(describeConnectionError(checkError`${new Excerpt(text, 44)}`, secrets)).toBe("[hidden]");
+    });
+});
+
+describe("the sensitive settings of a monitor", () => {
+    const monitor = Object.assign(new Monitor(), { id: 1, accepted_statuscodes_json: "[]" });
+    const preload = {
+        notifications: new Map(),
+        tags: new Map(),
+        maintenanceStatus: new Map(),
+        childrenIDs: new Map(),
+        activeStatus: new Map(),
+        forceInactive: new Map(),
+        paths: new Map(),
+        inLoop: new Set(),
+    };
+
+    test("are the ones that only the owner reads", () => {
+        const everyone = Object.keys(monitor.toJSON(preload, false));
+        const owner = Object.keys(monitor.toJSON(preload, true));
+
+        expect(owner.filter((name) => !everyone.includes(name)).sort()).toEqual(Object.keys(SENSITIVE_SETTINGS).sort());
+    });
+
+    const values = {
+        secret: SECRET,
+        address: `x://me:${SECRET}@h`,
+        named: `{"password":"${SECRET}"}`,
+        headers: `{"X-Auth":"${SECRET}"}`,
+        login: `{"mechanism":"plain","username":"me","password":"${SECRET}"}`,
+        public: SECRET,
+    };
+    test.each(Object.entries(SENSITIVE_SETTINGS))("%s is read as %s", (name, reading) => {
+        expect(secretsOfMonitor({ [name]: values[reading] }).isIn(`a ${SECRET} b`)).toBe(reading !== "public");
+    });
+
+    test.each([
+        ["a form", `user=ordinary&password=${SECRET}`],
+        ["XML", `<user>ordinary</user><Password>${SECRET}</Password>`],
+        ["text inside JSON", JSON.stringify({ query: `login(user: "ordinary", password: "${SECRET}")` })],
+        ["nested JSON", JSON.stringify({ a: [{ b: "ordinary" }, { auth: { x: SECRET } }] })],
+        [
+            "a list of pairs",
+            JSON.stringify([
+                { name: "password", value: SECRET },
+                { name: "a", value: "ordinary" },
+            ]),
+        ],
+        ["a field called key", JSON.stringify({ key: SECRET, a: "ordinary" })],
+        ["an address", JSON.stringify({ callback: `https://ordinary:${SECRET}@h/` })],
+    ])("a body with %s is read by its names", (_name, body) => {
+        const secrets = secretsOfMonitor({ body });
+
+        expect(secrets.isIn(`no ${SECRET} here`)).toBe(true);
+        expect(secrets.isIn("an ordinary answer")).toBe(false);
+    });
+
+    test("a long body does not take long", () => {
+        const start = performance.now();
+        for (const part of ["a", "a=", "a>", 'a="', "a ", "<a", "password", "a://"]) {
+            secretsOfMonitor({ body: part.repeat(200_000 / part.length) });
+        }
+
+        expect(performance.now() - start).toBeLessThan(5000);
+    });
+
+    test.each([
+        ["a short password after a slash", { databaseConnectionString: "me/tiger77@h:1/x" }, "tiger77"],
+        ["a password with a question mark", { databaseConnectionString: "mysql://u:pa?ss=word@h/db" }, "pa?ss=word"],
+        ["a fetched token", { oauthAccessToken: { access_token: SECRET } }, SECRET],
+        ["the login of a proxy", { proxyInUse: { username: "me", password: SECRET } }, SECRET],
+    ])("%s", (_name, settings, secret) => {
+        expect(secretsOfMonitor(settings).isIn(`no ${secret} here`)).toBe(true);
     });
 });

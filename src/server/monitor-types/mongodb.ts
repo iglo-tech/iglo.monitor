@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { CheckError, checkError } from "@/server/connection-error";
 import { parseJsonSetting } from "@/server/json-setting";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
@@ -25,7 +26,7 @@ class MongodbMonitorType extends MonitorType {
         );
 
         if (result["ok"] !== 1) {
-            throw new Error("MongoDB command failed");
+            throw new CheckError("MongoDB command failed");
         } else {
             heartbeat.msg = "Command executed successfully";
         }
@@ -35,7 +36,7 @@ class MongodbMonitorType extends MonitorType {
             if (result) {
                 heartbeat.msg = "Command executed successfully and the jsonata expression produces a result.";
             } else {
-                throw new Error("Queried value not found.");
+                throw new CheckError("Queried value not found.");
             }
         }
 
@@ -43,11 +44,7 @@ class MongodbMonitorType extends MonitorType {
             if (result.toString() === monitor.expectedValue) {
                 heartbeat.msg = "Command executed successfully and expected value was found";
             } else {
-                throw new Error(
-                    "Query executed, but value is not equal to expected value, value was: [" +
-                        JSON.stringify(result) +
-                        "]"
-                );
+                throw checkError`Query executed, but value is not equal to expected value, value was: [${JSON.stringify(result)}]`;
             }
         }
 
@@ -72,7 +69,7 @@ class MongodbMonitorType extends MonitorType {
             await client.connect();
             const remaining = deadline - Date.now();
             if (remaining <= 0) {
-                throw new Error("MongoDB monitor timed out");
+                throw new CheckError("MongoDB monitor timed out");
             }
             return await client.db().command(command, {
                 maxTimeMS: remaining,

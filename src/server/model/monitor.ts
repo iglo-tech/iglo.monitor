@@ -38,7 +38,14 @@ import { SQLiteModel } from "@/server/sqlite-model";
 import { Notification } from "@/server/notification";
 import { demoMode } from "@/server/config";
 import { belongsToOtherAccount } from "@/server/account-ownership";
-import { describeConnectionError, hostOf, secretsOfMonitor } from "@/server/connection-error";
+import {
+    CheckError,
+    checkError,
+    describeConnectionError,
+    hostOf,
+    secretsOfMonitor,
+    SENSITIVE_SETTINGS,
+} from "@/server/connection-error";
 import { DockerHost } from "@/server/docker";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
@@ -282,36 +289,8 @@ class Monitor extends SQLiteModel {
         if (includeSensitiveData) {
             data = {
                 ...data,
-                headers: this.headers,
-                body: this.body,
-                grpcBody: this.grpcBody,
-                grpcMetadata: this.grpcMetadata,
-                basic_auth_user: this.basic_auth_user,
-                basic_auth_pass: this.basic_auth_pass,
-                oauth_client_id: this.oauth_client_id,
-                oauth_client_secret: this.oauth_client_secret,
-                oauth_token_url: this.oauth_token_url,
-                oauth_scopes: this.oauth_scopes,
-                oauth_audience: this.oauth_audience,
-                oauth_auth_method: this.oauth_auth_method,
-                bearer_token: this.bearer_token,
-                gamedigToken: this.gamedigToken,
-                pushToken: this.pushToken,
-                databaseConnectionString: this.databaseConnectionString,
-                radiusUsername: this.radiusUsername,
-                radiusPassword: this.radiusPassword,
-                radiusSecret: this.radiusSecret,
-                mqttUsername: this.mqttUsername,
-                mqttPassword: this.mqttPassword,
-                mqttWebsocketPath: this.mqttWebsocketPath,
-                authWorkstation: this.authWorkstation,
-                authDomain: this.authDomain,
-                tlsCa: this.tlsCa,
-                tlsCert: this.tlsCert,
-                tlsKey: this.tlsKey,
+                ...Object.fromEntries(Object.keys(SENSITIVE_SETTINGS).map((name) => [name, this[name]])),
                 kafkaProducerSaslOptions: parseJSONColumn(this.kafkaProducerSaslOptions, { mechanism: "None" }),
-                rabbitmqUsername: this.rabbitmqUsername,
-                rabbitmqPassword: this.rabbitmqPassword,
             };
         }
 
@@ -536,7 +515,7 @@ class Monitor extends SQLiteModel {
                             msSinceLastBeat > beatInterval * 1000 + bufferTime
                         ) {
                             model.duration = Math.round(msSinceLastBeat / 1000);
-                            throw new Error("No heartbeat in the time window");
+                            throw new CheckError("No heartbeat in the time window");
                         } else {
                             let timeout = beatInterval * 1000 - msSinceLastBeat;
                             if (timeout < 0) {
@@ -552,7 +531,7 @@ class Monitor extends SQLiteModel {
                         }
                     } else {
                         model.duration = beatInterval;
-                        throw new Error("No heartbeat in the time window");
+                        throw new CheckError("No heartbeat in the time window");
                     }
                 } else if (this.type === "docker") {
                     log.debug("monitor", `[${this.name}] Prepare Options for Axios`);
@@ -561,7 +540,7 @@ class Monitor extends SQLiteModel {
                     const container = String(this.docker_container ?? "").replace(/^\//, "");
 
                     if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(container)) {
-                        throw new Error("Invalid Docker container name or ID");
+                        throw new CheckError("Invalid Docker container name or ID");
                     }
 
                     const options = {
@@ -576,13 +555,13 @@ class Monitor extends SQLiteModel {
                     };
 
                     if (await belongsToOtherAccount(store, "docker_host", this.docker_host, this.user_id)) {
-                        throw new Error("Failed to load docker host config");
+                        throw new CheckError("Failed to load docker host config");
                     }
 
                     const dockerHost = await store.load("docker_host", this.docker_host);
 
                     if (!dockerHost) {
-                        throw new Error("Failed to load docker host config");
+                        throw new CheckError("Failed to load docker host config");
                     }
 
                     if (dockerHost.docker_type === "socket") {
@@ -605,13 +584,13 @@ class Monitor extends SQLiteModel {
                     let res = await httpClient.request(options);
 
                     if (!res.data.State) {
-                        throw Error("Container state is not available");
+                        throw new CheckError("Container state is not available");
                     }
                     if (!res.data.State.Running) {
-                        throw Error("Container State is " + res.data.State.Status);
+                        throw checkError`Container State is ${res.data.State.Status}`;
                     }
                     if (res.data.State.Paused) {
-                        throw Error("Container is in a paused state");
+                        throw new CheckError("Container is in a paused state");
                     }
                     if (res.data.State.Restarting) {
                         model.status = PENDING;
@@ -622,7 +601,7 @@ class Monitor extends SQLiteModel {
                             model.status = UP;
                             model.msg = "healthy";
                         } else if (res.data.State.Health.Status === "unhealthy") {
-                            throw Error("Container State is unhealthy according to its healthcheck");
+                            throw new CheckError("Container State is unhealthy according to its healthcheck");
                         } else {
                             model.status = PENDING;
                             model.msg = res.data.State.Health.Status;
@@ -663,12 +642,12 @@ class Monitor extends SQLiteModel {
                     let startTime = dayjs().valueOf();
                     const monitorType = await server.getMonitorType(this.type);
                     if (!monitorType) {
-                        throw new Error("Unknown Monitor Type");
+                        throw new CheckError("Unknown Monitor Type");
                     }
                     await monitorType.check(this, model, server, heartbeatData);
 
                     if (!monitorType.allowCustomStatus && model.status !== UP) {
-                        throw new Error(
+                        throw new CheckError(
                             "The monitor implementation is incorrect, non-UP error must throw error inside check()"
                         );
                     }
@@ -697,14 +676,14 @@ class Monitor extends SQLiteModel {
                     model.status = UP;
                     model.ping = dayjs().valueOf() - startTime;
                 } else {
-                    throw new Error("Unknown Monitor Type");
+                    throw new CheckError("Unknown Monitor Type");
                 }
 
                 if (this.isUpsideDown()) {
                     model.status = flipStatus(model.status);
 
                     if (model.status === DOWN) {
-                        throw new Error("Flip UP to DOWN");
+                        throw new CheckError("Flip UP to DOWN");
                     }
                 }
 

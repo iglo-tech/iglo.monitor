@@ -1,7 +1,7 @@
 // @ts-nocheck
 
 // Define closing error codes https://www.iana.org/assignments/websocket/websocket.xml#close-code-number
-import { CheckError, hostOf } from "@/server/connection-error";
+import { CheckError, checkError, hostOf } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import { checkStatusCode } from "@/server/http-utils";
@@ -26,6 +26,8 @@ const WS_ERR_CODE = {
     3008: "Timeout",
 };
 
+const NO_REASON = "WebSocket error";
+
 class WebSocketMonitorType extends MonitorType {
     name = "websocket-upgrade";
 
@@ -44,14 +46,14 @@ class WebSocketMonitorType extends MonitorType {
             }
 
             // Throw an error using friendly name if defined, fallback to generic msg
-            throw new Error(WS_ERR_CODE[code] || `Unexpected status code: ${code}`);
+            throw WS_ERR_CODE[code] ? new CheckError(WS_ERR_CODE[code]) : checkError`Unexpected status code: ${code}`;
         }
         // If no close code, then an error has occurred, display to user
         if (typeof message !== "undefined") {
-            throw new Error(`${message}`);
+            throw message === NO_REASON ? new CheckError(message) : new Error(`${message}`);
         }
         // Throw generic error if nothing is defined, should never happen
-        throw new Error("Unknown Websocket Error");
+        throw new CheckError("Unknown Websocket Error");
     }
 
     /**
@@ -104,7 +106,7 @@ class WebSocketMonitorType extends MonitorType {
             }
             options.headers.Authorization = `${monitor.oauthAccessToken.token_type} ${monitor.oauthAccessToken.access_token}`;
         } else if (monitor.authMethod === "mtls") {
-            throw new Error("mTLS WebSocket authentication is not supported by the Bun WebSocket client");
+            throw new CheckError("mTLS WebSocket authentication is not supported by the Bun WebSocket client");
         }
 
         return options;
@@ -164,7 +166,7 @@ class WebSocketMonitorType extends MonitorType {
                     finish("1000 - OK", 1000);
                     return;
                 }
-                finish(message || "WebSocket error", error?.code);
+                finish(message || NO_REASON, error?.code);
             });
 
             ws.addEventListener("close", (event) => {

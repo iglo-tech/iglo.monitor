@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { CheckError } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import { log } from "@/server/logger";
@@ -135,7 +136,7 @@ class DnsMonitorType extends MonitorType {
             .split(",")
             .filter((x) => x !== "");
         if (!addresses.length) {
-            throw new Error(
+            throw new CheckError(
                 "No Resolver Servers specified. Please specify at least one resolver server like 1.1.1.1 or a hostname"
             );
         }
@@ -171,7 +172,7 @@ class DnsMonitorType extends MonitorType {
         // only the resolver resolution can discard an address
         // -> no special error message for only the net.isIP case is necessary
         if (!parsed.length) {
-            throw new Error(
+            throw new CheckError(
                 "None of the configured resolver servers could be resolved to an IP address. Please provide a comma-separated list of valid resolver hostnames or IP addresses."
             );
         }

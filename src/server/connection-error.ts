@@ -8,23 +8,121 @@ const CHECKED_LENGTH = MAX_LENGTH + 1000;
 const CODE =
     /\b(?:net::)?(?:status code:? \d{3}|ERR_[A-Z_]{3,40}|E[A-Z]{4,20}|EAI_[A-Z]{2,20}|(?:NJS|ORA|DPY)-\d{3,5})\b/;
 const PRIVATE_OPTION = /pass|pwd|secret|token|key|auth|sig|cert|code/i;
+const PRIVATE_FIELD = /pass|pwd|secret|token|key|auth|sig|cert|code|cookie|session|credential/i;
+// A name with its value in a form, XML or a query: a=b, a: "b" or <a>b</a>.
+const FIELD = /(?<![\w.-])([\w.-]{1,100})["']?\s*(?:>([^<>]*)<|[:=]\s*(?:"([^"]*)"|'([^']*)'|([^\s"'&<>,;]+)))/g;
 const PUBLIC_HEADER = /^(accept|content|cache|user-agent|host$|origin$|referer$|connection$|pragma$)/i;
 
-/** A failure with a text of our own, or one that is already checked. It is shown as it is. */
-export class CheckError extends Error {}
+const HIDDEN = "[hidden]";
+// Enough to recognize a secret that starts before the cut of an excerpt.
+const AFTER_CUT = 100;
 
-/** The settings of a monitor that authorize it. Names as in the `monitor` table. */
-const CREDENTIALS = [
-    "basic_auth_pass",
-    "bearer_token",
-    "oauth_client_secret",
-    "mqttPassword",
-    "radiusPassword",
-    "radiusSecret",
-    "rabbitmqPassword",
-    "tlsKey",
-];
-const ADDRESSES = ["databaseConnectionString", "hostname", "url", "grpcUrl", "oauth_token_url"];
+/** The start of a longer text, with what follows, so that no part of a secret is left at the cut. */
+export class Excerpt {
+    readonly #shown: string;
+    readonly #checked: string;
+
+    constructor(text: string, length: number, end = "...") {
+        this.#shown = text.slice(0, length) + end;
+        this.#checked = text.slice(0, length + AFTER_CUT);
+    }
+
+    static is(value: unknown): value is Excerpt {
+        return typeof value === "object" && value !== null && #shown in value;
+    }
+
+    describe(secrets: PrivateText) {
+        return secrets.isIn(this.#checked) ? HIDDEN : this.#shown;
+    }
+
+    toString() {
+        return this.#shown;
+    }
+}
+
+const textOf = (value: unknown) => (value instanceof Error ? value.message : String(value));
+
+/**
+ * A failure with a text of our own. The text is always shown. What was inserted into it can come from a server or a
+ * setting, so it is checked.
+ */
+export class CheckError extends Error {
+    readonly #texts: ReadonlyArray<string>;
+    readonly #inserted: ReadonlyArray<unknown>;
+
+    constructor(text: string | ReadonlyArray<string>, inserted: ReadonlyArray<unknown> = []) {
+        const texts = typeof text === "string" ? [text] : text;
+        super(texts.map((part, index) => part + (index < inserted.length ? textOf(inserted[index]) : "")).join(""));
+        this.#texts = texts;
+        this.#inserted = inserted;
+    }
+
+    describe(secrets: PrivateText, host?: string) {
+        const shown = this.#inserted.map((value) => {
+            if (value instanceof Error) {
+                return describeConnectionError(value, secrets, host);
+            }
+            if (Excerpt.is(value)) {
+                return value.describe(secrets);
+            }
+            return visibleText(String(value), secrets) ?? HIDDEN;
+        });
+        return this.#texts.map((part, index) => part + (shown[index] ?? "")).join("");
+    }
+}
+
+/** A `CheckError` from a template: checkError`Unexpected answer: ${answer}` */
+export const checkError = (texts: TemplateStringsArray, ...inserted: Array<unknown>) => new CheckError(texts, inserted);
+
+/** How a setting of a monitor is read for what an error must not show. */
+type Reading =
+    /** The whole value authorizes. */
+    | "secret"
+    /** An address that can have a login in it. */
+    | "address"
+    /** Text or JSON in which a name tells what is private. */
+    | "named"
+    | "headers"
+    | "login"
+    /** Not for everyone, but it does not authorize. */
+    | "public";
+
+/** The settings that only the owner of a monitor may read. Names as in the `monitor` table. */
+export const SENSITIVE_SETTINGS = {
+    headers: "headers",
+    body: "named",
+    grpcBody: "named",
+    grpcMetadata: "named",
+    basic_auth_user: "public",
+    basic_auth_pass: "secret",
+    oauth_client_id: "public",
+    oauth_client_secret: "secret",
+    oauth_token_url: "address",
+    oauth_scopes: "public",
+    oauth_audience: "public",
+    oauth_auth_method: "public",
+    bearer_token: "secret",
+    gamedigToken: "secret",
+    pushToken: "secret",
+    databaseConnectionString: "address",
+    radiusUsername: "public",
+    radiusPassword: "secret",
+    radiusSecret: "secret",
+    mqttUsername: "public",
+    mqttPassword: "secret",
+    mqttWebsocketPath: "secret",
+    authWorkstation: "public",
+    authDomain: "public",
+    tlsCa: "public",
+    tlsCert: "public",
+    tlsKey: "secret",
+    kafkaProducerSaslOptions: "login",
+    rabbitmqUsername: "public",
+    rabbitmqPassword: "secret",
+} satisfies Record<string, Reading>;
+
+/** Everyone may read these, but they can have a login in them. */
+const ADDRESSES = ["hostname", "url", "grpcUrl"];
 
 // oxlint-disable-next-line quality/no-unknown-returns -- A setting of any shape is read by its run-time type.
 const field = (value: unknown, name: string): unknown =>
@@ -36,12 +134,16 @@ const addCredential = (secrets: PrivateText, value: unknown) => secrets.addSetti
 /** Adds what authorizes in a connection string: the password, options that name a secret, or all of it if it has no host. */
 function addConnection(secrets: PrivateText, text: string) {
     const [, scheme = "", rest = ""] = /^(?:([a-z][\w+.-]*):\/\/)?([^]*)$/i.exec(text.trim()) ?? [];
-    const [address = "", query = ""] = rest.split(/\?([^]*)/);
+    // A question mark before the host belongs to the password.
+    const [address = "", query = ""] = /^[^/@?]*:[^/@]*\?[^/]*@/.test(rest) ? [rest] : rest.split(/\?([^]*)/);
     const at = address.lastIndexOf("@");
     if (at !== -1) {
         const login = address.slice(0, at);
         const colon = login.indexOf(":");
         addCredential(secrets, colon === -1 ? login : login.slice(colon + 1));
+        if (colon === -1 && login.includes("/")) {
+            addCredential(secrets, login.slice(login.indexOf("/") + 1));
+        }
     } else if (scheme !== "" && !URL.canParse(text.trim()) && !rest.includes("=")) {
         addCredential(secrets, rest);
     }
@@ -85,23 +187,69 @@ export function secretsOfAddress(address: unknown) {
     return secrets;
 }
 
+function addNamed(secrets: PrivateText, value: unknown, isPublic: (name: string) => boolean) {
+    for (const [name, item] of Object.entries(parse(value))) {
+        if (!isPublic(name)) {
+            addCredential(secrets, item);
+        }
+    }
+}
+
+/** Adds the values of which the name tells that they are private. Ordinary text does not count. */
+function addFields(secrets: PrivateText, value: unknown) {
+    if (typeof value === "string") {
+        const parsed = parse(value);
+        if (Object.keys(parsed).length > 0) {
+            addFields(secrets, parsed);
+            return;
+        }
+        for (const [, name = "", ...values] of value.matchAll(FIELD)) {
+            if (PRIVATE_FIELD.test(name)) {
+                addCredential(secrets, values.find(Boolean));
+            }
+        }
+        if (value.includes("://")) {
+            value.split(/[\s"'<>]+/).forEach((word) => word.includes("://") && addConnection(secrets, word));
+        }
+        return;
+    }
+    if (typeof value !== "object" || value === null) {
+        return;
+    }
+    // A list of pairs has the name in a field of its own.
+    const isPair = "value" in value;
+    const label = isPair ? (field(value, "name") ?? field(value, "key")) : undefined;
+    for (const [name, item] of Object.entries(value)) {
+        const itsName = isPair && name === "value" && typeof label === "string" ? label : name;
+        if (PRIVATE_FIELD.test(itsName) && !(isPair && name === "key")) {
+            addCredential(secrets, item);
+        } else {
+            addFields(secrets, item);
+        }
+    }
+}
+
+const READERS: Record<Reading, (secrets: PrivateText, value: unknown) => void> = {
+    secret: addCredential,
+    address: (secrets, value) => typeof value === "string" && addConnection(secrets, value),
+    named: addFields,
+    headers: (secrets, value) => addNamed(secrets, value, (name) => PUBLIC_HEADER.test(name)),
+    login: (secrets, value) => addNamed(secrets, value, (name) => name === "mechanism" || name === "username"),
+    public: () => {},
+};
+
 /** What an error of a monitor must not show. */
 export function secretsOfMonitor(monitor: unknown) {
     const nodes: Array<unknown> = Object.values(parse(field(monitor, "rabbitmqNodes")));
     const secrets = secretsOfConnections(...ADDRESSES.map((name) => field(monitor, name)), ...nodes);
-    for (const name of CREDENTIALS) {
-        addCredential(secrets, field(monitor, name));
+    for (const [name, reading] of Object.entries(SENSITIVE_SETTINGS)) {
+        READERS[reading](secrets, field(monitor, name));
     }
-    for (const [name, value] of Object.entries(parse(field(monitor, "headers")))) {
-        if (!PUBLIC_HEADER.test(name)) {
-            addCredential(secrets, value);
-        }
-    }
-    for (const [name, value] of Object.entries(parse(field(monitor, "kafkaProducerSaslOptions")))) {
-        if (name !== "mechanism" && name !== "username") {
-            addCredential(secrets, value);
-        }
-    }
+    // A check adds these two while it runs.
+    addCredential(secrets, field(field(monitor, "oauthAccessToken"), "access_token"));
+    const proxy = field(monitor, "proxyInUse");
+    addCredential(secrets, field(proxy, "username"));
+    addCredential(secrets, field(proxy, "password"));
     return secrets;
 }
 
@@ -111,21 +259,34 @@ export function hostOf(address: unknown) {
     return host === "" ? undefined : host;
 }
 
+/** The text without what is too long, or nothing if it has a secret in it. */
+function visibleText(whole: string, secrets: PrivateText) {
+    const text = whole.slice(0, CHECKED_LENGTH);
+    if (secrets.isIn(text)) {
+        return undefined;
+    }
+    return text.length > MAX_LENGTH ? `${text.slice(0, MAX_LENGTH)}…` : text;
+}
+
 /**
  * The reason of a failure. A driver or a server wrote it, so if it has a secret in it, only the host and the error code
  * are left.
  */
-export function describeConnectionError(error: unknown, secrets: PrivateText, host?: string) {
-    if (error instanceof CheckError || error instanceof HttpClientError) {
+export function describeConnectionError(error: unknown, secrets: PrivateText, host?: string): string {
+    if (error instanceof CheckError) {
+        return error.describe(secrets, host);
+    }
+    if (error instanceof HttpClientError) {
         return error.message;
     }
     const message = typeof error === "string" ? error : field(error, "message");
-    const text = typeof message === "string" ? message.slice(0, CHECKED_LENGTH) : "";
-    if (!secrets.isIn(text)) {
-        return text.length > MAX_LENGTH ? `${text.slice(0, MAX_LENGTH)}…` : text;
+    const text = typeof message === "string" ? message : "";
+    const visible = visibleText(text, secrets);
+    if (visible !== undefined) {
+        return visible;
     }
     const ownCode = field(error, "code");
-    const code = [ownCode, CODE.exec(text)?.[0]].find(
+    const code = [ownCode, CODE.exec(text.slice(0, CHECKED_LENGTH))?.[0]].find(
         (item) => typeof item === "number" || (typeof item === "string" && isCode(item) && !secrets.isIn(item))
     );
     return `Connection${host === undefined ? "" : ` to ${host}`} failed${code === undefined ? "" : ` (${String(code)})`}`;

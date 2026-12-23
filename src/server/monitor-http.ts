@@ -1,3 +1,4 @@
+import { CheckError, checkError, Excerpt } from "@/server/connection-error";
 import { parseJsonSetting } from "@/server/json-setting";
 import dayjs from "dayjs";
 import httpClient from "@/server/http-client";
@@ -53,6 +54,8 @@ type HttpMonitor = {
     ipFamily?: string | null;
     proxy_id?: number | null;
     user_id: number;
+    /** Kept for what an error must not show. */
+    proxyInUse?: Awaited<ReturnType<typeof resolveCoreHttpProxy>>;
     auth_method?: string | null;
     basic_auth_user?: string | null;
     basic_auth_pass?: string | null;
@@ -76,15 +79,15 @@ type HttpMonitor = {
 
 async function assertFetchHttpTransportSupported(monitor: HttpMonitor, options: HttpRequestOptions, store: unknown) {
     if (monitor.auth_method === "ntlm") {
-        throw new Error("NTLM monitor authentication is not supported by the Bun fetch HTTP client");
+        throw new CheckError("NTLM monitor authentication is not supported by the Bun fetch HTTP client");
     }
 
     if (monitor.auth_method === "mtls") {
-        throw new Error("mTLS monitor authentication is not supported by the Bun fetch HTTP client");
+        throw new CheckError("mTLS monitor authentication is not supported by the Bun fetch HTTP client");
     }
 
     if (monitor.ipFamily === "ipv4" || monitor.ipFamily === "ipv6") {
-        throw new Error("Forced IP family selection is not supported by the Bun fetch HTTP client");
+        throw new CheckError("Forced IP family selection is not supported by the Bun fetch HTTP client");
     }
 
     // TLS cert expiry is handled by a separate inspectRemoteCertificate() pass.
@@ -96,6 +99,7 @@ async function assertFetchHttpTransportSupported(monitor: HttpMonitor, options: 
         monitor.user_id,
         monitor.getIgnoreTls()
     );
+    monitor.proxyInUse = proxy;
     if (proxy) {
         options.proxy = buildProxyFetchOption(proxy);
     }
@@ -125,7 +129,7 @@ async function makeHttpMonitorRequest(
         ) {
             let remaining = deadline - Date.now();
             if (remaining <= 0) {
-                throw new Error("HTTP monitor timed out while refreshing OAuth credentials");
+                throw new CheckError("HTTP monitor timed out while refreshing OAuth credentials");
             }
             monitor.oauthAccessToken = await makeOAuthClientCredentialsRequest(monitor, remaining);
             let oauth2AuthHeader = {
@@ -134,7 +138,7 @@ async function makeHttpMonitorRequest(
             options.headers = { ...options.headers, ...oauth2AuthHeader };
             remaining = deadline - Date.now();
             if (remaining <= 0) {
-                throw new Error("HTTP monitor timed out after refreshing OAuth credentials");
+                throw new CheckError("HTTP monitor timed out after refreshing OAuth credentials");
             }
             options.timeout = remaining;
 
@@ -175,7 +179,7 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
     const remainingTimeout = () => {
         const remaining = deadline - dayjs().valueOf();
         if (remaining <= 0) {
-            throw new Error("HTTP monitor timed out");
+            throw new CheckError("HTTP monitor timed out");
         }
         return remaining;
     };
@@ -211,7 +215,7 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
                 Authorization: monitor.oauthAccessToken.token_type + " " + monitor.oauthAccessToken.access_token,
             };
         } catch (e) {
-            throw new Error("The oauth config is invalid. " + (e as Error).message);
+            throw checkError`The oauth config is invalid. ${e}`;
         }
     }
 
@@ -224,7 +228,7 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
                 bodyValue = parseJsonSetting(monitor.body);
                 contentType = "application/json";
             } catch (e) {
-                throw new Error("Your JSON body is invalid. " + (e as Error).message);
+                throw checkError`Your JSON body is invalid. ${e}`;
             }
         } else if (monitor.httpBodyEncoding === "form") {
             bodyValue = monitor.body;
@@ -316,12 +320,10 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
             model.status = UP;
         } else {
             data = data.replace(/<[^>]*>?|[\n\r]|\s+/gm, " ").trim();
-            if (data.length > 50) {
-                data = data.substring(0, 47) + "...";
-            }
-            throw new Error(
-                model.msg + ", but keyword is " + (keywordFound ? "present" : "not") + " in [" + data + "]"
-            );
+            const shown = data.length > 50 ? new Excerpt(data, 47) : data;
+            throw keywordFound
+                ? checkError`${res.status} - ${res.statusText}, but keyword is present in [${shown}]`
+                : checkError`${res.status} - ${res.statusText}, but keyword is not in [${shown}]`;
         }
     } else if (monitor.type === "json-query") {
         let data = res.data;
@@ -338,9 +340,7 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
             model.status = UP;
             model.msg = `JSON query passes (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
         } else {
-            throw new Error(
-                `JSON query does not pass (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`
-            );
+            throw checkError`JSON query does not pass (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
         }
     }
 }

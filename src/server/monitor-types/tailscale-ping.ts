@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { CheckError, checkError } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import { runCommand } from "@/server/process-helper";
@@ -16,7 +17,7 @@ class TailscalePing extends MonitorType {
             this.parseTailscaleOutput(tailscaleOutput, heartbeat);
         } catch (err) {
             // trigger log function somewhere to display a notification or alert to the user (but how?)
-            throw new Error(`Error checking Tailscale ping: ${err}`);
+            throw checkError`Error checking Tailscale ping: ${err.name}: ${err}`;
         }
     }
 
@@ -32,12 +33,12 @@ class TailscalePing extends MonitorType {
             timeout: timeoutSeconds * 1000,
         });
         if (res.stderr && res.code !== 0) {
-            throw new Error(`Error in output: ${res.stderr}`);
+            throw checkError`Error in output: ${res.stderr}`;
         }
         if (res.stdout) {
             return res.stdout;
         } else {
-            throw new Error("No output from Tailscale ping");
+            throw new CheckError("No output from Tailscale ping");
         }
     }
 
@@ -59,14 +60,14 @@ class TailscalePing extends MonitorType {
                 heartbeat.msg = "OK";
                 break;
             } else if (line.includes("timed out")) {
-                throw new Error(`Ping timed out: "${line}"`);
+                throw checkError`Ping timed out: "${line}"`;
                 // Immediately throws upon "timed out" message, the server is expected to re-call the check function
             } else if (line.includes("no matching peer")) {
-                throw new Error(`Nonexistant or inaccessible due to ACLs: "${line}"`);
+                throw checkError`Nonexistant or inaccessible due to ACLs: "${line}"`;
             } else if (line.includes("is local Tailscale IP")) {
-                throw new Error(`Tailscale only works if used on other machines: "${line}"`);
+                throw checkError`Tailscale only works if used on other machines: "${line}"`;
             } else if (line !== "") {
-                throw new Error(`Unexpected output: "${line}"`);
+                throw checkError`Unexpected output: "${line}"`;
             }
         }
     }
