@@ -169,4 +169,15 @@ test.describe("Add form defaults", () => {
         await addInApp(page, "http");
         await expect(statusCodes(page)).toHaveText(["200-299"]);
     });
+
+    test("names the buttons beside Monitor Group and Docker Host, and labels RabbitMQ once", async ({ page }) => {
+        await addInApp(page, "docker");
+        await expect(
+            page.getByRole("button", { name: "open modal to set up a new monitor group", exact: true })
+        ).toBeVisible();
+        await expect(page.getByRole("button", { name: "open modal to Set Up Docker Host", exact: true })).toBeVisible();
+
+        await page.getByTestId("monitor-type-select").selectOption("rabbitmq");
+        await expect(page.locator('label[for="rabbitmqUsername"]')).toHaveText("RabbitMQ Username");
+    });
 });

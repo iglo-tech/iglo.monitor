@@ -448,7 +448,7 @@
 
                                 <div class="my-3">
                                     <label for="rabbitmqUsername" class="form-label">
-                                        RabbitMQ {{ $t("RabbitMQ Username") }}
+                                        {{ $t("RabbitMQ Username") }}
                                     </label>
                                     <input
                                         id="rabbitmqUsername"
@@ -1008,7 +1008,7 @@
                                     <ActionSelect
                                         id="docker-host"
                                         v-model="monitor.docker_host"
-                                        :action-aria-label="$t('openModalTo', $t('Setup Docker Host'))"
+                                        :action-aria-label="$t('openModalTo', [$t('Setup Docker Host')])"
                                         :options="dockerHostOptionsList"
                                         :disabled="$root.dockerHostList == null || $root.dockerHostList.length === 0"
                                         :icon="'plus'"
@@ -1429,7 +1429,7 @@
                                 <ActionSelect
                                     id="monitorGroupSelector"
                                     v-model="monitor.parent"
-                                    :action-aria-label="$t('openModalTo', 'setup a new monitor group')"
+                                    :action-aria-label="$t('openModalTo', [$t('setup a new monitor group')])"
                                     :options="parentMonitorOptionsList"
                                     :disabled="
                                         processing || (sortedGroupMonitorList.length === 0 && draftGroupName == null)
