@@ -553,8 +553,15 @@ class Monitor extends SQLiteModel {
                 } else if (this.type === "docker") {
                     log.debug("monitor", `[${this.name}] Prepare Options for Axios`);
 
+                    // Docker reports container names with a leading slash.
+                    const container = String(this.docker_container ?? "").replace(/^\//, "");
+
+                    if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(container)) {
+                        throw new Error("Invalid Docker container name or ID");
+                    }
+
                     const options = {
-                        url: `/containers/${this.docker_container}/json`,
+                        url: `/containers/${encodeURIComponent(container)}/json`,
                         timeout: this.timeout * 1000,
                         headers: {
                             Accept: "*/*",
@@ -570,14 +577,14 @@ class Monitor extends SQLiteModel {
                         throw new Error("Failed to load docker host config");
                     }
 
-                    if (dockerHost._dockerType === "socket") {
-                        options.socketPath = dockerHost._dockerDaemon;
+                    if (dockerHost.docker_type === "socket") {
+                        options.socketPath = dockerHost.docker_daemon;
                         options.url = "http://localhost" + options.url;
-                    } else if (dockerHost._dockerType === "tcp") {
-                        options.baseURL = DockerHost.patchDockerURL(dockerHost._dockerDaemon);
+                    } else if (dockerHost.docker_type === "tcp") {
+                        options.baseURL = DockerHost.patchDockerURL(dockerHost.docker_daemon);
                         options.tls = {
                             ...options.tls,
-                            ...(await DockerHost.getHttpsAgentOptions(dockerHost._dockerType, options.baseURL)),
+                            ...(await DockerHost.getHttpsAgentOptions(dockerHost.docker_type, options.baseURL)),
                         };
                         // Bun fetch cannot enable SSL_OP_LEGACY_SERVER_CONNECT for older Docker daemons.
                         log.debug(
