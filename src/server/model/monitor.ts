@@ -1986,8 +1986,8 @@ class Monitor extends SQLiteModel {
      * @returns {Promise<void>}
      */
     static async deleteMonitor(store, server, monitorID, userID) {
-        // Stop the monitor if it's running
-        if (monitorID in server.monitorList) {
+        // Stop the monitor if it's running and belongs to the user
+        if (server.monitorList[monitorID]?.user_id === userID) {
             await server.monitorList[monitorID].stop();
             delete server.monitorList[monitorID];
         }

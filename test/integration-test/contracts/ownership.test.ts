@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { sessionEvents } from "./events";
 import { ContractServer, number, otherUsername, record } from "./harness";
 import type { Client, Fields } from "./harness";
@@ -207,4 +208,58 @@ test("a notification or proxy for all existing monitors is applied only to those
     const { monitor } = record(await other.request("getMonitor", id));
     expect(monitor).toMatchObject({ notificationIDList: { [number(notification.id)]: true }, proxyId: added.id });
     expect(adminRows()).toEqual(stored);
+});
+
+test("an event of another account leaves a running monitor and maintenance running", async () => {
+    const group = number(
+        record(await admin.request("add", monitorPayload({ type: "group", active: false }))).monitorID
+    );
+    const manual = monitorPayload({ type: "manual", manual_status: 1, parent: group, active: false });
+    const id = number(record(await admin.request("add", manual)).monitorID);
+    const window = record(await admin.request("addMaintenance", manualMaintenance, { monitors: [{ id }] }));
+    const maintenance = number(window.maintenanceID);
+    // The product allows no interval below 20 seconds.
+    const database = new Database(server.databasePath, { strict: true });
+    database.run("UPDATE monitor SET interval = 0.2 WHERE id = ?", [id]);
+    database.close();
+    expect(await admin.request("resumeMonitor", group)).toMatchObject({ ok: true });
+    expect(await admin.request("resumeMonitor", id)).toMatchObject({ ok: true });
+
+    const underMaintenance = 3;
+    const cases: Array<[string, ...Array<unknown>]> = [
+        ["editMonitor", { ...manual, id }],
+        ["pauseMonitor", id],
+        ["pauseMonitor", group],
+        ["resumeMonitor", id],
+        ["clearHeartbeats", id],
+        ["clearEvents", id],
+        ["clearStatistics"],
+        ["editMaintenance", { ...manualMaintenance, id: maintenance, active: false }, { monitors: [] }],
+        ["addMonitorMaintenance", maintenance, []],
+        ["pauseMaintenance", maintenance],
+        ["resumeMaintenance", maintenance],
+        ["deleteMaintenance", maintenance],
+        ["deleteMonitor", group, true],
+        ["deleteMonitor", group, false],
+        ["deleteMonitor", id, false],
+        ["deleteMonitor", id],
+    ];
+    for (const [event, ...args] of cases) {
+        await other.request(event, ...args);
+        // The first beat may have been due already, so the second one shows that the timer still runs.
+        for (const beat of ["first", "second"]) {
+            const mark = admin.mark();
+            const [heartbeat] = await admin
+                .next(mark, "heartbeat", ([value]) => record(value).monitorID === id)
+                .catch(() => [null]);
+            expect({ event, args, beat, heartbeat }).toMatchObject({ heartbeat: { status: underMaintenance } });
+        }
+    }
+    const reply = record(await admin.request("getMaintenance", maintenance));
+    expect(reply.maintenance).toMatchObject({ active: true, status: "under-maintenance" });
+
+    expect(await admin.request("deleteMonitor", id)).toMatchObject({ ok: true });
+    const mark = admin.mark();
+    await Bun.sleep(1500);
+    expect(admin.since(mark, "heartbeat")).toEqual([]);
 });
