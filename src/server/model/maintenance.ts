@@ -531,7 +531,9 @@ class Maintenance extends SQLiteModel {
                     }, duration);
 
                     if (persist) {
-                        await store.saveModel(this);
+                        // Only this column: an edit may store the others while this write waits.
+                        const { id, last_start_date } = this;
+                        await store.saveModel(store.createModel("maintenance").import({ id, last_start_date }));
                         return;
                     }
                     return this.recordResumedWindow(resumedStart);

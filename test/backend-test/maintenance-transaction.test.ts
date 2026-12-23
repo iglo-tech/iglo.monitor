@@ -17,7 +17,7 @@ dayjs.extend(timezone);
 
 // Bug #286 blocked the database for good, so a regression must fail the test instead of stopping the gate.
 const TIME_LIMIT = 5000;
-const REPLY_LIMIT = 1000;
+const REPLY_LIMIT = 2000;
 
 type Handler = (...args: Array<unknown>) => Promise<void>;
 
@@ -161,6 +161,14 @@ const act = (event: "resumeMaintenance" | "pauseMaintenance" | "deleteMaintenanc
         })
     );
 const resume = () => act("resumeMaintenance");
+/** Sends both requests while another transaction is open, and ends that transaction then. */
+const behindTransaction = async (...requests: Array<() => ReturnType<typeof request>>) => {
+    const transaction = await store.begin();
+    const replies = requests.map((send) => send());
+    await Bun.sleep(5);
+    await transaction.rollback();
+    return Promise.all(replies);
+};
 /** Makes the commit fail, after every write of the request has succeeded. */
 const refuseCommit = async () => {
     await store.exec(
@@ -336,86 +344,59 @@ describe.each(["UTC", "America/New_York"])("the start of a running window, on a 
     );
 
     test(
-        "is stored by two resumes at once",
+        "stays when an edit of the hours follows a resume",
         async () => {
-            setSystemTime(night.now);
-            await paths["a resume"](night.values, night.last);
-            await act("pauseMaintenance");
-            await setLast(night.last);
-            expect(await Promise.all([resume(), resume()])).toMatchObject([{ ok: true }, { ok: true }]);
-            expect(await maintenances()[0].getStatus(server)).toBe("under-maintenance");
-            expect(await starts()).toEqual([night.start]);
-        },
-        TIME_LIMIT
-    );
-
-    test.each([
-        ["resumeMaintenance", "pauseMaintenance"],
-        ["pauseMaintenance", "resumeMaintenance"],
-    ] as const)(
-        "matches the state in memory after %s and %s at once",
-        async (first, second) => {
-            setSystemTime(night.now);
-            await request("addMaintenance", { ...night.values, active: first === "pauseMaintenance" });
-            expect(await Promise.all([act(first), act(second)])).toMatchObject([{ ok: true }, { ok: true }]);
-            const active = await answer(store.getCol("SELECT active FROM maintenance"));
-            const status = await maintenances()[0].getStatus(server);
-            expect(active).toEqual([status === "under-maintenance" ? 1 : 0]);
-            expect(["under-maintenance", "inactive"]).toContain(status);
-        },
-        TIME_LIMIT
-    );
-
-    const edit = () => request("editMaintenance", { ...night.values, id: 1, title: "Edited" });
-
-    test.each([
-        ["a resume and a delete", "resumeMaintenance", "deleteMaintenance"],
-        ["a delete and a resume", "deleteMaintenance", "resumeMaintenance"],
-    ] as const)(
-        "leaves nothing behind after %s at once",
-        async (_name, first, second) => {
             setSystemTime(night.now);
             await request("addMaintenance", { ...night.values, active: false });
-            await Promise.all([act(first), act(second)]);
-            expect(await stored()).toEqual([]);
-            expect(maintenances()).toEqual([]);
+            await setLast(night.last);
+            const other = { ...night.values, id: 1, timeRange: [time(10), time(11)] };
+            const replies = await behindTransaction(resume, () => request("editMaintenance", other));
+            expect(replies).toMatchObject([{ ok: true }, { ok: true }]);
+            expect(await starts()).toEqual([night.start]);
+            expect(maintenances()[0].last_start_date).toBe(night.start);
+            expect(await nextSlots()).toEqual(["2027-01-22T10:00:00.000Z"]);
         },
         TIME_LIMIT
     );
 
-    test.each([
-        ["an edit and a resume", edit, resume],
-        ["a resume and an edit", resume, edit],
-    ])(
-        "keeps the edit after %s at once",
-        async (_name, first, second) => {
-            setSystemTime(night.now);
-            await request("addMaintenance", { ...night.values, timeRange: [time(10), time(11)] });
-            const [original] = maintenances();
-            await Promise.all([first(), second()]);
-            const [running] = maintenances();
-            expect(original.modelMeta).not.toHaveProperty("job");
-            expect(await answer(store.getCol("SELECT title FROM maintenance"))).toEqual(["Edited"]);
-            expect(running.title).toBe("Edited");
-            expect(await running.getStatus(server)).toBe("under-maintenance");
-            expect(await starts()).toEqual([night.start]);
-        },
-        TIME_LIMIT
-    );
+    const actions = {
+        edit: () => request("editMaintenance", { ...night.values, id: 1, title: "Edited" }),
+        pause: () => act("pauseMaintenance"),
+        resume,
+        delete: () => act("deleteMaintenance"),
+    };
+    const names = ["edit", "pause", "resume", "delete"] as const;
+    const pairs = names.flatMap((first) => names.map((second) => ({ first, second })));
+    const matrix = pairs.flatMap((pair) => [true, false].map((active) => ({ ...pair, active })));
 
-    test(
-        "stays with the last of two edits at once",
-        async () => {
+    test.each(matrix)(
+        "agrees with the model and its job after $first and $second at once, if active was $active",
+        async ({ first, second, active }) => {
             setSystemTime(night.now);
-            await request("addMaintenance", { ...night.values, timeRange: [time(10), time(11)] });
+            await request("addMaintenance", { ...night.values, active });
+            await setLast(night.last);
             const [original] = maintenances();
-            const other = request("editMaintenance", { ...night.values, id: 1, title: "Other" });
-            expect(await Promise.all([other, edit()])).toMatchObject([{ ok: true }, { ok: true }]);
+            const replies = await behindTransaction(actions[first], actions[second]);
+            expect(replies).toMatchObject([{ ok: true }, { ok: first !== "delete" }]);
+
+            const rows = await store.getAll("SELECT * FROM maintenance");
+            if (first === "delete" || second === "delete") {
+                expect(rows).toEqual([]);
+                expect(maintenances()).toEqual([]);
+                expect(original.modelMeta).not.toHaveProperty("job");
+                return;
+            }
             const [running] = maintenances();
-            expect(await answer(store.getCol("SELECT title FROM maintenance"))).toEqual([running.title]);
-            expect(await running.getStatus(server)).toBe("under-maintenance");
-            expect(await starts()).toEqual([night.start]);
-            expect(original.modelMeta).not.toHaveProperty("job");
+            const runs = second !== "pause";
+            expect(rows).toEqual([{ ...running.export(), active: runs ? 1 : 0 }]);
+            expect(Boolean(running.active)).toBe(runs);
+            expect(await running.getStatus(server)).toBe(runs ? "under-maintenance" : "inactive");
+            expect("job" in Object(running.modelMeta)).toBe(runs);
+            expect(running.title).toBe(first === "edit" || second === "edit" ? "Edited" : "Window");
+            expect(running === original || !("job" in Object(original.modelMeta))).toBe(true);
+            if (runs) {
+                expect(running.last_start_date).toBe(night.start);
+            }
         },
         TIME_LIMIT
     );
@@ -440,3 +421,41 @@ describe.each(["UTC", "America/New_York"])("the start of a running window, on a 
         TIME_LIMIT
     );
 });
+
+test(
+    "the job of a replaced maintenance does not write",
+    async () => {
+        const everySecond = { ...maintenance, strategy: "cron", cron: "* * * * * *", durationMinutes: 1 };
+        await request("addMaintenance", { ...everySecond, active: false });
+        const edit = (values: Partial<typeof everySecond>) =>
+            request("editMaintenance", { ...everySecond, id: 1, ...values });
+        await behindTransaction(
+            () => edit({ title: "First" }),
+            () => edit({ title: "Second", cron: "0 0 1 1 *" })
+        );
+        const [before] = await store.getAll("SELECT * FROM maintenance");
+        expect(before).toMatchObject({ title: "Second", cron: "0 0 1 1 *" });
+        await Bun.sleep(1200);
+        expect(await stored()).toEqual([before]);
+        expect(maintenances()[0]).toMatchObject({ title: "Second", cron: "0 0 1 1 *" });
+    },
+    TIME_LIMIT
+);
+
+test(
+    "a start that the job stores after an edit keeps the edit",
+    async () => {
+        const everySecond = { ...maintenance, strategy: "cron", cron: "* * * * * *", durationMinutes: 1 };
+        await request("addMaintenance", everySecond);
+        const transaction = await store.begin();
+        const reply = request("editMaintenance", { ...everySecond, id: 1, title: "Edited", cron: "0 0 1 1 *" });
+        await Bun.sleep(1200);
+        const [{ last_start_date: start }] = maintenances();
+        await transaction.rollback();
+        expect(await reply).toMatchObject({ ok: true });
+        expect(start).toBeString();
+        expect(await stored()).toMatchObject([{ title: "Edited", cron: "0 0 1 1 *", last_start_date: start }]);
+        expect(maintenances()[0]).toMatchObject({ title: "Edited", last_start_date: start });
+    },
+    TIME_LIMIT
+);

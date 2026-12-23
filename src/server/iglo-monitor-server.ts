@@ -34,6 +34,8 @@ class IgloMonitorServer {
      */
     maintenanceList = {};
 
+    maintenanceOperations = new Map<number, Promise<void>>();
+
     httpServer = undefined;
     bunHttpServer = undefined;
     io = undefined;
