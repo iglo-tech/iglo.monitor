@@ -14,6 +14,16 @@ When running a proxy on the same host, bind iglo.monitor to loopback:
 
 Configure HTTPS at the proxy. In **Settings → Reverse Proxy**, enable **Trust Proxy** when your trusted proxy supplies `X-Forwarded-*` headers. Restrict direct access to the backend port when trusting those headers.
 
+## HTTPS without a proxy
+
+The server can serve HTTPS itself. Pass a PEM key and a PEM certificate, with the intermediate certificates after your own in the same file:
+
+```bash
+./iglo.monitor --ssl-key=/path/to/key.pem --ssl-cert=/path/to/cert.pem --data-dir=/path/to/data
+```
+
+The variables `IGLO_MONITOR_SSL_KEY` and `IGLO_MONITOR_SSL_CERT` do the same. For an encrypted key, set the passphrase in `IGLO_MONITOR_SSL_KEY_PASSPHRASE`; a `--ssl-key-passphrase` argument is visible in the process list. The server does not start if a file is missing or invalid. It reads the files only at startup, so restart it after you renew the certificate.
+
 ## Cloudflare Tunnel
 
 Install `cloudflared` on the host running iglo.monitor. Configure a tunnel that forwards to the application's local HTTP address, for example `http://127.0.0.1:3001`.

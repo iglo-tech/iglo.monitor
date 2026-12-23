@@ -20,6 +20,7 @@ import { Settings } from "@/server/settings";
 
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { listenWithBunServe } from "@/server/bun-http-server";
+import { readListenerTls } from "@/server/listener-tls";
 import { initJWTSecret } from "@/server/server-auth-helpers";
 import Database from "@/server/database";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
@@ -143,6 +144,8 @@ async function startServer() {
     // Create a data directory
     Database.initDataDir(args);
 
+    const tls = await appRuntime.runPromise(readListenerTls(config));
+
     await initDatabase(testMode).catch((cause: unknown) => {
         throw new Error("Failed to prepare your database: " + errorMessage(cause), { cause });
     });
@@ -239,6 +242,7 @@ async function startServer() {
         settings,
         hostname,
         port,
+        tls,
         disableFrameSameOrigin,
     });
 }
