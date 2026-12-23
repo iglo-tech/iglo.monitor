@@ -14,6 +14,12 @@ const refused = (msg: string) => ({ ok: false, msg });
 const docker = (host: unknown, values: Fields = {}) =>
     monitorPayload({ type: "docker", docker_container: "web", docker_host: number(host), interval: 3600, ...values });
 
+const push = (values: Fields) => monitorPayload({ type: "push", interval: 3600, ...values });
+const rows = () => [
+    server.query("SELECT * FROM monitor"),
+    server.query("SELECT monitor_id, notification_id FROM monitor_notification"),
+];
+
 async function addHost(client: Client, name: string) {
     const host = { name, dockerType: "tcp", dockerDaemon: `tcp://${name}.test:2375` };
     return number(record(await client.request("addDockerHost", host, null)).id);
@@ -58,6 +64,82 @@ test("a monitor cannot be saved with a Docker host of another account", async ()
     expect(server.query("SELECT * FROM monitor")).toEqual(stored.monitor);
     expect(contacted("saved-admin")).toEqual([]);
     expect(contacted("saved-other")).toHaveLength(1);
+});
+
+test("a monitor cannot be saved with a parent or notification of another account", async () => {
+    const group = await add(admin, monitorPayload({ type: "group", name: "Admin group", interval: 3600 }));
+    const hook = { name: "Hook", type: "webhook" };
+    const adminHook = number(record(await admin.request("addNotification", hook, null)).id);
+    const ownGroup = await add(other, monitorPayload({ type: "group", interval: 3600 }));
+    const ownHook = number(record(await other.request("addNotification", hook, null)).id);
+    const own = await add(other, push({ parent: ownGroup, notificationIDList: { [ownHook]: true } }));
+
+    const stored = rows();
+    const cases: Array<[Fields, string]> = [
+        [{ parent: group }, "Invalid Monitor Group"],
+        [{ notificationIDList: { [ownHook]: true, [adminHook]: true } }, "notification not found"],
+    ];
+    for (const [values, msg] of cases) {
+        expect(await other.request("add", push(values))).toEqual(refused(msg));
+        expect(await other.request("editMonitor", push({ id: own, ...values }))).toEqual(refused(msg));
+    }
+    expect(rows()).toEqual(stored);
+
+    const unselected = push({ id: own, parent: ownGroup, notificationIDList: { [ownHook]: true, [adminHook]: false } });
+    expect(await other.request("editMonitor", unselected)).toMatchObject({ ok: true });
+    expect(rows()[1]).toEqual(stored[1]);
+});
+
+test("a monitor cannot be saved with an ID that does not exist yet", async () => {
+    const own = await add(other, push({}));
+    const next = (table: string) =>
+        number(server.row("SELECT seq FROM sqlite_sequence WHERE name = ?", table)?.seq) + 1;
+    const stored = rows();
+    const cases: Array<[Fields, string]> = [
+        [{ docker_host: next("docker_host") }, "docker host not found"],
+        [{ parent: next("monitor") }, "Invalid Monitor Group"],
+        [{ parent: String(next("monitor")) }, "Invalid Monitor Group"],
+        [{ notificationIDList: { [next("notification")]: true } }, "notification not found"],
+    ];
+    for (const [values, msg] of cases) {
+        expect(await other.request("add", push(values))).toEqual(refused(msg));
+        expect(await other.request("editMonitor", push({ id: own, ...values }))).toEqual(refused(msg));
+    }
+    expect(rows()).toEqual(stored);
+
+    // Clearing the statistics waits for the slow request and holds back later events, so both accounts save at once.
+    const { respond } = server.outbound;
+    server.outbound.respond = async () => {
+        await Bun.sleep(300);
+        return new Response();
+    };
+    const hook = { name: "Hook", type: "webhook", webhookURL: "http://hook.test/", webhookContentType: "json" };
+    const slow = admin.request("testNotification", hook);
+    const cleared = admin.request("clearStatistics");
+    const id = next("monitor");
+    const [edited, created] = await Promise.all([
+        other.request("editMonitor", push({ id: own, parent: id })),
+        add(admin, monitorPayload({ type: "group", interval: 3600 })),
+    ]);
+    await Promise.all([slow, cleared]);
+    server.outbound.respond = respond;
+    expect(created).toBe(id);
+    expect(edited).toEqual(refused("Invalid Monitor Group"));
+    expect(server.row("SELECT parent FROM monitor WHERE id = ?", own)).toEqual({ parent: null });
+});
+
+test("a monitor of an old database can be saved with its link to a deleted notification", async () => {
+    const id = await add(admin, push({}));
+    const deleted = 999;
+    const database = new Database(server.databasePath, { strict: true });
+    database.run("PRAGMA foreign_keys = OFF");
+    database.run("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (?, ?)", [id, deleted]);
+    database.close();
+    const { monitor } = record(await admin.request("getMonitor", id));
+    expect(monitor).toMatchObject({ notificationIDList: { [deleted]: true } });
+    expect(await admin.request("editMonitor", monitor)).toMatchObject({ ok: true });
+    const unlinked = push({ notificationIDList: { [deleted]: true } });
+    expect(await admin.request("add", unlinked)).toEqual(refused("notification not found"));
 });
 
 test("a stored monitor uses a Docker host unless the host belongs to another account", async () => {

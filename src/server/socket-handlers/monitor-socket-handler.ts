@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { belongsToOtherAccount } from "@/server/account-ownership";
+import type { OwnedTable } from "@/server/account-ownership";
 import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import jwt from "@/server/jwt";
 import { log } from "@/server/logger";
@@ -29,11 +30,56 @@ type MonitorPayload = Record<string, unknown> & {
 
 type MonitorAction = (userID: number | null, monitorID: number) => Promise<void>;
 
-/** Refuses a monitor that would use something of another account. */
-async function checkReferences(store: SQLiteStore, monitor: MonitorPayload, userID: number | null) {
-    if (await belongsToOtherAccount(store, "docker_host", monitor.docker_host, userID)) {
+/**
+ * Whether the account may use a row. A missing row counts as one of another account: that account could create it
+ * before the monitor is saved. IDs are never used again, so the answer stays true for a row that exists.
+ */
+async function canUse(store: SQLiteStore, table: OwnedTable, id: unknown, userID: number | null) {
+    const exists = await store.getCell(`SELECT 1 FROM "${table}" WHERE id = ?`, [id]);
+    return exists !== null && !(await belongsToOtherAccount(store, table, id, userID));
+}
+
+/** Refuses a monitor that would use something missing or of another account. An edited monitor has an ID. */
+async function checkReferences(
+    store: SQLiteStore,
+    monitor: MonitorPayload,
+    userID: number | null,
+    monitorID: number | null
+) {
+    const { docker_host: dockerHost, parent } = monitor;
+    if (dockerHost !== null && dockerHost !== undefined && !(await canUse(store, "docker_host", dockerHost, userID))) {
         throw new Error("docker host not found");
     }
+    if (parent !== null && parent !== undefined && !(await canUse(store, "monitor", parent, userID))) {
+        throw new Error("Invalid Monitor Group");
+    }
+    for (const notificationID of getSelectedNotificationIDs(monitor.notificationIDList)) {
+        if (
+            !(await canUse(store, "notification", notificationID, userID)) &&
+            !(await hasDeadLink(store, monitorID, notificationID))
+        ) {
+            throw new Error("notification not found");
+        }
+    }
+}
+
+/** Old databases may link a monitor to a deleted notification. Such a monitor can still be saved. */
+async function hasDeadLink(store: SQLiteStore, monitorID: number | null, notificationID: number) {
+    const link = await store.getCell(
+        `SELECT 1 FROM monitor_notification WHERE monitor_id = ? AND notification_id = ?
+         AND notification_id NOT IN (SELECT id FROM notification)`,
+        [monitorID, notificationID]
+    );
+    return link !== null;
+}
+
+function getSelectedNotificationIDs(notificationIDList: Record<string, unknown> | undefined) {
+    return new Set(
+        Object.entries(notificationIDList || {})
+            .filter(([, selected]) => selected)
+            .map(([notificationID]) => Number(notificationID))
+            .filter((notificationID) => Number.isSafeInteger(notificationID) && notificationID > 0)
+    );
 }
 
 async function checkMonitorOwner(store: SQLiteStore, monitorID: number, userID: number | null) {
@@ -54,12 +100,7 @@ async function updateMonitorNotification(
     monitorID: number,
     notificationIDList: Record<string, unknown> | undefined
 ) {
-    const selectedNotificationIDs = new Set(
-        Object.entries(notificationIDList || {})
-            .filter(([, selected]) => selected)
-            .map(([notificationID]) => Number(notificationID))
-            .filter((notificationID) => Number.isSafeInteger(notificationID) && notificationID > 0)
-    );
+    const selectedNotificationIDs = getSelectedNotificationIDs(notificationIDList);
     const existingRelations = await store.getAll(
         "SELECT id, notification_id FROM monitor_notification WHERE monitor_id = ?",
         [monitorID]
@@ -97,7 +138,7 @@ export function monitorSocketHandler(
     socket.on("add", async (monitor: MonitorPayload, callback: MonitorAck) => {
         try {
             checkLogin(socket);
-            await checkReferences(store, monitor, socket.userID);
+            await checkReferences(store, monitor, socket.userID, null);
             await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, socket.userID, monitor.ignoreTls);
             let model = store.createModel("monitor") as StoredModel<Monitor>;
 
@@ -190,7 +231,7 @@ export function monitorSocketHandler(
                 if (model.user_id !== socket.userID) {
                     throw new Error("Permission denied.");
                 }
-                await checkReferences(store, monitor, socket.userID);
+                await checkReferences(store, monitor, socket.userID, monitorID);
                 await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, socket.userID, monitor.ignoreTls);
 
                 // Check if Parent is Descendant (would cause endless loop)

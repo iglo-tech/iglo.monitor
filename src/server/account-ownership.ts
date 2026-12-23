@@ -1,12 +1,14 @@
 import type { SQLiteStore } from "@/server/sqlite-store";
 
+export type OwnedTable = "docker_host" | "monitor" | "notification";
+
 /**
  * Whether a row belongs to a different account than the given one. A row or account without an existing
  * owner, as old databases may have, belongs to nobody, so it does not count.
  */
 export async function belongsToOtherAccount(
     store: SQLiteStore,
-    table: "docker_host",
+    table: OwnedTable,
     id: unknown,
     userID: unknown
 ): Promise<boolean> {
