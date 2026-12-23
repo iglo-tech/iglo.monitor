@@ -757,12 +757,15 @@ describe("maintenance validation and timer lifecycle", () => {
             weekdays: "[]",
             days_of_month: "[]",
         });
-        model.stop = () => {
-            throw new Error("forced edit setup failure");
-        };
         server.maintenanceList = { 1: model };
         let transaction;
-        runtimeStore.begin = async () => (transaction = await store.begin());
+        runtimeStore.begin = async () => {
+            transaction = await store.begin();
+            transaction.getRow = async () => {
+                throw new Error("forced edit setup failure");
+            };
+            return transaction;
+        };
 
         try {
             const handlers = new Map();
@@ -829,6 +832,7 @@ describe("maintenance validation and timer lifecycle", () => {
         });
         const runtime = () => ({
             maintenanceList: {},
+            maintenanceOperations: new Map(),
             getMaintenance(id) {
                 return this.maintenanceList[id] || null;
             },
