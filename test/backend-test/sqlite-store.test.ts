@@ -36,6 +36,9 @@ function createFaultingStore(faults: Faults) {
                     return db.run(sql, ...params);
                 },
                 close: db.close.bind(db),
+                get inTransaction() {
+                    return db.inTransaction;
+                },
             };
         },
     });

@@ -7,7 +7,7 @@
 import dayjs from "dayjs";
 import customParseFormat from "dayjs/plugin/customParseFormat";
 import { getRuntimeInfo, isBunRuntime } from "@/server/runtime";
-import { args } from "@/server/args";
+import { args, redactArgs } from "@/server/args";
 import { sleep } from "@/util/sleep";
 import { log } from "@/server/logger";
 import { getRandomInt } from "@/util/random";
@@ -20,6 +20,7 @@ import { Settings } from "@/server/settings";
 
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { listenWithBunServe } from "@/server/bun-http-server";
+import { readListenerTls } from "@/server/listener-tls";
 import { initJWTSecret } from "@/server/server-auth-helpers";
 import Database from "@/server/database";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
@@ -59,7 +60,7 @@ console.log(`Your ${runtimeInfo.name} version: ${runtimeInfo.version}`);
 process.title = "iglo.monitor";
 
 log.debug("server", "Arguments");
-log.debug("server", args);
+log.debug("server", redactArgs(args));
 
 if (!process.env.NODE_ENV) {
     process.env.NODE_ENV = "production";
@@ -142,6 +143,8 @@ const authState = { needSetup: false, setupInProgress: false };
 async function startServer() {
     // Create a data directory
     Database.initDataDir(args);
+
+    const tls = await appRuntime.runPromise(readListenerTls(config));
 
     await initDatabase(testMode).catch((cause: unknown) => {
         throw new Error("Failed to prepare your database: " + errorMessage(cause), { cause });
@@ -239,6 +242,7 @@ async function startServer() {
         settings,
         hostname,
         port,
+        tls,
         disableFrameSameOrigin,
     });
 }

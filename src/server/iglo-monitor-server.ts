@@ -26,6 +26,8 @@ class IgloMonitorServer {
 
     monitorLifecycleOperations = new Map<number, Promise<void>>();
 
+    domainExpiryRuns = { lookups: new Map<string, Promise<string | null>>(), nextAttempts: new Map<string, number>() };
+
     /**
      * Main maintenance list
      * @type {{}}

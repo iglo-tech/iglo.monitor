@@ -114,8 +114,8 @@ describe("runtime registry production call sites", () => {
         mocks.push(spyOn(DomainExpiry, "checkExpiry").mockResolvedValue(new Date("2030-01-01T00:00:00Z")));
         const domainLoads = [];
         mocks.push(
-            spyOn(DomainExpiry, "sendNotifications").mockImplementation((registry) => {
-                const load = registry.get("domain");
+            spyOn(DomainExpiry, "sendNotifications").mockImplementation(({ notificationProviderRegistry }) => {
+                const load = notificationProviderRegistry.get("domain");
                 domainLoads.push(load);
                 return load;
             })

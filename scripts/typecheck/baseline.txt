@@ -153,7 +153,6 @@ src/server/encoding.ts	0	nocheck
 src/server/error-log.ts	0	nocheck
 src/server/hash.ts	2
 src/server/heartbeat-data-plane.ts	0	nocheck
-src/server/http-client.ts	0	nocheck
 src/server/http-utils.ts	0	nocheck
 src/server/iglo-monitor-server.ts	0	nocheck
 src/server/jobs/incremental-vacuum.ts	0	nocheck
@@ -161,7 +160,6 @@ src/server/jwt.ts	0	nocheck
 src/server/kafka.ts	0	nocheck
 src/server/model/api_key.ts	0	nocheck
 src/server/model/docker_host.ts	0	nocheck
-src/server/model/domain_expiry.ts	0	nocheck
 src/server/model/heartbeat.ts	0	nocheck
 src/server/model/maintenance.ts	0	nocheck
 src/server/model/monitor.ts	0	nocheck
@@ -338,7 +336,7 @@ src/util/favicon-badge.ts	0	nocheck
 src/util/jwt-decode.ts	0	nocheck
 src/util/native-websocket-client.ts	0	nocheck
 src/util/version-compare.ts	0	nocheck
-test/backend-test/auth-settings-injection.test.ts	3
+test/backend-test/auth-settings-injection.test.ts	2
 test/backend-test/bun-websocket-server.test.ts	0	nocheck
 test/backend-test/cert-hostname-match.test.ts	0	nocheck
 test/backend-test/check-translations.test.ts	1
@@ -369,7 +367,6 @@ test/backend-test/monitors/websocket.test.ts	0	nocheck
 test/backend-test/native-utils.test.ts	0	nocheck
 test/backend-test/notification-provider-loading.test.ts	0	nocheck
 test/backend-test/notification-provider-metadata.test.ts	0	nocheck
-test/backend-test/notification-providers/mock-webhook.ts	0	nocheck
 test/backend-test/notification-providers/notification-provider.test.ts	0	nocheck
 test/backend-test/oauth-client-credentials.test.ts	0	nocheck
 test/backend-test/optional-startup-integrations.test.ts	2

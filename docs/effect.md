@@ -44,7 +44,8 @@ Importing `{ Effect } from "effect"` loads every module, which costs memory and 
   moves the connection into a layer, a layer must not query `kuma.db` while it is built, nor start work that does.
 - **Promise code calling Effect:** pass it the `AppRuntime` and call
   `runtime.runPromise(DataRetention.use((retention) => retention.clearOldData))`. Do this only at the edge that is not
-  rewritten yet. `Effect.runPromise`, `runSync` and `runFork` appear only in tests.
+  rewritten yet. `Effect.runPromise`, `runSync` and `runFork` appear only in tests,
+  except for the transaction in `services/sqlite.ts`.
 - **Effect calling Promise code:** wrap the old instance in a service with a `layerFrom...` constructor that turns
   rejections into a tagged error, as [`services/sqlite.ts`](../src/server/services/sqlite.ts) does. Expose only the
   methods you need. The rewrite of that module replaces the layer; its users do not change.
@@ -116,11 +117,54 @@ socket.on("deleteThing", (input: unknown, callback: (reply: Reply) => void) =>
 
 ## Transactions
 
-**Do not convert a module that uses transactions before #110.** The store queues every call that does not go through the
-transaction object until the transaction ends. A service method that runs inside a transaction and awaits another service
-therefore waits for itself, forever
-([test](../test/backend-test/sqlite-service.test.ts)). #110 designs `sqlite.transaction(effect)`, where the fiber carries
-the handle, so that services called inside join the transaction.
+`sqlite.transaction(effect)` stores every write of the effect or none of them:
+
+```ts
+const rename = Effect.fn("Things.rename")(function* (id: number, name: string) {
+    const sqlite = yield* Sqlite;
+    yield* sqlite.transaction(
+        Effect.gen(function* () {
+            yield* sqlite.exec("UPDATE thing SET name = ? WHERE id = ?", [name, id]);
+            yield* history.add(id, "renamed");
+        })
+    );
+});
+```
+
+- **Services called inside join it.** The fiber carries the transaction, so `history.add` needs no transaction argument.
+- **The effect must not wait.** `bun:sqlite` is synchronous, so the whole transaction runs without giving up the thread.
+  Read files, hash passwords, call the network and read other databases before it, and notify others after it. An effect
+  that waits dies at once with a clear message, and its writes are undone. It can therefore never wait for itself. What it
+  had already started outside the database, such as a request, is not undone.
+- **One database.** Calling the service of another database inside dies before that call starts.
+- **Failure:** an expected failure, a defect or a failed `COMMIT` undoes everything. A failed `COMMIT` is a `SqliteError`.
+- **Nested:** a transaction inside another one is a savepoint. If it fails and the outer one handles that, only the
+  nested writes are undone.
+- **Interruption** while it waits for its turn cancels it: nothing runs. Once it has started it finishes and commits, and
+  the interruption takes effect afterwards. The caller then does not learn that it committed. If memory must
+  follow the database, wrap both steps in `Effect.uninterruptible`.
+- **After the end**, a fiber forked inside or a finalizer of an outer scope gets a `SqliteError`. That also holds for a
+  nested transaction, even while the outer one goes on.
+- `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` and `RELEASE` are refused inside.
+- **Large writes:** timers, heartbeats and sockets stall until a transaction ends, and transactions one after another give
+  them no turn either. Split the work into batches of bounded size, with `yield* Effect.yieldNow` between them.
+- **Models:** SQL written by hand skips `normalizeRowForStore` and `filterStoreRow`, which `saveModel` applies. A
+  conversion has to keep that mapping of names and values.
+
+Modules that still use `store.begin()` keep their own rules: every call that does not go through that transaction object
+waits until it ends, so code between `begin()` and `commit()` must not call an Effect service, nor anything else that uses
+the store. Convert the whole transaction at once.
+
+### Why not `effect/sql`
+
+We keep our own small service, for these reasons (`effect` 4.2.1):
+
+- The modules that are not rewritten yet use the Promise store, and both must share one connection and one queue. The
+  official client, `@effect/sql-sqlite-bun`, opens its own database behind its own semaphore and accepts neither.
+- Its transactions allow waiting. With one connection, a call that does not go through the fiber's transaction then waits
+  for itself.
+
+Reconsider it when the Promise store is gone (#112, #114, #115).
 
 ## Resources and shutdown
 
@@ -190,7 +234,7 @@ These need a decision in a PR that changes this list:
 | `effect/rpc`, `effect/http-api`, `effect/graphql`                        | MCP is the machine interface, and wire formats are fixed   |
 | `effect/ai`, `effect/chat`, `effect/cli`, `effect/devtools`              | No use in the product                                      |
 | `effect/persistence`                                                     | Durable state lives in our own tables                      |
-| `effect/sql`                                                             | Undecided: #110 owns database access                       |
+| `effect/sql`                                                             | [Our own service](#why-not-effectsql) owns the connection  |
 | `effect/http`                                                            | Undecided: #116 owns routes, #117 owns the outgoing client |
 
 ## Checks

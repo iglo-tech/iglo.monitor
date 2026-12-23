@@ -77,6 +77,41 @@ async function createTestGrpcServer(methodHandlers) {
 }
 
 /**
+ * Create a gRPC server that records the encoded requests and replies with the text "ok".
+ * @returns {Promise<{server: grpc.Server, port: number, requests: string[]}>} The server, its port and the requests in hex
+ */
+async function createRawGrpcServer() {
+    const requests = [];
+    const server = new grpc.Server();
+    server.addService(
+        {
+            Send: {
+                path: "/raw.Raw/Send",
+                requestStream: false,
+                responseStream: false,
+                requestSerialize: Buffer.from,
+                requestDeserialize: Buffer.from,
+                responseSerialize: Buffer.from,
+                responseDeserialize: Buffer.from,
+            },
+        },
+        {
+            Send(call, callback) {
+                requests.push(call.request.toString("hex"));
+                callback(null, Buffer.from([0x0a, 2, 0x6f, 0x6b]));
+            },
+        }
+    );
+    const port = await new Promise((resolve, reject) => {
+        server.bindAsync("127.0.0.1:0", grpc.ServerCredentials.createInsecure(), (error, assignedPort) =>
+            error ? reject(error) : resolve(assignedPort)
+        );
+    });
+    server.start();
+    return { server, port, requests };
+}
+
+/**
  * Reserve an ephemeral port and release it, leaving nothing listening there.
  * @returns {number} A port that no server is bound to
  */
@@ -298,6 +333,45 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
             } finally {
                 server.forceShutdown();
             }
+        });
+
+        test.each([
+            ["packed numbers in proto3", 'syntax = "proto3";', "repeated int32 ids = 1;", { ids: [1, 2] }, "0a020102"],
+            [
+                "unpacked numbers in proto2",
+                'syntax = "proto2";',
+                "repeated int32 ids = 1;",
+                { ids: [1, 2] },
+                "08010802",
+            ],
+            ["a missing required field", "", "required int32 id = 1;", {}, "0800"],
+            ["a group", "", "optional group G = 1 { optional string a = 2; }", { g: { a: "x" } }, "0b1201780c"],
+        ])("check() sends %s", async (_name, syntax, field, body, expected) => {
+            const { server, port, requests } = await createRawGrpcServer();
+            const heartbeat = { msg: "", status: PENDING };
+            try {
+                await new GrpcKeywordMonitorType().check(
+                    {
+                        grpcUrl: `127.0.0.1:${port}`,
+                        // The type of the unused message is unknown, as when a file imports another one.
+                        grpcProtobuf: `${syntax} package raw; message Request { ${field} }
+                            message Unused { ${syntax.includes("3") ? "" : "optional"} other.Unknown value = 1; }
+                            message Reply { ${syntax.includes("3") ? "" : "optional"} string text = 1; }
+                            service Raw { rpc Send (Request) returns (Reply); }`,
+                        grpcServiceName: "raw.Raw",
+                        grpcMethod: "send",
+                        grpcBody: JSON.stringify(body),
+                        keyword: "ok",
+                        grpcEnableTls: false,
+                        isInvertKeyword: () => false,
+                    },
+                    heartbeat
+                );
+            } finally {
+                server.forceShutdown();
+            }
+            expect(requests).toEqual([expected]);
+            expect(heartbeat).toMatchObject({ status: UP, msg: '{"text":"ok"}, keyword [ok] is found' });
         });
     }
 );

@@ -89,6 +89,7 @@ const runJob = (options: { keepPeriod: KeepPeriod; important?: boolean; oldRows?
             Sqlite.layerFromStore({
                 exec: (sql, params) => failing(sql) ?? store.exec(sql, params),
                 getAll: (sql, params) => store.getAll(sql, params),
+                transact: (body, signal) => store.transact(body, signal),
             }),
             SettingsStore.layerFromSettings({
                 get: async (key) => (await failing("read setting")) ?? settings.get(key),

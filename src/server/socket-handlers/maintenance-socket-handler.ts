@@ -60,6 +60,27 @@ async function validateRelations(store, relations, userID) {
     };
 }
 
+/**
+ * Starting a maintenance reads the timezone of the server from the store. Inside a transaction that read would wait for
+ * the transaction, and the transaction for the read. So this reads it now, for the start that follows in the transaction.
+ */
+async function prepareStart(store, server, model) {
+    const timezone = await model.getTimezone(server);
+    return async () => {
+        let starting = true;
+        // The jobs of the maintenance keep this object, and later runs need the timezone of that time.
+        const startServer = {
+            getTimezone: () => (starting ? timezone : server.getTimezone()),
+            sendMaintenanceListByUserID: (userID) => server.sendMaintenanceListByUserID(userID),
+        };
+        try {
+            await model.run(store, startServer, true, true);
+        } finally {
+            starting = false;
+        }
+    };
+}
+
 async function publishMaintenanceList(server, socket) {
     try {
         await server.sendMaintenanceList(socket);
@@ -91,6 +112,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             const relationIDs = await validateRelations(store, relations, socket.userID);
             model = await Maintenance.jsonToModel(store.createModel("maintenance"), maintenance);
             model.user_id = socket.userID;
+            const start = await prepareStart(store, server, model);
             transaction = await store.begin();
             maintenanceID = await transaction.saveModel(model);
             if (relationIDs) {
@@ -102,7 +124,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
                     "monitor_id"
                 );
             }
-            await model.run(store, server, true, true);
+            await start();
             await transaction.commit();
             transaction = null;
         } catch (e) {
@@ -138,6 +160,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             model = getOwnedMaintenance(server, maintenance?.id, socket.userID);
             const relationIDs = await validateRelations(store, relations, socket.userID);
             draft = await Maintenance.jsonToModel(store.createModel("maintenance").import(model.export()), maintenance);
+            const start = await prepareStart(store, server, draft);
             const transaction = await store.begin();
             try {
                 model.stop();
@@ -151,7 +174,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
                         "monitor_id"
                     );
                 }
-                await draft.run(store, server, true, true);
+                await start();
                 await transaction.commit();
             } catch (error) {
                 draft.stop();

@@ -1,8 +1,10 @@
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import type { SQLiteStoreContract } from "@/server/db-migrations";
+import type { SQLiteStoreContract, SynchronousTransaction } from "@/server/db-migrations";
 import { errorMessage } from "@/server/services/error-message";
 
 export class SqliteError extends Schema.TaggedError<SqliteError>()("SqliteError", {
@@ -11,6 +13,29 @@ export class SqliteError extends Schema.TaggedError<SqliteError>()("SqliteError"
 }) {}
 
 const toSqliteError = (cause: unknown) => new SqliteError({ message: errorMessage(cause), cause });
+
+type Store = Pick<SQLiteStoreContract, "exec" | "getAll" | "transact">;
+
+/** The transaction that the current fiber runs in, with the store it belongs to. */
+const CurrentTransaction = Context.Reference<{ store: Store; transaction: SynchronousTransaction } | null>(
+    "iglo.monitor/services/Sqlite/CurrentTransaction",
+    { defaultValue: () => null }
+);
+
+/** Runs an effect to its end without giving up the thread. An effect that has to wait is a bug and dies. */
+const runWithoutWaiting = <A, E, R>(effect: Effect.Effect<A, E, R>, context: Context.Context<R>): Exit.Exit<A, E> => {
+    const exit = Effect.runSyncExitWith(context)(effect);
+    const defect = Exit.isFailure(exit) ? Cause.squash(exit.cause) : null;
+    if (!Cause.isAsyncFiberError(defect)) {
+        return exit;
+    }
+    defect.fiber.interruptUnsafe();
+    return Exit.die(
+        new Error(
+            "A transaction cannot wait for anything, such as a direct call to the store. Do that work before or after it."
+        )
+    );
+};
 
 /** Access to `kuma.db`. A row that does not match its schema is a defect, so name only columns that the database guarantees. */
 export class Sqlite extends Context.Service<
@@ -22,16 +47,58 @@ export class Sqlite extends Context.Service<
             sql: string,
             params?: Array<unknown>
         ): Effect.Effect<ReadonlyArray<A>, SqliteError>;
+        /**
+         * Stores every write of the effect, including those of the services it calls, or none of them. Inside another
+         * transaction it becomes a part of that one. The effect must not wait for anything else (docs/effect.md).
+         */
+        transaction<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E | SqliteError, R>;
     }
 >()("iglo.monitor/services/Sqlite") {
     /** Interop with the Promise-based store until #110 replaces it. */
-    static readonly layerFromStore = (store: Pick<SQLiteStoreContract, "exec" | "getAll">) =>
-        Layer.succeed(Sqlite, {
+    static readonly layerFromStore = (store: Store) => {
+        const run = <A>(
+            inside: (transaction: SynchronousTransaction) => A,
+            outside: (signal: AbortSignal) => Promise<A>
+        ) =>
+            Effect.flatMap(CurrentTransaction, (current) => {
+                if (current === null) {
+                    return Effect.tryPromise({ try: outside, catch: toSqliteError });
+                }
+                // The other database would keep its write when this transaction fails.
+                return current.store === store
+                    ? Effect.try({ try: () => inside(current.transaction), catch: toSqliteError })
+                    : Effect.die(new Error("A transaction cannot use another database. Do that before or after it."));
+            });
+
+        return Layer.succeed(Sqlite, {
             exec: (sql, params) =>
-                Effect.asVoid(Effect.tryPromise({ try: () => store.exec(sql, params), catch: toSqliteError })),
-            getAll: (row, sql, params) =>
-                Effect.tryPromise({ try: () => store.getAll(sql, params), catch: toSqliteError }).pipe(
-                    Effect.flatMap((rows) => Effect.orDie(Schema.decodeUnknownEffect(Schema.Array(row))(rows)))
+                Effect.asVoid(
+                    run<unknown>(
+                        (transaction) => transaction.exec(sql, params),
+                        () => store.exec(sql, params)
+                    )
                 ),
+            getAll: (row, sql, params) =>
+                run(
+                    (transaction) => transaction.getAll(sql, params),
+                    () => store.getAll(sql, params)
+                ).pipe(Effect.flatMap((rows) => Effect.orDie(Schema.decodeUnknownEffect(Schema.Array(row))(rows)))),
+            transaction: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+                Effect.flatMap(Effect.context<R>(), (context) => {
+                    const body = (transaction: SynchronousTransaction) => {
+                        const exit = runWithoutWaiting(
+                            Effect.provideService(effect, CurrentTransaction, { store, transaction }),
+                            context
+                        );
+                        return { commit: Exit.isSuccess(exit), result: exit };
+                    };
+                    return Effect.flatten(
+                        run(
+                            (transaction) => transaction.nested(body),
+                            (signal) => store.transact(body, signal)
+                        )
+                    );
+                }),
         });
+    };
 }

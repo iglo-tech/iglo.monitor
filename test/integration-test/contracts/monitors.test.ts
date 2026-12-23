@@ -237,11 +237,15 @@ describe("every monitor field", () => {
     test("can be cleared with editMonitor", async () => {
         const fields = everyField(2);
         const texts = Object.entries(fields).filter(
-            ([name, value]) => typeof value === "string" && !["type", "name", "snmpVersion"].includes(name)
+            ([name, value]) => typeof value === "string" && !["type", "name", "url", "snmpVersion"].includes(name)
         );
         const empty = Object.fromEntries(texts.map(([name]) => [name, ""]));
         const unset = { docker_host: null, remote_browser: null, proxyId: null, port: null };
         expect(await client.request("editMonitor", { ...fields, ...empty, ...unset, id })).toMatchObject({ ok: true });
+        expect(await client.request("editMonitor", { ...fields, url: "", id })).toEqual({
+            ok: false,
+            msg: "Monitor URL must use HTTP or HTTPS",
+        });
         const { snmpV3Username, ...cleared } = empty;
         expect(await get(id)).toMatchObject({ ...cleared, ...unset });
         expect(server.row("SELECT snmp_v3_username FROM monitor WHERE id = ?", id)).toEqual({
