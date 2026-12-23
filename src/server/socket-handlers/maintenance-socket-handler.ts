@@ -141,6 +141,14 @@ async function replaceMaintenance(store, server, model, change) {
     server.maintenanceList[model.id] = draft;
 }
 
+/** Runs a statement that returns the rows it changes, and refuses the request if there are none. */
+async function changeRow(store, sql, params) {
+    const rows = await store.getAll(sql, params);
+    if (rows.length === 0) {
+        throw new Error("Maintenance not found");
+    }
+}
+
 async function publishMaintenanceList(server, userID) {
     try {
         await server.sendMaintenanceList({ userID });
@@ -347,7 +355,10 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             log.debug("maintenance", `Delete Maintenance: ${maintenanceID} User ID: ${userID}`);
 
             await runMaintenanceOperation(server, maintenanceID, userID, async (maintenance) => {
-                await store.exec("DELETE FROM maintenance WHERE id = ? AND user_id = ? ", [maintenance.id, userID]);
+                await changeRow(store, "DELETE FROM maintenance WHERE id = ? AND user_id = ? RETURNING id", [
+                    maintenance.id,
+                    userID,
+                ]);
                 maintenance.active = false;
                 maintenance.stop();
                 delete server.maintenanceList[maintenance.id];
@@ -376,7 +387,10 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             log.debug("maintenance", `Pause Maintenance: ${maintenanceID} User ID: ${userID}`);
 
             await runMaintenanceOperation(server, maintenanceID, userID, async (maintenance) => {
-                await store.saveModel(store.createModel("maintenance").import({ id: maintenance.id, active: false }));
+                await changeRow(store, "UPDATE maintenance SET active = 0 WHERE id = ? AND user_id = ? RETURNING id", [
+                    maintenance.id,
+                    userID,
+                ]);
                 maintenance.active = false;
                 maintenance.stop();
             });
