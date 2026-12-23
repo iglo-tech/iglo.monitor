@@ -1,6 +1,6 @@
 import { clearOldData } from "@/server/jobs/clear-old-data";
 import { incrementalVacuum } from "@/server/jobs/incremental-vacuum";
-import type { SQLiteStore } from "@/server/db-migrations";
+import type { SQLiteStoreContract } from "@/server/db-migrations";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import type { Settings } from "@/server/settings";
 
@@ -44,7 +44,7 @@ class BunCron implements CronJobLike {
 type BackgroundJob = {
     name: string;
     interval: string;
-    jobFunc: (store: SQLiteStore, settings?: Settings, heartbeatData?: unknown) => unknown;
+    jobFunc: (store: SQLiteStoreContract, settings?: Settings, heartbeatData?: unknown) => unknown;
     exclusive?: boolean;
 };
 
@@ -64,7 +64,7 @@ const jobDefinitions: BackgroundJob[] = [
 ];
 
 function scheduleBackgroundJobs(
-    store: SQLiteStore,
+    store: SQLiteStoreContract,
     coordinator: DatabaseMaintenanceCoordinator,
     timezone: string | undefined,
     CronClass: CronConstructor = BunCron,
@@ -83,7 +83,7 @@ function scheduleBackgroundJobs(
 }
 
 async function initBackgroundJobs(
-    store: SQLiteStore,
+    store: SQLiteStoreContract,
     coordinator: DatabaseMaintenanceCoordinator,
     timezone: string | undefined,
     settings?: Settings,

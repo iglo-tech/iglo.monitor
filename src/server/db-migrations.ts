@@ -7,6 +7,7 @@ import {
     upgrade003NotificationResendIntervalData,
     upgrade003NotificationResendIntervalSchema,
 } from "@/db/schema/upgrades/003-notification-resend-interval";
+import { upgrade004HeartbeatColumnsSchema } from "@/db/schema/upgrades/004-heartbeat-columns";
 import { log } from "@/server/logger";
 
 export {
@@ -19,7 +20,7 @@ export {
 
 // Persisted by the first rewrite migration series. Keep the value for existing databases.
 export const SCHEMA_VERSION_KEY = "buna_schema_version";
-export const LATEST_SCHEMA_VERSION = 3;
+export const LATEST_SCHEMA_VERSION = 4;
 
 export interface SQLiteTransaction {
     exec(sql: string, params?: unknown[]): Promise<unknown>;
@@ -31,7 +32,7 @@ export interface SQLiteTransaction {
     rollback(): Promise<void>;
 }
 
-export interface SQLiteStore {
+export interface SQLiteStoreContract {
     exec(sql: string, params?: unknown[]): Promise<unknown>;
     getAll(sql: string, params?: unknown[]): Promise<unknown[]>;
     getRow(sql: string, params?: unknown[]): Promise<unknown>;
@@ -88,9 +89,14 @@ const upgrades: SchemaUpgrade[] = [
         runSchema: upgrade003NotificationResendIntervalSchema,
         runData: upgrade003NotificationResendIntervalData,
     },
+    {
+        version: 4,
+        name: "004-heartbeat-columns",
+        runSchema: upgrade004HeartbeatColumnsSchema,
+    },
 ];
 
-export async function getSchemaVersion(store: Pick<SQLiteStore, "hasTable" | "getCell">) {
+export async function getSchemaVersion(store: Pick<SQLiteStoreContract, "hasTable" | "getCell">) {
     if (!(await store.hasTable("setting"))) {
         return null;
     }
@@ -114,7 +120,7 @@ export async function setSchemaVersion(store: Pick<SQLiteTransaction, "getRow" |
     await store.exec('INSERT INTO setting ("key", value) VALUES (?, ?)', [SCHEMA_VERSION_KEY, String(version)]);
 }
 
-export async function resolveCurrentSchemaVersion(store: Pick<SQLiteStore, "hasTable" | "getCell">) {
+export async function resolveCurrentSchemaVersion(store: Pick<SQLiteStoreContract, "hasTable" | "getCell">) {
     const explicitVersion = await getSchemaVersion(store);
     if (explicitVersion !== null) {
         return explicitVersion;
@@ -125,7 +131,7 @@ export async function resolveCurrentSchemaVersion(store: Pick<SQLiteStore, "hasT
 }
 
 export async function runPendingUpgrades(
-    store: Pick<SQLiteStore, "hasTable" | "getCell" | "begin">,
+    store: Pick<SQLiteStoreContract, "hasTable" | "getCell" | "begin">,
     migration: SchemaMigration
 ) {
     let currentVersion = await resolveCurrentSchemaVersion(store);

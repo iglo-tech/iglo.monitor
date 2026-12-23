@@ -9,7 +9,7 @@ import { log } from "@/server/logger";
 import { printServerUrls } from "@/server/server-urls";
 import config from "@/server/config";
 import Database from "@/server/database";
-import type { SQLiteStore } from "@/server/db-migrations";
+import type { SQLiteStoreContract } from "@/server/db-migrations";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { initBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { handleApiRequest } from "@/server/routers/api-router";
@@ -76,7 +76,7 @@ async function stopRuntimeForSnapshot(server, settings, heartbeatData, backgroun
 
 async function reloadRuntimeAfterSnapshot(
     server,
-    store: SQLiteStore,
+    store: SQLiteStoreContract,
     databaseMaintenance: DatabaseMaintenanceCoordinator,
     settings,
     heartbeatData,
@@ -122,7 +122,7 @@ function createSnapshotMonitorRuntime(server, heartbeatData, databaseMaintenance
 }
 
 async function takeSqliteSnapshot(
-    store: SQLiteStore,
+    store: SQLiteStoreContract,
     databaseMaintenance: DatabaseMaintenanceCoordinator,
     runtime,
     copySnapshot = fs.cpSync,
@@ -183,7 +183,7 @@ async function takeSqliteSnapshot(
 
 async function restoreSqliteSnapshot(
     server,
-    store: SQLiteStore,
+    store: SQLiteStoreContract,
     databaseMaintenance: DatabaseMaintenanceCoordinator,
     runtime = null,
     settings,
@@ -425,7 +425,7 @@ function isSnapshotControlRequest(request) {
 async function handleDevRequest(
     request,
     server,
-    store: SQLiteStore,
+    store: SQLiteStoreContract,
     databaseMaintenance: DatabaseMaintenanceCoordinator,
     snapshotRuntime,
     settings,
