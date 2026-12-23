@@ -63,10 +63,11 @@ async function validateRelations(store, relations, userID) {
 /**
  * Starting a maintenance reads the timezone of the server from the store. Inside a transaction that read would wait for
  * the transaction, and the transaction for the read. So this reads it now, for the start that follows in the transaction.
+ * The start reports whether it changed the model, which then has to be saved through the transaction.
  */
-async function prepareStart(store, server, model) {
-    const timezone = await model.getTimezone(server);
-    return async () => {
+async function prepareStart(store, server) {
+    const timezone = await server.getTimezone();
+    return async (model) => {
         let starting = true;
         // The jobs of the maintenance keep this object, and later runs need the timezone of that time.
         const startServer = {
@@ -74,11 +75,78 @@ async function prepareStart(store, server, model) {
             sendMaintenanceListByUserID: (userID) => server.sendMaintenanceListByUserID(userID),
         };
         try {
-            await model.run(store, startServer, true, true);
+            return await model.run(store, startServer, true, true);
         } finally {
             starting = false;
         }
     };
+}
+
+/**
+ * Runs the edits, pauses, resumes and deletes of one maintenance one after the other, in the order of their requests.
+ * An operation opens its transaction itself. Waiting here while a transaction is open could block both forever.
+ */
+async function runMaintenanceOperation(server, maintenanceID, userID, operation) {
+    const { id } = getOwnedMaintenance(server, maintenanceID, userID);
+    const previous = server.maintenanceOperations.get(id) ?? Promise.resolve();
+    // An earlier operation may have replaced or deleted the maintenance.
+    const pending = previous.then(() => operation(getOwnedMaintenance(server, id, userID)));
+    const settled = pending.then(
+        () => {},
+        () => {}
+    );
+    server.maintenanceOperations.set(id, settled);
+    try {
+        return await pending;
+    } finally {
+        if (server.maintenanceOperations.get(id) === settled) {
+            server.maintenanceOperations.delete(id);
+        }
+    }
+}
+
+/**
+ * Changes and starts a copy of the current row in one transaction. The copy replaces the running maintenance only after
+ * the commit, so a refused change leaves that one as it is.
+ */
+async function replaceMaintenance(store, server, model, change) {
+    const start = await prepareStart(store, server);
+    const transaction = await store.begin();
+    let draft;
+    try {
+        const row: Record<string, string | number | null> | null = await transaction.getRow(
+            "SELECT * FROM maintenance WHERE id = ?",
+            [model.id]
+        );
+        if (!row) {
+            throw new Error("Maintenance not found");
+        }
+        // Clients see fields that were never set differently from NULL, so those stay as the running maintenance has them.
+        const stored = Object.entries(row).filter(([, value]) => value !== null);
+        draft = store.createModel("maintenance").import(model.export()).import(Object.fromEntries(stored));
+        await change(draft, transaction);
+        await start(draft);
+        await transaction.saveModel(draft);
+        await transaction.commit();
+    } catch (error) {
+        draft?.stop();
+        await transaction.rollback();
+        throw error;
+    }
+    // The job may have opened a window meanwhile. Its write follows after the transaction.
+    if ((model.last_start_date ?? "") > (draft.last_start_date ?? "")) {
+        draft.last_start_date = model.last_start_date;
+    }
+    model.stop();
+    server.maintenanceList[model.id] = draft;
+}
+
+/** Runs a statement that returns the rows it changes, and refuses the request if there are none. */
+async function changeRow(store, sql, params) {
+    const rows = await store.getAll(sql, params);
+    if (rows.length === 0) {
+        throw new Error("Maintenance not found");
+    }
 }
 
 async function publishMaintenanceList(server, userID) {
@@ -113,7 +181,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             const relationIDs = await validateRelations(store, relations, userID);
             model = await Maintenance.jsonToModel(store.createModel("maintenance"), maintenance);
             model.user_id = userID;
-            const start = await prepareStart(store, server, model);
+            const start = await prepareStart(store, server);
             transaction = await store.begin();
             maintenanceID = await transaction.saveModel(model);
             if (relationIDs) {
@@ -125,7 +193,9 @@ export const maintenanceSocketHandler = (socket, store, server) => {
                     "monitor_id"
                 );
             }
-            await start();
+            if (await start(model)) {
+                await transaction.saveModel(model);
+            }
             await transaction.commit();
             transaction = null;
         } catch (e) {
@@ -154,36 +224,26 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             relations = null;
         }
         const { userID } = socket;
-        let model;
-        let draft;
+        let maintenanceID;
         try {
             checkLogin(socket);
 
-            model = getOwnedMaintenance(server, maintenance?.id, userID);
-            const relationIDs = await validateRelations(store, relations, userID);
-            draft = await Maintenance.jsonToModel(store.createModel("maintenance").import(model.export()), maintenance);
-            const start = await prepareStart(store, server, draft);
-            const transaction = await store.begin();
-            try {
-                model.stop();
-                await transaction.saveModel(draft);
-                if (relationIDs) {
-                    await writeRelations(
-                        transaction,
-                        draft.id,
-                        relationIDs.monitorIDs,
-                        "monitor_maintenance",
-                        "monitor_id"
-                    );
-                }
-                await start();
-                await transaction.commit();
-            } catch (error) {
-                draft.stop();
-                await transaction.rollback();
-                await model.run(store, server, true, true);
-                throw error;
-            }
+            maintenanceID = await runMaintenanceOperation(server, maintenance?.id, userID, async (model) => {
+                const relationIDs = await validateRelations(store, relations, userID);
+                await replaceMaintenance(store, server, model, async (draft, transaction) => {
+                    await Maintenance.jsonToModel(draft, maintenance);
+                    if (relationIDs) {
+                        await writeRelations(
+                            transaction,
+                            model.id,
+                            relationIDs.monitorIDs,
+                            "monitor_maintenance",
+                            "monitor_id"
+                        );
+                    }
+                });
+                return model.id;
+            });
         } catch (e) {
             log.error("maintenance", e);
             callback({
@@ -192,12 +252,11 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             });
             return;
         }
-        server.maintenanceList[model.id] = draft;
         callback({
             ok: true,
             msg: "Saved.",
             msgi18n: true,
-            maintenanceID: model.id,
+            maintenanceID,
         });
         await publishMaintenanceList(server, userID);
     });
@@ -295,11 +354,15 @@ export const maintenanceSocketHandler = (socket, store, server) => {
 
             log.debug("maintenance", `Delete Maintenance: ${maintenanceID} User ID: ${userID}`);
 
-            const maintenance = getOwnedMaintenance(server, maintenanceID, userID);
-            await store.exec("DELETE FROM maintenance WHERE id = ? AND user_id = ? ", [maintenanceID, userID]);
-            maintenance.active = false;
-            maintenance.stop();
-            delete server.maintenanceList[maintenanceID];
+            await runMaintenanceOperation(server, maintenanceID, userID, async (maintenance) => {
+                await changeRow(store, "DELETE FROM maintenance WHERE id = ? AND user_id = ? RETURNING id", [
+                    maintenance.id,
+                    userID,
+                ]);
+                maintenance.active = false;
+                maintenance.stop();
+                delete server.maintenanceList[maintenance.id];
+            });
 
             callback({
                 ok: true,
@@ -323,17 +386,14 @@ export const maintenanceSocketHandler = (socket, store, server) => {
 
             log.debug("maintenance", `Pause Maintenance: ${maintenanceID} User ID: ${userID}`);
 
-            let maintenance = getOwnedMaintenance(server, maintenanceID, userID);
-
-            const active = maintenance.active;
-            maintenance.active = false;
-            try {
-                await store.saveModel(maintenance);
-            } catch (error) {
-                maintenance.active = active;
-                throw error;
-            }
-            maintenance.stop();
+            await runMaintenanceOperation(server, maintenanceID, userID, async (maintenance) => {
+                await changeRow(store, "UPDATE maintenance SET active = 0 WHERE id = ? AND user_id = ? RETURNING id", [
+                    maintenance.id,
+                    userID,
+                ]);
+                maintenance.active = false;
+                maintenance.stop();
+            });
 
             callback({
                 ok: true,
@@ -357,19 +417,11 @@ export const maintenanceSocketHandler = (socket, store, server) => {
 
             log.debug("maintenance", `Resume Maintenance: ${maintenanceID} User ID: ${userID}`);
 
-            let maintenance = getOwnedMaintenance(server, maintenanceID, userID);
-
-            const active = maintenance.active;
-            maintenance.active = true;
-            try {
-                await store.saveModel(maintenance);
-                await maintenance.run(store, server, true, true);
-            } catch (error) {
-                maintenance.stop();
-                maintenance.active = active;
-                await store.saveModel(maintenance);
-                throw error;
-            }
+            await runMaintenanceOperation(server, maintenanceID, userID, (maintenance) =>
+                replaceMaintenance(store, server, maintenance, (draft) => {
+                    draft.active = true;
+                })
+            );
 
             callback({
                 ok: true,
