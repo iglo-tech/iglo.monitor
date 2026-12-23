@@ -212,21 +212,23 @@ function isConstAssertion(node: Node | null | undefined): boolean {
     return (type?.type === "TSTypeReference" && nameOf(type.typeName) === "const") || isConstAssertion(node.expression);
 }
 
-/** Whether a value kept for the life of the process is there to be changed. */
-function isMutableInstance(init: Node | null | undefined, annotation?: Node | null): boolean {
+/**
+ * Whether a value kept for the life of the process is there to be changed. `as const` freezes literals, so
+ * it excuses an empty one, but never what is constructed inside.
+ */
+function isMutableInstance(init: Node | null | undefined, annotation?: Node | null, inConst = false): boolean {
     const value = unwrap(init);
-    // `as const` freezes a literal for the typechecker, but not what a constructor returns.
-    if (isReadonlyType(annotation, value) || (value?.type !== "NewExpression" && isConstAssertion(init))) {
+    if (isReadonlyType(annotation, value)) {
         return false;
     }
+    const frozen = inConst || isConstAssertion(init);
+    const holds = (item: unknown) => isNode(item) && isMutableInstance(item, undefined, frozen);
     if (value?.type === "ArrayExpression") {
-        return value.elements?.length === 0;
+        // A table of instances is a constant; under `as const` the claim is checked.
+        return frozen ? !!value.elements?.some(holds) : value.elements?.length === 0;
     }
     if (value?.type === "ObjectExpression") {
-        return (
-            value.properties?.length === 0 ||
-            !!value.properties?.some((item) => isNode(item.value) && isMutableInstance(item.value))
-        );
+        return (!frozen && value.properties?.length === 0) || !!value.properties?.some((item) => holds(item.value));
     }
     if (value?.type !== "NewExpression" || nameOf(value.callee?.object) === "Intl") {
         return false;

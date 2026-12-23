@@ -3,8 +3,7 @@ import preset from "@cloudflare/oxlint-config";
 import { defineConfig } from "oxlint";
 
 import baseline from "./scripts/lint/baseline.json" with { type: "json" };
-// With the extension, so that Node can load this config too.
-import { parseStrictList } from "./scripts/typecheck/strict-list.ts";
+import { parseStrictList } from "./scripts/typecheck/strict-list";
 
 // IGLO_LINT_NO_BASELINE=1 shows the debt that the baseline hides (see docs/lint.md).
 const baselineOverrides = process.env.IGLO_LINT_NO_BASELINE
