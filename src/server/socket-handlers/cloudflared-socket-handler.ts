@@ -35,6 +35,7 @@ export function createCloudflaredRuntime(io, settings, loadCloudflared = () => i
             try {
                 checkLogin(socket);
                 const cloudflared = await getCloudflared();
+                checkLogin(socket);
                 socket.join("cloudflared");
                 io.to(socket.userID).emit(prefix + "installed", cloudflared.checkInstalled());
                 io.to(socket.userID).emit(prefix + "running", cloudflared.running);

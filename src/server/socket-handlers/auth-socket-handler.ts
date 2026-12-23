@@ -40,11 +40,13 @@ type TwoFAState = {
 };
 
 type AuthSocket = TwoFAState & {
+    id: string;
+    rooms: ReadonlySet<number | string | null>;
     userID: number | null;
     sessionID: string | null;
     connected: boolean;
-    join(room: number): void;
-    leave(room: number | null): void;
+    join(room: number | string): void;
+    leave(room: number | string | null): void;
     disconnect(): void;
     emit(event: string): void;
     on(event: string, listener: (...args: Array<never>) => Promise<void>): void;
@@ -78,6 +80,16 @@ export function clearTwoFAState(socket: TwoFAState) {
     socket.twoFAVerifiedSecret = null;
 }
 
+/** Removes everything that a login gave the socket, so that it gets no more updates of that account. */
+function leaveAccount(socket: AuthSocket) {
+    for (const room of socket.rooms) {
+        if (room !== socket.id) {
+            socket.leave(room);
+        }
+    }
+    clearTwoFAState(socket);
+}
+
 export function authSocketHandler(
     socket: AuthSocket,
     store: SQLiteStore,
@@ -96,6 +108,9 @@ export function authSocketHandler(
     twoFaRateLimiter: Pick<typeof TwoFaRateLimiter, "pass" | "reset">
 ) {
     async function afterLogin(user: { id: number }) {
+        if (socket.userID !== user.id) {
+            leaveAccount(socket);
+        }
         socket.userID = user.id;
         socket.join(user.id);
 
@@ -110,6 +125,11 @@ export function authSocketHandler(
             sendRemoteBrowserList(store, io, socket),
             sendMonitorTypeList(server.monitorTypeList, io, socket),
         ]);
+
+        // The client may have logged out or changed its account while the lists were sent.
+        if (socket.userID !== user.id) {
+            return;
+        }
 
         // Push recent heartbeat history + stats so the dashboard/bars/charts are populated
         // immediately on login, not only after the next live check arrives.
@@ -269,8 +289,7 @@ export function authSocketHandler(
     });
 
     socket.on("logout", async (callback: AuthAck) => {
-        const userID = socket.userID;
-        const sessionID = socket.sessionID;
+        const { userID, sessionID } = socket;
         await User.revokeSession(store, sessionID, userID);
         // Clients that are logged out, or logged in with authentication turned off, have no session.
         if (typeof sessionID === "string") {
@@ -280,10 +299,9 @@ export function authSocketHandler(
                 }
             }
         }
-        socket.leave(userID);
+        leaveAccount(socket);
         socket.userID = null;
         socket.sessionID = null;
-        clearTwoFAState(socket);
 
         if (typeof callback === "function") {
             callback();
