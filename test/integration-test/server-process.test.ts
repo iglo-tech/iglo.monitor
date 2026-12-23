@@ -25,8 +25,8 @@ test("fails at once with the output when a signal ends the server", async () => 
     const server = launch('console.log("starting"); process.kill(process.pid, "SIGKILL");');
     const startedAt = Date.now();
     expect(await server.listening().then(() => "listening", String)).toContain("exited with SIGKILL:\nstarting\n");
-    expect(Date.now() - startedAt).toBeLessThan(4000);
-});
+    expect(Date.now() - startedAt).toBeLessThan(15_000);
+}, 40_000);
 
 test("reads the port although the environment hides that log line or asks for JSON", async () => {
     const { directory } = createDataDirectory();

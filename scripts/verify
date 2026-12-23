@@ -202,10 +202,10 @@ e2e_tests() {
     return "$status"
 }
 
-# These tests assert exact rate-limit token counts against the server's real-time
-# refill clock (one login token per 300 ms). Alone they pass on a busy host; next
-# to the parallel phase a starved server refills a token mid-burst. So they are
-# left out of the parallel phase and run alone after it.
+# These tests assert exact rate-limit token counts. From source the server gets a
+# clock that stands still, but the binary refills in real time (one login token per
+# 300 ms), and next to the parallel phase a starved server refills a token mid-burst.
+# So they are left out of the parallel phase and run alone after it.
 timing_ignore=--path-ignore-patterns=**/rate-limits.test.ts
 
 binary="$root/dist/verify/iglo.monitor"

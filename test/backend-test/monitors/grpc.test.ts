@@ -112,7 +112,7 @@ async function createRawGrpcServer() {
 }
 
 /**
- * A port that refuses connections: only root can bind it, so no other process takes it as a free port.
+ * A port that refuses connections. The system never hands it out as a free port, so no other test listens on it.
  * @returns {number} The port
  */
 function closedPort() {
