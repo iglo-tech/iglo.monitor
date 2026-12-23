@@ -140,6 +140,7 @@ function everyField(n: 1 | 2) {
         cacheBust: flag,
         snmpOid: `1.3.6.${n}`,
         snmpVersion: n === 1 ? "1" : "3",
+        snmpV3Username: text("snmp-user"),
         smtpSecurity: n === 1 ? "secure" : "starttls",
         conditions: [{ type: "expression", variable: "record", operator: "equals", value: text("condition") }],
         ipFamily: n === 1 ? "ipv4" : "ipv6",
@@ -152,6 +153,12 @@ function everyField(n: 1 | 2) {
         responseMaxLength: 500 + n,
         pushToken: text("push-token"),
     };
+}
+
+/** What `getMonitor` and the list event return for `everyField`: they leave out the SNMP v3 user name. */
+function returned(n: 1 | 2) {
+    const { snmpV3Username: _, ...fields } = everyField(n);
+    return fields;
 }
 
 describe("every monitor field", () => {
@@ -168,48 +175,13 @@ describe("every monitor field", () => {
         maintenance: false,
         includeSensitiveData: true,
     };
-    // Bug #240: an edit keeps the old value of these fields. The fix empties this list and updates the row snapshot.
-    const {
-        bearer_token,
-        dns_resolve_type,
-        dns_resolve_server,
-        expectedTlsAlert,
-        oauth_client_id,
-        oauth_client_secret,
-        oauth_token_url,
-        oauth_scopes,
-        oauth_audience,
-        oauth_auth_method,
-        ping_count,
-        ping_numeric,
-        ping_per_request_timeout,
-        remote_browser,
-        system_service_name,
-    } = everyField(1);
-    const notSavedByEdit = {
-        bearer_token,
-        dns_resolve_type,
-        dns_resolve_server,
-        expectedTlsAlert,
-        oauth_client_id,
-        oauth_client_secret,
-        oauth_token_url,
-        oauth_scopes,
-        oauth_audience,
-        oauth_auth_method,
-        ping_count,
-        ping_numeric,
-        ping_per_request_timeout,
-        remote_browser,
-        system_service_name,
-    };
     let id: number;
 
     test("survives add and is returned by getMonitor and the list event", async () => {
         const fields = everyField(1);
         const { reply, before } = await client.exchange("add", monitorPayload({ active: false, ...fields }));
         id = number(record(reply).monitorID);
-        const expected = { ...derived, ...fields, id, path: [fields.name], pathName: fields.name };
+        const expected = { ...derived, ...returned(1), id, path: [fields.name], pathName: fields.name };
         expect(before).toEqual([{ event: "updateMonitorIntoList", args: [{ [id]: expected }] }]);
         expect(await get(id)).toEqual({ ...expected, ...withoutName });
         expect(server.query("SELECT * FROM monitor WHERE id = ?", id)).toMatchSnapshot(
@@ -229,12 +201,12 @@ describe("every monitor field", () => {
 
     test("changes with editMonitor", async () => {
         const fields = everyField(2);
+        const added = record(server.row("SELECT * FROM monitor WHERE id = ?", id));
         const { reply, before } = await client.exchange("editMonitor", { ...fields, id });
         expect(reply).toEqual({ ...saved, monitorID: id });
         const expected = {
             ...derived,
-            ...fields,
-            ...notSavedByEdit,
+            ...returned(2),
             id,
             path: [fields.name],
             pathName: fields.name,
@@ -248,16 +220,67 @@ describe("every monitor field", () => {
         expect(server.query("SELECT notification_id FROM monitor_notification WHERE monitor_id = ?", id)).toEqual([
             { notification_id: 2 },
         ]);
+        // A new column fails here until `everyField` has its form field and an edit stores it.
+        const edited = record(server.row("SELECT * FROM monitor WHERE id = ?", id));
+        expect(Object.keys(edited).filter((column) => Bun.deepEquals(edited[column], added[column]))).toEqual([
+            "id",
+            "active",
+            "user_id",
+            "weight",
+            "created_date",
+            "dns_last_result",
+            "parent",
+            "manual_status",
+        ]);
+    });
+
+    test("can be cleared with editMonitor", async () => {
+        const fields = everyField(2);
+        const texts = Object.entries(fields).filter(
+            ([name, value]) => typeof value === "string" && !["type", "name", "snmpVersion"].includes(name)
+        );
+        const empty = Object.fromEntries(texts.map(([name]) => [name, ""]));
+        const unset = { docker_host: null, remote_browser: null, proxyId: null, port: null };
+        expect(await client.request("editMonitor", { ...fields, ...empty, ...unset, id })).toMatchObject({ ok: true });
+        const { snmpV3Username, ...cleared } = empty;
+        expect(await get(id)).toMatchObject({ ...cleared, ...unset });
+        expect(server.row("SELECT snmp_v3_username FROM monitor WHERE id = ?", id)).toEqual({
+            snmp_v3_username: snmpV3Username,
+        });
     });
 });
 
-test("a manual monitor keeps its status after an edit", async () => {
+test("a manual monitor changes its status with an edit, and keeps it when the edit has none", async () => {
     const id = await add({ type: "manual", manual_status: 1 });
+    const stored = () => server.row("SELECT manual_status FROM monitor WHERE id = ?", id);
+    const edit = async (values: Fields) => {
+        const edited = monitorPayload({ id, type: "manual", active: false, ...values });
+        expect(await client.request("editMonitor", edited)).toMatchObject({ ok: true });
+    };
+    await edit({ manual_status: 0 });
+    expect(stored()).toEqual({ manual_status: 0 });
+    // The form sends the status only after a click, because `getMonitor` does not return it.
     expect(await get(id)).not.toHaveProperty("manual_status");
-    const edited = monitorPayload({ id, type: "manual", active: false, manual_status: 0 });
+    await edit({ name: "Renamed" });
+    expect(stored()).toEqual({ manual_status: 0 });
+    await edit({ manual_status: 1 });
+    expect(stored()).toEqual({ manual_status: 1 });
+});
+
+test("the next check of a running manual monitor uses the edited status", async () => {
+    const id = await add({ type: "manual", active: true, manual_status: 1, interval: 1 });
+    const mark = client.mark();
+    const edited = monitorPayload({ id, type: "manual", manual_status: 0, interval: 1 });
     expect(await client.request("editMonitor", edited)).toMatchObject({ ok: true });
-    // Bug #240: the Up and Down buttons of the form have no effect. The fix makes this 0.
-    expect(server.row("SELECT manual_status FROM monitor WHERE id = ?", id)).toEqual({ manual_status: 1 });
+    await client.next(mark, "heartbeat", ([beat]) => record(beat).monitorID === id && record(beat).status === 0);
+    expect(await client.request("deleteMonitor", id, false)).toEqual(deleted);
+});
+
+test("an edit keeps the stored response limit when the client leaves it out", async () => {
+    const id = await add({ responseMaxLength: 2048 });
+    const { responseMaxLength: _, ...edited } = monitorPayload({ id, type: "manual", active: false });
+    expect(await client.request("editMonitor", edited)).toMatchObject({ ok: true });
+    expect(await get(id)).toMatchObject({ responseMaxLength: 2048 });
 });
 
 describe("monitor lifecycle", () => {

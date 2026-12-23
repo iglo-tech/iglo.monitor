@@ -237,7 +237,9 @@ export function monitorSocketHandler(
                 model.accepted_statuscodes_json = JSON.stringify(monitor.accepted_statuscodes);
                 model.save_response = monitor.saveResponse;
                 model.save_error_response = monitor.saveErrorResponse;
-                model.response_max_length = monitor.responseMaxLength;
+                if (monitor.responseMaxLength !== undefined) {
+                    model.response_max_length = monitor.responseMaxLength;
+                }
                 model.dns_resolve_type = monitor.dns_resolve_type;
                 model.dns_resolve_server = monitor.dns_resolve_server;
                 model.pushToken = monitor.pushToken;
@@ -284,6 +286,7 @@ export function monitorSocketHandler(
                 model.smtpSecurity = monitor.smtpSecurity;
                 model.snmpVersion = monitor.snmpVersion;
                 model.snmpOid = monitor.snmpOid;
+                model.snmpV3Username = monitor.snmpV3Username;
                 model.jsonPathOperator = monitor.jsonPathOperator;
                 model.retry_only_on_status_code_failure = Boolean(monitor.retryOnlyOnStatusCodeFailure);
                 model.rabbitmqNodes = JSON.stringify(monitor.rabbitmqNodes);
@@ -294,7 +297,6 @@ export function monitorSocketHandler(
                 model.system_service_name = monitor.system_service_name;
                 model.expected_tls_alert = monitor.expectedTlsAlert;
                 model.screenshot_delay = monitor.screenshot_delay;
-                model.screenshotDelay = monitor.screenshot_delay;
 
                 // ping advanced options
                 model.ping_numeric = monitor.ping_numeric;

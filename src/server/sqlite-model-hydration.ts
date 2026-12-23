@@ -13,7 +13,7 @@ type TablePropertyColumns = Record<string, string>;
 type ExpectedColumns = Record<string, ReadonlyArray<string>>;
 
 const monitorColumns: TablePropertyColumns = monitorPropertyColumns;
-const monitorMappedProperties = new Set(Object.keys(monitorColumns));
+const monitorMappedNames = new Set(Object.entries(monitorColumns).flat());
 
 // Generic camelCase -> snake_case aliases for tables whose model fields use camelCase.
 const tablePropertyColumns: Record<string, TablePropertyColumns> = {
@@ -60,23 +60,38 @@ function resolveMonitorField(
     return normalizeMonitorColumnValue(column, raw);
 }
 
-function normalizeMonitorRow(row: ModelRow): ModelRow {
-    const result: ModelRow = { ...row };
-    for (const [property, column] of Object.entries(monitorColumns)) {
-        const value = resolveMonitorField(result, property, column);
+// Both names of a column share one value on a loaded monitor, so a write through either name is what gets saved.
+const monitorAliases = Object.entries(monitorColumns).map(([property, column]) => ({
+    property,
+    column,
+    descriptor: {
+        configurable: true,
+        enumerable: true,
+        get(this: SQLiteModel) {
+            return this[column];
+        },
+        set(this: SQLiteModel, value: unknown) {
+            this[column] = value;
+        },
+    },
+}));
+
+function assignMonitorRow(model: SQLiteModel, row: ModelRow): void {
+    Object.assign(model, row);
+    for (const { property, column, descriptor } of monitorAliases) {
+        const value = resolveMonitorField(row, property, column);
         if (value !== undefined) {
-            result[column] = value;
-            result[property] = value;
+            model[column] = value;
+            Object.defineProperty(model, property, descriptor);
         }
     }
 
-    if (result.send_url !== undefined && result.send_url !== null) {
-        result.sendUrl = normalizeBoolean(result.send_url);
+    if (model.send_url !== undefined && model.send_url !== null) {
+        model.sendUrl = normalizeBoolean(model.send_url);
     }
-    if (result.custom_url !== undefined && result.custom_url !== null) {
-        result.customUrl = result.custom_url;
+    if (model.custom_url !== undefined && model.custom_url !== null) {
+        model.customUrl = model.custom_url;
     }
-    return result;
 }
 
 function camelToSnake(key: string): string {
@@ -89,7 +104,7 @@ export function normalizeRowForStore(table: string, row: ModelRow): ModelRow {
 
     if (table === "monitor") {
         const result: ModelRow = Object.fromEntries(
-            Object.entries(cleaned).filter(([key]) => !monitorMappedProperties.has(key))
+            Object.entries(cleaned).filter(([key]) => !monitorMappedNames.has(key))
         );
         for (const [property, column] of Object.entries(monitorColumns)) {
             const value = resolveMonitorField(cleaned, property, column, { forStore: true });
@@ -128,7 +143,11 @@ export function normalizeRowForStore(table: string, row: ModelRow): ModelRow {
 
 export function hydrateModelFromRow(Model: ModelConstructor, table: string, row: ModelRow = {}): SQLiteModel {
     const model = new Model();
-    Object.assign(model, table === "monitor" ? normalizeMonitorRow(row) : row);
+    if (table === "monitor") {
+        assignMonitorRow(model, row);
+    } else {
+        Object.assign(model, row);
+    }
     if (table === "heartbeat") {
         if (row.down_count !== undefined) {
             model.downCount = row.down_count;
