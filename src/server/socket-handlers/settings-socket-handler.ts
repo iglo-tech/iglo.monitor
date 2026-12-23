@@ -49,7 +49,7 @@ export function settingsSocketHandler(
                     throw new TranslatableError("passwordTooWeak");
                 }
 
-                let user = await doubleCheckPassword(store, socket, password.currentPassword);
+                let user = await doubleCheckPassword(store, socket.userID, password.currentPassword);
                 await user.resetPassword(store, password.newPassword);
                 await User.revokeAllSessions(store, user.id);
                 const session = await User.createSession(store, user, server.jwtSecret);
@@ -113,7 +113,7 @@ export function settingsSocketHandler(
                 // Enabled Auth + Want to Enable Auth => No Check
                 const currentDisabledAuth = await settings.get("disableAuth");
                 if (!currentDisabledAuth && data.disableAuth) {
-                    await doubleCheckPassword(store, socket, currentPassword);
+                    await doubleCheckPassword(store, userID, currentPassword);
                 }
 
                 // Log out all clients if enabling auth

@@ -1,0 +1,172 @@
+import { spyOn } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
+import { createVersionChecker } from "@/server/check-version";
+import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
+import { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import User from "@/server/model/user";
+import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
+import passwordHash from "@/server/password-hash";
+import { KeyedRateLimiter } from "@/server/rate-limiter";
+import { Settings } from "@/server/settings";
+import { authSocketHandler, clearTwoFAState } from "@/server/socket-handlers/auth-socket-handler";
+import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
+import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
+import { SQLiteStore } from "@/server/sqlite-store";
+
+type AuthSocket = Parameters<typeof authSocketHandler>[0];
+type SettingsSocket = Parameters<typeof settingsSocketHandler>[0];
+
+/** The parts of a server socket, which has no types yet, that the tests use. */
+export type ServerSocket = AuthSocket &
+    SettingsSocket & {
+        id: string;
+        dispatch(message: { type: "event"; event: string; args: Array<unknown> }): Promise<void>;
+    };
+
+/** The server side of a WebSocket, without a network. */
+type Connection = {
+    data: { headers: Record<string, string>; remoteAddress: string; socket?: ServerSocket };
+    readyState: number;
+    send(message: string): void;
+    close(): void;
+};
+
+/** The parts of the realtime adapter, which has no types yet, that the tests use. */
+type Adapter = {
+    setConnectionInitializer(initializer: (socket: ServerSocket) => void): void;
+    open(ws: Connection): Promise<void>;
+    close(ws: Connection): void;
+};
+
+type Reply = { ok?: boolean; msg?: string; uri?: string; valid?: boolean; token?: string; msgi18n?: boolean };
+
+const password = "correct horse battery staple";
+export const accounts = {
+    admin: { id: 1, username: "admin", password: `${password} admin` },
+    other: { id: 2, username: "other", password: `${password} other` },
+};
+
+/** The login and settings handlers with a real store and real sockets, but without a network. */
+export async function createSocketHandlers() {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-socket-handlers-"));
+    const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    await store.connect({
+        sqlitePath: path.join(directory, "kuma.db"),
+        templatePath: path.join(process.cwd(), "out/kuma.db"),
+        testMode: true,
+    });
+    for (const { id, username, password: plain } of Object.values(accounts)) {
+        const hash = await Bun.password.hash(plain, { algorithm: "argon2id", memoryCost: 256, timeCost: 1 });
+        await store.exec("INSERT INTO user (id, username, password, active) VALUES (?, ?, ?, 1)", [id, username, hash]);
+    }
+
+    const settings = new Settings(store);
+    const jwtSecret = "test-secret";
+    const server = new IgloMonitorServer(store, settings);
+    const realtime = new BunRealtimeAdapter(server, settings);
+    const io: Adapter = realtime;
+    Object.assign(server, { io, jwtSecret });
+    const versionChecker = createVersionChecker(settings);
+    const heartbeatData = new HeartbeatDataPlane(store);
+    const limits = { tokensPerInterval: 100, interval: "minute", fireImmediately: true, errorMessage: "Too many" };
+    const limiter = new KeyedRateLimiter(limits);
+
+    const sockets = new Map<string, ServerSocket>();
+    io.setConnectionInitializer((socket: ServerSocket) => {
+        sockets.set(socket.id, socket);
+        clearTwoFAState(socket);
+        authSocketHandler(
+            socket,
+            store,
+            {
+                jwtSecret,
+                monitorTypeList: {},
+                getClientIP: (client) => server.getClientIP(client),
+                sendMonitorList: (client) => server.sendMonitorList(client),
+                sendMaintenanceList: (client) => server.sendMaintenanceList(client),
+            },
+            { to: (room) => realtime.to(room), sockets: { sockets } },
+            settings,
+            versionChecker,
+            heartbeatData,
+            { needSetup: false, setupInProgress: false },
+            limiter,
+            limiter
+        );
+        settingsSocketHandler(
+            socket,
+            store,
+            server,
+            realtime,
+            settings,
+            versionChecker,
+            new NotificationProviderRegistry(settings)
+        );
+    });
+
+    async function connect() {
+        const received: Array<string> = [];
+        const ws: Connection = {
+            data: { headers: {}, remoteAddress: "127.0.0.1" },
+            readyState: WebSocket.OPEN,
+            send: (message) => received.push(message),
+            close() {
+                ws.readyState = WebSocket.CLOSED;
+                io.close(ws);
+            },
+        };
+        await io.open(ws);
+        const { socket } = ws.data;
+        if (!socket) {
+            throw new Error("The server did not create a socket");
+        }
+
+        /** Runs an event with its real handler and resolves to the reply. */
+        async function request(event: string, ...args: Array<unknown>) {
+            const { promise, resolve } = Promise.withResolvers<Reply>();
+            await socket?.dispatch({ type: "event", event, args: [...args, resolve] });
+            return promise;
+        }
+
+        /** Logs in with a stored session, as a browser does with its token. */
+        async function loginAs({ id }: { id: number }) {
+            const user = await store.findOne("user", " id = ? ", [id]);
+            const { token } = await User.createSession(store, user, jwtSecret);
+            return request("loginByToken", token);
+        }
+
+        return { socket, received, request, loginAs };
+    }
+
+    return {
+        store,
+        settings,
+        connect,
+        async dispose() {
+            settings.stopCacheCleaner();
+            await store.close();
+            fs.rmSync(directory, { recursive: true, force: true });
+        },
+    };
+}
+
+export type Client = Awaited<ReturnType<Awaited<ReturnType<typeof createSocketHandlers>>["connect"]>>;
+
+/** Runs `action` once, while a handler waits for the password check. */
+export function duringPasswordCheck(action: () => Promise<Reply>) {
+    const { verify } = passwordHash;
+    return spyOn(passwordHash, "verify").mockImplementationOnce(async (plain, hash) => {
+        const valid = await verify(plain, hash);
+        await action();
+        return valid;
+    });
+}
+
+/** What can happen to the login of a socket while one of its events waits. */
+export const interruptions: Array<[string, (client: Client) => Promise<Reply>]> = [
+    ["a logout", (client) => client.request("logout")],
+    ["a login to another account", (client) => client.loginAs(accounts.other)],
+];
