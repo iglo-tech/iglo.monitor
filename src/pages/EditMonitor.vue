@@ -1430,7 +1430,10 @@
                                     v-model="monitor.parent"
                                     :action-aria-label="$t('openModalTo', 'setup a new monitor group')"
                                     :options="parentMonitorOptionsList"
-                                    :disabled="sortedGroupMonitorList.length === 0 && draftGroupName == null"
+                                    :disabled="
+                                        processing || (sortedGroupMonitorList.length === 0 && draftGroupName == null)
+                                    "
+                                    :action-disabled="processing"
                                     :icon="'plus'"
                                     :action="() => $refs.createGroupDialog.show()"
                                 />
@@ -1449,7 +1452,12 @@
                             </div>
 
                             <div class="my-3">
-                                <tags-manager ref="tagsManager" :pre-selected-tags="monitor.tags"></tags-manager>
+                                <!-- Staged tag changes must not follow the user to another monitor's form -->
+                                <tags-manager
+                                    ref="tagsManager"
+                                    :key="$route.fullPath"
+                                    :pre-selected-tags="monitor.tags"
+                                ></tags-manager>
                             </div>
                         </div>
 
@@ -2931,12 +2939,14 @@ message HealthCheckResponse {
                     this.$root.toastRes(res);
                 });
             } else {
-                await this.$refs.tagsManager.submit(this.monitor.id);
-                if (generation !== this.requestGeneration) {
-                    return;
-                }
+                const tagsManager = this.$refs.tagsManager;
+                const monitorID = this.monitor.id;
 
-                this.$root.getSocket().emit("editMonitor", this.monitor, (res) => {
+                this.$root.getSocket().emit("editMonitor", this.monitor, async (res) => {
+                    // Tags go after the monitor, so that a rejected edit stores nothing
+                    if (res.ok) {
+                        await tagsManager.submit(monitorID);
+                    }
                     this.$root.toastRes(res);
                     if (generation !== this.requestGeneration) {
                         return;

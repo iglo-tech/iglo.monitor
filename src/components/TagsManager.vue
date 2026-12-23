@@ -490,7 +490,7 @@ export default {
             }
         },
         /**
-         * Submit the form data
+         * Submit the form data. A change is dropped once it is stored, so a retry sends only the rest.
          * @param {number} monitorId ID of monitor this change affects
          * @returns {Promise<void>}
          */
@@ -531,15 +531,15 @@ export default {
                 await this.addMonitorTagAsync(tagId, monitorId, newTag.value).then((res) => {
                     if (!res.ok) {
                         this.appStore.toastError(res.msg);
-                        newMonitorTagResult = false;
                     }
-                    newMonitorTagResult = true;
+                    newMonitorTagResult = res.ok;
                 });
                 if (!newMonitorTagResult) {
                     // abort
                     this.processing = false;
                     return;
                 }
+                this.newTags = this.newTags.filter((tag) => tag !== newTag);
             }
 
             for (const deleteTag of this.deleteTags) {
@@ -548,9 +548,8 @@ export default {
                     (res) => {
                         if (!res.ok) {
                             this.appStore.toastError(res.msg);
-                            deleteMonitorTagResult = false;
                         }
-                        deleteMonitorTagResult = true;
+                        deleteMonitorTagResult = res.ok;
                     }
                 );
                 if (!deleteMonitorTagResult) {
@@ -558,11 +557,10 @@ export default {
                     this.processing = false;
                     return;
                 }
+                this.deleteTags = this.deleteTags.filter((tag) => tag !== deleteTag);
             }
 
             this.getExistingTags();
-            this.newTags = [];
-            this.deleteTags = [];
             this.processing = false;
         },
         /**

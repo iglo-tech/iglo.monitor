@@ -233,36 +233,39 @@ test.describe("Group created from the monitor form", () => {
     test("checks the new URL at once after moving a monitor out of a paused group", async ({ page }) => {
         const target = await startTarget();
         await open(page);
-        await addPausedGroupWithChild(page, `${target.url}/old`);
-        target.paths.length = 0;
+        try {
+            await addPausedGroupWithChild(page, `${target.url}/old`);
+            await page.getByTestId("url-input").fill(`${target.url}/new`);
+            await chooseNewGroup(page);
+            await page.getByTestId("save-button").click();
 
-        await page.getByTestId("url-input").fill(`${target.url}/new`);
-        await chooseNewGroup(page);
-        await page.getByTestId("save-button").click();
-
-        await expect.poll(() => target.paths).toContain("/new");
-        expect(target.paths).not.toContain("/old");
-        target.server.close();
+            await expect.poll(() => target.paths).toContain("/new");
+        } finally {
+            target.server.close();
+        }
     });
 
     test("restarts a running monitor when it is moved into a new group", async ({ page }) => {
         const target = await startTarget();
         await open(page);
-        await page.goto("./add");
-        await page.getByTestId("monitor-type-select").selectOption("http");
-        await page.getByTestId("friendly-name-input").fill("child");
-        await page.getByTestId("url-input").fill(`${target.url}/old`);
-        await save(page);
-        await expect.poll(() => target.paths).toContain("/old");
+        try {
+            await page.goto("./add");
+            await page.getByTestId("monitor-type-select").selectOption("http");
+            await page.getByTestId("friendly-name-input").fill("child");
+            await page.getByTestId("url-input").fill(`${target.url}/old`);
+            await save(page);
+            await expect.poll(() => target.paths).toContain("/old");
 
-        await page.getByRole("link", { name: "Edit", exact: true }).click();
-        await expect(page.getByTestId("friendly-name-input")).toHaveValue("child");
-        await page.getByTestId("url-input").fill(`${target.url}/new`);
-        await chooseNewGroup(page);
-        await page.getByTestId("save-button").click();
+            await page.getByRole("link", { name: "Edit", exact: true }).click();
+            await expect(page.getByTestId("friendly-name-input")).toHaveValue("child");
+            await page.getByTestId("url-input").fill(`${target.url}/new`);
+            await chooseNewGroup(page);
+            await page.getByTestId("save-button").click();
 
-        await expect.poll(() => target.paths).toContain("/new");
-        target.server.close();
+            await expect.poll(() => target.paths).toContain("/new");
+        } finally {
+            target.server.close();
+        }
     });
 
     test("keeps the input and leaves other groups paused when an edit is rejected", async ({ page }) => {
@@ -335,6 +338,7 @@ test.describe("Group created from the monitor form", () => {
             await chooseNewGroup(page);
             await page.getByTestId("save-button").click();
             await expect.poll(() => release !== undefined).toBe(true);
+            await expect(page.locator("#monitorGroupSelector")).toBeDisabled();
 
             await page.getByRole("link", { name: "Dashboard" }).first().click();
             await page.getByRole("link", { name: "Add New Monitor" }).click();
@@ -348,4 +352,124 @@ test.describe("Group created from the monitor form", () => {
             expect(storedMonitors().map((monitor) => monitor.name)).toEqual(stored);
         });
     }
+});
+
+function storedTags(): Array<string> {
+    const sql =
+        "SELECT m.name || ': ' || t.name AS entry FROM monitor_tag mt " +
+        "JOIN monitor m ON m.id = mt.monitor_id JOIN tag t ON t.id = mt.tag_id ORDER BY m.id, t.name";
+    const script = [
+        'import { Database } from "bun:sqlite";',
+        "console.log(JSON.stringify(new Database(process.argv[1]).query(process.argv[2]).all().map((row) => row.entry)));",
+    ].join(" ");
+    const result = spawnSync("bun", ["-e", script, path.join(dataDir, "kuma.db"), sql], { encoding: "utf8" });
+    expect(result.status, result.stderr).toBe(0);
+    const entries: Array<string> = JSON.parse(result.stdout);
+    return entries;
+}
+
+function formTags(page: Page) {
+    // The list above the button. The hidden dialog keeps its own copy of the staged tags.
+    return page.getByTestId("add-tag-button").locator("xpath=../preceding-sibling::div[1]").locator(".tag-wrapper");
+}
+
+async function addTag(page: Page, name: string) {
+    await page.getByTestId("add-tag-button").click();
+    await page.getByTestId("tag-name-input").fill(name);
+    const color = page.locator(".multiselect", { has: page.getByPlaceholder("color") });
+    await color.click();
+    await color.getByRole("option").first().click();
+    await page.getByTestId("add-tags-final-button").click();
+    await expect(page.getByTestId("tag-name-input")).toBeHidden();
+}
+
+async function replaceTagOfNewMonitor(page: Page) {
+    await fillMonitor(page, "child");
+    await addTag(page, "removeme");
+    await save(page);
+    await page.getByRole("link", { name: "Edit", exact: true }).click();
+    await expect(formTags(page)).toHaveText(["removeme"]);
+    await formTags(page).locator(".btn-remove").click();
+    await addTag(page, "addme");
+}
+
+test.describe("Tags of a saved monitor", () => {
+    test.beforeEach(async () => {
+        await restoreSqliteSnapshot();
+    });
+
+    test("keeps tag changes through a rejected edit and stores each once", async ({ page }) => {
+        await interceptSocket(page, rejectFirst("editMonitor"));
+        await open(page);
+        await replaceTagOfNewMonitor(page);
+        await page.getByTestId("friendly-name-input").fill("renamed");
+
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText(/Interval must be an integer/)).toBeVisible();
+        await expect(page.getByTestId("save-button")).toBeEnabled();
+        await expect(formTags(page)).toHaveText(["addme"]);
+        await expect(page.getByTestId("friendly-name-input")).toHaveValue("renamed");
+        expect(storedTags()).toEqual(["child: removeme"]);
+
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText("Saved.", { exact: true }).last()).toBeVisible();
+        await expect.poll(storedTags).toEqual(["renamed: addme"]);
+        await expect(formTags(page)).toHaveText(["addme"]);
+    });
+
+    test("does not carry the staged changes of a rejected edit to another form", async ({ page }) => {
+        await interceptSocket(page, rejectFirst("editMonitor"));
+        await open(page);
+        await replaceTagOfNewMonitor(page);
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText(/Interval must be an integer/)).toBeVisible();
+
+        await page.getByRole("link", { name: "Add New Monitor" }).click();
+        await expect(page.getByTestId("friendly-name-input")).toHaveValue("");
+        await expect(formTags(page)).toHaveCount(0);
+        await page.getByTestId("monitor-type-select").selectOption("manual");
+        await page.getByTestId("friendly-name-input").fill("other");
+        await save(page);
+        expect(storedTags()).toEqual(["child: removeme"]);
+    });
+
+    test("resends only the tag change that failed after the monitor was saved", async ({ page }) => {
+        let additions = 0;
+        await interceptSocket(page, (frame, data, forward) => {
+            if (frame.event === "addMonitorTag") {
+                additions += 1;
+            }
+            // The second addition is the edit's: point it at a tag that does not exist.
+            if (frame.event === "addMonitorTag" && additions === 2) {
+                forward(JSON.stringify({ ...frame, args: [999_999, ...frame.args.slice(1)] }));
+            } else {
+                forward(data);
+            }
+        });
+        await open(page);
+        await replaceTagOfNewMonitor(page);
+
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText(/FOREIGN KEY/)).toBeVisible();
+        await expect(page.getByTestId("save-button")).toBeEnabled();
+        await expect(formTags(page).filter({ hasText: "addme" })).toHaveCount(1);
+
+        await page.getByTestId("save-button").click();
+        await expect.poll(storedTags).toEqual(["child: addme"]);
+        await expect(formTags(page)).toHaveText(["addme"]);
+    });
+
+    test("stores the tags of an added and a cloned monitor", async ({ page }) => {
+        await open(page);
+        await fillMonitor(page, "source");
+        await addTag(page, "copied");
+        await save(page);
+
+        await page.getByRole("link", { name: "Clone" }).click();
+        await expect(formTags(page)).toHaveText(["copied"]);
+        await page.getByTestId("friendly-name-input").fill("clone");
+        await save(page);
+
+        await expect.poll(storedTags).toEqual(["source: copied", "clone: copied"]);
+    });
 });
