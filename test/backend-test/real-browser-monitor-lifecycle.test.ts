@@ -52,6 +52,7 @@ const testChrome = (...args) => browserRuntime.testChrome(...args);
 const testRemoteBrowser = (...args) => browserRuntime.testRemoteBrowser(...args);
 
 afterEach(async () => {
+    jest.useRealTimers();
     await resetChrome();
     configuredExecutable = "#playwright_chromium";
     chromium.connect.mockReset();
@@ -109,6 +110,15 @@ function monitor(timeout = 30) {
         screenshot_delay: 0,
     });
     return monitor;
+}
+
+/**
+ * Moves the fake clock past the deadline of `monitor(0.1)` once the checks have reached the operation that hangs.
+ * On the real clock, a busy machine passes the deadline before the browser has launched.
+ */
+async function passDeadline(reached) {
+    await reached;
+    jest.advanceTimersByTime(100);
 }
 
 function successfulPage() {
@@ -885,22 +895,29 @@ describe("real-browser monitor lifecycle", () => {
     test.each(["newPage", "goto", "screenshot"])(
         "the whole-check deadline cancels a hung %s operation",
         async (phase) => {
-            const hung = deferred();
+            jest.useFakeTimers();
+            const reached = deferred();
+            const hang = () => {
+                reached.resolve();
+                return new Promise(() => {});
+            };
             const page = successfulPage();
             const context = successfulContext();
             if (phase === "newPage") {
-                context.newPage.mockReturnValue(hung.promise);
+                context.newPage.mockImplementation(hang);
             } else {
-                page[phase].mockReturnValue(hung.promise);
+                page[phase].mockImplementation(hang);
                 context.newPage.mockResolvedValue(page);
             }
             const browser = successfulBrowser({ newContext: mock(async () => context) });
             useBrowser(browser);
             const heartbeat = {};
 
-            const result = await runtimeType()
+            const check = runtimeType()
                 .check(monitor(0.1), heartbeat, { jwtSecret: "test" })
                 .catch((error) => error);
+            await passDeadline(reached.promise);
+            const result = await check;
 
             expect(result).toBeInstanceOf(Error);
             expect(browser.close).toHaveBeenCalledTimes(1);
@@ -969,11 +986,19 @@ describe("real-browser monitor lifecycle", () => {
     });
 
     test("one shared-browser timeout fails peers once and the next check relaunches", async () => {
+        jest.useFakeTimers();
+        const reached = deferred();
         const firstContext = deferred();
         const secondContext = deferred();
         const contexts = [firstContext, secondContext];
         const firstBrowser = successfulBrowser({
-            newContext: mock(() => contexts.shift().promise),
+            newContext: mock(() => {
+                const { promise } = contexts.shift();
+                if (contexts.length === 0) {
+                    reached.resolve();
+                }
+                return promise;
+            }),
         });
         firstBrowser.close.mockImplementation(async () => {
             for (const pending of [firstContext, secondContext]) {
@@ -986,7 +1011,7 @@ describe("real-browser monitor lifecycle", () => {
         const second = monitor(0.1);
         second.id = 2;
 
-        const results = await Promise.all([
+        const checks = Promise.all([
             runtimeType()
                 .check(first, {}, { jwtSecret: "test" })
                 .catch((error) => error),
@@ -994,6 +1019,8 @@ describe("real-browser monitor lifecycle", () => {
                 .check(second, {}, { jwtSecret: "test" })
                 .catch((error) => error),
         ]);
+        await passDeadline(reached.promise);
+        const results = await checks;
         await runtimeType().check(monitor(), {}, { jwtSecret: "test" });
 
         expect(results.every((result) => result instanceof Error)).toBe(true);
@@ -1002,9 +1029,19 @@ describe("real-browser monitor lifecycle", () => {
     });
 
     test("two hundred concurrent deadline races invalidate one shared browser without late success", async () => {
+        jest.useFakeTimers();
+        const reached = deferred();
         const pendingContexts = Array.from({ length: 200 }, () => deferred());
         const queue = [...pendingContexts];
-        const browser = successfulBrowser({ newContext: mock(() => queue.shift().promise) });
+        const browser = successfulBrowser({
+            newContext: mock(() => {
+                const { promise } = queue.shift();
+                if (queue.length === 0) {
+                    reached.resolve();
+                }
+                return promise;
+            }),
+        });
         browser.close.mockImplementation(async () => {
             for (const pending of pendingContexts) {
                 pending.reject(new Error("shared browser closed"));
@@ -1013,7 +1050,7 @@ describe("real-browser monitor lifecycle", () => {
         useBrowser(browser);
         const heartbeats = Array.from({ length: 200 }, () => ({}));
 
-        const results = await Promise.all(
+        const checks = Promise.all(
             heartbeats.map((heartbeat, index) => {
                 const instance = monitor(0.1);
                 instance.id = index + 1;
@@ -1022,6 +1059,8 @@ describe("real-browser monitor lifecycle", () => {
                     .catch((error) => error);
             })
         );
+        await passDeadline(reached.promise);
+        const results = await checks;
 
         expect(results.every((result) => result instanceof Error)).toBe(true);
         expect(heartbeats.every((heartbeat) => heartbeat.status === undefined)).toBe(true);
@@ -1030,6 +1069,8 @@ describe("real-browser monitor lifecycle", () => {
     });
 
     test("a late remote connection is disconnected and never cached after the deadline", async () => {
+        jest.useFakeTimers();
+        const reached = deferred();
         const remote = spyOn(RemoteBrowser, "get").mockResolvedValue({
             id: 7,
             name: "test remote",
@@ -1037,14 +1078,19 @@ describe("real-browser monitor lifecycle", () => {
         });
         const connection = deferred();
         const lateBrowser = successfulBrowser();
-        chromium.connect.mockReturnValue(connection.promise);
+        chromium.connect.mockImplementation(() => {
+            reached.resolve();
+            return connection.promise;
+        });
         const instance = monitor(0.1);
         Object.assign(instance, { remote_browser: 7, user_id: 11 });
         try {
             const check = runtimeType()
                 .check(instance, {}, { jwtSecret: "test" })
                 .catch((error) => error);
-            expect(await settleWithin(check, 150)).toBe(false);
+            await passDeadline(reached.promise);
+            jest.useRealTimers();
+            expect(await settleWithin(check, 50)).toBe(false);
             connection.resolve(lateBrowser);
             const result = await check;
             expect(result).toBeInstanceOf(Error);

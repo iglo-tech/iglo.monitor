@@ -200,10 +200,20 @@ async function captureRealSnmpSession(run) {
     }
 }
 
+/** Waits for the request of a check. A check that ends first, for example at its deadline, will not send one. */
+async function requestOf(result, fixture) {
+    await Promise.race([
+        fixture.requestArrived.promise,
+        result.then((cause) => {
+            throw new Error("The check ended before its request arrived", { cause });
+        }),
+    ]);
+}
+
 async function expectProviderStop(monitor, check, fixture) {
     const result = check().catch((error) => error);
     monitor.activeHeartbeat = result.then(() => {});
-    await fixture.requestArrived.promise;
+    await requestOf(result, fixture);
     const stopping = monitor.stop();
     expect(await settleWithin(stopping, 500)).toBe(true);
     await stopping;
@@ -226,7 +236,7 @@ describe("monitor provider timeout cleanup", () => {
                         .check(snmpMonitor({ port: fixture.port }), {})
                         .catch((error) => error);
                     capture = await created.promise;
-                    await fixture.requestArrived.promise;
+                    await requestOf(result, fixture);
                     await capture.requestRegistered.promise;
 
                     // The 101 tries share the 100 ms budget (1 ms each) instead of each getting all
@@ -284,7 +294,7 @@ describe("monitor provider timeout cleanup", () => {
                 );
                 monitor.activeHeartbeat = result.then(() => {});
                 const capture = await created.promise;
-                await fixture.requestArrived.promise;
+                await requestOf(result, fixture);
 
                 const stopping = monitor.stop();
                 expect(await settleWithin(stopping, 300)).toBe(true);
@@ -402,7 +412,7 @@ describe("monitor provider timeout cleanup", () => {
         const fixture = await createHangingGrpcServer();
         const monitor = new Monitor();
         Object.assign(monitor, {
-            timeout: 0.1,
+            timeout: 1,
             grpcUrl: `127.0.0.1:${fixture.port}`,
             grpcProtobuf: testProto,
             grpcServiceName: "test.TestService",
@@ -414,10 +424,10 @@ describe("monitor provider timeout cleanup", () => {
         });
         const result = new GrpcKeywordMonitorType().check(monitor, {}).catch((error) => error);
         monitor.activeHeartbeat = result.then(() => {});
-        await fixture.requestArrived.promise;
+        await requestOf(result, fixture);
 
         const stopping = monitor.stop();
-        const stoppedByDeadline = await settleWithin(stopping, 500);
+        const stoppedByDeadline = await settleWithin(stopping, 1_500);
         if (!stoppedByDeadline) {
             fixture.server.forceShutdown();
         }
@@ -461,7 +471,7 @@ describe("monitor provider timeout cleanup", () => {
         let stopping;
         let stoppedByDeadline;
         try {
-            await fixture.requestArrived.promise;
+            await requestOf(result, fixture);
             stopping = monitor.stop();
             stoppedByDeadline = await settleWithin(stopping, 1_500);
             if (!stoppedByDeadline) {
