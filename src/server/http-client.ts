@@ -210,11 +210,20 @@ async function fetchWithRedirects(
     let { method, headers, body, signal, ...transport } = init;
     const limit = maxRedirects ?? NATIVE_REDIRECT_LIMIT;
     let crossedOrigin = false;
+    let isAppsScriptResult = false;
 
     for (let redirects = 0; redirects <= limit; redirects++) {
         const response = await fetch(url, { method, headers, body, signal, redirect: "manual", ...transport });
         if (!REDIRECT_STATUSES.has(response.status)) {
             return response;
+        }
+
+        if (isAppsScriptResult) {
+            throw new HttpClientError(
+                "Apps Script redirected instead of returning a result. Check who has access to the web app.",
+                null,
+                "ERR_UNEXPECTED_REDIRECT"
+            );
         }
 
         const location = response.headers.get("location");
@@ -249,7 +258,8 @@ async function fetchWithRedirects(
                 ((response.status === 301 || response.status === 302) &&
                     (maxRedirects !== undefined || method === "POST")))
         ) {
-            const isAppsScriptResult =
+            isAppsScriptResult =
+                isNotification &&
                 response.status === 302 &&
                 url.origin === APPS_SCRIPT_ORIGIN &&
                 target.origin === APPS_SCRIPT_RESULT_ORIGIN;

@@ -84,28 +84,64 @@ test("redacts errors whose properties cannot be assigned", () => {
     });
 });
 
-test("redaction time grows linearly with hostile input", () => {
-    const patterns = [
-        (size: number) => `http://h/?${"!".repeat(size)}x`,
-        (size: number) => `http://h/${")".repeat(size)}x`,
-        (size: number) => "http://".repeat(size / 7),
-        (size: number) => `http://${"@".repeat(size)}`,
-        (size: number) => "http://h/?a ".repeat(size / 12),
-        (size: number) => "h".repeat(size),
-    ];
-    // oxlint-disable-next-line unicorn/consistent-function-scoping -- Only this test uses it.
-    const fastest = (text: string) =>
-        Math.min(
-            ...Array.from({ length: 5 }, () => {
-                const start = performance.now();
-                redactHttpErrorUrls(new Error(text), true);
-                return performance.now() - start;
-            })
-        );
-    for (const pattern of patterns) {
-        const small = fastest(pattern(20_000));
-        const large = fastest(pattern(160_000));
-        // 8 times the input takes about 8 times as long when linear and 64 times when quadratic.
-        expect(large).toBeLessThan(Math.max(small, 0.5) * 32);
+test.each([
+    "http:///fixture-user:fixture-secret@example.test",
+    "http://?key=fixture-secret",
+    "http://#fixture-secret",
+    "http://fixture-user:fixture-secret/rest@example.test",
+    "http://fixture-user:fixture-secret",
+    "http://@/fixture-secret",
+])("replaces the malformed URL %s", (url) => {
+    for (const keepPath of [true, false]) {
+        expect(redactHttpErrorUrls(new Error(`failed "${url}"`), keepPath).message).toBe('failed "[malformed URL]"');
     }
 });
+
+test.each([
+    ["URL must start with http:// or https://", "URL must start with http:// or https://"],
+    ["http://[::1]:80/a?b: refused", "http://[::1]:80/a: refused"],
+    ["http://example.test:80: refused", "http://example.test:80: refused"],
+])("redacts %s to %s", (source, expected) => {
+    expect(redactHttpErrorUrls(new Error(source), true).message).toBe(expected);
+});
+
+test("redacts an errors array that contains itself", () => {
+    const errors: Array<unknown> = [new Error(secretUrl)];
+    errors.push(errors);
+    const redacted = redactHttpErrorUrls(Object.assign(new Error(secretUrl), { errors }), false);
+    expect(redacted.message).toBe("https://example.test:8443");
+    expect(errors).toHaveLength(2);
+    expect(redacted).toMatchObject({ errors: [{ message: "https://example.test:8443" }, {}] });
+});
+
+test("falls back to a copy when an error property throws", () => {
+    const unreadable = {
+        get: () => {
+            throw new Error("fixture accessor");
+        },
+    };
+    const error = Object.defineProperty(Object.assign(new Error(secretUrl), { code: "FIXTURE" }), "cause", unreadable);
+    expect(redactHttpErrorUrls(error, false)).toMatchObject({ message: "https://example.test:8443", code: "FIXTURE" });
+    const withoutMessage = Object.defineProperty(new Error("fixture"), "message", unreadable);
+    expect(redactHttpErrorUrls(withoutMessage, false).message).toBe("HTTP request failed");
+});
+
+// Quadratic code needs about a minute for one of these inputs, and linear code a few milliseconds.
+test.each([
+    ["punctuation in a query", `http://h/?${"!".repeat(200_000)}x`],
+    ["punctuation in a path", `http://h/${")".repeat(200_000)}x`],
+    ["repeated schemes", "http://".repeat(30_000)],
+    ["repeated @", `http://${"@".repeat(200_000)}`],
+    ["repeated colons", `http://${":".repeat(200_000)}x`],
+    ["repeated brackets", `http://${"[".repeat(200_000)}x`],
+    ["many URLs", "http://h/?a ".repeat(17_000)],
+])(
+    "redacts long hostile input quickly: %s",
+    (_name, text) => {
+        const error = new Error(text);
+        const start = performance.now();
+        redactHttpErrorUrls(error, true);
+        expect(performance.now() - start).toBeLessThan(5000);
+    },
+    180_000
+);

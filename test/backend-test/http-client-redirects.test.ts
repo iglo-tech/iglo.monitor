@@ -458,6 +458,24 @@ for (const [name, send] of Object.entries(appsScriptSenders)) {
     });
 }
 
+test.each(["https://accounts.google.com/ServiceLogin", "/macros/other"])(
+    "an Apps Script result that redirects to %s is not a delivery",
+    async (location) => {
+        const calls = mockFetch((url) => {
+            switch (url) {
+                case appsScriptUrl:
+                    return redirect(appsScriptResult);
+                case appsScriptResult:
+                    return redirect(location);
+                default:
+                    return new Response("sign in");
+            }
+        });
+        await expect(appsScriptSenders.webhook()).rejects.toThrow("Check who has access to the web app");
+        expect(calls).toHaveLength(2);
+    }
+);
+
 test("another origin cannot use the Apps Script result redirect", async () => {
     const calls = mockFetch(() => redirect(appsScriptResult));
     await expect(new Webhook({}).send({ webhookURL: "https://example.test/" }, "fixture")).rejects.toThrow(
