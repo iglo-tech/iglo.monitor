@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -8,6 +8,7 @@ import {
     formatBaseline,
     hasNoCheck,
     inheritedStaleRow,
+    main,
     readBaseline,
     readCheck,
     readStrictDirectories,
@@ -19,15 +20,18 @@ const baseline = "scripts/typecheck/baseline.txt";
 const allowances = "scripts/typecheck/revert-allowances.txt";
 const strictList = "scripts/typecheck/strict-directories.txt";
 
+let latestFixture = "";
+let runningCheck: Promise<unknown> = Promise.resolve();
+
 /** A repository whose origin/main is a clean commit that the real ratchet accepts. */
 function fixtureRepository() {
     const cwd = realpathSync(mkdtempSync(join(tmpdir(), "iglo-ratchet-history-")));
+    latestFixture = cwd;
+    // A Git hook sets variables that would point Git at the outer repository.
     const localGitEnv = Bun.spawnSync(["git", "rev-parse", "--local-env-vars"]);
     expect(localGitEnv.exitCode).toBe(0);
-    const env = { ...process.env };
-    for (const name of localGitEnv.stdout.toString().trim().split("\n")) {
-        delete env[name];
-    }
+    const localNames = localGitEnv.stdout.toString().trim().split("\n");
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !localNames.includes(name)));
     const write = (path: string, value: string) => writeFileSync(join(cwd, path), value);
     const git = (...args: string[]) => {
         const result = Bun.spawnSync(["git", ...args], { cwd, env });
@@ -41,16 +45,48 @@ function fixtureRepository() {
         git("commit", "-m", subject);
         return git("rev-parse", "HEAD");
     };
-    const ratchet = resolve(import.meta.dir, "../../scripts/typecheck/ratchet.ts");
-    const check = (args: string[], mainBefore = "") =>
-        Bun.spawnSync([process.execPath, ratchet, ...args], {
-            cwd,
-            env: {
-                ...env,
-                GITHUB_REF: mainBefore ? "refs/heads/main" : "",
-                TYPECHECK_MAIN_BEFORE: mainBefore,
-            },
-        });
+    const ciEnv = (mainBefore: string) => ({
+        ...env,
+        GITHUB_REF: mainBefore ? "refs/heads/main" : "",
+        TYPECHECK_MAIN_BEFORE: mainBefore,
+    });
+    /** Runs the ratchet as `bun run typecheck:ratchet` does. Each start loads TypeScript and the Vue compiler. */
+    const checkFromCommandLine = (...args: string[]) => {
+        const script = resolve(import.meta.dir, "../../scripts/typecheck/ratchet.ts");
+        const { exitCode, stderr } = Bun.spawnSync([process.execPath, script, ...args], { cwd, env: ciEnv("") });
+        return { exitCode, stderr: stderr.toString() };
+    };
+    const checkHere = async (args: Array<"--update">, mainBefore: string) => {
+        if (cwd !== latestFixture) {
+            throw new Error("The test of this fixture has timed out");
+        }
+        const outer = { cwd: process.cwd(), env: process.env };
+        const warnings = spyOn(console, "warn").mockImplementation(() => {});
+        const log = spyOn(console, "log").mockImplementation(() => {});
+        process.chdir(cwd);
+        process.env = ciEnv(mainBefore);
+        try {
+            await main(args.includes("--update"));
+            return { exitCode: 0, stderr: warnings.mock.calls.flat().join("\n") };
+        } catch (error) {
+            return { exitCode: 1, stderr: String(error) };
+        } finally {
+            process.env = outer.env;
+            process.chdir(outer.cwd);
+            warnings.mockRestore();
+            log.mockRestore();
+        }
+    };
+    /**
+     * Runs the same check in this process, which has loaded both already. It changes the directory and the
+     * environment of the process, and a test that timed out keeps running: so checks wait for each other,
+     * and an old test cannot start another one.
+     */
+    const check = (args: Array<"--update"> = [], mainBefore = "") => {
+        const result = runningCheck.then(() => checkHere(args, mainBefore));
+        runningCheck = result.catch(() => {});
+        return result;
+    };
 
     for (const dir of ["scripts/typecheck", "node_modules/vue-tsc/bin", "src"]) {
         mkdirSync(join(cwd, dir), { recursive: true });
@@ -61,7 +97,7 @@ function fixtureRepository() {
     git("config", "user.email", "fixture@example.test");
     write(".gitignore", "node_modules/\n");
     write("node_modules/vue-tsc/bin/vue-tsc.js", 'console.log("Total time: 0.01s");');
-    const config = '{"compilerOptions":{"types":[]},"include":["src/**/*.ts"]}';
+    const config = '{"compilerOptions":{"types":[],"lib":["es5"]},"include":["src/**/*.ts"]}';
     write("tsconfig.json", config);
     write("tsconfig-backend.json", config);
     write("src/clean.ts", "export {};\n");
@@ -71,7 +107,13 @@ function fixtureRepository() {
     write(strictList, "");
     const clean = commit("Clean main");
     git("update-ref", "refs/remotes/origin/main", clean);
-    return { cwd, write, git, commit, check, clean };
+    return { cwd, write, git, commit, check, checkFromCommandLine, clean };
+}
+
+/** The message of a check that must fail. */
+function failure({ exitCode, stderr }: { exitCode: number; stderr: string }) {
+    expect(exitCode).toBe(1);
+    return stderr;
 }
 
 describe("typecheck ratchet", () => {
@@ -212,13 +254,40 @@ describe("typecheck ratchet", () => {
         ]);
     });
 
-    test("drops a strict list entry only for a deletion or a validated restoration", () => {
+    test("reports the result on the command line", () => {
+        const { cwd, write, checkFromCommandLine } = fixtureRepository();
+        try {
+            expect(checkFromCommandLine()).toEqual({ exitCode: 0, stderr: "" });
+            write("src/clean.ts", "// @ts-nocheck\nexport {};\n");
+            expect(checkFromCommandLine()).toEqual({
+                exitCode: 1,
+                stderr: "typecheck ratchet: src/clean.ts: remove the @ts-nocheck directive.\n",
+            });
+        } finally {
+            rmSync(cwd, { recursive: true, force: true });
+        }
+    }, 30_000);
+
+    test("regenerates the baseline on the command line", async () => {
+        const { cwd, write, git, commit, checkFromCommandLine } = fixtureRepository();
+        try {
+            for (const file of ["src/clean.ts", "src/legacy.ts"]) {
+                write(file, "// @ts-nocheck\nexport {};\n");
+            }
+            write(baseline, "src/clean.ts\t0\tnocheck\nsrc/legacy.ts\t0\tnocheck\n");
+            git("update-ref", "refs/remotes/origin/main", commit("Legacy code"));
+            git("switch", "-c", "fix");
+            write("src/clean.ts", "export {};\n");
+            expect(checkFromCommandLine("--update")).toEqual({ exitCode: 0, stderr: "" });
+            expect(await Bun.file(join(cwd, baseline)).text()).toBe("src/legacy.ts\t0\tnocheck\n");
+        } finally {
+            rmSync(cwd, { recursive: true, force: true });
+        }
+    }, 30_000);
+
+    test("drops a strict list entry only for a deletion or a validated restoration", async () => {
         const { cwd, write, git, commit, check } = fixtureRepository();
         const legacy = "// @ts-nocheck\nexport const legacy: number = 1;\n";
-        const failure = (result: ReturnType<typeof check>) => {
-            expect(result.exitCode).toBe(1);
-            return result.stderr.toString();
-        };
         const branch = (name: string, from: string) => git("switch", "-c", name, from);
 
         try {
@@ -236,20 +305,20 @@ describe("typecheck ratchet", () => {
             branch("removal", rewrite);
             write(strictList, "");
             commit("Drop the entry");
-            expect(failure(check([]))).toContain("keep 'src/done'");
+            expect(failure(await check())).toContain("keep 'src/done'");
 
             write(allowances, `${"0".repeat(40)}\tsrc/done/b.ts\n`);
             const forged = commit("Name a commit that does not exist");
-            expect(failure(check([]))).toContain("keep 'src/done'");
+            expect(failure(await check())).toContain("keep 'src/done'");
             git("update-ref", "refs/remotes/origin/main", forged);
-            expect(failure(check(["--update"], rewrite))).toContain("keep 'src/done'");
+            expect(failure(await check(["--update"], rewrite))).toContain("keep 'src/done'");
             git("update-ref", "refs/remotes/origin/main", rewrite);
 
             branch("restoration", rewrite);
             git("revert", "--no-edit", rewrite);
             write(allowances, `${rewrite}\tsrc/done/a.ts\n`);
             commit("Allow the restored debt");
-            expect(check([]).stderr.toString()).toBe("");
+            expect(await check()).toEqual({ exitCode: 0, stderr: "" });
 
             branch("rename", rewrite);
             mkdirSync(join(cwd, "src/moved"));
@@ -257,18 +326,18 @@ describe("typecheck ratchet", () => {
             git("mv", "src/done/b.ts", "src/moved/b.ts");
             write(strictList, "src/moved/a.ts\n");
             commit("Move the directory, list one file");
-            expect(failure(check([]))).toContain("list 'src/moved/b.ts', renamed from the strict 'src/done/b.ts'");
+            expect(failure(await check())).toContain("list 'src/moved/b.ts', renamed from the strict 'src/done/b.ts'");
             write(strictList, "src/moved\n");
             commit("List the new directory");
-            expect(check([]).exitCode).toBe(0);
+            expect((await check()).exitCode).toBe(0);
 
             branch("move-out", rewrite);
             git("mv", "src/done/b.ts", "src/done/c.ts");
             commit("Rename inside the listed directory");
-            expect(check([]).exitCode).toBe(0);
+            expect((await check()).exitCode).toBe(0);
             git("mv", "src/done/c.ts", "src/b.ts");
             commit("Move a file out of the listed directory");
-            expect(failure(check([]))).toContain("list 'src/b.ts', renamed from the strict 'src/done/b.ts'");
+            expect(failure(await check())).toContain("list 'src/b.ts', renamed from the strict 'src/done/b.ts'");
 
             branch("files", rewrite);
             write(strictList, "src/done\nsrc/clean.ts\n");
@@ -276,23 +345,23 @@ describe("typecheck ratchet", () => {
             git("update-ref", "refs/remotes/origin/main", locked);
             write("src/clean.ts", "// @ts-nocheck\nexport {};\n");
             write(baseline, "src/clean.ts\t0\tnocheck\n");
-            expect(failure(check(["--update"]))).toContain("src/clean.ts: remove the @ts-nocheck");
+            expect(failure(await check(["--update"]))).toContain("src/clean.ts: remove the @ts-nocheck");
             git("restore", ".");
             write(strictList, "src/done\n");
-            expect(failure(check([]))).toContain("keep 'src/clean.ts'");
+            expect(failure(await check())).toContain("keep 'src/clean.ts'");
             git("mv", "src/clean.ts", "src/renamed.ts");
-            expect(failure(check([]))).toContain("list 'src/renamed.ts'");
+            expect(failure(await check())).toContain("list 'src/renamed.ts'");
             write(strictList, "src/done\nsrc/renamed.ts\n");
-            expect(check([]).exitCode).toBe(0);
+            expect((await check()).exitCode).toBe(0);
             git("rm", "-f", "src/renamed.ts");
             write(strictList, "src/done\n");
-            expect(check([]).exitCode).toBe(0);
+            expect((await check()).exitCode).toBe(0);
         } finally {
             rmSync(cwd, { recursive: true, force: true });
         }
     }, 30_000);
 
-    test("revert allowances cannot mint debt before a branch or CI ceiling", () => {
+    test("revert allowances cannot mint debt before a branch or CI ceiling", async () => {
         const file = "src/legacy.ts";
         const row = `${file}\t0\tnocheck\n`;
         const { cwd, write, git, commit, check, clean } = fixtureRepository();
@@ -308,14 +377,14 @@ describe("typecheck ratchet", () => {
             git("revert", "--no-edit", deletion);
             write(allowances, `${deletion}\t${file}\n`);
             const forged = commit("Claim revert allowance");
-            const branch = check([]);
+            const branch = await check();
             expect(branch.exitCode).toBe(1);
-            expect(branch.stderr.toString()).toContain(`${file}: remove the @ts-nocheck`);
+            expect(branch.stderr).toContain(`${file}: remove the @ts-nocheck`);
             git("switch", "--detach", forged);
             git("update-ref", "refs/remotes/origin/main", forged);
-            const ci = check(["--update"], clean);
+            const ci = await check(["--update"], clean);
             expect(ci.exitCode).toBe(1);
-            expect(ci.stderr.toString()).toContain(`${file}: remove the @ts-nocheck`);
+            expect(ci.stderr).toContain(`${file}: remove the @ts-nocheck`);
             expect(git("status", "--porcelain")).toBe("");
 
             git("update-ref", "refs/remotes/origin/main", clean);
@@ -331,11 +400,11 @@ describe("typecheck ratchet", () => {
             git("revert", "--no-edit", fix);
             write(allowances, `${fix}\t${file}\n`);
             commit("Record exact revert allowance");
-            expect(check([]).exitCode).toBe(0);
+            expect((await check()).exitCode).toBe(0);
             git("switch", "main");
             git("merge", "--no-ff", "--no-edit", "legitimate-revert");
             git("update-ref", "refs/remotes/origin/main", git("rev-parse", "HEAD"));
-            expect(check([], fix).exitCode).toBe(0);
+            expect((await check([], fix)).exitCode).toBe(0);
 
             // A commit inside a merged branch adds and removes debt that main never carried.
             git("switch", "-c", "add-and-delete");
@@ -353,9 +422,9 @@ describe("typecheck ratchet", () => {
             write(allowances, `${fix}\t${file}\n${inner}\tsrc/inner.ts\n`);
             write(baseline, git("show", `${inner}^1:${baseline}`) + "\n");
             commit("Claim debt from inside a merged branch");
-            const sidestepped = check([]);
+            const sidestepped = await check();
             expect(sidestepped.exitCode).toBe(1);
-            expect(sidestepped.stderr.toString()).toContain("first-parent history of origin/main");
+            expect(sidestepped.stderr).toContain("first-parent history of origin/main");
 
             git("switch", "-c", "merge-main", fix);
             write(file, "export const retained: number = 1;\n");
@@ -363,7 +432,7 @@ describe("typecheck ratchet", () => {
             git("merge", "--no-commit", "--no-ff", "-s", "ours", "main");
             write(allowances, `${fix}\t${file}\n`);
             commit("Merge main while retaining the typed version");
-            expect(check([]).exitCode).toBe(0);
+            expect((await check()).exitCode).toBe(0);
         } finally {
             rmSync(cwd, { recursive: true, force: true });
         }
