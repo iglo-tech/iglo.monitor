@@ -424,9 +424,7 @@ describe("HTTP monitors", () => {
             url: "http://www.example.com/",
             domainExpiryNotification: true,
         });
-        // Bug #242: the date is off by the offset of the server's time zone. The fix makes this `expiry` itself.
-        const shifted = new Date(expiry.getTime() - 9 * 3_600_000).toISOString();
-        expect(await client.next(domain.mark, "domainInfo")).toEqual([domain.id, 100, shifted]);
+        expect(await client.next(domain.mark, "domainInfo")).toEqual([domain.id, 100, expiry.toISOString()]);
         expect(server.query("SELECT domain, last_expiry_notification_sent FROM domain_expiry")).toEqual([
             { domain: "example.com", last_expiry_notification_sent: null },
         ]);

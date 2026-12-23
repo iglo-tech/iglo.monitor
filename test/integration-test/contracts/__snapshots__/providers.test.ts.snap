@@ -4357,7 +4357,7 @@ exports[`the requests for a test message, a down alert and an up alert fluxer 1`
               },
               {
                 "name": "Went Offline",
-                "value": "<t:<seconds, -9 h off>:F>",
+                "value": "<t:<seconds>:F>",
               },
               {
                 "name": "Time (Asia/Tokyo)",
@@ -4428,7 +4428,7 @@ exports[`the requests for a test message, a down alert and an up alert fluxer 1`
               },
               {
                 "name": "Went Offline",
-                "value": "<t:<seconds, -9 h off>:F>",
+                "value": "<t:<seconds>:F>",
               },
               {
                 "name": "Downtime Duration",
