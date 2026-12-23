@@ -31,6 +31,26 @@ const onSignal = (listener: (signal: string, exitCode: number) => void) =>
         }
     });
 
+/**
+ * Disposes the services and ends the process with code 0 when a signal comes before `runApp` handles signals.
+ * Returns a function that removes the listeners.
+ */
+export function exitOnEarlySignal(dispose: () => Promise<void>) {
+    const listeners = Object.keys(SIGNAL_EXIT_CODES).map((signal) => {
+        const listener = () => {
+            log.info("server", `Called signal: ${signal}`);
+            void dispose().finally(() => process.exit(0));
+        };
+        process.once(signal, listener);
+        return { signal, listener };
+    });
+    return () => {
+        for (const { signal, listener } of listeners) {
+            process.off(signal, listener);
+        }
+    };
+}
+
 // The only place that sees every failure, also one that follows an interruption or comes from a
 // finalizer. A stop requested by a signal is a success, not exit code 130.
 const teardown: Teardown = (exit, onExit) => {

@@ -74,9 +74,26 @@ describe("AppConfig", () => {
     });
 });
 
-test("DataDirectory.create fails when --data-dir has no value", async () => {
+test.each(["host", "port", "ssl-key", "cloudflared-token"])("--%s without a value", async (name) => {
+    const { hostname, port, tls, cloudflaredToken } = await read({ [name]: true }, { PORT: "81" });
+    const values = {
+        host: hostname,
+        port,
+        "ssl-key": tls.sslKey,
+        "cloudflared-token": cloudflaredToken && Redacted.value(cloudflaredToken),
+    };
+
+    expect(values).toEqual({
+        host: name === "host" ? "true" : undefined,
+        port: 81,
+        "ssl-key": name === "ssl-key" ? true : undefined,
+        "cloudflared-token": name === "cloudflared-token" ? true : undefined,
+    });
+});
+
+test("DataDirectory fails when --data-dir has no value", async () => {
     const result = await Effect.runPromise(
-        DataDirectory.use(({ create }) => create).pipe(
+        DataDirectory.useSync(({ paths }) => paths).pipe(
             Effect.provide(DataDirectory.layer.pipe(Layer.provide(layerFrom({ "data-dir": true }, {})))),
             Effect.flip
         )

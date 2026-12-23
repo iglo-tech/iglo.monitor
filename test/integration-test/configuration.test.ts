@@ -21,6 +21,13 @@ const unset = {
     IGLO_MONITOR_HOST: undefined,
     IGLO_MONITOR_PORT: undefined,
     DATA_DIR: undefined,
+    SSL_KEY: undefined,
+    SSL_CERT: undefined,
+    SSL_KEY_PASSPHRASE: undefined,
+    IGLO_MONITOR_SSL_KEY: undefined,
+    IGLO_MONITOR_SSL_CERT: undefined,
+    IGLO_MONITOR_SSL_KEY_PASSPHRASE: undefined,
+    IGLO_MONITOR_HIDE_LOG: undefined,
     IGLO_MONITOR_WS_ORIGIN_CHECK: undefined,
     IGLO_MONITOR_IS_CONTAINER: undefined,
     IGLO_MONITOR_CLOUDFLARED_TOKEN: undefined,
@@ -187,6 +194,46 @@ describe("data directory", () => {
     );
 });
 
+test.concurrent(
+    "--data-dir without a value stops the start before anything is written",
+    async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-no-value-"));
+        fs.symlinkSync(path.join(projectRoot, "dist"), path.join(directory, "dist"));
+        fs.mkdirSync(path.join(directory, "true"));
+        await using server = spawnServer(directory, [`--port=${freePort()}`, "--data-dir"], {
+            cwd: directory,
+            env: unset,
+        });
+
+        expect(await server.exit()).toBe(1);
+        expect(server.output.text).toContain("The server did not start: --data-dir needs a value.");
+        expect(fs.readdirSync(directory).sort()).toEqual(["dist", "true"]);
+        expect(fs.readdirSync(path.join(directory, "true"))).toEqual([]);
+    },
+    timeout
+);
+
+// The executable never runs in development mode.
+test.concurrent.skipIf(isBinary).each(["SIGTERM", "SIGINT"] as const)(
+    "%s while the server looks up the branch exits with 0",
+    async (signal) => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-early-signal-"));
+        fs.symlinkSync(path.join(projectRoot, "dist"), path.join(directory, "dist"));
+        const started = path.join(directory, "git-started");
+        const PATH = withPrograms(directory, { git: `touch "${started}"; sleep 1; echo main` });
+        await using server = spawnServer(directory, [`--port=${freePort()}`], {
+            cwd: directory,
+            env: { ...unset, NODE_ENV: "development", PATH },
+        });
+        await waitForFile(started);
+        server.child.kill(signal);
+
+        expect(await server.exit()).toBe(0);
+        expect(server.output.text).toContain(`Called signal: ${signal}`);
+    },
+    timeout
+);
+
 describe("demo mode", () => {
     test.concurrent(
         "raises a shorter interval to 20 seconds",
@@ -332,6 +379,25 @@ describe("environment", () => {
             });
 
             expect((await waitForFile(file)).split(/\s+/)).toContain(token);
+        },
+        timeout
+    );
+
+    test.concurrent(
+        "a token option without a value is stored as true, not as a text",
+        async () => {
+            const { directory, databasePath } = createDataDirectory();
+            const PATH = withPrograms(directory, { cloudflared: "exit 0" });
+            await using server = startServer(directory, freePort(), {
+                args: ["--cloudflared-token"],
+                env: { ...unset, PATH },
+            });
+            await server.waitFor("Start cloudflared");
+
+            const db = new Database(databasePath, { readonly: true });
+            const row = db.query("SELECT value FROM setting WHERE key = 'cloudflaredTunnelToken'").get();
+            db.close();
+            expect(row).toEqual({ value: "true" });
         },
         timeout
     );

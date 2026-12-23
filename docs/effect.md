@@ -38,10 +38,11 @@ Importing `{ Effect } from "effect"` loads every module, which costs memory and 
 ## Runtime and interop
 
 - [`app-runtime.ts`](../src/server/app-runtime.ts) is the only composition root: one `ManagedRuntime`. Add new layers
-  there. Nothing else calls `ManagedRuntime.make`.
+  there. Only the scripts in `scripts/admin/` make a small runtime of their own.
 - [`app-lifecycle.ts`](../src/server/app-lifecycle.ts) runs the process: see [exit codes](#exit-codes).
-- The layers are built **before** the server creates its data directory (`DataDirectory.create`) and opens and migrates the database. Until #110
-  moves the connection into a layer, a layer must not query `kuma.db` while it is built, nor start work that does.
+- The layers are built **before** the server creates its data directory (`DataDirectory.create`) and opens and migrates
+  the database. Until #110 moves the connection into a layer, a layer must not query `kuma.db` while it is built, nor
+  start work that does.
 - **Promise code calling Effect:** pass it the `AppRuntime` and call
   `runtime.runPromise(DataRetention.use((retention) => retention.clearOldData))`. Do this only at the edge that is not
   rewritten yet. `Effect.runPromise`, `runSync` and `runFork` appear only in tests,
@@ -185,6 +186,7 @@ Reconsider it when the Promise store is gone (#112, #114, #115).
 | Event                                                      | Result                                                |
 | ---------------------------------------------------------- | ----------------------------------------------------- |
 | SIGINT or SIGTERM                                          | Stops the server, disposes the services, exits with 0 |
+| The same before the server starts                          | Disposes the services, exits with 0                   |
 | Another signal while stopping, the same or a different one | Exits at once: 130 for SIGINT, 143 for SIGTERM        |
 | The server cannot start listening                          | Logs the cause, stops what had started, exits with 1  |
 | Later start work fails (monitors, jobs, tunnel)            | Logs the cause and keeps running                      |
@@ -204,7 +206,7 @@ These reads stay outside:
 | `NODE_ENV` in `runtime-flags.ts`                                             | The build replaces the literal. `Config` would let the environment open the `/_e2e` routes of the executable |
 | The defaults set in `runtime-flags.ts`                                       | Child processes inherit them                                                                                 |
 | `process-helper.ts`                                                          | Passes the environment on to child processes                                                                 |
-| `logger.ts`, `time-logger.ts`                                                | Until the logging part of #111                                                                               |
+| `logger.ts`, `time-logger.ts`, `TIMELOGGER` in `tls-cert.ts`                 | Until the logging part of #111                                                                               |
 | Windows browser paths, `notification_proxy`, the test hooks of `tls-cert.ts` | Until the rewrite of these modules (#113, #117)                                                              |
 
 Two groups of embedded files are also still read outside a service. #116 moves the frontend files, which

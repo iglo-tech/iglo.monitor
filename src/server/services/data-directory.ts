@@ -55,19 +55,22 @@ export class DataDirectory extends Context.Service<
     DataDirectory,
     { readonly paths: DataPaths; readonly create: Effect.Effect<void, DataDirectoryError> }
 >()("iglo.monitor/services/DataDirectory") {
-    /** Building it only decides on the paths. The server creates the directory when it starts. */
+    /**
+     * Building it only decides on the paths, and fails when `--data-dir` has no value. The server creates the
+     * directory when it starts.
+     */
     static readonly layer = Layer.effect(
         DataDirectory,
         Effect.gen(function* () {
             const { dataDir: chosen } = yield* AppConfig;
+            if (typeof chosen === "boolean") {
+                return yield* new DataDirectoryError({ message: "--data-dir needs a value." });
+            }
             const fallback = isCompiledBinary() ? defaultDataDir() : "./data/";
-            const dataDir = chosen === undefined ? ((yield* branchDataDir) ?? fallback) : String(chosen);
+            const dataDir = chosen === undefined ? ((yield* branchDataDir) ?? fallback) : chosen;
             const paths = dataPathsIn(dataDir);
 
             const create = Effect.gen(function* () {
-                if (typeof chosen === "boolean") {
-                    return yield* new DataDirectoryError({ message: "--data-dir needs a value." });
-                }
                 yield* Effect.try({
                     try: () => {
                         for (const directory of [paths.dataDir, paths.screenshotDir, paths.dockerTlsDir]) {

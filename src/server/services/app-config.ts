@@ -24,7 +24,7 @@ export interface AppConfigValues {
     readonly demoMode: boolean;
     readonly testMode: boolean;
     readonly disableFrameSameOrigin: boolean;
-    readonly cloudflaredToken: Redacted.Redacted<string> | undefined;
+    readonly cloudflaredToken: Redacted.Redacted<string | true> | undefined;
     readonly bypassWebSocketOriginCheck: boolean;
     readonly allowAnyChromeExecutable: boolean;
     /** Only the value 1 is reported to clients as a container. */
@@ -96,7 +96,7 @@ export class AppConfig extends Context.Service<AppConfig, AppConfigValues>()("ig
                     disableFrameSameOrigin:
                         env.IGLO_MONITOR_DISABLE_FRAME_SAMEORIGIN !== undefined ||
                         Boolean(args["disable-frame-sameorigin"]),
-                    cloudflaredToken: cloudflaredToken ? Redacted.make(String(cloudflaredToken)) : undefined,
+                    cloudflaredToken: cloudflaredToken ? Redacted.make(cloudflaredToken) : undefined,
                     bypassWebSocketOriginCheck: env.IGLO_MONITOR_WS_ORIGIN_CHECK === "bypass",
                     allowAnyChromeExecutable:
                         Boolean(args["allow-all-chrome-exec"]) || env.IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC === "1",
