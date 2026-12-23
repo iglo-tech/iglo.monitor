@@ -1,10 +1,13 @@
 /* oxlint-disable typescript/await-thenable -- Bun's types do not say that a `rejects` matcher returns a promise. */
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createServer } from "node:https";
 import type { TLSSocket } from "node:tls";
 import { request } from "@/server/http-client";
 import { checkHttpMonitor } from "@/server/monitor-http";
+import { DockerHost } from "@/server/docker";
 import Webhook from "@/server/notification-providers/webhook";
 
 const headers = {
@@ -385,7 +388,7 @@ test("webhook rejects a cross-origin 307 before sending its payload to the desti
 
 for (const status of [301, 302, 303]) {
     test(`webhook does not treat the GET after a ${status} as successful delivery`, async () => {
-        const received: string[] = [];
+        const received: Array<string> = [];
         const url = serve(async (req) => {
             received.push(req.method);
             await req.text();
@@ -412,3 +415,59 @@ for (const status of [307, 308]) {
         expect(await new Webhook({}).send({ webhookURL: url.href }, "fixture")).toBe("Sent Successfully.");
     });
 }
+
+test.each(["file:///fixture", "DaTa:text/plain,fixture", "S3://fixture/object"])(
+    "refuses %s as the initial URL",
+    async (url) => {
+        await expect(request({ url })).rejects.toMatchObject({
+            code: "ERR_INVALID_HTTP_URL",
+            message: "Request URL must use HTTP or HTTPS",
+        });
+    }
+);
+
+for (const maxRedirects of [2, undefined]) {
+    test.each(["FiLe:///fixture", "DaTa:text/plain,fixture", "s3://fixture/object", "S3://fixture/object"])(
+        `refuses %s as a redirect target (limit ${maxRedirects})`,
+        async (location) => {
+            const url = serve(() => redirect(location));
+            await expect(request({ url: url.href, maxRedirects })).rejects.toMatchObject({
+                code: "ERR_INVALID_REDIRECT",
+                message: "Redirect URL must use HTTP or HTTPS",
+            });
+        }
+    );
+}
+
+test("accepts mixed-case HTTP in initial and redirect URLs", async () => {
+    const url = serve((req) => {
+        if (new URL(req.url).pathname === "/") {
+            const target = new URL("/final", req.url);
+            return redirect(target.href.replace(/^http:/, "hTtP:"));
+        }
+        return new Response("ok");
+    });
+    const response = await request({ url: url.href.replace(/^http:/, "HtTp:") });
+    expect(response.data).toBe("ok");
+});
+
+test("Docker Unix socket requests use an HTTP URL", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "iglo-docker-http-"));
+    const socketPath = join(dir, "docker.sock");
+    const server = Bun.serve({
+        unix: socketPath,
+        fetch: () => Response.json([{ ImageID: "fixture" }]),
+    });
+    try {
+        expect(await DockerHost.testDockerHost({ dockerType: "socket", dockerDaemon: socketPath })).toBe(1);
+    } finally {
+        await server.stop(true);
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test("Docker TCP daemon addresses are converted to HTTP before resolving a relative URL", async () => {
+    const url = serve((req) => new Response(new URL(req.url).pathname));
+    const baseURL = DockerHost.patchDockerURL(url.href.replace(/^http:/, "tcp:"));
+    expect((await request({ baseURL, url: "/containers/json" })).data).toBe("/containers/json");
+});

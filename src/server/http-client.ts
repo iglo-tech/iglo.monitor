@@ -63,29 +63,22 @@ class HttpClientError extends Error {
     }
 }
 
-function appendParams(url: string, params: HttpClientOptions["params"]) {
-    if (!params) {
-        return url;
-    }
-    const parsed = new URL(url);
-    for (const [key, value] of Object.entries(params)) {
-        if (value !== undefined && value !== null) {
-            parsed.searchParams.set(key, String(value));
-        }
-    }
-    return parsed.toString();
+export function isHttpUrl(url: URL): boolean {
+    return url.protocol === "http:" || url.protocol === "https:";
 }
 
-function resolveRequestUrl(options: HttpClientOptions) {
-    let url = options.url ?? "";
-
-    if (options.baseURL && url && !/^https?:\/\//.test(url)) {
-        url = new URL(url, options.baseURL).toString();
-    } else if (options.baseURL && !url) {
-        url = options.baseURL;
+function resolveRequestUrl(options: HttpClientOptions): URL {
+    const input = options.url || options.baseURL || "";
+    const url = URL.parse(input, options.baseURL);
+    if (!url || !isHttpUrl(url)) {
+        throw new HttpClientError("Request URL must use HTTP or HTTPS", null, "ERR_INVALID_HTTP_URL");
     }
-
-    return appendParams(url, options.params);
+    for (const [key, value] of Object.entries(options.params ?? {})) {
+        if (value !== undefined && value !== null) {
+            url.searchParams.set(key, String(value));
+        }
+    }
+    return url;
 }
 
 function normalizeBody(body: unknown, headers: Headers): RequestInit["body"] {
@@ -182,7 +175,7 @@ const NATIVE_REDIRECT_LIMIT = 126; // Last redirect count followed by Bun 1.5.0.
 const ORIGIN_CREDENTIAL_HEADERS = ["Authorization", "Cookie", "Proxy-Authorization"];
 
 async function fetchWithRedirects(
-    url: string,
+    url: URL,
     init: BunFetchRequestInit & { method: string; headers: Headers },
     crossOriginHeaders: Headers,
     maxRedirects: number | undefined,
@@ -245,18 +238,15 @@ async function fetchWithRedirects(
             }
         }
 
-        let target: URL;
-        try {
-            target = new URL(location, url);
-        } catch {
+        const target = URL.parse(location, url);
+        if (!target) {
             throw new HttpClientError("Invalid redirect URL", null, "ERR_INVALID_REDIRECT");
         }
-
-        if (target.protocol !== "http:" && target.protocol !== "https:") {
-            throw new HttpClientError("Unsupported redirect URL protocol", null, "ERR_INVALID_REDIRECT");
+        if (!isHttpUrl(target)) {
+            throw new HttpClientError("Redirect URL must use HTTP or HTTPS", null, "ERR_INVALID_REDIRECT");
         }
 
-        if (target.origin !== new URL(url).origin) {
+        if (target.origin !== url.origin) {
             if (body !== null && body !== undefined && body !== "") {
                 throw new HttpClientError(
                     "Cross-origin redirect would resend the request body",
@@ -279,7 +269,7 @@ async function fetchWithRedirects(
             target.username = "";
             target.password = "";
         }
-        url = target.href;
+        url = target;
     }
 
     throw new HttpClientError("max redirects exceeded", null, "ERR_FR_TOO_MANY_REDIRECTS");
