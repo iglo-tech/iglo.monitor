@@ -349,7 +349,7 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
         if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
             throw new HttpClientError(`timeout of ${timeout}ms exceeded`, null, "ECONNABORTED");
         }
-        throw error instanceof Error ? redactHttpErrorUrls(error) : error;
+        throw error instanceof Error ? redactHttpErrorUrls(error, !isNotification) : error;
     }
 
     const result: HttpClientResponse = {
@@ -375,7 +375,8 @@ const request = (options: HttpClientOptions) => send(options, false);
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Parsed on use, until #117 rewrites the providers.
 const untypedUrl = (url: unknown) => url as string;
 
-// For notification providers: a redirect must not drop the payload.
+// For notification providers: a redirect must not drop the payload, and errors omit URL paths, which often
+// contain a token. Monitors that report on a user's URL call request().
 const verb =
     (method: string) =>
     (url: unknown, data?: unknown, options: HttpClientOptions = {}) =>

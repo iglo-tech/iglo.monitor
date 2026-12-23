@@ -34,6 +34,10 @@ The following applies to all notification providers that send over HTTP, not onl
 - Google Apps Script is the exception. It processes the POST and then redirects from `https://script.google.com` to its result on `https://script.googleusercontent.com`. Google Sheets notifications and webhooks that point to Apps Script follow that redirect, without configured headers or the payload, and fail if the result is an error.
 - A server address in the form `name:port`, such as `localhost:8088/push`, is treated as `http://`. Any other address needs `http://` or `https://`.
 
+### Error messages
+
+Errors from HTTP requests omit credentials, query strings, and fragments from URLs. Notification errors also omit the path, because it often contains a token. Monitor errors keep the path. Messages stored by earlier versions are not changed.
+
 ## Maintenance
 
 Open **Maintenance** from the profile menu to create a maintenance window. Choose the affected monitors, schedule, duration, and timezone. Maintenance windows can be paused, edited, or deleted from the same screen.

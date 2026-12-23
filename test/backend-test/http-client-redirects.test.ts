@@ -566,7 +566,6 @@ test("a PUT redirected to a GET is not a delivery either", async () => {
 
 test("a cross-origin redirect restores the default User-Agent", async () => {
     httpClient.setDefaults({ headers: { "User-Agent": "fixture-default" } });
-    cleanups.push(() => httpClient.setDefaults({ headers: {} }));
     const seen: Array<string | null> = [];
     const destination = serve((req) => {
         seen.push(req.headers.get("user-agent"));

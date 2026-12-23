@@ -1,49 +1,65 @@
-const HTTP_URL = /https?:\/\/[^\s"<>`\\]+/gi;
-const URL_PARTS = /^(https?:\/\/)([^/?#]+)([^?#]*)/i;
+const HTTP_URL = /https?:\/\/[^\s"<>]+/gi;
+const URL_PARTS = /^(https?:\/\/)([^/?#\\]+)([^?#]*)/i;
+const TRAILING_PUNCTUATION = "),.;!'`\\";
 
-function redactPath(path: string, host: string) {
-    if (host === "hooks.slack.com" || host === "hooks.slack-gov.com") {
-        return path.replace(/^\/services\/(?:[^/]+\/){2}[^/]+/, "/services/[redacted]");
-    }
-    if (host === "api.telegram.org" || host === "tapi.bale.ai") {
-        return path.replace(/\/bot[^/]+(?=\/|$)/, "/bot[redacted]");
-    }
-    if (host === "push.spug.cc") {
-        return path.replace(/^\/send\/[^/]+/, "/send/[redacted]");
-    }
-    if (host === "rest.gtx-messaging.net") {
-        return path.replace(/^\/smsc\/sendsms\/[^/]+/, "/smsc/sendsms/[redacted]");
-    }
-    return path
-        .replace(/\/bot\d+(?::|%3a)[\w-]+(?=\/|$)/i, "/bot[redacted]")
-        .replace(/(\/api\/(?:v\d+\/)?webhooks\/\d+\/)[^/]+/i, "$1[redacted]")
-        .replace(/(\/apps\/spreed\/api\/v\d+\/bot\/)[^/]+/i, "$1[redacted]");
-}
-
-function redactHttpUrls(text: string): string {
-    return text.replace(HTTP_URL, (candidate) => {
-        const url = candidate.replace(/[),.;!']+$/, "");
-        const parts = URL_PARTS.exec(url);
+function redactHttpUrls(text: string, keepPath: boolean): string {
+    return text.replaceAll(HTTP_URL, (candidate) => {
+        let end = candidate.length;
+        while (end > 0 && TRAILING_PUNCTUATION.includes(candidate[end - 1])) {
+            end--;
+        }
+        const parts = URL_PARTS.exec(candidate.slice(0, end));
         if (!parts) {
             return candidate;
         }
         const [, scheme, authority, path] = parts;
         const hostAndPort = authority.slice(authority.lastIndexOf("@") + 1);
-        const host =
-            URL.parse(scheme + hostAndPort)
-                ?.hostname.toLowerCase()
-                .replace(/\.$/, "") ?? "";
-        return scheme + hostAndPort + redactPath(path, host) + candidate.slice(url.length);
+        return scheme + hostAndPort + (keepPath ? path : "") + candidate.slice(end);
     });
 }
 
-export function redactHttpErrorUrls(error: Error): Error {
-    error.message = redactHttpUrls(error.message);
-    if (typeof error.stack === "string") {
-        error.stack = redactHttpUrls(error.stack);
+const REDACTED_KEYS = ["message", "stack", "path", "cause", "errors"];
+
+// oxlint-disable-next-line quality/no-reflect-get, quality/no-unknown-returns -- Any field of an error is redacted by its run-time type.
+const readField = (error: Error, key: string): unknown => Reflect.get(error, key);
+
+function canReplace(error: Error, key: string): boolean {
+    const own = Object.getOwnPropertyDescriptor(error, key);
+    return own ? Boolean(own.configurable) : Object.isExtensible(error);
+}
+
+// oxlint-disable-next-line quality/no-unknown-returns -- Returns a value of the kind it gets, without the URL details.
+function redactValue(value: unknown, keepPath: boolean, seen: Map<Error, Error>): unknown {
+    if (typeof value === "string") {
+        return redactHttpUrls(value, keepPath);
     }
-    if ("path" in error && typeof error.path === "string") {
-        error.path = redactHttpUrls(error.path);
+    if (value instanceof Error) {
+        return redactError(value, keepPath, seen);
     }
-    return error;
+    return Array.isArray(value) ? value.map((item) => redactValue(item, keepPath, seen)) : value;
+}
+
+function redactError(error: Error, keepPath: boolean, seen: Map<Error, Error>): Error {
+    const known = seen.get(error);
+    if (known) {
+        return known;
+    }
+    const keys = REDACTED_KEYS.filter((key) => key in error);
+    // A frozen error cannot change, so its details move to a copy.
+    const target = keys.every((key) => canReplace(error, key))
+        ? error
+        : Object.assign(new Error(error.message), { name: error.name, code: readField(error, "code") });
+    seen.set(error, target);
+
+    for (const key of keys) {
+        const value = redactValue(readField(error, key), keepPath, seen);
+        const enumerable = Boolean(Object.prototype.propertyIsEnumerable.call(error, key));
+        Object.defineProperty(target, key, { value, configurable: true, writable: true, enumerable });
+    }
+    return target;
+}
+
+/** Removes userinfo, query and fragment from HTTP URLs in an error, and the path unless it is kept. */
+export function redactHttpErrorUrls(error: Error, keepPath: boolean): Error {
+    return redactError(error, keepPath, new Map());
 }
