@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 import { UP, DOWN } from "@/constants";
@@ -104,10 +105,10 @@ class FlashDuty extends NotificationProvider {
 
         let result = await httpClient.post(options.url, options.data, options);
         if (result.status == null) {
-            throw new Error("FlashDuty notification failed with invalid response!");
+            throw new DeliveryError("FlashDuty notification failed with invalid response!");
         }
         if (result.status < 200 || result.status >= 300) {
-            throw new Error("FlashDuty notification failed with status code " + result.status);
+            throw new DeliveryError("FlashDuty notification failed with status code " + result.status);
         }
         if (result.statusText != null) {
             return "FlashDuty notification succeed: " + result.statusText;

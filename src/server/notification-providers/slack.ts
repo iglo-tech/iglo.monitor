@@ -72,7 +72,7 @@ class Slack extends NotificationProvider {
                     url: new URL(address),
                 });
             } catch (e) {
-                log.debug("slack", `Failed to parse address ${address} as URL`);
+                log.debug("slack", "Failed to parse the address as URL");
             }
         }
 

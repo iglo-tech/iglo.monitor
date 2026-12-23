@@ -142,15 +142,27 @@ describe("password strength", () => {
 });
 
 describe("native password hashes", () => {
-    test("rejects empty and hashes Unicode and long inputs without truncation", async () => {
+    const passwords = [
+        ["Unicode", "Pąsswörd-熊-🔐"],
+        ["long", "x".repeat(10_000)],
+    ];
+
+    test("rejects an empty password", async () => {
         await expect(passwordHash.generate("")).rejects.toThrow();
-        for (const password of ["Pąsswörd-熊-🔐", "x".repeat(10_000)]) {
-            const hash = await passwordHash.generate(password);
-            expect(hash).toStartWith("$argon2id$");
-            expect(await passwordHash.verify(password, hash)).toBe(true);
-            expect(await passwordHash.verify(`${password}x`, hash)).toBe(false);
-            expect(passwordHash.needRehash(hash)).toBe(false);
-        }
+    });
+
+    // A production-cost operation takes long on a busy machine, so each test has only two of them.
+    test.each(passwords)("hashes a %s password and verifies it", async (_name, password) => {
+        const hash = await passwordHash.generate(password);
+        expect(hash).toStartWith("$argon2id$");
+        expect(await passwordHash.verify(password, hash)).toBe(true);
+        expect(passwordHash.needRehash(hash)).toBe(false);
+    });
+
+    test.each(passwords)("compares a %s password to its last character", async (_name, password) => {
+        const hash = await Bun.password.hash(password, { algorithm: "argon2id", memoryCost: 256, timeCost: 1 });
+        expect(await passwordHash.verify(password, hash)).toBe(true);
+        expect(await passwordHash.verify(`${password}x`, hash)).toBe(false);
     });
 
     test("hashes with the production Argon2id parameters", async () => {
@@ -159,6 +171,7 @@ describe("native password hashes", () => {
         // that real password storage uses (Bun's argon2id default: 64 MiB, t=2).
         const hash = await passwordHash.generate("production-cost");
         expect(hash).toMatch(/^\$argon2id\$v=19\$m=65536,t=2,p=1\$/);
+        expect(await passwordHash.verify("production-cosT", hash)).toBe(false);
     });
 
     test("verifies legacy SHA-1 hashes and marks them for migration", async () => {

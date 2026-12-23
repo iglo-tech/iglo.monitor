@@ -4,6 +4,7 @@ import { afterEach } from "bun:test";
 import { createHmac } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { launchServer } from "@/../test/integration-test/server-process";
 
 export const projectRoot = path.join(import.meta.dirname, "../../..");
 export const binaryPath = process.env.IGLO_MONITOR_BINARY
@@ -25,50 +26,13 @@ export function withTimeout(promise, timeout, message) {
     ]).finally(() => clearTimeout(timeoutID));
 }
 
-export function reservePort() {
-    const listener = Bun.listen({
-        hostname: "127.0.0.1",
-        port: 0,
-        socket: { data() {} },
-    });
-    const port = listener.port;
-    listener.stop(true);
-    return port;
-}
-
-export async function waitForApp(url) {
-    const deadline = Date.now() + 30_000;
-    while (Date.now() < deadline) {
-        if (appProcess.exitCode !== null) {
-            throw new Error(`iglo.monitor exited before becoming ready (exit ${appProcess.exitCode})`);
-        }
-        try {
-            if ((await fetch(url)).ok) {
-                return;
-            }
-        } catch {}
-        await Bun.sleep(100);
-    }
-    throw new Error("iglo.monitor did not become ready within 30 seconds");
-}
-
 export async function startApp() {
-    const port = reservePort();
-    const command = binaryPath
-        ? [binaryPath, `--port=${port}`, "--host=127.0.0.1", `--data-dir=${ctx.dataDir}`]
-        : [process.execPath, "src/server/server.ts", `--port=${port}`, "--host=127.0.0.1", `--data-dir=${ctx.dataDir}`];
-    appProcess = Bun.spawn(command, {
-        cwd: projectRoot,
-        env: {
-            ...process.env,
-            NODE_ENV: "production",
-            IGLO_MONITOR_WS_ORIGIN_CHECK: "bypass",
-        },
-        stdout: "ignore",
-        stderr: "ignore",
+    const server = launchServer({
+        dataDirectory: ctx.dataDir,
+        env: { ...process.env, NODE_ENV: "production", IGLO_MONITOR_WS_ORIGIN_CHECK: "bypass" },
     });
-    await waitForApp(`http://127.0.0.1:${port}`);
-    return port;
+    appProcess = server.child;
+    return await server.listening();
 }
 
 /**

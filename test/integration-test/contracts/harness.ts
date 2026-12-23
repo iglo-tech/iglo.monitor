@@ -2,10 +2,10 @@ import { Database } from "bun:sqlite";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { launchServer } from "@/../test/integration-test/server-process";
 import { OutboundStub } from "./outbound-stub";
 
 export const projectRoot = path.join(import.meta.dirname, "../../..");
-const binary = process.env.IGLO_MONITOR_BINARY ? path.resolve(projectRoot, process.env.IGLO_MONITOR_BINARY) : undefined;
 
 export const credentials = { username: "contract-admin", password: "contract-password-1", token: "" };
 
@@ -74,36 +74,6 @@ function parseFrame(data: unknown) {
         return problem === undefined ? { frame: record(frame) } : { problem };
     } catch {
         return { problem: "it is not JSON" };
-    }
-}
-
-const portsPerProcess = 20;
-let portsTried = 0;
-
-/**
- * A free port for a server. It is not one that the system hands out: any outgoing connection could take such
- * a port before the server binds it. Test processes that run at the same time look in different places.
- */
-function reservePort() {
-    const first = 10_000 + (process.pid % 1000) * portsPerProcess;
-    const candidates = Array.from(
-        { length: portsPerProcess },
-        (_, index) => first + ((portsTried + index) % portsPerProcess)
-    );
-    const free = candidates.find(isFree);
-    if (free === undefined) {
-        throw new Error(`No free port from ${first} to ${first + portsPerProcess - 1}`);
-    }
-    portsTried += candidates.indexOf(free) + 1;
-    return free;
-}
-
-function isFree(port: number) {
-    try {
-        Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } }).stop(true);
-        return true;
-    } catch {
-        return false;
     }
 }
 
@@ -376,44 +346,26 @@ export class ContractServer {
     }
 
     async boot() {
-        this.#port = reservePort();
-        const command = binary ? [binary] : [process.execPath, "src/server/server.ts"];
         const proxy = this.outbound.proxyUrl;
-        this.#process = Bun.spawn(
-            [...command, `--port=${this.#port}`, "--host=127.0.0.1", `--data-dir=${this.dataDir}`],
-            {
-                cwd: projectRoot,
-                // A fixed environment: nothing from the host (TZ, proxies, tokens) may change a recorded payload.
-                env: {
-                    PATH: `${path.join(this.dataDir, "bin")}:${process.env.PATH ?? ""}`,
-                    HOME: this.dataDir,
-                    TMPDIR: os.tmpdir(),
-                    // Empty means UTC to the runtime and "not set" to the server. Without it, the host's zone counts.
-                    TZ: "",
-                    NODE_ENV: "production",
-                    HTTP_PROXY: proxy,
-                    HTTPS_PROXY: proxy,
-                    NO_PROXY: "127.0.0.1,localhost",
-                    NODE_TLS_REJECT_UNAUTHORIZED: "0",
-                    ...this.#options.env,
-                },
-                stdout: process.env.IGLO_CONTRACT_DEBUG ? "inherit" : "ignore",
-                stderr: process.env.IGLO_CONTRACT_DEBUG ? "inherit" : "ignore",
-            }
-        );
-        await until(
-            async () => {
-                if (typeof this.#process?.exitCode === "number") {
-                    throw new TypeError(`The server exited with ${this.#process.exitCode}`);
-                }
-                return fetch(this.url).then(
-                    ({ ok }) => ok,
-                    () => false
-                );
+        const server = launchServer({
+            dataDirectory: this.dataDir,
+            // A fixed environment: nothing from the host (TZ, proxies, tokens) may change a recorded payload.
+            env: {
+                PATH: `${path.join(this.dataDir, "bin")}:${process.env.PATH ?? ""}`,
+                HOME: this.dataDir,
+                TMPDIR: os.tmpdir(),
+                // Empty means UTC to the runtime and "not set" to the server. Without it, the host's zone counts.
+                TZ: "",
+                NODE_ENV: "production",
+                HTTP_PROXY: proxy,
+                HTTPS_PROXY: proxy,
+                NO_PROXY: "127.0.0.1,localhost",
+                NODE_TLS_REJECT_UNAUTHORIZED: "0",
+                ...this.#options.env,
             },
-            "the server did not start",
-            60_000
-        );
+        });
+        this.#process = server.child;
+        this.#port = await server.listening(60_000);
     }
 
     /**

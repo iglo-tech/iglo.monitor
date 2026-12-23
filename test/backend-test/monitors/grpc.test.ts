@@ -112,14 +112,11 @@ async function createRawGrpcServer() {
 }
 
 /**
- * Reserve an ephemeral port and release it, leaving nothing listening there.
- * @returns {number} A port that no server is bound to
+ * A port that refuses connections: only root can bind it, so no other process takes it as a free port.
+ * @returns {number} The port
  */
 function closedPort() {
-    const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
-    const port = listener.port;
-    listener.stop(true);
-    return port;
+    return 1;
 }
 
 describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arch !== "x64"))(
@@ -270,6 +267,34 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
                 expect(heartbeat.msg.includes("not")).toBeTruthy();
             } finally {
                 server.forceShutdown();
+            }
+        });
+
+        test("check() rejects when the connection drops during the call, also with an inverted keyword", async () => {
+            for (const invertKeyword of [false, true]) {
+                const { server, port } = await createTestGrpcServer({
+                    Echo: () => {
+                        server.forceShutdown();
+                    },
+                });
+                const monitor = {
+                    grpcUrl: `127.0.0.1:${port}`,
+                    grpcProtobuf: testProto,
+                    grpcServiceName: "test.TestService",
+                    grpcMethod: "echo",
+                    grpcBody: JSON.stringify({ message: "test" }),
+                    keyword: "SUCCESS",
+                    grpcEnableTls: false,
+                    timeout: 5,
+                    isInvertKeyword: () => invertKeyword,
+                };
+                const heartbeat = { msg: "", status: PENDING };
+                try {
+                    await expect(new GrpcKeywordMonitorType().check(monitor, heartbeat)).rejects.toThrow();
+                    expect(heartbeat.status).toBe(PENDING);
+                } finally {
+                    server.forceShutdown();
+                }
             }
         });
 
