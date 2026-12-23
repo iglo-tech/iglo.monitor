@@ -1,3 +1,5 @@
+import { redactHttpErrorUrls } from "@/server/http-error-url";
+
 type ClientDefaults = {
     timeout: number;
     headers: Record<string, string>;
@@ -300,6 +302,7 @@ async function request(options: HttpClientOptions): Promise<HttpClientResponse> 
     const maxRedirects = Number.isInteger(options.maxRedirects) ? options.maxRedirects : undefined;
 
     let response: Response;
+    let data: unknown;
     try {
         response = await fetchWithRedirects(
             url,
@@ -307,6 +310,7 @@ async function request(options: HttpClientOptions): Promise<HttpClientResponse> 
             crossOriginHeaders,
             maxRedirects
         );
+        data = await readResponse(response);
     } catch (error) {
         if (error instanceof HttpClientError) {
             throw error;
@@ -314,10 +318,9 @@ async function request(options: HttpClientOptions): Promise<HttpClientResponse> 
         if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
             throw new HttpClientError(`timeout of ${timeout}ms exceeded`, null, "ECONNABORTED");
         }
-        throw error;
+        throw error instanceof Error ? redactHttpErrorUrls(error) : error;
     }
 
-    const data = await readResponse(response);
     const result: HttpClientResponse = {
         data,
         status: response.status,
