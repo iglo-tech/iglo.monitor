@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { CheckError, describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { log } from "@/server/logger";
 import { UP } from "@/constants";
@@ -33,10 +34,10 @@ const encryptValues = new Map([...yesNoValues, ["strict", "strict"], ["mandatory
 const tlsErrorCodes = new Set(["ESOCKET", "EENCRYPT"]);
 
 /** A query result that does not meet the conditions of the monitor. */
-class ConditionError extends Error {}
+class ConditionError extends CheckError {}
 
 /** A value in the connection string that is not valid. */
-class OptionError extends Error {}
+class OptionError extends CheckError {}
 
 /**
  * Finds the value that the SQL Server client uses for an option that can have several names.
@@ -106,15 +107,16 @@ function checkOptions(connectionString: string) {
 /**
  * The message to show for a failed check. It adds the option of the connection string that decides about encryption.
  * @param {unknown} error The error of the check
+ * @param {string} reason The text of the error without what is private
  * @param {boolean} strict Whether the connection string asks for strict encryption
  * @returns {string} The message
  */
-function describeError(error: unknown, strict: boolean) {
+function describeError(error: unknown, reason: string, strict: boolean) {
     const message = error instanceof Error ? error.message : String(error);
-    const sentence = message.endsWith(".") ? message : `${message}.`;
+    const sentence = reason.endsWith(".") ? reason : `${reason}.`;
     // Only an error of the connection is about TLS. The message of a query can hold the same words.
     if (!tlsErrorCodes.has(error?.code)) {
-        return message;
+        return reason;
     }
     if (message.includes("Server did not negotiate encryption")) {
         return (
@@ -134,7 +136,7 @@ function describeError(error: unknown, strict: boolean) {
             "this check, set TrustServerCertificate=true in the connection string."
         );
     }
-    return message;
+    return reason;
 }
 
 class MssqlMonitorType extends MonitorType {
@@ -172,7 +174,7 @@ class MssqlMonitorType extends MonitorType {
                 const conditionsResult = evaluateExpressionGroup(conditions, { result: String(result) });
 
                 if (!conditionsResult) {
-                    throw new ConditionError(`Query result did not meet the specified conditions (${result})`);
+                    throw new ConditionError(["Query result did not meet the specified conditions (", ")"], [result]);
                 }
 
                 heartbeat.status = UP;
@@ -194,7 +196,8 @@ class MssqlMonitorType extends MonitorType {
             if (error instanceof ConditionError) {
                 throw error;
             }
-            throw new Error(`Database connection/query failed: ${describeError(error, strict)}`);
+            const reason = describeError(error, describeConnectionError(error, secretsOfMonitor(monitor)), strict);
+            throw new CheckError(`Database connection/query failed: ${reason}`);
         }
     }
 
@@ -215,7 +218,7 @@ class MssqlMonitorType extends MonitorType {
             await pool.connect();
             const remaining = deadline - Date.now();
             if (remaining <= 0) {
-                throw new Error("MSSQL monitor timed out");
+                throw new CheckError("MSSQL monitor timed out");
             }
             pool.config.requestTimeout = remaining;
             const result = await pool.request().query(query);
@@ -226,7 +229,7 @@ class MssqlMonitorType extends MonitorType {
                 return "No Error, but the result is not an array. Type: " + typeof result.recordset;
             }
         } catch (err) {
-            log.debug("sqlserver", "Error caught in the query execution.", err.message);
+            log.debug("sqlserver", "Error caught in the query execution.", err.code);
             throw err;
         } finally {
             if (pool) {
@@ -252,19 +255,19 @@ class MssqlMonitorType extends MonitorType {
             await pool.connect();
             const remaining = deadline - Date.now();
             if (remaining <= 0) {
-                throw new Error("MSSQL monitor timed out");
+                throw new CheckError("MSSQL monitor timed out");
             }
             pool.config.requestTimeout = remaining;
             const result = await pool.request().query(query);
 
             // Check if we have results
             if (!result.recordset || result.recordset.length === 0) {
-                throw new Error("Query returned no results");
+                throw new CheckError("Query returned no results");
             }
 
             // Check if we have multiple rows
             if (result.recordset.length > 1) {
-                throw new Error("Multiple values were found, expected only one value");
+                throw new CheckError("Multiple values were found, expected only one value");
             }
 
             const firstRow = result.recordset[0];
@@ -272,13 +275,13 @@ class MssqlMonitorType extends MonitorType {
 
             // Check if we have multiple columns
             if (columnNames.length > 1) {
-                throw new Error("Multiple columns were found, expected only one value");
+                throw new CheckError("Multiple columns were found, expected only one value");
             }
 
             // Return the single value from the first (and only) column
             return firstRow[columnNames[0]];
         } catch (err) {
-            log.debug("sqlserver", "Error caught in the query execution.", err.message);
+            log.debug("sqlserver", "Error caught in the query execution.", err.code);
             throw err;
         } finally {
             if (pool) {

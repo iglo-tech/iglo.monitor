@@ -4,6 +4,8 @@ import { PrivateText } from "@/server/private-text";
 
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_JSON_LENGTH = 10_000;
+// One for each address of a host, usually two.
+const MAX_CAUSES = 5;
 // Also a temporary value, which is not in the settings.
 const AUTHORIZATION = /\b(basic|bearer)\W+\w{6}/i;
 const MESSAGE_FIELDS = [
@@ -144,7 +146,9 @@ function describe(error: unknown, delivery: Delivery) {
         const cause = field(error, "cause");
         const errors = [field(error, "errors"), field(cause, "errors")].find((list) => Array.isArray(list));
         if (Array.isArray(errors)) {
-            const causes = errors.map((item: unknown) => (show(field(item, "message")) ?? "") + showCode(item));
+            const causes = errors
+                .slice(0, MAX_CAUSES)
+                .map((item: unknown) => (show(field(item, "message")) ?? "") + showCode(item));
             return ` - caused by: ${causes.filter(Boolean).join("; ")}`;
         }
         const message = show(field(cause, "message"));

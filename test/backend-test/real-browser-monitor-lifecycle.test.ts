@@ -1,6 +1,7 @@
 // @ts-nocheck
 
 import { afterEach, beforeAll, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
+import { describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { RemoteBrowser } from "@/server/remote-browser";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import childProcess from "node:child_process";
@@ -212,6 +213,17 @@ describe("Chromium executable", () => {
     test.skipIf(process.platform !== "linux")("says that Chromium is missing for a name not on PATH", async () => {
         await expect(testChrome("google-chrome")).rejects.toThrow("Chromium not found");
         expect(chromium.launch).not.toHaveBeenCalled();
+    });
+
+    test.skipIf(process.platform !== "linux")("a check says that too, whatever the settings contain", async () => {
+        configuredExecutable = "google-chrome";
+        const checked = Object.assign(monitor(), { basic_auth_pass: "Chromium not found" });
+        const failure = await runtimeType()
+            .check(checked, {}, { jwtSecret: "test" })
+            .catch((error) => error);
+        expect(describeConnectionError(failure, secretsOfMonitor(checked))).toBe(
+            "Chromium not found, please specify Chromium executable path in the settings page."
+        );
     });
 });
 

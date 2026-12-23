@@ -73,6 +73,12 @@ function expectNothingPrivate(error: unknown) {
     }
 }
 
+function closedPort() {
+    const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+    server.stop(true);
+    return server.port;
+}
+
 describe("a failed delivery over a real connection", () => {
     const servers: Array<{ stop: (force: boolean) => Promise<void> }> = [];
     let ports: Record<"refused" | "timeout" | "tls" | "redirect" | "loop" | "status" | "echo", number>;
@@ -85,11 +91,8 @@ describe("a failed delivery over a real connection", () => {
 
     beforeAll(() => {
         setDefaults({ timeout: 1000 });
-        const closed = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
-        const refused = Number(closed.port);
-        void closed.stop(true);
         ports = {
-            refused,
+            refused: closedPort(),
             timeout: serve(() => new Promise(() => {})),
             tls: serve(() => new Response(), stubCertificate),
             redirect: serve((incoming) => Response.redirect(`${incoming.url}/moved`, 302)),
@@ -344,6 +347,9 @@ test("a code and causes are shown", () => {
     expect(describeError(list)).toBe(`All attempts failed${shown}`);
     expect(describeError(new Error("Request failed", { cause: list }))).toBe(`Request failed${shown}`);
     expect(describeError(new Error("outer", { cause: new Error("inner") }))).toBe("outer - cause: inner");
+
+    const many = new AggregateError(Array.from({ length: 50 }, (_, index) => new Error(`cause ${index}`)));
+    expect(describeError(many)).toEndWith("cause 3; cause 4");
 });
 
 test("any thrown value gives an error", () => {

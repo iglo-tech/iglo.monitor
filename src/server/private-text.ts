@@ -92,8 +92,8 @@ function parseAddress(word: string) {
     }
     return {
         before: scheme === "" ? "" : word.slice(0, mark - scheme.length),
+        scheme,
         isWeb: scheme === "" || /^(https?|wss?)$/i.test(scheme),
-        hasScheme: scheme !== "",
         login,
         host,
         rest: end === -1 ? "" : address.slice(end),
@@ -111,12 +111,12 @@ export class PrivateText {
     readonly #pieces = new Set<string>();
     readonly #anywhere = new Set<string>();
     readonly #words = new Set<string>();
-    #length = 0;
+    #isTooLong = false;
 
     /** A value that counts as a whole, also when it is short. */
     #addValue(text: string) {
         this.addText(text);
-        if (text.length > MAX_COMPARED) {
+        if (this.#isTooLong) {
             return;
         }
         const value = withoutSpaces(decode(text));
@@ -126,10 +126,11 @@ export class PrivateText {
     }
 
     /** All parts of an address but its host, which a message may name. */
-    #addAddress({ isWeb, login, host, rest }: NonNullable<ReturnType<typeof parseAddress>>) {
+    #addAddress({ scheme, isWeb, login, host, rest }: NonNullable<ReturnType<typeof parseAddress>>) {
         this.#addValue(login);
         login.split(":").forEach((part) => this.#addValue(part));
-        if (!isWeb) {
+        // Without a scheme it can also be a value that only looks like a host.
+        if (!isWeb || (scheme === "" && host.split(/[.:]/).some(looksRandom))) {
             this.#addValue(host);
         }
         const [path = "", query = ""] = rest.split(/[?#]([^]*)/);
@@ -143,8 +144,9 @@ export class PrivateText {
 
     /** Text of which no longer piece may appear. */
     addText(text: string) {
-        this.#length += text.length;
-        if (this.#length > MAX_COMPARED) {
+        // The pieces and not the lengths add up, because one setting comes here as a whole and in parts.
+        this.#isTooLong ||= text.length > MAX_COMPARED || this.#pieces.size > MAX_COMPARED;
+        if (this.#isTooLong) {
             return;
         }
         const decoded = decode(text);
@@ -187,8 +189,11 @@ export class PrivateText {
         const others = text.split(SEPARATOR).map((word) => {
             const address = parseAddress(word);
             // Without a scheme, a private value can only look like an address.
-            if (address && (address.hasScheme || !counts)) {
+            if (address && (address.scheme !== "" || !counts)) {
                 this.#addAddress(address);
+                if (counts && !address.isWeb) {
+                    this.#addValue(address.before + address.scheme);
+                }
                 return `${address.before} `;
             }
             if (counts) {
@@ -230,8 +235,11 @@ export class PrivateText {
 
     /** Whether the text has a private text in it. */
     isIn(text: string) {
-        if (this.#length > MAX_COMPARED) {
+        if (this.#isTooLong) {
             return true;
+        }
+        if (this.#pieces.size + this.#anywhere.size + this.#words.size === 0) {
+            return false;
         }
         const decoded = decode(text);
         return [decoded, withoutSpaces(decoded)]

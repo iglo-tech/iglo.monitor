@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { CheckError, checkError } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import process from "process";
 import { UP } from "@/constants";
@@ -18,7 +19,7 @@ class SystemServiceMonitorType extends MonitorType {
      */
     async check(monitor, heartbeat) {
         if (!monitor.system_service_name) {
-            throw new Error("Service Name is required.");
+            throw new CheckError("Service Name is required.");
         }
 
         if (process.platform === "win32") {
@@ -26,7 +27,7 @@ class SystemServiceMonitorType extends MonitorType {
         } else if (process.platform === "linux") {
             return this.checkLinux(monitor.system_service_name, heartbeat, (monitor.timeout ?? 5) * 1000);
         } else {
-            throw new Error(`System Service monitoring is not supported on ${process.platform}`);
+            throw checkError`System Service monitoring is not supported on ${process.platform}`;
         }
     }
 
@@ -41,14 +42,14 @@ class SystemServiceMonitorType extends MonitorType {
         // SECURITY: Prevent Argument Injection
         // Only allow alphanumeric, dots, dashes, underscores, and @
         if (!serviceName || !/^[a-zA-Z0-9._\-@]+$/.test(serviceName)) {
-            throw new Error("Invalid service name. Please use the internal Service Name (no spaces).");
+            throw new CheckError("Invalid service name. Please use the internal Service Name (no spaces).");
         }
 
         const result = await runCommand("systemctl", ["is-active", serviceName], { timeout });
         let output = trimOutput(result.stderr || result.stdout);
 
         if (result.code !== 0) {
-            throw new Error(output || `Service '${serviceName}' is not running.`);
+            throw output ? new Error(output) : checkError`Service '${serviceName}' is not running.`;
         }
 
         heartbeat.status = UP;
@@ -65,7 +66,7 @@ class SystemServiceMonitorType extends MonitorType {
     async checkWindows(serviceName, heartbeat, timeout = 5000) {
         // SECURITY: Validate service name to reduce command-injection risk
         if (!/^[A-Za-z0-9._-]+$/.test(serviceName)) {
-            throw new Error("Invalid service name. Only alphanumeric characters and '.', '_', '-' are allowed.");
+            throw new CheckError("Invalid service name. Only alphanumeric characters and '.', '_', '-' are allowed.");
         }
 
         const result = await runCommand(
@@ -81,14 +82,14 @@ class SystemServiceMonitorType extends MonitorType {
         let output = trimOutput(result.stderr || result.stdout);
 
         if (result.code !== 0 || result.stderr) {
-            throw new Error(`Service '${serviceName}' is not running/found.`);
+            throw checkError`Service '${serviceName}' is not running/found.`;
         }
 
         if (output === "Running") {
             heartbeat.status = UP;
             heartbeat.msg = `Service '${serviceName}' is running.`;
         } else {
-            throw new Error(`Service '${serviceName}' is ${output}.`);
+            throw checkError`Service '${serviceName}' is ${output}.`;
         }
     }
 }
