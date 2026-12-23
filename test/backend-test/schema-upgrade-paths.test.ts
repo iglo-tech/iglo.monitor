@@ -20,10 +20,6 @@ function readSchema(file: string) {
     return fs.readFileSync(file, "utf8");
 }
 
-function columnInfo(db: BunDatabase, table: string) {
-    return db.query<ColumnInfo, []>(`PRAGMA table_info("${table}")`).all();
-}
-
 function setSchemaVersion(db: BunDatabase, version: number) {
     db.run(
         `INSERT INTO setting ("key", value) VALUES (?, ?) ON CONFLICT ("key") DO UPDATE SET value = excluded.value`,

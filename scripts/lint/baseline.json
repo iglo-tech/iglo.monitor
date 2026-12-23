@@ -168,7 +168,7 @@
         ]
     },
     "no-unused-vars": {
-        "reason": "temporary: unused parameters, catch bindings and one test helper, left to the rewrites",
+        "reason": "temporary: unused parameters and catch bindings in files the rewrites replace",
         "files": [
             "src/server/bun-websocket-server.ts",
             "src/server/check-version.ts",
@@ -200,8 +200,7 @@
             "src/server/socket-handlers/settings-socket-handler.ts",
             "src/stores/app.ts",
             "src/util-frontend.ts",
-            "test/backend-test/monitors/websocket.test.ts",
-            "test/backend-test/schema-upgrade-paths.test.ts"
+            "test/backend-test/monitors/websocket.test.ts"
         ]
     },
     "no-useless-assignment": {
@@ -1955,7 +1954,6 @@
             "src/server/oauth-client-credentials.ts",
             "src/server/runtime-flags.ts",
             "src/server/socket-handlers/api-key-socket-handler.ts",
-            "src/server/sqlite-model-hydration.ts",
             "src/server/sqlite-store.ts",
             "src/server/tls-cert.ts",
             "src/server/totp.ts",

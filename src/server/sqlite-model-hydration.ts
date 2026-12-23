@@ -80,7 +80,7 @@ function normalizeMonitorRow(row: ModelRow): ModelRow {
 }
 
 function camelToSnake(key: string): string {
-    return key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+    return key.replaceAll(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 }
 
 export function normalizeRowForStore(table: string, row: ModelRow): ModelRow {

@@ -13,6 +13,9 @@ information for the type-aware rules; it needs no Node executable when oxlint ru
 - Type-aware rules (the `no-unsafe-*` family, promise rules, `await-thenable`, and so on) do not run inside `.vue`
   files. Syntax rules such as `eqeqeq`, `no-explicit-any`, and `ban-ts-comment` do, in their script blocks.
   `vue-tsc` in `bun run typecheck:ratchet` typechecks them (see [typechecking](typecheck.md)).
+- Type-aware rules read `tsconfig.json`, where `strict` is off, so they miss findings. For example,
+  `no-floating-promises` reports 17 places without the baseline and 21 with `strict` on, such as
+  `scripts/benchmark/startup-memory.ts:193`. Revisit this when #120 turns `strict` on.
 - oxlint does not read Vue templates. [`scripts/lint/vue-directives.ts`](../scripts/lint/vue-directives.ts) rejects
   `@vue-ignore`, `@vue-skip`, and `@ts-ignore` anywhere in a `.vue` file.
 - `@ts-nocheck` is allowed by lint. The [typecheck ratchet](typecheck.md) stops new ones.
@@ -45,9 +48,15 @@ To see what the baseline hides:
 IGLO_LINT_NO_BASELINE=1 bun run lint:js
 ```
 
-[`scripts/lint/suppressions.ts`](../scripts/lint/suppressions.ts) enforces this. It fails when the baseline has an entry
-that the fork point with `origin/main` lacks (on `main`, also the previous commit), and when an `eslint-disable` or
-`oxlint-disable` comment has no reason after `--` on the same line. So do not add an entry to get a change through: fix
+[`scripts/lint/suppressions.ts`](../scripts/lint/suppressions.ts) enforces this. It fails when:
+
+- the baseline has an entry that the fork point with `origin/main` lacks. On `main` it also compares with the previous
+  commit and, in CI, with the tip before the push (`TYPECHECK_MAIN_BEFORE`). It fails when that history is missing.
+  A commit from before the baseline existed sets no ceiling.
+- a baseline entry has an empty reason.
+- an `eslint-disable` or `oxlint-disable` comment has no reason after `--` in the same comment.
+
+So do not add an entry to get a change through: fix
 the finding, or, when a rule does not fit, turn it off in `oxlint.config.ts` with a reason. A moved file loses its
 entries, so fix its findings in the same change, as for the typecheck ratchet. The same applies to a revert that brings
 findings back, and to a preset upgrade that adds findings.
