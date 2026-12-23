@@ -9,7 +9,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { DataRetention } from "@/server/jobs/clear-old-data";
 import { HeartbeatCache } from "@/server/services/heartbeat-cache";
 import { SettingsStore } from "@/server/services/settings-store";
-import { Sqlite, SqliteError } from "@/server/services/sqlite";
+import { Sqlite } from "@/server/services/sqlite";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
@@ -67,20 +67,17 @@ const runJob = (options: { keepPeriod: KeepPeriod; important?: boolean; failOn?:
             }
         });
 
-        const sqlite = Layer.effect(
-            Sqlite,
-            Effect.map(Sqlite, (real) => ({
-                ...real,
-                exec: (sql: string, params?: Array<unknown>) =>
-                    options.failOn !== undefined && sql.includes(options.failOn)
-                        ? Effect.fail(new SqliteError({ message: "disk I/O error", cause: null }))
-                        : real.exec(sql, params),
-            }))
-        ).pipe(Layer.provide(Sqlite.layerFromStore(store)));
+        const failing = (operation: string) =>
+            options.failOn !== undefined && operation.includes(options.failOn)
+                ? Promise.reject(new Error("disk I/O error"))
+                : null;
         const services = Layer.mergeAll(
-            sqlite,
+            Sqlite.layerFromStore({
+                exec: (sql, params) => failing(sql) ?? store.exec(sql, params),
+                getAll: (sql, params) => store.getAll(sql, params),
+            }),
             SettingsStore.layerFromSettings({
-                get: async (key) => settings.get(key),
+                get: async (key) => (await failing("read setting")) ?? settings.get(key),
                 set: async (key, value) => void settings.set(key, value),
             }),
             HeartbeatCache.layerFromDataPlane({ reset: () => resets++ })
@@ -156,13 +153,13 @@ describe("DataRetention.clearOldData", () => {
         expect(outcome.resets).toBe(1);
     });
 
-    test("fails with SqliteError when the first cleanup fails", async () => {
-        const outcome = await runJob({ keepPeriod: 30, failOn: "important = 0" });
+    test.each([
+        ["important = 0", "SqliteError"],
+        ["read setting", "SettingsError"],
+    ])("a failure in %p fails the job with %s", async (failOn, tag) => {
+        const outcome = await runJob({ keepPeriod: 30, failOn });
 
-        expect(outcome.result).toMatchObject({
-            _tag: "Failure",
-            failure: { _tag: "SqliteError", message: "disk I/O error" },
-        });
+        expect(outcome.result).toMatchObject({ _tag: "Failure", failure: { _tag: tag, message: "disk I/O error" } });
         expect(outcome.resets).toBe(0);
     });
 });
