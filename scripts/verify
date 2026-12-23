@@ -165,8 +165,6 @@ lint_and_typecheck() {
 # CI is set; passing them here keeps local runs identical to CI. A test that only
 # passes on retry is reported as flaky in the shard summary.
 e2e_tests() {
-    # Installs the Chromium build that this Playwright version expects; a no-op when present.
-    "$bun" x playwright install chromium > /dev/null || return 1
     shards=${IGLO_E2E_SHARDS:-3}
     pids=""
     i=1
@@ -279,6 +277,9 @@ else
     timed "SQLite template build" quiet "$bun" run build:kuma-db
     timed "frontend build" sh -c '"$1" run build:frontend > /dev/null' sh "$bun"
 fi
+
+# The backend and end-to-end tests need the Chromium build that this Playwright version expects.
+timed "Chromium install (no-op when present)" quiet "$bun" x playwright install chromium
 
 step "tests (parallel jobs)"
 if touches "^([.]github/workflows/release[.]yml$|scripts/build/)"; then
