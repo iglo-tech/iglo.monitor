@@ -432,7 +432,6 @@ const recorded = {
         },
         answer: json({ id: 1 }),
     },
-    // Bug #239: a failed request counts as delivered. See "a refused request" in providers.test.ts.
     smsir: { config: { smsirApiKey: "key", smsirNumber: "09123456789", smsirTemplate: "42" } },
     squadcast: { config: { squadcastWebhookURL: "https://squadcast.test/hook" } },
     stackfield: { config: { stackfieldwebhookURL: "https://stackfield.test/hook" } },

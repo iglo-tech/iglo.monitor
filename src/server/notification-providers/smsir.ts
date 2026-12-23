@@ -48,7 +48,7 @@ class SMSIR extends NotificationProvider {
             }
 
             // Run multiple network requests at once
-            const requestPromises = formattedMobiles.map((mobile) => {
+            const requestPromises = formattedMobiles.map((mobile) =>
                 httpClient.post(
                     url,
                     {
@@ -62,8 +62,8 @@ class SMSIR extends NotificationProvider {
                         ],
                     },
                     config
-                );
-            });
+                )
+            );
 
             await Promise.all(requestPromises);
 

@@ -389,9 +389,6 @@ function withSecrets(name: string, value: Json): Json {
     return value;
 }
 
-// Without the case of #239.
-const waitingProviders = Array.from(httpProviders).filter(([name]) => name !== "smsir");
-
 const answers: Array<[string, (url: string, init: RequestInit) => Response]> = [
     ["text", (url) => new Response(`Cannot POST ${url.slice(new URL(url).origin.length)}`, { status: 404 })],
     [
@@ -413,7 +410,7 @@ const answers: Array<[string, (url: string, init: RequestInit) => Response]> = [
 ];
 
 describe.each(answers)("the error after an answer in %s has nothing private of", (_part, respond) => {
-    test.each(waitingProviders)("%s", async (name, { config }) => {
+    test.each(Array.from(httpProviders))("%s", async (name, { config }) => {
         const settings = Object.entries(config).map(([key, value]) => [key, withSecrets(key, value)]);
         using fetch = spyOn(globalThis, "fetch").mockImplementation(
             Object.assign(
