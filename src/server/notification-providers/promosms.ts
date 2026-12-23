@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 
@@ -46,8 +47,7 @@ class PromoSMS extends NotificationProvider {
             let resp = await httpClient.post(url, data, config);
 
             if (resp.data.response.status !== 0) {
-                let error = "Something gone wrong. Api returned " + resp.data.response.status + ".";
-                this.throwGeneralAxiosError(error);
+                throw new DeliveryError(`Something gone wrong. Api returned ${Number(resp.data.response.status)}.`);
             }
 
             return okMsg;

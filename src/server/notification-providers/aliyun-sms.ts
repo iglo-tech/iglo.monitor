@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import { DOWN, UP } from "@/constants";
 import httpClient from "@/server/http-client";
@@ -88,7 +89,7 @@ class AliyunSMS extends NotificationProvider {
             return true;
         }
 
-        throw new Error(result.data.Message);
+        throw new DeliveryError("Aliyun reported an error", result.data);
     }
 
     /**

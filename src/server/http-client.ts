@@ -53,13 +53,17 @@ function setDefaults(options: Partial<ClientDefaults> = {}) {
 }
 
 class HttpClientError extends Error {
+    declare readonly response: HttpClientResponse | null;
+
     constructor(
         message: string,
-        readonly response: HttpClientResponse | null = null,
+        response: HttpClientResponse | null = null,
         readonly code: string | null = null
     ) {
         super(message);
         this.name = "HttpClientError";
+        // Not enumerable: only for the caller.
+        Object.defineProperty(this, "response", { value: response, enumerable: false });
     }
 }
 
