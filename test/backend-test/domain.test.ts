@@ -419,6 +419,27 @@ describe("Domain Expiry", () => {
             expect(alerts).toEqual([21, 14, 7, 21]);
         });
 
+        test("alerts at the only threshold again after a renewal to a date just before it", async () => {
+            await settings.set("domainExpiryNotifyDays", [7], "general");
+            for (const days of [6, 10, 7]) {
+                registrations.set(domain, daysAhead(days));
+                await dayPasses();
+                await check();
+                await check();
+            }
+            expect(alerts).toEqual([6, 7]);
+        });
+
+        test("does not repeat an alert when the date is corrected by up to a day", async () => {
+            const start = Date.now() + 7.5 * 86_400_000;
+            for (const correction of [0, 1000, 14 * 3_600_000, 24 * 3_600_000, 1000]) {
+                registrations.set(domain, new Date(start + correction).toISOString());
+                await dayPasses();
+                await check();
+            }
+            expect(alerts).toEqual([7]);
+        });
+
         test("alerts for a renewed domain that was not checked until close to its new date", async () => {
             registrations.set(domain, daysAhead(5));
             await store({ expiry: stored(daysAhead(-360)), last_check: null });
@@ -527,13 +548,27 @@ describe("Domain Expiry", () => {
                 expect([lookups, alerts]).toEqual([[domain], [5]]);
             });
 
-            test("ignores an alert that was recorded late, for fewer days than remain", async () => {
+            test("forgets an alert for clearly fewer days than remain", async () => {
                 registrations.set(domain, daysAhead(20));
                 await store({ expiry: stored(registrations.get(domain)), last_check });
                 await record(7);
                 await check();
                 await check();
                 expect(alerts).toEqual([20]);
+                registrations.set(domain, daysAhead(7));
+                await dayPasses();
+                await check();
+                await check();
+                expect(alerts).toEqual([20, 7]);
+            });
+
+            test("sends the alert again when an invalid date may hide a renewal", async () => {
+                registrations.set(domain, daysAhead(5));
+                await store({ expiry: "Invalid Date" });
+                await record(7);
+                await check();
+                await check();
+                expect(alerts).toEqual([5]);
             });
 
             test("replaces an invalid date at once", async () => {

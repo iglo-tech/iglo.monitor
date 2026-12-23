@@ -138,6 +138,8 @@ async function getRdapDomainExpiryDate(domain, settings) {
     return null;
 }
 
+/** RDAP servers correct a date by up to a time zone, while a renewal normally adds a year. */
+const LARGEST_CORRECTION_DAYS = 1;
 const RETRY_REFUSED_ALERT_MS = 60 * 60 * 1000;
 
 /** The `type` of the alerts of a domain in `notification_sent_history`, followed by the ID of the notification. */
@@ -262,7 +264,9 @@ class DomainExpiry extends SQLiteModel {
         }
 
         const expiryDate = await getRdapDomainExpiryDate(domainName, settings);
-        const isRenewed = expiryDate !== null && dayjs.utc(expiryDate).isAfter(dayjs.utc(storedExpiry));
+        if (expiryDate !== null) {
+            await DomainExpiry.#forgetOutdatedAlerts(domainName, expiryDate, storedExpiry, store);
+        }
         const expiry = expiryDate === null ? storedExpiry : store.isoDateTimeMillis(expiryDate);
         await store.exec(
             `INSERT INTO domain_expiry (domain, expiry, last_check) VALUES (?, ?, ?)
@@ -271,11 +275,25 @@ class DomainExpiry extends SQLiteModel {
                 last_check = excluded.last_check`,
             [domainName, expiry, store.isoDateTimeMillis()]
         );
-        if (isRenewed) {
-            const type = sentAlertType(domainName);
-            await store.exec("DELETE FROM notification_sent_history WHERE substr(type, 1, ?) = ?", [type.length, type]);
-        }
         return expiry;
+    }
+
+    /**
+     * After a renewal, every alert is due again. Without a stored date, a renewal cannot be ruled out.
+     * An alert for clearly fewer days than remain is from before a renewal as well.
+     */
+    static async #forgetOutdatedAlerts(domainName, expiryDate, storedExpiry, store) {
+        const isRenewed =
+            storedExpiry === null ||
+            dayjs.utc(expiryDate).isAfter(dayjs.utc(storedExpiry).add(LARGEST_CORRECTION_DAYS, "day"));
+        const daysRemaining = dayjs.utc(expiryDate).diff(dayjs.utc(), "day");
+        const type = sentAlertType(domainName);
+        await store.exec("DELETE FROM notification_sent_history WHERE substr(type, 1, ?) = ? AND (? OR days < ?)", [
+            type.length,
+            type,
+            isRenewed ? 1 : 0,
+            daysRemaining - LARGEST_CORRECTION_DAYS,
+        ]);
     }
 
     /**
@@ -328,10 +346,9 @@ class DomainExpiry extends SQLiteModel {
             nextAttempts.set(type, Infinity);
             let nextAttempt = 0;
             try {
-                // An alert for fewer days than remain now belongs to the time before a renewal.
                 const sent = await store.getRow(
-                    "SELECT id FROM notification_sent_history WHERE type = ? AND days BETWEEN ? AND ?",
-                    [type, daysRemaining, targetDays]
+                    "SELECT id FROM notification_sent_history WHERE type = ? AND days <= ?",
+                    [type, targetDays]
                 );
                 if (sent) {
                     continue;
