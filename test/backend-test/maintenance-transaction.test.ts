@@ -154,12 +154,13 @@ const nextSlots = async () => {
     const { timeslotList } = await maintenances()[0].toJSON(server);
     return timeslotList.map(({ startDate }: { startDate: string }) => startDate);
 };
-const resume = () =>
+const act = (event: "resumeMaintenance" | "pauseMaintenance" | "deleteMaintenance") =>
     answer(
         new Promise((resolve, reject) => {
-            handlers.get("resumeMaintenance")?.(1, resolve).catch(reject);
+            handlers.get(event)?.(1, resolve).catch(reject);
         })
     );
+const resume = () => act("resumeMaintenance");
 /** Makes the commit fail, after every write of the request has succeeded. */
 const refuseCommit = async () => {
     await store.exec(
@@ -273,21 +274,148 @@ describe.each(["UTC", "America/New_York"])("the start of a running window, on a 
         );
     });
 
+    test.each(Object.entries(paths))(
+        "is not stored by %s before the date range begins",
+        async (_name, open) => {
+            // 22:30 on 19 January in New York. The window opened at 22:00, and the range begins at 22:45.
+            setSystemTime(new Date("2027-01-20T03:30:00Z"));
+            const last = "2027-01-17 03:00:00";
+            await open(
+                {
+                    ...interval,
+                    intervalDay: 3,
+                    timezoneOption: "America/New_York",
+                    dateRange: ["2027-01-19 22:45:00", null],
+                    timeRange: [time(22), time(23)],
+                },
+                last
+            );
+            expect(await maintenances()[0].getStatus(server)).toBe("scheduled");
+            expect(await starts()).toEqual([open === paths["an add"] ? null : last]);
+            expect((await nextSlots()).at(-1)).toBe("2027-01-21T03:00:00.000Z");
+        },
+        TIME_LIMIT
+    );
+
     const [, night] = windows;
 
     test(
-        "is not stored when the request is refused",
+        "is not stored when a resume is refused, and a later resume opens the next window",
+        async () => {
+            setSystemTime(night.now);
+            await request("addMaintenance", { ...night.values, active: false });
+            await setLast(night.last);
+            const before = await stored();
+            await store.exec(`CREATE TRIGGER refuse_start BEFORE UPDATE ON maintenance
+                WHEN NEW.last_start_date IS NOT OLD.last_start_date BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+            expect(await resume()).toMatchObject({ ok: false });
+            expect(await stored()).toEqual(before);
+            expect(maintenances()[0]).toMatchObject({ active: false, last_start_date: night.last });
+            expect(await maintenances()[0].getStatus(server)).toBe("inactive");
+            await store.exec("DROP TRIGGER refuse_start");
+            setSystemTime(new Date("2027-01-20T22:30:00Z"));
+            expect(await resume()).toMatchObject({ ok: true });
+            expect(await maintenances()[0].getStatus(server)).toBe("under-maintenance");
+            expect(await starts()).toEqual(["2027-01-20 22:00:00"]);
+        },
+        TIME_LIMIT
+    );
+
+    test(
+        "survives a refused resume of a maintenance that already runs",
+        async () => {
+            setSystemTime(night.now);
+            await request("addMaintenance", { ...night.values, title: "Refused" });
+            const before = await stored();
+            await refuseCommit();
+            expect(await resume()).toMatchObject({ ok: false });
+            expect(await stored()).toEqual(before);
+            expect(await maintenances()[0].getStatus(server)).toBe("under-maintenance");
+        },
+        TIME_LIMIT
+    );
+
+    test(
+        "is stored by two resumes at once",
+        async () => {
+            setSystemTime(night.now);
+            await paths["a resume"](night.values, night.last);
+            await act("pauseMaintenance");
+            await setLast(night.last);
+            expect(await Promise.all([resume(), resume()])).toMatchObject([{ ok: true }, { ok: true }]);
+            expect(await maintenances()[0].getStatus(server)).toBe("under-maintenance");
+            expect(await starts()).toEqual([night.start]);
+        },
+        TIME_LIMIT
+    );
+
+    test.each([
+        ["resumeMaintenance", "pauseMaintenance"],
+        ["pauseMaintenance", "resumeMaintenance"],
+    ] as const)(
+        "matches the state in memory after %s and %s at once",
+        async (first, second) => {
+            setSystemTime(night.now);
+            await request("addMaintenance", { ...night.values, active: first === "pauseMaintenance" });
+            expect(await Promise.all([act(first), act(second)])).toMatchObject([{ ok: true }, { ok: true }]);
+            const active = await answer(store.getCol("SELECT active FROM maintenance"));
+            const status = await maintenances()[0].getStatus(server);
+            expect(active).toEqual([status === "under-maintenance" ? 1 : 0]);
+            expect(["under-maintenance", "inactive"]).toContain(status);
+        },
+        TIME_LIMIT
+    );
+
+    const edit = () => request("editMaintenance", { ...night.values, id: 1, title: "Edited" });
+
+    test.each([
+        ["a resume and a delete", "resumeMaintenance", "deleteMaintenance"],
+        ["a delete and a resume", "deleteMaintenance", "resumeMaintenance"],
+    ] as const)(
+        "leaves nothing behind after %s at once",
+        async (_name, first, second) => {
+            setSystemTime(night.now);
+            await request("addMaintenance", { ...night.values, active: false });
+            await Promise.all([act(first), act(second)]);
+            expect(await stored()).toEqual([]);
+            expect(maintenances()).toEqual([]);
+        },
+        TIME_LIMIT
+    );
+
+    test.each([
+        ["an edit and a resume", edit, resume],
+        ["a resume and an edit", resume, edit],
+    ])(
+        "keeps the edit after %s at once",
+        async (_name, first, second) => {
+            setSystemTime(night.now);
+            await request("addMaintenance", { ...night.values, timeRange: [time(10), time(11)] });
+            const [original] = maintenances();
+            await Promise.all([first(), second()]);
+            const [running] = maintenances();
+            expect(original.modelMeta).not.toHaveProperty("job");
+            expect(await answer(store.getCol("SELECT title FROM maintenance"))).toEqual(["Edited"]);
+            expect(running.title).toBe("Edited");
+            expect(await running.getStatus(server)).toBe("under-maintenance");
+            expect(await starts()).toEqual([night.start]);
+        },
+        TIME_LIMIT
+    );
+
+    test(
+        "stays with the last of two edits at once",
         async () => {
             setSystemTime(night.now);
             await request("addMaintenance", { ...night.values, timeRange: [time(10), time(11)] });
-            const before = await stored();
-            await refuseCommit();
-            const refused = { ...night.values, title: "Refused" };
-            expect(await request("editMaintenance", { ...refused, id: 1 })).toMatchObject({ ok: false });
-            expect(await request("addMaintenance", refused)).toMatchObject({ ok: false });
-            expect(await stored()).toEqual(before);
-            expect(maintenances()).toHaveLength(1);
-            expect(maintenances()[0].last_start_date ?? null).toBeNull();
+            const [original] = maintenances();
+            const other = request("editMaintenance", { ...night.values, id: 1, title: "Other" });
+            expect(await Promise.all([other, edit()])).toMatchObject([{ ok: true }, { ok: true }]);
+            const [running] = maintenances();
+            expect(await answer(store.getCol("SELECT title FROM maintenance"))).toEqual([running.title]);
+            expect(await running.getStatus(server)).toBe("under-maintenance");
+            expect(await starts()).toEqual([night.start]);
+            expect(original.modelMeta).not.toHaveProperty("job");
         },
         TIME_LIMIT
     );

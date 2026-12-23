@@ -357,19 +357,27 @@ export const maintenanceSocketHandler = (socket, store, server) => {
 
             log.debug("maintenance", `Resume Maintenance: ${maintenanceID} User ID: ${socket.userID}`);
 
-            let maintenance = getOwnedMaintenance(server, maintenanceID, socket.userID);
-
-            const active = maintenance.active;
-            maintenance.active = true;
+            const maintenance = getOwnedMaintenance(server, maintenanceID, socket.userID);
+            const start = await prepareStart(store, server, maintenance);
+            const transaction = await store.begin();
+            const { active, last_start_date: lastStartDate } = maintenance;
             try {
-                await store.saveModel(maintenance);
-                if (await maintenance.run(store, server, true, true)) {
-                    await store.saveModel(maintenance);
+                // It can be deleted or replaced by an edit while this waits for the transaction.
+                if (getOwnedMaintenance(server, maintenanceID, socket.userID) !== maintenance) {
+                    throw new Error("Maintenance was changed, try again");
                 }
+                maintenance.active = true;
+                await start();
+                await transaction.saveModel(maintenance);
+                await transaction.commit();
             } catch (error) {
                 maintenance.stop();
                 maintenance.active = active;
-                await store.saveModel(maintenance);
+                maintenance.last_start_date = lastStartDate;
+                await transaction.rollback();
+                if (server.getMaintenance(maintenanceID) === maintenance) {
+                    await maintenance.run(store, server, false, true);
+                }
                 throw error;
             }
 
