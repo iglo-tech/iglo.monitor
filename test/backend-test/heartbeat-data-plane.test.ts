@@ -151,15 +151,34 @@ describe("heartbeat data plane", () => {
         ).toBe(false);
     });
 
-    test("allows exactly 100 ms of early jitter for scheduled monitor repeats", () => {
-        const notification = {
-            config: JSON.stringify({ resendInterval: 1 }),
-            last_notification_attempt_at: "2026-08-07T12:00:00Z",
+    test.each([
+        [100, [0, 59_900]],
+        [101, [0]],
+    ])("a scheduled check %i ms before the repeat is due delivers at %j", async (earlyMs, expected) => {
+        const start = Date.UTC(2026, 7, 7, 12);
+        setSystemTime(start);
+        const { data, server, store } = await createRuntime("scheduled-repeat-jitter");
+        await store.exec("UPDATE monitor SET manual_status = 0 WHERE id = 1");
+        await store.exec("INSERT INTO notification (id, name, user_id, config) VALUES (1, 'jitter', 1, ?)", [
+            JSON.stringify({ type: "test", resendInterval: 1 }),
+        ]);
+        await store.exec("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (1, 1)");
+        server.io = { rooms: new Map(), to: () => ({ emit: () => {} }) };
+        server.sendMaintenanceListByUserID = async () => {};
+        const deliveries = [];
+        Notification.send = async () => {
+            deliveries.push(Date.now() - start);
         };
-        const deadline = Date.parse("2026-08-07T12:01:00Z");
-
-        expect(Monitor.isResendDue(notification, deadline - 100, 100)).toBe(true);
-        expect(Monitor.isResendDue(notification, deadline - 101, 100)).toBe(false);
+        const monitor = await store.load("monitor", 1);
+        let scheduled;
+        monitor.scheduleHeartbeat = (callback) => {
+            scheduled = callback;
+        };
+        await monitor.start(server.io, data, server);
+        await monitor.activeHeartbeat;
+        setSystemTime(start + 60_000 - earlyMs);
+        await scheduled();
+        expect(deliveries).toEqual(expected);
     });
 
     test("uses the same five-second repeat window for pushes and missed-heartbeat checks", async () => {
@@ -207,6 +226,7 @@ describe("heartbeat data plane", () => {
         setSystemTime(firstRepeat);
         scheduled.callback();
         await monitor.activeHeartbeat;
+        expect(deliveries).toEqual([firstRepeat]);
         await push(firstRepeat);
         expect(deliveries).toEqual([firstRepeat]);
 

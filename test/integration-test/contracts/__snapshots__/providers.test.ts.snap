@@ -1,0 +1,7125 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`the requests for a test message, a down alert and an up alert FlashDuty 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "alert_key": "1",
+        "description": "[iglo.monitor Monitor 🔴 Down] [Contract] broken",
+        "event_status": "Warning",
+        "labels": {
+          "check": "Contract",
+          "resource": "https://monitored.test/",
+        },
+        "title": "iglo.monitor Monitor 🔴 Down",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.flashcat.cloud/event/push/alert/standard?integration_key=key",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "alert_key": "<random>",
+        "description": "[iglo.monitor Alert] [https://flashcat.cloud] Contract Testing",
+        "event_status": "Info",
+        "labels": {
+          "check": "https://flashcat.cloud",
+          "resource": "Contract Testing",
+        },
+        "title": "iglo.monitor Alert",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.flashcat.cloud/event/push/alert/standard?integration_key=key",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "alert_key": "1",
+        "description": "[iglo.monitor Monitor ✅ Up] [Contract] fixed",
+        "event_status": "Ok",
+        "labels": {
+          "check": "Contract",
+          "resource": "https://monitored.test/",
+        },
+        "title": "iglo.monitor Monitor ✅ Up",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.flashcat.cloud/event/push/alert/standard?integration_key=key",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert AlertNow 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "event_id": "<date>",
+        "event_type": "ERROR",
+        "status": "open",
+        "summary": "[undefined] 🔴 Application went down - [Contract] [🔴 Down] broken >> https://monitor.test/dashboard/1",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://alertnow.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "event_id": "<date>",
+        "event_type": "ERROR",
+        "status": "open",
+        "summary": " - Contract Testing",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://alertnow.test/hook",
+    },
+  ],
+  "up": [],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert AliyunSMS 1`] = `
+{
+  "down": [
+    {
+      "body": "PhoneNumbers=10000&TemplateCode=SMS_1&SignName=sign&TemplateParam=%7B%22name%22%3A%22Contract%22%2C%22time%22%3A%22<local time>%22%2C%22status%22%3A%22DOWN%22%2C%22msg%22%3A%22broken%22%7D&AccessKeyId=key-id&Format=JSON&SignatureMethod=HMAC-SHA1&SignatureVersion=1.0&SignatureNonce=<random>&Timestamp=<ISO time>&Action=SendSms&Version=2017-05-25&Signature=<signature>",
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/x-www-form-urlencoded",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST http://dysmsapi.aliyuncs.com/",
+    },
+  ],
+  "test": [
+    {
+      "body": "PhoneNumbers=10000&TemplateCode=SMS_1&SignName=sign&TemplateParam=%7B%22name%22%3A%22%22%2C%22time%22%3A%22%22%2C%22status%22%3A%22%22%2C%22msg%22%3A%22Contract+Testing%22%7D&AccessKeyId=key-id&Format=JSON&SignatureMethod=HMAC-SHA1&SignatureVersion=1.0&SignatureNonce=<random>&Timestamp=<ISO time>&Action=SendSms&Version=2017-05-25&Signature=<signature>",
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/x-www-form-urlencoded",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST http://dysmsapi.aliyuncs.com/",
+    },
+  ],
+  "up": [
+    {
+      "body": "PhoneNumbers=10000&TemplateCode=SMS_1&SignName=sign&TemplateParam=%7B%22name%22%3A%22Contract%22%2C%22time%22%3A%22<local time>%22%2C%22status%22%3A%22UP%22%2C%22msg%22%3A%22fixed%22%7D&AccessKeyId=key-id&Format=JSON&SignatureMethod=HMAC-SHA1&SignatureVersion=1.0&SignatureNonce=<random>&Timestamp=<ISO time>&Action=SendSms&Version=2017-05-25&Signature=<signature>",
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/x-www-form-urlencoded",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST http://dysmsapi.aliyuncs.com/",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert Bark 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "body": "[Contract] [🔴 Down] broken",
+        "group": "group",
+        "icon": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "sound": "bell",
+        "title": "iglo.monitor Monitor Down",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://bark.test/key",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "body": "Contract Testing",
+        "group": "group",
+        "icon": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "sound": "bell",
+        "title": "iglo.monitor Message",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://bark.test/key",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "body": "[Contract] [✅ Up] fixed",
+        "group": "group",
+        "icon": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "sound": "bell",
+        "title": "iglo.monitor Monitor Up",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://bark.test/key",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert Bark/v1 1`] = `
+{
+  "down": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://bark.test/key/iglo.monitor%20Monitor%20Down/%5BContract%5D%20%5B%F0%9F%94%B4%20Down%5D%20broken?icon=https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png&group=group&sound=telegraph",
+    },
+  ],
+  "test": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://bark.test/key/iglo.monitor%20Message/Contract%20Testing?icon=https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png&group=group&sound=telegraph",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://bark.test/key/iglo.monitor%20Monitor%20Up/%5BContract%5D%20%5B%E2%9C%85%20Up%5D%20fixed?icon=https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png&group=group&sound=telegraph",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert Bitrix24 1`] = `
+{
+  "down": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://bitrix.test/rest/im.notify.system.add.json?user_id=7&message=%5BB%5Diglo.monitor%5B%2FB%5D&ATTACH%5BCOLOR%5D=%2367b518&ATTACH%5BBLOCKS%5D%5B0%5D%5BMESSAGE%5D=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
+    },
+  ],
+  "test": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://bitrix.test/rest/im.notify.system.add.json?user_id=7&message=%5BB%5Diglo.monitor%5B%2FB%5D&ATTACH%5BCOLOR%5D=%2367b518&ATTACH%5BBLOCKS%5D%5B0%5D%5BMESSAGE%5D=Contract+Testing",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://bitrix.test/rest/im.notify.system.add.json?user_id=7&message=%5BB%5Diglo.monitor%5B%2FB%5D&ATTACH%5BCOLOR%5D=%23b73419&ATTACH%5BBLOCKS%5D%5B0%5D%5BMESSAGE%5D=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert Brevo 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "bcc": [
+          {
+            "email": "bcc@mail.test",
+          },
+        ],
+        "cc": [
+          {
+            "email": "cc@mail.test",
+          },
+          {
+            "email": "cc2@mail.test",
+          },
+        ],
+        "htmlContent": "<html><head></head><body><p>[Contract] [🔴 Down] broken</p></body></html>",
+        "sender": {
+          "email": "from@mail.test",
+          "name": "Sender",
+        },
+        "subject": "Subject",
+        "to": [
+          {
+            "email": "to@mail.test",
+          },
+        ],
+      },
+      "headers": {
+        "accept": "application/json",
+        "api-key": "key",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.brevo.com/v3/smtp/email",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "bcc": [
+          {
+            "email": "bcc@mail.test",
+          },
+        ],
+        "cc": [
+          {
+            "email": "cc@mail.test",
+          },
+          {
+            "email": "cc2@mail.test",
+          },
+        ],
+        "htmlContent": "<html><head></head><body><p>Contract Testing</p></body></html>",
+        "sender": {
+          "email": "from@mail.test",
+          "name": "Sender",
+        },
+        "subject": "Subject",
+        "to": [
+          {
+            "email": "to@mail.test",
+          },
+        ],
+      },
+      "headers": {
+        "accept": "application/json",
+        "api-key": "key",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.brevo.com/v3/smtp/email",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "bcc": [
+          {
+            "email": "bcc@mail.test",
+          },
+        ],
+        "cc": [
+          {
+            "email": "cc@mail.test",
+          },
+          {
+            "email": "cc2@mail.test",
+          },
+        ],
+        "htmlContent": "<html><head></head><body><p>[Contract] [✅ Up] fixed</p></body></html>",
+        "sender": {
+          "email": "from@mail.test",
+          "name": "Sender",
+        },
+        "subject": "Subject",
+        "to": [
+          {
+            "email": "to@mail.test",
+          },
+        ],
+      },
+      "headers": {
+        "accept": "application/json",
+        "api-key": "key",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.brevo.com/v3/smtp/email",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert CallMeBot 1`] = `
+{
+  "down": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://callmebot.test/send?phone=1&text=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
+    },
+  ],
+  "test": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://callmebot.test/send?phone=1&text=Contract+Testing",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://callmebot.test/send?phone=1&text=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert Cellsynt 1`] = `
+{
+  "down": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://se-1.cellsynt.net/sms.php?username=login&password=password&destination=004600000&text=%5BContract%5D+%5B+Down%5D+broken&originatortype=alpha&originator=sender&allowconcat=6",
+    },
+  ],
+  "test": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://se-1.cellsynt.net/sms.php?username=login&password=password&destination=004600000&text=Contract+Testing&originatortype=alpha&originator=sender&allowconcat=6",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://se-1.cellsynt.net/sms.php?username=login&password=password&destination=004600000&text=%5BContract%5D+%5B+Up%5D+fixed&originatortype=alpha&originator=sender&allowconcat=6",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert DingDing 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "at": {
+          "atMobiles": [
+            "10000",
+          ],
+          "atUserIds": [],
+          "isAtAll": false,
+        },
+        "markdown": {
+          "text": 
+"## [DOWN] Contract 
+> broken
+> Time (Asia/Tokyo): <local time>
+"
+,
+          "title": "[DOWN] Contract",
+        },
+        "msgtype": "markdown",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://dingding.test/send?access_token=token&timestamp=<milliseconds>&sign=<signature>",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "at": {
+          "atMobiles": [
+            "10000",
+          ],
+          "atUserIds": [],
+          "isAtAll": false,
+        },
+        "msgtype": "text",
+        "text": {
+          "content": 
+"Contract Testing
+"
+,
+        },
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://dingding.test/send?access_token=token&timestamp=<milliseconds>&sign=<signature>",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "at": {
+          "atMobiles": [
+            "10000",
+          ],
+          "atUserIds": [],
+          "isAtAll": false,
+        },
+        "markdown": {
+          "text": 
+"## [UP] Contract 
+> fixed
+> Time (Asia/Tokyo): <local time>
+"
+,
+          "title": "[UP] Contract",
+        },
+        "msgtype": "markdown",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://dingding.test/send?access_token=token&timestamp=<milliseconds>&sign=<signature>",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert Elks 1`] = `
+{
+  "down": [
+    {
+      "body": "from=sender&to=%2B100&message=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Basic dXNlcjp0b2tlbg==",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.46elks.com/a1/sms",
+    },
+  ],
+  "test": [
+    {
+      "body": "from=sender&to=%2B100&message=Contract+Testing",
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Basic dXNlcjp0b2tlbg==",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.46elks.com/a1/sms",
+    },
+  ],
+  "up": [
+    {
+      "body": "from=sender&to=%2B100&message=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Basic dXNlcjp0b2tlbg==",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.46elks.com/a1/sms",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert Feishu 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "card": {
+          "config": {
+            "update_multi": false,
+            "wide_screen_mode": true,
+          },
+          "elements": [
+            {
+              "tag": "div",
+              "text": {
+                "content": 
+"**Message**: broken
+**Ping**: N/A
+**Time (Asia/Tokyo)**: <local time>"
+,
+                "tag": "lark_md",
+              },
+            },
+          ],
+          "header": {
+            "template": "red",
+            "title": {
+              "content": "iglo.monitor Alert: [Down] Contract",
+              "tag": "plain_text",
+            },
+          },
+        },
+        "msg_type": "interactive",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://feishu.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "content": {
+          "text": "Contract Testing",
+        },
+        "msg_type": "text",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://feishu.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "card": {
+          "config": {
+            "update_multi": false,
+            "wide_screen_mode": true,
+          },
+          "elements": [
+            {
+              "tag": "div",
+              "text": {
+                "content": 
+"**Message**: fixed
+**Ping**: 12 ms
+**Time (Asia/Tokyo)**: <local time>"
+,
+                "tag": "lark_md",
+              },
+            },
+          ],
+          "header": {
+            "template": "green",
+            "title": {
+              "content": "iglo.monitor Alert: [UP] Contract",
+              "tag": "plain_text",
+            },
+          },
+        },
+        "msg_type": "interactive",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://feishu.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert FreeMobile 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "pass": "pass",
+        "user": "user",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://smsapi.free-mobile.fr/sendmsg?msg=%5BContract%5D%20%5B%E2%9B%94%EF%B8%8F%20Down%5D%20broken",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "pass": "pass",
+        "user": "user",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://smsapi.free-mobile.fr/sendmsg?msg=Contract%20Testing",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "pass": "pass",
+        "user": "user",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://smsapi.free-mobile.fr/sendmsg?msg=%5BContract%5D%20%5B%E2%9C%85%20Up%5D%20fixed",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert GoAlert 1`] = `
+{
+  "down": [
+    {
+      "body": "[object Object]",
+      "headers": {
+        "accept": "*/*",
+        "content-type": "multipart/form-data",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://goalert.test/api/v2/generic/incoming?token=token",
+    },
+  ],
+  "test": [
+    {
+      "body": "[object Object]",
+      "headers": {
+        "accept": "*/*",
+        "content-type": "multipart/form-data",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://goalert.test/api/v2/generic/incoming?token=token",
+    },
+  ],
+  "up": [
+    {
+      "body": "[object Object]",
+      "headers": {
+        "accept": "*/*",
+        "content-type": "multipart/form-data",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://goalert.test/api/v2/generic/incoming?token=token",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert GoogleChat 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "cardsV2": [
+          {
+            "card": {
+              "header": {
+                "title": "🔴 Contract went down",
+              },
+              "sections": [
+                {
+                  "widgets": [
+                    {
+                      "textParagraph": {
+                        "text": 
+"<b>Message:</b>
+[Contract] [🔴 Down] broken"
+,
+                      },
+                    },
+                    {
+                      "textParagraph": {
+                        "text": 
+"<b>Time (Asia/Tokyo):</b>
+<local time>"
+,
+                      },
+                    },
+                    {
+                      "textParagraph": {
+                        "text": 
+"<b>Address:</b>
+Heartbeat"
+,
+                      },
+                    },
+                    {
+                      "buttonList": {
+                        "buttons": [
+                          {
+                            "onClick": {
+                              "openLink": {
+                                "url": "https://monitor.test/dashboard/1",
+                              },
+                            },
+                            "text": "Visit iglo.monitor",
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+        "fallbackText": "🔴 Contract went down",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://googlechat.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "cardsV2": [
+          {
+            "card": {
+              "header": {
+                "title": "iglo.monitor Alert",
+              },
+              "sections": [
+                {
+                  "widgets": [
+                    {
+                      "textParagraph": {
+                        "text": 
+"<b>Message:</b>
+Contract Testing"
+,
+                      },
+                    },
+                    {
+                      "buttonList": {
+                        "buttons": [
+                          {
+                            "onClick": {
+                              "openLink": {
+                                "url": "https://monitor.test/",
+                              },
+                            },
+                            "text": "Visit iglo.monitor",
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+        "fallbackText": "iglo.monitor Alert",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://googlechat.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "cardsV2": [
+          {
+            "card": {
+              "header": {
+                "title": "✅ Contract is back online",
+              },
+              "sections": [
+                {
+                  "widgets": [
+                    {
+                      "textParagraph": {
+                        "text": 
+"<b>Message:</b>
+[Contract] [✅ Up] fixed"
+,
+                      },
+                    },
+                    {
+                      "textParagraph": {
+                        "text": 
+"<b>Time (Asia/Tokyo):</b>
+<local time>"
+,
+                      },
+                    },
+                    {
+                      "textParagraph": {
+                        "text": 
+"<b>Address:</b>
+Heartbeat"
+,
+                      },
+                    },
+                    {
+                      "buttonList": {
+                        "buttons": [
+                          {
+                            "onClick": {
+                              "openLink": {
+                                "url": "https://monitor.test/dashboard/1",
+                              },
+                            },
+                            "text": "Visit iglo.monitor",
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+        "fallbackText": "✅ Contract is back online",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://googlechat.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert GoogleSheets 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "message": "[Contract] [🔴 Down] broken",
+        "monitorName": "Contract",
+        "monitorUrl": "Heartbeat",
+        "responseTime": "N/A",
+        "status": "DOWN",
+        "statusCode": "N/A",
+        "timestamp": "<ISO time>",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://sheets.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "message": "Contract Testing",
+        "monitorName": "N/A",
+        "monitorUrl": "N/A",
+        "responseTime": "N/A",
+        "status": "N/A",
+        "statusCode": "N/A",
+        "timestamp": "<ISO time>",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://sheets.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "message": "[Contract] [✅ Up] fixed",
+        "monitorName": "Contract",
+        "monitorUrl": "Heartbeat",
+        "responseTime": 12,
+        "status": "UP",
+        "statusCode": "N/A",
+        "timestamp": "<ISO time>",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://sheets.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert GrafanaOncall 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "message": "broken",
+        "state": "alerting",
+        "title": "Contract is down",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://oncall.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "message": "Contract Testing",
+        "state": "alerting",
+        "title": "General notification",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://oncall.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "message": "fixed",
+        "state": "ok",
+        "title": "Contract is up",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://oncall.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert HaloPSA 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "iglo_monitor_version": "1.0.0-beta.7",
+        "message": "[Contract] [🔴 Down] broken",
+        "monitor": "Contract",
+        "monitor_id": 1,
+        "status": "DOWN",
+        "timestamp": "<ISO time>",
+        "title": "iglo.monitor Alert",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Basic dXNlcjpwYXNz",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://halo.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "iglo_monitor_version": "1.0.0-beta.7",
+        "message": "Contract Testing",
+        "monitor": "No Monitor",
+        "monitor_id": null,
+        "status": "UNKNOWN",
+        "timestamp": "<ISO time>",
+        "title": "iglo.monitor Alert",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Basic dXNlcjpwYXNz",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://halo.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "iglo_monitor_version": "1.0.0-beta.7",
+        "message": "[Contract] [✅ Up] fixed",
+        "monitor": "Contract",
+        "monitor_id": 1,
+        "status": "UP",
+        "timestamp": "<ISO time>",
+        "title": "iglo.monitor Alert",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Basic dXNlcjpwYXNz",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://halo.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert HeiiOnCall 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "important": true,
+        "localDateTime": "<local time>",
+        "monitorID": 1,
+        "msg": "broken",
+        "ping": null,
+        "retries": 0,
+        "status": 0,
+        "time": "<UTC time>",
+        "timezone": "Asia/Tokyo",
+        "timezoneOffset": "+09:00",
+        "url": "https://monitor.test/dashboard/1",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer key",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://heiioncall.com/triggers/trigger/alert",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "msg": "Contract Testing",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer key",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://heiioncall.com/triggers/trigger/alert",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "duration": 0,
+        "important": true,
+        "lastDownTime": "<UTC time>",
+        "localDateTime": "<local time>",
+        "monitorID": 1,
+        "msg": "fixed",
+        "ping": 12,
+        "retries": 0,
+        "status": 1,
+        "time": "<UTC time>",
+        "timezone": "Asia/Tokyo",
+        "timezoneOffset": "+09:00",
+        "url": "https://monitor.test/dashboard/1",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer key",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://heiioncall.com/triggers/trigger/resolve",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert HomeAssistant 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "data": {
+          "channel": "iglo.monitor",
+          "icon_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+          "name": "Contract",
+          "status": 0,
+        },
+        "message": "[Contract] [🔴 Down] broken",
+        "title": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://home.test/api/services/notify/mobile_app",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "data": {
+          "channel": "iglo.monitor",
+          "icon_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        },
+        "message": "Contract Testing",
+        "title": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://home.test/api/services/notify/mobile_app",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "data": {
+          "channel": "iglo.monitor",
+          "icon_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+          "name": "Contract",
+          "status": 1,
+        },
+        "message": "[Contract] [✅ Up] fixed",
+        "title": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://home.test/api/services/notify/mobile_app",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert JiraServiceManagement 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "alias": "Contract",
+        "description": "[Contract] [🔴 Down] broken",
+        "message": "iglo.monitor Alert: Contract",
+        "priority": "P2",
+        "source": "iglo.monitor",
+        "tags": [
+          "iglo.monitor",
+        ],
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Basic dXNlckBtYWlsLnRlc3Q6dG9rZW4=",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.atlassian.com/jsm/ops/api/cloud/v1/alerts",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "alias": "iglo-monitor-notification-test",
+        "message": "Contract Testing",
+        "priority": "P5",
+        "source": "iglo.monitor",
+        "tags": [
+          "iglo.monitor",
+        ],
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Basic dXNlckBtYWlsLnRlc3Q6dG9rZW4=",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.atlassian.com/jsm/ops/api/cloud/v1/alerts",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Basic dXNlckBtYWlsLnRlc3Q6dG9rZW4=",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://api.atlassian.com/jsm/ops/api/cloud/v1/alerts/alias?alias=Contract",
+    },
+    {
+      "body": {
+        "source": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Basic dXNlckBtYWlsLnRlc3Q6dG9rZW4=",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.atlassian.com/jsm/ops/api/cloud/v1/alerts/alert/close",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert Keep 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "heartbeat": {
+          "important": true,
+          "localDateTime": "<local time>",
+          "monitorID": 1,
+          "msg": "broken",
+          "ping": null,
+          "retries": 0,
+          "status": 0,
+          "time": "<UTC time>",
+          "timezone": "Asia/Tokyo",
+          "timezoneOffset": "+09:00",
+        },
+        "monitor": {
+          "accepted_statuscodes": [
+            "200-299",
+          ],
+          "active": true,
+          "cacheBust": false,
+          "childrenIDs": [],
+          "conditions": [],
+          "description": "Description",
+          "dns_last_result": null,
+          "dns_resolve_server": null,
+          "dns_resolve_type": null,
+          "docker_container": null,
+          "docker_host": null,
+          "domainExpiryNotification": false,
+          "expectedTlsAlert": null,
+          "expiryNotification": false,
+          "forceInactive": false,
+          "game": null,
+          "gamedigGivenPortOnly": true,
+          "grpcEnableTls": false,
+          "hostname": null,
+          "id": 1,
+          "ignoreTls": false,
+          "includeSensitiveData": false,
+          "interval": 3600,
+          "invertKeyword": false,
+          "kafkaProducerAllowAutoTopicCreation": false,
+          "kafkaProducerBrokers": [],
+          "kafkaProducerSsl": false,
+          "keyword": null,
+          "location": null,
+          "maintenance": false,
+          "maxredirects": 0,
+          "maxretries": 0,
+          "method": "GET",
+          "mqttCheckType": "keyword",
+          "name": "Contract",
+          "notificationIDList": {
+            "1": true,
+          },
+          "packetSize": 56,
+          "parent": null,
+          "path": [
+            "Contract",
+          ],
+          "pathName": "Contract",
+          "ping_count": 1,
+          "ping_numeric": true,
+          "ping_per_request_timeout": 2,
+          "port": null,
+          "protocol": null,
+          "proxyId": null,
+          "rabbitmqNodes": [],
+          "remote_browser": null,
+          "responseMaxLength": 1024,
+          "retryInterval": 60,
+          "retryOnlyOnStatusCodeFailure": false,
+          "saveErrorResponse": true,
+          "saveResponse": false,
+          "screenshot_delay": 0,
+          "snmpVersion": "2c",
+          "subtype": null,
+          "system_service_name": null,
+          "tags": [],
+          "timeout": 5,
+          "type": "push",
+          "upsideDown": false,
+          "url": "https://monitored.test/",
+          "weight": 2000,
+          "wsIgnoreSecWebsocketAcceptHeader": false,
+          "wsSubprotocol": "",
+        },
+        "msg": "[Contract] [🔴 Down] broken",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+        "x-api-key": "key",
+      },
+      "request": "POST https://keep.test/alerts/event/uptimekuma",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "heartbeat": null,
+        "monitor": null,
+        "msg": "Contract Testing",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+        "x-api-key": "key",
+      },
+      "request": "POST https://keep.test/alerts/event/uptimekuma",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "heartbeat": {
+          "duration": 0,
+          "important": true,
+          "lastDownTime": "<UTC time>",
+          "localDateTime": "<local time>",
+          "monitorID": 1,
+          "msg": "fixed",
+          "ping": 12,
+          "retries": 0,
+          "status": 1,
+          "time": "<UTC time>",
+          "timezone": "Asia/Tokyo",
+          "timezoneOffset": "+09:00",
+        },
+        "monitor": {
+          "accepted_statuscodes": [
+            "200-299",
+          ],
+          "active": true,
+          "cacheBust": false,
+          "childrenIDs": [],
+          "conditions": [],
+          "description": "Description",
+          "dns_last_result": null,
+          "dns_resolve_server": null,
+          "dns_resolve_type": null,
+          "docker_container": null,
+          "docker_host": null,
+          "domainExpiryNotification": false,
+          "expectedTlsAlert": null,
+          "expiryNotification": false,
+          "forceInactive": false,
+          "game": null,
+          "gamedigGivenPortOnly": true,
+          "grpcEnableTls": false,
+          "hostname": null,
+          "id": 1,
+          "ignoreTls": false,
+          "includeSensitiveData": false,
+          "interval": 3600,
+          "invertKeyword": false,
+          "kafkaProducerAllowAutoTopicCreation": false,
+          "kafkaProducerBrokers": [],
+          "kafkaProducerSsl": false,
+          "keyword": null,
+          "location": null,
+          "maintenance": false,
+          "maxredirects": 0,
+          "maxretries": 0,
+          "method": "GET",
+          "mqttCheckType": "keyword",
+          "name": "Contract",
+          "notificationIDList": {
+            "1": true,
+          },
+          "packetSize": 56,
+          "parent": null,
+          "path": [
+            "Contract",
+          ],
+          "pathName": "Contract",
+          "ping_count": 1,
+          "ping_numeric": true,
+          "ping_per_request_timeout": 2,
+          "port": null,
+          "protocol": null,
+          "proxyId": null,
+          "rabbitmqNodes": [],
+          "remote_browser": null,
+          "responseMaxLength": 1024,
+          "retryInterval": 60,
+          "retryOnlyOnStatusCodeFailure": false,
+          "saveErrorResponse": true,
+          "saveResponse": false,
+          "screenshot_delay": 0,
+          "snmpVersion": "2c",
+          "subtype": null,
+          "system_service_name": null,
+          "tags": [],
+          "timeout": 5,
+          "type": "push",
+          "upsideDown": false,
+          "url": "https://monitored.test/",
+          "weight": 2000,
+          "wsIgnoreSecWebsocketAcceptHeader": false,
+          "wsSubprotocol": "",
+        },
+        "msg": "[Contract] [✅ Up] fixed",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+        "x-api-key": "key",
+      },
+      "request": "POST https://keep.test/alerts/event/uptimekuma",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert Kook 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "content": "[Contract] [🔴 Down] broken",
+        "target_id": "guild",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bot token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://www.kookapp.cn/api/v3/message/create",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "content": "Contract Testing",
+        "target_id": "guild",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bot token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://www.kookapp.cn/api/v3/message/create",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "content": "[Contract] [✅ Up] fixed",
+        "target_id": "guild",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bot token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://www.kookapp.cn/api/v3/message/create",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert OneBot 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "auto_escape": true,
+        "group_id": "42",
+        "message": "iglo.monitor Alert: [Contract] [🔴 Down] broken",
+        "message_type": "group",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST http://onebot.test/send_msg",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "auto_escape": true,
+        "group_id": "42",
+        "message": "iglo.monitor Alert: Contract Testing",
+        "message_type": "group",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST http://onebot.test/send_msg",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "auto_escape": true,
+        "group_id": "42",
+        "message": "iglo.monitor Alert: [Contract] [✅ Up] fixed",
+        "message_type": "group",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST http://onebot.test/send_msg",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert OneChat 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "bot_id": "bot",
+        "message": 
+"iglo.monitor Alert:
+[🔴 Down]
+Name: Contract
+broken
+Time (Asia/Tokyo): <local time>"
+,
+        "to": "receiver",
+        "type": "text",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://chat-api.one.th/message/api/v1/push_message",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "bot_id": "bot",
+        "message": "Test Successful!",
+        "to": "receiver",
+        "type": "text",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://chat-api.one.th/message/api/v1/push_message",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "bot_id": "bot",
+        "message": 
+"iglo.monitor Alert:
+[🟢 Up]
+Name: Contract
+fixed
+Time (Asia/Tokyo): <local time>"
+,
+        "to": "receiver",
+        "type": "text",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://chat-api.one.th/message/api/v1/push_message",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert Onesender 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "heartbeat": {
+          "important": true,
+          "localDateTime": "<local time>",
+          "monitorID": 1,
+          "msg": "broken",
+          "ping": null,
+          "retries": 0,
+          "status": 0,
+          "time": "<UTC time>",
+          "timezone": "Asia/Tokyo",
+          "timezoneOffset": "+09:00",
+        },
+        "monitor": {
+          "accepted_statuscodes": [
+            "200-299",
+          ],
+          "active": true,
+          "cacheBust": false,
+          "childrenIDs": [],
+          "conditions": [],
+          "description": "Description",
+          "dns_last_result": null,
+          "dns_resolve_server": null,
+          "dns_resolve_type": null,
+          "docker_container": null,
+          "docker_host": null,
+          "domainExpiryNotification": false,
+          "expectedTlsAlert": null,
+          "expiryNotification": false,
+          "forceInactive": false,
+          "game": null,
+          "gamedigGivenPortOnly": true,
+          "grpcEnableTls": false,
+          "hostname": null,
+          "id": 1,
+          "ignoreTls": false,
+          "includeSensitiveData": false,
+          "interval": 3600,
+          "invertKeyword": false,
+          "kafkaProducerAllowAutoTopicCreation": false,
+          "kafkaProducerBrokers": [],
+          "kafkaProducerSsl": false,
+          "keyword": null,
+          "location": null,
+          "maintenance": false,
+          "maxredirects": 0,
+          "maxretries": 0,
+          "method": "GET",
+          "mqttCheckType": "keyword",
+          "name": "Contract",
+          "notificationIDList": {
+            "1": true,
+          },
+          "packetSize": 56,
+          "parent": null,
+          "path": [
+            "Contract",
+          ],
+          "pathName": "Contract",
+          "ping_count": 1,
+          "ping_numeric": true,
+          "ping_per_request_timeout": 2,
+          "port": null,
+          "protocol": null,
+          "proxyId": null,
+          "rabbitmqNodes": [],
+          "remote_browser": null,
+          "responseMaxLength": 1024,
+          "retryInterval": 60,
+          "retryOnlyOnStatusCodeFailure": false,
+          "saveErrorResponse": true,
+          "saveResponse": false,
+          "screenshot_delay": 0,
+          "snmpVersion": "2c",
+          "subtype": null,
+          "system_service_name": null,
+          "tags": [],
+          "timeout": 5,
+          "type": "push",
+          "upsideDown": false,
+          "url": "https://monitored.test/",
+          "weight": 2000,
+          "wsIgnoreSecWebsocketAcceptHeader": false,
+          "wsSubprotocol": "",
+        },
+        "msg": "[Contract] [🔴 Down] broken",
+        "recipient_type": "individual",
+        "text": {
+          "body": "[Contract] [🔴 Down] broken",
+        },
+        "to": "100@s.whatsapp.net",
+        "type": "text",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://onesender.test/send",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "heartbeat": null,
+        "monitor": null,
+        "msg": "Contract Testing",
+        "recipient_type": "individual",
+        "text": {
+          "body": "Contract Testing",
+        },
+        "to": "100@s.whatsapp.net",
+        "type": "text",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://onesender.test/send",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "heartbeat": {
+          "duration": 0,
+          "important": true,
+          "lastDownTime": "<UTC time>",
+          "localDateTime": "<local time>",
+          "monitorID": 1,
+          "msg": "fixed",
+          "ping": 12,
+          "retries": 0,
+          "status": 1,
+          "time": "<UTC time>",
+          "timezone": "Asia/Tokyo",
+          "timezoneOffset": "+09:00",
+        },
+        "monitor": {
+          "accepted_statuscodes": [
+            "200-299",
+          ],
+          "active": true,
+          "cacheBust": false,
+          "childrenIDs": [],
+          "conditions": [],
+          "description": "Description",
+          "dns_last_result": null,
+          "dns_resolve_server": null,
+          "dns_resolve_type": null,
+          "docker_container": null,
+          "docker_host": null,
+          "domainExpiryNotification": false,
+          "expectedTlsAlert": null,
+          "expiryNotification": false,
+          "forceInactive": false,
+          "game": null,
+          "gamedigGivenPortOnly": true,
+          "grpcEnableTls": false,
+          "hostname": null,
+          "id": 1,
+          "ignoreTls": false,
+          "includeSensitiveData": false,
+          "interval": 3600,
+          "invertKeyword": false,
+          "kafkaProducerAllowAutoTopicCreation": false,
+          "kafkaProducerBrokers": [],
+          "kafkaProducerSsl": false,
+          "keyword": null,
+          "location": null,
+          "maintenance": false,
+          "maxredirects": 0,
+          "maxretries": 0,
+          "method": "GET",
+          "mqttCheckType": "keyword",
+          "name": "Contract",
+          "notificationIDList": {
+            "1": true,
+          },
+          "packetSize": 56,
+          "parent": null,
+          "path": [
+            "Contract",
+          ],
+          "pathName": "Contract",
+          "ping_count": 1,
+          "ping_numeric": true,
+          "ping_per_request_timeout": 2,
+          "port": null,
+          "protocol": null,
+          "proxyId": null,
+          "rabbitmqNodes": [],
+          "remote_browser": null,
+          "responseMaxLength": 1024,
+          "retryInterval": 60,
+          "retryOnlyOnStatusCodeFailure": false,
+          "saveErrorResponse": true,
+          "saveResponse": false,
+          "screenshot_delay": 0,
+          "snmpVersion": "2c",
+          "subtype": null,
+          "system_service_name": null,
+          "tags": [],
+          "timeout": 5,
+          "type": "push",
+          "upsideDown": false,
+          "url": "https://monitored.test/",
+          "weight": 2000,
+          "wsIgnoreSecWebsocketAcceptHeader": false,
+          "wsSubprotocol": "",
+        },
+        "msg": "[Contract] [✅ Up] fixed",
+        "recipient_type": "individual",
+        "text": {
+          "body": "[Contract] [✅ Up] fixed",
+        },
+        "to": "100@s.whatsapp.net",
+        "type": "text",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://onesender.test/send",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert Opsgenie 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "alias": "Contract",
+        "description": "[Contract] [🔴 Down] broken",
+        "message": "iglo.monitor Alert: Contract",
+        "priority": "P2",
+        "source": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "GenieKey key",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.eu.opsgenie.com/v2/alerts",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "alias": "iglo-monitor-notification-test",
+        "message": "Contract Testing",
+        "priority": "P5",
+        "source": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "GenieKey key",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.eu.opsgenie.com/v2/alerts",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "source": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "GenieKey key",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.eu.opsgenie.com/v2/alerts/Contract/close?identifierType=alias",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert PagerDuty 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "dedup_key": "iglo.monitor/1",
+        "event_action": "trigger",
+        "payload": {
+          "severity": "critical",
+          "source": "https://monitored.test/",
+          "summary": "[iglo.monitor Monitor 🔴 Down] [Contract] broken",
+        },
+        "routing_key": "key",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://pagerduty.test/enqueue",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "dedup_key": "iglo.monitor/test",
+        "event_action": "trigger",
+        "payload": {
+          "severity": "critical",
+          "source": "iglo.monitor Test Button",
+          "summary": "[iglo.monitor Alert] Contract Testing",
+        },
+        "routing_key": "key",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://pagerduty.test/enqueue",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "dedup_key": "iglo.monitor/1",
+        "event_action": "resolve",
+        "payload": {
+          "severity": "critical",
+          "source": "https://monitored.test/",
+          "summary": "[iglo.monitor Monitor ✅ Up] [Contract] fixed",
+        },
+        "routing_key": "key",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://pagerduty.test/enqueue",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert PagerTree 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "event_type": "create",
+        "heartbeat": {
+          "important": true,
+          "localDateTime": "<local time>",
+          "monitorID": 1,
+          "msg": "broken",
+          "ping": null,
+          "retries": 0,
+          "status": 0,
+          "time": "<UTC time>",
+          "timezone": "Asia/Tokyo",
+          "timezoneOffset": "+09:00",
+        },
+        "id": 1,
+        "monitor": {
+          "accepted_statuscodes": [
+            "200-299",
+          ],
+          "active": true,
+          "cacheBust": false,
+          "childrenIDs": [],
+          "conditions": [],
+          "description": "Description",
+          "dns_last_result": null,
+          "dns_resolve_server": null,
+          "dns_resolve_type": null,
+          "docker_container": null,
+          "docker_host": null,
+          "domainExpiryNotification": false,
+          "expectedTlsAlert": null,
+          "expiryNotification": false,
+          "forceInactive": false,
+          "game": null,
+          "gamedigGivenPortOnly": true,
+          "grpcEnableTls": false,
+          "hostname": null,
+          "id": 1,
+          "ignoreTls": false,
+          "includeSensitiveData": false,
+          "interval": 3600,
+          "invertKeyword": false,
+          "kafkaProducerAllowAutoTopicCreation": false,
+          "kafkaProducerBrokers": [],
+          "kafkaProducerSsl": false,
+          "keyword": null,
+          "location": null,
+          "maintenance": false,
+          "maxredirects": 0,
+          "maxretries": 0,
+          "method": "GET",
+          "mqttCheckType": "keyword",
+          "name": "Contract",
+          "notificationIDList": {
+            "1": true,
+          },
+          "packetSize": 56,
+          "parent": null,
+          "path": [
+            "Contract",
+          ],
+          "pathName": "Contract",
+          "ping_count": 1,
+          "ping_numeric": true,
+          "ping_per_request_timeout": 2,
+          "port": null,
+          "protocol": null,
+          "proxyId": null,
+          "rabbitmqNodes": [],
+          "remote_browser": null,
+          "responseMaxLength": 1024,
+          "retryInterval": 60,
+          "retryOnlyOnStatusCodeFailure": false,
+          "saveErrorResponse": true,
+          "saveResponse": false,
+          "screenshot_delay": 0,
+          "snmpVersion": "2c",
+          "subtype": null,
+          "system_service_name": null,
+          "tags": [],
+          "timeout": 5,
+          "type": "push",
+          "upsideDown": false,
+          "url": "https://monitored.test/",
+          "weight": 2000,
+          "wsIgnoreSecWebsocketAcceptHeader": false,
+          "wsSubprotocol": "",
+        },
+        "title": "iglo.monitor Monitor "Contract" is DOWN",
+        "urgency": "high",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://pagertree.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "event_type": "create",
+        "heartbeat": null,
+        "id": "iglo-monitor",
+        "monitor": null,
+        "title": "Contract Testing",
+        "urgency": "high",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://pagertree.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "event_type": "resolve",
+        "heartbeat": {
+          "duration": 0,
+          "important": true,
+          "lastDownTime": "<UTC time>",
+          "localDateTime": "<local time>",
+          "monitorID": 1,
+          "msg": "fixed",
+          "ping": 12,
+          "retries": 0,
+          "status": 1,
+          "time": "<UTC time>",
+          "timezone": "Asia/Tokyo",
+          "timezoneOffset": "+09:00",
+        },
+        "id": 1,
+        "monitor": {
+          "accepted_statuscodes": [
+            "200-299",
+          ],
+          "active": true,
+          "cacheBust": false,
+          "childrenIDs": [],
+          "conditions": [],
+          "description": "Description",
+          "dns_last_result": null,
+          "dns_resolve_server": null,
+          "dns_resolve_type": null,
+          "docker_container": null,
+          "docker_host": null,
+          "domainExpiryNotification": false,
+          "expectedTlsAlert": null,
+          "expiryNotification": false,
+          "forceInactive": false,
+          "game": null,
+          "gamedigGivenPortOnly": true,
+          "grpcEnableTls": false,
+          "hostname": null,
+          "id": 1,
+          "ignoreTls": false,
+          "includeSensitiveData": false,
+          "interval": 3600,
+          "invertKeyword": false,
+          "kafkaProducerAllowAutoTopicCreation": false,
+          "kafkaProducerBrokers": [],
+          "kafkaProducerSsl": false,
+          "keyword": null,
+          "location": null,
+          "maintenance": false,
+          "maxredirects": 0,
+          "maxretries": 0,
+          "method": "GET",
+          "mqttCheckType": "keyword",
+          "name": "Contract",
+          "notificationIDList": {
+            "1": true,
+          },
+          "packetSize": 56,
+          "parent": null,
+          "path": [
+            "Contract",
+          ],
+          "pathName": "Contract",
+          "ping_count": 1,
+          "ping_numeric": true,
+          "ping_per_request_timeout": 2,
+          "port": null,
+          "protocol": null,
+          "proxyId": null,
+          "rabbitmqNodes": [],
+          "remote_browser": null,
+          "responseMaxLength": 1024,
+          "retryInterval": 60,
+          "retryOnlyOnStatusCodeFailure": false,
+          "saveErrorResponse": true,
+          "saveResponse": false,
+          "screenshot_delay": 0,
+          "snmpVersion": "2c",
+          "subtype": null,
+          "system_service_name": null,
+          "tags": [],
+          "timeout": 5,
+          "type": "push",
+          "upsideDown": false,
+          "url": "https://monitored.test/",
+          "weight": 2000,
+          "wsIgnoreSecWebsocketAcceptHeader": false,
+          "wsSubprotocol": "",
+        },
+        "title": null,
+        "urgency": "high",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://pagertree.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert PushByTechulus 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "body": "[Contract] [🔴 Down] broken",
+        "channel": "channel",
+        "sound": "bell",
+        "timeSensitive": true,
+        "title": "Title",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://push.techulus.com/api/v1/notify/key",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "body": "Contract Testing",
+        "channel": "channel",
+        "sound": "bell",
+        "timeSensitive": true,
+        "title": "Title",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://push.techulus.com/api/v1/notify/key",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "body": "[Contract] [✅ Up] fixed",
+        "channel": "channel",
+        "sound": "bell",
+        "timeSensitive": true,
+        "title": "Title",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://push.techulus.com/api/v1/notify/key",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert PushDeer 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "desp": "[Contract] [🔴 Down] broken",
+        "pushkey": "key",
+        "text": "## iglo.monitor: Contract down",
+        "type": "markdown",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://pushdeer.test/message/push",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "desp": "Contract Testing",
+        "pushkey": "key",
+        "text": "## iglo.monitor Message",
+        "type": "markdown",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://pushdeer.test/message/push",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "desp": "[Contract] [✅ Up] fixed",
+        "pushkey": "key",
+        "text": "## iglo.monitor: Contract up",
+        "type": "markdown",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://pushdeer.test/message/push",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert PushPlus 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "content": "[Contract] [🔴 Down] broken",
+        "template": "html",
+        "title": "iglo.monitor Monitor Down Contract",
+        "token": "key",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://www.pushplus.plus/send",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "content": "Contract Testing",
+        "template": "html",
+        "title": "iglo.monitor Message",
+        "token": "key",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://www.pushplus.plus/send",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "content": "[Contract] [✅ Up] fixed",
+        "template": "html",
+        "title": "iglo.monitor Monitor Up Contract",
+        "token": "key",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://www.pushplus.plus/send",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert Resend 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "from": "Sender <from@mail.test>",
+        "subject": "Subject",
+        "text": "[Contract] [🔴 Down] broken",
+        "to": "to@mail.test, to2@mail.test",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer key",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.resend.com/emails",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "from": "Sender <from@mail.test>",
+        "subject": "Subject",
+        "text": "Contract Testing",
+        "to": "to@mail.test, to2@mail.test",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer key",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.resend.com/emails",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "from": "Sender <from@mail.test>",
+        "subject": "Subject",
+        "text": "[Contract] [✅ Up] fixed",
+        "to": "to@mail.test, to2@mail.test",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer key",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.resend.com/emails",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert SendGrid 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "content": [
+          {
+            "type": "text/plain",
+            "value": "[Contract] [🔴 Down] broken",
+          },
+        ],
+        "from": {
+          "email": "from@mail.test",
+        },
+        "personalizations": [
+          {
+            "bcc": [
+              {
+                "email": "bcc@mail.test",
+              },
+            ],
+            "cc": [
+              {
+                "email": "cc@mail.test",
+              },
+            ],
+            "to": [
+              {
+                "email": "to@mail.test",
+              },
+            ],
+          },
+        ],
+        "subject": "Subject",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer key",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.sendgrid.com/v3/mail/send",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "content": [
+          {
+            "type": "text/plain",
+            "value": "Contract Testing",
+          },
+        ],
+        "from": {
+          "email": "from@mail.test",
+        },
+        "personalizations": [
+          {
+            "bcc": [
+              {
+                "email": "bcc@mail.test",
+              },
+            ],
+            "cc": [
+              {
+                "email": "cc@mail.test",
+              },
+            ],
+            "to": [
+              {
+                "email": "to@mail.test",
+              },
+            ],
+          },
+        ],
+        "subject": "Subject",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer key",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.sendgrid.com/v3/mail/send",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "content": [
+          {
+            "type": "text/plain",
+            "value": "[Contract] [✅ Up] fixed",
+          },
+        ],
+        "from": {
+          "email": "from@mail.test",
+        },
+        "personalizations": [
+          {
+            "bcc": [
+              {
+                "email": "bcc@mail.test",
+              },
+            ],
+            "cc": [
+              {
+                "email": "cc@mail.test",
+              },
+            ],
+            "to": [
+              {
+                "email": "to@mail.test",
+              },
+            ],
+          },
+        ],
+        "subject": "Subject",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer key",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.sendgrid.com/v3/mail/send",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert ServerChan 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "desp": "[Contract] [🔴 Down] broken",
+        "title": "iglo.monitor Monitor Down Contract",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://sctapi.ftqq.com/key.send",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "desp": "Contract Testing",
+        "title": "iglo.monitor Message",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://sctapi.ftqq.com/key.send",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "desp": "[Contract] [✅ Up] fixed",
+        "title": "iglo.monitor Monitor Up Contract",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://sctapi.ftqq.com/key.send",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert SevenIO 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "from": "sender",
+        "text": "Your service Contract (Heartbeat) went down at <local time> (Asia/Tokyo). Error: broken",
+        "to": "100",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+        "x-api-key": "key",
+      },
+      "request": "POST https://gateway.seven.io/api/sms",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "from": "sender",
+        "text": "Contract Testing",
+        "to": "100",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+        "x-api-key": "key",
+      },
+      "request": "POST https://gateway.seven.io/api/sms",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "from": "sender",
+        "text": "Your service Contract (Heartbeat) went back up at <local time> (Asia/Tokyo).",
+        "to": "100",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+        "x-api-key": "key",
+      },
+      "request": "POST https://gateway.seven.io/api/sms",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert SIGNL4 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "X-S4-ExternalID": "iglo.monitor-undefined",
+        "X-S4-SourceSystem": "iglo.monitor",
+        "X-S4-Status": "new",
+        "heartbeat": {
+          "important": true,
+          "localDateTime": "<local time>",
+          "monitorID": 1,
+          "msg": "broken",
+          "ping": null,
+          "retries": 0,
+          "status": 0,
+          "time": "<UTC time>",
+          "timezone": "Asia/Tokyo",
+          "timezoneOffset": "+09:00",
+        },
+        "monitor": {
+          "accepted_statuscodes": [
+            "200-299",
+          ],
+          "active": true,
+          "cacheBust": false,
+          "childrenIDs": [],
+          "conditions": [],
+          "description": "Description",
+          "dns_last_result": null,
+          "dns_resolve_server": null,
+          "dns_resolve_type": null,
+          "docker_container": null,
+          "docker_host": null,
+          "domainExpiryNotification": false,
+          "expectedTlsAlert": null,
+          "expiryNotification": false,
+          "forceInactive": false,
+          "game": null,
+          "gamedigGivenPortOnly": true,
+          "grpcEnableTls": false,
+          "hostname": null,
+          "id": 1,
+          "ignoreTls": false,
+          "includeSensitiveData": false,
+          "interval": 3600,
+          "invertKeyword": false,
+          "kafkaProducerAllowAutoTopicCreation": false,
+          "kafkaProducerBrokers": [],
+          "kafkaProducerSsl": false,
+          "keyword": null,
+          "location": null,
+          "maintenance": false,
+          "maxredirects": 0,
+          "maxretries": 0,
+          "method": "GET",
+          "mqttCheckType": "keyword",
+          "name": "Contract",
+          "notificationIDList": {
+            "1": true,
+          },
+          "packetSize": 56,
+          "parent": null,
+          "path": [
+            "Contract",
+          ],
+          "pathName": "Contract",
+          "ping_count": 1,
+          "ping_numeric": true,
+          "ping_per_request_timeout": 2,
+          "port": null,
+          "protocol": null,
+          "proxyId": null,
+          "rabbitmqNodes": [],
+          "remote_browser": null,
+          "responseMaxLength": 1024,
+          "retryInterval": 60,
+          "retryOnlyOnStatusCodeFailure": false,
+          "saveErrorResponse": true,
+          "saveResponse": false,
+          "screenshot_delay": 0,
+          "snmpVersion": "2c",
+          "subtype": null,
+          "system_service_name": null,
+          "tags": [],
+          "timeout": 5,
+          "type": "push",
+          "upsideDown": false,
+          "url": "https://monitored.test/",
+          "weight": 2000,
+          "wsIgnoreSecWebsocketAcceptHeader": false,
+          "wsSubprotocol": "",
+        },
+        "monitorUrl": "Heartbeat",
+        "msg": "[Contract] [🔴 Down] broken",
+        "title": "iglo.monitor Monitor 🔴 Down",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://signl4.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "X-S4-SourceSystem": "iglo.monitor",
+        "heartbeat": null,
+        "message": "Contract Testing",
+        "monitor": null,
+        "monitorUrl": "",
+        "msg": "Contract Testing",
+        "title": "iglo.monitor Alert",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://signl4.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "X-S4-ExternalID": "iglo.monitor-undefined",
+        "X-S4-SourceSystem": "iglo.monitor",
+        "X-S4-Status": "resolved",
+        "heartbeat": {
+          "duration": 0,
+          "important": true,
+          "lastDownTime": "<UTC time>",
+          "localDateTime": "<local time>",
+          "monitorID": 1,
+          "msg": "fixed",
+          "ping": 12,
+          "retries": 0,
+          "status": 1,
+          "time": "<UTC time>",
+          "timezone": "Asia/Tokyo",
+          "timezoneOffset": "+09:00",
+        },
+        "monitor": {
+          "accepted_statuscodes": [
+            "200-299",
+          ],
+          "active": true,
+          "cacheBust": false,
+          "childrenIDs": [],
+          "conditions": [],
+          "description": "Description",
+          "dns_last_result": null,
+          "dns_resolve_server": null,
+          "dns_resolve_type": null,
+          "docker_container": null,
+          "docker_host": null,
+          "domainExpiryNotification": false,
+          "expectedTlsAlert": null,
+          "expiryNotification": false,
+          "forceInactive": false,
+          "game": null,
+          "gamedigGivenPortOnly": true,
+          "grpcEnableTls": false,
+          "hostname": null,
+          "id": 1,
+          "ignoreTls": false,
+          "includeSensitiveData": false,
+          "interval": 3600,
+          "invertKeyword": false,
+          "kafkaProducerAllowAutoTopicCreation": false,
+          "kafkaProducerBrokers": [],
+          "kafkaProducerSsl": false,
+          "keyword": null,
+          "location": null,
+          "maintenance": false,
+          "maxredirects": 0,
+          "maxretries": 0,
+          "method": "GET",
+          "mqttCheckType": "keyword",
+          "name": "Contract",
+          "notificationIDList": {
+            "1": true,
+          },
+          "packetSize": 56,
+          "parent": null,
+          "path": [
+            "Contract",
+          ],
+          "pathName": "Contract",
+          "ping_count": 1,
+          "ping_numeric": true,
+          "ping_per_request_timeout": 2,
+          "port": null,
+          "protocol": null,
+          "proxyId": null,
+          "rabbitmqNodes": [],
+          "remote_browser": null,
+          "responseMaxLength": 1024,
+          "retryInterval": 60,
+          "retryOnlyOnStatusCodeFailure": false,
+          "saveErrorResponse": true,
+          "saveResponse": false,
+          "screenshot_delay": 0,
+          "snmpVersion": "2c",
+          "subtype": null,
+          "system_service_name": null,
+          "tags": [],
+          "timeout": 5,
+          "type": "push",
+          "upsideDown": false,
+          "url": "https://monitored.test/",
+          "weight": 2000,
+          "wsIgnoreSecWebsocketAcceptHeader": false,
+          "wsSubprotocol": "",
+        },
+        "monitorUrl": "Heartbeat",
+        "msg": "[Contract] [✅ Up] fixed",
+        "title": "iglo.monitor Monitor ✅ Up",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://signl4.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert SMSEagle 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "contacts": [
+          1,
+        ],
+        "encoding": "unicode",
+        "groups": [
+          2,
+        ],
+        "priority": 1,
+        "text": "[Contract] [🔴 Down] broken",
+        "to": [
+          "100",
+          "200",
+        ],
+      },
+      "headers": {
+        "accept": "*/*",
+        "access-token": "token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://smseagle.test/api/v2/messages/sms",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "contacts": [
+          1,
+        ],
+        "encoding": "unicode",
+        "groups": [
+          2,
+        ],
+        "priority": 1,
+        "text": "Contract Testing",
+        "to": [
+          "100",
+          "200",
+        ],
+      },
+      "headers": {
+        "accept": "*/*",
+        "access-token": "token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://smseagle.test/api/v2/messages/sms",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "contacts": [
+          1,
+        ],
+        "encoding": "unicode",
+        "groups": [
+          2,
+        ],
+        "priority": 1,
+        "text": "[Contract] [✅ Up] fixed",
+        "to": [
+          "100",
+          "200",
+        ],
+      },
+      "headers": {
+        "accept": "*/*",
+        "access-token": "token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://smseagle.test/api/v2/messages/sms",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert SMSEagle/v1 1`] = `
+{
+  "down": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/x-www-form-urlencoded",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://smseagle.test/http_api/tts_adv_call?access_token=token&to=100&duration=10&message=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken&voice_id=1",
+    },
+  ],
+  "test": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/x-www-form-urlencoded",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://smseagle.test/http_api/tts_adv_call?access_token=token&to=100&duration=10&message=Contract+Testing&voice_id=1",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/x-www-form-urlencoded",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://smseagle.test/http_api/tts_adv_call?access_token=token&to=100&duration=10&message=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed&voice_id=1",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert SMSManager 1`] = `
+{
+  "down": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://http-api.smsmanager.cz/Send?apikey=key&message=[Contract]%20[%20Down]%20broken&number=100&gateway=undefined",
+    },
+  ],
+  "test": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://http-api.smsmanager.cz/Send?apikey=key&message=Contract%20Testing&number=100&gateway=undefined",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://http-api.smsmanager.cz/Send?apikey=key&message=[Contract]%20[%20Up]%20fixed&number=100&gateway=undefined",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert SMSPartner 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "apiKey": "key",
+        "message": "[Contract] [ Down] broken",
+        "phoneNumbers": "100",
+        "sender": "sender",
+      },
+      "headers": {
+        "accept": "application/json",
+        "cache-control": "no-cache",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.smspartner.fr/v1/send",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "apiKey": "key",
+        "message": "Contract Testing",
+        "phoneNumbers": "100",
+        "sender": "sender",
+      },
+      "headers": {
+        "accept": "application/json",
+        "cache-control": "no-cache",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.smspartner.fr/v1/send",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "apiKey": "key",
+        "message": "[Contract] [ Up] fixed",
+        "phoneNumbers": "100",
+        "sender": "sender",
+      },
+      "headers": {
+        "accept": "application/json",
+        "cache-control": "no-cache",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.smspartner.fr/v1/send",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert SMSPlanet 1`] = `
+{
+  "down": [
+    {
+      "body": "[object Object]",
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "multipart/form-data",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api2.smsplanet.pl/sms",
+    },
+  ],
+  "test": [
+    {
+      "body": "[object Object]",
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "multipart/form-data",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api2.smsplanet.pl/sms",
+    },
+  ],
+  "up": [
+    {
+      "body": "[object Object]",
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "multipart/form-data",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api2.smsplanet.pl/sms",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert Splunk 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "entity_display_name": "iglo.monitor Alert: Contract",
+        "entity_id": "iglo.monitor/1",
+        "message_type": "CRITICAL",
+        "routing_key": "key",
+        "state_message": "[iglo.monitor Monitor 🔴 Down] [https://monitored.test/] broken",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://splunk.test/key",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "entity_display_name": "iglo.monitor Alert: undefined",
+        "entity_id": "iglo.monitor/undefined",
+        "message_type": "CRITICAL",
+        "routing_key": "key",
+        "state_message": "[iglo.monitor Alert] [iglo.monitor Test Button] Contract Testing",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://splunk.test/key",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "entity_display_name": "iglo.monitor Alert: Contract",
+        "entity_id": "iglo.monitor/1",
+        "message_type": "RECOVERY",
+        "routing_key": "key",
+        "state_message": "[iglo.monitor Monitor ✅ Up] [https://monitored.test/] fixed",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://splunk.test/key",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert SpugPush 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "content": "[🔴 Down] broken",
+        "title": "iglo.monitor 「Contract」 is Down",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://push.spug.cc/send/key",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "content": "Contract Testing",
+        "title": "iglo.monitor Message",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://push.spug.cc/send/key",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "content": "[✅ Up] fixed",
+        "title": "iglo.monitor 「Contract」 is Up",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://push.spug.cc/send/key",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert Teltonika 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "password": "pass",
+        "username": "user",
+      },
+      "headers": {
+        "accept": "application/json",
+        "cache-control": "no-cache",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://teltonika.test/api/login",
+    },
+    {
+      "body": {
+        "data": {
+          "message": "[Contract] [🔴 Down] broken",
+          "modem": "1-1",
+          "number": "+100",
+        },
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer issued",
+        "cache-control": "no-cache",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://teltonika.test/api/messages/actions/send",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "password": "pass",
+        "username": "user",
+      },
+      "headers": {
+        "accept": "application/json",
+        "cache-control": "no-cache",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://teltonika.test/api/login",
+    },
+    {
+      "body": {
+        "data": {
+          "message": "Contract Testing",
+          "modem": "1-1",
+          "number": "+100",
+        },
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer issued",
+        "cache-control": "no-cache",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://teltonika.test/api/messages/actions/send",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "password": "pass",
+        "username": "user",
+      },
+      "headers": {
+        "accept": "application/json",
+        "cache-control": "no-cache",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://teltonika.test/api/login",
+    },
+    {
+      "body": {
+        "data": {
+          "message": "[Contract] [✅ Up] fixed",
+          "modem": "1-1",
+          "number": "+100",
+        },
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer issued",
+        "cache-control": "no-cache",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://teltonika.test/api/messages/actions/send",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert VK 1`] = `
+{
+  "down": [
+    {
+      "body": "access_token=token&v=5.199&peer_id=42&message=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken&dont_parse_links=1&random_id=<random>",
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.vk.ru/method/messages.send",
+    },
+  ],
+  "test": [
+    {
+      "body": "access_token=token&v=5.199&peer_id=42&message=Contract+Testing&dont_parse_links=1&random_id=<random>",
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.vk.ru/method/messages.send",
+    },
+  ],
+  "up": [
+    {
+      "body": "access_token=token&v=5.199&peer_id=42&message=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed&dont_parse_links=1&random_id=<random>",
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.vk.ru/method/messages.send",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert VKTeams 1`] = `
+{
+  "down": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://vkteams.test/bot/v1/messages/sendText?token=token&chatId=chat&text=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
+    },
+  ],
+  "test": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://vkteams.test/bot/v1/messages/sendText?token=token&chatId=chat&text=Contract+Testing",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://vkteams.test/bot/v1/messages/sendText?token=token&chatId=chat&text=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert WPush 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "apikey": "key",
+        "channel": "wechat",
+        "content": "[Contract] [🔴 Down] broken",
+        "title": "iglo.monitor Monitor Down Contract",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.wpush.cn/api/v1/send",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "apikey": "key",
+        "channel": "wechat",
+        "content": "Contract Testing",
+        "title": "iglo.monitor Message",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.wpush.cn/api/v1/send",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "apikey": "key",
+        "channel": "wechat",
+        "content": "[Contract] [✅ Up] fixed",
+        "title": "iglo.monitor Monitor Up Contract",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.wpush.cn/api/v1/send",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert WeCom 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "msgtype": "text",
+        "text": {
+          "content": 
+"iglo.monitor Monitor Down
+[Contract] [🔴 Down] broken"
+,
+          "mentioned_mobile_list": [
+            "100",
+            "200",
+          ],
+        },
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=key",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "msgtype": "text",
+        "text": {
+          "content": 
+"iglo.monitor Message
+Contract Testing"
+,
+          "mentioned_mobile_list": [
+            "100",
+            "200",
+          ],
+        },
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=key",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "msgtype": "text",
+        "text": {
+          "content": 
+"iglo.monitor Monitor Up
+[Contract] [✅ Up] fixed"
+,
+          "mentioned_mobile_list": [
+            "100",
+            "200",
+          ],
+        },
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=key",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert Whatsapp360messenger 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "phonenumber": "100",
+        "text": "[Contract] [🔴 Down] broken",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.360messenger.com/v2/sendMessage",
+    },
+    {
+      "body": {
+        "groupId": "group",
+        "text": "[Contract] [🔴 Down] broken",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.360messenger.com/v2/sendGroup",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "phonenumber": "100",
+        "text": "Contract Testing",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.360messenger.com/v2/sendMessage",
+    },
+    {
+      "body": {
+        "groupId": "group",
+        "text": "Contract Testing",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.360messenger.com/v2/sendGroup",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "phonenumber": "100",
+        "text": "[Contract] [✅ Up] fixed",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.360messenger.com/v2/sendMessage",
+    },
+    {
+      "body": {
+        "groupId": "group",
+        "text": "[Contract] [✅ Up] fixed",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.360messenger.com/v2/sendGroup",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert YZJ 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "content": 
+"❌ Contract 
+> broken
+> Time (Asia/Tokyo): <local time>"
+,
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://yzj.test/hook?yzjtype=0&yzjtoken=token",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "content": "Contract Testing",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://yzj.test/hook?yzjtype=0&yzjtoken=token",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "content": 
+"✅ Contract 
+> fixed
+> Time (Asia/Tokyo): <local time>"
+,
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://yzj.test/hook?yzjtype=0&yzjtoken=token",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert ZohoCliq 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "text": 
+"🔴 [Contract] went down
+
+*Description:* broken
+*URL:* Heartbeat"
+,
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://cliq.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "text": 
+"Notification
+
+*Description:* Contract Testing"
+,
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://cliq.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "text": 
+"### ✅ [Contract] is back online
+
+*Description:* fixed
+*URL:* Heartbeat"
+,
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://cliq.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert alerta 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "attributes": {},
+        "correlate": [],
+        "environment": "Production",
+        "event": "push",
+        "group": "iglo-monitor-push",
+        "origin": "iglo-monitor",
+        "resource": "Contract",
+        "service": [
+          "iglo.monitor",
+        ],
+        "severity": "critical",
+        "tags": [
+          "iglo-monitor",
+        ],
+        "text": "Service push is down.",
+        "type": "exceptionAlert",
+        "value": "Timeout",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Key key",
+        "content-type": "application/json;charset=UTF-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://alerta.test/alert",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "attributes": {},
+        "correlate": [],
+        "environment": "Production",
+        "event": "msg",
+        "group": "iglo-monitor-msg",
+        "origin": "iglo-monitor",
+        "resource": "Message",
+        "service": [
+          "iglo.monitor",
+        ],
+        "severity": "critical",
+        "tags": [
+          "iglo-monitor",
+        ],
+        "text": "Contract Testing",
+        "type": "exceptionAlert",
+        "value": "Timeout",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Key key",
+        "content-type": "application/json;charset=UTF-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://alerta.test/alert",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "attributes": {},
+        "correlate": [],
+        "environment": "Production",
+        "event": "push",
+        "group": "iglo-monitor-push",
+        "origin": "iglo-monitor",
+        "resource": "Contract",
+        "service": [
+          "iglo.monitor",
+        ],
+        "severity": "cleared",
+        "tags": [
+          "iglo-monitor",
+        ],
+        "text": "Service push is up.",
+        "type": "exceptionAlert",
+        "value": "Timeout",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Key key",
+        "content-type": "application/json;charset=UTF-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://alerta.test/alert",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert bale 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "chat_id": "chat",
+        "text": "[Contract] [🔴 Down] broken",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://tapi.bale.ai/bottoken/sendMessage",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "chat_id": "chat",
+        "text": "Contract Testing",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://tapi.bale.ai/bottoken/sendMessage",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "chat_id": "chat",
+        "text": "[Contract] [✅ Up] fixed",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://tapi.bale.ai/bottoken/sendMessage",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert clicksendsms 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "messages": [
+          {
+            "body": "[Contract] [ Down] broken",
+            "from": "sender",
+            "source": "iglo-monitor",
+            "to": "100",
+          },
+        ],
+      },
+      "headers": {
+        "accept": "text/json",
+        "authorization": "Basic bG9naW46cGFzc3dvcmQ=",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://rest.clicksend.com/v3/sms/send",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "messages": [
+          {
+            "body": "Contract Testing",
+            "from": "sender",
+            "source": "iglo-monitor",
+            "to": "100",
+          },
+        ],
+      },
+      "headers": {
+        "accept": "text/json",
+        "authorization": "Basic bG9naW46cGFzc3dvcmQ=",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://rest.clicksend.com/v3/sms/send",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "messages": [
+          {
+            "body": "[Contract] [ Up] fixed",
+            "from": "sender",
+            "source": "iglo-monitor",
+            "to": "100",
+          },
+        ],
+      },
+      "headers": {
+        "accept": "text/json",
+        "authorization": "Basic bG9naW46cGFzc3dvcmQ=",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://rest.clicksend.com/v3/sms/send",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert discord 1`] = `
+{
+  "down": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook?thread_id=42",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "content": "@here",
+        "embeds": [
+          {
+            "color": 16711680,
+            "fields": [
+              {
+                "name": "Service Name",
+                "value": "Contract",
+              },
+              {
+                "name": "Service Type",
+                "value": "Heartbeat",
+              },
+              {
+                "name": "Went Offline",
+                "value": "<t:<seconds>:F>",
+              },
+              {
+                "name": "Time (Asia/Tokyo)",
+                "value": "<local time>",
+              },
+              {
+                "name": "Error",
+                "value": "broken",
+              },
+            ],
+            "timestamp": "<UTC time>",
+            "title": "❌ Your service Contract went down. ❌",
+          },
+        ],
+        "flags": 4096,
+        "username": "Monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook?thread_id=42",
+    },
+  ],
+  "test": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook?thread_id=42",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "content": "Contract Testing",
+        "flags": 4096,
+        "username": "Monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook?thread_id=42",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook?thread_id=42",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "content": "@here",
+        "embeds": [
+          {
+            "color": 65280,
+            "fields": [
+              {
+                "name": "Service Name",
+                "value": "Contract",
+              },
+              {
+                "name": "Service Type",
+                "value": "Heartbeat",
+              },
+              {
+                "name": "Went Offline",
+                "value": "<t:<seconds>:F>",
+              },
+              {
+                "name": "Downtime Duration",
+                "value": "0s",
+              },
+              {
+                "name": "Time (Asia/Tokyo)",
+                "value": "<local time>",
+              },
+              {
+                "name": "Ping",
+                "value": "12 ms",
+              },
+            ],
+            "timestamp": "<UTC time>",
+            "title": "✅ Your service Contract is up! ✅",
+          },
+        ],
+        "flags": 4096,
+        "username": "Monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook?thread_id=42",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert discord/template 1`] = `
+{
+  "down": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "content": "Contract is 🔴 Down: [Contract] [🔴 Down] broken",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "content": "Monitor Name not available is ⚠️ Test: Contract Testing",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "content": "Contract is ✅ Up: [Contract] [✅ Up] fixed",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert egosms 1`] = `
+{
+  "down": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://www.egosms.co/api/v1/plain/?number=100&message=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken&username=user&password=pass&sender=sender&priority=0",
+    },
+  ],
+  "test": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://www.egosms.co/api/v1/plain/?number=100&message=Contract+Testing&username=user&password=pass&sender=sender&priority=0",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://www.egosms.co/api/v1/plain/?number=100&message=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed&username=user&password=pass&sender=sender&priority=0",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert evolution 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "number": "100",
+        "text": "[Contract] [🔴 Down] broken",
+      },
+      "headers": {
+        "accept": "application/json",
+        "apikey": "token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://evolution.test/message/sendText/instance",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "number": "100",
+        "text": "Contract Testing",
+      },
+      "headers": {
+        "accept": "application/json",
+        "apikey": "token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://evolution.test/message/sendText/instance",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "number": "100",
+        "text": "[Contract] [✅ Up] fixed",
+      },
+      "headers": {
+        "accept": "application/json",
+        "apikey": "token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://evolution.test/message/sendText/instance",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert fluxer 1`] = `
+{
+  "down": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "embeds": [
+          {
+            "color": 16711680,
+            "fields": [
+              {
+                "name": "Service Name",
+                "value": "Contract",
+              },
+              {
+                "name": "Service Type",
+                "value": "Heartbeat",
+              },
+              {
+                "name": "Went Offline",
+                "value": "<t:<seconds, -9 h off>:F>",
+              },
+              {
+                "name": "Time (Asia/Tokyo)",
+                "value": "<local time>",
+              },
+              {
+                "name": "Error",
+                "value": "broken",
+              },
+            ],
+            "title": "❌ Your service Contract went down. ❌",
+          },
+        ],
+        "username": "Monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "content": "Contract Testing",
+        "username": "Monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "embeds": [
+          {
+            "color": 65280,
+            "fields": [
+              {
+                "name": "Service Name",
+                "value": "Contract",
+              },
+              {
+                "name": "Service Type",
+                "value": "Heartbeat",
+              },
+              {
+                "name": "Went Offline",
+                "value": "<t:<seconds, -9 h off>:F>",
+              },
+              {
+                "name": "Downtime Duration",
+                "value": "0s",
+              },
+              {
+                "name": "Time (Asia/Tokyo)",
+                "value": "<local time>",
+              },
+              {
+                "name": "Ping",
+                "value": "12 ms",
+              },
+            ],
+            "title": "✅ Your service Contract is up! ✅",
+          },
+        ],
+        "username": "Monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert gorush 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "notifications": [
+          {
+            "message": "[Contract] [🔴 Down] broken",
+            "platform": 1,
+            "priority": "high",
+            "retry": 2,
+            "title": "Title",
+            "tokens": [
+              "token",
+            ],
+            "topic": "topic",
+          },
+        ],
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://gorush.test/api/push",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "notifications": [
+          {
+            "message": "Contract Testing",
+            "platform": 1,
+            "priority": "high",
+            "retry": 2,
+            "title": "Title",
+            "tokens": [
+              "token",
+            ],
+            "topic": "topic",
+          },
+        ],
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://gorush.test/api/push",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "notifications": [
+          {
+            "message": "[Contract] [✅ Up] fixed",
+            "platform": 1,
+            "priority": "high",
+            "retry": 2,
+            "title": "Title",
+            "tokens": [
+              "token",
+            ],
+            "topic": "topic",
+          },
+        ],
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://gorush.test/api/push",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert gotify 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "message": "[Contract] [🔴 Down] broken",
+        "priority": 5,
+        "title": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://gotify.test/message?token=token",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "message": "Contract Testing",
+        "priority": 5,
+        "title": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://gotify.test/message?token=token",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "message": "[Contract] [✅ Up] fixed",
+        "priority": 5,
+        "title": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://gotify.test/message?token=token",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert gtxmessaging 1`] = `
+{
+  "down": [
+    {
+      "body": "from=sender&to=100&text=%5BContract%5D+%5BDown%5D+broken",
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://rest.gtx-messaging.net/smsc/sendsms/key/json",
+    },
+  ],
+  "test": [
+    {
+      "body": "from=sender&to=100&text=Contract+Testing",
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://rest.gtx-messaging.net/smsc/sendsms/key/json",
+    },
+  ],
+  "up": [
+    {
+      "body": "from=sender&to=100&text=%5BContract%5D+%5BUp%5D+fixed",
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://rest.gtx-messaging.net/smsc/sendsms/key/json",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert line 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "messages": [
+          {
+            "text": 
+"iglo.monitor Alert: [🔴 Down]
+Name: Contract 
+broken
+Time (Asia/Tokyo): <local time>"
+,
+            "type": "text",
+          },
+        ],
+        "to": "user",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.line.me/v2/bot/message/push",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "messages": [
+          {
+            "text": "Test Successful!",
+            "type": "text",
+          },
+        ],
+        "to": "user",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.line.me/v2/bot/message/push",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "messages": [
+          {
+            "text": 
+"iglo.monitor Alert: [✅ Up]
+Name: Contract 
+fixed
+Time (Asia/Tokyo): <local time>"
+,
+            "type": "text",
+          },
+        ],
+        "to": "user",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.line.me/v2/bot/message/push",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert lunasea 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "body": 
+"[🔴 Down] broken
+Time (Asia/Tokyo): <local time>"
+,
+        "title": "iglo.monitor Alert: Contract",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://notify.lunasea.app/v1/custom/user/user",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "body": "Contract Testing",
+        "title": "iglo.monitor Alert",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://notify.lunasea.app/v1/custom/user/user",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "body": 
+"[✅ Up] fixed
+Time (Asia/Tokyo): <local time>"
+,
+        "title": "iglo.monitor Alert: Contract",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://notify.lunasea.app/v1/custom/user/user",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert matrix 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "body": "[Contract] [🔴 Down] broken",
+        "msgtype": "m.text",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "PUT https://matrix.test/_matrix/client/r0/rooms/!room%3Amatrix.test/send/m.room.message/<random>",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "body": "Contract Testing",
+        "msgtype": "m.text",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "PUT https://matrix.test/_matrix/client/r0/rooms/!room%3Amatrix.test/send/m.room.message/<random>",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "body": "[Contract] [✅ Up] fixed",
+        "msgtype": "m.text",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "PUT https://matrix.test/_matrix/client/r0/rooms/!room%3Amatrix.test/send/m.room.message/<random>",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert mattermost 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "attachments": [
+          {
+            "color": "#FF0000",
+            "fallback": "Your Contract service went down.",
+            "fields": [
+              {
+                "short": false,
+                "title": "Error",
+                "value": "broken",
+              },
+              {
+                "short": true,
+                "title": "Time (Asia/Tokyo)",
+                "value": "<local time>",
+              },
+            ],
+            "title": "Contract service went down.",
+            "title_link": "https://monitored.test/",
+          },
+        ],
+        "channel": "alerts",
+        "icon_emoji": ":down:",
+        "icon_url": "https://icon.test/icon.png",
+        "username": "Contract Monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://mattermost.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "text": "Contract Testing",
+        "username": "Monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://mattermost.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "attachments": [
+          {
+            "color": "#32CD32",
+            "fallback": "Your Contract service went up!",
+            "fields": [
+              {
+                "short": false,
+                "title": "Ping",
+                "value": "12ms",
+              },
+              {
+                "short": true,
+                "title": "Time (Asia/Tokyo)",
+                "value": "<local time>",
+              },
+            ],
+            "title": "Contract service went up!",
+            "title_link": "https://monitored.test/",
+          },
+        ],
+        "channel": "alerts",
+        "icon_emoji": ":up:",
+        "icon_url": "https://icon.test/icon.png",
+        "username": "Contract Monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://mattermost.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert max 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "text": "[Contract] [🔴 Down] broken",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://max.test/messages?chat_id=chat",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "text": "Contract Testing",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://max.test/messages?chat_id=chat",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "text": "[Contract] [✅ Up] fixed",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://max.test/messages?chat_id=chat",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert nextcloudtalk 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "message": "[Contract] [🔴 Down] broken",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "ocs-apirequest": "true",
+        "user-agent": "iglo.monitor/<version>",
+        "x-nextcloud-talk-bot-random": "<random>",
+        "x-nextcloud-talk-bot-signature": "<random>",
+      },
+      "request": "POST https://nextcloud.test/ocs/v2.php/apps/spreed/api/v1/bot/conversation/message",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "message": "Contract Testing",
+        "silent": false,
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "ocs-apirequest": "true",
+        "user-agent": "iglo.monitor/<version>",
+        "x-nextcloud-talk-bot-random": "<random>",
+        "x-nextcloud-talk-bot-signature": "<random>",
+      },
+      "request": "POST https://nextcloud.test/ocs/v2.php/apps/spreed/api/v1/bot/conversation/message",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "message": "[Contract] [✅ Up] fixed",
+        "silent": true,
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "ocs-apirequest": "true",
+        "user-agent": "iglo.monitor/<version>",
+        "x-nextcloud-talk-bot-random": "<random>",
+        "x-nextcloud-talk-bot-signature": "<random>",
+      },
+      "request": "POST https://nextcloud.test/ocs/v2.php/apps/spreed/api/v1/bot/conversation/message",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert notifery 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "code": 1,
+        "group": "group",
+        "message": 
+"[Contract] [🔴 Down] broken
+
+Monitor: https://monitor.test/dashboard/1"
+,
+        "title": "Title",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+        "x-api-key": "key",
+      },
+      "request": "POST https://api.notifery.com/event",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "group": "group",
+        "message": "Contract Testing",
+        "title": "Title",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+        "x-api-key": "key",
+      },
+      "request": "POST https://api.notifery.com/event",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "code": 0,
+        "duration": 12,
+        "group": "group",
+        "message": 
+"[Contract] [✅ Up] fixed
+
+Monitor: https://monitor.test/dashboard/1"
+,
+        "title": "Title",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+        "x-api-key": "key",
+      },
+      "request": "POST https://api.notifery.com/event",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert ntfy 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "actions": [
+          {
+            "action": "view",
+            "label": "Open Contract",
+            "url": "https://monitored.test/",
+          },
+        ],
+        "icon": "https://icon.test/icon.png",
+        "message": "broken",
+        "priority": 5,
+        "tags": [
+          "red_circle",
+        ],
+        "title": "Contract Down [iglo.monitor]",
+        "topic": "topic",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Basic dXNlcjpwYXNz",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+        "x-call": "yes",
+      },
+      "request": "POST https://ntfy.test/",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "message": "Contract Testing",
+        "priority": 4,
+        "tags": [
+          "test_tube",
+        ],
+        "title": "topic [iglo.monitor]",
+        "topic": "topic",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Basic dXNlcjpwYXNz",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+        "x-call": "yes",
+      },
+      "request": "POST https://ntfy.test/",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "actions": [
+          {
+            "action": "view",
+            "label": "Open Contract",
+            "url": "https://monitored.test/",
+          },
+        ],
+        "icon": "https://icon.test/icon.png",
+        "message": "fixed",
+        "priority": 4,
+        "tags": [
+          "green_circle",
+        ],
+        "title": "Contract Up [iglo.monitor]",
+        "topic": "topic",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Basic dXNlcjpwYXNz",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+        "x-call": "yes",
+      },
+      "request": "POST https://ntfy.test/",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert octopush 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "purpose": "alert",
+        "recipients": [
+          {
+            "phone_number": "+100",
+          },
+        ],
+        "sender": "sender",
+        "text": "[Contract] [ Down] broken",
+        "type": "sms_premium",
+      },
+      "headers": {
+        "accept": "*/*",
+        "api-key": "key",
+        "api-login": "login",
+        "cache-control": "no-cache",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.octopush.com/v1/public/sms-campaign/send",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "purpose": "alert",
+        "recipients": [
+          {
+            "phone_number": "+100",
+          },
+        ],
+        "sender": "sender",
+        "text": "Contract Testing",
+        "type": "sms_premium",
+      },
+      "headers": {
+        "accept": "*/*",
+        "api-key": "key",
+        "api-login": "login",
+        "cache-control": "no-cache",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.octopush.com/v1/public/sms-campaign/send",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "purpose": "alert",
+        "recipients": [
+          {
+            "phone_number": "+100",
+          },
+        ],
+        "sender": "sender",
+        "text": "[Contract] [ Up] fixed",
+        "type": "sms_premium",
+      },
+      "headers": {
+        "accept": "*/*",
+        "api-key": "key",
+        "api-login": "login",
+        "cache-control": "no-cache",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.octopush.com/v1/public/sms-campaign/send",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert octopush/v1 1`] = `
+{
+  "down": [
+    {
+      "body": {},
+      "headers": {
+        "accept": "*/*",
+        "cache-control": "no-cache",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://www.octopush-dm.com/api/sms/json?user_login=login&api_key=key&sms_recipients=100&sms_sender=sender&sms_type=FR&transactional=1&sms_text=%5BContract%5D+%5B+Down%5D+broken",
+    },
+  ],
+  "test": [
+    {
+      "body": {},
+      "headers": {
+        "accept": "*/*",
+        "cache-control": "no-cache",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://www.octopush-dm.com/api/sms/json?user_login=login&api_key=key&sms_recipients=100&sms_sender=sender&sms_type=FR&transactional=1&sms_text=Contract+Testing",
+    },
+  ],
+  "up": [
+    {
+      "body": {},
+      "headers": {
+        "accept": "*/*",
+        "cache-control": "no-cache",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://www.octopush-dm.com/api/sms/json?user_login=login&api_key=key&sms_recipients=100&sms_sender=sender&sms_type=FR&transactional=1&sms_text=%5BContract%5D+%5B+Up%5D+fixed",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert promosms 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "long-sms": false,
+        "recipients": [
+          "100",
+        ],
+        "sender": "sender",
+        "text": "[Contract] [ Down] broken",
+        "type": 1,
+      },
+      "headers": {
+        "accept": "text/json",
+        "authorization": "Basic bG9naW46cGFzc3dvcmQ=",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://promosms.com/api/rest/v3_2/sms",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "long-sms": false,
+        "recipients": [
+          "100",
+        ],
+        "sender": "sender",
+        "text": "Contract Testing",
+        "type": 1,
+      },
+      "headers": {
+        "accept": "text/json",
+        "authorization": "Basic bG9naW46cGFzc3dvcmQ=",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://promosms.com/api/rest/v3_2/sms",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "long-sms": false,
+        "recipients": [
+          "100",
+        ],
+        "sender": "sender",
+        "text": "[Contract] [ Up] fixed",
+        "type": 1,
+      },
+      "headers": {
+        "accept": "text/json",
+        "authorization": "Basic bG9naW46cGFzc3dvcmQ=",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://promosms.com/api/rest/v3_2/sms",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert pumble 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "attachments": [
+          {
+            "color": "#DC3645",
+            "text": "broken",
+            "title": "Contract is down",
+          },
+        ],
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://pumble.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "attachments": [
+          {
+            "color": "#5BDD8B",
+            "text": "Contract Testing",
+            "title": "iglo.monitor Alert",
+          },
+        ],
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://pumble.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "attachments": [
+          {
+            "color": "#5BDD8B",
+            "text": "fixed",
+            "title": "Contract is up",
+          },
+        ],
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://pumble.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert pushbullet 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "body": 
+"[🔴 Down] broken
+Time (Asia/Tokyo): <local time>"
+,
+        "title": "iglo.monitor Alert: Contract",
+        "type": "note",
+      },
+      "headers": {
+        "accept": "*/*",
+        "access-token": "token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.pushbullet.com/v2/pushes",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "body": "Contract Testing",
+        "title": "iglo.monitor Alert",
+        "type": "note",
+      },
+      "headers": {
+        "accept": "*/*",
+        "access-token": "token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.pushbullet.com/v2/pushes",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "body": 
+"[✅ Up] fixed
+Time (Asia/Tokyo): <local time>"
+,
+        "title": "iglo.monitor Alert: Contract",
+        "type": "note",
+      },
+      "headers": {
+        "accept": "*/*",
+        "access-token": "token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.pushbullet.com/v2/pushes",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert pushover 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "device": "device",
+        "expire": "3600",
+        "html": 1,
+        "message": 
+"[Contract] [🔴 Down] broken
+<b>Time (Asia/Tokyo)</b>: <local time>"
+,
+        "priority": "1",
+        "retry": "30",
+        "sound": "siren",
+        "title": "Title",
+        "token": "token",
+        "ttl": "60",
+        "url": "https://monitor.test/dashboard/1",
+        "url_title": "Link to Monitor",
+        "user": "user",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.pushover.net/1/messages.json",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "device": "device",
+        "expire": "3600",
+        "html": 1,
+        "message": "Contract Testing",
+        "priority": "1",
+        "retry": "30",
+        "sound": "siren",
+        "title": "Title",
+        "token": "token",
+        "ttl": "60",
+        "user": "user",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.pushover.net/1/messages.json",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "device": "device",
+        "expire": "3600",
+        "html": 1,
+        "message": 
+"[Contract] [✅ Up] fixed
+<b>Time (Asia/Tokyo)</b>: <local time>"
+,
+        "priority": "1",
+        "retry": "30",
+        "sound": "magic",
+        "title": "Title",
+        "token": "token",
+        "ttl": "60",
+        "url": "https://monitor.test/dashboard/1",
+        "url_title": "Link to Monitor",
+        "user": "user",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.pushover.net/1/messages.json",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert pushy 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "data": {
+          "message": "iglo.monitor",
+        },
+        "notification": {
+          "badge": 1,
+          "body": "[Contract] [🔴 Down] broken",
+          "sound": "ping.aiff",
+        },
+        "to": "token",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.pushy.me/push?api_key=key",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "data": {
+          "message": "iglo.monitor",
+        },
+        "notification": {
+          "badge": 1,
+          "body": "Contract Testing",
+          "sound": "ping.aiff",
+        },
+        "to": "token",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.pushy.me/push?api_key=key",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "data": {
+          "message": "iglo.monitor",
+        },
+        "notification": {
+          "badge": 1,
+          "body": "[Contract] [✅ Up] fixed",
+          "sound": "ping.aiff",
+        },
+        "to": "token",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.pushy.me/push?api_key=key",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert rocket.chat 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "attachments": [
+          {
+            "color": "#ff0000",
+            "text": 
+"*Message*
+[Contract] [🔴 Down] broken"
+,
+            "title": 
+"iglo.monitor Alert *Time (Asia/Tokyo)*
+<local time>"
+,
+            "title_link": "https://monitor.test/dashboard/1",
+          },
+        ],
+        "channel": "#alerts",
+        "icon_emoji": ":up:",
+        "text": "iglo.monitor Alert",
+        "username": "Monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://rocket.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "channel": "#alerts",
+        "icon_emoji": ":up:",
+        "text": "Contract Testing",
+        "username": "Monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://rocket.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "attachments": [
+          {
+            "color": "#32cd32",
+            "text": 
+"*Message*
+[Contract] [✅ Up] fixed"
+,
+            "title": 
+"iglo.monitor Alert *Time (Asia/Tokyo)*
+<local time>"
+,
+            "title_link": "https://monitor.test/dashboard/1",
+          },
+        ],
+        "channel": "#alerts",
+        "icon_emoji": ":up:",
+        "text": "iglo.monitor Alert",
+        "username": "Monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://rocket.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert serwersms 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "password": "pass",
+        "phone": "100",
+        "sender": "sender",
+        "text": "[Contract] [ Down] broken",
+        "username": "user",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api2.serwersms.pl/messages/send_sms",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "password": "pass",
+        "phone": "100",
+        "sender": "sender",
+        "text": "Contract Testing",
+        "username": "user",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api2.serwersms.pl/messages/send_sms",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "password": "pass",
+        "phone": "100",
+        "sender": "sender",
+        "text": "[Contract] [ Up] fixed",
+        "username": "user",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api2.serwersms.pl/messages/send_sms",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert signal 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "message": "[Contract] [🔴 Down] broken",
+        "number": "+100",
+        "recipients": [
+          "+200",
+          "+300",
+        ],
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://signal.test/v2/send",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "message": "Contract Testing",
+        "number": "+100",
+        "recipients": [
+          "+200",
+          "+300",
+        ],
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://signal.test/v2/send",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "message": "[Contract] [✅ Up] fixed",
+        "number": "+100",
+        "recipients": [
+          "+200",
+          "+300",
+        ],
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://signal.test/v2/send",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert slack 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "attachments": [
+          {
+            "blocks": [
+              {
+                "text": {
+                  "text": "Contract",
+                  "type": "plain_text",
+                },
+                "type": "header",
+              },
+              {
+                "fields": [
+                  {
+                    "text": 
+"*Message*
+[Contract] [🔴 Down] broken <!channel>"
+,
+                    "type": "mrkdwn",
+                  },
+                  {
+                    "text": 
+"*Time (Asia/Tokyo)*
+<local time>"
+,
+                    "type": "mrkdwn",
+                  },
+                ],
+                "type": "section",
+              },
+              {
+                "elements": [
+                  {
+                    "text": {
+                      "text": "Visit iglo.monitor",
+                      "type": "plain_text",
+                    },
+                    "type": "button",
+                    "url": "https://monitor.test/dashboard/1",
+                    "value": "iglo.monitor",
+                  },
+                ],
+                "type": "actions",
+              },
+            ],
+            "color": "#e01e5a",
+          },
+        ],
+        "channel": "#alerts",
+        "icon_emoji": ":up:",
+        "text": "[Contract] [🔴 Down] broken <!channel>",
+        "username": "Monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://slack.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "channel": "#alerts",
+        "icon_emoji": ":up:",
+        "text": "Contract Testing <!channel>",
+        "username": "Monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://slack.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "attachments": [
+          {
+            "blocks": [
+              {
+                "text": {
+                  "text": "Contract",
+                  "type": "plain_text",
+                },
+                "type": "header",
+              },
+              {
+                "fields": [
+                  {
+                    "text": 
+"*Message*
+[Contract] [✅ Up] fixed <!channel>"
+,
+                    "type": "mrkdwn",
+                  },
+                  {
+                    "text": 
+"*Time (Asia/Tokyo)*
+<local time>"
+,
+                    "type": "mrkdwn",
+                  },
+                ],
+                "type": "section",
+              },
+              {
+                "elements": [
+                  {
+                    "text": {
+                      "text": "Visit iglo.monitor",
+                      "type": "plain_text",
+                    },
+                    "type": "button",
+                    "url": "https://monitor.test/dashboard/1",
+                    "value": "iglo.monitor",
+                  },
+                ],
+                "type": "actions",
+              },
+            ],
+            "color": "#2eb886",
+          },
+        ],
+        "channel": "#alerts",
+        "icon_emoji": ":up:",
+        "text": "[Contract] [✅ Up] fixed <!channel>",
+        "username": "Monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://slack.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert smsc 1`] = `
+{
+  "down": [
+    {
+      "headers": {
+        "accept": "text/json",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://smsc.kz/sys/send.php?fmt=3&translit=0&login=login&psw=password&phones=100&mes=%5BContract%5D%20%5B%20Down%5D%20broken&sender=sender",
+    },
+  ],
+  "test": [
+    {
+      "headers": {
+        "accept": "text/json",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://smsc.kz/sys/send.php?fmt=3&translit=0&login=login&psw=password&phones=100&mes=Contract%20Testing&sender=sender",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "text/json",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://smsc.kz/sys/send.php?fmt=3&translit=0&login=login&psw=password&phones=100&mes=%5BContract%5D%20%5B%20Up%5D%20fixed&sender=sender",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert smsir 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "mobile": "9123456789",
+        "parameters": [
+          {
+            "name": "uptkumaalert",
+            "value": "[Contract][🔴Dow...",
+          },
+        ],
+        "templateId": 42,
+      },
+      "headers": {
+        "accept": "application/json",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+        "x-api-key": "key",
+      },
+      "request": "POST https://api.sms.ir/v1/send/verify",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "mobile": "9123456789",
+        "parameters": [
+          {
+            "name": "uptkumaalert",
+            "value": "Contract Testing",
+          },
+        ],
+        "templateId": 42,
+      },
+      "headers": {
+        "accept": "application/json",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+        "x-api-key": "key",
+      },
+      "request": "POST https://api.sms.ir/v1/send/verify",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "mobile": "9123456789",
+        "parameters": [
+          {
+            "name": "uptkumaalert",
+            "value": "[Contract][✅Up]fixed",
+          },
+        ],
+        "templateId": 42,
+      },
+      "headers": {
+        "accept": "application/json",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+        "x-api-key": "key",
+      },
+      "request": "POST https://api.sms.ir/v1/send/verify",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert squadcast 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "description": "broken",
+        "event_id": 1,
+        "heartbeat": {
+          "important": true,
+          "localDateTime": "<local time>",
+          "monitorID": 1,
+          "msg": "broken",
+          "ping": null,
+          "retries": 0,
+          "status": 0,
+          "time": "<UTC time>",
+          "timezone": "Asia/Tokyo",
+          "timezoneOffset": "+09:00",
+        },
+        "message": "Contract is DOWN",
+        "source": "iglo-monitor",
+        "status": "trigger",
+        "tags": {
+          "AlertAddress": "Heartbeat",
+        },
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://squadcast.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "description": "",
+        "heartbeat": null,
+        "message": "Contract Testing",
+        "source": "iglo-monitor",
+        "tags": {},
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://squadcast.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "description": "fixed",
+        "event_id": 1,
+        "heartbeat": {
+          "duration": 0,
+          "important": true,
+          "lastDownTime": "<UTC time>",
+          "localDateTime": "<local time>",
+          "monitorID": 1,
+          "msg": "fixed",
+          "ping": 12,
+          "retries": 0,
+          "status": 1,
+          "time": "<UTC time>",
+          "timezone": "Asia/Tokyo",
+          "timezoneOffset": "+09:00",
+        },
+        "message": "Contract is UP",
+        "source": "iglo-monitor",
+        "status": "resolve",
+        "tags": {
+          "AlertAddress": "Heartbeat",
+        },
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://squadcast.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert stackfield 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "Title": 
+"+iglo.monitor Alert+
+*Contract*
+[Contract] [🔴 Down] broken
+https://monitor.test/dashboard/1"
+,
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://stackfield.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "Title": 
+"+iglo.monitor Alert+
+Contract Testing
+https://monitor.test/"
+,
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://stackfield.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "Title": 
+"+iglo.monitor Alert+
+*Contract*
+[Contract] [✅ Up] fixed
+https://monitor.test/dashboard/1"
+,
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://stackfield.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert teams 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "attachments": [
+          {
+            "content": {
+              "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+              "body": [
+                {
+                  "items": [
+                    {
+                      "columns": [
+                        {
+                          "items": [
+                            {
+                              "altText": "iglo.monitor Logo",
+                              "style": "Person",
+                              "type": "Image",
+                              "url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+                              "width": "32px",
+                            },
+                          ],
+                          "type": "Column",
+                          "verticalContentAlignment": "Center",
+                          "width": "auto",
+                        },
+                        {
+                          "items": [
+                            {
+                              "size": "Medium",
+                              "text": "**[Contract] went down**",
+                              "type": "TextBlock",
+                              "weight": "Bolder",
+                            },
+                            {
+                              "isSubtle": true,
+                              "size": "Small",
+                              "spacing": "None",
+                              "text": "iglo.monitor Alert",
+                              "type": "TextBlock",
+                              "weight": "Default",
+                            },
+                          ],
+                          "type": "Column",
+                          "width": "stretch",
+                        },
+                      ],
+                      "style": "attention",
+                      "type": "ColumnSet",
+                    },
+                  ],
+                  "type": "Container",
+                  "verticalContentAlignment": "Center",
+                },
+                {
+                  "facts": [
+                    {
+                      "title": "Description",
+                      "value": "broken",
+                    },
+                    {
+                      "title": "Monitor",
+                      "value": "Contract",
+                    },
+                    {
+                      "title": "URL",
+                      "value": "[Heartbeat](Heartbeat)",
+                    },
+                    {
+                      "title": "Time",
+                      "value": "<local time> (Asia/Tokyo)",
+                    },
+                  ],
+                  "separator": false,
+                  "type": "FactSet",
+                },
+                {
+                  "actions": [
+                    {
+                      "title": "Visit iglo.monitor",
+                      "type": "Action.OpenUrl",
+                      "url": "https://monitor.test/dashboard/1",
+                    },
+                    {
+                      "title": "Visit Monitor URL",
+                      "type": "Action.OpenUrl",
+                      "url": "Heartbeat",
+                    },
+                  ],
+                  "type": "ActionSet",
+                },
+              ],
+              "type": "AdaptiveCard",
+              "version": "1.5",
+            },
+            "contentType": "application/vnd.microsoft.card.adaptive",
+            "contentUrl": "",
+          },
+        ],
+        "summary": "🔴 [Contract] went down",
+        "type": "message",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://teams.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "attachments": [
+          {
+            "content": {
+              "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+              "body": [
+                {
+                  "items": [
+                    {
+                      "columns": [
+                        {
+                          "items": [
+                            {
+                              "altText": "iglo.monitor Logo",
+                              "style": "Person",
+                              "type": "Image",
+                              "url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+                              "width": "32px",
+                            },
+                          ],
+                          "type": "Column",
+                          "verticalContentAlignment": "Center",
+                          "width": "auto",
+                        },
+                        {
+                          "items": [
+                            {
+                              "size": "Medium",
+                              "text": "**Notification**",
+                              "type": "TextBlock",
+                              "weight": "Bolder",
+                            },
+                            {
+                              "isSubtle": true,
+                              "size": "Small",
+                              "spacing": "None",
+                              "text": "iglo.monitor Alert",
+                              "type": "TextBlock",
+                              "weight": "Default",
+                            },
+                          ],
+                          "type": "Column",
+                          "width": "stretch",
+                        },
+                      ],
+                      "style": "emphasis",
+                      "type": "ColumnSet",
+                    },
+                  ],
+                  "type": "Container",
+                  "verticalContentAlignment": "Center",
+                },
+                {
+                  "facts": [
+                    {
+                      "title": "Description",
+                      "value": "Contract Testing",
+                    },
+                  ],
+                  "separator": false,
+                  "type": "FactSet",
+                },
+                {
+                  "actions": [],
+                  "type": "ActionSet",
+                },
+              ],
+              "type": "AdaptiveCard",
+              "version": "1.5",
+            },
+            "contentType": "application/vnd.microsoft.card.adaptive",
+            "contentUrl": "",
+          },
+        ],
+        "summary": "Notification",
+        "type": "message",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://teams.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "attachments": [
+          {
+            "content": {
+              "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+              "body": [
+                {
+                  "items": [
+                    {
+                      "columns": [
+                        {
+                          "items": [
+                            {
+                              "altText": "iglo.monitor Logo",
+                              "style": "Person",
+                              "type": "Image",
+                              "url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+                              "width": "32px",
+                            },
+                          ],
+                          "type": "Column",
+                          "verticalContentAlignment": "Center",
+                          "width": "auto",
+                        },
+                        {
+                          "items": [
+                            {
+                              "size": "Medium",
+                              "text": "**[Contract] is back online**",
+                              "type": "TextBlock",
+                              "weight": "Bolder",
+                            },
+                            {
+                              "isSubtle": true,
+                              "size": "Small",
+                              "spacing": "None",
+                              "text": "iglo.monitor Alert",
+                              "type": "TextBlock",
+                              "weight": "Default",
+                            },
+                          ],
+                          "type": "Column",
+                          "width": "stretch",
+                        },
+                      ],
+                      "style": "good",
+                      "type": "ColumnSet",
+                    },
+                  ],
+                  "type": "Container",
+                  "verticalContentAlignment": "Center",
+                },
+                {
+                  "facts": [
+                    {
+                      "title": "Description",
+                      "value": "fixed",
+                    },
+                    {
+                      "title": "Monitor",
+                      "value": "Contract",
+                    },
+                    {
+                      "title": "URL",
+                      "value": "[Heartbeat](Heartbeat)",
+                    },
+                    {
+                      "title": "Time",
+                      "value": "<local time> (Asia/Tokyo)",
+                    },
+                  ],
+                  "separator": false,
+                  "type": "FactSet",
+                },
+                {
+                  "actions": [
+                    {
+                      "title": "Visit iglo.monitor",
+                      "type": "Action.OpenUrl",
+                      "url": "https://monitor.test/dashboard/1",
+                    },
+                    {
+                      "title": "Visit Monitor URL",
+                      "type": "Action.OpenUrl",
+                      "url": "Heartbeat",
+                    },
+                  ],
+                  "type": "ActionSet",
+                },
+              ],
+              "type": "AdaptiveCard",
+              "version": "1.5",
+            },
+            "contentType": "application/vnd.microsoft.card.adaptive",
+            "contentUrl": "",
+          },
+        ],
+        "summary": "✅ [Contract] is back online",
+        "type": "message",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://teams.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert telegram 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "chat_id": "chat",
+        "disable_notification": true,
+        "link_preview_options": {
+          "is_disabled": true,
+        },
+        "message_thread_id": "42",
+        "protect_content": true,
+        "text": "[Contract] [🔴 Down] broken",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://telegram.test/bottoken/sendMessage",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "chat_id": "chat",
+        "disable_notification": true,
+        "link_preview_options": {
+          "is_disabled": true,
+        },
+        "message_thread_id": "42",
+        "protect_content": true,
+        "text": "Contract Testing",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://telegram.test/bottoken/sendMessage",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "chat_id": "chat",
+        "disable_notification": true,
+        "link_preview_options": {
+          "is_disabled": true,
+        },
+        "message_thread_id": "42",
+        "protect_content": true,
+        "text": "[Contract] [✅ Up] fixed",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://telegram.test/bottoken/sendMessage",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert telnyx 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "from": "+100",
+        "messaging_profile_id": "profile",
+        "text": "[Contract] [🔴 Down] broken",
+        "to": "+200",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer key",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.telnyx.com/v2/messages",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "from": "+100",
+        "messaging_profile_id": "profile",
+        "text": "Contract Testing",
+        "to": "+200",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer key",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.telnyx.com/v2/messages",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "from": "+100",
+        "messaging_profile_id": "profile",
+        "text": "[Contract] [✅ Up] fixed",
+        "to": "+200",
+      },
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer key",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.telnyx.com/v2/messages",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert threema 1`] = `
+{
+  "down": [
+    {
+      "body": "from=*SENDER1&secret=secret&text=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken&to=RECIPIEN",
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/x-www-form-urlencoded; charset=utf-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://msgapi.threema.ch/send_simple",
+    },
+  ],
+  "test": [
+    {
+      "body": "from=*SENDER1&secret=secret&text=Contract+Testing&to=RECIPIEN",
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/x-www-form-urlencoded; charset=utf-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://msgapi.threema.ch/send_simple",
+    },
+  ],
+  "up": [
+    {
+      "body": "from=*SENDER1&secret=secret&text=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed&to=RECIPIEN",
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/x-www-form-urlencoded; charset=utf-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://msgapi.threema.ch/send_simple",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert twilio 1`] = `
+{
+  "down": [
+    {
+      "body": "To=%2B200&From=%2B100&Body=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken&MessagingServiceSid=service",
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Basic a2V5OnRva2Vu",
+        "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.twilio.com/2010-04-01/Accounts/sid/Messages.json",
+    },
+  ],
+  "test": [
+    {
+      "body": "To=%2B200&From=%2B100&Body=Contract+Testing&MessagingServiceSid=service",
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Basic a2V5OnRva2Vu",
+        "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.twilio.com/2010-04-01/Accounts/sid/Messages.json",
+    },
+  ],
+  "up": [
+    {
+      "body": "To=%2B200&From=%2B100&Body=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed&MessagingServiceSid=service",
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Basic a2V5OnRva2Vu",
+        "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.twilio.com/2010-04-01/Accounts/sid/Messages.json",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert waha 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "chatId": "100",
+        "session": "default",
+        "text": "[Contract] [🔴 Down] broken",
+      },
+      "headers": {
+        "accept": "application/json",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+        "x-api-key": "key",
+      },
+      "request": "POST https://waha.test/api/sendText",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "chatId": "100",
+        "session": "default",
+        "text": "Contract Testing",
+      },
+      "headers": {
+        "accept": "application/json",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+        "x-api-key": "key",
+      },
+      "request": "POST https://waha.test/api/sendText",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "chatId": "100",
+        "session": "default",
+        "text": "[Contract] [✅ Up] fixed",
+      },
+      "headers": {
+        "accept": "application/json",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+        "x-api-key": "key",
+      },
+      "request": "POST https://waha.test/api/sendText",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert webhook 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "heartbeat": {
+          "important": true,
+          "localDateTime": "<local time>",
+          "monitorID": 1,
+          "msg": "broken",
+          "ping": null,
+          "retries": 0,
+          "status": 0,
+          "time": "<UTC time>",
+          "timezone": "Asia/Tokyo",
+          "timezoneOffset": "+09:00",
+        },
+        "monitor": {
+          "accepted_statuscodes": [
+            "200-299",
+          ],
+          "active": true,
+          "cacheBust": false,
+          "childrenIDs": [],
+          "conditions": [],
+          "description": "Description",
+          "dns_last_result": null,
+          "dns_resolve_server": null,
+          "dns_resolve_type": null,
+          "docker_container": null,
+          "docker_host": null,
+          "domainExpiryNotification": false,
+          "expectedTlsAlert": null,
+          "expiryNotification": false,
+          "forceInactive": false,
+          "game": null,
+          "gamedigGivenPortOnly": true,
+          "grpcEnableTls": false,
+          "hostname": null,
+          "id": 1,
+          "ignoreTls": false,
+          "includeSensitiveData": false,
+          "interval": 3600,
+          "invertKeyword": false,
+          "kafkaProducerAllowAutoTopicCreation": false,
+          "kafkaProducerBrokers": [],
+          "kafkaProducerSsl": false,
+          "keyword": null,
+          "location": null,
+          "maintenance": false,
+          "maxredirects": 0,
+          "maxretries": 0,
+          "method": "GET",
+          "mqttCheckType": "keyword",
+          "name": "Contract",
+          "notificationIDList": {
+            "1": true,
+          },
+          "packetSize": 56,
+          "parent": null,
+          "path": [
+            "Contract",
+          ],
+          "pathName": "Contract",
+          "ping_count": 1,
+          "ping_numeric": true,
+          "ping_per_request_timeout": 2,
+          "port": null,
+          "protocol": null,
+          "proxyId": null,
+          "rabbitmqNodes": [],
+          "remote_browser": null,
+          "responseMaxLength": 1024,
+          "retryInterval": 60,
+          "retryOnlyOnStatusCodeFailure": false,
+          "saveErrorResponse": true,
+          "saveResponse": false,
+          "screenshot_delay": 0,
+          "snmpVersion": "2c",
+          "subtype": null,
+          "system_service_name": null,
+          "tags": [],
+          "timeout": 5,
+          "type": "push",
+          "upsideDown": false,
+          "url": "https://monitored.test/",
+          "weight": 2000,
+          "wsIgnoreSecWebsocketAcceptHeader": false,
+          "wsSubprotocol": "",
+        },
+        "msg": "[Contract] [🔴 Down] broken",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://webhook.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "heartbeat": null,
+        "monitor": null,
+        "msg": "Contract Testing",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://webhook.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "heartbeat": {
+          "duration": 0,
+          "important": true,
+          "lastDownTime": "<UTC time>",
+          "localDateTime": "<local time>",
+          "monitorID": 1,
+          "msg": "fixed",
+          "ping": 12,
+          "retries": 0,
+          "status": 1,
+          "time": "<UTC time>",
+          "timezone": "Asia/Tokyo",
+          "timezoneOffset": "+09:00",
+        },
+        "monitor": {
+          "accepted_statuscodes": [
+            "200-299",
+          ],
+          "active": true,
+          "cacheBust": false,
+          "childrenIDs": [],
+          "conditions": [],
+          "description": "Description",
+          "dns_last_result": null,
+          "dns_resolve_server": null,
+          "dns_resolve_type": null,
+          "docker_container": null,
+          "docker_host": null,
+          "domainExpiryNotification": false,
+          "expectedTlsAlert": null,
+          "expiryNotification": false,
+          "forceInactive": false,
+          "game": null,
+          "gamedigGivenPortOnly": true,
+          "grpcEnableTls": false,
+          "hostname": null,
+          "id": 1,
+          "ignoreTls": false,
+          "includeSensitiveData": false,
+          "interval": 3600,
+          "invertKeyword": false,
+          "kafkaProducerAllowAutoTopicCreation": false,
+          "kafkaProducerBrokers": [],
+          "kafkaProducerSsl": false,
+          "keyword": null,
+          "location": null,
+          "maintenance": false,
+          "maxredirects": 0,
+          "maxretries": 0,
+          "method": "GET",
+          "mqttCheckType": "keyword",
+          "name": "Contract",
+          "notificationIDList": {
+            "1": true,
+          },
+          "packetSize": 56,
+          "parent": null,
+          "path": [
+            "Contract",
+          ],
+          "pathName": "Contract",
+          "ping_count": 1,
+          "ping_numeric": true,
+          "ping_per_request_timeout": 2,
+          "port": null,
+          "protocol": null,
+          "proxyId": null,
+          "rabbitmqNodes": [],
+          "remote_browser": null,
+          "responseMaxLength": 1024,
+          "retryInterval": 60,
+          "retryOnlyOnStatusCodeFailure": false,
+          "saveErrorResponse": true,
+          "saveResponse": false,
+          "screenshot_delay": 0,
+          "snmpVersion": "2c",
+          "subtype": null,
+          "system_service_name": null,
+          "tags": [],
+          "timeout": 5,
+          "type": "push",
+          "upsideDown": false,
+          "url": "https://monitored.test/",
+          "weight": 2000,
+          "wsIgnoreSecWebsocketAcceptHeader": false,
+          "wsSubprotocol": "",
+        },
+        "msg": "[Contract] [✅ Up] fixed",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://webhook.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert webhook/form 1`] = `
+{
+  "down": [
+    {
+      "body": [
+        "--<boundary>",
+        "Content-Disposition: form-data; name="data"",
+        "",
+        "{"heartbeat":{"monitorID":1,"status":0,"time":"<UTC time>","msg":"broken","ping":null,"important":true,"retries":0,"timezone":"Asia/Tokyo","timezoneOffset":"+09:00","localDateTime":"<local time>"},"monitor":{"id":1,"name":"Contract","description":"Description","path":["Contract"],"pathName":"Contract","parent":null,"childrenIDs":[],"url":"https://monitored.test/","wsIgnoreSecWebsocketAcceptHeader":false,"wsSubprotocol":"","method":"GET","hostname":null,"port":null,"location":null,"protocol":null,"maxretries":0,"weight":2000,"active":true,"forceInactive":false,"type":"push","subtype":null,"timeout":5,"interval":3600,"retryInterval":60,"retryOnlyOnStatusCodeFailure":false,"keyword":null,"invertKeyword":false,"expiryNotification":false,"domainExpiryNotification":false,"ignoreTls":false,"upsideDown":false,"packetSize":56,"maxredirects":0,"accepted_statuscodes":["200-299"],"dns_resolve_type":null,"dns_resolve_server":null,"dns_last_result":null,"docker_container":null,"docker_host":null,"proxyId":null,"notificationIDList":{"1":true},"tags":[],"maintenance":false,"mqttCheckType":"keyword","grpcEnableTls":false,"game":null,"gamedigGivenPortOnly":true,"system_service_name":null,"kafkaProducerBrokers":[],"kafkaProducerSsl":false,"kafkaProducerAllowAutoTopicCreation":false,"screenshot_delay":0,"cacheBust":false,"remote_browser":null,"snmpVersion":"2c","rabbitmqNodes":[],"conditions":[],"expectedTlsAlert":null,"ping_numeric":true,"ping_count":1,"ping_per_request_timeout":2,"saveResponse":false,"saveErrorResponse":true,"responseMaxLength":1024,"includeSensitiveData":false},"msg":"[Contract] [🔴 Down] broken"}",
+        "--<boundary>--",
+        "",
+      ],
+      "headers": {
+        "accept": "*/*",
+        "content-type": "multipart/form-data; boundary=<boundary>",
+        "user-agent": "iglo.monitor/<version>",
+        "x-contract": "yes",
+      },
+      "request": "POST https://webhook.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": [
+        "--<boundary>",
+        "Content-Disposition: form-data; name="data"",
+        "",
+        "{"heartbeat":null,"monitor":null,"msg":"Contract Testing"}",
+        "--<boundary>--",
+        "",
+      ],
+      "headers": {
+        "accept": "*/*",
+        "content-type": "multipart/form-data; boundary=<boundary>",
+        "user-agent": "iglo.monitor/<version>",
+        "x-contract": "yes",
+      },
+      "request": "POST https://webhook.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "body": [
+        "--<boundary>",
+        "Content-Disposition: form-data; name="data"",
+        "",
+        "{"heartbeat":{"monitorID":1,"status":1,"time":"<UTC time>","msg":"fixed","ping":12,"important":true,"duration":0,"retries":0,"timezone":"Asia/Tokyo","timezoneOffset":"+09:00","localDateTime":"<local time>","lastDownTime":"<UTC time>"},"monitor":{"id":1,"name":"Contract","description":"Description","path":["Contract"],"pathName":"Contract","parent":null,"childrenIDs":[],"url":"https://monitored.test/","wsIgnoreSecWebsocketAcceptHeader":false,"wsSubprotocol":"","method":"GET","hostname":null,"port":null,"location":null,"protocol":null,"maxretries":0,"weight":2000,"active":true,"forceInactive":false,"type":"push","subtype":null,"timeout":5,"interval":3600,"retryInterval":60,"retryOnlyOnStatusCodeFailure":false,"keyword":null,"invertKeyword":false,"expiryNotification":false,"domainExpiryNotification":false,"ignoreTls":false,"upsideDown":false,"packetSize":56,"maxredirects":0,"accepted_statuscodes":["200-299"],"dns_resolve_type":null,"dns_resolve_server":null,"dns_last_result":null,"docker_container":null,"docker_host":null,"proxyId":null,"notificationIDList":{"1":true},"tags":[],"maintenance":false,"mqttCheckType":"keyword","grpcEnableTls":false,"game":null,"gamedigGivenPortOnly":true,"system_service_name":null,"kafkaProducerBrokers":[],"kafkaProducerSsl":false,"kafkaProducerAllowAutoTopicCreation":false,"screenshot_delay":0,"cacheBust":false,"remote_browser":null,"snmpVersion":"2c","rabbitmqNodes":[],"conditions":[],"expectedTlsAlert":null,"ping_numeric":true,"ping_count":1,"ping_per_request_timeout":2,"saveResponse":false,"saveErrorResponse":true,"responseMaxLength":1024,"includeSensitiveData":false},"msg":"[Contract] [✅ Up] fixed"}",
+        "--<boundary>--",
+        "",
+      ],
+      "headers": {
+        "accept": "*/*",
+        "content-type": "multipart/form-data; boundary=<boundary>",
+        "user-agent": "iglo.monitor/<version>",
+        "x-contract": "yes",
+      },
+      "request": "POST https://webhook.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert webhook/template 1`] = `
+{
+  "down": [
+    {
+      "body": "{"name": "Contract", "status": "🔴 Down", "msg": "[Contract] [🔴 Down] broken"}",
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://webhook.test/hook",
+    },
+  ],
+  "test": [
+    {
+      "body": "{"name": "", "status": "⚠️ Test", "msg": "Contract Testing"}",
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://webhook.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "body": "{"name": "Contract", "status": "✅ Up", "msg": "[Contract] [✅ Up] fixed"}",
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://webhook.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a test message, a down alert and an up alert whapi 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "body": "[Contract] [🔴 Down] broken",
+        "to": "100",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://whapi.test/messages/text",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "body": "Contract Testing",
+        "to": "100",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://whapi.test/messages/text",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "body": "[Contract] [✅ Up] fixed",
+        "to": "100",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://whapi.test/messages/text",
+    },
+  ],
+}
+`;

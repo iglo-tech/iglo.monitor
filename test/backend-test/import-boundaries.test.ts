@@ -101,7 +101,9 @@ describe("compiled import boundaries", () => {
     test("loads optional monitor features through dynamic bundle edges", async () => {
         const { eagerInputs, dynamicInputs } = await bundleInputs("src/server/model/monitor.ts");
 
-        expect(eagerInputs).not.toEqual(expect.arrayContaining(lazyMonitorInputs));
+        for (const input of lazyMonitorInputs) {
+            expect(eagerInputs).not.toContain(input);
+        }
         expect(dynamicInputs).toEqual(expect.arrayContaining(lazyMonitorInputs));
     });
 

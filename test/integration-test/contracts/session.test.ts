@@ -1,0 +1,334 @@
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { createHmac } from "node:crypto";
+import { ContractServer, credentials, record, string, until } from "./harness";
+import type { Client } from "./harness";
+
+setDefaultTimeout(60_000);
+
+let server: ContractServer;
+
+afterAll(() => server?.dispose());
+afterEach(() => expect(server.repeatedReplies()).toEqual([]));
+
+function totp(uri: string, step = 0) {
+    const secret = new URL(uri).searchParams.get("secret") ?? "";
+    const bits = secret
+        .split("")
+        .map((letter) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(letter).toString(2).padStart(5, "0"))
+        .join("");
+    const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => Number.parseInt(byte, 2)));
+    const counter = Buffer.alloc(8);
+    counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + step));
+    const digest = createHmac("sha1", key).update(counter).digest();
+    const code = digest.readUInt32BE(digest.readUInt8(digest.length - 1) & 0x0f) & 0x7f_ff_ff_ff;
+    return String(code % 1_000_000).padStart(6, "0");
+}
+
+const alreadySetUp = "iglo.monitor has been initialized. If you want to run setup again, please delete the database.";
+const incorrect = { ok: false, msg: "authIncorrectCreds", msgi18n: true };
+const invalidToken = { ok: false, msg: "authInvalidToken", msgi18n: true };
+const wrongPassword = { ok: false, msg: "Incorrect current password" };
+
+describe("setup", () => {
+    let visitor: Client;
+
+    beforeAll(async () => {
+        server = await ContractServer.start();
+        visitor = await server.connect();
+    });
+
+    test("is announced to every client until an account exists", async () => {
+        expect(visitor.events).toEqual([
+            { event: "setup", args: [] },
+            { event: "loginRequired", args: [] },
+        ]);
+        expect(await visitor.request("needSetup")).toBe(true);
+    });
+
+    test("rejects a missing or overlong username and a weak password", async () => {
+        const invalid = { ok: false, msg: "Invalid username", msgi18n: false };
+        expect(await visitor.request("setup", " ", credentials.password)).toEqual(invalid);
+        expect(await visitor.request("setup", "x".repeat(256), credentials.password)).toEqual(invalid);
+        expect(await visitor.request("setup", null, credentials.password)).toEqual(invalid);
+        expect(await visitor.request("setup", "admin", "123")).toEqual({
+            ok: false,
+            msg: "passwordTooWeak",
+            msgi18n: true,
+        });
+        expect(server.query("SELECT * FROM user")).toEqual([]);
+    });
+
+    test("creates one account, once", async () => {
+        expect(await visitor.request("setup", ` ${credentials.username} `, credentials.password)).toEqual({
+            ok: true,
+            msg: "successAdded",
+            msgi18n: true,
+        });
+        expect(server.query("SELECT * FROM user")).toEqual([
+            {
+                id: 1,
+                username: credentials.username,
+                password: expect.stringMatching(/^\$argon2id\$/),
+                active: 1,
+                timezone: null,
+                twofa_secret: null,
+                twofa_status: 0,
+                twofa_last_token: null,
+            },
+        ]);
+        expect(await visitor.request("needSetup")).toBe(false);
+        expect(await visitor.request("setup", "second", credentials.password)).toEqual({
+            ok: false,
+            msg: alreadySetUp,
+            msgi18n: false,
+        });
+        const next = await server.connect();
+        expect(next.events).toEqual([{ event: "loginRequired", args: [] }]);
+    });
+});
+
+describe("login", () => {
+    test("refuses wrong credentials in one way", async () => {
+        const client = await server.connect();
+        expect(await client.request("login", { ...credentials, password: "wrong" })).toEqual(incorrect);
+        expect(await client.request("login", { ...credentials, username: "nobody" })).toEqual(incorrect);
+        expect(await client.request("login", { ...credentials, password: null })).toEqual(incorrect);
+        expect(await client.request("getTags")).toEqual({ ok: false, msg: "You are not logged in." });
+    });
+
+    test("returns a token and sends the dashboard state before the reply", async () => {
+        const client = await server.connect();
+        const mark = client.mark();
+        const reply = await client.request("login", { ...credentials, username: ` ${credentials.username} ` });
+        const before = client.since(mark);
+        expect(reply).toEqual({ ok: true, token: expect.any(String) });
+
+        const claims: unknown = JSON.parse(
+            Buffer.from(string(record(reply).token).split(".")[1], "base64url").toString()
+        );
+        const { sid } = record(claims);
+        expect(claims).toEqual({
+            username: credentials.username,
+            h: expect.stringMatching(/^[\da-f]{32}$/),
+            sid: expect.any(String),
+        });
+        expect(server.query("SELECT value FROM setting WHERE key = ?", `session:${string(sid)}`)).toEqual([
+            { value: "1" },
+        ]);
+
+        expect(before[0]).toEqual({ event: "monitorList", args: [{}] });
+        expect(before.at(-1)).toEqual({ event: "initServerTimezone", args: [] });
+        expect(Object.fromEntries(before.map(({ event, args }) => [event, args]))).toEqual({
+            monitorList: [{}],
+            info: [
+                {
+                    primaryBaseURL: null,
+                    serverTimezone: expect.any(String),
+                    serverTimezoneOffset: expect.stringMatching(/^[+-]\d\d:\d\d$/),
+                    version: expect.stringMatching(/^\d+\.\d+\.\d+/),
+                    latestVersion: null,
+                    isContainer: false,
+                    dbType: "sqlite",
+                    runtime: {
+                        name: "bun",
+                        version: expect.stringMatching(/^\d+\.\d+/),
+                        platform: process.platform,
+                        arch: process.arch,
+                    },
+                },
+            ],
+            maintenanceList: [{}],
+            notificationList: [[]],
+            proxyList: [[]],
+            dockerHostList: [[]],
+            apiKeyList: [[]],
+            remoteBrowserList: [[]],
+            monitorTypeList: [expect.any(Object)],
+            initServerTimezone: [],
+        });
+        expect(before).toHaveLength(10);
+        expect(client.since(mark, "monitorTypeList")).toMatchSnapshot("monitorTypeList");
+    });
+
+    test("stores the browser's timezone once", async () => {
+        const client = await server.connect();
+        await client.login();
+        const mark = client.mark();
+        client.send("initServerTimezone", "Asia/Kathmandu");
+        const [info] = await client.next(mark, "info");
+        expect(info).toMatchObject({ serverTimezone: "Asia/Kathmandu", serverTimezoneOffset: "+05:45" });
+        expect(
+            server.query("SELECT key, value, type FROM setting WHERE key LIKE '%erverTimezone' ORDER BY key")
+        ).toEqual([
+            { key: "initServerTimezone", value: "true", type: null },
+            { key: "serverTimezone", value: '"Asia/Kathmandu"', type: "general" },
+        ]);
+        const later = await server.connect();
+        await later.login();
+        expect(later.since(0, "initServerTimezone")).toEqual([]);
+    });
+
+    test("accepts a stored token until its session ends", async () => {
+        const first = await server.connect();
+        const token = await first.login();
+        const second = await server.connect();
+        const mark = second.mark();
+        expect(await second.request("loginByToken", token)).toEqual({ ok: true });
+        expect(second.since(mark, "monitorList")).toHaveLength(1);
+        expect(await second.request("twoFAStatus")).toEqual({ ok: true, status: false });
+
+        expect(await first.request("logout")).toBeUndefined();
+        await until(() => second.closed, "the other socket of the session to close");
+        expect(first.closed).toBe(false);
+        expect(await first.request("twoFAStatus")).toEqual({ ok: false, msg: "You are not logged in." });
+        expect(await first.request("loginByToken", token)).toEqual(invalidToken);
+    });
+
+    test("refuses malformed, forged and inactive tokens", async () => {
+        const client = await server.connect();
+        const token = await client.login();
+        const [header, claims] = token.split(".");
+        const unsigned = `${Buffer.from('{"alg":"none","typ":"JWT"}').toString("base64url")}.${claims}.`;
+        const stranger = await server.connect();
+        for (const forged of ["", null, "a.b.c", `${header}.${claims}.AAAA`, unsigned]) {
+            expect(await stranger.request("loginByToken", forged)).toEqual(invalidToken);
+        }
+        expect(await stranger.request("getTags")).toMatchObject({ ok: false });
+    });
+});
+
+describe("two-factor authentication", () => {
+    test("is prepared, verified, saved, required at login, and disabled", async () => {
+        const { password } = credentials;
+        const client = await server.connect();
+        await client.login();
+
+        expect(await client.request("prepare2FA", "wrong")).toEqual(wrongPassword);
+        expect(await client.request("verifyToken", "000000", password)).toEqual({
+            ok: false,
+            msg: "Prepare 2FA before verifying a token",
+        });
+        const prepared = await client.request("prepare2FA", password);
+        expect(prepared).toEqual({
+            ok: true,
+            uri: expect.stringMatching(/^otpauth:\/\/totp\/iglo\.monitor:contract-admin\?secret=[A-Z2-7]+$/),
+        });
+        const uri = string(record(prepared).uri);
+
+        expect(await client.request("save2FA", password)).toEqual({
+            ok: false,
+            msg: "Verify the 2FA token before enabling 2FA",
+        });
+        expect(await client.request("verifyToken", totp(uri, 100), password)).toEqual({
+            ...invalidToken,
+            valid: false,
+        });
+        expect(await client.request("verifyToken", totp(uri), "wrong")).toEqual(wrongPassword);
+        const used = totp(uri);
+        expect(await client.request("verifyToken", used, password)).toEqual({ ok: true, valid: true });
+        expect(await client.request("twoFAStatus")).toEqual({ ok: true, status: false });
+        expect(await client.request("save2FA", "wrong")).toEqual(wrongPassword);
+        expect(await client.request("save2FA", password)).toEqual({ ok: true, msg: "2faEnabled", msgi18n: true });
+        expect(await client.request("twoFAStatus")).toEqual({ ok: true, status: true });
+        expect(server.row("SELECT twofa_status, twofa_last_token FROM user")).toEqual({
+            twofa_status: 1,
+            twofa_last_token: used,
+        });
+        expect(await client.request("prepare2FA", password)).toEqual({
+            ok: false,
+            msg: "2faAlreadyEnabled",
+            msgi18n: true,
+        });
+
+        const next = await server.connect();
+        expect(await next.request("login", credentials)).toEqual({ tokenRequired: true });
+        expect(await next.request("login", { ...credentials, token: used })).toEqual(invalidToken);
+        expect(await next.request("twoFAStatus")).toMatchObject({ ok: false });
+        expect(await next.request("login", { ...credentials, token: totp(uri, 1) })).toEqual({
+            ok: true,
+            token: expect.any(String),
+        });
+
+        expect(await next.request("disable2FA", "wrong")).toEqual(wrongPassword);
+        expect(await next.request("disable2FA", password)).toEqual({ ok: true, msg: "2faDisabled", msgi18n: true });
+        expect(await next.request("twoFAStatus")).toEqual({ ok: true, status: false });
+    });
+});
+
+describe("sessions and passwords", () => {
+    test("a password change ends every other session and returns a new token", async () => {
+        const client = await server.connect();
+        const oldToken = await client.login();
+        const other = await server.connect();
+        await other.login();
+        const change = (currentPassword: unknown, newPassword: string) =>
+            client.request("changePassword", { currentPassword, newPassword });
+
+        expect(await change(credentials.password, "")).toEqual({
+            ok: false,
+            msg: "Invalid new password",
+            msgi18n: false,
+        });
+        expect(await change(credentials.password, "abc")).toEqual({ ok: false, msg: "passwordTooWeak", msgi18n: true });
+        expect(await change("wrong", "contract-password-2")).toEqual({ ...wrongPassword, msgi18n: false });
+        expect(await change(null, "contract-password-2")).toEqual({
+            ok: false,
+            msg: "Wrong data type?",
+            msgi18n: false,
+        });
+
+        const mark = other.mark();
+        const reply = await change(credentials.password, "contract-password-2");
+        expect(reply).toEqual({
+            ok: true,
+            token: expect.any(String),
+            msg: "successAuthChangePassword",
+            msgi18n: true,
+        });
+        expect(server.query("SELECT value FROM setting WHERE key LIKE 'session:%'")).toHaveLength(1);
+        expect(await other.next(mark, "refresh")).toEqual([]);
+        await until(() => other.closed, "the other session to close");
+
+        const next = await server.connect();
+        expect(await next.request("login", credentials)).toEqual(incorrect);
+        expect(await next.request("loginByToken", oldToken)).toEqual(invalidToken);
+        expect(await next.request("loginByToken", record(reply).token)).toEqual({ ok: true });
+        expect(await change("contract-password-2", credentials.password)).toMatchObject({ ok: true });
+    });
+
+    test("disconnectOtherSocketClients keeps only the caller", async () => {
+        const client = await server.connect();
+        await client.login();
+        const other = await server.connect();
+        const token = await other.login();
+        const stranger = await server.connect();
+        const mark = other.mark();
+        client.send("disconnectOtherSocketClients");
+        await other.next(mark, "refresh");
+        await until(() => other.closed, "the other socket to close");
+        expect([client.closed, stranger.closed]).toEqual([false, false]);
+        expect(await stranger.request("loginByToken", token)).toEqual({ ok: true });
+    });
+
+    test("disabled authentication logs every client in", async () => {
+        const client = await server.connect();
+        await client.login();
+        expect(await client.request("setSettings", { disableAuth: true }, "wrong")).toEqual(wrongPassword);
+        expect(await client.request("setSettings", { disableAuth: true }, credentials.password)).toMatchObject({
+            ok: true,
+        });
+        const visitor = await server.connect();
+        expect(visitor.since(0).map(({ event }) => event)[0]).toBe("monitorList");
+        expect(await visitor.next(0, "autoLogin")).toEqual([]);
+        expect(visitor.since(0, "loginRequired")).toEqual([]);
+        expect(await visitor.request("twoFAStatus")).toEqual({ ok: true, status: false });
+
+        const mark = visitor.mark();
+        expect(await client.request("setSettings", { disableAuth: false }, "")).toMatchObject({ ok: true });
+        await visitor.next(mark, "refresh");
+        await until(() => visitor.closed, "the automatic login to close");
+        const next = await server.connect();
+        expect(await next.next(0, "loginRequired")).toEqual([]);
+        expect(next.since(0, "setup")).toEqual([]);
+    });
+});

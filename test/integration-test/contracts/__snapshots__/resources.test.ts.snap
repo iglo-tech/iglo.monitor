@@ -1,0 +1,35 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`proxies, Docker hosts and remote browsers a proxy is saved, made the default, applied to monitors and deleted: proxyList 1`] = `
+[
+  {
+    "active": 1,
+    "auth": 1,
+    "created_date": StringMatching /^\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d$/,
+    "default": 1,
+    "host": "proxy.test",
+    "id": 1,
+    "password": "p",
+    "port": 8080,
+    "protocol": "http",
+    "user_id": 1,
+    "username": "u",
+  },
+]
+`;
+
+exports[`the server lists games and push examples, and measures and shrinks the database: a game 1`] = `
+{
+  "extra": {
+    "doc_notes": "minecraft",
+  },
+  "keys": [
+    "minecraft",
+  ],
+  "options": {
+    "port": 25565,
+    "protocol": "minecraft",
+  },
+  "pretty": "Minecraft",
+}
+`;
