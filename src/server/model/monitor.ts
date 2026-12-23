@@ -427,7 +427,7 @@ class Monitor extends SQLiteModel {
      * @param {Server} io Socket server instance
      * @returns {Promise<void>}
      */
-    async start(io, heartbeatData, server, runHeartbeatWrite = (operation) => operation()) {
+    async start(io, heartbeatData, server, runHeartbeatWrite = (_signal, operation) => operation()) {
         const store = heartbeatData.store;
         this.normalizeRuntimeConfig();
         this.clearHeartbeatTimer();
@@ -439,7 +439,7 @@ class Monitor extends SQLiteModel {
         let retries = 0;
         const isStale = () => this.isStop || this.heartbeatGeneration !== generation;
 
-        const beat = async () => {
+        const beat = async (signal) => {
             if (isStale()) {
                 return;
             }
@@ -774,7 +774,7 @@ class Monitor extends SQLiteModel {
                 return;
             }
 
-            const uptimeCalculator = await runHeartbeatWrite(() =>
+            const uptimeCalculator = await runHeartbeatWrite(signal, () =>
                 heartbeatData.runOperation(this.id, async () => {
                     if (isStale()) {
                         return null;
@@ -940,7 +940,7 @@ class Monitor extends SQLiteModel {
             this.activeHeartbeatAbortController = heartbeatAbortController;
             const activeHeartbeat = (async () => {
                 try {
-                    await beat();
+                    await beat(heartbeatAbortController.signal);
                 } catch (e) {
                     if (isStale()) {
                         return;

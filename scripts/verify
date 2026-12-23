@@ -192,6 +192,8 @@ e2e_tests() {
         if [ "$status" = 0 ]; then
             # The summary, including the names of tests that passed only on retry.
             grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run)|^ +\[(specs|run-once setup)\] ' "$scratch/e2e-shard-$i.log" || true
+            # The first failure of a flaky test, with its error and its page. wait_jobs keeps the "verify:" lines.
+            find "$root/private/e2e-shard-$i" -name trace.zip 2> /dev/null | sed 's/^/verify: trace of a failed attempt: /'
         else
             cat "$scratch/e2e-shard-$i.log"
         fi
