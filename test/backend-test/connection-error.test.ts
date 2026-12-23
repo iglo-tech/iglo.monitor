@@ -531,6 +531,10 @@ describe("the sensitive settings of a monitor", () => {
         ["XML", `<user>ordinary</user><Password>${SECRET}</Password>`],
         ["text inside JSON", JSON.stringify({ query: `login(user: "ordinary", password: "${SECRET}")` })],
         ["nested JSON", JSON.stringify({ a: [{ b: "ordinary" }, { auth: { x: SECRET } }] })],
+        ["JSON inside a JSON string", JSON.stringify({ a: JSON.stringify({ user: "ordinary", password: SECRET }) })],
+        ["a base64 text", `${SECRET}extended==`],
+        ["a text with an equals sign at its end", `${SECRET}extended=`],
+        ["a text that is not a form", `${SECRET}/extended=1`],
         [
             "a list of pairs",
             JSON.stringify([

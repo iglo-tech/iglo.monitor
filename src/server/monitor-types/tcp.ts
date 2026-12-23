@@ -189,13 +189,13 @@ class TCPMonitorType extends MonitorType {
             };
 
             socket_.on("connect", () => {
-                log.debug(this.name, `[${monitor.name}] Pre-TLS connection: ${JSON.stringify(socket_)}`);
+                log.debug(this.name, `[${monitor.name}] Pre-TLS connection`);
             });
 
             socket_.on("data", (data) => {
                 const response = data.toString();
                 const response_ = response.toLowerCase();
-                log.debug(this.name, `[${monitor.name}] Pre-TLS response: ${response}`);
+                log.debug(this.name, `[${monitor.name}] Pre-TLS response: ${response.length} characters`);
                 clearTimeout(bannerTimeout);
                 switch (true) {
                     case response_.includes("start tls") || response_.includes("begin tls"):

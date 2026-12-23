@@ -97,7 +97,7 @@ class SNMPMonitorType extends MonitorType {
 
             log.debug(
                 this.name,
-                `SNMP: Received varbinds (Type: ${snmp.ObjectType[varbinds[0].type]} Value: ${varbinds[0].value})`
+                `SNMP: Received varbinds (Type: ${snmp.ObjectType[varbinds[0].type]} Length: ${String(varbinds[0].value).length})`
             );
 
             if (varbinds[0].type === snmp.ObjectType.NoSuchInstance) {

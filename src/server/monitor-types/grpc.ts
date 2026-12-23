@@ -105,7 +105,7 @@ class GrpcKeywordMonitorType extends MonitorType {
                 service[method](parseJsonSetting(body), (err, response) => {
                     if (err) {
                         if (err.code === 1) {
-                            log.debug(this.name, `ignoring ${err.code} ${err.details}, as code=1 is considered OK`);
+                            log.debug(this.name, `ignoring ${err.code}, as code=1 is considered OK`);
                             resolve(`${err.code} is considered OK because ${err.details}`);
                         } else {
                             reject(err);

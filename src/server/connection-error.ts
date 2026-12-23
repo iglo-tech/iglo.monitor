@@ -226,6 +226,9 @@ function addNamesIn(secrets: PrivateText, text: string) {
     }
 }
 
+// A plain name and a value. The equals signs at the end of a base64 text are neither.
+const isForm = (text: string) => /^[\w.[\]%-]+=[^=&]/.test(text) && !/[\s<>]/.test(text);
+
 const isPrivateName = (value: unknown) => typeof value === "string" && value.length <= 100 && PRIVATE_FIELD.test(value);
 
 /** The same for JSON. Other values do not count, so that ordinary text stays visible. */
@@ -234,7 +237,12 @@ function addFields(secrets: PrivateText, json: unknown) {
     while (rest.length > 0) {
         const value = rest.pop();
         if (typeof value === "string") {
-            addNamesIn(secrets, value);
+            const nested = parse(value);
+            if (Object.keys(nested).length > 0) {
+                rest.push(nested);
+            } else {
+                addNamesIn(secrets, value);
+            }
         } else if (typeof value === "object" && value !== null) {
             // A list of pairs has the name in a field of its own.
             const isPair = "value" in value;
@@ -259,7 +267,7 @@ function addBody(secrets: PrivateText, body: unknown) {
     const json = parse(body);
     if (Object.keys(json).length > 0) {
         addFields(secrets, json);
-    } else if (body.includes("=") && !/[\s<>]/.test(body.trim())) {
+    } else if (isForm(body.trim())) {
         const pairs = Array.from(new URLSearchParams(body.trim()), ([name, value]) => ({ name, value }));
         addFields(secrets, pairs);
     } else {

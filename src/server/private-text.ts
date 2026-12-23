@@ -238,6 +238,9 @@ export class PrivateText {
         if (this.#isTooLong) {
             return true;
         }
+        if (this.#pieces.size + this.#anywhere.size + this.#words.size === 0) {
+            return false;
+        }
         const decoded = decode(text);
         return [decoded, withoutSpaces(decoded)]
             .flatMap((form) => [form, ...decodeBase64(form), ...decodeHex(form)])
