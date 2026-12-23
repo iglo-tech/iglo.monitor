@@ -92,7 +92,7 @@ describe("a client that is not logged in", () => {
 
     test("is refused by every session event, once, without a change to stored data", async () => {
         const stored = server.dump();
-        const mark = admin.mark();
+        const mark = await admin.settle();
         const replies = Object.entries(sessionEvents).map(([event, { args, denied }]) => ({
             event,
             denied,
@@ -104,7 +104,7 @@ describe("a client that is not logged in", () => {
             () => replies.every(({ denied, received }) => denied === null || received.length > 0),
             "every session event to be refused"
         );
-        await stranger.request("needSetup");
+        await stranger.settle();
 
         expect(
             Object.fromEntries(replies.map(({ event, received }) => [event, received.map(({ envelope }) => envelope)]))
@@ -114,6 +114,7 @@ describe("a client that is not logged in", () => {
             )
         );
         expect(server.dump()).toEqual(stored);
+        await admin.settle();
         expect(admin.since(mark)).toEqual([]);
         expect([admin.closed, stranger.closed, bystander.closed]).toEqual([false, false, false]);
     });
@@ -126,7 +127,7 @@ describe("a client that is not logged in", () => {
         admin.send("cloudflared_start", "");
         await admin.next(mark, "cloudflared_errorMessage");
         await admin.request("editTag", { id: 1, name: "Renamed", color: "#654321" });
-        await stranger.request("needSetup");
+        await stranger.settle();
         expect(stranger.events).toEqual([{ event: "loginRequired", args: [] }]);
     });
 });

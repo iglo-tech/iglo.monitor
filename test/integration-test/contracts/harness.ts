@@ -279,6 +279,16 @@ export class Client {
         return this.events.length;
     }
 
+    /**
+     * Waits until this client has received everything that the server sent it so far, and returns the position
+     * after it. Answers to HTTP requests and to other clients say nothing about this connection, so call this
+     * before a check for the exact events, or for none, that follow something done through another connection.
+     */
+    async settle() {
+        await this.request("needSetup");
+        return this.mark();
+    }
+
     since(mark: number, ...names: Array<string>) {
         return this.events.slice(mark).filter(({ event }) => names.length === 0 || names.includes(event));
     }
