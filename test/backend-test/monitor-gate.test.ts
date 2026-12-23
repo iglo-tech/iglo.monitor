@@ -6,7 +6,7 @@ import { getEventListeners } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
+import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type Monitor from "@/server/model/monitor";
@@ -15,6 +15,8 @@ import { Settings } from "@/server/settings";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import type { SQLiteModel } from "@/server/sqlite-model";
 import { SQLiteStore } from "@/server/sqlite-store";
+
+import { makeMaintenanceGate } from "../maintenance-gate";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -42,7 +44,7 @@ beforeEach(async () => {
     settings = new Settings(store);
     server = new IgloMonitorServer(store, settings);
     data = new HeartbeatDataPlane(store);
-    gate = new DatabaseMaintenanceCoordinator();
+    gate = makeMaintenanceGate();
     monitors = [];
 });
 

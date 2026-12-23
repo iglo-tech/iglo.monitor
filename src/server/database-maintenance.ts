@@ -1,66 +1,127 @@
-class DatabaseMaintenanceCoordinator {
-    private gate: Promise<void> | null = null;
-    private resume: (() => void) | null = null;
-    private inFlight = new Set<Promise<unknown>>();
-    private maintenanceQueue: Promise<unknown> | null = null;
-    private maintenanceCount = 0;
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Latch from "effect/Latch";
+import * as Layer from "effect/Layer";
+import type { ManagedRuntime } from "effect/ManagedRuntime";
+import * as Semaphore from "effect/Semaphore";
 
-    async run<T>(operation: () => Promise<T> | T): Promise<T> {
-        while (this.gate) {
-            await this.gate;
-        }
-
-        const pending = Promise.resolve().then(operation);
-        this.inFlight.add(pending);
-        try {
-            return await pending;
-        } finally {
-            this.inFlight.delete(pending);
-        }
+/** Keeps ordinary database work apart from maintenance, such as a cleanup, that must run alone. */
+export class DatabaseMaintenance extends Context.Service<
+    DatabaseMaintenance,
+    {
+        /**
+         * Runs ordinary work, which may overlap with other ordinary work. It first waits until no maintenance runs or
+         * waits. Work that a request or maintenance may stop must be interruptible while it waits here: the maintenance,
+         * or a request that it waits for, may be waiting for that work to stop.
+         */
+        run<A, E, R>(work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R>;
+        /**
+         * Runs maintenance alone: after the ordinary work that has started and the maintenance that was queued before,
+         * and before all ordinary work that comes later. Calling it inside `run` or `maintain` waits forever.
+         */
+        maintain<A, E, R>(maintenance: Effect.Effect<A, E, R>): Effect.Effect<A, E, R>;
     }
+>()("iglo.monitor/DatabaseMaintenance") {
+    static readonly layer = Layer.effect(
+        DatabaseMaintenance,
+        Effect.gen(function* () {
+            const gate = yield* Latch.make(true);
+            const idle = yield* Latch.make(true);
+            const turn = yield* Semaphore.make(1);
+            let working = 0;
+            let queued = 0;
 
-    /**
-     * Like `run`, but gives up without running the operation when the signal aborts. The maintenance, or a request that
-     * it waits for, may be waiting for the caller to stop, so a caller that can be stopped must not wait for the gate.
-     */
-    async runUnlessAborted<T>(signal: AbortSignal, operation: () => Promise<T> | T): Promise<T | null> {
-        const { promise: aborted, resolve } = Promise.withResolvers<void>();
-        const abort = () => resolve();
-        signal.addEventListener("abort", abort);
-        while (this.gate && !signal.aborted) {
-            await Promise.race([this.gate, aborted]);
-        }
-        signal.removeEventListener("abort", abort);
-        return signal.aborted ? null : this.run(operation);
-    }
-
-    maintain<T>(operation: () => Promise<T> | T): Promise<T> {
-        const previous = this.maintenanceQueue;
-        this.maintenanceCount++;
-        if (!this.gate) {
-            this.gate = new Promise((resolve) => {
-                this.resume = resolve;
+            const enter = Effect.sync(() => {
+                working += 1;
+                idle.closeUnsafe();
             });
-        }
+            const leave = Effect.sync(() => {
+                working -= 1;
+                if (working === 0) {
+                    idle.openUnsafe();
+                }
+            });
+            const close = Effect.sync(() => {
+                queued += 1;
+                gate.closeUnsafe();
+            });
+            const reopen = Effect.sync(() => {
+                queued -= 1;
+                if (queued === 0) {
+                    gate.openUnsafe();
+                }
+            });
 
-        const run = async () => {
-            if (this.inFlight.size) {
-                await Promise.allSettled(this.inFlight);
-            }
-            return operation();
-        };
-        const pending = previous ? previous.then(run) : run();
-        this.maintenanceQueue = pending.catch(() => {});
-        return pending.finally(() => {
-            this.maintenanceCount--;
-            if (this.maintenanceCount === 0) {
-                this.maintenanceQueue = null;
-                this.gate = null;
-                this.resume?.();
-                this.resume = null;
-            }
-        });
-    }
+            return {
+                run: (work) =>
+                    Effect.uninterruptibleMask((restore) =>
+                        Effect.gen(function* () {
+                            // Maintenance may close the gate again before this fiber gets its turn.
+                            while (!gate.isOpen()) {
+                                yield* restore(gate.await);
+                            }
+                            yield* enter;
+                            return yield* Effect.ensuring(restore(work), leave);
+                        })
+                    ),
+                maintain: (maintenance) =>
+                    Effect.uninterruptibleMask((restore) =>
+                        Effect.andThen(
+                            close,
+                            Effect.ensuring(
+                                restore(turn.withPermit(Effect.andThen(idle.await, maintenance))),
+                                reopen
+                            )
+                        )
+                    ),
+            };
+        })
+    );
 }
 
-export { DatabaseMaintenanceCoordinator };
+type Operation<T> = () => Promise<T> | T;
+
+/** A rejection is a defect here, so that it reaches the Promise caller unchanged, whatever it is. */
+const fromOperation = <T>(operation: Operation<T>) =>
+    Effect.promise(async () => operation());
+
+/** The same gate for Promise code that is not rewritten yet (#112, #114, #116). */
+export class DatabaseMaintenanceCoordinator {
+    readonly #runtime: ManagedRuntime<DatabaseMaintenance, never>;
+
+    constructor(runtime: ManagedRuntime<DatabaseMaintenance, never>) {
+        this.#runtime = runtime;
+    }
+
+    run<T>(operation: Operation<T>): Promise<T> {
+        return this.#runtime.runPromise(DatabaseMaintenance.use((gate) => gate.run(fromOperation(operation))));
+    }
+
+    maintain<T>(operation: Operation<T>): Promise<T> {
+        return this.#runtime.runPromise(DatabaseMaintenance.use((gate) => gate.maintain(fromOperation(operation))));
+    }
+
+    /** Like `run`, but gives up with null if the signal aborts first. An operation that has started runs to its end. */
+    runUnlessAborted<T>(signal: AbortSignal, operation: Operation<T>): Promise<T | null> {
+        let outcome: Exit.Exit<T | null> = Exit.succeed(null);
+        const work = Effect.map(Effect.exit(fromOperation(operation)), (exit) => {
+            outcome = exit;
+        });
+        const aborted = Effect.callback<void>((resume) => {
+            const abort = () => resume(Effect.void);
+            signal.addEventListener("abort", abort);
+            return Effect.sync(() => signal.removeEventListener("abort", abort));
+        });
+        // The race interrupts the wait at the gate and waits for the work if that has started.
+        const run = DatabaseMaintenance.use((gate) =>
+            Effect.raceFirst(gate.run(Effect.uninterruptible(work)), aborted)
+        );
+        return this.#runtime.runPromise(
+            Effect.andThen(
+                Effect.suspend(() => (signal.aborted ? Effect.void : run)),
+                Effect.suspend(() => outcome)
+            )
+        );
+    }
+}

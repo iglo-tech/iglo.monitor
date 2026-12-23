@@ -1,0 +1,191 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import { DatabaseMaintenance } from "@/server/database-maintenance";
+import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
+import { makeMaintenanceGate } from "../maintenance-gate";
+
+const TIME_LIMIT = 5000;
+
+const settle = () => Bun.sleep(5);
+
+describe("the gate for Promise code", () => {
+    let gate: DatabaseMaintenanceCoordinator;
+    let steps: Array<string>;
+
+    /** An operation that ends when the test says so. */
+    const held = (name: string) => {
+        const { promise, resolve, reject } = Promise.withResolvers<string>();
+        const operation = async () => {
+            steps.push(`${name} starts`);
+            const result = await promise;
+            steps.push(`${name} ends`);
+            return result;
+        };
+        return { operation, end: () => resolve(name), fail: reject };
+    };
+
+    beforeEach(() => {
+        gate = makeMaintenanceGate();
+        steps = [];
+    });
+
+    test(
+        "ordinary work runs at the same time, and maintenance alone after it",
+        async () => {
+            const [first, second, cleanup, late] = [held("first"), held("second"), held("cleanup"), held("late")];
+            const results = [gate.run(first.operation), gate.run(second.operation)];
+            await settle();
+            results.push(gate.maintain(cleanup.operation), gate.run(late.operation));
+            await settle();
+            expect(steps).toEqual(["first starts", "second starts"]);
+            first.end();
+            await settle();
+            expect(steps).toEqual(["first starts", "second starts", "first ends"]);
+            second.end();
+            await settle();
+            expect(steps.slice(3)).toEqual(["second ends", "cleanup starts"]);
+            cleanup.end();
+            await settle();
+            expect(steps.slice(5)).toEqual(["cleanup ends", "late starts"]);
+            late.end();
+            expect(await Promise.all(results)).toEqual(["first", "second", "cleanup", "late"]);
+        },
+        TIME_LIMIT
+    );
+
+    test(
+        "queued maintenance runs in order before the work that waits, even if one fails",
+        async () => {
+            const [one, two, late] = [held("one"), held("two"), held("late")];
+            const failure = new Error("cleanup failed");
+            const first = gate.maintain(one.operation).catch((error: unknown) => error);
+            const work = gate.run(late.operation);
+            const second = gate.maintain(two.operation);
+            one.fail(failure);
+            expect(await first).toBe(failure);
+            await settle();
+            expect(steps).toEqual(["one starts", "two starts"]);
+            two.end();
+            await second;
+            late.end();
+            await work;
+            expect(steps).toEqual(["one starts", "two starts", "two ends", "late starts", "late ends"]);
+        },
+        TIME_LIMIT
+    );
+
+    test(
+        "maintenance waits for work that fails, and the caller gets that error unchanged",
+        async () => {
+            const work = held("work");
+            const failure = { ok: false };
+            const failed = gate.run(work.operation).catch((error: unknown) => error);
+            await settle();
+            const cleanup = gate.maintain(() => steps.push("cleanup"));
+            work.fail(failure);
+            expect(await failed).toBe(failure);
+            await cleanup;
+            expect(steps).toEqual(["work starts", "cleanup"]);
+        },
+        TIME_LIMIT
+    );
+
+    test.each(["run", "maintain"] as const)("an operation of %s that throws at once rejects", async (method) => {
+        const failure = new Error("thrown");
+        const thrown = gate[method](() => {
+            throw failure;
+        });
+        expect(await thrown.catch((error: unknown) => error)).toBe(failure);
+        expect(await gate.run(() => "goes on")).toBe("goes on");
+    });
+
+    test("maintenance closes the gate before it returns", async () => {
+        const cleanup = gate.maintain(() => steps.push("cleanup"));
+        const work = gate.run(() => steps.push("work"));
+        await Promise.all([cleanup, work]);
+        expect(steps).toEqual(["cleanup", "work"]);
+    });
+
+    test(
+        "work that has started keeps its result when the signal aborts",
+        async () => {
+            const work = held("work");
+            const controller = new AbortController();
+            const result = gate.runUnlessAborted(controller.signal, work.operation);
+            await settle();
+            controller.abort();
+            const cleanup = gate.maintain(() => steps.push("cleanup"));
+            await settle();
+            expect(steps).toEqual(["work starts"]);
+            work.end();
+            expect(await result).toBe("work");
+            await cleanup;
+            expect(steps).toEqual(["work starts", "work ends", "cleanup"]);
+        },
+        TIME_LIMIT
+    );
+});
+
+const withGate = <A>(
+    body: (
+        gate: DatabaseMaintenance["Service"],
+        step: (name: string) => Effect.Effect<number>,
+        steps: Array<string>
+    ) => Effect.Effect<A>
+): Promise<Array<string>> => {
+    const steps: Array<string> = [];
+    const step = (name: string) => Effect.sync(() => steps.push(name));
+    return Effect.runPromise(
+        DatabaseMaintenance.use((gate) => body(gate, step, steps)).pipe(
+            Effect.as(steps),
+            Effect.provide(DatabaseMaintenance.layer)
+        )
+    );
+};
+
+describe("the gate for Effect code", () => {
+    const start = Effect.forkChild({ startImmediately: true });
+
+    test(
+        "work that waits can be interrupted, and maintenance that is interrupted opens the gate",
+        async () => {
+            const steps = await withGate((gate, step, log) =>
+                Effect.gen(function* () {
+                    const working = yield* Deferred.make<void>();
+                    const first = yield* start(gate.run(Effect.ensuring(Deferred.await(working), step("first ends"))));
+                    const waiting = yield* start(gate.maintain(step("cleanup")));
+                    const running = yield* start(gate.run(step("interrupted work")));
+                    const later = yield* start(gate.run(step("later work")));
+                    yield* Fiber.interrupt(running);
+                    expect(log).toEqual([]);
+                    yield* Fiber.interrupt(waiting);
+                    yield* Fiber.join(later);
+                    yield* Deferred.succeed(working, undefined);
+                    yield* Fiber.join(first);
+                })
+            );
+            expect(steps).toEqual(["later work", "first ends"]);
+        },
+        TIME_LIMIT
+    );
+
+    test(
+        "maintenance waits for the cleanup of interrupted work",
+        async () => {
+            const steps = await withGate((gate, step) =>
+                Effect.gen(function* () {
+                    const work = yield* start(
+                        gate.run(Effect.onInterrupt(Effect.never, () => Effect.andThen(Effect.sleep(5), step("undone"))))
+                    );
+                    const maintenance = yield* start(gate.maintain(step("cleanup")));
+                    yield* Fiber.interrupt(work);
+                    yield* Fiber.join(maintenance);
+                })
+            );
+            expect(steps).toEqual(["undone", "cleanup"]);
+        },
+        TIME_LIMIT
+    );
+});

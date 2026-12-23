@@ -8,7 +8,7 @@ import path from "node:path";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { createBunFetchHandler, restoreSqliteSnapshot, takeSqliteSnapshot } from "@/server/bun-http-server";
 import Database from "@/server/database";
-import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
+import { makeMaintenanceGate } from "../maintenance-gate";
 import { scheduleBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { incrementalVacuum } from "@/server/jobs/incremental-vacuum";
 import { databaseSocketHandler } from "@/server/socket-handlers/database-socket-handler";
@@ -228,7 +228,7 @@ describe("database lifecycle wiring", () => {
 
 describe("database maintenance coordination", () => {
     test("WebSocket open initialization drains before maintenance and new opens wait", async () => {
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const adapter = new BunRealtimeAdapter({}, { get: async () => false });
         adapter.setDatabaseMaintenanceCoordinator(coordinator);
         const firstStarted = deferred();
@@ -294,7 +294,7 @@ describe("database maintenance coordination", () => {
         const databasePath = useTemporaryDatabase();
         fs.writeFileSync(databasePath, "database");
         const store = createFakeStore();
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const callbacks = new Map();
         class FakeCron {
             constructor(_interval, options, callback) {
@@ -360,7 +360,7 @@ describe("database maintenance coordination", () => {
         const databasePath = useTemporaryDatabase();
         fs.writeFileSync(databasePath, "database");
         const store = createFakeStore();
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const runtimeCalls = [];
 
         await expect(
@@ -388,7 +388,7 @@ describe("database maintenance coordination", () => {
             const databasePath = useTemporaryDatabase();
             fs.writeFileSync(databasePath, "database");
             const store = createFakeStore();
-            const coordinator = new DatabaseMaintenanceCoordinator();
+            const coordinator = makeMaintenanceGate();
             const monitorStarted = deferred();
             const releaseMonitor = deferred();
             const events = [];
@@ -460,7 +460,7 @@ describe("database maintenance coordination", () => {
         createSnapshotDatabase(databasePath, "current");
         createSnapshotDatabase(`${databasePath}.e2e-snapshot`, "snapshot");
         const store = createFakeStore();
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const runtimeCalls = [];
 
         await restoreSqliteSnapshot(null, store, coordinator, {
@@ -479,7 +479,7 @@ describe("database maintenance coordination", () => {
         createSnapshotDatabase(databasePath, "current");
         createSnapshotDatabase(`${databasePath}.e2e-snapshot`, "snapshot");
         const store = createFakeStore({ failConnectCalls: [1] });
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const runtimeCalls = [];
 
         await expect(
@@ -504,7 +504,7 @@ describe("database maintenance coordination", () => {
         const store = createFakeStore({
             failExec: (sql) => (sql === "PRAGMA wal_checkpoint(TRUNCATE)" ? checkpointError : null),
         });
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const runtimeCalls = [];
 
         const error = await restoreSqliteSnapshot(null, store, coordinator, {
@@ -524,7 +524,7 @@ describe("database maintenance coordination", () => {
         const databasePath = useTemporaryDatabase();
         createSnapshotDatabase(databasePath, "current");
         const store = createFakeStore();
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const copyStarted = deferred();
         const releaseCopy = deferred();
         const events = [];
@@ -573,7 +573,7 @@ describe("database maintenance coordination", () => {
             }
 
             const store = createFakeStore();
-            const coordinator = new DatabaseMaintenanceCoordinator();
+            const coordinator = makeMaintenanceGate();
             const calls = [];
             const io = {};
             const runningMonitor = {
@@ -632,7 +632,7 @@ describe("database maintenance coordination", () => {
         const databasePath = useTemporaryDatabase();
         fs.writeFileSync(databasePath, "database");
         const store = createFakeStore();
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const runtimeCalls = [];
         const io = {};
         const fetchHandler = createBunFetchHandler({
