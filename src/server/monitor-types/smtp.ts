@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { checkError } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import { readableError } from "@/server/readable-error";
@@ -31,7 +32,8 @@ class SMTPMonitorType extends MonitorType {
             heartbeat.status = UP;
             heartbeat.msg = "SMTP connection verifies successfully";
         } catch (e) {
-            throw new Error(`SMTP connection doesn't verify: ${readableError(e)}`);
+            const reason = readableError(e);
+            throw checkError`SMTP connection doesn't verify: ${reason.name}: ${reason}`;
         } finally {
             transporter.close();
         }

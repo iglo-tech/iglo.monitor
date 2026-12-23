@@ -5,6 +5,7 @@ import { once } from "node:events";
 import net from "node:net";
 import tls from "node:tls";
 import { UP } from "@/constants";
+import { describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { SMTPMonitorType } from "@/server/monitor-types/smtp";
 import { NotificationProviderRegistry, sendNotification } from "@/server/notification-provider-registry";
 import SMTP from "@/server/notification-providers/smtp";
@@ -121,6 +122,17 @@ async function verify(port: number, options: Settings = {}) {
     return heartbeat;
 }
 
+/** The message that is stored and shown for a failed check. */
+async function shownFailure(monitor: Settings) {
+    const heartbeat = { status: 0, msg: "" };
+    try {
+        await new SMTPMonitorType().check({ timeout: 4, ...monitor }, heartbeat, {});
+    } catch (error) {
+        return describeConnectionError(error, secretsOfMonitor(monitor));
+    }
+    throw new Error("The check did not fail");
+}
+
 describe("Email notification", () => {
     test.each([
         ["a list", "a@mail.test, Ann <b@mail.test>", ["a@mail.test", "b@mail.test"]],
@@ -223,12 +235,28 @@ describe("SMTP monitor", () => {
         expect(await failure(verify(port, { smtpSecurity: "starttls" }))).toContain("SMTP connection doesn't verify");
     });
 
-    test("gives the reason for each address if none accepts a connection", async () => {
-        const { port } = await startServer();
-        resolveTo("127.0.0.2", "127.0.0.3");
-        const message = await failure(verify(port, { hostname: "down.mail.test" }));
-        expect(message).toStartWith("Error: SMTP connection doesn't verify: Error: connect ECONNREFUSED 127.0.0.");
-        expect(message).toContain(`127.0.0.2:${port}`);
-        expect(message).toContain(`127.0.0.3:${port}`);
+    describe("shows no secret of the monitor", () => {
+        test("in the reasons of several addresses", async () => {
+            const { port } = await startServer();
+            resolveTo("127.0.0.2", "127.0.0.3");
+            const monitor = { hostname: "down.mail.test", port };
+            const shown = await shownFailure(monitor);
+            expect(shown).toStartWith("SMTP connection doesn't verify: Error: connect ECONNREFUSED 127.0.0.");
+            expect(shown).toContain(`127.0.0.2:${port}`);
+            expect(shown).toContain(`127.0.0.3:${port}`);
+            // The password is part of only one of the reasons.
+            expect(await shownFailure({ ...monitor, basic_auth_pass: `127.0.0.3:${port}` })).toBe(
+                "SMTP connection doesn't verify: Error: Connection failed (ECONNREFUSED)"
+            );
+        });
+
+        test("in the answer of the server", async () => {
+            const { port } = await startServer({ replies: { STARTTLS: "502 no s3cretValue here" } });
+            const monitor = { hostname: "127.0.0.1", port, smtpSecurity: "starttls" };
+            expect(await shownFailure(monitor)).toContain("s3cretValue");
+            const shown = await shownFailure({ ...monitor, basic_auth_pass: "s3cretValue" });
+            expect(shown).toStartWith("SMTP connection doesn't verify: Error: Connection failed");
+            expect(shown).not.toContain("s3cretValue");
+        });
     });
 });

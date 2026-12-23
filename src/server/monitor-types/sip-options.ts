@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { CheckError, checkError } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import { runCommand } from "@/server/process-helper";
@@ -37,12 +38,12 @@ class SIPMonitorType extends MonitorType {
         );
 
         if (!stdout && stderr) {
-            throw new Error(`Error in output: ${stderr}`);
+            throw checkError`Error in output: ${stderr}`;
         }
         if (stdout) {
             return stdout;
         } else {
-            throw new Error("No output from sipsak");
+            throw new CheckError("No output from sipsak");
         }
     }
 

@@ -8,7 +8,7 @@ import { isDev } from "@/server/runtime-flags";
 import { log } from "@/server/logger";
 import { printServerUrls } from "@/server/server-urls";
 import Database from "@/server/database";
-import type { SQLiteStoreContract } from "@/server/db-migrations";
+import type { SQLiteStoreContract } from "@/server/sqlite-store";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { initBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { handleApiRequest } from "@/server/routers/api-router";

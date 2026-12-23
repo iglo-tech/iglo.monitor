@@ -8,3 +8,7 @@ src/server/listener-tls.ts
 src/server/notification-error.ts
 src/server/private-text.ts
 src/server/readable-error.ts
+src/server/db-migrations.ts
+src/db/schema/migration-helpers.ts
+src/db/schema/upgrades
+src/server/connection-error.ts
