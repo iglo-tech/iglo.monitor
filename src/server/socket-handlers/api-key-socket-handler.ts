@@ -7,24 +7,32 @@
  */
 import APIKey from "@/server/model/api_key";
 import passwordHash from "@/server/password-hash";
-import { checkLogin } from "@/server/socket-auth";
+import { checkLogin, checkSameClient } from "@/server/socket-auth";
 import { log } from "@/server/logger";
 import { sendAPIKeyList } from "@/server/client";
 
-export const apiKeySocketHandler = (socket, store, io) => {
+type APIKeySocket = {
+    userID: number | null;
+    connected: boolean;
+    on(event: string, listener: (...args: Array<never>) => Promise<void>): void;
+};
+
+export const apiKeySocketHandler = (socket: APIKeySocket, store, io) => {
     // Add a new api key
     socket.on("addAPIKey", async (key, callback) => {
         try {
             checkLogin(socket);
 
+            const { userID } = socket;
             let clearKey = "";
             while (clearKey.length < 40) {
                 clearKey += crypto.randomUUID().replace(/-/g, "");
             }
             clearKey = clearKey.slice(0, 40);
             let hashedKey = await passwordHash.generate(clearKey);
+            checkSameClient(socket, userID);
             key["key"] = hashedKey;
-            let model = await APIKey.save(store, key, socket.userID);
+            let model = await APIKey.save(store, key, userID);
 
             log.debug("apikeys", "Added API Key");
 

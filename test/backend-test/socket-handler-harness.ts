@@ -144,7 +144,9 @@ export async function createSocketHandlers() {
     return {
         store,
         settings,
+        server,
         realtime,
+        heartbeatData,
         connect,
         async dispose() {
             settings.stopCacheCleaner();
