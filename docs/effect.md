@@ -207,6 +207,10 @@ These reads stay outside:
 | `logger.ts`, `time-logger.ts`                                                | Until the logging part of #111                                                                               |
 | Windows browser paths, `notification_proxy`, the test hooks of `tls-cert.ts` | Until the rewrite of these modules (#113, #117)                                                              |
 
+Two groups of embedded files are also still read outside a service. #116 moves the frontend files, which
+`iglo-monitor-server.ts` and `bun-http-server.ts` read from `embedded-assets.ts`. #110 moves the template of `kuma.db`,
+which `database.ts` reads from `database-template.ts`. The registration by the generated entry stays.
+
 ## Logging
 
 Use `Effect.logDebug`, `logInfo`, `logWarning` and `logError`. Name the module once per operation with
