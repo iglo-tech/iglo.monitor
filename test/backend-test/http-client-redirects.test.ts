@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:https";
 import type { TLSSocket } from "node:tls";
 import { request } from "@/server/http-client";
+import { checkHttpMonitor } from "@/server/monitor-http";
+import Webhook from "@/server/notification-providers/webhook";
 
 const headers = {
     Authorization: "Bearer fixture-token",
@@ -220,4 +222,163 @@ test("default-limit 302 preserves same-origin PUT but refuses to replay it acros
     await expect(request({ ...options, url: new URL("/cross-origin", first).href })).rejects.toMatchObject({
         code: "ERR_CROSS_ORIGIN_REDIRECT_BODY",
     });
+});
+
+for (const maxRedirects of [2, undefined]) {
+    test(`same-port host change strips mixed-case and duplicate headers (limit ${maxRedirects})`, async () => {
+        const first = serve((req) => {
+            if (new URL(req.url).pathname === "/") {
+                expect(req.headers.get("x-custom")).toBe("first, second");
+                const target = new URL("/final", req.url);
+                target.hostname = "localhost";
+                return redirect(target);
+            }
+            return Response.json([req.headers.get("authorization"), req.headers.get("x-custom")]);
+        });
+
+        const response = await request({
+            url: first.href,
+            maxRedirects,
+            headers: { aUtHoRiZaTiOn: "fixture", "X-Custom": "first", "x-custom": "second" },
+        });
+        expect(response.data).toEqual([null, null]);
+        expect(new URL(response.url).port).toBe(first.port);
+        expect(new URL(response.url).hostname).toBe("localhost");
+    });
+
+    for (const location of ["file:///fixture", "data:text/plain,fixture"]) {
+        test(`refuses ${new URL(location).protocol} redirect (limit ${maxRedirects})`, async () => {
+            const first = serve(() => redirect(location));
+            await expect(request({ url: first.href, maxRedirects })).rejects.toMatchObject({
+                code: "ERR_INVALID_REDIRECT",
+            });
+        });
+    }
+
+    test(`allows an empty 307 body across origins (limit ${maxRedirects})`, async () => {
+        const destination = serve(async (req) => Response.json(await observe(req)));
+        const first = serve(() => redirect(destination, 307));
+        const response = await request({ url: first.href, maxRedirects, method: "POST", data: "", headers });
+        expect(response.data).toEqual({ method: "POST", received: [], body: "" });
+    });
+}
+
+test("proxy authentication stays on the proxy while origin credentials are dropped", async () => {
+    const destination = serve(async (req) => Response.json(await observe(req)));
+    const first = serve(() => redirect(destination));
+    const seen: Array<string | null> = [];
+    const proxy = serve((req) => {
+        seen.push(req.headers.get("proxy-authorization"));
+        const forwarded = new Headers(req.headers);
+        forwarded.delete("proxy-authorization");
+        return fetch(req.url, { headers: forwarded, redirect: "manual", proxy: "" });
+    });
+
+    const response = await request({
+        url: first.href,
+        headers: { Authorization: "fixture" },
+        proxy: { url: proxy.href, headers: { "Proxy-Authorization": "Basic fixture" } },
+    });
+    expect(response.data).toEqual({ method: "GET", received: [], body: "" });
+    expect(seen).toEqual(["Basic fixture", "Basic fixture"]);
+});
+
+test("a later request cannot reuse a TLS connection carrying a client identity", async () => {
+    const seen: Array<boolean> = [];
+    const url = await serveWithClientCertificate((_path, hasCertificate) => {
+        seen.push(hasCertificate);
+        return new Response("ok");
+    });
+    await request({ url: url.href, tls: { ...credentials(), rejectUnauthorized: false } });
+    await request({ url: url.href, rejectUnauthorized: false });
+    expect(seen).toEqual([true, false]);
+});
+
+type MonitorFixture = Parameters<typeof checkHttpMonitor>[0];
+
+function monitorFixture(url: URL, options: Partial<MonitorFixture>): MonitorFixture {
+    return {
+        id: 1,
+        user_id: 1,
+        type: "http",
+        name: "redirect fixture",
+        url: url.href,
+        timeout: 5,
+        maxredirects: 2,
+        keyword: "",
+        jsonPath: "",
+        jsonPathOperator: "",
+        expectedValue: "",
+        oauth_token_url: "",
+        oauth_client_id: "",
+        oauth_client_secret: "",
+        getAcceptedStatuscodes: () => ["200-299"],
+        getIgnoreTls: () => false,
+        isInvertKeyword: () => false,
+        isEnabledExpiryNotification: () => false,
+        getSaveResponse: () => false,
+        getSaveErrorResponse: () => false,
+        saveResponseData: () => Promise.resolve(),
+        handleTlsInfo: () => Promise.resolve(),
+        ...options,
+    };
+}
+
+test("monitor drops a configured Accept header on an origin change", async () => {
+    const seen: Array<string | null> = [];
+    const destination = serve((req) => {
+        seen.push(req.headers.get("accept"));
+        return new Response("ok");
+    });
+    const first = serve((req) => {
+        seen.push(req.headers.get("accept"));
+        return redirect(destination);
+    });
+    const monitor = monitorFixture(first, { headers: '{"Accept":"application/vnd.fixture+json"}' });
+    await checkHttpMonitor(monitor, {}, {}, { settings: {}, notificationProviderRegistry: {} });
+    expect(seen).toEqual(["application/vnd.fixture+json", "*/*"]);
+});
+
+test("OAuth refresh retries the original monitor URL without forwarding either token", async () => {
+    const initial: Array<string | null> = [];
+    const redirected: Array<string | null> = [];
+    const token = serve(() => Response.json({ access_token: "fixture-new", token_type: "Bearer", expires_in: 60 }));
+    const destination = serve((req) => {
+        redirected.push(req.headers.get("authorization"));
+        return new Response("authorization required", { status: 401 });
+    });
+    const first = serve((req) => {
+        const authorization = req.headers.get("authorization");
+        initial.push(authorization);
+        return authorization === "Bearer fixture-new" ? new Response("ok") : redirect(destination);
+    });
+
+    const monitor = monitorFixture(first, {
+        auth_method: "oauth2-cc",
+        oauth_token_url: token.href,
+        oauth_client_id: "fixture-id",
+        oauth_client_secret: "fixture-secret",
+        oauthAccessToken: {
+            token_type: "Bearer",
+            access_token: "fixture-old",
+            expires_at: Math.floor(Date.now() / 1000) + 60,
+        },
+    });
+
+    await checkHttpMonitor(monitor, {}, {}, { settings: {}, notificationProviderRegistry: {} });
+    expect(initial).toEqual(["Bearer fixture-old", "Bearer fixture-new"]);
+    expect(redirected).toEqual([null]);
+});
+
+test("webhook rejects a cross-origin 307 before sending its payload to the destination", async () => {
+    let calls = 0;
+    const destination = serve(() => {
+        calls++;
+        return new Response("unexpected");
+    });
+    const first = serve(() => redirect(destination, 307));
+    await expect(new Webhook({}).send({ webhookURL: first.href }, "fixture")).rejects.toThrow(
+        "Cross-origin redirect would resend the request body"
+    );
+    expect(calls).toBe(0);
 });

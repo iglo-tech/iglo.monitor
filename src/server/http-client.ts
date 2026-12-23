@@ -147,7 +147,7 @@ function assertSupportedOptions(options: HttpClientOptions) {
 }
 
 function buildFetchTransportOptions(options: HttpClientOptions) {
-    const fetchOptions: Pick<BunFetchRequestInit, "unix" | "proxy" | "tls" | "keepalive"> = {};
+    const fetchOptions: Pick<BunFetchRequestInit, "unix" | "proxy" | "tls"> = {};
 
     if (options.socketPath) {
         fetchOptions.unix = options.socketPath;
@@ -170,9 +170,6 @@ function buildFetchTransportOptions(options: HttpClientOptions) {
     }
     if (Object.keys(tls).length > 0) {
         fetchOptions.tls = tls;
-        if (tls.cert || tls.key) {
-            fetchOptions.keepalive = false;
-        }
     }
 
     return fetchOptions;
@@ -250,12 +247,15 @@ async function fetchWithRedirects(
         }
 
         if (target.origin !== new URL(url).origin) {
-            if (body !== null && body !== undefined) {
+            if (body !== null && body !== undefined && body !== "") {
                 throw new HttpClientError(
                     "Cross-origin redirect would resend the request body",
                     null,
                     "ERR_CROSS_ORIGIN_REDIRECT_BODY"
                 );
+            }
+            if (body === "") {
+                body = undefined;
             }
             crossedOrigin = true;
             headers = crossOriginHeaders;
