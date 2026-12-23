@@ -3,7 +3,7 @@
 import fs from "fs";
 import { log } from "@/server/logger";
 import dayjs from "dayjs";
-import timezone from "dayjs/plugin/timezone";
+import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import httpClient from "@/server/http-client";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";

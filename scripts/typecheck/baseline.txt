@@ -127,9 +127,6 @@ src/i18n.ts	0	nocheck
 src/layouts/Layout.vue	50
 src/main.ts	0	nocheck
 src/mixins/appStore.ts	0	nocheck
-src/modules/dayjs/constant.ts	0	nocheck
-src/modules/dayjs/plugin/timezone/index.d.ts	0	nocheck
-src/modules/dayjs/plugin/timezone/index.ts	0	nocheck
 src/notification-provider-metadata.ts	0	nocheck
 src/pages/Dashboard.vue	1
 src/pages/DashboardHome.vue	31

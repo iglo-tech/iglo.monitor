@@ -19,5 +19,5 @@ declare module "dayjs" {
 
     function utc(config?: ConfigType, format?: string, strict?: boolean): Dayjs;
 
-    const tz: DayjsTimezone;
+    let tz: DayjsTimezone;
 }

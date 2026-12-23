@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
 import dayjs from "dayjs";
-import timezone from "dayjs/plugin/timezone";
+import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import Maintenance from "@/server/model/maintenance";
 
@@ -156,6 +156,45 @@ describe("the first window of a recurring interval", () => {
 const windowOf = (day: string, nextDay: string) => ({
     startDate: `2027-${day}T22:30:00.000Z`,
     endDate: `2027-${nextDay}T01:15:00.000Z`,
+});
+
+test("a stored window that ends at its start time still lasts a day", async () => {
+    const maintenance = await runMaintenance("2027-01-10T10:30:00Z", {
+        strategy: "recurring-weekday",
+        weekdays: "[0]",
+        start_time: "10:00",
+        end_time: "10:00",
+    });
+    expect(await maintenance.getStatus(server)).toBe("under-maintenance");
+    const { timeslotList }: { timeslotList: Array<unknown> } = await maintenance.toJSON(server);
+    expect(timeslotList[0]).toEqual({ startDate: "2027-01-10T10:00:00.000Z", endDate: "2027-01-11T10:00:00.000Z" });
+});
+
+describe("a window that ends in the hour that the clock skips", () => {
+    const { TZ: originalHost } = process.env;
+
+    afterEach(() => {
+        if (originalHost === undefined) {
+            delete process.env.TZ;
+        } else {
+            process.env.TZ = originalHost;
+        }
+    });
+
+    test.each(["UTC", "Europe/Warsaw", "Europe/London", "Europe/Lisbon", "America/New_York"])(
+        "closes that night after a restart on a host in %s",
+        async (host) => {
+            process.env.TZ = host;
+            const maintenance = await runMaintenance("2027-03-28T00:45:00Z", {
+                timezone: "Europe/Warsaw",
+                start_time: "01:30",
+                end_time: "02:30",
+            });
+            expect(await maintenance.getStatus(server)).toBe("under-maintenance");
+            await advanceTo("2027-03-28T01:30:01Z");
+            expect(await maintenance.getStatus(server)).toBe("scheduled");
+        }
+    );
 });
 
 describe("the slot list stays inside the date range", () => {

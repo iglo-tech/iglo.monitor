@@ -142,17 +142,12 @@ class Maintenance extends SQLiteModel {
         let end = dayjs(endJob.nextRun(start.toDate()));
         endJob.stop();
 
-        const [startHour, startMinute] = this.start_time.split(":").map(Number);
-        const localStart = start.tz(timezone);
-        const nominalStartMinute = startHour * 60 + startMinute;
-        const nominalEndMinute = hour * 60 + minute;
-        const shiftedStart = localStart.hour() !== startHour || localStart.minute() !== startMinute;
-        if (
-            shiftedStart &&
-            nominalEndMinute >= nominalStartMinute &&
-            localStart.hour() * 60 + localStart.minute() >= nominalEndMinute
-        ) {
-            end = start.add(this.calcDuration(), "second");
+        // Croner skips to the next day when a clock change moves the start past the end, or when the host and this
+        // timezone both skip the hour of the end. A clock change alone moves the end by two hours at most.
+        // An old row can have equal start and end times, which means a whole day.
+        const duration = this.calcDuration();
+        if (duration > 0 && end.diff(start, "second") > duration + 2 * 3600) {
+            end = start.add(duration, "second");
         }
 
         return {

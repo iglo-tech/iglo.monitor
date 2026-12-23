@@ -27,9 +27,8 @@ test.concurrent.each([
     ["UTC", "2027-03-27T20:00:00Z", "+09:00"],
     ["UTC", "2026-10-24T20:00:00Z", "+09:00"],
     ["Europe/Warsaw", "2027-03-27T12:00:00Z", "+09:00"],
-    // Bug #252: the fix makes these two "+09:00" as well.
-    ["Europe/Warsaw", "2027-03-27T20:00:00Z", "+08:00"],
-    ["Europe/Warsaw", "2026-10-24T20:00:00Z", "+10:00"],
+    ["Europe/Warsaw", "2027-03-27T20:00:00Z", "+09:00"],
+    ["Europe/Warsaw", "2026-10-24T20:00:00Z", "+09:00"],
 ])("a server in %s at %s reports %s for Tokyo", async (host, time, offset) => {
     expect(await tokyoOffset(host, time)).toBe(offset);
 });
