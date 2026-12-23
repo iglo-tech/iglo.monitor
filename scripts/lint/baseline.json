@@ -410,7 +410,7 @@
     },
     "prefer-object-has-own": {
         "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
-        "files": ["src/server/monitor-conditions/evaluator.ts", "src/server/notification-providers/telegram.ts"]
+        "files": ["src/server/notification-providers/telegram.ts"]
     },
     "prefer-promise-reject-errors": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
