@@ -810,6 +810,41 @@ describe("SQLite store", () => {
         expect(loaded.getIgnoreTls()).toBe(false);
     });
 
+    test("a write through either name of a monitor column is stored", async () => {
+        const created = store.createModel("monitor");
+        created.import({
+            name: "Two names",
+            bearer_token: "old",
+            pushToken: "old",
+            dns_resolve_type: "A",
+            game: "old",
+        });
+        const id = await store.saveModel(created);
+
+        const loaded = (await store.load("monitor", id)) as StoredModel<Monitor>;
+        loaded.bearer_token = "";
+        loaded.pushToken = null;
+        loaded.dns_resolve_type = undefined;
+        loaded.oauth_scopes = "read";
+        loaded.oauthAudience = "audience";
+        expect([loaded.bearerToken, loaded.push_token]).toEqual(["", null]);
+        await store.saveModel(loaded);
+
+        expect(
+            await store.getRow(
+                "SELECT bearer_token, push_token, dns_resolve_type, oauth_scopes, oauth_audience, game FROM monitor WHERE id = ?",
+                [id]
+            )
+        ).toEqual({
+            bearer_token: "",
+            push_token: null,
+            dns_resolve_type: "A",
+            oauth_scopes: "read",
+            oauth_audience: "audience",
+            game: "old",
+        });
+    });
+
     test("monitor CRUD round-trip preserves socket API field names", async () => {
         await store.exec("INSERT INTO user (id, username, password, active) VALUES (?, ?, ?, ?)", [
             1,
