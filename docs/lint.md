@@ -1,11 +1,11 @@
 # Lint
 
-`bun run lint` runs oxlint, the Vue directive check, and stylelint. The pre-commit hook runs the same three on staged
-files, and `scripts/verify` runs them on the whole repository.
+`bun run lint` runs oxlint, the Vue directive check, the suppression check, and stylelint. The pre-commit hook runs
+them too, and `scripts/verify` runs them on the whole repository.
 
 oxlint uses the [`@cloudflare/oxlint-config`](https://github.com/cloudflare/oxlint-config) preset from
 [`oxlint.config.ts`](../oxlint.config.ts) (decision D17). Every finding is an error. `tsrs` supplies the type
-information for the type-aware rules; it needs no Node executable. It is a lint backend only, and
+information for the type-aware rules; it needs no Node executable when oxlint runs through `bun run`, as the scripts and hooks do. It is a lint backend only, and
 `bun run typecheck` stays the typechecker. See [lint time](perf/lint-preset.md).
 
 ## What the lint does not cover
@@ -42,6 +42,9 @@ To see what the baseline hides:
 IGLO_LINT_NO_BASELINE=1 bun run lint:js
 ```
 
-Do not add an entry by hand to get a change through. Fix the finding, or, when a rule does not fit, turn it off in
-`oxlint.config.ts` with a reason. A moved file loses its entries, so fix its findings in the same change, as for the
-typecheck ratchet.
+[`scripts/lint/suppressions.ts`](../scripts/lint/suppressions.ts) enforces this. It fails when the baseline has an entry
+that the fork point with `origin/main` lacks (on `main`, also the previous commit), and when an `eslint-disable` or
+`oxlint-disable` comment has no reason after `--` on the same line. So do not add an entry to get a change through: fix
+the finding, or, when a rule does not fit, turn it off in `oxlint.config.ts` with a reason. A moved file loses its
+entries, so fix its findings in the same change, as for the typecheck ratchet. The same applies to a revert that brings
+findings back, and to a preset upgrade that adds findings.

@@ -12,3 +12,6 @@ and oxlint 1.98.0, at a load average of about 14. Old and new runs were interlea
 The preset is about half a second slower on the whole repository, mostly from building type information. It is still
 small next to the rest of the pre-commit hook. `tsrs` adds about 44 MB to `node_modules` on Linux x64. Nothing changes
 in the compiled binary: both packages are development dependencies.
+
+The hook now calls `bun run oxlint`, which `tsrs` needs on a host without Node. On one file it measured the same as the
+direct call (median 180 ms against 189 ms, 15 interleaved runs).

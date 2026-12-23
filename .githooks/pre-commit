@@ -1,6 +1,6 @@
 #!/bin/sh
 # Pre-commit hook (fast gate, seconds): format staged files with bun fmt, then lint
-# them with oxlint, the Vue directive check and stylelint, then typecheck both Bun projects.
+# them with oxlint, the lint suppression and Vue directive checks and stylelint, then typecheck both Bun projects.
 # The full gate runs before push: see .githooks/pre-push and scripts/verify.
 #
 # Prerequisites:
@@ -57,6 +57,11 @@ fi
 
 xargs -0 "$bun" fmt --no-script -- < "$list_file"
 xargs -0 git add -- < "$list_file"
+
+"$bun" "$root/scripts/lint/suppressions.ts" || {
+    echo "pre-commit: fix the lint suppressions listed above." >&2
+    exit 1
+}
 
 # Lint the staged files that the linters cover. Paths ignored by .gitignore or
 # oxlint.config.ts are skipped by the linters themselves.
