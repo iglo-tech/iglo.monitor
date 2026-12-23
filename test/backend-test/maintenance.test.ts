@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import Cron from "croner";
 import dayjs from "dayjs";
-import timezone from "dayjs/plugin/timezone";
+import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import fs from "node:fs";
 import os from "node:os";

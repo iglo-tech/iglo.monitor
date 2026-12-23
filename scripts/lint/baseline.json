@@ -225,7 +225,6 @@
             "src/composables/useSocket.ts",
             "src/i18n.ts",
             "src/main.ts",
-            "src/modules/dayjs/plugin/timezone/index.ts",
             "src/server/http-utils.ts",
             "src/server/model/maintenance.ts",
             "src/server/monitor-types/globalping.ts",
@@ -258,12 +257,7 @@
     },
     "prefer-arrow-callback": {
         "reason": "temporary: not mechanical, because an arrow function changes this and arguments",
-        "files": [
-            "src/modules/dayjs/plugin/timezone/index.ts",
-            "src/server/model/maintenance.ts",
-            "src/server/shared-helpers.ts",
-            "src/serviceWorker.ts"
-        ]
+        "files": ["src/server/model/maintenance.ts", "src/server/shared-helpers.ts", "src/serviceWorker.ts"]
     },
     "prefer-const": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
@@ -272,15 +266,12 @@
             "scripts/dev/simple-dns-server.ts",
             "scripts/dev/simple-mqtt-server.ts",
             "src/i18n.ts",
-            "src/modules/dayjs/constant.ts",
-            "src/modules/dayjs/plugin/timezone/index.ts",
             "src/server/auth.ts",
             "src/server/client.ts",
             "src/server/database.ts",
             "src/server/docker.ts",
             "src/server/http-client.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/jobs/clear-old-data.ts",
             "src/server/model/api_key.ts",
             "src/server/model/domain_expiry.ts",
             "src/server/model/maintenance.ts",
@@ -615,7 +606,6 @@
             "src/server/check-version.ts",
             "src/server/model/monitor.ts",
             "src/server/notification-providers/smsir.ts",
-            "src/server/server.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/integration-test/monitor-null-json-fields.test.ts",
             "test/integration-test/upgraded-heartbeat-response.test.ts"
@@ -679,7 +669,6 @@
             "src/server/http-client.ts",
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/jobs/clear-old-data.ts",
             "src/server/json-query.ts",
             "src/server/jwt.ts",
             "src/server/model/domain_expiry.ts",
@@ -815,7 +804,6 @@
             "src/server/heartbeat-data-plane.ts",
             "src/server/http-client.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/jobs/clear-old-data.ts",
             "src/server/json-query.ts",
             "src/server/jwt.ts",
             "src/server/kafka.ts",
@@ -1025,7 +1013,6 @@
             "src/server/http-client.ts",
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/jobs/clear-old-data.ts",
             "src/server/jwt.ts",
             "src/server/model/api_key.ts",
             "src/server/model/domain_expiry.ts",
@@ -1230,7 +1217,6 @@
             "src/server/http-client.ts",
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/jobs/clear-old-data.ts",
             "src/server/jobs/incremental-vacuum.ts",
             "src/server/json-query.ts",
             "src/server/jwt.ts",
@@ -1607,7 +1593,6 @@
             "src/pages/EditMonitor.vue",
             "src/server/docker.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/jobs/clear-old-data.ts",
             "src/server/jobs/incremental-vacuum.ts",
             "src/server/json-query.ts",
             "src/server/model/domain_expiry.ts",
@@ -1660,7 +1645,6 @@
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "src/components/TagsManager.vue",
-            "src/modules/dayjs/plugin/timezone/index.ts",
             "src/pages/EditMaintenance.vue",
             "src/server/model/maintenance.ts",
             "src/server/notification-providers/aliyun-sms.ts",
@@ -1836,7 +1820,6 @@
             "src/components/MonitorListItem.vue",
             "src/components/PingChart.vue",
             "src/components/settings/Notifications.vue",
-            "src/modules/dayjs/plugin/timezone/index.ts",
             "src/pages/EditMaintenance.vue",
             "src/server/config.ts",
             "src/server/http-utils.ts",
@@ -1983,6 +1966,6 @@
     },
     "unicorn/prefer-top-level-await": {
         "reason": "temporary: not mechanical, because top-level await changes module evaluation order",
-        "files": ["scripts/dev/simple-mqtt-server.ts", "src/main.ts", "src/server/server.ts"]
+        "files": ["scripts/dev/simple-mqtt-server.ts", "src/main.ts"]
     }
 }
