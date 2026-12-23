@@ -43,9 +43,11 @@ function serviceWorkerDevRoute() {
 export default defineConfig({
     root: "src",
     resolve: {
-        alias: {
-            "@": path.resolve(import.meta.dirname, "../src"),
-        },
+        alias: [
+            { find: "@", replacement: path.resolve(import.meta.dirname, "../src") },
+            // v-pagination-3 loads Vue with require(), which gives the build with the template compiler.
+            { find: /^vue$/, replacement: "vue/dist/vue.runtime.esm-bundler.js" },
+        ],
     },
     publicDir: "../public",
     server: {
