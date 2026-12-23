@@ -81,7 +81,7 @@
         ]
     },
     "import/consistent-type-specifier-style": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "scripts/build/generate-embedded-assets.ts",
             "src/components/notifications/create-generic-notification-form.ts",
@@ -99,7 +99,7 @@
         ]
     },
     "import/no-namespace": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "src/server/socket-handlers/auth-socket-handler.ts",
             "test/backend-test/ping.test.ts",
@@ -219,7 +219,7 @@
         ]
     },
     "object-shorthand": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "src/components/PingChart.vue",
             "src/components/TagsManager.vue",
@@ -258,7 +258,7 @@
         ]
     },
     "prefer-arrow-callback": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: not mechanical, because an arrow function changes this and arguments",
         "files": [
             "src/modules/dayjs/plugin/timezone/index.ts",
             "src/server/model/maintenance.ts",
@@ -267,7 +267,7 @@
         ]
     },
     "prefer-const": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "scripts/admin/remove-2fa.ts",
             "scripts/dev/simple-dns-server.ts",
@@ -409,7 +409,7 @@
         ]
     },
     "prefer-object-has-own": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: Object.hasOwn does not accept the any-typed value here; the rewrite of the provider types it",
         "files": ["src/server/notification-providers/telegram.ts"]
     },
     "prefer-promise-reject-errors": {
@@ -459,7 +459,7 @@
         ]
     },
     "quality/no-array-filter-map": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": ["scripts/test/run-backend.ts"]
     },
     "quality/no-chained-type-assertions": {
@@ -467,7 +467,7 @@
         "files": ["src/server/webpush-vapid.ts"]
     },
     "quality/no-conditional-empty-object-spread": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "config/playwright.config.ts",
             "src/server/http-client.ts",
@@ -522,7 +522,7 @@
         ]
     },
     "typescript/array-type": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "scripts/benchmark/aot.ts",
             "scripts/build/frontend-entry-assets.ts",
@@ -1621,7 +1621,7 @@
         ]
     },
     "unicorn/catch-error-name": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "scripts/admin/remove-2fa.ts",
             "scripts/admin/reset-password.ts",
@@ -1685,7 +1685,7 @@
         ]
     },
     "unicorn/consistent-function-scoping": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "src/components/TagsManager.vue",
             "src/modules/dayjs/plugin/timezone/index.ts",
@@ -1702,7 +1702,7 @@
         ]
     },
     "unicorn/no-hex-escape": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "scripts/admin/reset-password.ts",
             "src/server/logger.ts",
@@ -1717,7 +1717,7 @@
         ]
     },
     "unicorn/no-typeof-undefined": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: not mechanical, because typeof is safe on undeclared globals such as window and a direct comparison throws",
         "files": [
             "src/components/notifications/DingDing.vue",
             "src/components/notifications/Discord.vue",
@@ -1733,15 +1733,15 @@
         ]
     },
     "unicorn/no-useless-promise-resolve-reject": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": ["test/backend-test/heartbeat-data-plane.test.ts", "test/backend-test/monitor-lifecycle.test.ts"]
     },
     "unicorn/no-useless-spread": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
-        "files": ["src/server/database-maintenance.ts", "src/util/event-emitter.ts"]
+        "reason": "temporary: the event emitter copies its handlers on purpose, so one can unsubscribe during dispatch; decided when the file is rewritten",
+        "files": ["src/util/event-emitter.ts"]
     },
     "unicorn/numeric-separators-style": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "config/playwright.config.ts",
             "scripts/benchmark/aot.ts",
@@ -1796,7 +1796,7 @@
         ]
     },
     "unicorn/prefer-array-some": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "src/components/MonitorList.vue",
             "src/components/NotificationDialog.vue",
@@ -1805,7 +1805,7 @@
         ]
     },
     "unicorn/prefer-at": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "src/components/HeartbeatBar.vue",
             "src/components/notifications/Bale.vue",
@@ -1820,7 +1820,7 @@
         ]
     },
     "unicorn/prefer-node-protocol": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "config/vite.config.ts",
             "scripts/admin/remove-2fa.ts",
@@ -1857,7 +1857,7 @@
         ]
     },
     "unicorn/prefer-number-properties": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: not mechanical, because the global isNaN and isFinite coerce their argument and the Number forms do not",
         "files": [
             "src/components/CountUp.vue",
             "src/components/MonitorList.vue",
@@ -1886,7 +1886,7 @@
         ]
     },
     "unicorn/prefer-optional-catch-binding": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "src/components/MonitorList.vue",
             "src/components/MonitorListItem.vue",
@@ -1927,7 +1927,7 @@
         ]
     },
     "unicorn/prefer-single-call": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/notification-providers/apprise.ts",
@@ -1938,7 +1938,7 @@
         ]
     },
     "unicorn/prefer-string-raw": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "scripts/benchmark/aot.ts",
             "src/components/notifications/notification-form-schemas.ts",
@@ -1950,7 +1950,7 @@
         ]
     },
     "unicorn/prefer-string-replace-all": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "src/db/schema/column-metadata.ts",
             "src/server/docker.ts",
@@ -1987,7 +1987,7 @@
         ]
     },
     "unicorn/prefer-string-slice": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: not mechanical, because substring and slice treat negative and reversed indexes differently",
         "files": [
             "src/components/TagsManager.vue",
             "src/server/json-query.ts",
@@ -2007,11 +2007,11 @@
         ]
     },
     "unicorn/prefer-structured-clone": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: the JSON round trip clones a reactive monitor, and structuredClone throws on Vue proxies",
         "files": ["src/components/MonitorListItem.vue"]
     },
     "unicorn/prefer-top-level-await": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
+        "reason": "temporary: not mechanical, because top-level await changes module evaluation order",
         "files": ["scripts/dev/simple-mqtt-server.ts", "src/main.ts", "src/server/server.ts"]
     }
 }
