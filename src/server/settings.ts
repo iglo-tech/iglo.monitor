@@ -73,7 +73,7 @@ class Settings {
      * @param {?string} type Type of setting
      * @returns {Promise<void>}
      */
-    async set(key, value, type = null) {
+    async set(key, value, type: string | null = null) {
         let model = await this.store.findOne("setting", " `key` = ? ", [key]);
         if (!model) {
             model = this.store.createModel("setting");

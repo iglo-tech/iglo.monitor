@@ -1,8 +1,8 @@
-import { clearOldData } from "@/server/jobs/clear-old-data";
+import type { AppRuntime } from "@/server/app-runtime";
+import { DataRetention } from "@/server/jobs/clear-old-data";
 import { incrementalVacuum } from "@/server/jobs/incremental-vacuum";
 import type { SQLiteStoreContract } from "@/server/db-migrations";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
-import type { Settings } from "@/server/settings";
 
 type JobCallback = () => unknown;
 
@@ -44,7 +44,7 @@ class BunCron implements CronJobLike {
 type BackgroundJob = {
     name: string;
     interval: string;
-    jobFunc: (store: SQLiteStoreContract, settings?: Settings, heartbeatData?: unknown) => unknown;
+    jobFunc: (store: SQLiteStoreContract, runtime: AppRuntime) => unknown;
     exclusive?: boolean;
 };
 
@@ -52,7 +52,7 @@ const jobDefinitions: BackgroundJob[] = [
     {
         name: "clear-old-data",
         interval: "14 03 * * *",
-        jobFunc: clearOldData,
+        jobFunc: (_store, runtime) => runtime.runPromise(DataRetention.use((retention) => retention.clearOldData)),
         exclusive: true,
     },
     {
@@ -67,15 +67,14 @@ function scheduleBackgroundJobs(
     store: SQLiteStoreContract,
     coordinator: DatabaseMaintenanceCoordinator,
     timezone: string | undefined,
+    runtime: AppRuntime,
     CronClass: CronConstructor = BunCron,
-    settings?: Settings,
-    heartbeatData = null,
     scheduledJobs: CronJobLike[] = []
 ) {
     for (const job of jobDefinitions) {
         scheduledJobs.push(
             new CronClass(job.interval, { name: job.name, timezone }, () =>
-                coordinator[job.exclusive ? "maintain" : "run"](() => job.jobFunc(store, settings, heartbeatData))
+                coordinator[job.exclusive ? "maintain" : "run"](() => job.jobFunc(store, runtime))
             )
         );
     }
@@ -86,11 +85,10 @@ async function initBackgroundJobs(
     store: SQLiteStoreContract,
     coordinator: DatabaseMaintenanceCoordinator,
     timezone: string | undefined,
-    settings?: Settings,
-    heartbeatData = null,
+    runtime: AppRuntime,
     scheduledJobs: CronJobLike[] = []
 ) {
-    return scheduleBackgroundJobs(store, coordinator, timezone, BunCron, settings, heartbeatData, scheduledJobs);
+    return scheduleBackgroundJobs(store, coordinator, timezone, runtime, BunCron, scheduledJobs);
 }
 
 function stopBackgroundJobs(scheduledJobs: CronJobLike[]) {

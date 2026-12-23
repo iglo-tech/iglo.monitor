@@ -1272,6 +1272,69 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         });
     }, 30_000);
 
+    test("HTTP monitor saves reject non-HTTP URLs and allow a legacy monitor to be corrected", async () => {
+        const invalidUrl = "FiLe:///fixture";
+        for (const [type, url] of [
+            ["http", invalidUrl],
+            ["keyword", "DaTa:text/plain,fixture"],
+            ["json-query", "S3://fixture/object"],
+        ]) {
+            expect(await realtime.request("add", monitorPayload({ type, url, active: false }))).toMatchObject({
+                ok: false,
+                msg: "Monitor URL must use HTTP or HTTPS",
+            });
+        }
+        expect(
+            await realtime.request(
+                "add",
+                monitorPayload({ type: "rabbitmq", rabbitmqNodes: [invalidUrl], active: false })
+            )
+        ).toMatchObject({ ok: false, msg: "RabbitMQ node URLs must use HTTP or HTTPS" });
+        const redis = await realtime.request(
+            "add",
+            monitorPayload({ type: "redis", databaseConnectionString: "redis://127.0.0.1:6379", active: false })
+        );
+        expect(redis.ok).toBe(true);
+        expect((await realtime.request("deleteMonitor", redis.monitorID, false)).ok).toBe(true);
+
+        const proxy = await realtime.request(
+            "addProxy",
+            {
+                protocol: "http",
+                host: "127.0.0.1",
+                port: proxyServer.address().port,
+                auth: false,
+                active: true,
+            },
+            null
+        );
+        expect(proxy.ok).toBe(true);
+        const created = await realtime.request("add", monitorPayload({ proxyId: proxy.id, active: false }));
+        expect(created.ok).toBe(true);
+        const id = created.monitorID;
+        const before = (await realtime.request("getMonitor", id)).monitor;
+        expect(await realtime.request("editMonitor", { ...before, url: invalidUrl })).toMatchObject({
+            ok: false,
+            msg: "Monitor URL must use HTTP or HTTPS",
+        });
+        expect((await realtime.request("getMonitor", id)).monitor.url).toBe(before.url);
+
+        updateMonitorStorage(id, { url: invalidUrl });
+        const mark = realtime.mark();
+        expect((await realtime.request("resumeMonitor", id)).ok).toBe(true);
+        const [heartbeat] = await realtime.waitFor("heartbeat", heartbeatFor(id, 0), mark);
+        expect(heartbeat.msg).toBe("Request URL must use HTTP or HTTPS");
+        const legacy = (await realtime.request("getMonitor", id)).monitor;
+        expect(legacy.url).toBe(invalidUrl);
+        expect((await realtime.request("pauseMonitor", id)).ok).toBe(true);
+        expect(await realtime.request("editMonitor", { ...legacy, url: before.url })).toMatchObject({ ok: true });
+        expect((await realtime.request("getMonitor", id)).monitor.url).toBe(before.url);
+        const recoveryMark = realtime.mark();
+        expect((await realtime.request("resumeMonitor", id)).ok).toBe(true);
+        await realtime.waitFor("heartbeat", heartbeatFor(id, 1), recoveryMark);
+        expect((await realtime.request("deleteMonitor", id, false)).ok).toBe(true);
+    }, 30_000);
+
     test("core HTTP monitor saves reject unavailable proxies before persistence", async () => {
         const activeHttp = await realtime.request(
             "addProxy",

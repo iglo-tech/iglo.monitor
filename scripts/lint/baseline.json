@@ -32,7 +32,6 @@
             "src/pages/Details.vue",
             "src/pages/EditMonitor.vue",
             "src/server/http-utils.ts",
-            "src/server/model/domain_expiry.ts",
             "src/server/model/maintenance.ts",
             "src/server/model/monitor.ts",
             "src/server/monitor-types/globalping.ts",
@@ -161,7 +160,6 @@
             "src/server/monitor-types/snmp.ts",
             "src/server/monitor-types/tcp.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
-            "test/backend-test/notification-providers/mock-webhook.ts",
             "test/integration-test/auth-security/harness.ts",
             "test/integration-test/maintenance/harness.ts",
             "test/mock-testdb.ts"
@@ -174,7 +172,6 @@
             "src/server/check-version.ts",
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/model/domain_expiry.ts",
             "src/server/model/heartbeat.ts",
             "src/server/model/maintenance.ts",
             "src/server/model/monitor.ts",
@@ -208,11 +205,9 @@
         "files": [
             "src/components/PingChart.vue",
             "src/pages/EditMonitor.vue",
-            "src/server/model/domain_expiry.ts",
             "src/server/monitor-types/rabbitmq.ts",
             "src/server/notification-providers/teltonika.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
-            "test/backend-test/notification-providers/mock-webhook.ts",
             "test/backend-test/uptime-calculator.test.ts",
             "test/e2e/specs/domain-expiry-notification.spec.ts"
         ]
@@ -280,9 +275,7 @@
             "src/server/docker.ts",
             "src/server/http-client.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/jobs/clear-old-data.ts",
             "src/server/model/api_key.ts",
-            "src/server/model/domain_expiry.ts",
             "src/server/model/maintenance.ts",
             "src/server/model/monitor.ts",
             "src/server/monitor-http.ts",
@@ -397,7 +390,6 @@
             "src/serviceWorker.ts",
             "src/util-frontend.ts",
             "test/backend-test/domain.test.ts",
-            "test/backend-test/notification-providers/mock-webhook.ts",
             "test/backend-test/notification-providers/notification-provider.test.ts",
             "test/backend-test/sqlite-store.test.ts",
             "test/backend-test/startup-memory-harness.test.ts",
@@ -412,11 +404,7 @@
     },
     "prefer-promise-reject-errors": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
-        "files": [
-            "src/components/CopyableInput.vue",
-            "src/components/MonitorList.vue",
-            "test/backend-test/notification-providers/mock-webhook.ts"
-        ]
+        "files": ["src/components/CopyableInput.vue", "src/components/MonitorList.vue"]
     },
     "preserve-caught-error": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
@@ -615,7 +603,6 @@
             "src/server/check-version.ts",
             "src/server/model/monitor.ts",
             "src/server/notification-providers/smsir.ts",
-            "src/server/server.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/integration-test/monitor-null-json-fields.test.ts",
             "test/integration-test/upgraded-heartbeat-response.test.ts"
@@ -679,10 +666,8 @@
             "src/server/http-client.ts",
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/jobs/clear-old-data.ts",
             "src/server/json-query.ts",
             "src/server/jwt.ts",
-            "src/server/model/domain_expiry.ts",
             "src/server/model/heartbeat.ts",
             "src/server/model/maintenance.ts",
             "src/server/model/monitor.ts",
@@ -815,7 +800,6 @@
             "src/server/heartbeat-data-plane.ts",
             "src/server/http-client.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/jobs/clear-old-data.ts",
             "src/server/json-query.ts",
             "src/server/jwt.ts",
             "src/server/kafka.ts",
@@ -985,7 +969,6 @@
             "src/util/favicon-badge.ts",
             "src/util/jwt-decode.ts",
             "src/util/native-websocket-client.ts",
-            "test/backend-test/notification-providers/mock-webhook.ts",
             "test/e2e/util-test.ts",
             "test/integration-test/auth-security/harness.ts",
             "test/integration-test/maintenance/harness.ts",
@@ -1025,10 +1008,8 @@
             "src/server/http-client.ts",
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/jobs/clear-old-data.ts",
             "src/server/jwt.ts",
             "src/server/model/api_key.ts",
-            "src/server/model/domain_expiry.ts",
             "src/server/model/maintenance.ts",
             "src/server/model/monitor.ts",
             "src/server/model/user.ts",
@@ -1170,7 +1151,6 @@
             "test/backend-test/monitors/websocket.test.ts",
             "test/backend-test/native-utils.test.ts",
             "test/backend-test/notification-provider-loading.test.ts",
-            "test/backend-test/notification-providers/mock-webhook.ts",
             "test/backend-test/oauth-client-credentials.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/backend-test/runtime-registry-callsite.test.ts",
@@ -1230,13 +1210,11 @@
             "src/server/http-client.ts",
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/jobs/clear-old-data.ts",
             "src/server/jobs/incremental-vacuum.ts",
             "src/server/json-query.ts",
             "src/server/jwt.ts",
             "src/server/kafka.ts",
             "src/server/model/api_key.ts",
-            "src/server/model/domain_expiry.ts",
             "src/server/model/heartbeat.ts",
             "src/server/model/maintenance.ts",
             "src/server/model/monitor.ts",
@@ -1406,7 +1384,6 @@
             "src/util/favicon-badge.ts",
             "src/util/jwt-decode.ts",
             "src/util/native-websocket-client.ts",
-            "test/backend-test/notification-providers/mock-webhook.ts",
             "test/e2e/util-test.ts",
             "test/integration-test/auth-security/harness.ts",
             "test/integration-test/maintenance/harness.ts",
@@ -1444,7 +1421,6 @@
             "src/server/json-query.ts",
             "src/server/jwt.ts",
             "src/server/model/api_key.ts",
-            "src/server/model/domain_expiry.ts",
             "src/server/model/heartbeat.ts",
             "src/server/model/maintenance.ts",
             "src/server/model/monitor.ts",
@@ -1515,7 +1491,6 @@
             "test/backend-test/native-utils.test.ts",
             "test/backend-test/notification-provider-loading.test.ts",
             "test/backend-test/notification-provider-metadata.test.ts",
-            "test/backend-test/notification-providers/mock-webhook.ts",
             "test/backend-test/oauth-client-credentials.test.ts",
             "test/backend-test/ping-chart.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
@@ -1587,7 +1562,6 @@
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/radius.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
-            "test/backend-test/domain.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
             "test/backend-test/sqlite-store.test.ts"
         ]
@@ -1607,7 +1581,6 @@
             "src/pages/EditMonitor.vue",
             "src/server/docker.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/jobs/clear-old-data.ts",
             "src/server/jobs/incremental-vacuum.ts",
             "src/server/json-query.ts",
             "src/server/model/domain_expiry.ts",
@@ -1650,7 +1623,6 @@
             "src/server/socket-handlers/settings-socket-handler.ts",
             "src/util-frontend.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
-            "test/backend-test/domain.test.ts",
             "test/backend-test/http-client.test.ts",
             "test/backend-test/monitors/grpc.test.ts",
             "test/backend-test/sqlite-store.test.ts"
@@ -1870,7 +1842,6 @@
             "src/server/check-version.ts",
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/model/domain_expiry.ts",
             "src/server/model/heartbeat.ts",
             "src/server/model/maintenance.ts",
             "src/server/model/monitor.ts",
@@ -1983,6 +1954,6 @@
     },
     "unicorn/prefer-top-level-await": {
         "reason": "temporary: not mechanical, because top-level await changes module evaluation order",
-        "files": ["scripts/dev/simple-mqtt-server.ts", "src/main.ts", "src/server/server.ts"]
+        "files": ["scripts/dev/simple-mqtt-server.ts", "src/main.ts"]
     }
 }

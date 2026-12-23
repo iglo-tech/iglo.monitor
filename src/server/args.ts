@@ -41,4 +41,15 @@ function parseArgs(argv = []) {
 
 const args = typeof process !== "undefined" ? parseArgs(process.argv) : {};
 
-export { parseArgs, args };
+/**
+ * The arguments for a log line, without the values of secrets.
+ * @param {Record<string, string|boolean>} parsed Parsed arguments
+ * @returns {Record<string, string|boolean>}
+ */
+function redactArgs(parsed: Record<string, string | boolean>) {
+    return Object.fromEntries(
+        Object.entries(parsed).map(([name, value]) => [name, /pass|secret|token/i.test(name) ? "[redacted]" : value])
+    );
+}
+
+export { parseArgs, redactArgs, args };

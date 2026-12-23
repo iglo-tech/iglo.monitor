@@ -75,7 +75,7 @@ class DingDing extends NotificationProvider {
         };
         config = this.getAxiosConfigWithProxy(config);
 
-        let result = await httpClient.request(config);
+        let result = await httpClient.post(config.url, config.data, config);
         if (result.data.errmsg === "ok") {
             return true;
         }

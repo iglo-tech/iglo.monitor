@@ -156,6 +156,8 @@ quiet() {
 }
 
 lint_and_typecheck() {
+    # Single-threaded and slower than the rest, so it runs next to the other checks.
+    job effect "$bun" run typecheck:effect
     timed lint quiet "$bun" run lint
     timed typecheck "$bun" run typecheck
     timed "typecheck ratchet" "$bun" run typecheck:ratchet
@@ -209,6 +211,7 @@ binary="$root/dist/verify/iglo.monitor"
 binary_tests() {
     binary_status=0
     CI=true IGLO_MONITOR_BINARY="$binary" "$bun" run test:notification-provider-binary || binary_status=1
+    CI=true IGLO_MONITOR_BINARY="$binary" "$bun" test ./test/integration-test/server-shutdown.test.ts ./test/integration-test/https-listener.test.ts || binary_status=1
     CI=true IGLO_MONITOR_BINARY="$binary" "$bun" run test:auth-security-binary "$timing_ignore" || binary_status=1
     IGLO_MONITOR_BINARY="$binary" "$bun" run test:contracts-binary || binary_status=1
     return "$binary_status"
@@ -229,6 +232,7 @@ if [ "$mode" = changed ]; then
     else
         timed "rate-limit tests (alone) if changed since $base" "$bun" scripts/test/run-backend.ts serial --changed="$base"
     fi
+    wait_jobs
     if [ -n "$(git diff --name-only "$base" -- src/server src/db src/util src/constants.ts src/notification-provider-metadata.ts src/package-meta.ts)" ]; then
         echo "verify: server code changed: run \`bun run test:contracts\` too (it starts a separate process, so --changed cannot select it)"
     fi

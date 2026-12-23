@@ -23,6 +23,7 @@ type Schedule = {
     start_time?: string;
     end_time?: string;
     interval_day?: number;
+    last_start_date?: string;
 };
 
 afterEach(() => {
@@ -126,6 +127,21 @@ describe("the first window of a recurring interval", () => {
             await advanceTo(time);
             expect(await maintenance.getStatus(server), time).toBe(status);
         }
+    });
+
+    test("waits for the interval when the maintenance ran shortly before the range", async () => {
+        const maintenance = await runMaintenance("2027-01-10T22:29:00Z", {
+            start_date: "2027-01-10 00:00:00",
+            interval_day: 3,
+            last_start_date: "2027-01-08 22:30:00",
+        });
+        expect(await maintenance.toJSON(server)).toHaveProperty("timeslotList", [
+            { startDate: "2027-01-11T22:30:00.000Z", endDate: "2027-01-12T01:15:00.000Z" },
+        ]);
+        await advanceTo("2027-01-10T22:30:01Z");
+        expect(await maintenance.getStatus(server)).toBe("scheduled");
+        await advanceTo("2027-01-11T22:30:01Z");
+        expect(await maintenance.getStatus(server)).toBe("under-maintenance");
     });
 
     test("is running when the server starts in the middle of it, past midnight", async () => {

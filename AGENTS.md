@@ -14,7 +14,7 @@ iglo.monitor is growing from an uptime monitor into one self-hosted place for **
 
 ## Current Stack
 
-- Backend: Bun 1.5 runtime, native ESM modules (`import`/`export`), Express compatibility routes, and Bun-native HTTP/WebSocket paths.
+- Backend: Bun 1.5 runtime, native ESM modules (`import`/`export`), Express compatibility routes, and Bun-native HTTP/WebSocket paths. The process runs through an Effect 4 `ManagedRuntime` (`src/server/app-runtime.ts`, `src/server/app-lifecycle.ts`); most modules are not rewritten into Effect yet.
 - Frontend: Vue 3, Vite, Bootstrap-based UI.
 - Database layer: SQLite only through the Bun-native compatibility store; MariaDB/MySQL are not supported as application databases.
 - Package manager today: Bun with `bun.lock`.
@@ -28,7 +28,7 @@ iglo.monitor is growing from an uptime monitor into one self-hosted place for **
 - Replace god modules, hidden global state, barrel imports, service locators, and compatibility layers with explicit ownership and direct dependencies. Effect services provided through layers (D16) are the sanctioned dependency mechanism; they count as explicit dependencies, not as a service locator.
 - Foundation before features: no feature work until the Stage F exit gate issue (#120) is closed. Do not add code on top of untyped or `@ts-nocheck` code; rewrite what you depend on first.
 - Rewrite module by module into Effect behind characterized data and wire contracts (the FND-006 suite, #109). Whole-module rewrites are expected; untested big-bang replacements are not. Rewrites change structure, not behaviour.
-- The backend is written in Effect (decision D16). Follow `docs/effect.md` (created in FND-005, #108): services and layers for dependencies, tagged errors for expected failures, `Schema` at every boundary, scopes for resources. The SDK and the Vue frontend do not use Effect.
+- The backend is written in Effect (decision D16). Follow [docs/effect.md](docs/effect.md) and its reference module `src/server/jobs/clear-old-data.ts`: services and layers for dependencies, tagged errors for expected failures, `Schema` at every boundary, scopes for resources. The SDK and the Vue frontend do not use Effect.
 - Typecheck both project configurations with `bun run typecheck` (Bun 1.5) and lint with `@cloudflare/oxlint-config` (decision D17). Early, next-generation tooling is deliberate; pin exact versions. Disable a lint rule only with a reason comment. Existing findings are baselined per rule and file in `scripts/lint/baseline.json`; the list only shrinks, and `bun run lint:baseline` prunes it after a fix. See [docs/lint.md](docs/lint.md).
 - Keep runtime execution and package management on Bun, but use Bun APIs only where they make the design smaller, clearer, or measurably better.
 - Keep SQLite as the only application database. Preserve the tested Uptime Kuma SQLite upgrade path and the `kuma.db` filename; do not add database backends for upstream parity.
@@ -123,6 +123,8 @@ Development smoke start:
 ```bash
 bun src/server/server.ts --port=3001 --data-dir=./data/smoke
 ```
+
+A rewrite into Effect also reports against the budget in [docs/perf/effect-runtime.md](docs/perf/effect-runtime.md); compare compiled binaries with `scripts/benchmark/compiled-pairs.ts`.
 
 Runtime, memory, dependency, database, networking, and monitor-scheduling changes must include before/after measurements. Store benchmark outputs under `docs/perf/` when the task specifies a report.
 
