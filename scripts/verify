@@ -165,8 +165,6 @@ lint_and_typecheck() {
 # CI is set; passing them here keeps local runs identical to CI. A test that only
 # passes on retry is reported as flaky in the shard summary.
 e2e_tests() {
-    # Installs the Chromium build that this Playwright version expects; a no-op when present.
-    "$bun" x playwright install chromium > /dev/null || return 1
     shards=${IGLO_E2E_SHARDS:-3}
     pids=""
     i=1
@@ -212,6 +210,7 @@ binary_tests() {
     binary_status=0
     CI=true IGLO_MONITOR_BINARY="$binary" "$bun" run test:notification-provider-binary || binary_status=1
     CI=true IGLO_MONITOR_BINARY="$binary" "$bun" run test:auth-security-binary "$timing_ignore" || binary_status=1
+    IGLO_MONITOR_BINARY="$binary" "$bun" run test:contracts-binary || binary_status=1
     return "$binary_status"
 }
 
@@ -229,6 +228,9 @@ if [ "$mode" = changed ]; then
         timed "rate-limit tests (server or rate limiter changed)" "$bun" scripts/test/run-backend.ts serial
     else
         timed "rate-limit tests (alone) if changed since $base" "$bun" scripts/test/run-backend.ts serial --changed="$base"
+    fi
+    if [ -n "$(git diff --name-only "$base" -- src/server src/db src/util src/constants.ts src/notification-provider-metadata.ts src/package-meta.ts)" ]; then
+        echo "verify: server code changed: run \`bun run test:contracts\` too (it starts a separate process, so --changed cannot select it)"
     fi
     echo ""
     echo "verify: changed checks passed in $(($(now) - started))s (run scripts/verify --full before pushing)"
@@ -279,6 +281,9 @@ else
     timed "SQLite template build" quiet "$bun" run build:kuma-db
     timed "frontend build" sh -c '"$1" run build:frontend > /dev/null' sh "$bun"
 fi
+
+# The backend and end-to-end tests need the Chromium build that this Playwright version expects.
+timed "Chromium install (no-op when present)" quiet "$bun" x playwright install chromium
 
 step "tests (parallel jobs)"
 if touches "^([.]github/workflows/release[.]yml$|scripts/build/)"; then

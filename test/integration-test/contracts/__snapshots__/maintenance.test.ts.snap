@@ -1,0 +1,364 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`each strategy manual: survives add, a list, a restart-safe row and an edit: payload 1`] = `
+{
+  "active": true,
+  "cron": "",
+  "dateRange": [
+    null,
+  ],
+  "daysOfMonth": [],
+  "description": "",
+  "durationMinutes": null,
+  "id": Any<Number>,
+  "intervalDay": 1,
+  "status": "under-maintenance",
+  "strategy": "manual",
+  "timeRange": [
+    {
+      "hours": 0,
+      "minutes": 0,
+    },
+    {
+      "hours": 0,
+      "minutes": 0,
+    },
+  ],
+  "timeslotList": Any<Array>,
+  "timezone": "UTC",
+  "timezoneOffset": "+00:00",
+  "timezoneOption": "UTC",
+  "title": "Contract maintenance",
+  "weekdays": [],
+}
+`;
+
+exports[`each strategy manual: survives add, a list, a restart-safe row and an edit: row 1`] = `
+[
+  {
+    "active": 1,
+    "cron": null,
+    "days_of_month": "[]",
+    "description": "",
+    "duration": null,
+    "end_date": null,
+    "end_time": null,
+    "id": Any<Number>,
+    "interval_day": 1,
+    "last_start_date": null,
+    "start_date": null,
+    "start_time": null,
+    "strategy": "manual",
+    "timezone": "UTC",
+    "title": "Contract maintenance",
+    "user_id": 1,
+    "weekdays": "[]",
+  },
+]
+`;
+
+exports[`each strategy single: survives add, a list, a restart-safe row and an edit: payload 1`] = `
+{
+  "active": true,
+  "cron": "",
+  "dateRange": [
+    "2999-01-01 00:00:00",
+    "2999-02-01 00:00:00",
+  ],
+  "daysOfMonth": [],
+  "description": "",
+  "durationMinutes": null,
+  "id": Any<Number>,
+  "intervalDay": 1,
+  "status": "scheduled",
+  "strategy": "single",
+  "timeRange": [
+    {
+      "hours": 0,
+      "minutes": 0,
+    },
+    {
+      "hours": 0,
+      "minutes": 0,
+    },
+  ],
+  "timeslotList": Any<Array>,
+  "timezone": "Asia/Tokyo",
+  "timezoneOffset": "+09:00",
+  "timezoneOption": "Asia/Tokyo",
+  "title": "Contract maintenance",
+  "weekdays": [],
+}
+`;
+
+exports[`each strategy single: survives add, a list, a restart-safe row and an edit: row 1`] = `
+[
+  {
+    "active": 1,
+    "cron": null,
+    "days_of_month": "[]",
+    "description": "",
+    "duration": null,
+    "end_date": "2999-02-01 00:00:00",
+    "end_time": null,
+    "id": Any<Number>,
+    "interval_day": 1,
+    "last_start_date": null,
+    "start_date": "2999-01-01 00:00:00",
+    "start_time": null,
+    "strategy": "single",
+    "timezone": "Asia/Tokyo",
+    "title": "Contract maintenance",
+    "user_id": 1,
+    "weekdays": "[]",
+  },
+]
+`;
+
+exports[`each strategy cron: survives add, a list, a restart-safe row and an edit: payload 1`] = `
+{
+  "active": true,
+  "cron": "15 3 1 1 *",
+  "dateRange": [
+    "2999-01-01 00:00:00",
+  ],
+  "daysOfMonth": [],
+  "description": "",
+  "duration": 5400,
+  "durationMinutes": 90,
+  "id": Any<Number>,
+  "intervalDay": 1,
+  "status": "scheduled",
+  "strategy": "cron",
+  "timeRange": [
+    {
+      "hours": 0,
+      "minutes": 0,
+    },
+    {
+      "hours": 0,
+      "minutes": 0,
+    },
+  ],
+  "timeslotList": Any<Array>,
+  "timezone": "UTC",
+  "timezoneOffset": "+00:00",
+  "timezoneOption": "UTC",
+  "title": "Contract maintenance",
+  "weekdays": [],
+}
+`;
+
+exports[`each strategy cron: survives add, a list, a restart-safe row and an edit: row 1`] = `
+[
+  {
+    "active": 1,
+    "cron": "15 3 1 1 *",
+    "days_of_month": "[]",
+    "description": "",
+    "duration": 5400,
+    "end_date": null,
+    "end_time": null,
+    "id": Any<Number>,
+    "interval_day": 1,
+    "last_start_date": null,
+    "start_date": "2999-01-01 00:00:00",
+    "start_time": null,
+    "strategy": "cron",
+    "timezone": "UTC",
+    "title": "Contract maintenance",
+    "user_id": 1,
+    "weekdays": "[]",
+  },
+]
+`;
+
+exports[`each strategy recurring-interval: survives add, a list, a restart-safe row and an edit: payload 1`] = `
+{
+  "active": true,
+  "cron": "30 22  * * *",
+  "dateRange": [
+    "2999-01-01 00:00:00",
+    "2999-02-01 00:00:00",
+  ],
+  "daysOfMonth": [],
+  "description": "",
+  "duration": 9900,
+  "durationMinutes": 165,
+  "id": Any<Number>,
+  "intervalDay": 3,
+  "status": "scheduled",
+  "strategy": "recurring-interval",
+  "timeRange": [
+    {
+      "hours": 22,
+      "minutes": 30,
+      "seconds": 0,
+    },
+    {
+      "hours": 1,
+      "minutes": 15,
+      "seconds": 0,
+    },
+  ],
+  "timeslotList": Any<Array>,
+  "timezone": "UTC",
+  "timezoneOffset": "+00:00",
+  "timezoneOption": "UTC",
+  "title": "Contract maintenance",
+  "weekdays": [],
+}
+`;
+
+exports[`each strategy recurring-interval: survives add, a list, a restart-safe row and an edit: row 1`] = `
+[
+  {
+    "active": 1,
+    "cron": "30 22  * * *",
+    "days_of_month": "[]",
+    "description": "",
+    "duration": 9900,
+    "end_date": "2999-02-01 00:00:00",
+    "end_time": "01:15",
+    "id": Any<Number>,
+    "interval_day": 3,
+    "last_start_date": null,
+    "start_date": "2999-01-01 00:00:00",
+    "start_time": "22:30",
+    "strategy": "recurring-interval",
+    "timezone": "UTC",
+    "title": "Contract maintenance",
+    "user_id": 1,
+    "weekdays": "[]",
+  },
+]
+`;
+
+exports[`each strategy recurring-weekday: survives add, a list, a restart-safe row and an edit: payload 1`] = `
+{
+  "active": true,
+  "cron": "30 22 * * 1,5",
+  "dateRange": [
+    "2999-01-01 00:00:00",
+    "2999-02-01 00:00:00",
+  ],
+  "daysOfMonth": [],
+  "description": "",
+  "duration": 9900,
+  "durationMinutes": 165,
+  "id": Any<Number>,
+  "intervalDay": 1,
+  "status": "scheduled",
+  "strategy": "recurring-weekday",
+  "timeRange": [
+    {
+      "hours": 22,
+      "minutes": 30,
+      "seconds": 0,
+    },
+    {
+      "hours": 1,
+      "minutes": 15,
+      "seconds": 0,
+    },
+  ],
+  "timeslotList": Any<Array>,
+  "timezone": "UTC",
+  "timezoneOffset": "+00:00",
+  "timezoneOption": "UTC",
+  "title": "Contract maintenance",
+  "weekdays": [
+    1,
+    5,
+  ],
+}
+`;
+
+exports[`each strategy recurring-weekday: survives add, a list, a restart-safe row and an edit: row 1`] = `
+[
+  {
+    "active": 1,
+    "cron": "30 22 * * 1,5",
+    "days_of_month": "[]",
+    "description": "",
+    "duration": 9900,
+    "end_date": "2999-02-01 00:00:00",
+    "end_time": "01:15",
+    "id": Any<Number>,
+    "interval_day": 1,
+    "last_start_date": null,
+    "start_date": "2999-01-01 00:00:00",
+    "start_time": "22:30",
+    "strategy": "recurring-weekday",
+    "timezone": "UTC",
+    "title": "Contract maintenance",
+    "user_id": 1,
+    "weekdays": "[1,5]",
+  },
+]
+`;
+
+exports[`each strategy recurring-day-of-month: survives add, a list, a restart-safe row and an edit: payload 1`] = `
+{
+  "active": true,
+  "cron": "30 22 1,15,L * *",
+  "dateRange": [
+    "2999-01-01 00:00:00",
+    "2999-02-01 00:00:00",
+  ],
+  "daysOfMonth": [
+    1,
+    15,
+    "lastDay1",
+  ],
+  "description": "",
+  "duration": 9900,
+  "durationMinutes": 165,
+  "id": Any<Number>,
+  "intervalDay": 1,
+  "status": "scheduled",
+  "strategy": "recurring-day-of-month",
+  "timeRange": [
+    {
+      "hours": 22,
+      "minutes": 30,
+      "seconds": 0,
+    },
+    {
+      "hours": 1,
+      "minutes": 15,
+      "seconds": 0,
+    },
+  ],
+  "timeslotList": Any<Array>,
+  "timezone": "UTC",
+  "timezoneOffset": "+00:00",
+  "timezoneOption": "UTC",
+  "title": "Contract maintenance",
+  "weekdays": [],
+}
+`;
+
+exports[`each strategy recurring-day-of-month: survives add, a list, a restart-safe row and an edit: row 1`] = `
+[
+  {
+    "active": 1,
+    "cron": "30 22 1,15,L * *",
+    "days_of_month": "[1,15,"lastDay1"]",
+    "description": "",
+    "duration": 9900,
+    "end_date": "2999-02-01 00:00:00",
+    "end_time": "01:15",
+    "id": Any<Number>,
+    "interval_day": 1,
+    "last_start_date": null,
+    "start_date": "2999-01-01 00:00:00",
+    "start_time": "22:30",
+    "strategy": "recurring-day-of-month",
+    "timezone": "UTC",
+    "title": "Contract maintenance",
+    "user_id": 1,
+    "weekdays": "[]",
+  },
+]
+`;

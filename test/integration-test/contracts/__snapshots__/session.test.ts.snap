@@ -1,0 +1,332 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`login returns a token and sends the dashboard state before the reply: monitorTypeList 1`] = `
+[
+  {
+    "args": [
+      {
+        "dns": {
+          "conditionVariables": [
+            {
+              "id": "record",
+              "operators": [
+                {
+                  "caption": "equals",
+                  "id": "equals",
+                },
+                {
+                  "caption": "not equals",
+                  "id": "not_equals",
+                },
+                {
+                  "caption": "contains",
+                  "id": "contains",
+                },
+                {
+                  "caption": "not contains",
+                  "id": "not_contains",
+                },
+                {
+                  "caption": "starts with",
+                  "id": "starts_with",
+                },
+                {
+                  "caption": "not starts with",
+                  "id": "not_starts_with",
+                },
+                {
+                  "caption": "ends with",
+                  "id": "ends_with",
+                },
+                {
+                  "caption": "not ends with",
+                  "id": "not_ends_with",
+                },
+              ],
+            },
+          ],
+          "supportsConditions": true,
+        },
+        "gamedig": {
+          "conditionVariables": [],
+          "supportsConditions": false,
+        },
+        "globalping": {
+          "conditionVariables": [],
+          "supportsConditions": false,
+        },
+        "group": {
+          "conditionVariables": [],
+          "supportsConditions": false,
+        },
+        "grpc-keyword": {
+          "conditionVariables": [],
+          "supportsConditions": false,
+        },
+        "manual": {
+          "conditionVariables": [],
+          "supportsConditions": false,
+        },
+        "mongodb": {
+          "conditionVariables": [],
+          "supportsConditions": false,
+        },
+        "mqtt": {
+          "conditionVariables": [
+            {
+              "id": "message",
+              "operators": [
+                {
+                  "caption": "equals",
+                  "id": "equals",
+                },
+                {
+                  "caption": "not equals",
+                  "id": "not_equals",
+                },
+                {
+                  "caption": "contains",
+                  "id": "contains",
+                },
+                {
+                  "caption": "not contains",
+                  "id": "not_contains",
+                },
+                {
+                  "caption": "starts with",
+                  "id": "starts_with",
+                },
+                {
+                  "caption": "not starts with",
+                  "id": "not_starts_with",
+                },
+                {
+                  "caption": "ends with",
+                  "id": "ends_with",
+                },
+                {
+                  "caption": "not ends with",
+                  "id": "not_ends_with",
+                },
+              ],
+            },
+            {
+              "id": "topic",
+              "operators": [
+                {
+                  "caption": "equals",
+                  "id": "equals",
+                },
+                {
+                  "caption": "not equals",
+                  "id": "not_equals",
+                },
+                {
+                  "caption": "contains",
+                  "id": "contains",
+                },
+                {
+                  "caption": "not contains",
+                  "id": "not_contains",
+                },
+                {
+                  "caption": "starts with",
+                  "id": "starts_with",
+                },
+                {
+                  "caption": "not starts with",
+                  "id": "not_starts_with",
+                },
+                {
+                  "caption": "ends with",
+                  "id": "ends_with",
+                },
+                {
+                  "caption": "not ends with",
+                  "id": "not_ends_with",
+                },
+              ],
+            },
+          ],
+          "supportsConditions": true,
+        },
+        "mysql": {
+          "conditionVariables": [
+            {
+              "id": "result",
+              "operators": [
+                {
+                  "caption": "equals",
+                  "id": "equals",
+                },
+                {
+                  "caption": "not equals",
+                  "id": "not_equals",
+                },
+                {
+                  "caption": "contains",
+                  "id": "contains",
+                },
+                {
+                  "caption": "not contains",
+                  "id": "not_contains",
+                },
+                {
+                  "caption": "starts with",
+                  "id": "starts_with",
+                },
+                {
+                  "caption": "not starts with",
+                  "id": "not_starts_with",
+                },
+                {
+                  "caption": "ends with",
+                  "id": "ends_with",
+                },
+                {
+                  "caption": "not ends with",
+                  "id": "not_ends_with",
+                },
+              ],
+            },
+          ],
+          "supportsConditions": true,
+        },
+        "oracledb": {
+          "conditionVariables": [
+            {
+              "id": "result",
+              "operators": [
+                {
+                  "caption": "equals",
+                  "id": "equals",
+                },
+                {
+                  "caption": "not equals",
+                  "id": "not_equals",
+                },
+                {
+                  "caption": "contains",
+                  "id": "contains",
+                },
+                {
+                  "caption": "not contains",
+                  "id": "not_contains",
+                },
+                {
+                  "caption": "starts with",
+                  "id": "starts_with",
+                },
+                {
+                  "caption": "not starts with",
+                  "id": "not_starts_with",
+                },
+                {
+                  "caption": "ends with",
+                  "id": "ends_with",
+                },
+                {
+                  "caption": "not ends with",
+                  "id": "not_ends_with",
+                },
+              ],
+            },
+          ],
+          "supportsConditions": true,
+        },
+        "port": {
+          "conditionVariables": [],
+          "supportsConditions": false,
+        },
+        "postgres": {
+          "conditionVariables": [],
+          "supportsConditions": false,
+        },
+        "rabbitmq": {
+          "conditionVariables": [],
+          "supportsConditions": false,
+        },
+        "real-browser": {
+          "conditionVariables": [],
+          "supportsConditions": false,
+        },
+        "redis": {
+          "conditionVariables": [],
+          "supportsConditions": false,
+        },
+        "sip-options": {
+          "conditionVariables": [],
+          "supportsConditions": false,
+        },
+        "smtp": {
+          "conditionVariables": [],
+          "supportsConditions": false,
+        },
+        "snmp": {
+          "conditionVariables": [],
+          "supportsConditions": false,
+        },
+        "sqlserver": {
+          "conditionVariables": [
+            {
+              "id": "result",
+              "operators": [
+                {
+                  "caption": "equals",
+                  "id": "equals",
+                },
+                {
+                  "caption": "not equals",
+                  "id": "not_equals",
+                },
+                {
+                  "caption": "contains",
+                  "id": "contains",
+                },
+                {
+                  "caption": "not contains",
+                  "id": "not_contains",
+                },
+                {
+                  "caption": "starts with",
+                  "id": "starts_with",
+                },
+                {
+                  "caption": "not starts with",
+                  "id": "not_starts_with",
+                },
+                {
+                  "caption": "ends with",
+                  "id": "ends_with",
+                },
+                {
+                  "caption": "not ends with",
+                  "id": "not_ends_with",
+                },
+              ],
+            },
+          ],
+          "supportsConditions": true,
+        },
+        "steam": {
+          "conditionVariables": [],
+          "supportsConditions": false,
+        },
+        "system-service": {
+          "conditionVariables": [],
+          "supportsConditions": false,
+        },
+        "tailscale-ping": {
+          "conditionVariables": [],
+          "supportsConditions": false,
+        },
+        "websocket-upgrade": {
+          "conditionVariables": [],
+          "supportsConditions": false,
+        },
+      },
+    ],
+    "event": "monitorTypeList",
+  },
+]
+`;
