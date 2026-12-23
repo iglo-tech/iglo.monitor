@@ -9,6 +9,29 @@ import { defaultStringOperators } from "@/server/monitor-conditions/operators";
 import { ConditionExpressionGroup } from "@/server/monitor-conditions/expression";
 import { evaluateExpressionGroup } from "@/server/monitor-conditions/evaluator";
 
+const addressOptions = ["user", "password", "host", "port", "database"];
+
+/**
+ * Rejects a connection string whose query part sets what belongs in its address. The MySQL client ignores these
+ * options, so the check would fail later with a misleading error, or check another server or database.
+ * @param {string} connectionString The database connection string
+ * @returns {void}
+ * @throws {Error} If the query part sets an address option. The message names the options, never their values.
+ */
+function assertAddressOptions(connectionString: string) {
+    if (!URL.canParse(connectionString)) {
+        return;
+    }
+    const { searchParams } = new URL(connectionString);
+    const misplaced = addressOptions.filter((name) => searchParams.has(name));
+    if (misplaced.length > 0) {
+        throw new Error(
+            `The connection string sets ${misplaced.join(", ")} after the "?". ` +
+                "Login details, host, port and database belong in the address itself: mysql://user:password@host:port/database"
+        );
+    }
+}
+
 class MysqlMonitorType extends MonitorType {
     name = "mysql";
 
@@ -33,6 +56,7 @@ class MysqlMonitorType extends MonitorType {
 
         const startTime = dayjs().valueOf();
         try {
+            assertAddressOptions(String(monitor.databaseConnectionString));
             if (hasConditions) {
                 // When conditions are enabled, expect a single value result
                 const result = await this.mysqlQuerySingleValue(

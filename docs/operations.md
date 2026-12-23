@@ -14,11 +14,54 @@ When running a proxy on the same host, bind iglo.monitor to loopback:
 
 Configure HTTPS at the proxy. In **Settings → Reverse Proxy**, enable **Trust Proxy** when your trusted proxy supplies `X-Forwarded-*` headers. Restrict direct access to the backend port when trusting those headers.
 
+## HTTPS without a proxy
+
+The server can serve HTTPS itself. Pass a PEM key and a PEM certificate, with the intermediate certificates after your own in the same file:
+
+```bash
+./iglo.monitor --ssl-key=/path/to/key.pem --ssl-cert=/path/to/cert.pem --data-dir=/path/to/data
+```
+
+The port then serves HTTPS and WSS only. Plain HTTP no longer works on it, so point proxies, tunnels, health checks and push URLs to `https://`.
+
+Each option also has two variables. The argument wins over the first variable, and the first over the second:
+
+| Argument               | Variable                          | Generic variable     |
+| ---------------------- | --------------------------------- | -------------------- |
+| `--ssl-key`            | `IGLO_MONITOR_SSL_KEY`            | `SSL_KEY`            |
+| `--ssl-cert`           | `IGLO_MONITOR_SSL_CERT`           | `SSL_CERT`           |
+| `--ssl-key-passphrase` | `IGLO_MONITOR_SSL_KEY_PASSPHRASE` | `SSL_KEY_PASSPHRASE` |
+
+Set the passphrase of an encrypted key in a variable, because arguments are visible in the process list.
+
+The server does not start when only one of key and certificate is set, when a file or the passphrase cannot be used, or when one of these arguments is empty, as in `--ssl-key=`. An empty variable counts as not set.
+
+The files are read only at startup, so restart the server after you renew the certificate.
+
 ## Cloudflare Tunnel
 
 Install `cloudflared` on the host running iglo.monitor. Configure a tunnel that forwards to the application's local HTTP address, for example `http://127.0.0.1:3001`.
 
 **Settings → Reverse Proxy** shows whether `cloudflared` is available and lets you start or stop a tunnel using its token. Preserve the token as a credential. Enable **Trust Proxy** if the tunnel supplies the forwarded headers needed by your deployment.
+
+## Outbound HTTP redirects
+
+HTTP, keyword, and JSON-query monitors require an HTTP or HTTPS URL. The shared HTTP client accepts only these schemes for both initial requests and redirects. These monitors follow redirects up to their configured limit, including redirects to internal HTTP or HTTPS addresses. An origin change drops configured credentials even when the destination is internal. Same-origin redirects use the usual request headers and method rules. A change of scheme, hostname, or port crosses origins.
+
+On a cross-origin redirect, monitor and notification requests drop configured headers, including authentication and cookies. Outbound requests also drop TLS client credentials. Later redirects never restore those credentials or configured headers, even if they return to the original origin. Proxy authentication stays scoped to the configured proxy. A request fails if following a cross-origin redirect would resend its body, such as a POST redirected with HTTP 307 or 308. Configure the final URL directly if that endpoint requires the original credentials or body.
+
+### Notification requests
+
+The following applies to all notification providers that send over HTTP, not only webhooks, unless stated otherwise:
+
+- A notification fails if a redirect turns its POST or PUT into a GET, because the follow-up request would omit the payload. This is the usual result of HTTP 301, 302, or 303, for example when a server redirects `http://` to `https://`. Enter the final URL in the notification settings. A same-origin 307 or 308 can still deliver the payload.
+- Google Apps Script is the exception. It processes the POST and then redirects from `https://script.google.com` to its result on `https://script.googleusercontent.com`. Google Sheets notifications and webhooks that point to Apps Script follow that redirect, without configured headers or the payload, and fail if the result is an error or another redirect. A redirect to a Google sign-in page means that access to the web app is not set to **Anyone**.
+- A server address in the form `name:port`, such as `localhost:8088/push`, is treated as `http://`. This includes `name:443`, so the request is sent unencrypted; enter `https://` for an encrypted connection. Any other address needs `http://` or `https://`.
+- An existing HTTP monitor with a `name:port` URL still runs, but add `http://` or `https://` before you save it again.
+
+### Error messages
+
+Errors from HTTP requests omit credentials, query strings, and fragments from URLs. Notification errors also omit the path, because it often contains a token. Monitor errors keep the path. Messages stored by earlier versions are not changed.
 
 ## Maintenance
 

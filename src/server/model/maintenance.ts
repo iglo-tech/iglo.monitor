@@ -72,7 +72,7 @@ class Maintenance extends SQLiteModel {
                     obj.timeslotList.push(runningTimeslot);
                 }
 
-                let nextRunDate = this.modelMeta.job.nextRun();
+                const nextRunDate = await this.getNextRun(server);
                 if (nextRunDate) {
                     if (this.strategy.startsWith("recurring-")) {
                         obj.timeslotList.push(await this.getTimeslot(server, nextRunDate));
@@ -165,6 +165,47 @@ class Maintenance extends SQLiteModel {
             startDate: start.toISOString(),
             endDate: end.toISOString(),
         };
+    }
+
+    /**
+     * Get the first local date on which the interval allows another window.
+     * @returns {Promise<string|null>} Date in the timezone of the maintenance, null if every date is allowed
+     */
+    async getDueDate(server) {
+        if (this.strategy !== "recurring-interval" || this.interval_day === 1 || !this.last_start_date) {
+            return null;
+        }
+        const lastStart = dayjs.utc(this.last_start_date);
+        if (!lastStart.isValid()) {
+            return null;
+        }
+        const lastDate = lastStart.tz(await this.getTimezone(server)).format("YYYY-MM-DD");
+        return dayjs.utc(lastDate).add(this.interval_day, "day").format("YYYY-MM-DD");
+    }
+
+    /**
+     * Check whether the interval allows a window, or has already opened it.
+     * @returns {Promise<boolean>} False on a day off
+     */
+    async isWindowDue(server, start) {
+        const dueDate = await this.getDueDate(server);
+        return (
+            !dueDate ||
+            start.tz(await this.getTimezone(server)).format("YYYY-MM-DD") >= dueDate ||
+            !dayjs.utc(this.last_start_date).isBefore(start)
+        );
+    }
+
+    /**
+     * Get the start of the next window. The job of an interval runs daily, so days off are skipped here.
+     * @returns {Promise<Date|null>} Start of the next window
+     */
+    async getNextRun(server) {
+        const dueDate = await this.getDueDate(server);
+        const dueFrom = dueDate && dayjs.tz(`${dueDate} 00:00:00`, await this.getTimezone(server));
+        // Croner looks for runs after the given time, and a window may open at midnight.
+        const after = dueFrom && dueFrom.isAfter(dayjs()) ? dueFrom.subtract(1, "millisecond").toDate() : undefined;
+        return this.modelMeta.job.nextRun(after);
     }
 
     /**
@@ -291,10 +332,6 @@ class Maintenance extends SQLiteModel {
                 throw new Error("Invalid cron");
             }
         }
-        if (obj.id) {
-            model.id = obj.id;
-        }
-
         model.title = obj.title;
         model.description = obj.description;
         model.strategy = obj.strategy;
@@ -431,6 +468,9 @@ class Maintenance extends SQLiteModel {
                         return;
                     }
 
+                    if (persist) {
+                        this.last_start_date = dayjs().utc().format(SQL_DATETIME_FORMAT);
+                    }
                     if (notify) {
                         server.sendMaintenanceListByUserID(this.user_id);
                     }
@@ -446,7 +486,6 @@ class Maintenance extends SQLiteModel {
                     }, duration);
 
                     if (persist) {
-                        this.last_start_date = dayjs().utc().format(SQL_DATETIME_FORMAT);
                         await store.saveModel(this);
                     }
                 };
@@ -466,27 +505,14 @@ class Maintenance extends SQLiteModel {
                             timezone,
                             startAt,
                         },
-                        () => {
-                            if (!this.last_start_date || this.interval_day === 1) {
-                                return startEvent();
-                            }
-
-                            // If last start date is set, it means the maintenance has been started before
-                            let lastStartDate = dayjs(this.last_start_date).subtract(1.1, "hour"); // Subtract 1.1 hour to avoid issues with timezone differences
-
-                            // Check if the interval is enough
-                            if (dayjs().diff(lastStartDate, "day") < this.interval_day) {
+                        async () => {
+                            if (!(await this.isWindowDue(server, dayjs()))) {
                                 log.debug(
                                     "maintenance",
-                                    "Maintenance id: " + this.id + " is still in the window, skipping start event"
+                                    "Maintenance id: " + this.id + " has a day off, skipping start event"
                                 );
                                 return;
                             }
-
-                            log.debug(
-                                "maintenance",
-                                "Maintenance id: " + this.id + " is not in the window, starting event"
-                            );
                             return startEvent();
                         }
                     );
@@ -554,7 +580,7 @@ class Maintenance extends SQLiteModel {
             end = start.add(this.duration, "second");
         }
 
-        if (current.isAfter(start) && current.isBefore(end)) {
+        if (current.isAfter(start) && current.isBefore(end) && (await this.isWindowDue(server, start))) {
             return {
                 startDate: start.toISOString(),
                 endDate: end.toISOString(),

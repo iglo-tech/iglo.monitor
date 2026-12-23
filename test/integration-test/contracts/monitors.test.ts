@@ -237,11 +237,15 @@ describe("every monitor field", () => {
     test("can be cleared with editMonitor", async () => {
         const fields = everyField(2);
         const texts = Object.entries(fields).filter(
-            ([name, value]) => typeof value === "string" && !["type", "name", "snmpVersion"].includes(name)
+            ([name, value]) => typeof value === "string" && !["type", "name", "url", "snmpVersion"].includes(name)
         );
         const empty = Object.fromEntries(texts.map(([name]) => [name, ""]));
         const unset = { docker_host: null, remote_browser: null, proxyId: null, port: null };
         expect(await client.request("editMonitor", { ...fields, ...empty, ...unset, id })).toMatchObject({ ok: true });
+        expect(await client.request("editMonitor", { ...fields, url: "", id })).toEqual({
+            ok: false,
+            msg: "Monitor URL must use HTTP or HTTPS",
+        });
         const { snmpV3Username, ...cleared } = empty;
         expect(await get(id)).toMatchObject({ ...cleared, ...unset });
         expect(server.row("SELECT snmp_v3_username FROM monitor WHERE id = ?", id)).toEqual({
@@ -409,13 +413,12 @@ describe("monitor lifecycle", () => {
         expect(countMonitors()).toEqual(before);
     });
 
-    test("a monitor is stored although its notification is gone", async () => {
-        // Bug #231: the fix makes this refuse the monitor, or accept it without the notification.
+    test("a monitor is not stored if its notification is gone", async () => {
         const name = "Partial";
         expect(
             await client.request("add", monitorPayload({ name, type: "manual", notificationIDList: { 999_999: true } }))
-        ).toEqual({ ok: false, msg: "FOREIGN KEY constraint failed" });
-        expect(server.query("SELECT name FROM monitor WHERE name = ?", name)).toEqual([{ name }]);
+        ).toEqual({ ok: false, msg: "notification not found" });
+        expect(server.query("SELECT name FROM monitor WHERE name = ?", name)).toEqual([]);
     });
 });
 

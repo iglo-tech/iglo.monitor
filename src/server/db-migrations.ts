@@ -24,6 +24,17 @@ export interface SQLiteTransaction {
     rollback(): Promise<void>;
 }
 
+/** The statements of `SQLiteStoreContract.transact`. They run at once, on the connection that holds the transaction. */
+export interface SynchronousTransaction {
+    exec(sql: string, params?: unknown[]): void;
+    getAll(sql: string, params?: unknown[]): unknown[];
+    /** Runs the body in a savepoint, so that its writes can be undone without ending the transaction. */
+    nested<Result>(body: TransactionBody<Result>): Result;
+}
+
+/** Writes stay only when `commit` is true. */
+export type TransactionBody<Result> = (transaction: SynchronousTransaction) => { commit: boolean; result: Result };
+
 export interface SQLiteStoreContract {
     exec(sql: string, params?: unknown[]): Promise<unknown>;
     getAll(sql: string, params?: unknown[]): Promise<unknown[]>;
@@ -33,6 +44,7 @@ export interface SQLiteStoreContract {
     findOne(table: string, condition?: string, params?: unknown[]): Promise<unknown>;
     hasTable(table: string): Promise<boolean>;
     begin(): Promise<SQLiteTransaction>;
+    transact<Result>(body: TransactionBody<Result>, signal?: AbortSignal): Promise<Result>;
     connect(options: { sqlitePath: string; templatePath: string; testMode?: boolean }): Promise<void>;
     close(): Promise<void>;
     isOpen(): boolean;

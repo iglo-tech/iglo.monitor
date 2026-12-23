@@ -156,6 +156,20 @@ describe("OAuth client credentials", () => {
         });
     });
 
+    test("omits the query string and userinfo of the token URL from request errors", async () => {
+        const url = "https://fixture-user:fixture-password@example.test/token?key=fixture-query";
+        const fetch = spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error(`failed fetching "${url}"`));
+        try {
+            const error = await getOAuthClientCredentialsToken(url, "id", "secret").catch((error_: unknown) => error_);
+            expect(error).toMatchObject({
+                message: 'OAuth token request failed: failed fetching "https://example.test/token"',
+                cause: { message: 'failed fetching "https://example.test/token"' },
+            });
+        } finally {
+            fetch.mockRestore();
+        }
+    });
+
     test("rejects unsupported authentication methods and non-HTTP token endpoints", async () => {
         await expect(
             getOAuthClientCredentialsToken(`${baseUrl}/basic`, "id", "secret", undefined, undefined, "private_key_jwt")
