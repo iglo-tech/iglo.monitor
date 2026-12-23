@@ -5,6 +5,7 @@ import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import jwt from "@/server/jwt";
 import { log } from "@/server/logger";
 import Monitor from "@/server/model/monitor";
+import { saveMonitor } from "@/server/monitor-tree";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { checkLogin } from "@/server/socket-auth";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
@@ -187,7 +188,7 @@ export function monitorSocketHandler(
 
             model.validate();
 
-            await store.saveModel(model);
+            await saveMonitor(store, model, monitor.parent);
 
             await updateMonitorNotification(store, model.id, notificationIDList);
 
@@ -233,14 +234,6 @@ export function monitorSocketHandler(
                 }
                 await checkReferences(store, monitor, socket.userID, monitorID);
                 await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, socket.userID, monitor.ignoreTls);
-
-                // Check if Parent is Descendant (would cause endless loop)
-                if (monitor.parent !== null) {
-                    const childIDs = await Monitor.getAllChildrenIDs(monitorID, store);
-                    if (childIDs.includes(monitor.parent)) {
-                        throw new Error("Invalid Monitor Group");
-                    }
-                }
 
                 // Remove children if monitor type has changed (from group to non-group)
                 if (model.type === "group" && monitor.type !== model.type) {
@@ -365,7 +358,7 @@ export function monitorSocketHandler(
 
                 model.validate();
 
-                await store.saveModel(model);
+                await saveMonitor(store, model, monitor.parent);
 
                 if (removeGroupChildren) {
                     await Monitor.unlinkAllChildren(store, monitorID);

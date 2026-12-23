@@ -2,6 +2,7 @@
 
 import utc from "dayjs/plugin/utc";
 import httpClient from "@/server/http-client";
+import { getMonitorsInLoop, lineage } from "@/server/monitor-tree";
 import dayjs from "dayjs";
 import { log } from "@/server/logger";
 import {
@@ -192,7 +193,7 @@ class Monitor extends SQLiteModel {
             description: this.description,
             path,
             pathName,
-            parent: this.parent,
+            parent: preloadData.inLoop.has(this.id) ? null : this.parent,
             childrenIDs: preloadData.childrenIDs.get(this.id) || [],
             url: this.url,
             wsIgnoreSecWebsocketAcceptHeader: this.getWsIgnoreSecWebsocketAcceptHeader(),
@@ -1583,12 +1584,7 @@ class Monitor extends SQLiteModel {
             }
         }
 
-        const parent = await store.getRow(
-            `SELECT parent.* FROM monitor parent
-             LEFT JOIN monitor child ON child.parent = parent.id
-             WHERE child.id = ?`,
-            [monitorID]
-        );
+        const parent = await Monitor.getParent(monitorID, store);
         if (parent !== null) {
             return await Monitor.isUnderMaintenance(store, parent.id, server);
         }
@@ -1821,9 +1817,11 @@ class Monitor extends SQLiteModel {
         const activeStatusMap = new Map();
         const forceInactiveMap = new Map();
         const pathsMap = new Map();
+        let inLoop = new Set();
 
         if (monitorData.length > 0) {
             const monitorIDs = monitorData.map((monitor) => monitor.id);
+            inLoop = await getMonitorsInLoop(store, monitorIDs);
             const notifications = await Monitor.getMonitorNotification(store, monitorIDs);
             const tags = await Monitor.getMonitorTag(store, monitorIDs);
             const maintenanceStatuses = await Promise.all(
@@ -1832,10 +1830,7 @@ class Monitor extends SQLiteModel {
             const childrenIDs = await Promise.all(
                 monitorData.map((monitor) => Monitor.getAllChildrenIDs(monitor.id, store))
             );
-            const activeStatuses = await Promise.all(
-                monitorData.map((monitor) => Monitor.isActive(monitor.id, monitor.active, store))
-            );
-            const forceInactiveStatuses = await Promise.all(
+            const parentActiveStatuses = await Promise.all(
                 monitorData.map((monitor) => Monitor.isParentActive(monitor.id, store))
             );
             const paths = await Promise.all(
@@ -1871,11 +1866,11 @@ class Monitor extends SQLiteModel {
             });
 
             monitorData.forEach((monitor, index) => {
-                activeStatusMap.set(monitor.id, activeStatuses[index]);
+                activeStatusMap.set(monitor.id, monitor.active === 1 && parentActiveStatuses[index]);
             });
 
             monitorData.forEach((monitor, index) => {
-                forceInactiveMap.set(monitor.id, !forceInactiveStatuses[index]);
+                forceInactiveMap.set(monitor.id, !parentActiveStatuses[index]);
             });
 
             monitorData.forEach((monitor, index) => {
@@ -1891,28 +1886,28 @@ class Monitor extends SQLiteModel {
             activeStatus: activeStatusMap,
             forceInactive: forceInactiveMap,
             paths: pathsMap,
+            inLoop,
         };
     }
 
     /**
-     * Gets Parent of the monitor
+     * Gets Parent of the monitor, or null if the monitor is in a parent loop
      * @param {number} monitorID ID of monitor to get
      * @returns {Promise<LooseObject<any>>} Parent
      */
     static async getParent(monitorID, store) {
         return await store.getRow(
             `
-            SELECT parent.* FROM monitor parent
-    		LEFT JOIN monitor child
-    			ON child.parent = parent.id
-            WHERE child.id = ?
+            SELECT parent.* FROM monitor child
+            JOIN monitor parent ON parent.id = child.parent
+            WHERE child.id = ? AND child.id NOT IN ${lineage("child.parent")}
         `,
             [monitorID]
         );
     }
 
     /**
-     * Gets all Children of the monitor
+     * Gets all Children of the monitor, without those that are in a parent loop with it
      * @param {number} monitorID ID of monitor to get
      * @returns {Promise<LooseObject<any>[]>} Children
      */
@@ -1920,9 +1915,9 @@ class Monitor extends SQLiteModel {
         return await store.getAll(
             `
             SELECT * FROM monitor
-            WHERE parent = ?
+            WHERE parent = ? AND id NOT IN ${lineage("?")}
         `,
-            [monitorID]
+            [monitorID, monitorID]
         );
     }
 
