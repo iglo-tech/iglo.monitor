@@ -7,7 +7,8 @@ const root = path.resolve(import.meta.dirname, "../..");
 const run = Bun.spawnSync(
     [
         process.execPath,
-        "node_modules/.bin/oxlint",
+        "run",
+        "oxlint",
         "--config",
         "oxlint.config.ts",
         "--ignore-path",

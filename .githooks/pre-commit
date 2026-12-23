@@ -66,7 +66,7 @@ perl -0ne 'for my $f (split(/\0/, $_, -1)) { print "$f\0" if $f =~ /\.(js|ts|vue
 perl -0ne 'for my $f (split(/\0/, $_, -1)) { print "$f\0" if $f =~ /\.(vue|css|scss)$/i }' < "$list_file" > "$css_list"
 
 if [ -s "$js_list" ]; then
-    xargs -0 "$bun" "$root/node_modules/.bin/oxlint" --config ./oxlint.config.ts --ignore-path .gitignore --quiet < "$js_list" || {
+    xargs -0 "$bun" run oxlint --config ./oxlint.config.ts --ignore-path .gitignore --quiet < "$js_list" || {
         echo "pre-commit: oxlint found errors in staged files. Fix them, or run 'bun run lint:js:fix'." >&2
         exit 1
     }
