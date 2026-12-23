@@ -2,6 +2,7 @@
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import dgram from "dgram";
+import { lookup } from "node:dns/promises";
 import radiusProtocol from "radius";
 import dictionary from "radius/dictionaries/dictionary.rfc2865" with { type: "text" };
 import { RADIUS_ATTRS } from "@/server/radius-attrs";
@@ -10,16 +11,26 @@ import { RADIUS_ATTRS } from "@/server/radius-attrs";
 radiusProtocol.load_dictionaries = () => {};
 radiusProtocol._load_dictionary(dictionary);
 
+/** Whether the attributes of a packet fill its declared length exactly, each with a possible length of its own. */
+function attributesFit(packet, length) {
+    let offset = 20;
+    while (offset + 2 <= length && packet[offset + 1] >= 2) {
+        offset += packet[offset + 1];
+    }
+    return offset === length;
+}
+
 /**
- * Whether `reply` answers `request` and is signed with the shared secret (RFC 2865, section 3).
- * The library's `verify_response` compares the digests as text, which takes different bytes for equal.
+ * Whether `reply` is a well-formed answer to `request`, signed with the shared secret (RFC 2865, sections 3 and 5).
+ * The library checks neither the lengths nor, on decoding, the signature. Its `verify_response` compares the
+ * digests as text, which takes different bytes for equal.
  */
 function isReplyTo(reply, request, secret) {
     if (reply.length < 20 || reply[1] !== request[1]) {
         return false;
     }
     const length = reply.readUInt16BE(2);
-    if (length < 20 || length > reply.length) {
+    if (length < 20 || length > 4096 || length > reply.length || !attributesFit(reply, length)) {
         return false;
     }
     const expected = createHash("md5")
@@ -42,22 +53,30 @@ function isReplyTo(reply, request, secret) {
  * @param {Array<[string, string]>} options.attributes Attribute name/value pairs
  * @returns {Promise<object>} RADIUS response
  */
-function radiusAccessRequest({ host, port, timeout, retries, secret, attributes }) {
+async function radiusAccessRequest({ host, port, timeout, retries, secret, attributes }) {
+    const packet = {
+        code: "Access-Request",
+        secret,
+        attributes: Object.fromEntries(attributes),
+    };
+
+    // The library encodes a longer password into a field that the standard does not allow.
+    if (Buffer.byteLength(packet.attributes[RADIUS_ATTRS.USER_PASSWORD] ?? "") > 128) {
+        throw new Error("The password is longer than 128 bytes, the limit of RADIUS");
+    }
+
+    let encodedPacket;
+    try {
+        encodedPacket = radiusProtocol.encode(packet);
+    } catch (error) {
+        throw new Error(`RADIUS packet encoding failed: ${error.message}`, { cause: error });
+    }
+
+    const addresses = await lookup(host, { all: true });
+    const server = addresses.find(({ family }) => family === 4) ?? addresses[0];
+
     return new Promise((resolve, reject) => {
-        const packet = {
-            code: "Access-Request",
-            secret,
-            attributes: Object.fromEntries(attributes),
-        };
-
-        let encodedPacket;
-        try {
-            encodedPacket = radiusProtocol.encode(packet);
-        } catch (error) {
-            return reject(new Error(`RADIUS packet encoding failed: ${error.message}`));
-        }
-
-        const socket = dgram.createSocket("udp4");
+        const socket = dgram.createSocket(server.family === 6 ? "udp6" : "udp4");
         let attempts = 0;
         let responseReceived = false;
         let timeoutHandle;
@@ -86,7 +105,7 @@ function radiusAccessRequest({ host, port, timeout, retries, secret, attributes 
 
             attempts++;
 
-            socket.send(encodedPacket, 0, encodedPacket.length, port, host, (err) => {
+            socket.send(encodedPacket, (err) => {
                 if (err) {
                     cleanup();
                     return reject(new Error(`Failed to send RADIUS request: ${err.message}`));
@@ -131,20 +150,12 @@ function radiusAccessRequest({ host, port, timeout, retries, secret, attributes 
                 return reject(new Error(`RADIUS response decoding failed: ${error.message}`));
             }
 
-            const responseCode = response.code;
-
-            if (responseCode === "Access-Accept") {
+            if (response.code === "Access-Accept") {
                 resolve({ code: "Access-Accept", ...response });
-            } else if (responseCode === "Access-Reject") {
-                const error = new Error("Access-Reject");
-                error.response = { code: "Access-Reject" };
-                reject(error);
-            } else if (responseCode === "Access-Challenge") {
-                const error = new Error("Access-Challenge");
-                error.response = { code: "Access-Challenge" };
-                reject(error);
             } else {
-                resolve({ code: responseCode, ...response });
+                const error = new Error(response.code);
+                error.response = { code: response.code };
+                reject(error);
             }
         });
 
@@ -156,7 +167,14 @@ function radiusAccessRequest({ host, port, timeout, retries, secret, attributes 
             }
         });
 
-        sendRequest();
+        // A connected socket takes datagrams only from the address and port that were asked.
+        socket.connect(port, server.address, (err) => {
+            if (err) {
+                cleanup();
+                return reject(new Error(`Failed to send RADIUS request: ${err.message}`));
+            }
+            sendRequest();
+        });
     });
 }
 
@@ -193,10 +211,15 @@ export function radius(
             [RADIUS_ATTRS.USER_PASSWORD, password],
             [RADIUS_ATTRS.CALLING_STATION_ID, callingStationId],
             [RADIUS_ATTRS.CALLED_STATION_ID, calledStationId],
+            [RADIUS_ATTRS.NAS_IDENTIFIER, "iglo.monitor"],
         ],
     }).catch((error) => {
         if (error.response?.code) {
-            const radiusError = new Error(`RADIUS ${error.response.code} from ${hostname}:${port}`);
+            const reason =
+                error.response.code === "Access-Challenge"
+                    ? ": the server asks for more than a password, which the monitor cannot answer"
+                    : "";
+            const radiusError = new Error(`RADIUS ${error.response.code} from ${hostname}:${port}${reason}`);
             radiusError.response = error.response;
             radiusError.originalError = error;
             throw radiusError;

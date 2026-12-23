@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { createHash } from "node:crypto";
 import dgram from "node:dgram";
 import radius from "radius";
 import { ContractServer, number, record, string, until } from "./harness";
@@ -11,10 +12,14 @@ const secret = "radius-contract-secret";
 const wrongSecret = "radius-wrong-secret";
 const password = "radius-contract-password";
 const wrongPassword = "radius-wrong-password";
+const longPassword = "radius-long-password-".repeat(7);
 
 let server: ContractServer;
 let client: Client;
 const radiusServer = dgram.createSocket("udp4");
+/** A port of the same host that nobody asked. */
+const stranger = dgram.createSocket("udp4");
+const radiusServer6 = dgram.createSocket("udp6");
 /** The user names of the requests, in the order they arrived. */
 const requests: Array<string> = [];
 const notifications: Array<string> = [];
@@ -25,13 +30,25 @@ beforeAll(async () => {
         const request = radius.decode({ packet, secret });
         const username = String(request.attributes["User-Name"]);
         requests.push(username);
+        expect(request.attributes["NAS-Identifier"]).toBe("iglo.monitor");
         if (username === "silent") {
             return;
         }
         const code = request.attributes["User-Password"] === password ? "Access-Accept" : "Access-Reject";
-        const reply = (replySecret: string, identifier = request.identifier) =>
-            radius.encode_response({ packet: { ...request, identifier }, code, secret: replySecret });
-        const send = (datagram: Buffer) => radiusServer.send(datagram, sender.port, sender.address);
+        const reply = (replySecret: string, identifier = request.identifier, replyCode = code) =>
+            radius.encode_response({ packet: { ...request, identifier }, code: replyCode, secret: replySecret });
+        /** An Access-Accept with these attribute bytes as they are, correctly signed. */
+        const accept = (attributes: Buffer) => {
+            const datagram = Buffer.concat([
+                Buffer.from([2, request.identifier, 0, 0]),
+                packet.subarray(4, 20),
+                attributes,
+            ]);
+            datagram.writeUInt16BE(datagram.length, 2);
+            createHash("md5").update(datagram).update(secret).digest().copy(datagram, 4);
+            return datagram;
+        };
+        const send = (datagram: Buffer, from = radiusServer) => from.send(datagram, sender.port, sender.address);
         if (username === "forged") {
             send(reply(wrongSecret));
         } else if (username === "forged-first") {
@@ -39,12 +56,34 @@ beforeAll(async () => {
             send(reply(secret));
         } else if (username === "other-identifier") {
             send(reply(secret, (request.identifier + 1) % 256));
+        } else if (username === "other-port") {
+            send(reply(secret), stranger);
         } else if (username === "padded") {
             // Octets after the length of the packet are padding.
             send(Buffer.concat([reply(secret), Buffer.alloc(4)]));
+        } else if (username === "oversized") {
+            // Sixteen Reply-Message attributes of the largest size: 4100 bytes, over the limit of 4096.
+            const attribute = Buffer.concat([Buffer.from([18, 255]), Buffer.alloc(253, "a")]);
+            send(accept(Buffer.concat(Array.from({ length: 16 }, () => attribute))));
+        } else if (username === "overrun") {
+            send(accept(Buffer.from([18, 20, 97])));
+        } else if (username === "empty-attribute") {
+            send(accept(Buffer.from([18, 0, 97])));
+        } else if (username === "challenge") {
+            send(reply(secret, request.identifier, "Access-Challenge"));
+        } else if (username === "other-code") {
+            send(reply(secret, request.identifier, "Accounting-Response"));
         } else {
             send(reply(secret));
         }
+    });
+    radiusServer6.on("message", (packet, sender) => {
+        const request = radius.decode({ packet, secret });
+        const response = radius.encode_response({ packet: request, code: "Access-Accept", secret });
+        radiusServer6.send(response, sender.port, sender.address);
+    });
+    await new Promise<void>((resolve) => {
+        radiusServer6.bind(0, "::1", resolve);
     });
     await new Promise<void>((resolve) => {
         radiusServer.bind(0, "127.0.0.1", resolve);
@@ -59,6 +98,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
     radiusServer.close();
+    radiusServer6.close();
+    stranger.close();
     await server?.dispose();
 });
 
@@ -78,7 +119,7 @@ test("reports what the RADIUS server answers without revealing the password or t
         )
     );
     const notificationIDList = { [number(notification.id)]: true };
-    const check = async (username: string, radiusPassword: string, radiusSecret: string) => {
+    const check = async (username: string, radiusPassword: string, radiusSecret: string, address = {}) => {
         const reply = record(
             await client.request(
                 "add",
@@ -94,6 +135,7 @@ test("reports what the RADIUS server answers without revealing the password or t
                     radiusCallingStationId: "calling",
                     timeout: 2,
                     notificationIDList,
+                    ...address,
                 })
             )
         );
@@ -122,23 +164,59 @@ test("reports what the RADIUS server answers without revealing the password or t
     expect(await check("forged-first", password, secret)).toEqual({ status: 1, msg: "Access-Accept" });
     expect(await check("other-identifier", password, secret)).toEqual(unverified);
     expect(await check("padded", password, secret)).toEqual({ status: 1, msg: "Access-Accept" });
-    expect(requests).toEqual([
-        "accepted",
-        "rejected",
-        "mismatched",
+    expect(await check("other-port", password, secret)).toEqual(timedOut);
+    expect(await check("oversized", password, secret)).toEqual(unverified);
+    expect(await check("overrun", password, secret)).toEqual(unverified);
+    expect(await check("empty-attribute", password, secret)).toEqual(unverified);
+    expect(await check("challenge", password, secret)).toEqual({
+        status: 0,
+        msg: `RADIUS Access-Challenge from 127.0.0.1:${port}: the server asks for more than a password, which the monitor cannot answer`,
+    });
+    expect(await check("other-code", password, secret)).toEqual({
+        status: 0,
+        msg: `RADIUS Accounting-Response from 127.0.0.1:${port}`,
+    });
+    expect(await check("long-password", longPassword, secret)).toEqual({
+        status: 0,
+        msg: `RADIUS authentication failed for 127.0.0.1:${port}: The password is longer than 128 bytes, the limit of RADIUS`,
+    });
+    const port6 = radiusServer6.address().port;
+    expect(await check("ipv6", password, secret, { hostname: "::1", port: port6 })).toEqual({
+        status: 1,
+        msg: "Access-Accept",
+    });
+    /** A request without a usable reply is sent twice. */
+    const unanswered = new Set([
         "mismatched",
         "silent",
-        "silent",
         "forged",
-        "forged",
-        "forged-first",
         "other-identifier",
-        "other-identifier",
-        "padded",
+        "other-port",
+        "oversized",
+        "overrun",
+        "empty-attribute",
     ]);
+    expect(requests).toEqual(
+        [
+            "accepted",
+            "rejected",
+            "mismatched",
+            "silent",
+            "forged",
+            "forged-first",
+            "other-identifier",
+            "padded",
+            "other-port",
+            "oversized",
+            "overrun",
+            "empty-attribute",
+            "challenge",
+            "other-code",
+        ].flatMap((username) => (unanswered.has(username) ? [username, username] : [username]))
+    );
 
     // The first beat of a monitor notifies only when it is down.
-    await until(() => notifications.length === 5, "the five notifications did not arrive");
+    await until(() => notifications.length === 12, "the twelve notifications did not arrive");
     await client.settle();
     const published = {
         heartbeats: JSON.stringify([
@@ -150,7 +228,7 @@ test("reports what the RADIUS server answers without revealing the password or t
     };
     expect(published.log).toContain("Access-Reject");
     for (const [place, text] of Object.entries(published)) {
-        for (const hidden of [secret, wrongSecret, password, wrongPassword]) {
+        for (const hidden of [secret, wrongSecret, password, wrongPassword, longPassword]) {
             expect(text.includes(hidden), `${hidden} in the ${place}`).toBeFalse();
         }
     }

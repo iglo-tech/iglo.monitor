@@ -38,6 +38,7 @@ describe("RADIUS monitor", () => {
         expect(RADIUS_ATTRS.USER_PASSWORD).toBe("User-Password");
         expect(RADIUS_ATTRS.CALLING_STATION_ID).toBe("Calling-Station-Id");
         expect(RADIUS_ATTRS.CALLED_STATION_ID).toBe("Called-Station-Id");
+        expect(RADIUS_ATTRS.NAS_IDENTIFIER).toBe("NAS-Identifier");
     });
 
     test("rejects when radius server is not reachable", async () => {
