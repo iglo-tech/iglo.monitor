@@ -15,6 +15,9 @@ class GoAlert extends NotificationProvider {
 
         try {
             const data = new URLSearchParams({ summary: msg });
+            if (heartbeatJSON != null) {
+                data.set("dedup", `iglo.monitor-${monitorJSON.id}`);
+            }
             if (heartbeatJSON != null && heartbeatJSON["status"] === UP) {
                 data.set("action", "close");
             }

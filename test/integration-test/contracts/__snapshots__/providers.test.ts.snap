@@ -721,7 +721,7 @@ exports[`the requests for a test message, a down alert and an up alert GoAlert 1
 {
   "down": [
     {
-      "body": "summary=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
+      "body": "summary=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken&dedup=iglo.monitor-1",
       "headers": {
         "accept": "*/*",
         "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
@@ -743,7 +743,7 @@ exports[`the requests for a test message, a down alert and an up alert GoAlert 1
   ],
   "up": [
     {
-      "body": "summary=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed&action=close",
+      "body": "summary=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed&dedup=iglo.monitor-1&action=close",
       "headers": {
         "accept": "*/*",
         "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
