@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { describe, test, expect, beforeAll, afterAll, spyOn } from "bun:test";
+import { describe, test, expect, beforeAll, afterAll, beforeEach, spyOn } from "bun:test";
 import DomainExpiry from "@/server/model/domain_expiry";
 import startMockWebhook from "./notification-providers/mock-webhook";
 import TestDB from "../mock-testdb";
@@ -18,6 +18,39 @@ const providerRegistry = {
     get: async () => new (await import("@/server/notification-providers/webhook")).default(settings),
 };
 
+/** The expiration dates that the stubbed RDAP servers know. Any other domain answers with status 429. */
+const registrations = new Map();
+const lookups = [];
+const realFetch = globalThis.fetch;
+let fetchSpy;
+
+const daysAhead = (days) => new Date(Date.now() + (days + 0.5) * 86_400_000).toISOString();
+const stored = (date) => testDb.store.isoDateTimeMillis(date);
+
+async function answerFromRecords(input, init) {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.hostname === "127.0.0.1") {
+        return realFetch(input, init);
+    }
+    if (url.href === "https://data.iana.org/rdap/dns.json") {
+        return Response.json(rdapDnsFixture);
+    }
+    const [, domain] = url.pathname.match(/\/domain\/([^/]+)$/) ?? [];
+    if (!domain) {
+        throw new Error(`Unexpected request to ${url.href}`);
+    }
+    lookups.push(domain);
+    const eventDate = registrations.get(domain);
+    return eventDate
+        ? Response.json({
+              events: [
+                  { eventAction: "registration", eventDate: "2015-05-26T15:29:31Z" },
+                  { eventAction: "expiration", eventDate },
+              ],
+          })
+        : new Response("", { status: 429 });
+}
+
 describe("Domain Expiry", () => {
     const monHttpCom = {
         type: "http",
@@ -26,12 +59,20 @@ describe("Domain Expiry", () => {
     };
 
     beforeAll(async () => {
+        fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answerFromRecords);
         await testDb.create();
+    });
+
+    beforeEach(() => {
+        lookups.length = 0;
+        registrations.clear();
+        registrations.set("google.com", "2028-09-14T04:00:00Z");
     });
 
     afterAll(async () => {
         settings.stopCacheCleaner();
         await testDb.destroy();
+        fetchSpy.mockRestore();
     });
 
     test("imports directly in a fresh process without a sqlite-model-mapping cycle", async () => {
@@ -50,33 +91,10 @@ describe("Domain Expiry", () => {
     });
 
     test("getExpiryDate() returns correct expiry date for .wiki domain with no A record", async () => {
-        // Recorded RDAP answers instead of live lookups: the real registration changes when the
-        // domain is renewed, which made this test fail once google.wiki was renewed in 2026.
-        const realFetch = globalThis.fetch;
-        const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-            const url = String(input instanceof Request ? input.url : input);
-            if (url.startsWith("https://data.iana.org/rdap/dns.json")) {
-                return Response.json(rdapDnsFixture);
-            }
-            if (url.endsWith("/domain/google.wiki")) {
-                return Response.json({
-                    objectClassName: "domain",
-                    ldhName: "google.wiki",
-                    events: [
-                        { eventAction: "registration", eventDate: "2015-05-26T15:29:31Z" },
-                        { eventAction: "expiration", eventDate: "2027-11-26T23:59:59Z" },
-                    ],
-                });
-            }
-            return realFetch(input, init);
-        });
-        try {
-            const d = DomainExpiry.createByName("google.wiki", testDb.store);
-            expect(await d.getExpiryDate(settings)).toEqual(new Date("2027-11-26T23:59:59.000Z"));
-            expect(fetchSpy.mock.calls.some(([input]) => String(input).endsWith("/domain/google.wiki"))).toBe(true);
-        } finally {
-            fetchSpy.mockRestore();
-        }
+        registrations.set("google.wiki", "2027-11-26T23:59:59Z");
+        const d = DomainExpiry.createByName("google.wiki", testDb.store);
+        expect(await d.getExpiryDate(settings)).toEqual(new Date("2027-11-26T23:59:59.000Z"));
+        expect(lookups).toEqual(["google.wiki"]);
     });
 
     describe("checkSupport()", () => {
@@ -217,9 +235,11 @@ describe("Domain Expiry", () => {
     });
 
     test("checkExpiry() caches expiration date in database", async () => {
-        await DomainExpiry.checkExpiry("google.com", testDb.store, settings); // RDAP -> Cache
-        const domain = await DomainExpiry.findByName("google.com", testDb.store);
-        expect(dayjs.utc().diff(dayjs.utc(domain.lastCheck), "second") < 5).toBeTruthy();
+        const before = Date.now();
+        await DomainExpiry.checkExpiry("google.com", testDb.store, settings);
+        const row = await DomainExpiry.findByName("google.com", testDb.store);
+        expect(row.expiry).toBe("2028-09-14 04:00:00.000");
+        expect(dayjs.utc(row.last_check).valueOf()).toBeGreaterThanOrEqual(before);
     });
 
     test("sendNotifications() triggers notification for expiring domain", async () => {
@@ -317,5 +337,174 @@ describe("Domain Expiry", () => {
             await hook.stop();
             findByDomainNameOrCreateSpy.mockRestore();
         }
+    });
+
+    describe("over several checks", () => {
+        const domain = "several-checks.com";
+        const row = () => testDb.store.getRow("SELECT * FROM domain_expiry WHERE domain = ?", [domain]);
+        const notifications = [{ name: "First", config: "{}" }];
+        let alerts;
+        let send;
+        const registry = {
+            get: async () => ({
+                send: async (_, msg) => {
+                    alerts.push(Number(msg.match(/expire in (-?\d+) days/)[1]));
+                    await send();
+                },
+            }),
+        };
+
+        /** What every heartbeat of a monitor does. */
+        async function check(list = notifications) {
+            if (await DomainExpiry.checkExpiry(domain, testDb.store, settings)) {
+                await DomainExpiry.sendNotifications(registry, settings, testDb.store, domain, list);
+            }
+        }
+
+        async function store({ expiry, last_check = stored(), last_expiry_notification_sent = null }) {
+            await testDb.store.exec("DELETE FROM domain_expiry WHERE domain = ?", [domain]);
+            await testDb.store.exec(
+                "INSERT INTO domain_expiry (domain, expiry, last_check, last_expiry_notification_sent) VALUES (?, ?, ?, ?)",
+                [domain, expiry, last_check, last_expiry_notification_sent]
+            );
+        }
+
+        const dayPasses = () =>
+            testDb.store.exec("UPDATE domain_expiry SET last_check = ? WHERE domain = ?", [
+                stored(Date.now() - 25 * 3_600_000),
+                domain,
+            ]);
+
+        beforeEach(async () => {
+            alerts = [];
+            send = async () => {};
+            await settings.set("domainExpiryNotifyDays", [7, 14, 21], "general");
+            await testDb.store.exec("DELETE FROM domain_expiry WHERE domain = ?", [domain]);
+        });
+
+        test("looks the domain up once a day", async () => {
+            registrations.set(domain, daysAhead(100));
+            await check();
+            await check();
+            expect(lookups).toEqual([domain]);
+            await dayPasses();
+            await check();
+            await check();
+            expect(lookups).toEqual([domain, domain]);
+            expect(alerts).toEqual([]);
+        });
+
+        test("alerts once per threshold, and again after a renewal", async () => {
+            for (const days of [22, 21, 20, 14, 8, 7, 0, -1, 300, 21]) {
+                registrations.set(domain, daysAhead(days));
+                await store({ ...(await row()), expiry: (await row())?.expiry ?? null, last_check: null });
+                await check();
+                await check();
+            }
+            expect(alerts).toEqual([21, 14, 7, 21]);
+        });
+
+        test("alerts for a renewed domain that was not checked until close to its new date", async () => {
+            registrations.set(domain, daysAhead(5));
+            await store({ expiry: stored(daysAhead(-360)), last_check: null, last_expiry_notification_sent: 7 });
+            await check();
+            await check();
+            expect(alerts).toEqual([5]);
+        });
+
+        test("alerts once when monitors of one domain are checked at the same time", async () => {
+            registrations.set(domain, daysAhead(5));
+            await Promise.all([check(), check(), check()]);
+            await check();
+            expect([lookups, alerts]).toEqual([[domain], [5]]);
+        });
+
+        test("keeps an alert recorded that is sent during a lookup", async () => {
+            const expiry = daysAhead(5);
+            registrations.set(domain, expiry);
+            await store({ expiry: stored(expiry), last_check: null });
+            const lookup = DomainExpiry.checkExpiry(domain, testDb.store, settings);
+            await DomainExpiry.sendNotifications(registry, settings, testDb.store, domain, notifications);
+            await lookup;
+            await check();
+            expect(alerts).toEqual([5]);
+        });
+
+        test("keeps the stored date when a lookup fails, still alerts, and waits a day to retry", async () => {
+            const expiry = stored(daysAhead(5));
+            await store({ expiry, last_check: null });
+            await check();
+            await check();
+            expect([lookups, alerts]).toEqual([[domain], [5]]);
+            expect(await row()).toMatchObject({ expiry, last_expiry_notification_sent: 7 });
+        });
+
+        test("waits a day to retry when no date is known", async () => {
+            await check();
+            await check();
+            expect(lookups).toEqual([domain]);
+            expect(await row()).toMatchObject({ expiry: null });
+            registrations.set(domain, daysAhead(5));
+            await dayPasses();
+            await check();
+            expect(alerts).toEqual([5]);
+        });
+
+        test("ignores a date that the RDAP server got wrong", async () => {
+            registrations.set(domain, "soon");
+            await check();
+            expect(await row()).toMatchObject({ expiry: null });
+        });
+
+        test("counts an alert as sent once one notification accepts it", async () => {
+            registrations.set(domain, daysAhead(5));
+            send = async () => {
+                throw new Error("refused");
+            };
+            await check();
+            expect(await row()).toMatchObject({ last_expiry_notification_sent: null });
+            expect(alerts).toEqual([5]);
+            send = async () => {
+                if (alerts.length === 2) {
+                    throw new Error("refused");
+                }
+            };
+            await check([...notifications, { name: "Second", config: "{}" }]);
+            expect(alerts).toEqual([5, 5, 5]);
+            await check();
+            expect(alerts).toEqual([5, 5, 5]);
+        });
+
+        describe("on a row of an earlier version", () => {
+            const last_check = "2026-01-01 00:00:00.000";
+
+            test("sends one alert when none was recorded", async () => {
+                registrations.set(domain, daysAhead(5));
+                await store({ expiry: stored(registrations.get(domain)), last_check });
+                await check();
+                await check();
+                expect([lookups, alerts]).toEqual([[domain], [5]]);
+            });
+
+            test("does not lose the alert of a renewed domain to a mark from before the renewal", async () => {
+                registrations.set(domain, daysAhead(20));
+                await store({
+                    expiry: stored(registrations.get(domain)),
+                    last_check,
+                    last_expiry_notification_sent: 7,
+                });
+                await check();
+                await check();
+                expect(alerts).toEqual([20]);
+            });
+
+            test("replaces an invalid date at once", async () => {
+                registrations.set(domain, daysAhead(5));
+                await store({ expiry: "Invalid Date" });
+                await check();
+                await check();
+                expect([lookups, alerts]).toEqual([[domain], [5]]);
+            });
+        });
     });
 });
