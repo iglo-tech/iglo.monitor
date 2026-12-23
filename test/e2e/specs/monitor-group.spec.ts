@@ -459,6 +459,34 @@ test.describe("Tags of a saved monitor", () => {
         await expect(formTags(page)).toHaveText(["addme"]);
     });
 
+    for (const failing of ["addTag", "addMonitorTag"]) {
+        test(`stores the other tags of a new monitor when the first ${failing} fails`, async ({ page }) => {
+            const sent: Array<string> = [];
+            await interceptSocket(page, (frame, data, forward) => {
+                const first = frame.event === failing && !sent.includes(failing);
+                sent.push(frame.event ?? "");
+                if (!first) {
+                    forward(data);
+                } else if (failing === "addTag") {
+                    // A tag without a colour is refused by the database.
+                    forward(JSON.stringify({ ...frame, args: [{}] }));
+                } else {
+                    forward(JSON.stringify({ ...frame, args: [999_999, ...frame.args.slice(1)] }));
+                }
+            });
+            await open(page);
+            await fillMonitor(page, "source");
+            for (const name of ["first", "second", "third"]) {
+                await addTag(page, name);
+            }
+            await save(page);
+
+            await expect.poll(storedTags).toEqual(["source: second", "source: third"]);
+            expect(sent.filter((event) => event === "add")).toHaveLength(1);
+            expect(sent.filter((event) => event === "addMonitorTag")).toHaveLength(failing === "addTag" ? 2 : 3);
+        });
+    }
+
     test("stores the tags of an added and a cloned monitor", async ({ page }) => {
         await open(page);
         await fillMonitor(page, "source");

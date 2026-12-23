@@ -1452,12 +1452,7 @@
                             </div>
 
                             <div class="my-3">
-                                <!-- Staged tag changes must not follow the user to another monitor's form -->
-                                <tags-manager
-                                    ref="tagsManager"
-                                    :key="$route.fullPath"
-                                    :pre-selected-tags="monitor.tags"
-                                ></tags-manager>
+                                <tags-manager ref="tagsManager" :pre-selected-tags="monitor.tags"></tags-manager>
                             </div>
                         </div>
 
