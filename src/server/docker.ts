@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { CheckError } from "@/server/connection-error";
 import httpClient from "@/server/http-client";
 import Database from "@/server/database";
 import { axiosAbortSignal } from "@/server/http-utils";
@@ -28,7 +29,7 @@ class DockerHost {
             model = await store.findOne("docker_host", " id = ? AND user_id = ? ", [dockerHostID, userID]);
 
             if (!model) {
-                throw new Error("docker host not found");
+                throw new CheckError("docker host not found");
             }
         } else {
             model = store.createModel("docker_host");
@@ -54,7 +55,7 @@ class DockerHost {
         let model = await store.findOne("docker_host", " id = ? AND user_id = ? ", [dockerHostID, userID]);
 
         if (!model) {
-            throw new Error("docker host not found");
+            throw new CheckError("docker host not found");
         }
 
         // Delete removed proxy from monitors if exists
@@ -94,17 +95,17 @@ class DockerHost {
                     if ("ImageID" in res.data[0]) {
                         return res.data.length;
                     } else {
-                        throw new Error("Invalid Docker response, is it Docker really a daemon?");
+                        throw new CheckError("Invalid Docker response, is it Docker really a daemon?");
                     }
                 } else {
                     return res.data.length;
                 }
             } else {
-                throw new Error("Invalid Docker response, is it Docker really a daemon?");
+                throw new CheckError("Invalid Docker response, is it Docker really a daemon?");
             }
         } catch (e) {
             if (httpClient.isCancel(e)) {
-                throw new Error("Connection to Docker daemon timed out.");
+                throw new CheckError("Connection to Docker daemon timed out.");
             } else {
                 throw e;
             }
@@ -148,7 +149,11 @@ class DockerHost {
         };
         let certOptions = {};
 
-        let dirName = new URL(url).hostname;
+        const address = URL.parse(url);
+        if (!address) {
+            throw new CheckError("The address of the Docker host is not valid");
+        }
+        const dirName = address.hostname;
 
         let caPath = path.join(Database.dockerTLSDir, dirName, DockerHost.CertificateFileNameCA);
         let certPath = path.join(Database.dockerTLSDir, dirName, DockerHost.CertificateFileNameCert);

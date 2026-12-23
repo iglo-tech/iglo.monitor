@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { CheckError } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { log } from "@/server/logger";
 import { UP } from "@/constants";
@@ -51,7 +52,7 @@ class PostgresMonitorType extends MonitorType {
 
         if (config.password === "") {
             // See https://github.com/brianc/node-postgres/issues/1927
-            throw new Error("Password is undefined.");
+            throw new CheckError("Password is undefined.");
         }
 
         const client = new Client({
@@ -65,7 +66,7 @@ class PostgresMonitorType extends MonitorType {
             await client.connect();
             const remaining = deadline - Date.now();
             if (remaining <= 0) {
-                throw new Error("PostgreSQL monitor timed out");
+                throw new CheckError("PostgreSQL monitor timed out");
             }
             return await client.query({ text: query, query_timeout: remaining });
         } finally {

@@ -136,6 +136,8 @@ const rename = Effect.fn("Things.rename")(function* (id: number, name: string) {
   Read files, hash passwords, call the network and read other databases before it, and notify others after it. An effect
   that waits dies at once with a clear message, and its writes are undone. It can therefore never wait for itself. What it
   had already started outside the database, such as a request, is not undone.
+- **It takes the write lock at its start** (`BEGIN IMMEDIATE`). If another program holds the lock, the transaction waits
+  for up to 5 s and is then refused before the effect runs. Reads alone need no transaction.
 - **One database.** Calling the service of another database inside dies before that call starts.
 - **Failure:** an expected failure, a defect or a failed `COMMIT` undoes everything. A failed `COMMIT` is a `SqliteError`.
 - **Nested:** a transaction inside another one is a savepoint. If it fails and the outer one handles that, only the

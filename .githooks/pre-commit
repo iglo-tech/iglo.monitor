@@ -43,7 +43,7 @@ perl -0ne '
         next if $file eq "";
         next unless $file =~ /\.(js|ts|vue|css|scss|json|md|yml|yaml)$/i;
         next if $file =~ m{(?:^|/)(?:node_modules|dist|dist-ssr|private|out|tmp)(?:/|$)};
-        next if $file =~ m{(?:^|/)data[^/]*(?:/|$)};
+        next if $file =~ m{^data};
         print "$file\0";
     }
 ' < "$staged_file" > "$list_file"

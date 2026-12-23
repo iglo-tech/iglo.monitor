@@ -1,6 +1,7 @@
 // @ts-nocheck
 
 import { afterEach, beforeAll, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
+import { describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { RemoteBrowser } from "@/server/remote-browser";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import childProcess from "node:child_process";
@@ -182,6 +183,55 @@ function successfulBrowser(overrides = {}) {
         ...overrides,
     };
 }
+
+describe("Chromium executable", () => {
+    const originalPath = process.env.PATH;
+    const originalContainer = process.env.IGLO_MONITOR_IS_CONTAINER;
+    let directory;
+    let executable;
+
+    beforeEach(() => {
+        directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-chromium-"));
+        executable = path.join(directory, "chromium");
+        fs.writeFileSync(executable, "#!/bin/sh\n", { mode: 0o755 });
+        process.env.PATH = directory;
+        // In a container the server installs Chromium instead of searching for it.
+        delete process.env.IGLO_MONITOR_IS_CONTAINER;
+        chromium.launch.mockRejectedValue(new Error("not launched"));
+    });
+
+    afterEach(() => {
+        process.env.PATH = originalPath;
+        if (originalContainer !== undefined) {
+            process.env.IGLO_MONITOR_IS_CONTAINER = originalContainer;
+        }
+        fs.rmSync(directory, { recursive: true, force: true });
+    });
+
+    test.skipIf(process.platform !== "linux").each([
+        ["found on PATH", ""],
+        ["named in the settings", "chromium"],
+    ])("launches a browser %s by the path of its file", async (_case, setting) => {
+        await expect(testChrome(setting)).rejects.toThrow("not launched");
+        expect(chromium.launch.mock.calls[0][0].executablePath).toBe(executable);
+    });
+
+    test.skipIf(process.platform !== "linux")("says that Chromium is missing for a name not on PATH", async () => {
+        await expect(testChrome("google-chrome")).rejects.toThrow("Chromium not found");
+        expect(chromium.launch).not.toHaveBeenCalled();
+    });
+
+    test.skipIf(process.platform !== "linux")("a check says that too, whatever the settings contain", async () => {
+        configuredExecutable = "google-chrome";
+        const checked = Object.assign(monitor(), { basic_auth_pass: "Chromium not found" });
+        const failure = await runtimeType()
+            .check(checked, {}, { jwtSecret: "test" })
+            .catch((error) => error);
+        expect(describeConnectionError(failure, secretsOfMonitor(checked))).toBe(
+            "Chromium not found, please specify Chromium executable path in the settings page."
+        );
+    });
+});
 
 describe("real-browser monitor lifecycle", () => {
     test("two server registries do not share a remote browser owner", async () => {
