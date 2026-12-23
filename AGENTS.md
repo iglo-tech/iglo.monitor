@@ -29,7 +29,7 @@ iglo.monitor is growing from an uptime monitor into one self-hosted place for **
 - Foundation before features: no feature work until the Stage F exit gate issue (#120) is closed. Do not add code on top of untyped or `@ts-nocheck` code; rewrite what you depend on first.
 - Rewrite module by module into Effect behind characterized data and wire contracts (the FND-006 suite, #109). Whole-module rewrites are expected; untested big-bang replacements are not. Rewrites change structure, not behaviour.
 - The backend is written in Effect (decision D16). Follow `docs/effect.md` (created in FND-005, #108): services and layers for dependencies, tagged errors for expected failures, `Schema` at every boundary, scopes for resources. The SDK and the Vue frontend do not use Effect.
-- Typecheck both project configurations with `bun run typecheck` (Bun 1.5) and lint with `@cloudflare/oxlint-config` (decision D17). Early, next-generation tooling is deliberate; pin exact versions. Disable a lint rule only with a reason comment.
+- Typecheck both project configurations with `bun run typecheck` (Bun 1.5) and lint with `@cloudflare/oxlint-config` (decision D17). Early, next-generation tooling is deliberate; pin exact versions. Disable a lint rule only with a reason comment. Existing findings are baselined per rule and file in `scripts/lint/baseline.json`; the list only shrinks, and `bun run lint:baseline` prunes it after a fix. See [docs/lint.md](docs/lint.md).
 - Keep runtime execution and package management on Bun, but use Bun APIs only where they make the design smaller, clearer, or measurably better.
 - Keep SQLite as the only application database. Preserve the tested Uptime Kuma SQLite upgrade path and the `kuma.db` filename; do not add database backends for upstream parity.
 - Keep the application recognizable while allowing internal and UI architecture to change substantially.
@@ -83,7 +83,7 @@ Git hooks are the gate. Install them once per clone (the setting is shared by al
 bun run hooks:install
 ```
 
-- **pre-commit** (seconds): formats staged files with `bun fmt`, then lints them with `oxlint` and `stylelint` and runs `bun run typecheck`.
+- **pre-commit** (seconds): formats staged files with `bun fmt`, then lints them with `oxlint`, the lint suppression and Vue directive checks, and `stylelint` and runs `bun run typecheck`.
 - **pre-push** (up to about 3 minutes): runs `scripts/verify --paths` for the paths the push changes: lint, typecheck and its ratchet, frontend build, backend tests, end-to-end tests when UI paths changed, and compiled-binary tests when build or runtime-loading paths changed. Documentation-only pushes skip the app checks. The tree must be clean, because the checks run against it.
 - `scripts/verify` (or `bun run verify`) runs every check by hand. The [typecheck ratchet and strict rollout](docs/typecheck.md) explains how to lock a rewritten directory and refresh the baseline with `bun run typecheck:ratchet --update`.
 - Never bypass the hooks (`--no-verify`). If a hook fails, fix the cause. If `main` CI fails after a merge, fixing it comes before any other work.

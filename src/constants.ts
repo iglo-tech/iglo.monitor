@@ -1,4 +1,3 @@
-/* eslint-disable camelcase */
 /*!
 // Shared constants for frontend and backend
 */

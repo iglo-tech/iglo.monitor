@@ -1,6 +1,6 @@
 #!/bin/sh
 # Pre-commit hook (fast gate, seconds): format staged files with bun fmt, then lint
-# them with oxlint and stylelint, then typecheck both Bun projects.
+# them with oxlint, the lint suppression and Vue directive checks and stylelint, then typecheck both Bun projects.
 # The full gate runs before push: see .githooks/pre-push and scripts/verify.
 #
 # Prerequisites:
@@ -58,16 +58,29 @@ fi
 xargs -0 "$bun" fmt --no-script -- < "$list_file"
 xargs -0 git add -- < "$list_file"
 
+"$bun" "$root/scripts/lint/suppressions.ts" || {
+    echo "pre-commit: fix the lint suppressions listed above." >&2
+    exit 1
+}
+
 # Lint the staged files that the linters cover. Paths ignored by .gitignore or
-# .oxlintrc.json are skipped by the linters themselves.
+# oxlint.config.ts are skipped by the linters themselves.
 js_list="$scratch/js"
 css_list="$scratch/css"
 perl -0ne 'for my $f (split(/\0/, $_, -1)) { print "$f\0" if $f =~ /\.(js|ts|vue)$/i }' < "$list_file" > "$js_list"
 perl -0ne 'for my $f (split(/\0/, $_, -1)) { print "$f\0" if $f =~ /\.(vue|css|scss)$/i }' < "$list_file" > "$css_list"
 
 if [ -s "$js_list" ]; then
-    xargs -0 "$bun" "$root/node_modules/.bin/oxlint" --config ./.oxlintrc.json --ignore-path .gitignore --quiet < "$js_list" || {
+    xargs -0 "$bun" run oxlint --config ./oxlint.config.ts --ignore-path .gitignore --quiet < "$js_list" || {
         echo "pre-commit: oxlint found errors in staged files. Fix them, or run 'bun run lint:js:fix'." >&2
+        exit 1
+    }
+fi
+vue_list="$scratch/vue"
+perl -0ne 'for my $f (split(/\0/, $_, -1)) { print "$f\0" if $f =~ /\.vue$/i }' < "$list_file" > "$vue_list"
+if [ -s "$vue_list" ]; then
+    xargs -0 "$bun" "$root/scripts/lint/vue-directives.ts" < "$vue_list" || {
+        echo "pre-commit: remove the type-check ignore directives listed above." >&2
         exit 1
     }
 fi

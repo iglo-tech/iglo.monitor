@@ -63,7 +63,7 @@ for (let lang in languageList) {
     };
 }
 
-const rtlLangs = ["he-IL", "fa", "ar-SY", "ur"];
+const rtlLangs = new Set(["he-IL", "fa", "ar-SY", "ur"]);
 
 /**
  * Find the best matching locale to display
@@ -99,7 +99,7 @@ export function currentLocale() {
 }
 
 export const localeDirection = () => {
-    return rtlLangs.includes(currentLocale()) ? "rtl" : "ltr";
+    return rtlLangs.has(currentLocale()) ? "rtl" : "ltr";
 };
 
 export const i18n = createI18n({

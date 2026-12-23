@@ -24,7 +24,7 @@ function evaluateExpression(expression, context) {
         );
     }
 
-    if (!Object.prototype.hasOwnProperty.call(context, expression.variable)) {
+    if (!Object.hasOwn(context, expression.variable)) {
         throw new Error("Variable missing in context: " + expression.variable);
     }
 

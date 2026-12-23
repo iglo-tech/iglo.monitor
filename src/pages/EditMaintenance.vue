@@ -605,7 +605,7 @@ export default {
 
                         return m1.pathName.localeCompare(m2.pathName);
                     })
-                    .map((monitor) => {
+                    .forEach((monitor) => {
                         this.affectedMonitorsOptions.push({
                             id: monitor.id,
                             pathName: monitor.pathName,
@@ -684,7 +684,7 @@ export default {
                                 return;
                             }
                             if (res.ok) {
-                                Object.values(res.monitors).map((monitor) => {
+                                Object.values(res.monitors).forEach((monitor) => {
                                     this.affectedMonitors.push(
                                         this.affectedMonitorsOptions.find((item) => item.id === monitor.id)
                                     );

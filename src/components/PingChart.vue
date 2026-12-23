@@ -238,7 +238,6 @@ export default {
                 this.chartDataFetchInterval = null;
             }
 
-            // eslint-disable-next-line eqeqeq
             if (newPeriod == "0") {
                 this.heartbeatList = null;
                 this.appStore.storage()["chart-period"] = newPeriod;

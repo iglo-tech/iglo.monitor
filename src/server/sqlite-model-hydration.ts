@@ -10,7 +10,7 @@ import type { SQLiteModel } from "@/server/sqlite-model";
 export type ModelRow = Record<string, unknown>;
 export type ModelConstructor = new () => SQLiteModel;
 type TablePropertyColumns = Record<string, string>;
-type ExpectedColumns = Record<string, readonly string[]>;
+type ExpectedColumns = Record<string, ReadonlyArray<string>>;
 
 const monitorColumns: TablePropertyColumns = monitorPropertyColumns;
 const monitorMappedProperties = new Set(Object.keys(monitorColumns));
@@ -80,7 +80,7 @@ function normalizeMonitorRow(row: ModelRow): ModelRow {
 }
 
 function camelToSnake(key: string): string {
-    return key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+    return key.replaceAll(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 }
 
 export function normalizeRowForStore(table: string, row: ModelRow): ModelRow {

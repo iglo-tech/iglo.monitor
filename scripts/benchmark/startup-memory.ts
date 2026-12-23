@@ -217,7 +217,7 @@ async function runTrial({
         const readyLine = stdout.value
             .split("\n")
             .map((line) => parseReadyLine(line))
-            .find((value) => value);
+            .find(Boolean);
 
         result = {
             name,

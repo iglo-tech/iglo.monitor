@@ -19,7 +19,6 @@ import { Settings } from "@/server/settings";
 
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { listenWithBunServe } from "@/server/bun-http-server";
-import Monitor from "@/server/model/monitor";
 import { initJWTSecret } from "@/server/server-auth-helpers";
 import Database from "@/server/database";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";

@@ -298,7 +298,7 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
         await monitor.saveResponseData(model, res.data);
     }
 
-    // eslint-disable-next-line eqeqeq
+    // eslint-disable-next-line eqeqeq -- the environment value is a string and monitor.id a number
     if (process.env.IGLO_MONITOR_LOG_RESPONSE_BODY_MONITOR_ID == monitor.id) {
         log.info("monitor", res.data);
     }

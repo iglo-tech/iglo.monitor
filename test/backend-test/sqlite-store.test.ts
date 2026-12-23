@@ -2,17 +2,19 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Database as BunDatabase, type SQLQueryBindings } from "bun:sqlite";
+import { Database as BunDatabase } from "bun:sqlite";
+import type { SQLQueryBindings } from "bun:sqlite";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { SQLiteModel, type StoredModel } from "@/server/sqlite-model";
+import { SQLiteModel } from "@/server/sqlite-model";
+import type { StoredModel } from "@/server/sqlite-model";
 import type Monitor from "@/server/model/monitor";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 
 type Faults = { commit?: boolean; rollback?: string };
 type QueuedValues = {
     getAssoc: Record<string, unknown>;
-    find: SQLiteModel[];
-    findAll: SQLiteModel[];
+    find: Array<SQLiteModel>;
+    findAll: Array<SQLiteModel>;
     findOne: SQLiteModel;
     [name: string]: unknown;
 };
@@ -24,7 +26,7 @@ function createFaultingStore(faults: Faults) {
             const db = new BunDatabase(sqlitePath, options);
             return {
                 query: db.query.bind(db),
-                run(sql: string, ...params: SQLQueryBindings[][]) {
+                run(sql: string, ...params: Array<Array<SQLQueryBindings>>) {
                     if (sql === "COMMIT" && faults.commit) {
                         throw new Error("forced commit failure");
                     }
@@ -114,7 +116,7 @@ describe("SQLite store", () => {
         const queuedModel = store.createModel("notification");
         queuedModel.name = "queued-store";
         queuedModel.config = "{}";
-        const completed: string[] = [];
+        const completed: Array<string> = [];
         const values = {} as QueuedValues;
         const queue = (name: string, operation: () => unknown) =>
             Promise.resolve()
@@ -193,7 +195,7 @@ describe("SQLite store", () => {
         const first = await store.begin();
         await first.exec("INSERT INTO isolation_order VALUES (?)", ["first"]);
 
-        const completed: string[] = [];
+        const completed: Array<string> = [];
         const secondPromise = store.begin().then(
             (transaction) => {
                 completed.push("second");
@@ -316,7 +318,7 @@ describe("SQLite store", () => {
         const queuedClose = store.close();
         let queuedResults;
 
-        const error = await transaction.commit().catch((failure) => failure);
+        const error = await transaction.commit().catch((failure: unknown) => failure);
         expect(error).toBeInstanceOf(AggregateError);
         expect((error as AggregateError).errors.map(({ message }: Error) => message)).toEqual([
             "forced commit failure",

@@ -1,25 +1,22 @@
 "use strict";
 
 import fs from "fs";
-import { SQLiteModel, type StoredModel } from "@/server/sqlite-model";
-import { Database as BunDatabase, type SQLQueryBindings } from "bun:sqlite";
+import { SQLiteModel } from "@/server/sqlite-model";
+import type { StoredModel } from "@/server/sqlite-model";
+import { Database as BunDatabase } from "bun:sqlite";
+import type { SQLQueryBindings } from "bun:sqlite";
 import dayjs from "dayjs";
 import { filterStoreRow } from "@/db/schema/column-metadata";
-import {
-    hydrateModelFromRow,
-    normalizeRowForStore,
-    type ModelConstructor,
-    type ModelRow,
-} from "@/server/sqlite-model-hydration";
+import { hydrateModelFromRow, normalizeRowForStore } from "@/server/sqlite-model-hydration";
+import type { ModelConstructor, ModelRow } from "@/server/sqlite-model-hydration";
 import {
     addColumnIfMissing as addSchemaColumnIfMissing,
     columnExists as schemaColumnExists,
     createIndexIfMissing as createSchemaIndexIfMissing,
     runPendingUpgrades,
-    type SchemaMigration,
-    type SQLiteTransaction,
     tableExists as schemaTableExists,
 } from "@/server/db-migrations";
+import type { SchemaMigration, SQLiteTransaction } from "@/server/db-migrations";
 
 type SQLiteModelMapping = Readonly<Record<string, ModelConstructor>>;
 type SQLiteDatabase = Pick<BunDatabase, "query" | "run" | "close">;
@@ -62,7 +59,7 @@ class SQLiteStore {
     sqlitePath: string | null = null;
     dbConfig = { type: "sqlite" };
     #transactionOwner: symbol | null = null;
-    #transactionQueue: QueueItem[] = [];
+    #transactionQueue: Array<QueueItem> = [];
     #processingQueue = false;
 
     constructor({
@@ -139,8 +136,8 @@ class SQLiteStore {
         };
         return {
             handle: {
-                exec: (sql: string, params: unknown[] = []) =>
-                    run((db) => db.query(normalizeSql(sql)).run(...(params as SQLQueryBindings[]))),
+                exec: (sql: string, params: Array<unknown> = []) =>
+                    run((db) => db.query(normalizeSql(sql)).run(...(params as Array<SQLQueryBindings>))),
                 hasTable: (table) => run((db) => schemaTableExists(db, table)),
                 hasColumn: (table, column) => run((db) => schemaColumnExists(db, table, column)),
                 addColumnIfMissing: (table, column, type) =>
@@ -185,7 +182,7 @@ class SQLiteStore {
         return this.#modelForTable(table, row);
     }
 
-    hydrateModels(table: string, rows: ModelRow[] = []) {
+    hydrateModels(table: string, rows: Array<ModelRow> = []) {
         return rows.map((row) => this.#modelForTable(table, row));
     }
 
@@ -254,17 +251,17 @@ class SQLiteStore {
         return this.#runDatabaseOperation(null, () => this.#deleteModel(model));
     }
 
-    #exec(sql: string, params: unknown[] = []) {
+    #exec(sql: string, params: Array<unknown> = []) {
         this.#database()
             .query(normalizeSql(sql))
-            .run(...(params as SQLQueryBindings[]));
+            .run(...(params as Array<SQLQueryBindings>));
     }
 
-    #getAll(sql: string, params: unknown[] = []) {
+    #getAll(sql: string, params: Array<unknown> = []) {
         try {
             return this.#database()
-                .query<ModelRow, SQLQueryBindings[]>(normalizeSql(sql))
-                .all(...(params as SQLQueryBindings[]));
+                .query<ModelRow, Array<SQLQueryBindings>>(normalizeSql(sql))
+                .all(...(params as Array<SQLQueryBindings>));
         } catch (error) {
             if (isMissingTableError(error)) {
                 return [];
@@ -273,12 +270,12 @@ class SQLiteStore {
         }
     }
 
-    #getRow(sql: string, params: unknown[] = []) {
+    #getRow(sql: string, params: Array<unknown> = []) {
         try {
             return (
                 this.#database()
-                    .query<ModelRow, SQLQueryBindings[]>(normalizeSql(sql))
-                    .get(...(params as SQLQueryBindings[])) || null
+                    .query<ModelRow, Array<SQLQueryBindings>>(normalizeSql(sql))
+                    .get(...(params as Array<SQLQueryBindings>)) || null
             );
         } catch (error) {
             if (isMissingTableError(error)) {
@@ -288,7 +285,7 @@ class SQLiteStore {
         }
     }
 
-    #getCell(sql: string, params: unknown[] = []) {
+    #getCell(sql: string, params: Array<unknown> = []) {
         const row = this.#getRow(sql, params);
         if (!row) {
             return null;
@@ -296,12 +293,12 @@ class SQLiteStore {
         return row[Object.keys(row)[0]];
     }
 
-    #getCol(sql: string, params: unknown[] = []) {
+    #getCol(sql: string, params: Array<unknown> = []) {
         const rows = this.#getAll(sql, params);
         return rows.map((row) => row[Object.keys(row)[0]]);
     }
 
-    #getAssoc(sql: string, params: unknown[] = []) {
+    #getAssoc(sql: string, params: Array<unknown> = []) {
         const rows = this.#getAll(sql, params);
         const result: ModelRow = {};
         for (const row of rows) {
@@ -311,49 +308,49 @@ class SQLiteStore {
         return result;
     }
 
-    #find(table: string, condition = "", params: unknown[] = []) {
+    #find(table: string, condition = "", params: Array<unknown> = []) {
         const rows = this.#getAll(`SELECT * FROM "${table}" ${conditionSql(condition)}`, params);
         return rows.map((row) => this.#modelForTable(table, row) as StoredModel);
     }
 
-    #findOne(table: string, condition = "", params: unknown[] = []) {
+    #findOne(table: string, condition = "", params: Array<unknown> = []) {
         const row = this.#getRow(`SELECT * FROM "${table}" ${conditionSql(condition)} LIMIT 1`, params);
         return row ? (this.#modelForTable(table, row) as StoredModel) : null;
     }
 
-    async exec(sql: string, params: unknown[] = []) {
+    async exec(sql: string, params: Array<unknown> = []) {
         return this.#runDatabaseOperation(null, () => this.#exec(sql, params));
     }
 
-    async getAll(sql: string, params: unknown[] = []) {
+    async getAll(sql: string, params: Array<unknown> = []) {
         return this.#runDatabaseOperation(null, () => this.#getAll(sql, params));
     }
 
-    async getRow(sql: string, params: unknown[] = []) {
+    async getRow(sql: string, params: Array<unknown> = []) {
         return this.#runDatabaseOperation(null, () => this.#getRow(sql, params));
     }
 
-    async getCell(sql: string, params: unknown[] = []) {
+    async getCell(sql: string, params: Array<unknown> = []) {
         return this.#runDatabaseOperation(null, () => this.#getCell(sql, params));
     }
 
-    async getCol(sql: string, params: unknown[] = []) {
+    async getCol(sql: string, params: Array<unknown> = []) {
         return this.#runDatabaseOperation(null, () => this.#getCol(sql, params));
     }
 
-    async getAssoc(sql: string, params: unknown[] = []) {
+    async getAssoc(sql: string, params: Array<unknown> = []) {
         return this.#runDatabaseOperation(null, () => this.#getAssoc(sql, params));
     }
 
-    async find(table: string, condition = "", params: unknown[] = []) {
+    async find(table: string, condition = "", params: Array<unknown> = []) {
         return this.#runDatabaseOperation(null, () => this.#find(table, condition, params));
     }
 
-    async findAll(table: string, condition = "", params: unknown[] = []) {
+    async findAll(table: string, condition = "", params: Array<unknown> = []) {
         return this.#runDatabaseOperation(null, () => this.#find(table, condition, params));
     }
 
-    async findOne(table: string, condition = "", params: unknown[] = []) {
+    async findOne(table: string, condition = "", params: Array<unknown> = []) {
         return this.#runDatabaseOperation(null, () => this.#findOne(table, condition, params));
     }
 
@@ -361,7 +358,7 @@ class SQLiteStore {
         return this.#runDatabaseOperation(null, () => this.#findOne(table, " id = ? ", [id]));
     }
 
-    async count(table: string, condition = "", params: unknown[] = []) {
+    async count(table: string, condition = "", params: Array<unknown> = []) {
         return this.#runDatabaseOperation(null, () =>
             Number(this.#getCell(`SELECT COUNT(*) FROM "${table}"${conditionSql(condition)}`, params))
         );
@@ -506,10 +503,10 @@ class SQLiteStore {
             release();
         };
         return {
-            exec: async (sql: string, params: unknown[] = []) => run(() => this.#exec(sql, params)),
-            getAll: async (sql: string, params: unknown[] = []) => run(() => this.#getAll(sql, params)),
-            getRow: async (sql: string, params: unknown[] = []) => run(() => this.#getRow(sql, params)),
-            getCell: async (sql: string, params: unknown[] = []) => run(() => this.#getCell(sql, params)),
+            exec: async (sql: string, params: Array<unknown> = []) => run(() => this.#exec(sql, params)),
+            getAll: async (sql: string, params: Array<unknown> = []) => run(() => this.#getAll(sql, params)),
+            getRow: async (sql: string, params: Array<unknown> = []) => run(() => this.#getRow(sql, params)),
+            getCell: async (sql: string, params: Array<unknown> = []) => run(() => this.#getCell(sql, params)),
             hasTable: async (table) =>
                 run(() => !!this.#getCell("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", [table])),
             createModel: (table) => this.createModel(table),

@@ -30,7 +30,7 @@ class DatabaseMaintenanceCoordinator {
 
         const run = async () => {
             if (this.inFlight.size) {
-                await Promise.allSettled([...this.inFlight]);
+                await Promise.allSettled(this.inFlight);
             }
             return operation();
         };
