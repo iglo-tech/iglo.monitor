@@ -24,6 +24,8 @@ Before is `a23bebb8`. After is `891000a1`: `effect` and `@effect/platform-bun` 4
   kernel can drop and read again. The anonymous part, which it cannot drop, grows by about 1.1 MiB.
 - **Scheduler lag did not change measurably.** The difference is smaller than the one between two identical files.
 - **Startup time is inconclusive.** The interval includes zero.
+- **A source run starts later:** median 303 ms against 214 ms (nine alternating pairs of `bun src/server/server.ts`, same
+  busy host, no control). It affects development and tests, not the executable. Stopping takes the same time, about 2.1 s.
 - Most of this is paid once, by loading the runtime. Later rewrites add their own code but not a second runtime.
 
 ### Import style
