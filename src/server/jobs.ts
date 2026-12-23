@@ -1,7 +1,7 @@
 import type { AppRuntime } from "@/server/app-runtime";
 import { DataRetention } from "@/server/jobs/clear-old-data";
 import { incrementalVacuum } from "@/server/jobs/incremental-vacuum";
-import type { SQLiteStoreContract } from "@/server/db-migrations";
+import type { SQLiteStoreContract } from "@/server/sqlite-store";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 
 type JobCallback = () => unknown;
