@@ -21,7 +21,7 @@ test("a domain close to expiry is looked up once a day and alerts once, also aft
     const domain = "due.com";
     let eventDate = daysAhead(5);
     let lookups = 0;
-    const alerts: Array<unknown> = [];
+    const alerts: Array<string> = [];
     server.outbound.respond = ({ url, body }) => {
         if (url === "https://data.iana.org/rdap/dns.json") {
             return Response.json({ services: [[["com"], ["https://rdap.test/"]]] });
@@ -30,44 +30,58 @@ test("a domain close to expiry is looked up once a day and alerts once, also aft
             lookups++;
             return Response.json({ events: [{ eventAction: "expiration", eventDate }] });
         }
-        if (url === "http://hook.test/due") {
-            const { msg } = record(JSON.parse(body));
-            if (string(msg).startsWith("Domain name")) {
-                alerts.push(msg);
+        if (url.startsWith("http://hook.test/")) {
+            const msg = string(record(JSON.parse(body)).msg);
+            if (msg.startsWith("Domain name")) {
+                alerts.push(`${new URL(url).pathname} ${msg}`);
             }
         }
         return new Response("ok");
     };
-    const webhook = {
-        name: "Due",
-        type: "webhook",
-        httpMethod: "post",
-        webhookContentType: "json",
-        webhookURL: "http://hook.test/due",
+    const addNotification = async (name: string) => {
+        const config = {
+            name,
+            type: "webhook",
+            httpMethod: "post",
+            webhookContentType: "json",
+            webhookURL: `http://hook.test/${name}`,
+        };
+        return number(record(await client.request("addNotification", config, null)).id);
     };
-    const notification = record(await client.request("addNotification", webhook, null));
-    const reply = record(
-        await client.request(
-            "add",
-            monitorPayload({
-                interval: 3600,
-                type: "http",
-                url: `http://${domain}/`,
-                domainExpiryNotification: true,
-                notificationIDList: { [number(notification.id)]: true },
-            })
-        )
-    );
-    const id = number(reply.monitorID);
-    const beatCount = () => server.query("SELECT id FROM heartbeat WHERE monitor_id = ?", id).length;
-    const first = `Domain name ${domain} will expire in 5 days`;
-    const recorded = () => server.row("SELECT days FROM notification_sent_history")?.days;
-    await until(() => recorded() === 7, "the first alert was not recorded");
+    const addMonitor = async (...notifications: Array<number>) => {
+        const values = {
+            interval: 3600,
+            type: "http",
+            url: `http://${domain}/`,
+            domainExpiryNotification: true,
+            notificationIDList: Object.fromEntries(notifications.map((id) => [id, true])),
+        };
+        return number(record(await client.request("add", monitorPayload(values))).monitorID);
+    };
+    const alert = (name: string, days: number) => `/${name} Domain name ${domain} will expire in ${days} days`;
+    const recorded = () => server.query("SELECT type, days FROM notification_sent_history ORDER BY id");
+    const ownBeats = (id: number) => server.query("SELECT id FROM heartbeat WHERE monitor_id = ?", id).length;
 
-    const before = beatCount();
+    const shared = await addNotification("shared");
+    const original = await addMonitor(shared);
+    await until(() => recorded().length === 1, "the first alert was not recorded");
+    const later = await addNotification("later");
+    const id = await addMonitor(shared, later);
+    await until(() => recorded().length === 2, "the alert of the second notification was not recorded");
+    const sent = [alert("shared", 5), alert("later", 5)];
+    const marks = [
+        { type: `domain:${domain}:${shared}`, days: 7 },
+        { type: `domain:${domain}:${later}`, days: 7 },
+    ];
+
+    expect(await client.request("clearEvents", id)).toEqual({ ok: true });
+    expect(await client.request("clearHeartbeats", id)).toEqual({ ok: true });
+    expect(await client.request("clearStatistics")).toEqual({ ok: true });
+    expect(await client.request("deleteMonitor", original, false)).toMatchObject({ ok: true });
+    const before = ownBeats(id);
     await server.restart();
-    await until(() => beatCount() > before, "no beat after the restart");
-    expect([lookups, alerts]).toEqual([1, [first]]);
+    await until(() => ownBeats(id) > before, "no beat after the restart");
+    expect([lookups, alerts, recorded()]).toEqual([1, sent, marks]);
 
     eventDate = daysAhead(10);
     await server.restart(() => {
@@ -75,6 +89,8 @@ test("a domain close to expiry is looked up once a day and alerts once, also aft
         database.run("UPDATE domain_expiry SET last_check = '2026-01-01 00:00:00.000' WHERE domain = ?", [domain]);
         database.close();
     });
-    await until(() => alerts.length > 1, "the alert after the renewal did not arrive");
-    expect([lookups, alerts]).toEqual([2, [first, `Domain name ${domain} will expire in 10 days`]]);
+    await until(() => alerts.length > 3, "the alerts after the renewal did not arrive");
+    expect([lookups, alerts.length]).toEqual([2, 4]);
+    expect(alerts.slice(0, 2)).toEqual(sent);
+    expect(new Set(alerts.slice(2))).toEqual(new Set([alert("shared", 10), alert("later", 10)]));
 });

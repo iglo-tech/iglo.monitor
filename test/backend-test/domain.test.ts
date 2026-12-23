@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { describe, test, expect, beforeAll, afterAll, beforeEach, spyOn } from "bun:test";
 import DomainExpiry from "@/server/model/domain_expiry";
+import { log } from "@/server/logger";
 import startMockWebhook from "./notification-providers/mock-webhook";
 import TestDB from "../mock-testdb";
 import { Settings } from "@/server/settings";
@@ -27,6 +28,15 @@ let fetchSpy;
 const daysAhead = (days) => new Date(Date.now() + (days + 0.5) * 86_400_000).toISOString();
 const stored = (date) => testDb.store.isoDateTimeMillis(date);
 const history = () => testDb.store.getAll("SELECT type, monitor_id, days FROM notification_sent_history ORDER BY id");
+
+/** Waits until the history has `count` alerts, and returns their types. */
+const recordedTypes = async (count) => {
+    const end = performance.now() + 2000;
+    while ((await history()).length < count && performance.now() < end) {
+        await Bun.sleep(5);
+    }
+    return (await history()).map(({ type }) => type);
+};
 
 async function answerFromRecords(input, init) {
     const url = new URL(input instanceof Request ? input.url : input);
@@ -452,9 +462,16 @@ describe("Domain Expiry", () => {
 
         test("alerts once when monitors of one domain are checked at the same time", async () => {
             registrations.set(domain, daysAhead(5));
-            await Promise.all([check(), check(), check()]);
-            await check();
+            const errors = spyOn(log, "error");
+            try {
+                await Promise.all([check([first], 1), check([first], 2), check([first], 3)]);
+                await check([first], 2);
+                expect(errors).not.toHaveBeenCalled();
+            } finally {
+                errors.mockRestore();
+            }
             expect([lookups, alerts]).toEqual([[domain], [5]]);
+            expect(await history()).toHaveLength(1);
         });
 
         test("keeps an alert recorded that is sent during a lookup", async () => {
@@ -511,6 +528,112 @@ describe("Domain Expiry", () => {
             registrations.set(domain, daysAhead(5));
             await Promise.all([check([first], 1), check([second], 2), check([first, second], 3)]);
             expect(recipients.toSorted()).toEqual(["first", "second"]);
+        });
+
+        test("does not let a notification that hangs delay the others or block its own next attempt", async () => {
+            registrations.set(domain, daysAhead(5));
+            const answers = [];
+            send = async (to) => {
+                if (to === "first") {
+                    const answer = Promise.withResolvers();
+                    answers.push(answer);
+                    await answer.promise;
+                }
+            };
+            const checks = [check([first, second])];
+            expect(await recordedTypes(1)).toEqual([`domain:${domain}:2`]);
+            await check([first, second]);
+            expect(recipients).toEqual(["first", "second"]);
+
+            const clock = spyOn(Date, "now").mockReturnValue(Date.now() + 61 * 60_000);
+            const errors = spyOn(log, "error");
+            try {
+                checks.push(check([first, second]));
+                while (answers.length < 2) {
+                    await Bun.sleep(5);
+                }
+                for (const { resolve } of answers) {
+                    resolve();
+                }
+                await Promise.all(checks);
+                expect(errors).not.toHaveBeenCalled();
+            } finally {
+                clock.mockRestore();
+                errors.mockRestore();
+            }
+            expect(recipients).toEqual(["first", "second", "first"]);
+            expect(await recordedTypes(2)).toEqual([`domain:${domain}:2`, `domain:${domain}:1`]);
+        });
+
+        test("treats every spelling of a domain as one", async () => {
+            registrations.set("xn--mnchen-3ya.com", daysAhead(5));
+            const messages = [];
+            const collecting = { get: async () => ({ send: async (_, msg) => messages.push(msg) }) };
+            const hosts = [
+                "münchen.com",
+                "www.MÜNCHEN.com",
+                "xn--mnchen-3ya.com",
+                "XN--MNCHEN-3YA.COM.",
+                "mu\u0308nchen.com",
+            ];
+            for (const [index, hostname] of hosts.entries()) {
+                const supported = await DomainExpiry.checkSupport({ type: "ping", hostname }, settings);
+                expect(supported).toEqual({ domain: "xn--mnchen-3ya.com", tld: "com" });
+                await DomainExpiry.checkExpiry(supported.domain, testDb.store, settings);
+                await DomainExpiry.sendNotifications(
+                    collecting,
+                    settings,
+                    testDb.store,
+                    supported.domain,
+                    [first],
+                    index
+                );
+            }
+            expect(lookups).toEqual(["xn--mnchen-3ya.com"]);
+            expect(messages).toEqual(["Domain name münchen.com will expire in 5 days"]);
+        });
+
+        test("shares the history with certificate alerts without touching them", async () => {
+            const monitor = testDb.store.hydrateModel("monitor", { id: 1, name: "Site", url: "https://site.test" });
+            const certificateAlert = async () => {
+                await monitor.sendCertNotificationByTargetDays(
+                    "site.test",
+                    "server",
+                    5,
+                    7,
+                    [first],
+                    certificates,
+                    testDb.store
+                );
+            };
+            let certificateAlerts = 0;
+            const certificates = { get: async () => ({ send: async () => certificateAlerts++ }) };
+            const domainRow = { type: `domain:${domain}:1`, monitor_id: 1, days: 7 };
+            const certificateRow = { type: "certificate", monitor_id: 1, days: 7 };
+
+            registrations.set(domain, daysAhead(5));
+            await check([first], 1);
+            await certificateAlert();
+            await certificateAlert();
+            expect(certificateAlerts).toBe(1);
+            expect(await history()).toEqual([domainRow, certificateRow]);
+
+            registrations.set(domain, daysAhead(300));
+            await dayPasses();
+            await check([first], 1);
+            expect(await history()).toEqual([certificateRow]);
+
+            registrations.set(domain, daysAhead(5));
+            await dayPasses();
+            await check([first], 1);
+            await testDb.store.exec("PRAGMA foreign_keys = OFF");
+            try {
+                await monitor.updateTlsInfo({ certInfo: { fingerprint256: "old" } }, testDb.store);
+                await monitor.updateTlsInfo({ certInfo: { fingerprint256: "new" } }, testDb.store);
+            } finally {
+                await testDb.store.exec("PRAGMA foreign_keys = ON");
+            }
+            expect(await history()).toEqual([domainRow]);
         });
 
         test("tries a refused alert again after an hour, without repeating the accepted one", async () => {

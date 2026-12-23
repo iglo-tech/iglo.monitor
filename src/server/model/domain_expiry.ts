@@ -7,6 +7,7 @@ import rdapDnsDataFallback from "@/server/assets/rdap-dns.json" with { type: "js
 import { sendNotification } from "@/server/notification-provider-registry";
 import TranslatableError from "@/server/translatable-error";
 import dayjs from "dayjs";
+import { domainToASCII, domainToUnicode } from "node:url";
 
 /**
  * Find the RDAP server for a given TLD
@@ -140,10 +141,13 @@ async function getRdapDomainExpiryDate(domain, settings) {
 
 /** RDAP servers correct a date by up to a time zone, while a renewal normally adds a year. */
 const LARGEST_CORRECTION_DAYS = 1;
-const RETRY_REFUSED_ALERT_MS = 60 * 60 * 1000;
+const RETRY_ALERT_MS = 60 * 60 * 1000;
 
-/** The `type` of the alerts of a domain in `notification_sent_history`, followed by the ID of the notification. */
-const sentAlertType = (domainName) => `domain:${domainName}:`;
+/**
+ * The `type` of a domain alert in `notification_sent_history`, a table shared with the certificate alerts.
+ * Without a notification ID, it is the prefix of all alerts of the domain.
+ */
+const sentAlertType = (domainName, notificationID = "") => `domain:${domainName}:${notificationID}`;
 
 class DomainExpiry extends SQLiteModel {
     /**
@@ -201,7 +205,8 @@ class DomainExpiry extends SQLiteModel {
         }
 
         return {
-            domain: tld.domain,
+            // One name for both spellings of an international domain. tldts handles case and a trailing dot.
+            domain: tld.domain && (domainToASCII(tld.domain) || tld.domain),
             tld: rootTld,
         };
     }
@@ -336,44 +341,41 @@ class DomainExpiry extends SQLiteModel {
         }
         const targetDays = Math.min(...reachedDays);
 
-        // When each alert may be tried again: never while it is being sent, and an hour after it was refused.
-        const nextAttempts = (settings.domainExpiryNextAttempts ||= new Map());
-        for (const notification of notificationList) {
-            const type = `${sentAlertType(domainName)}${notification.id}`;
-            if (Date.now() < (nextAttempts.get(type) ?? 0)) {
-                continue;
-            }
-            nextAttempts.set(type, Infinity);
-            let nextAttempt = 0;
-            try {
-                const sent = await store.getRow(
-                    "SELECT id FROM notification_sent_history WHERE type = ? AND days <= ?",
-                    [type, targetDays]
-                );
-                if (sent) {
-                    continue;
-                }
-                nextAttempt = Date.now() + RETRY_REFUSED_ALERT_MS;
-                await sendNotification(
-                    providerRegistry,
-                    JSON.parse(notification.config),
-                    `Domain name ${domainName} will expire in ${daysRemaining} days`
-                );
-                await store.exec("INSERT INTO notification_sent_history (type, monitor_id, days) VALUES (?, ?, ?)", [
-                    type,
+        await Promise.all(
+            notificationList.map((notification) =>
+                DomainExpiry.#sendOnce(providerRegistry, settings, store, notification, {
+                    type: sentAlertType(domainName, notification.id),
                     monitorID,
                     targetDays,
-                ]);
-                nextAttempt = 0;
-            } catch (e) {
-                log.error("domain_expiry", `Cannot send domain notification to ${notification.name}:`, e);
-            } finally {
-                if (nextAttempt) {
-                    nextAttempts.set(type, nextAttempt);
-                } else {
-                    nextAttempts.delete(type);
-                }
+                    message: `Domain name ${domainToUnicode(domainName) || domainName} will expire in ${daysRemaining} days`,
+                })
+            )
+        );
+    }
+
+    /** An alert that is being sent or was refused is not tried again for an hour. */
+    static async #sendOnce(providerRegistry, settings, store, notification, { type, monitorID, targetDays, message }) {
+        const nextAttempts = (settings.domainExpiryNextAttempts ||= new Map());
+        if (Date.now() < (nextAttempts.get(type) ?? 0)) {
+            return;
+        }
+        nextAttempts.set(type, Date.now() + RETRY_ALERT_MS);
+        try {
+            const sent = await store.getRow("SELECT id FROM notification_sent_history WHERE type = ? AND days <= ?", [
+                type,
+                targetDays,
+            ]);
+            if (!sent) {
+                await sendNotification(providerRegistry, JSON.parse(notification.config), message);
+                // An attempt that took over an hour can end after the next one.
+                await store.exec(
+                    "INSERT INTO notification_sent_history (type, monitor_id, days) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+                    [type, monitorID, targetDays]
+                );
             }
+            nextAttempts.delete(type);
+        } catch (e) {
+            log.error("domain_expiry", `Cannot send domain notification to ${notification.name}:`, e);
         }
     }
 }
