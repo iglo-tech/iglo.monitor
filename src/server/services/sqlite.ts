@@ -12,7 +12,7 @@ export class SqliteError extends Schema.TaggedError<SqliteError>()("SqliteError"
 
 const toSqliteError = (cause: unknown) => new SqliteError({ message: errorMessage(cause), cause });
 
-/** Access to `kuma.db`. A row that does not match its schema is a defect: we own the database schema. */
+/** Access to `kuma.db`. A row that does not match its schema is a defect, so name only columns that the database guarantees. */
 export class Sqlite extends Context.Service<
     Sqlite,
     {
