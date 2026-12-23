@@ -42,6 +42,7 @@ const cases: Array<[string, Arguments, Record<string, string>, Partial<AppConfig
     ],
     ["another value of that variable as off", {}, { IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC: "true" }, {}],
     ["a port that ends in letters", { port: "80x" }, {}, { port: 80 }],
+    ["port 0, which lets the system choose", { port: "0" }, { PORT: "81" }, { port: 0 }],
     ["a port without a value as not set", { port: true }, { PORT: "81" }, { port: 81 }],
     ["DATA_DIR before the argument", { "data-dir": "a" }, { DATA_DIR: "b" }, { dataDir: "b" }],
     ["empty variables as not set", {}, { DATA_DIR: "", TZ: "", IGLO_MONITOR_IS_CONTAINER: "" }, {}],

@@ -40,7 +40,7 @@ Importing `{ Effect } from "effect"` loads every module, which costs memory and 
 - [`app-runtime.ts`](../src/server/app-runtime.ts) is the only composition root: one `ManagedRuntime`. Add new layers
   there. Nothing else calls `ManagedRuntime.make`.
 - [`app-lifecycle.ts`](../src/server/app-lifecycle.ts) runs the process: see [exit codes](#exit-codes).
-- The layers are built **before** the server creates its data directory and opens and migrates the database. Until #110
+- The layers are built **before** the server creates its data directory (`DataDirectory.create`) and opens and migrates the database. Until #110
   moves the connection into a layer, a layer must not query `kuma.db` while it is built, nor start work that does.
 - **Promise code calling Effect:** pass it the `AppRuntime` and call
   `runtime.runPromise(DataRetention.use((retention) => retention.clearOldData))`. Do this only at the edge that is not
@@ -192,9 +192,20 @@ Reconsider it when the Promise store is gone (#112, #114, #115).
 
 ## Config
 
-Read configuration with `Config` (`Config.Port("IGLO_MONITOR_PORT")`, `Config.Redacted(...)` for secrets) while a layer
-is built, never with `process.env` in a method. #111 adds the config service that also reads command-line arguments.
-Until then, take an existing value from the composition root.
+[`AppConfig`](../src/server/services/app-config.ts) holds every argument and variable that the server reads. It is built
+once, when the server starts, and nothing reads `process.env` after that. Add a new value there with `Config`, keep a
+secret in `Redacted`, and take the service as a dependency. Modules that are not rewritten yet find the same values in
+`server.config` and the paths of [`DataDirectory`](../src/server/services/data-directory.ts) in `server.dataPaths`.
+
+These reads stay outside:
+
+| Read                                                                         | Reason                                                                                                       |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `NODE_ENV` in `runtime-flags.ts`                                             | The build replaces the literal. `Config` would let the environment open the `/_e2e` routes of the executable |
+| The defaults set in `runtime-flags.ts`                                       | Child processes inherit them                                                                                 |
+| `process-helper.ts`                                                          | Passes the environment on to child processes                                                                 |
+| `logger.ts`, `time-logger.ts`                                                | Until the logging part of #111                                                                               |
+| Windows browser paths, `notification_proxy`, the test hooks of `tls-cert.ts` | Until the rewrite of these modules (#113, #117)                                                              |
 
 ## Logging
 

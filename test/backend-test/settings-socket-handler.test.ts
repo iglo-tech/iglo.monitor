@@ -1,3 +1,5 @@
+import { defaultAppConfig } from "@/../test/app-config";
+import { dataPathsIn } from "@/server/services/data-directory";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -53,7 +55,7 @@ test("turning authentication on disconnects the account's other clients, even if
     cleanups.push(() => settings.stopCacheCleaner());
     await store.exec("INSERT INTO setting (key, value, type) VALUES ('disableAuth', 'true', 'general')");
 
-    const server = new IgloMonitorServer(store, settings);
+    const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));
     const realtime = new BunRealtimeAdapter(server, settings);
     const io: Adapter = realtime;
     Object.assign(server, { io });
