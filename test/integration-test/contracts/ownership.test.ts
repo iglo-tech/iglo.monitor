@@ -35,7 +35,11 @@ beforeAll(async () => {
     for (const [event, ...args] of rows) {
         expect(await admin.request(event, ...args)).toMatchObject({ ok: true });
     }
+    // The list follows its reply, and the statistics can arrive after the answer to the push. A test below expects silence.
+    await admin.next(0, "apiKeyList", ([keys]) => Array.isArray(keys) && keys.some((key) => record(key).active === 0));
+    const mark = admin.mark();
     await fetch(`${server.url}/api/push/admin?msg=hello`);
+    await admin.next(mark, "uptime", ([, period]) => period === "1y");
     other = await server.connectOtherAccount();
 });
 
@@ -98,13 +102,12 @@ test("an event about a row of another account changes nothing and tells its owne
         ["add", refused(expect.any(String)), [monitorPayload({ proxyId: 1 })]],
     ];
     const stored = server.dump();
-    const mark = admin.mark();
+    const mark = await admin.settle();
     for (const [event, reply, args = sessionEvents[event].args] of cases) {
         expect({ event, reply: await other.request(event, ...args) }).toEqual({ event, reply });
         expect({ event, stored: server.dump() }).toEqual({ event, stored });
     }
-    // The admin's socket is answered after everything that was sent to it before.
-    await admin.request("needSetup");
+    await admin.settle();
     expect(admin.since(mark)).toEqual([]);
 });
 
@@ -151,7 +154,7 @@ test("changes and heartbeats are sent only to the account that owns the row", as
     expect(again.since(0, "heartbeatList")).toHaveLength(2);
     expect(await other.request("deleteMonitor", id)).toMatchObject({ ok: true });
     await other.next(before, "deleteMonitorFromList");
-    await admin.request("needSetup");
+    await admin.settle();
     expect(admin.since(mark)).toEqual([]);
 });
 

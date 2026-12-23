@@ -1,4 +1,4 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
+import { expect, onTestFinished, setDefaultTimeout, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,6 +11,7 @@ setDefaultTimeout(60_000);
 // This check looks inside the server, so it is not part of the contract suite.
 test("a socket gets one listener for every event, also after a login", async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-registrations-"));
+    onTestFinished(() => fs.rmSync(directory, { recursive: true, force: true }));
     const file = path.join(directory, "registrations");
     const { server } = await ContractServer.startWithAdmin({
         env: {
@@ -18,7 +19,7 @@ test("a socket gets one listener for every event, also after a login", async () 
             TEST_REGISTRATIONS: file,
         },
     });
-    try {
+    await server.during(async () => {
         const sockets = new Map<string, Array<string>>();
         for (const line of fs.readFileSync(file, "utf8").trim().split("\n")) {
             const [id, event] = line.split(" ");
@@ -26,8 +27,5 @@ test("a socket gets one listener for every event, also after a login", async () 
         }
         const expected = [...Object.keys(sessionEvents), ...openEvents, "disconnect"].sort();
         expect([...sockets.values()]).toEqual([expected]);
-    } finally {
-        await server.dispose();
-        fs.rmSync(directory, { recursive: true, force: true });
-    }
+    });
 });

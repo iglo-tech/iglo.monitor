@@ -44,7 +44,7 @@ function frameProblem(frame: unknown) {
         return "it is not an object";
     }
     const { type, event, args, id, message } = frame;
-    const fields = frameFields.get(String(type));
+    const fields = typeof type === "string" ? frameFields.get(type) : undefined;
     if (!fields) {
         return "its type is unknown";
     }
@@ -279,6 +279,16 @@ export class Client {
         return this.events.length;
     }
 
+    /**
+     * Waits until this client has received everything that the server sent it so far, and returns the position
+     * after it. Answers to HTTP requests and to other clients say nothing about this connection, so call this
+     * before a check for the exact events, or for none, that follow something done through another connection.
+     */
+    async settle() {
+        await this.request("needSetup");
+        return this.mark();
+    }
+
     since(mark: number, ...names: Array<string>) {
         return this.events.slice(mark).filter(({ event }) => names.length === 0 || names.includes(event));
     }
@@ -336,8 +346,7 @@ export class ContractServer {
         try {
             await server.boot();
         } catch (error) {
-            await server.dispose();
-            throw error;
+            return server.#fail(error);
         }
         return server;
     }
@@ -354,8 +363,7 @@ export class ContractServer {
             await client.login();
             return { server, client };
         } catch (error) {
-            await server.dispose();
-            throw error;
+            return server.#fail(error);
         }
     }
 
@@ -473,11 +481,30 @@ export class ContractServer {
         await this.#process?.exited;
         await this.outbound.stop();
         fs.rmSync(this.dataDir, { recursive: true, force: true });
-        for (const client of this.#clients) {
-            client.checkFrames();
-            if (client.errors.length > 0) {
-                throw new Error(`The server sent errors that no test expects: ${JSON.stringify(client.errors)}`);
-            }
+        const problems = this.#clients.flatMap((client) => [
+            ...client.problems,
+            ...client.errors.map((error) => `The server sent an error that no test expects: ${JSON.stringify(error)}`),
+        ]);
+        if (problems.length > 0) {
+            throw new Error(problems.join("\n"));
         }
+    }
+
+    /** Runs `work`, then disposes of the server, also when `work` fails. */
+    async during<T>(work: () => Promise<T>) {
+        let result: T;
+        try {
+            result = await work();
+        } catch (error) {
+            return this.#fail(error);
+        }
+        await this.dispose();
+        return result;
+    }
+
+    /** Disposes of the server and throws `failure`. If that fails too, both errors are reported. */
+    async #fail(failure: unknown): Promise<never> {
+        const [disposal] = await Promise.allSettled([this.dispose()]);
+        throw disposal.status === "rejected" ? new AggregateError([failure, disposal.reason]) : failure;
     }
 }

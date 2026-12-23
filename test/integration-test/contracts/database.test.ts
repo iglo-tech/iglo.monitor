@@ -51,19 +51,17 @@ const version = (server: ContractServer) =>
 
 test("a fresh kuma.db has the pinned tables, columns, keys and indexes", async () => {
     const server = await ContractServer.start();
-    try {
+    await server.during(async () => {
         expect(schema(server)).toMatchSnapshot();
         expect(version(server)).toBe("4");
         expect(server.query("PRAGMA integrity_check")).toEqual([{ integrity_check: "ok" }]);
         expect(server.query("PRAGMA journal_mode")).toEqual([{ journal_mode: "wal" }]);
-    } finally {
-        await server.dispose();
-    }
+    });
 });
 
 test("a column that the application does not know stops every edit of its table", async () => {
     const { server, client } = await ContractServer.startWithAdmin();
-    try {
+    await server.during(async () => {
         const reply = record(await client.request("addTag", { name: "before", color: "#000000" }));
         await server.restart(() => write(server.databasePath, (database) => database.run("ALTER TABLE tag ADD note")));
         const next = await server.connect();
@@ -74,9 +72,7 @@ test("a column that the application does not know stops every edit of its table"
             msg: "Refusing to store unknown column tag.note",
         });
         expect(server.query("SELECT name, note FROM tag")).toEqual([{ name: "before", note: null }]);
-    } finally {
-        await server.dispose();
-    }
+    });
 });
 
 const now = new Date();
@@ -238,7 +234,7 @@ describe("an Uptime Kuma database", () => {
                     before = dumpSeed(databasePath);
                 },
             });
-            try {
+            await server.during(async () => {
                 const upgraded = server.dump();
                 expect(version(server)).toBe("4");
                 expect(server.query("PRAGMA foreign_key_check")).toEqual([]);
@@ -299,9 +295,7 @@ describe("an Uptime Kuma database", () => {
                 expect(changes(used, server.dump())).toEqual({});
                 const again = await server.connect();
                 await again.login();
-            } finally {
-                await server.dispose();
-            }
+            });
         });
     }
 });
@@ -313,7 +307,7 @@ const dropFailure = "DROP TRIGGER contract_failure";
 
 test("an upgrade that fails halfway leaves the data as it was, and works on the next start", async () => {
     const server = await ContractServer.prepare({ seed: (databasePath) => seed(databasePath, "2.4") });
-    try {
+    await server.during(async () => {
         const config = () => server.query("SELECT config FROM notification WHERE id = 1");
         const before = config();
         // Upgrade 003 changes the configurations first, then these rows, and drops the columns last.
@@ -328,14 +322,12 @@ test("an upgrade that fails halfway leaves the data as it was, and works on the 
         expect(version(server)).toBe("4");
         expect(record(JSON.parse(string(config()[0].config)))).toMatchObject({ resendInterval: 5 });
         expect(server.row("SELECT * FROM monitor WHERE id = 1")).not.toHaveProperty("resend_interval");
-    } finally {
-        await server.dispose();
-    }
+    });
 });
 
 test("a change that fails halfway stores nothing", async () => {
     const { server, client } = await ContractServer.startWithAdmin();
-    try {
+    await server.during(async () => {
         for (const pushToken of ["first", "second"]) {
             await client.request("add", monitorPayload({ type: "push", pushToken, interval: 3600 }));
             await fetch(`${server.url}/api/push/${pushToken}`);
@@ -373,24 +365,23 @@ test("a change that fails halfway stores nothing", async () => {
         // The server is still able to write.
         expect(await client.request("clearStatistics")).toEqual({ ok: true });
         expect(server.query("SELECT * FROM heartbeat")).toEqual([]);
-    } finally {
-        await server.dispose();
-    }
+    });
 });
+
+const columnNames = (server: ContractServer) =>
+    Object.entries(schema(server)).flatMap(([table, { columns }]) =>
+        columns.map((column) => `${table}.${column.split(" ")[0]}`)
+    );
 
 test("an upgraded database has every table and column of a fresh one", async () => {
     const [fresh, upgraded] = await Promise.all([
         ContractServer.start(),
         ContractServer.start({ seed: (databasePath) => seed(databasePath, "2.0") }),
     ]);
-    try {
-        const columnNames = (server: ContractServer) =>
-            Object.entries(schema(server)).flatMap(([table, { columns }]) =>
-                columns.map((column) => `${table}.${column.split(" ")[0]}`)
-            );
-        const names = new Set(columnNames(upgraded));
-        expect(columnNames(fresh).filter((column) => !names.has(column))).toEqual([]);
-    } finally {
-        await Promise.all([fresh.dispose(), upgraded.dispose()]);
-    }
+    await fresh.during(() =>
+        upgraded.during(async () => {
+            const names = new Set(columnNames(upgraded));
+            expect(columnNames(fresh).filter((column) => !names.has(column))).toEqual([]);
+        })
+    );
 });

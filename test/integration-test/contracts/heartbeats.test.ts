@@ -92,18 +92,28 @@ describe("the push route", () => {
 
     test("sends uptime and average ping after a beat", async () => {
         const id = await add({ type: "push", pushToken: "stats" });
-        for (const query of ["?ping=10", "?ping=20", "?status=down"]) {
+        const start = await client.settle();
+        for (const query of ["?ping=10", "?ping=20", "?status=down", "?ping=30.126"]) {
+            const mark = client.mark();
             await push("stats", query);
+            // The answer and the events use different connections: the events can arrive after the answer.
+            await client.next(mark, "uptime", ([monitor, period]) => monitor === id && period === "1y");
         }
-        const mark = client.mark();
-        await push("stats", "?ping=30.126");
-        await client.next(mark, "uptime", ([monitor, period]) => monitor === id && period === "1y");
-        expect(client.since(mark, "avgPing", "uptime")).toEqual([
-            { event: "avgPing", args: [id, 20.04] },
-            { event: "uptime", args: [id, 24, 0.75] },
-            { event: "uptime", args: [id, 720, 0.75] },
-            { event: "uptime", args: [id, "1y", 0.75] },
-        ]);
+        await client.settle();
+        const expected = [
+            [10, 1],
+            [15, 1],
+            [15, 2 / 3],
+            [20.04, 0.75],
+        ];
+        expect(client.since(start, "avgPing", "uptime")).toEqual(
+            expected.flatMap(([averagePing, uptime]) => [
+                { event: "avgPing", args: [id, averagePing] },
+                { event: "uptime", args: [id, 24, uptime] },
+                { event: "uptime", args: [id, 720, uptime] },
+                { event: "uptime", args: [id, "1y", uptime] },
+            ])
+        );
         const statistics = { up: 3, down: 1, ping_min: 10, ping_max: 30.126, extras: null };
         for (const table of ["stat_minutely", "stat_hourly", "stat_daily"]) {
             const rows = server.query(`SELECT * FROM ${table} WHERE monitor_id = ?`, id);

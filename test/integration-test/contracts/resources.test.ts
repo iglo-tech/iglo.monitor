@@ -23,7 +23,7 @@ async function withList(
     action: () => Promise<Exchange>,
     order: "list first" | "reply first" = "list first"
 ) {
-    const secondMark = secondSession.mark();
+    const secondMark = await secondSession.settle();
     const { reply: value, before, position } = await action();
     const reply = record(value);
     const early = before.filter(({ event }) => event === name);
@@ -348,7 +348,8 @@ test("cloudflared reports its state, starts with a stored token, and stops with 
     const other = await server.connect();
     await other.login();
 
-    let mark = client.mark();
+    // The login is announced to the other sessions of the user, too.
+    let mark = await client.settle();
     client.send("cloudflared_join");
     expect(await client.next(mark, "cloudflared_installed")).toEqual([true]);
     await client.next(mark, "cloudflared_token");
@@ -360,7 +361,7 @@ test("cloudflared reports its state, starts with a stored token, and stops with 
     ]);
 
     mark = client.mark();
-    const otherMark = other.mark();
+    const otherMark = await other.settle();
     client.send("cloudflared_start", "contract-token");
     await client.next(mark, "cloudflared_errorMessage");
     expect(client.since(mark, ...tunnel)).toEqual([
@@ -384,6 +385,7 @@ test("cloudflared reports its state, starts with a stored token, and stops with 
         { event: "cloudflared_message", args: ["Stopped cloudflared"] },
     ]);
     expect(unanswered).toEqual([]);
+    await other.settle();
     expect(other.since(otherMark, ...tunnel)).toEqual([]);
 
     client.send("cloudflared_removeToken");
