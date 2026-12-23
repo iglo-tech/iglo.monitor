@@ -271,9 +271,12 @@ export function authSocketHandler(
         const userID = socket.userID;
         const sessionID = socket.sessionID;
         await User.revokeSession(store, sessionID, userID);
-        for (const connectedSocket of io.sockets.sockets.values()) {
-            if (connectedSocket !== socket && connectedSocket.sessionID === sessionID) {
-                connectedSocket.disconnect();
+        // Clients that are logged out, or logged in with authentication turned off, have no session.
+        if (typeof sessionID === "string") {
+            for (const connectedSocket of io.sockets.sockets.values()) {
+                if (connectedSocket !== socket && connectedSocket.sessionID === sessionID) {
+                    connectedSocket.disconnect();
+                }
             }
         }
         socket.leave(userID);

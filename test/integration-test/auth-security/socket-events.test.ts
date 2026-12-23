@@ -101,3 +101,65 @@ test("getWebpushVapidPublicKey needs a login and creates one key pair", async ()
 
     expect(await visitor.request("getWebpushVapidPublicKey")).toEqual(notLoggedIn);
 }, 60_000);
+
+type Client = Awaited<ReturnType<typeof connectRealtime>>;
+
+/** Sends an event and resolves to its reply, or to "closed" when the server disconnects the client instead. */
+function replyOrClosed({ socket, request }: Client, event: string, ...args: Array<unknown>) {
+    if (socket.readyState !== WebSocket.OPEN) {
+        return Promise.resolve("closed");
+    }
+    const closed = new Promise<string>((resolve) => {
+        socket.addEventListener("close", () => resolve("closed"), { once: true });
+    });
+    return Promise.race([request(event, ...args), closed]);
+}
+
+test("logout without a session leaves other logged-out clients connected", async () => {
+    const { port, visitor, admin } = await start();
+    const bystander = await connectRealtime(port, undefined);
+
+    await visitor.request("logout");
+    expect(await replyOrClosed(bystander, "needSetup")).toBe(false);
+    expect(await replyOrClosed(admin, "getTags")).toMatchObject({ ok: true });
+    expect(await replyOrClosed(visitor, "needSetup")).toBe(false);
+}, 60_000);
+
+test("logout without a session does not interrupt a login", async () => {
+    const { port, visitor, credentials } = await start();
+    const loggingIn = await connectRealtime(port, undefined);
+    const [login] = await Promise.all([
+        replyOrClosed(loggingIn, "login", credentials),
+        visitor.request("logout"),
+        visitor.request("logout"),
+    ]);
+    expect(login).toMatchObject({ ok: true });
+    expect(await replyOrClosed(loggingIn, "getTags")).toMatchObject({ ok: true });
+}, 60_000);
+
+test("logout with authentication turned off affects only the client itself", async () => {
+    const { port, admin, credentials } = await start();
+    expect(await admin.request("setSettings", { disableAuth: true }, credentials.password)).toMatchObject({ ok: true });
+    const first = await connectRealtime(port, undefined);
+    const second = await connectRealtime(port, undefined);
+    expect(await first.request("getTags")).toMatchObject({ ok: true });
+
+    await first.request("logout");
+    expect(await replyOrClosed(second, "getTags")).toMatchObject({ ok: true });
+    expect(await replyOrClosed(admin, "getTags")).toMatchObject({ ok: true });
+    expect(await replyOrClosed(first, "getTags")).toEqual(notLoggedIn);
+}, 60_000);
+
+test("logout closes the other sockets of the same session only", async () => {
+    const { port, visitor, admin, credentials } = await start();
+    const first = await connectRealtime(port, undefined);
+    const second = await connectRealtime(port, undefined);
+    const { token } = await first.request("login", credentials);
+    expect(await second.request("loginByToken", token)).toEqual({ ok: true });
+
+    await first.request("logout");
+    expect(await replyOrClosed(second, "getTags")).toBe("closed");
+    expect(await replyOrClosed(first, "getTags")).toEqual(notLoggedIn);
+    expect(await replyOrClosed(admin, "getTags")).toMatchObject({ ok: true });
+    expect(await replyOrClosed(visitor, "needSetup")).toBe(false);
+}, 60_000);
