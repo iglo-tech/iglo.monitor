@@ -1,5 +1,7 @@
 -- SQLite schema of Uptime Kuma 2.1.1–2.3.2, dumped after running that release's own
 -- template database, legacy patches and Knex migrations.
+-- To regenerate, copy the release's db/kuma.db, apply db/old_migrations in the order of server/database.js, run
+-- knex migrate.latest on db/knex_migrations, then dump sqlite_master.sql (tables first, then indexes, each by name).
 PRAGMA foreign_keys = OFF;
 CREATE TABLE [api_key] (
     [id] INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,

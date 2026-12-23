@@ -678,6 +678,25 @@ describe("SQLite store", () => {
         expect(await store.getAll("SELECT * FROM notification")).toEqual(before);
     });
 
+    test("export omits columns whose name starts with two underscores", async () => {
+        await store.exec("ALTER TABLE notification ADD COLUMN __internal TEXT");
+        await store.exec("ALTER TABLE proxy ADD COLUMN __internal TEXT");
+        await store.exec("INSERT INTO notification (name, config, __internal) VALUES ('hook', '{}', 'private')");
+        await store.exec(
+            "INSERT INTO proxy (user_id, protocol, host, port, auth, __internal) VALUES (1, 'http', '127.0.0.1', 8080, 0, 'private')"
+        );
+
+        for (const [table, visible] of [
+            ["notification", { name: "hook" }],
+            ["proxy", { host: "127.0.0.1" }],
+        ] as const) {
+            const loaded = (await store.findOne(table))!;
+            expect(loaded.__internal).toBe("private");
+            expect(loaded.export()).toMatchObject(visible);
+            expect(loaded.export()).not.toHaveProperty("__internal");
+        }
+    });
+
     test("registered model serializers preserve stored identifiers", () => {
         expect(store.hydrateModel("tag", { id: 7, name: "monitor_name", color: "#D97706" }).toJSON()).toEqual({
             id: 7,

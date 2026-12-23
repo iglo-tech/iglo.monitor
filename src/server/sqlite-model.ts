@@ -25,7 +25,7 @@ class SQLiteModel {
     export() {
         const result: Record<string, unknown> = {};
         for (const [key, value] of Object.entries(this)) {
-            if (typeof value !== "function") {
+            if (!key.startsWith("__") && typeof value !== "function") {
                 result[key] = value;
             }
         }
