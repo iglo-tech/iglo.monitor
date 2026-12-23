@@ -92,7 +92,9 @@ test("a stored loop does not block the server, and its monitors can be edited an
         [d, e],
         [e, c],
     ];
+    let lastBeat = 0;
     const restart = server.restart(() => {
+        lastBeat = number(server.row("SELECT max(id) AS id FROM heartbeat")?.id);
         const database = new Database(server.databasePath, { strict: true });
         for (const [id, parent] of loop) {
             database.run("UPDATE monitor SET parent = ? WHERE id = ?", [parent, id]);
@@ -121,8 +123,12 @@ test("a stored loop does not block the server, and its monitors can be edited an
         { ...alone, id: push, parent: own, pathName: "Own / Push" },
     ]);
 
+    // From the database: the event of the first check can come before a slow login ends.
     const beat = (id: number) =>
-        client.next(0, "heartbeat", ([value]) => record(value).monitorID === id).then(([value]) => record(value));
+        until(
+            () => server.row("SELECT status, msg FROM heartbeat WHERE monitor_id = ? AND id > ?", id, lastBeat),
+            `monitor ${id} was not checked`
+        );
     expect(await beat(b)).toMatchObject({ msg: "Group empty" });
     expect(await beat(below)).toMatchObject({ status: 3 });
 

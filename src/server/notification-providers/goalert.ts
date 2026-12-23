@@ -34,8 +34,7 @@ class GoAlert extends NotificationProvider {
             );
             return okMsg;
         } catch (error) {
-            let msg = error.response.data ? error.response.data : "Error without response";
-            throw new Error(msg);
+            this.throwGeneralAxiosError(error);
         }
     }
 }

@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 
@@ -118,7 +119,7 @@ class Whatsapp360messenger extends NotificationProvider {
 
                 return `${okMsg} (Sent to ${recipients.length} recipient(s))`;
             } else {
-                throw new Error("No recipient or group specified");
+                throw new DeliveryError("No recipient or group specified");
             }
         } catch (error) {
             this.throwGeneralAxiosError(error);

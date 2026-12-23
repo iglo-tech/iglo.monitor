@@ -115,58 +115,13 @@ class NotificationProvider {
     }
 
     /**
-     * Throws an error
+     * Throws an error. The caller of the provider turns it into the text that the owner sees, see `notification-error.ts`.
      * @param {any} error The error to throw
      * @returns {void}
      * @throws {any} The error specified
      */
     throwGeneralAxiosError(error) {
-        let msg = error && error.message ? error.message : String(error);
-
-        if (error && error.code) {
-            msg += ` (code=${error.code})`;
-        }
-
-        if (error && error.response && error.response.status) {
-            msg += ` (HTTP ${error.response.status}${error.response.statusText ? " " + error.response.statusText : ""})`;
-        }
-
-        if (error && error.response && error.response.data) {
-            if (typeof error.response.data === "string") {
-                msg += " " + error.response.data;
-            } else {
-                try {
-                    msg += " " + JSON.stringify(error.response.data);
-                } catch (e) {
-                    msg += " " + String(error.response.data);
-                }
-            }
-        }
-
-        // Expand AggregateError to show underlying causes
-        let agg = null;
-        if (error && error.name === "AggregateError" && Array.isArray(error.errors)) {
-            agg = error;
-        } else if (error && error.cause && error.cause.name === "AggregateError" && Array.isArray(error.cause.errors)) {
-            agg = error.cause;
-        }
-
-        if (agg) {
-            let causes = agg.errors
-                .map((e) => {
-                    let m = e && e.message ? e.message : String(e);
-                    if (e && e.code) {
-                        m += ` (code=${e.code})`;
-                    }
-                    return m;
-                })
-                .join("; ");
-            msg += " - caused by: " + causes;
-        } else if (error && error.cause && error.cause.message) {
-            msg += " - cause: " + error.cause.message;
-        }
-
-        throw new Error(msg);
+        throw error;
     }
 
     /**
