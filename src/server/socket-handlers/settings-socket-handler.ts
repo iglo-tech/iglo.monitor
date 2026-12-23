@@ -103,6 +103,8 @@ export function settingsSocketHandler(
         ) => {
             try {
                 checkLogin(socket);
+                // A logout can clear the user ID of the socket while this waits.
+                const { userID } = socket;
 
                 // If currently is disabled auth, don't need to check
                 // Disabled Auth + Want to Disable Auth => No Check
@@ -117,7 +119,7 @@ export function settingsSocketHandler(
                 // Log out all clients if enabling auth
                 // GHSA-23q2-5gf8-gjpp
                 if (currentDisabledAuth && !data.disableAuth) {
-                    server.disconnectAllSocketClients(socket.userID, socket.id);
+                    server.disconnectAllSocketClients(userID, socket.id);
                 }
 
                 const previousChromeExecutable = await settings.get("chromeExecutable");
