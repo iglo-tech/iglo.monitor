@@ -238,6 +238,57 @@ test.each([
     expect(reason).toContain(text);
 });
 
+const split = ["#", "/", "?"].flatMap((sign) => [
+    `://shop:Walrus@Quokka99${sign}x4@127.0.0.1:1/0`,
+    `://shop:Walrus@Quokka99:7${sign}x4@127.0.0.1:1/0`,
+    `://shop:Walrus@Qk9${sign}x4@127.0.0.1:1/0`,
+]);
+
+test.each([
+    [new RedisMonitorType(), "redis"],
+    [new PostgresMonitorType(), "postgres"],
+    [new MysqlMonitorType(), "mysql"],
+    [new MongodbMonitorType(), "mongodb"],
+    [new MongodbMonitorType(), "mongodb+srv"],
+])("a part of the password that the driver takes for the host is not shown %#", async (type, scheme) => {
+    const outcomes = split.map(async (address) => {
+        const settings = { ...defaults, timeout: 1, databaseConnectionString: scheme + address };
+        const failure: unknown = await type.check(settings, {}, {}).catch((error_: unknown) => error_);
+        const host = hostOf(settings.databaseConnectionString);
+        return [host, describeConnectionError(failure, secretsOfMonitor(settings), host)];
+    });
+    for (const [host, reason] of await Promise.all(outcomes)) {
+        expect(host).toBeUndefined();
+        expect(reason).not.toMatch(/Walrus|Quokka|Qk9|x4/i);
+        expect(reason).not.toBe("");
+    }
+});
+
+test.each<[Checked, () => string, string]>([
+    [new PostgresMonitorType(), () => `postgres://me:p@127.0.0.1:${ports.postgres}/a@b`, "28P01"],
+    [new PostgresMonitorType(), () => `postgres://127.0.0.1:${ports.postgres}/x?user=me@b&password=p`, "28P01"],
+    [new PostgresMonitorType(), () => `postgres://me:p@127.0.0.1:${ports.postgres}/x?note=a@b`, "28P01"],
+    [new PostgresMonitorType(), () => `postgres://me:p@/x?host=/nonexistent/a@b`, "ENOENT"],
+    [new RedisMonitorType(), () => `redis://me:p@127.0.0.1:${ports.redis}?note=a@b`, "WRONGPASS"],
+    [new RedisMonitorType(), () => `redis://me:p@127.0.0.1:${ports.redis}/0#a@b`, "WRONGPASS"],
+    [new MysqlMonitorType(), () => `mysql://me:p@127.0.0.1:${ports.mysql}/a@b`, "ER_ACCESS_DENIED_ERROR"],
+    [new MongodbMonitorType(), () => "mongodb://me:p@127.0.0.1:1,127.0.0.1:2/a@b", "ECONNREFUSED"],
+])("an address with an @ that the driver can read is still used %#", async (type, address, answer) => {
+    const settings = { ...defaults, databaseConnectionString: address() };
+    const { failure } = await outcomeOf(() => type.check(settings, {}, {}), settings);
+    expect(Bun.inspect(failure)).toContain(answer);
+});
+
+test.each([
+    ["https://pages.test:8443/@me", "pages.test:8443"],
+    ["https://me:p@pages.test/x?mail=a@b", "pages.test"],
+    ["postgres://me:p%40w@db.test:5432/x", "db.test:5432"],
+    ["https://me:Walrus@Quokka99/x4@pages.test/", undefined],
+    ["wss://me:Walrus@Quokka99?x4@pages.test/", undefined],
+])("the host of %s is %s", (address, host) => {
+    expect(hostOf(address)).toBe(host);
+});
+
 const proto = 'syntax="proto3"; service S { rpc A (Q) returns (Q); } message Q { string a = 1; }';
 const grpc = { grpcProtobuf: proto, grpcServiceName: "S", grpcMethod: "a" };
 const globalping = new GlobalpingMonitorType({}, { get: () => Promise.resolve(null) }, "test");
@@ -671,7 +722,12 @@ describe("the sensitive settings of a monitor", () => {
         expect(secrets.isIn("getaddrinfo ENOTFOUND db.example.test")).toBe(false);
     });
 
-    test.each(["true", "False", " yes", '"no"'])("the option value %s is not private", (value) => {
+    test.each(["yes!!", "no$#@!", "--false--"])("the password %s is private", (value) => {
+        const secrets = secretsOfMonitor({ databaseConnectionString: `Server=h;Password=${value};Database=x` });
+        expect(secrets.isIn(`refused ${value} here`)).toBe(true);
+    });
+
+    test.each(["true", "False"])("the option value %s is not private", (value) => {
         const databaseConnectionString = `Server=h;Password=tiger7;TrustServerCertificate=${value};Database=x`;
         const secrets = secretsOfMonitor({ databaseConnectionString });
         expect(secrets.isIn("It is not true, false or yes")).toBe(false);

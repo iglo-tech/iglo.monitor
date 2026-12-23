@@ -19,7 +19,8 @@ const PUBLIC_HEADER = /^(accept|content|cache|user-agent|host$|origin$|referer$|
 
 const HIDDEN = "[hidden]";
 // The value of an option such as TrustServerCertificate.
-const SWITCH = /^\W*(true|false|yes|no)\W*$/i;
+const SWITCH = /^[\s"'{}]*(true|false|yes|no)[\s"'{}]*$/i;
+const WEB = /^(https?|wss?)$/i;
 // Enough to recognize a secret that starts before the cut of an excerpt.
 const AFTER_CUT = 100;
 
@@ -157,6 +158,19 @@ function readOptions(text: string) {
     }
 }
 
+/**
+ * The part of an address that its driver takes for the host, if there is an "@" after it. Then it can be a piece of a
+ * password with special characters that are not encoded. The address can also be right, with the "@" in a database name
+ * or an option, so it is not refused.
+ */
+function doubtfulHost(address: string) {
+    const [, scheme = "", authority = "", rest = ""] =
+        /^([a-z][\w+.-]*):\/\/([^/?#]*)([^]*)$/i.exec(address.trim()) ?? [];
+    // The path and the query of a page often have an "@" in them.
+    const isPage = WEB.test(scheme) && (!authority.includes("@") || /^\/[^?#@]*\?/.test(rest));
+    return rest.includes("@") && !isPage ? authority.slice(authority.lastIndexOf("@") + 1) : undefined;
+}
+
 /** Adds what authorizes in a connection string: the password, options that name a secret, or all of it if it has no host. */
 function addConnection(secrets: PrivateText, text: string) {
     const [, scheme = "", rest = ""] = /^(?:([a-z][\w+.-]*):\/\/)?([^]*)$/i.exec(text.trim()) ?? [];
@@ -175,6 +189,14 @@ function addConnection(secrets: PrivateText, text: string) {
         }
     } else if (scheme !== "" && !URL.canParse(text.trim()) && !rest.includes("=")) {
         addCredential(secrets, rest);
+    }
+    const host = doubtfulHost(text);
+    if (host !== undefined) {
+        secrets.addHost(host);
+        const login = rest.slice(0, rest.lastIndexOf("@"));
+        for (const piece of login.slice(login.indexOf(":") + 1).split(/[@:/?#&]/)) {
+            addCredential(secrets, piece);
+        }
     }
     for (const [name, value] of scheme === "" && rest.includes("=") ? readOptions(text) : []) {
         if (isPrivateOption(name, value)) {
@@ -320,9 +342,12 @@ export function secretsOfMonitor(monitor: unknown) {
     return secrets;
 }
 
-/** The host and port of an address, or nothing if it cannot be read. */
+/** The host and port of an address, or nothing if it cannot be read or can be a part of a password. */
 export function hostOf(address: unknown) {
-    const host = typeof address === "string" ? URL.parse(address)?.host : undefined;
+    if (typeof address !== "string" || doubtfulHost(address) !== undefined) {
+        return undefined;
+    }
+    const host = URL.parse(address)?.host;
     return host === "" ? undefined : host;
 }
 

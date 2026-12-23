@@ -30,7 +30,8 @@ function assertAddressOptions(connectionString: string) {
     if (hasLoginInQuery || Array.from(searchParams.keys()).some((name) => name.includes("@"))) {
         throw new CheckError(
             'The connection string has an "@" after a "?". ' +
-                "Special characters in the user name and password must be percent-encoded, such as %3F for a question mark."
+                "Special characters in the user name and password must be percent-encoded, such as %3F for a question mark. " +
+                'An "@" in the value of an option must be written as %40.'
         );
     }
     const misplaced = addressOptions.filter((name) => searchParams.has(name));

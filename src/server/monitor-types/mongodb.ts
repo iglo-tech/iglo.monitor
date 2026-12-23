@@ -14,7 +14,8 @@ function createClient(connectionString, options) {
     } catch {
         throw new CheckError(
             "The connection string is not valid. It must have the form mongodb://user:password@host:port/database, " +
-                "with supported options only. Special characters in the user name and password must be percent-encoded."
+                "or mongodb+srv:// without a port, with supported options only. " +
+                "Special characters in the user name and password must be percent-encoded."
         );
     }
 }

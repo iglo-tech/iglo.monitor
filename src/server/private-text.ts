@@ -144,6 +144,14 @@ export class PrivateText {
         query.split(/[&#]/).forEach((pair) => this.#addValue(pair.slice(pair.indexOf("=") + 1)));
     }
 
+    /** A host and its port, each of them also when it is short, because an error names it as a word of its own. */
+    addHost(host: string) {
+        this.addSetting(host, "", true);
+        for (const [part] of host.startsWith("[") ? [] : decode(host).matchAll(/[^\s,:]+/g)) {
+            this.#words.add(part.toLowerCase());
+        }
+    }
+
     /** Text of which no longer piece may appear. */
     addText(text: string) {
         // The pieces and not the lengths add up, because one setting comes here as a whole and in parts.
