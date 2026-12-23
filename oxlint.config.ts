@@ -25,7 +25,7 @@ export default defineConfig({
         ...(preset.overrides ?? []),
         // The preset allows `any` in tests, but nothing else catches it (#225).
         {
-            files: ["**/*.{test,spec,integration,e2e}.{ts,tsx,mts,cts}"],
+            files: ["**/*.{test,spec,integration,e2e}.{ts,tsx,mts,cts}", "**/__tests__/**/*.{ts,tsx,mts,cts}"],
             rules: { "typescript/no-explicit-any": "error" },
         },
         // Command-line tools and tests report through the console.
