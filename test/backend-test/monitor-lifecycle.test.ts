@@ -1714,11 +1714,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 name: "Pending remote browser",
                 url: `ws://127.0.0.1:${fixture.port}`,
             });
-            const opened = await Promise.race([
-                fixture.requestArrived.then(() => true),
-                testing.then(() => false),
-                Bun.sleep(2_000).then(() => false),
-            ]);
+            const opened = await Promise.race([fixture.requestArrived.then(() => true), testing.then(() => false)]);
 
             const result = await testing;
 
@@ -1777,38 +1773,26 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 "remote-browser monitor did not start its first connection"
             );
 
-            const editOrder = [];
-            firstFixture.socketClosed.then(() => editOrder.push("socket closed"));
-            const editing = realtime
-                .request(
-                    "addRemoteBrowser",
-                    {
-                        name: "Updated pending remote browser",
-                        url: `ws://127.0.0.1:${secondFixture.port}`,
-                    },
-                    remoteBrowserID
-                )
-                .then((result) => {
-                    editOrder.push("callback");
-                    return result;
-                });
-            expect((await editing).ok).toBe(true);
-            expect(editOrder).toEqual(["socket closed", "callback"]);
+            const edited = await realtime.request(
+                "addRemoteBrowser",
+                {
+                    name: "Updated pending remote browser",
+                    url: `ws://127.0.0.1:${secondFixture.port}`,
+                },
+                remoteBrowserID
+            );
+            expect(edited.ok).toBe(true);
+            // The reply and the close arrive on different sockets, so their order here is not fixed.
+            await withTimeout(firstFixture.socketClosed, 1_000, "remote-browser edit left its WebSocket open");
             await withTimeout(
                 secondFixture.requestArrived,
                 10_000,
                 "remote-browser monitor did not use its edited connection"
             );
 
-            const deleteOrder = [];
-            secondFixture.socketClosed.then(() => deleteOrder.push("socket closed"));
-            const deleting = realtime.request("deleteRemoteBrowser", remoteBrowserID).then((result) => {
-                deleteOrder.push("callback");
-                return result;
-            });
-            expect((await deleting).ok).toBe(true);
+            expect((await realtime.request("deleteRemoteBrowser", remoteBrowserID)).ok).toBe(true);
             remoteBrowserID = null;
-            expect(deleteOrder).toEqual(["socket closed", "callback"]);
+            await withTimeout(secondFixture.socketClosed, 1_000, "remote-browser delete left its WebSocket open");
             expect((await realtime.request("getMonitor", monitorID)).monitor.remote_browser).toBeNull();
         } finally {
             if (monitorID && appProcess?.exitCode === null) {

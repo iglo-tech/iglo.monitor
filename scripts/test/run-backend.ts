@@ -168,10 +168,10 @@ for (const file of files.filter((name) => !group(name))) {
             "and Playwright tests under test/e2e/specs/."
     );
 }
-for (const file of files.filter((name) => /^(?:parallel|serial)$/.test(group(name) ?? ""))) {
+for (const file of files.filter((name) => group(name) !== "docker")) {
     if (mentionsCI(file)) {
         problems.push(
-            `${file}: do not use the CI variable. This script always sets it, so the test could be skipped for good.`
+            `${file}: do not use the CI variable. The gate always sets it, so the test could be skipped for good.`
         );
     }
 }
