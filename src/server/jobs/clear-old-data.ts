@@ -19,7 +19,9 @@ const DEFAULT_KEEP_PERIOD_DAYS = 365;
 const KEEP_ROWS_PER_MONITOR = 100;
 
 const MonitorRow = Schema.Struct({ id: Schema.Int });
-const KeepPeriod = Schema.NullishOr(Schema.Union([Schema.String, Schema.Number]));
+// Any JSON, because clients can store any shape and every one that parseInt reads has always counted:
+// `[0]` keeps all data. Replacing such a value with the default would delete history.
+const KeepPeriod = Schema.UndefinedOr(Schema.Json);
 
 // Bound as seconds so that tests control the clock. SQLite does the arithmetic, because it turns an
 // out-of-range period into NULL, which matches no row.

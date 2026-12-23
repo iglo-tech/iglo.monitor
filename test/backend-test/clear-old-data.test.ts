@@ -17,6 +17,8 @@ type KeepPeriod = Schema.Json | undefined;
 
 const NOW = Date.parse("2030-06-15T12:00:00Z");
 const DAY_SECONDS = 86_400;
+/** In days. NOW is noon, so 30.25 is the morning of the day on which a 30-day period starts. */
+const AGES = [0, 2, 29, 30.25, 31, 366];
 
 const decodeHeartbeats = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ msg: Schema.String })));
 const decodeDays = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ timestamp: Schema.Number })));
@@ -34,7 +36,7 @@ const testStore = Effect.acquireRelease(
         });
         await store.exec(
             `INSERT INTO monitor (id, name, kafka_producer_brokers, kafka_producer_sasl_options, rabbitmq_nodes)
-             VALUES (1, 'monitor', '[]', '{}', '[]')`
+             VALUES (1, 'monitor', '[]', '{}', '[]'), (2, 'stopped', '[]', '{}', '[]')`
         );
         return { directory, store };
     }),
@@ -46,27 +48,39 @@ const testStore = Effect.acquireRelease(
 );
 
 /** Runs the job at NOW against a real database and reports what it left behind. */
-const runJob = (options: { keepPeriod: KeepPeriod; important?: boolean; failOn?: string }) =>
+const runJob = (options: { keepPeriod: KeepPeriod; important?: boolean; oldRows?: number; failOn?: string }) =>
     Effect.gen(function* () {
         const { store } = yield* testStore;
         const settings = new Map<string, KeepPeriod>([["keepDataPeriodDays", options.keepPeriod]]);
         let resets = 0;
 
         yield* Effect.promise(async () => {
-            for (const age of [0, 2, 29, 31, 366]) {
+            const transaction = await store.begin();
+            for (let row = 0; row < (options.oldRows ?? 0); row++) {
+                await transaction.exec("INSERT INTO heartbeat (monitor_id, status, msg, time) VALUES (2, 1, ?, ?)", [
+                    String(row + 2),
+                    daysAgo(row + 2),
+                ]);
+            }
+            for (const age of AGES) {
                 for (let copy = 0; copy < (age === 0 ? 100 : 1); copy++) {
-                    await store.exec(
+                    await transaction.exec(
                         "INSERT INTO heartbeat (monitor_id, status, msg, time, important) VALUES (1, 1, ?, ?, ?)",
                         [String(age), daysAgo(age), options.important ?? true]
                     );
                 }
-                await store.exec(
+                await transaction.exec(
                     "INSERT INTO stat_daily (monitor_id, timestamp, ping, up, down) VALUES (1, ?, 1, 1, 0)",
                     [NOW / 1000 - age * DAY_SECONDS]
                 );
             }
+            await transaction.commit();
         });
 
+        const heartbeatAges = async (monitorId: number) => {
+            const sql = "SELECT DISTINCT msg FROM heartbeat WHERE monitor_id = ? ORDER BY id";
+            return decodeHeartbeats(await store.getAll(sql, [monitorId])).map((row) => Number(row.msg));
+        };
         const failing = (operation: string) =>
             options.failOn !== undefined && operation.includes(options.failOn)
                 ? Promise.reject(new Error("disk I/O error"))
@@ -89,11 +103,13 @@ const runJob = (options: { keepPeriod: KeepPeriod; important?: boolean; failOn?:
             Effect.result
         );
 
-        const heartbeats = yield* Effect.promise(() => store.getAll("SELECT DISTINCT msg FROM heartbeat ORDER BY id"));
+        const heartbeats = yield* Effect.promise(() => heartbeatAges(1));
+        const stoppedMonitorAges = yield* Effect.promise(() => heartbeatAges(2));
         const days = yield* Effect.promise(() => store.getAll("SELECT timestamp FROM stat_daily ORDER BY id"));
         return {
             result,
-            heartbeats: decodeHeartbeats(heartbeats).map((row) => Number(row.msg)),
+            heartbeats,
+            stoppedMonitorAges,
             dailyStats: decodeDays(days).map((row) => (NOW / 1000 - row.timestamp) / DAY_SECONDS),
             keepPeriod: settings.get("keepDataPeriodDays"),
             resets,
@@ -106,7 +122,7 @@ describe("DataRetention.clearOldData", () => {
 
         expect(outcome.result._tag).toBe("Success");
         expect(outcome.heartbeats).toEqual([0, 2, 29]);
-        expect(outcome.dailyStats).toEqual([0, 2, 29]);
+        expect(outcome.dailyStats).toEqual([0, 2, 29, 30.25]);
         expect(outcome.resets).toBe(1);
     });
 
@@ -116,19 +132,28 @@ describe("DataRetention.clearOldData", () => {
         expect(outcome.heartbeats).toEqual([0]);
     });
 
+    test("keeps the newest 100 rows of a monitor that has no recent ones", async () => {
+        const outcome = await runJob({ keepPeriod: 0, oldRows: 150 });
+
+        expect(outcome.stoppedMonitorAges).toEqual(Array.from({ length: 100 }, (_, index) => index + 2));
+    });
+
     test.each([null, undefined])("stores the default period when the setting is %p", async (keepPeriod) => {
         const outcome = await runJob({ keepPeriod });
 
         expect(outcome.keepPeriod).toBe(365);
-        expect(outcome.heartbeats).toEqual([0, 2, 29, 31]);
+        expect(outcome.heartbeats).toEqual([0, 2, 29, 30.25, 31]);
     });
 
-    test.each(["soon", false, {}])("replaces the unreadable period %p with the default", async (keepPeriod) => {
-        const outcome = await runJob({ keepPeriod });
+    test.each([["soon"], [false], [{}], [[]], [["soon"]]])(
+        "replaces the unreadable period %p with the default",
+        async (keepPeriod) => {
+            const outcome = await runJob({ keepPeriod });
 
-        expect(outcome.keepPeriod).toBe(365);
-        expect(outcome.heartbeats).toEqual([0, 2, 29, 31]);
-    });
+            expect(outcome.keepPeriod).toBe(365);
+            expect(outcome.heartbeats).toEqual([0, 2, 29, 30.25, 31]);
+        }
+    );
 
     test("reads a period stored as text", async () => {
         const outcome = await runJob({ keepPeriod: "30" });
@@ -137,11 +162,28 @@ describe("DataRetention.clearOldData", () => {
         expect(outcome.keepPeriod).toBe("30");
     });
 
+    test.each([
+        [[0], AGES],
+        [["-1"], AGES],
+        [[730], AGES],
+        [[30], [0, 2, 29]],
+        [
+            [30, 7],
+            [0, 2, 29],
+        ],
+        ["30 days", [0, 2, 29]],
+    ])("still honours the stored value %j", async (keepPeriod, kept) => {
+        const outcome = await runJob({ keepPeriod });
+
+        expect(outcome.heartbeats).toEqual(kept);
+        expect(outcome.keepPeriod).toEqual(keepPeriod);
+    });
+
     test.each([0, 1e12])("deletes nothing when the period is %p", async (keepPeriod) => {
         const outcome = await runJob({ keepPeriod });
 
-        expect(outcome.heartbeats).toEqual([0, 2, 29, 31, 366]);
-        expect(outcome.dailyStats).toEqual([0, 2, 29, 31, 366]);
+        expect(outcome.heartbeats).toEqual(AGES);
+        expect(outcome.dailyStats).toEqual(AGES);
         expect(outcome.resets).toBe(1);
     });
 
