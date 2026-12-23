@@ -631,7 +631,7 @@ function listenWithBunServe({
     });
 
     server.bunHttpServer = bunServer;
-    printServerUrls("server", port, hostname, tls !== undefined);
+    printServerUrls("server", bunServer.port, hostname, tls !== undefined);
     return bunServer;
 }
 

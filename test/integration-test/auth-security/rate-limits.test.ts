@@ -92,30 +92,20 @@ describe("production authentication boundaries", () => {
             )
         );
 
-        // One burst per phase keeps the refill small where the clock runs: 200 source tokens per minute.
-        await Promise.all(
-            Array.from({ length: 100 }, (_, identity) =>
-                spoofedSockets[identity % spoofedSockets.length].request("login", {
-                    username: `exact-${identity}`,
-                    password: "wrong-password",
-                    token: "",
-                })
-            )
-        );
-
-        // The first phase takes no source tokens, so none can come back before this one.
+        // 100 identities have a bucket of their own, 200 more take the source tokens, and 50 stay blocked. All are sent
+        // at once, because an identity bucket refills after 3 s and then gives its place to another identity.
         const startedAt = performance.now();
-        const overflow = await Promise.all(
-            Array.from({ length: 250 }, (_, attempt) =>
-                spoofedSockets[attempt % spoofedSockets.length].request("login", {
-                    username: `overflow-${attempt}`,
+        const responses = await Promise.all(
+            Array.from({ length: 350 }, (_, identity) =>
+                spoofedSockets[identity % spoofedSockets.length].request("login", {
+                    username: `identity-${identity}`,
                     password: "wrong-password",
                     token: "",
                 })
             )
         );
 
-        expectBlocked(overflow, 50, startedAt, 300);
+        expectBlocked(responses, 50, startedAt, 300);
         expect(
             await spoofedSockets[0].request("login", {
                 username: "admin",

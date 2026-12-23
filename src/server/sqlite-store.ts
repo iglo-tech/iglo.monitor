@@ -3,7 +3,7 @@
 import fs from "fs";
 import { SQLiteModel } from "@/server/sqlite-model";
 import type { StoredModel } from "@/server/sqlite-model";
-import { Database as BunDatabase } from "bun:sqlite";
+import { Database as BunDatabase, SQLiteError } from "bun:sqlite";
 import type { SQLQueryBindings } from "bun:sqlite";
 import dayjs from "dayjs";
 import * as Effect from "effect/Effect";
@@ -416,6 +416,23 @@ class SQLiteStore {
         });
     }
 
+    /**
+     * Takes the write lock at once. A transaction that reads first gets no wait for another program's lock when it
+     * writes: SQLite then ignores `busy_timeout` and fails the write.
+     */
+    #begin() {
+        const db = this.#database();
+        try {
+            db.run("BEGIN IMMEDIATE");
+        } catch (error) {
+            if (error instanceof SQLiteError && error.code?.startsWith("SQLITE_BUSY")) {
+                throw new Error("Another program is using the database. Try again.", { cause: error });
+            }
+            throw error;
+        }
+        return db;
+    }
+
     #drainTransactionQueue() {
         if (this.#poisonError) {
             this.#rejectTransactionQueue(this.#poisonError);
@@ -434,7 +451,7 @@ class SQLiteStore {
             const owner = Symbol("sqlite-transaction");
             this.#transactionOwner = owner;
             try {
-                this.#database().run("BEGIN");
+                this.#begin();
                 item.resolve(this.#createTransaction(owner));
             } catch (error) {
                 this.#transactionOwner = null;
@@ -537,14 +554,13 @@ class SQLiteStore {
     }
 
     /**
-     * Runs a synchronous body between BEGIN and COMMIT, after the work that is already queued. Nothing else runs in
-     * between, so the body cannot wait for the queue, and `signal` can cancel it only before it starts.
+     * Runs a synchronous body between BEGIN IMMEDIATE and COMMIT, after the work that is already queued. Nothing else
+     * runs in between, so the body cannot wait for the queue, and `signal` can cancel it only before it starts.
      */
     async transact<Result>(body: TransactionBody<Result>, signal?: AbortSignal): Promise<Result> {
         return this.#runDatabaseOperation(null, () => {
             signal?.throwIfAborted();
-            const db = this.#database();
-            db.run("BEGIN");
+            const db = this.#begin();
             this.#transacting = true;
             try {
                 return this.#runTransaction(db, body);

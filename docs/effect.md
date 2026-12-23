@@ -139,6 +139,8 @@ const rename = Effect.fn("Things.rename")(function* (id: number, name: string) {
   had already started outside the database, such as a request, is not undone.
 - **One statement after another.** Do not fork inside and do not use `concurrency`. If fibers of one transaction take
   turns, it fails and is undone, with a message about waiting or about another transaction that names the wrong cause.
+- **It takes the write lock at its start** (`BEGIN IMMEDIATE`). If another program holds the lock, the transaction waits
+  for up to 5 s and is then refused before the effect runs. Reads alone need no transaction.
 - **One database.** Calling the service of another database inside dies before that call starts.
 - **Failure:** an expected failure, a defect or a failed `COMMIT` undoes everything. A failed `COMMIT` is a `SqliteError`.
 - **Nested:** a transaction inside another one is a savepoint. If it fails and the outer one handles that, only the
