@@ -81,9 +81,9 @@ async function prepareStart(store, server, model) {
     };
 }
 
-async function publishMaintenanceList(server, socket) {
+async function publishMaintenanceList(server, userID) {
     try {
-        await server.sendMaintenanceList(socket);
+        await server.sendMaintenanceList({ userID });
     } catch (error) {
         log.error("maintenance", `Could not publish maintenance list: ${error.message}`);
     }
@@ -101,6 +101,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             callback = relations;
             relations = null;
         }
+        const { userID } = socket;
         let model;
         let transaction;
         let maintenanceID;
@@ -109,9 +110,9 @@ export const maintenanceSocketHandler = (socket, store, server) => {
 
             log.debug("maintenance", maintenance);
 
-            const relationIDs = await validateRelations(store, relations, socket.userID);
+            const relationIDs = await validateRelations(store, relations, userID);
             model = await Maintenance.jsonToModel(store.createModel("maintenance"), maintenance);
-            model.user_id = socket.userID;
+            model.user_id = userID;
             const start = await prepareStart(store, server, model);
             transaction = await store.begin();
             maintenanceID = await transaction.saveModel(model);
@@ -143,7 +144,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             msgi18n: true,
             maintenanceID,
         });
-        await publishMaintenanceList(server, socket);
+        await publishMaintenanceList(server, userID);
     });
 
     // Edit a maintenance
@@ -152,13 +153,14 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             callback = relations;
             relations = null;
         }
+        const { userID } = socket;
         let model;
         let draft;
         try {
             checkLogin(socket);
 
-            model = getOwnedMaintenance(server, maintenance?.id, socket.userID);
-            const relationIDs = await validateRelations(store, relations, socket.userID);
+            model = getOwnedMaintenance(server, maintenance?.id, userID);
+            const relationIDs = await validateRelations(store, relations, userID);
             draft = await Maintenance.jsonToModel(store.createModel("maintenance").import(model.export()), maintenance);
             const start = await prepareStart(store, server, draft);
             const transaction = await store.begin();
@@ -197,7 +199,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             msgi18n: true,
             maintenanceID: model.id,
         });
-        await publishMaintenanceList(server, socket);
+        await publishMaintenanceList(server, userID);
     });
 
     // Add a new monitor_maintenance
@@ -289,11 +291,12 @@ export const maintenanceSocketHandler = (socket, store, server) => {
     socket.on("deleteMaintenance", async (maintenanceID, callback) => {
         try {
             checkLogin(socket);
+            const { userID } = socket;
 
-            log.debug("maintenance", `Delete Maintenance: ${maintenanceID} User ID: ${socket.userID}`);
+            log.debug("maintenance", `Delete Maintenance: ${maintenanceID} User ID: ${userID}`);
 
-            const maintenance = getOwnedMaintenance(server, maintenanceID, socket.userID);
-            await store.exec("DELETE FROM maintenance WHERE id = ? AND user_id = ? ", [maintenanceID, socket.userID]);
+            const maintenance = getOwnedMaintenance(server, maintenanceID, userID);
+            await store.exec("DELETE FROM maintenance WHERE id = ? AND user_id = ? ", [maintenanceID, userID]);
             maintenance.active = false;
             maintenance.stop();
             delete server.maintenanceList[maintenanceID];
@@ -304,7 +307,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
                 msgi18n: true,
             });
 
-            await publishMaintenanceList(server, socket);
+            await publishMaintenanceList(server, userID);
         } catch (e) {
             callback({
                 ok: false,
@@ -316,10 +319,11 @@ export const maintenanceSocketHandler = (socket, store, server) => {
     socket.on("pauseMaintenance", async (maintenanceID, callback) => {
         try {
             checkLogin(socket);
+            const { userID } = socket;
 
-            log.debug("maintenance", `Pause Maintenance: ${maintenanceID} User ID: ${socket.userID}`);
+            log.debug("maintenance", `Pause Maintenance: ${maintenanceID} User ID: ${userID}`);
 
-            let maintenance = getOwnedMaintenance(server, maintenanceID, socket.userID);
+            let maintenance = getOwnedMaintenance(server, maintenanceID, userID);
 
             const active = maintenance.active;
             maintenance.active = false;
@@ -337,7 +341,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
                 msgi18n: true,
             });
 
-            await publishMaintenanceList(server, socket);
+            await publishMaintenanceList(server, userID);
         } catch (e) {
             callback({
                 ok: false,
@@ -349,10 +353,11 @@ export const maintenanceSocketHandler = (socket, store, server) => {
     socket.on("resumeMaintenance", async (maintenanceID, callback) => {
         try {
             checkLogin(socket);
+            const { userID } = socket;
 
-            log.debug("maintenance", `Resume Maintenance: ${maintenanceID} User ID: ${socket.userID}`);
+            log.debug("maintenance", `Resume Maintenance: ${maintenanceID} User ID: ${userID}`);
 
-            let maintenance = getOwnedMaintenance(server, maintenanceID, socket.userID);
+            let maintenance = getOwnedMaintenance(server, maintenanceID, userID);
 
             const active = maintenance.active;
             maintenance.active = true;
@@ -372,7 +377,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
                 msgi18n: true,
             });
 
-            await publishMaintenanceList(server, socket);
+            await publishMaintenanceList(server, userID);
         } catch (e) {
             callback({
                 ok: false,

@@ -49,6 +49,7 @@ type Reply = {
     valid?: boolean;
     token?: string;
     msgi18n?: boolean;
+    maintenanceID?: number;
 };
 
 const password = "correct horse battery staple";
