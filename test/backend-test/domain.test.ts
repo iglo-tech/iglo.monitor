@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { describe, test, expect, beforeAll, afterAll, beforeEach, spyOn } from "bun:test";
+import { describe, test, expect, beforeAll, afterAll, afterEach, beforeEach, setSystemTime, spyOn } from "bun:test";
 import DomainExpiry from "@/server/model/domain_expiry";
 import { log } from "@/server/logger";
 import startMockWebhook from "./notification-providers/mock-webhook";
@@ -20,6 +20,12 @@ const providerRegistry = {
     get: async () => new (await import("@/server/notification-providers/webhook")).default(settings),
 };
 const server = { store: testDb.store, settings, notificationProviderRegistry: providerRegistry, domainExpiryRuns };
+
+/** A restarted server keeps the database, but not the state of its runs. */
+function forgetRuns() {
+    domainExpiryRuns.lookups.clear();
+    domainExpiryRuns.nextAttempts.clear();
+}
 
 /** The expiration dates that the stubbed RDAP servers know. Any other domain answers with status 429. */
 const registrations = new Map();
@@ -711,6 +717,75 @@ describe("Domain Expiry", () => {
                 await check();
                 await check();
                 expect(alerts).toEqual([5]);
+            });
+
+            afterEach(() => setSystemTime());
+
+            test("recovers from an invalid date and an old check, and alerts from then on", async () => {
+                await settings.set("domainExpiryNotifyDays", [21, 14, 7], "general");
+                const start = Date.now();
+                registrations.set(domain, daysAhead(22));
+                await store({ expiry: "Invalid Date", last_check });
+                await check();
+                expect(await row()).toMatchObject({ expiry: stored(registrations.get(domain)) });
+                expect([lookups, alerts]).toEqual([[domain], []]);
+                for (const day of [1, 8, 15]) {
+                    setSystemTime(start + day * 86_400_000 + 60_000);
+                    await check();
+                    await check();
+                }
+                expect(alerts).toEqual([21, 14, 7]);
+            });
+
+            test("drops an invalid date when the lookup fails, and retries after a day", async () => {
+                const start = Date.now();
+                await store({ expiry: "Invalid Date", last_check });
+                await check();
+                expect(await row()).toMatchObject({
+                    expiry: null,
+                    last_check: expect.not.stringContaining(last_check),
+                });
+                setSystemTime(start + 23 * 3_600_000);
+                await check();
+                expect(lookups).toEqual([domain]);
+                registrations.set(domain, new Date(start + 6.5 * 86_400_000).toISOString());
+                setSystemTime(start + 25 * 3_600_000);
+                await check();
+                await check();
+                expect([lookups, alerts]).toEqual([[domain, domain], [5]]);
+            });
+
+            test("looks up once at the first check and then once a day when the last check never moved", async () => {
+                const start = Date.now();
+                registrations.set(domain, daysAhead(200));
+                await store({ expiry: stored(registrations.get(domain)), last_check });
+                const counts = [];
+                for (const hours of [0, 1, 23, 25, 26, 48, 50, 51]) {
+                    setSystemTime(start + hours * 3_600_000);
+                    forgetRuns();
+                    await check();
+                    counts.push(lookups.length);
+                }
+                expect(counts).toEqual([1, 1, 1, 2, 2, 2, 3, 3]);
+                expect(alerts).toEqual([]);
+            });
+
+            test("sends one alert per threshold for two monitors that share a notification, across restarts", async () => {
+                await settings.set("domainExpiryNotifyDays", [21, 14, 7], "general");
+                const start = Date.now();
+                registrations.set(domain, daysAhead(23));
+                await store({ expiry: stored(registrations.get(domain)), last_check });
+                for (let day = 0; day <= 24; day++) {
+                    for (const minute of [0, 1, 2]) {
+                        setSystemTime(start + day * 86_400_000 + minute * 60_000);
+                        await Promise.all([check([first], 1), check([first], 2)]);
+                    }
+                    forgetRuns();
+                    await check([first], 2);
+                    await check([first], 1);
+                }
+                expect(alerts).toEqual([21, 14, 7]);
+                expect(await history()).toHaveLength(3);
             });
 
             test("replaces an invalid date at once", async () => {
