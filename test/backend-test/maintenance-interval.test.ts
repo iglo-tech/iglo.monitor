@@ -100,6 +100,33 @@ describe.each(hosts)("every three days on a host in %s", (host) => {
     });
 });
 
+const resumed = [
+    { now: "19T22:02", interval_day: 3, start_time: "22:00", end_time: "22:05", days: [20, 25], opens: [22, 25] },
+    { now: "18T00:02", interval_day: 2, start_time: "00:00", end_time: "00:05", days: [19, 24], opens: [20, 22, 24] },
+];
+
+test.each(hosts.flatMap((host) => resumed.map((window) => ({ host, ...window }))))(
+    "the interval of $interval_day days counts from a window that a server start resumed on a host in $host",
+    async ({ host, now, days: [first = 0, last = 0], opens, ...window }) => {
+        setHost(host);
+        const maintenance = await startServer(`2027-01-${now}:00Z`, {
+            ...window,
+            last_start_date: "2027-01-16 22:00:00",
+        });
+        expect(await maintenance.getStatus(server)).toBe("under-maintenance");
+        await advanceTo(`2027-01-${now.slice(0, 2)}T${window.end_time}:01Z`);
+        const opened: Array<number> = [];
+        for (let day = first; day <= last; day++) {
+            await advanceTo(`2027-01-${day}T${window.start_time}:01Z`);
+            if ((await maintenance.getStatus(server)) === "under-maintenance") {
+                opened.push(day);
+            }
+            await advanceTo(`2027-01-${day}T${window.end_time}:01Z`);
+        }
+        expect(opened).toEqual(opens);
+    }
+);
+
 const slot = (startDate: string, endDate: string) => ({ startDate, endDate });
 
 describe("the slot list and a restart respect the interval", () => {
@@ -122,7 +149,10 @@ describe("the slot list and a restart respect the interval", () => {
             "2027-01-20T00:30:00Z",
             { ...night, last_start_date: "2027-01-16 22:30:00" },
             "under-maintenance",
-            [slot("2027-01-19T22:30:00.000Z", "2027-01-20T01:15:00.000Z")],
+            [
+                slot("2027-01-19T22:30:00.000Z", "2027-01-20T01:15:00.000Z"),
+                slot("2027-01-22T22:30:00.000Z", "2027-01-23T01:15:00.000Z"),
+            ],
         ],
         [
             "with the last window long ago",
