@@ -38,7 +38,7 @@ export function runApp<R, E>({ runtime, start, stop, onStartError }: AppLifecycl
     const app = Effect.gen(function* () {
         yield* Effect.addFinalizer(() => exitOnSecondSignal.pipe(Effect.andThen(Effect.promise(stop))));
         // Not acquireRelease: starting many monitors takes a while, and a signal must not wait for it.
-        // A server that failed to start keeps running, as it did before the Effect runtime.
+        // A server that failed to start keeps running, as it did before the Effect runtime (#245).
         yield* Effect.tryPromise({ try: start, catch: (cause) => new ServerStartError({ cause }) }).pipe(
             Effect.catchTag("ServerStartError", ({ cause }) => Effect.sync(() => onStartError(cause)))
         );

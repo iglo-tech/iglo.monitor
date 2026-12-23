@@ -1,7 +1,11 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { layerLogging, logModule } from "@/server/services/logging";
 
+const decodeEntry = Schema.decodeUnknownSync(
+    Schema.fromJsonString(Schema.Struct({ module: Schema.String, level: Schema.String, msg: Schema.String }))
+);
 const originalFormat = process.env.IGLO_MONITOR_LOG_FORMAT;
 
 afterEach(() => {
@@ -27,7 +31,7 @@ test("Effect logs go through the server logger with their module, level, and cau
     }).pipe(Effect.provide(layerLogging), Effect.runPromise);
 
     expect(output).toHaveBeenCalledTimes(3);
-    const entries = lines.map((line): unknown => JSON.parse(line));
+    const entries = lines.map((line) => decodeEntry(line));
     expect(entries).toEqual([
         expect.objectContaining({ module: "SERVER", level: "info", msg: 'one {"two":2}' }),
         expect.objectContaining({ module: "CLEAROLDDATA", level: "warn", msg: "careful" }),
