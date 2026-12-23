@@ -22,6 +22,7 @@ function runBackend() {
 beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "test-discovery-"));
     fs.cpSync(scripts, path.join(root, "scripts/test"), { recursive: true });
+    fs.symlinkSync(path.resolve(scripts, "../../node_modules"), path.join(root, "node_modules"));
     write("test/backend-test/real.test.ts", 'import { test } from "bun:test";\ntest("runs", () => {});\n');
 });
 
@@ -29,68 +30,67 @@ afterEach(() => {
     fs.rmSync(root, { recursive: true, force: true });
 });
 
-test("accepts files that use the name test without defining a test", () => {
-    write(
-        "test/integration-test/new/harness.ts",
-        'import { afterEach, expect } from "bun:test";\nafterEach(() => {});\n'
-    );
+const harness = "test/integration-test/maintenance/harness.ts";
+
+test("accepts a listed helper, and files that only use the name test", () => {
+    write(harness, 'import { afterEach } from "bun:test";\nafterEach(() => {});\n');
     write("src/operator.ts", "export class Operator {\n    test(value: string) {\n        return !!value;\n    }\n}\n");
-    write(
-        "test/e2e/fixtures.ts",
-        'import { test as base } from "@playwright/test";\nexport const test = base.extend({});\n'
-    );
+    write("src/types.ts", 'import type { Page } from "@playwright/test";\nexport type Target = Page;\n');
     write("scripts/template.ts", 'export const text = `import { test } from "bun:test";\ntest("a", () => {});`;\n');
     write("scripts/callback.ts", "export function run(test: (name: string) => void) {\n    test('a');\n}\n");
     expect(runBackend()).toMatchObject({ exitCode: 0, stderr: expect.stringContaining("1 pass") });
 }, 30_000);
 
 test.each([
+    ["an import of bun:test", 'import { test } from "bun:test";\nconst check = test;\ncheck("a", () => {});\n'],
     [
-        "a harness with a test",
-        "test/backend-test/harness.ts",
-        'import { test } from "bun:test";\ntest("a", () => {});\n',
+        "an import of Playwright",
+        'import { test as base } from "@playwright/test";\nexport const test = base.extend({});\n',
     ],
+    ["a re-export", 'export { test } from "bun:test";\n'],
     [
-        "a renamed import",
-        "test/backend-test/helper.ts",
-        'import { it as spec } from "bun:test";\nspec("a", () => {});\n',
+        "an import of a listed helper",
+        'import { test } from "../integration-test/maintenance/harness";\ntest("a", () => {});\n',
     ],
-    [
-        "a namespace import",
-        "test/backend-test/helper.ts",
-        'import * as bun from "bun:test";\nbun.test("a", () => {});\n',
-    ],
-    ["a re-export", "test/backend-test/helper.ts", 'export { test } from "bun:test";\n'],
-    ["global test functions", "test/backend-test/checks.ts", 'describe.skip("a", () => {});\n'],
-    [
-        "a global test in a loop",
-        "test/backend-test/checks.ts",
-        'for (const name of ["a"]) {\n    test(name, () => {});\n}\n',
-    ],
-    [
-        "a misnamed Playwright spec",
-        "test/e2e/specs/foo-spec.ts",
-        'import { expect, test } from "@playwright/test";\ntest("a", () => expect(1).toBe(1));\n',
-    ],
+    ["an import of a listed helper by alias", 'import "@/../test/integration-test/maintenance/harness";\n'],
+    ["a global test function", 'for (const name of ["a"]) {\n    test(name, () => {});\n}\n'],
+    ["a renamed global test function", 'const check = describe;\ncheck("a", () => {});\n'],
 ])(
-    "rejects %s",
-    (_name, file, content) => {
-        write(file, content);
+    "rejects a file without a test filename that has %s",
+    (_name, content) => {
+        write("test/backend-test/checks.ts", content);
         const { exitCode, stderr } = runBackend();
         expect(exitCode).toBe(1);
-        expect(stderr).toContain(`${file}: rename it to *.test.ts`);
+        expect(stderr).toContain("test/backend-test/checks.ts: rename it to *.test.ts");
+        expect(stderr).toContain("add it to `helpers` in scripts/test/run-backend.ts");
     },
     30_000
 );
 
-test("rejects a test that depends on the CI variable, except in the Docker group", () => {
-    const content = 'import { test } from "bun:test";\ntest.skipIf(!!process.env.CI)("a", () => {});\n';
-    write("test/backend-test/docker/a.test.ts", content);
-    expect(runBackend().exitCode).toBe(0);
-    write("test/backend-test/a.test.ts", content);
-    const { exitCode, stderr } = runBackend();
-    expect(exitCode).toBe(1);
-    expect(stderr).toContain("test/backend-test/a.test.ts: do not read the CI variable.");
+test.each([
+    ["process.env.CI", "ts", "test.skipIf(!!process.env.CI)('a', () => {});\n"],
+    ["a string key", "ts", "test('a', () => {\n    if (Bun.env['CI']) return;\n});\n"],
+    [
+        "a destructured name",
+        "tsx",
+        "const { CI: ci } = process.env;\ntest('a', () => {\n    if (ci) return <b />;\n});\n",
+    ],
+])(
+    "rejects a test that uses the CI variable through %s, except in the Docker group",
+    (_name, extension, content) => {
+        write(`test/backend-test/docker/a.test.${extension}`, content);
+        expect(runBackend().exitCode).toBe(0);
+        write(`test/backend-test/a.test.${extension}`, content);
+        const { exitCode, stderr } = runBackend();
+        expect(exitCode).toBe(1);
+        expect(stderr).toContain(`test/backend-test/a.test.${extension}: do not use the CI variable.`);
+    },
+    30_000
+);
+
+test("accepts a test that has CI only in a text", () => {
+    write("test/backend-test/a.test.ts", "// CI runs this\ntest('runs in CI', () => {});\n");
+    expect(runBackend()).toMatchObject({ exitCode: 0, stderr: expect.stringContaining("2 pass") });
 }, 30_000);
 
 test("rejects a symbolic link to a test and a test outside the test directories", () => {

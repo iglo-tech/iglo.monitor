@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 
 import floors from "./coverage-floors.json" with { type: "json" };
 
@@ -11,60 +12,51 @@ const sourceFile = /\.[cm]?[jt]sx?$/;
 const sourceScanner = new Bun.Transpiler({ loader: "ts" });
 const jsxScanner = new Bun.Transpiler({ loader: "tsx" });
 
-const ciScanner = new Bun.Transpiler({
-    loader: "ts",
-    define: { "process.env.CI": "__ci", "Bun.env.CI": "__ci" },
-});
-
 const problems: Array<string> = [];
 
-const runner = /^(?:bun:test|@playwright\/test)$/;
-const runnerImport = /^import (?:\{ (.*) \}|\* as (\w+)) from "(?:bun:test|@playwright\/test)";$/gm;
-const testCall =
-    /\b__runner\.(?:test|it|describe)(?:\.(?:only|skip|todo|if|skipIf|todoIf|each|failing|concurrent|serial|parallel|fixme|fail|describe))*\(/;
+const runners = new Set(["bun:test", "@playwright/test"]);
+/** Files without a test filename that may import a runner. A file that imports one of them needs a test filename too. */
+const helpers = new Set([
+    "config/playwright.config.ts",
+    "test/e2e/util-test.ts",
+    "test/integration-test/auth-security/harness.ts",
+    "test/integration-test/maintenance/harness.ts",
+]);
+const testGlobals = { test: "__test", it: "__it", describe: "__describe" };
 
 /**
- * Whether the file defines tests, whatever its name. A shared `harness.ts` may use hooks such as `afterEach`, and a
- * Playwright helper may call `test.extend`. The transpiler renames only names that the file does not declare itself, so
- * a method, a parameter or a text called `test` does not count.
+ * Whether the file needs a test filename: it imports a runner or a helper, or uses Bun's test globals. This catches
+ * honest mistakes. It does not look for tests inside the listed helpers.
  */
-function definesTests(file: string) {
-    if (!sourceFile.test(file)) {
+function belongsToTests(file: string) {
+    if (!sourceFile.test(file) || helpers.has(file)) {
         return false;
     }
-    const source = readFileSync(path.join(root, file), "utf8");
-    // Most files have neither a runner nor such a call, so they need no parser.
-    if (!/\b(?:test|it|describe)\s*[.(]|bun:test|@playwright\/test/.test(source)) {
-        return false;
-    }
+    const source = readFileSync(path.join(root, file), "utf8").replace(/^#!.*/, "");
     const loader = file.endsWith("x") ? "tsx" : "ts";
-    const names = new Map(["test", "it", "describe"].map((name) => [name, `__runner.${name}`]));
     const transpiler = loader === "tsx" ? jsxScanner : sourceScanner;
-    const code = transpiler.transformSync(source);
-    const imports = transpiler.scanImports(code).filter((entry) => runner.test(entry.path));
-    let found = 0;
-    const withoutImports = code.replaceAll(runnerImport, (_line, named?: string, namespace?: string) => {
-        found++;
-        if (namespace) {
-            names.set(namespace, "__runner");
-        }
-        for (const specifier of named?.split(", ") ?? []) {
-            const [imported, local = imported] = specifier.split(" as ");
-            names.set(local, `__runner.${imported}`);
-        }
-        return "";
+    const imported = transpiler.scanImports(source).some(({ path: specifier }) => {
+        const target = specifier.startsWith("@/")
+            ? path.posix.join("src", specifier.slice(2))
+            : path.posix.join(path.posix.dirname(file), specifier);
+        return runners.has(specifier) || helpers.has(target) || helpers.has(`${target}.ts`);
     });
-    // Any other form, such as a re-export or a dynamic import, can hand the test functions on.
+    if (imported || !/\b(?:test|it|describe)\b/.test(source)) {
+        return imported;
+    }
+    // `define` replaces only a name that the file does not declare itself, which here is the global one.
     return (
-        imports.length > found ||
-        testCall.test(new Bun.Transpiler({ loader, define: Object.fromEntries(names) }).transformSync(withoutImports))
+        transpiler.transformSync(source) !== new Bun.Transpiler({ loader, define: testGlobals }).transformSync(source)
     );
 }
 
-/** Whether code in the file, not only a text in it, reads the CI variable. */
-function readsCI(file: string) {
+/** Whether the code has a name or a string `CI`, such as `process.env.CI`, `const { CI }` or `env["CI"]`. */
+function mentionsCI(file: string) {
     const source = readFileSync(path.join(root, file), "utf8");
-    return /\bCI\b/.test(source) && ciScanner.transformSync(source).includes("__ci");
+    const visit = (node: ts.Node): boolean =>
+        ((ts.isIdentifier(node) || ts.isStringLiteralLike(node)) && node.text === "CI") ||
+        (ts.forEachChild(node, visit) ?? false);
+    return /\bCI\b/.test(source) && visit(ts.createSourceFile(file, source, ts.ScriptTarget.Latest));
 }
 
 function* discover(directory = ""): Generator<string> {
@@ -86,10 +78,10 @@ function* discover(directory = ""): Generator<string> {
             }
         } else if (entry.isFile() && (testFile.test(entry.name) || file === browserSetup)) {
             yield file;
-        } else if (entry.isFile() && definesTests(file)) {
+        } else if (entry.isFile() && belongsToTests(file)) {
             problems.push(
-                `${file}: rename it to *.test.ts, or *.spec.ts for Playwright, because it defines tests. ` +
-                    "A shared harness may use hooks from bun:test, but must not call test, it or describe."
+                `${file}: rename it to *.test.ts, or *.spec.ts for Playwright, because it uses a test runner. ` +
+                    "If it only helps other tests, add it to `helpers` in scripts/test/run-backend.ts."
             );
         }
     }
@@ -177,8 +169,10 @@ for (const file of files.filter((name) => !group(name))) {
     );
 }
 for (const file of files.filter((name) => /^(?:parallel|serial)$/.test(group(name) ?? ""))) {
-    if (readsCI(file)) {
-        problems.push(`${file}: do not read the CI variable. This script always sets it, so the test would never run.`);
+    if (mentionsCI(file)) {
+        problems.push(
+            `${file}: do not use the CI variable. This script always sets it, so the test could be skipped for good.`
+        );
     }
 }
 if (problems.length > 0) {
