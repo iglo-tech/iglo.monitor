@@ -75,7 +75,8 @@ export function regressions(before: Baseline, after: Baseline, strictDirectories
 }
 
 function git(args: string[]) {
-    const result = Bun.spawnSync(["git", ...args], { stdout: "pipe", stderr: "pipe" });
+    // Without `env`, a child gets the environment that this process started with. The tests change theirs.
+    const result = Bun.spawnSync(["git", ...args], { env: process.env, stdout: "pipe", stderr: "pipe" });
     return { ok: result.exitCode === 0, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
 }
 
@@ -131,7 +132,7 @@ export async function runCheck(tool: "bun" | "vue-tsc", args: string[]): Promise
         // A Bun child can drop queued pipe writes when it exits after emitting diagnostics.
         const stdout = Bun.file(join(directory, "stdout"));
         const stderr = Bun.file(join(directory, "stderr"));
-        const child = Bun.spawn([process.execPath, ...args], { stdout, stderr });
+        const child = Bun.spawn([process.execPath, ...args], { env: process.env, stdout, stderr });
         const status = await child.exited;
         return readCheck(tool, await stdout.text(), await stderr.text(), status, child.signalCode);
     } finally {
@@ -399,7 +400,7 @@ export function assessBaseline(
     return [...problems].sort();
 }
 
-async function main(update: boolean): Promise<void> {
+export async function main(update: boolean): Promise<void> {
     const file = Bun.file(baselinePath);
     const onMain =
         git(["branch", "--show-current"]).stdout.trim() === "main" || process.env.GITHUB_REF === "refs/heads/main";
