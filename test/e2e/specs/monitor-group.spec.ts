@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Page, WebSocketRoute } from "@playwright/test";
 import { spawnSync } from "node:child_process";
+import { createServer } from "node:http";
 import path from "node:path";
 
 import { login, restoreSqliteSnapshot } from "../util-test";
@@ -64,6 +65,105 @@ async function chooseNewGroup(page: Page) {
     await expect(page.getByLabel("Group Name")).toBeHidden();
 }
 
+interface Frame {
+    type: string;
+    id?: string;
+    event?: string;
+    args: Array<{ type?: string; interval?: number }>;
+}
+
+type Forward = (data: string) => void;
+type Intercept = (frame: Frame, data: string, forward: Forward) => void;
+
+async function interceptSocket(page: Page, toServer: Intercept, toPage?: Intercept) {
+    await page.routeWebSocket(/./, (socket: WebSocketRoute) => {
+        const server = socket.connectToServer();
+        socket.onMessage((data) => {
+            toServer(JSON.parse(String(data)), String(data), (message) => server.send(message));
+        });
+        if (toPage) {
+            server.onMessage((data) => {
+                toPage(JSON.parse(String(data)), String(data), (message) => socket.send(message));
+            });
+        }
+    });
+}
+
+/**
+ * Makes the server reject the first matching save by sending it an invalid interval.
+ */
+function rejectFirst(event: string): Intercept {
+    let rejected = false;
+    return (frame, data, forward) => {
+        const [monitor] = frame.args;
+        if (!rejected && frame.event === event && monitor && monitor.type !== "group") {
+            rejected = true;
+            monitor.interval = 0;
+            forward(JSON.stringify(frame));
+        } else {
+            forward(data);
+        }
+    };
+}
+
+async function open(page: Page) {
+    await page.goto("./settings/notifications");
+    const settings = page.getByRole("button", { name: "Set Up Notification" });
+    await expect(page.getByPlaceholder("Username").or(settings)).toBeVisible();
+    if (await page.getByPlaceholder("Username").isVisible()) {
+        await login(page);
+        await page.goto("./settings/notifications");
+        await expect(settings).toBeVisible();
+    }
+}
+
+async function startTarget() {
+    const paths: Array<string> = [];
+    const server = createServer((request, response) => {
+        paths.push(request.url ?? "");
+        response.end("ok");
+    });
+    await new Promise<void>((resolve) => {
+        server.listen(0, "127.0.0.1", resolve);
+    });
+    const address = server.address();
+    const port = address !== null && typeof address === "object" ? address.port : 0;
+    return { paths, server, url: `http://127.0.0.1:${port}` };
+}
+
+async function save(page: Page) {
+    await page.getByTestId("save-button").click();
+    await page.waitForURL("**/dashboard/*");
+}
+
+async function addPausedGroupWithChild(page: Page, childUrl: string) {
+    await page.goto("./add");
+    await page.getByTestId("monitor-type-select").selectOption("group");
+    await page.getByTestId("friendly-name-input").fill("Old group");
+    await save(page);
+
+    await page.goto("./add");
+    await page.getByTestId("monitor-type-select").selectOption("http");
+    await page.getByTestId("friendly-name-input").fill("child");
+    await page.getByTestId("url-input").fill(childUrl);
+    await page.locator("#monitorGroupSelector").selectOption({ label: "Old group" });
+    await save(page);
+    const childPage = page.url();
+
+    await page.goto("./dashboard/1");
+    await page.getByRole("button", { name: "Pause" }).click();
+    await page.getByRole("button", { name: "Yes" }).click();
+    await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+
+    await page.goto(childPage);
+    await page.getByRole("link", { name: "Edit", exact: true }).click();
+    await expect(page.getByTestId("friendly-name-input")).toHaveValue("child");
+}
+
+function activeByName() {
+    return Object.fromEntries(storedMonitors().map((monitor) => [monitor.name, monitor.active]));
+}
+
 test.describe("Group created from the monitor form", () => {
     test.beforeEach(async ({ page }) => {
         await restoreSqliteSnapshot();
@@ -115,38 +215,137 @@ test.describe("Group created from the monitor form", () => {
     });
 
     test("reuses the stored group when saving the child is retried", async ({ page }) => {
-        let rejected = false;
-        await page.routeWebSocket(/./, (socket) => {
-            const server = socket.connectToServer();
-            socket.onMessage((data) => {
-                const message = JSON.parse(String(data));
-                if (!rejected && message.event === "add" && message.args[0].type === "manual") {
-                    rejected = true;
-                    message.args[0].interval = 0;
-                    server.send(JSON.stringify(message));
-                } else {
-                    server.send(data);
-                }
-            });
-        });
-        await page.reload();
-        await expect(
-            page.getByPlaceholder("Username").or(page.getByRole("button", { name: "Set Up Notification" }))
-        ).toBeVisible();
-        if (await page.getByPlaceholder("Username").isVisible()) {
-            await login(page);
-        }
+        await interceptSocket(page, rejectFirst("add"));
+        await open(page);
 
         await fillMonitor(page, "child");
         await chooseNewGroup(page);
         await page.getByTestId("save-button").click();
         await expect(page.getByText(/Interval must be an integer/)).toBeVisible();
-        await page.getByTestId("save-button").click();
-        await page.waitForURL("**/dashboard/*");
+        await save(page);
 
         await expect.poll(storedMonitors).toEqual([
             { name: groupName, type: "group", active: 1, parent: null, notifications: null },
             { name: "child", type: "manual", active: 1, parent: groupName, notifications: null },
         ]);
     });
+
+    test("checks the new URL at once after moving a monitor out of a paused group", async ({ page }) => {
+        const target = await startTarget();
+        await open(page);
+        await addPausedGroupWithChild(page, `${target.url}/old`);
+        target.paths.length = 0;
+
+        await page.getByTestId("url-input").fill(`${target.url}/new`);
+        await chooseNewGroup(page);
+        await page.getByTestId("save-button").click();
+
+        await expect.poll(() => target.paths).toContain("/new");
+        expect(target.paths).not.toContain("/old");
+        target.server.close();
+    });
+
+    test("restarts a running monitor when it is moved into a new group", async ({ page }) => {
+        const target = await startTarget();
+        await open(page);
+        await page.goto("./add");
+        await page.getByTestId("monitor-type-select").selectOption("http");
+        await page.getByTestId("friendly-name-input").fill("child");
+        await page.getByTestId("url-input").fill(`${target.url}/old`);
+        await save(page);
+        await expect.poll(() => target.paths).toContain("/old");
+
+        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        await expect(page.getByTestId("friendly-name-input")).toHaveValue("child");
+        await page.getByTestId("url-input").fill(`${target.url}/new`);
+        await chooseNewGroup(page);
+        await page.getByTestId("save-button").click();
+
+        await expect.poll(() => target.paths).toContain("/new");
+        target.server.close();
+    });
+
+    test("keeps the input and leaves other groups paused when an edit is rejected", async ({ page }) => {
+        await interceptSocket(page, rejectFirst("editMonitor"));
+        await open(page);
+        await addPausedGroupWithChild(page, "http://127.0.0.1:9/");
+
+        await page.getByTestId("friendly-name-input").fill("renamed");
+        await chooseNewGroup(page);
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText(/Interval must be an integer/)).toBeVisible();
+        await expect(page.getByTestId("save-button")).toBeEnabled();
+        // The old form sent a resume two seconds after the reply.
+        await page.waitForTimeout(3000);
+        await expect(page.getByTestId("friendly-name-input")).toHaveValue("renamed");
+        expect(activeByName()).toEqual({ "Old group": 0, child: 1, [groupName]: 1 });
+
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText("Saved.", { exact: true }).last()).toBeVisible();
+        expect(storedMonitors().map((monitor) => [monitor.name, monitor.parent])).toEqual([
+            ["Old group", null],
+            ["renamed", groupName],
+            [groupName, null],
+        ]);
+        expect(activeByName()["Old group"]).toBe(0);
+    });
+
+    test("starts the group without depending on a later resume", async ({ page }) => {
+        await interceptSocket(page, (frame, data, forward) => {
+            if (frame.event !== "resumeMonitor") {
+                forward(data);
+            }
+        });
+        await open(page);
+
+        await fillMonitor(page, "child");
+        await chooseNewGroup(page);
+        await save(page);
+        await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+
+        expect(activeByName()).toEqual({ [groupName]: 1, child: 1 });
+    });
+
+    for (const [reply, heldType, stored] of [
+        ["group", "group", [groupName]],
+        ["monitor", "manual", [groupName, "child"]],
+    ] as const) {
+        test(`ignores a late ${reply} reply after another form is opened`, async ({ page }) => {
+            let heldID: string | undefined = undefined;
+            let release: (() => void) | undefined = undefined;
+            await interceptSocket(
+                page,
+                (frame, data, forward) => {
+                    if (frame.event === "add" && frame.args[0]?.type === heldType) {
+                        heldID = frame.id;
+                    }
+                    forward(data);
+                },
+                (frame, data, forward) => {
+                    if (frame.type === "reply" && heldID !== undefined && frame.id === heldID) {
+                        release = () => forward(data);
+                    } else {
+                        forward(data);
+                    }
+                }
+            );
+            await open(page);
+
+            await fillMonitor(page, "child");
+            await chooseNewGroup(page);
+            await page.getByTestId("save-button").click();
+            await expect.poll(() => release !== undefined).toBe(true);
+
+            await page.getByRole("link", { name: "Dashboard" }).first().click();
+            await page.getByRole("link", { name: "Add New Monitor" }).click();
+            await page.getByTestId("friendly-name-input").fill("another");
+            release!();
+            await page.waitForTimeout(3000);
+
+            expect(new URL(page.url()).pathname).toBe("/add");
+            await expect(page.getByTestId("friendly-name-input")).toHaveValue("another");
+            await expect(page.getByTestId("save-button")).toBeEnabled();
+            expect(storedMonitors().map((monitor) => monitor.name)).toEqual(stored);
+        });
+    }
 });
