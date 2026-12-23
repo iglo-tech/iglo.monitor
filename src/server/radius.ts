@@ -13,6 +13,13 @@ radiusProtocol._load_dictionary("ATTRIBUTE Message-Authenticator 80 octets");
 
 const MESSAGE_AUTHENTICATOR = 80;
 
+/** The codes that answer an Access-Request (RFC 2865, section 4). */
+const REPLY_CODES = new Map([
+    [2, "Access-Accept"],
+    [3, "Access-Reject"],
+    [11, "Access-Challenge"],
+]);
+
 /**
  * Where the value of each attribute lies, or `undefined` if the attributes do not fill the declared length of the
  * packet exactly, each with a possible length of its own.
@@ -30,7 +37,8 @@ function attributesOf(packet: Buffer, length: number) {
 
 /**
  * Whether `reply` is a well-formed answer to `request`, signed with the shared secret (RFC 2865, sections 3 and 5),
- * including its Message-Authenticator if it has one (RFC 2869, section 5.14).
+ * including its Message-Authenticator if it has one (RFC 2869, section 5.14). A reply without that attribute is
+ * accepted, for older servers: require the attribute on the server.
  * The library checks neither the lengths nor, on decoding, the signatures. Its `verify_response` compares the
  * digests as text, which takes different bytes for equal.
  */
@@ -89,6 +97,12 @@ async function radiusAccessRequest({ host, port, timeout, retries, secret, attri
         ),
         add_message_authenticator: true,
     };
+
+    // RFC 2865, section 5.2, wants at least one block, and the library sends none for an empty password. A null
+    // pads to the same block.
+    if (packet.attributes[RADIUS_ATTRS.USER_PASSWORD] === "") {
+        packet.attributes[RADIUS_ATTRS.USER_PASSWORD] = "\0";
+    }
 
     // The library encodes a longer password into a field that the standard does not allow.
     if (Buffer.byteLength(packet.attributes[RADIUS_ATTRS.USER_PASSWORD] ?? "") > 128) {
@@ -150,7 +164,7 @@ async function radiusAccessRequest({ host, port, timeout, retries, secret, attri
                             new Error(
                                 unverifiedReply
                                     ? `Check the RADIUS secret: a reply came that did not match the request or the shared secret (${attempts} attempts)`
-                                    : `RADIUS request timeout after ${attempts} attempts. Check that the server is reachable and that the shared secret is right`
+                                    : `RADIUS request timeout after ${attempts} attempts. Check that the server is reachable, that this host is registered as its client and that the shared secret is right`
                             )
                         );
                     }
@@ -172,19 +186,20 @@ async function radiusAccessRequest({ host, port, timeout, retries, secret, attri
             responseReceived = true;
             cleanup();
 
-            // A signed reply can still hold a value that the library cannot read.
-            try {
-                resolve(radiusProtocol.decode({ packet: msg, secret }).code);
-            } catch (error: unknown) {
-                reject(error);
-            }
+            // Only the code counts, and the library cannot split every attribute that a server may send.
+            const code = msg.readUInt8(0);
+            resolve(REPLY_CODES.get(code) ?? `code ${code}`);
         });
 
         socket.on("error", (err) => {
             if (!responseReceived && !socketClosed) {
                 responseReceived = true;
                 cleanup();
-                reject(new Error(`RADIUS socket error: ${err.message}`));
+                const hint =
+                    "code" in err && err.code === "ECONNREFUSED"
+                        ? ": nothing answers on that port, check the server and the port"
+                        : "";
+                reject(new Error(`RADIUS socket error: ${err.message}${hint}`));
             }
         });
 
@@ -238,10 +253,12 @@ export function radius(
         })
         .then((code) => {
             if (code !== "Access-Accept") {
-                const reason =
-                    code === "Access-Challenge"
-                        ? ": the server asks for more than a password, which the monitor cannot answer"
-                        : "";
+                let reason = "";
+                if (code === "Access-Reject") {
+                    reason = ": check the username and password";
+                } else if (code === "Access-Challenge") {
+                    reason = ": the server asks for more than a password, which the monitor cannot answer";
+                }
                 throw new Error(`RADIUS ${code} from ${hostname}:${port}${reason}`);
             }
             return { code };

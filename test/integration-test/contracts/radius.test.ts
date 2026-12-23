@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import dgram from "node:dgram";
 import radius from "radius";
 import { ContractServer, number, record, string, until } from "./harness";
@@ -13,6 +13,11 @@ const wrongSecret = "radius-wrong-secret";
 const password = "radius-contract-password";
 const wrongPassword = "radius-wrong-password";
 const longPassword = "radius-long-password-".repeat(7);
+/** Vendor-Specific values of vendor 429 that are not split into one-byte types and lengths (RFC 2865, section 5.26). */
+const vendorValues = new Map([
+    ["vendor-long-types", "000001ad0000900800000001"],
+    ["vendor-one-byte", "000001ad07"],
+]);
 
 let server: ContractServer;
 let client: Client;
@@ -46,15 +51,41 @@ beforeAll(async () => {
         const code = request.attributes["User-Password"] === password ? "Access-Accept" : "Access-Reject";
         const reply = (replySecret: string, identifier = request.identifier, replyCode = code) =>
             radius.encode_response({ packet: { ...request, identifier }, code: replyCode, secret: replySecret });
-        /** An Access-Accept with these attribute bytes as they are, with a correct Response Authenticator. */
-        const accept = (attributes: Buffer, length = 20 + attributes.length) => {
+        /** A reply with these attribute bytes as they are, with a correct Response Authenticator. */
+        const signed = (
+            attributes: Buffer,
+            { length = 20 + attributes.length, replyCode = 2, replySecret = secret } = {}
+        ) => {
             const datagram = Buffer.concat([
-                Buffer.from([2, request.identifier, 0, 0]),
+                Buffer.from([replyCode, request.identifier, 0, 0]),
                 packet.subarray(4, 20),
                 attributes,
             ]);
             datagram.writeUInt16BE(length, 2);
-            createHash("md5").update(datagram.subarray(0, length)).update(secret).digest().copy(datagram, 4);
+            createHash("md5").update(datagram.subarray(0, length)).update(replySecret).digest().copy(datagram, 4);
+            return datagram;
+        };
+        /** An Access-Accept whose first attribute is a correct Message-Authenticator, followed by these. */
+        const authenticated = (more: Buffer) => {
+            const attributes = Buffer.concat([Buffer.from([80, 18]), Buffer.alloc(16), more]);
+            const unsigned = Buffer.concat([
+                Buffer.from([2, request.identifier, 0, 20 + attributes.length]),
+                packet.subarray(4, 20),
+                attributes,
+            ]);
+            createHmac("md5", secret).update(unsigned).digest().copy(attributes, 2);
+            return signed(attributes);
+        };
+        /** An Access-Accept whose Response Authenticator is wrong in a way that comparing text does not see. */
+        const sameAsText = () => {
+            let datagram = signed(Buffer.alloc(0));
+            // Neither 0xfe nor 0xff occurs in UTF-8, so both decode to the same replacement character.
+            const unprintable = () => datagram.subarray(4, 20).findIndex((byte) => byte >= 0xfe);
+            for (let filler = 0; unprintable() < 0; filler++) {
+                datagram = signed(Buffer.from([18, 3, filler % 256]));
+            }
+            const index = 4 + unprintable();
+            datagram.writeUInt8(datagram.readUInt8(index) ^ 1, index);
             return datagram;
         };
         const send = (datagram: Buffer, from = radiusServer) => from.send(datagram, sender.port, sender.address);
@@ -73,11 +104,11 @@ beforeAll(async () => {
         } else if (username === "oversized") {
             // Sixteen Reply-Message attributes of the largest size: 4100 bytes, over the limit of 4096.
             const attribute = Buffer.concat([Buffer.from([18, 255]), Buffer.alloc(253, "a")]);
-            send(accept(Buffer.concat(Array.from({ length: 16 }, () => attribute))));
+            send(signed(Buffer.concat(Array.from({ length: 16 }, () => attribute))));
         } else if (username === "overrun") {
-            send(accept(Buffer.from([18, 20, 97])));
+            send(signed(Buffer.from([18, 20, 97])));
         } else if (username === "empty-attribute") {
-            send(accept(Buffer.from([18, 0, 97])));
+            send(signed(Buffer.from([18, 0, 97])));
         } else if (username === "short") {
             send(reply(secret).subarray(0, 10));
         } else if (username === "length-past-the-end") {
@@ -85,11 +116,26 @@ beforeAll(async () => {
             datagram.writeUInt16BE(datagram.length + 1, 2);
             send(datagram);
         } else if (username === "length-under-20") {
-            send(accept(Buffer.alloc(0), 19));
+            send(signed(Buffer.alloc(0), { length: 19 }));
         } else if (username === "wrong-message-authenticator") {
-            send(accept(Buffer.concat([Buffer.from([80, 18]), Buffer.alloc(16, 1)])));
+            send(signed(Buffer.concat([Buffer.from([80, 18]), Buffer.alloc(16, 1)])));
         } else if (username === "without-message-authenticator") {
-            send(accept(Buffer.alloc(0)));
+            send(signed(Buffer.alloc(0)));
+        } else if (username === "wrong-response-authenticator") {
+            send(signed(Buffer.alloc(0), { replySecret: wrongSecret }));
+        } else if (username === "same-as-text") {
+            send(sameAsText());
+        } else if (username === "duplicate-message-authenticator") {
+            send(authenticated(Buffer.concat([Buffer.from([80, 18]), Buffer.alloc(16, 1)])));
+        } else if (username === "long-message-authenticator") {
+            send(signed(Buffer.concat([Buffer.from([80, 19]), Buffer.alloc(17, 1)])));
+        } else if (vendorValues.has(username)) {
+            const value = Buffer.from(vendorValues.get(username) ?? "", "hex");
+            const attribute = Buffer.concat([Buffer.from([26, 2 + value.length]), value]);
+            send(signed(attribute, { replyCode: code === "Access-Accept" ? 2 : 3 }));
+        } else if (username === "empty-password") {
+            const sent = request.raw_attributes.find(([type]) => type === 2)?.[1];
+            send(signed(Buffer.alloc(0), { replyCode: sent?.length === 16 ? 2 : 3 }));
         } else if (username === "challenge") {
             send(reply(secret, request.identifier, "Access-Challenge"));
         } else if (username === "other-code") {
@@ -154,6 +200,10 @@ test("reports what the RADIUS server answers without revealing the password or t
         "length-past-the-end",
         "length-under-20",
         "wrong-message-authenticator",
+        "wrong-response-authenticator",
+        "same-as-text",
+        "duplicate-message-authenticator",
+        "long-message-authenticator",
     ]);
     const check = async (username: string, radiusPassword: string, radiusSecret: string, address = {}) => {
         const reply = record(
@@ -185,12 +235,12 @@ test("reports what the RADIUS server answers without revealing the password or t
     expect(await check("accepted", password, secret)).toEqual({ status: 1, msg: "Access-Accept" });
     expect(await check("rejected", wrongPassword, secret)).toEqual({
         status: 0,
-        msg: `RADIUS Access-Reject from 127.0.0.1:${port}`,
+        msg: `RADIUS Access-Reject from 127.0.0.1:${port}: check the username and password`,
     });
     const failed = `RADIUS authentication failed for 127.0.0.1:${port}:`;
     const timedOut = {
         status: 0,
-        msg: `${failed} RADIUS request timeout after 2 attempts. Check that the server is reachable and that the shared secret is right`,
+        msg: `${failed} RADIUS request timeout after 2 attempts. Check that the server is reachable, that this host is registered as its client and that the shared secret is right`,
     };
     const unverified = {
         status: 0,
@@ -210,7 +260,23 @@ test("reports what the RADIUS server answers without revealing the password or t
     expect(await check("length-past-the-end", password, secret)).toEqual(unverified);
     expect(await check("length-under-20", password, secret)).toEqual(unverified);
     expect(await check("wrong-message-authenticator", password, secret)).toEqual(unverified);
+    for (const username of [
+        "wrong-response-authenticator",
+        "same-as-text",
+        "duplicate-message-authenticator",
+        "long-message-authenticator",
+    ]) {
+        expect(await check(username, password, secret), username).toEqual(unverified);
+    }
     expect(await check("without-message-authenticator", password, secret)).toEqual({ status: 1, msg: "Access-Accept" });
+    for (const username of vendorValues.keys()) {
+        expect(await check(username, password, secret), username).toEqual({ status: 1, msg: "Access-Accept" });
+    }
+    expect(await check("vendor-long-types", wrongPassword, secret)).toEqual({
+        status: 0,
+        msg: `RADIUS Access-Reject from 127.0.0.1:${port}: check the username and password`,
+    });
+    expect(await check("empty-password", "", secret)).toEqual({ status: 1, msg: "Access-Accept" });
     const noStations = { radiusCalledStationId: null, radiusCallingStationId: null };
     expect(await check("no-station-ids", password, secret, noStations)).toEqual({ status: 1, msg: "Access-Accept" });
     expect(await check("challenge", password, secret)).toEqual({
@@ -219,7 +285,7 @@ test("reports what the RADIUS server answers without revealing the password or t
     });
     expect(await check("other-code", password, secret)).toEqual({
         status: 0,
-        msg: `RADIUS Accounting-Response from 127.0.0.1:${port}`,
+        msg: `RADIUS code 5 from 127.0.0.1:${port}`,
     });
     expect(await check("long-password", longPassword, secret)).toEqual({
         status: 0,
@@ -248,7 +314,15 @@ test("reports what the RADIUS server answers without revealing the password or t
             "length-past-the-end",
             "length-under-20",
             "wrong-message-authenticator",
+            "wrong-response-authenticator",
+            "same-as-text",
+            "duplicate-message-authenticator",
+            "long-message-authenticator",
             "without-message-authenticator",
+            "vendor-long-types",
+            "vendor-one-byte",
+            "vendor-long-types",
+            "empty-password",
             "no-station-ids",
             "challenge",
             "other-code",
@@ -258,7 +332,7 @@ test("reports what the RADIUS server answers without revealing the password or t
     );
 
     // The first beat of a monitor notifies only when it is down.
-    await until(() => notifications.length === 16, "the sixteen notifications did not arrive");
+    await until(() => notifications.length === 21, "the 21 notifications did not arrive");
     await client.settle();
     const published = {
         heartbeats: JSON.stringify([

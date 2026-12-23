@@ -43,7 +43,7 @@ describe("RADIUS monitor", () => {
 
     test("rejects when radius server is not reachable", async () => {
         await expect(radius("127.0.0.1", "user", "pass", "called", "calling", "secret", 1, 50)).rejects.toThrow(
-            /RADIUS authentication failed|RADIUS request timeout|Failed to send RADIUS request/
+            /nothing answers on that port, check the server and the port/
         );
     });
 });

@@ -1,6 +1,11 @@
 /** The part of the untyped `radius` package that the monitor and its tests use. */
 declare module "radius" {
-    type Packet = { code: string; identifier: number; attributes: { [name: string]: string | undefined } };
+    type Packet = {
+        code: string;
+        identifier: number;
+        attributes: { [name: string]: string | undefined };
+        raw_attributes: Array<[number, Buffer]>;
+    };
     const radius: {
         load_dictionaries: () => void;
         _load_dictionary: (content: string) => void;
