@@ -39,6 +39,17 @@ export default defineConfig({
         // Type-aware lint reads tsconfig with strict off, so it calls assertions unnecessary that the strict
         // typecheck ratchet requires. Turn it on again with strict (#120).
         "typescript/no-unnecessary-type-assertion": "off",
+        // Namespace imports by path keep the executable small; the package roots load everything (docs/effect.md).
+        "import/no-namespace": ["error", { ignore: ["effect/**", "@effect/**"] }],
+        "no-restricted-imports": [
+            "error",
+            {
+                paths: ["effect", "@effect/platform-bun"].map((name) => ({
+                    name,
+                    message: "Import the module by its path, such as effect/Effect. See docs/effect.md.",
+                })),
+            },
+        ],
         // There is no React here; the rule reads Vue composables (useX) as React hooks.
         "react/rules-of-hooks": "off",
         "iglo/no-reexport": "error",

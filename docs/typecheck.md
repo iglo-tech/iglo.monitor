@@ -13,6 +13,9 @@ TypeScript. The Vue checker uses the existing TypeScript 6 dependency and needs
 no Node executable. Revisit the native Vue content mapper when it is compatible
 with the project's TypeScript dependency or when that dependency is upgraded.
 
+`scripts/verify` also runs `bun run typecheck:effect`, which reports Effect mistakes that
+compile. See [the Effect house style](effect.md#checks).
+
 ## Updating the baseline
 
 [The baseline](../scripts/typecheck/baseline.txt) records one sorted line per

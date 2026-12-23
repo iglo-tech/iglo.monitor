@@ -9,7 +9,7 @@ Read the north star first. Its principles (P1–P8) and decisions (D1–D18) app
 - **Stages are milestones.** Milestone order is delivery order.
 - **Tracks are labels:** `foundation`, `platform`, `ui`, `agent`, `telemetry`, `sdk`, plus `stage-0` for landing the open PR backlog and `gate` for stage gates.
 - **Dependencies are GitHub issue dependencies** ("blocked by" in the issue sidebar). Each issue's "Plan placement" section lists the same blockers.
-- **Direction lives in the repository:** [`north-star.md`](north-star.md), [`AGENTS.md`](../AGENTS.md), and later `docs/effect.md` (FND-005, #108) and `docs/mcp.md` (#85). These change in PRs, next to the code they constrain.
+- **Direction lives in the repository:** [`north-star.md`](north-star.md), [`AGENTS.md`](../AGENTS.md), [`effect.md`](effect.md), and later `docs/mcp.md` (#85). These change in PRs, next to the code they constrain.
 - Issue titles carry stable IDs (`FND-`, `OBS-`, `SDK-`, `AGT-`) for the items created from the original plan. The full pre-migration roadmap, with every item spec in one file, is in git history (commit `218ce52c`).
 
 ## Picking work

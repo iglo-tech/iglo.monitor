@@ -202,47 +202,6 @@ class Database {
     static async shrink(store: SQLiteStoreContract) {
         await store.exec("VACUUM");
     }
-
-    /**
-     * @returns {string} Get the SQL for the current time plus a number of hours
-     */
-    static sqlHourOffset() {
-        return "DATETIME('now', ? || ' hours')";
-    }
-
-    /**
-     * Remove all non-important heartbeats from heartbeat table, keep last 24-hour or {KEEP_LAST_ROWS} rows for each monitor
-     * @param {boolean} detailedLog Log detailed information
-     * @returns {Promise<void>}
-     */
-    static async clearHeartbeatData(store: SQLiteStoreContract, detailedLog = false) {
-        let monitors = await store.getAll("SELECT id FROM monitor");
-        const sqlHourOffset = Database.sqlHourOffset();
-
-        for (let monitor of monitors) {
-            if (detailedLog) {
-                log.info("db", "Deleting non-important heartbeats for monitor " + monitor.id);
-            }
-            await store.exec(
-                `
-                DELETE FROM heartbeat
-                WHERE monitor_id = ?
-                AND important = 0
-                AND time < ${sqlHourOffset}
-                AND id NOT IN (
-                    SELECT id FROM (
-                        SELECT id
-                        FROM heartbeat
-                        WHERE monitor_id = ?
-                        ORDER BY time DESC
-                        LIMIT ?
-                    )  AS limited_ids
-                )
-            `,
-                [monitor.id, -24, monitor.id, 100]
-            );
-        }
-    }
 }
 
 export default Database;

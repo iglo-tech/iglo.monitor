@@ -80,7 +80,8 @@ async function reloadRuntimeAfterSnapshot(
     databaseMaintenance: DatabaseMaintenanceCoordinator,
     settings,
     heartbeatData,
-    backgroundJobs
+    backgroundJobs,
+    appRuntime
 ) {
     settings.cacheList = {};
     const jwtSecret = await store.findOne("setting", " `key` = ? ", ["jwtSecret"]);
@@ -92,14 +93,7 @@ async function reloadRuntimeAfterSnapshot(
         server.monitorList[monitor.id] = monitor;
         await monitor.start(server.io, heartbeatData, server, (operation) => databaseMaintenance.run(operation));
     }
-    await initBackgroundJobs(
-        store,
-        databaseMaintenance,
-        await server.getTimezone(),
-        settings,
-        heartbeatData,
-        backgroundJobs
-    );
+    await initBackgroundJobs(store, databaseMaintenance, await server.getTimezone(), appRuntime, backgroundJobs);
 }
 
 function createSnapshotMonitorRuntime(server, heartbeatData, databaseMaintenance) {
@@ -189,12 +183,21 @@ async function restoreSqliteSnapshot(
     settings,
     heartbeatData,
     backgroundJobs = [],
-    snapshotState = { phase: "idle" }
+    snapshotState = { phase: "idle" },
+    appRuntime
 ) {
     runtime ||= {
         stop: () => stopRuntimeForSnapshot(server, settings, heartbeatData, backgroundJobs),
         reload: () =>
-            reloadRuntimeAfterSnapshot(server, store, databaseMaintenance, settings, heartbeatData, backgroundJobs),
+            reloadRuntimeAfterSnapshot(
+                server,
+                store,
+                databaseMaintenance,
+                settings,
+                heartbeatData,
+                backgroundJobs,
+                appRuntime
+            ),
     };
     return databaseMaintenance.maintain(async () => {
         const snapshotPath = `${Database.sqlitePath}.e2e-snapshot`;
@@ -432,6 +435,7 @@ async function handleDevRequest(
     heartbeatData,
     backgroundJobs,
     snapshotState,
+    appRuntime,
     disableFrameSameOrigin,
     development = isDev
 ) {
@@ -460,7 +464,8 @@ async function handleDevRequest(
             settings,
             heartbeatData,
             backgroundJobs,
-            snapshotState
+            snapshotState,
+            appRuntime
         );
 
         return textResponse("Snapshot restored.", { disableFrameSameOrigin });
@@ -483,6 +488,7 @@ function createBunFetchHandler({
     databaseMaintenance,
     heartbeatData,
     backgroundJobs = [],
+    appRuntime,
     disableFrameSameOrigin,
     settings,
     development = isDev,
@@ -567,6 +573,7 @@ function createBunFetchHandler({
                 heartbeatData,
                 backgroundJobs,
                 snapshotState,
+                appRuntime,
                 disableFrameSameOrigin,
                 development
             );
@@ -582,6 +589,7 @@ function listenWithBunServe({
     databaseMaintenance,
     heartbeatData,
     backgroundJobs,
+    appRuntime,
     settings,
     hostname,
     port,
@@ -596,6 +604,7 @@ function listenWithBunServe({
             databaseMaintenance,
             heartbeatData,
             backgroundJobs,
+            appRuntime,
             settings,
             disableFrameSameOrigin,
         }),
