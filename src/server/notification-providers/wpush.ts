@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 import { DOWN, UP } from "@/constants";
@@ -23,7 +24,7 @@ class WPush extends NotificationProvider {
             let config = this.getAxiosConfigWithProxy({});
             const result = await httpClient.post("https://api.wpush.cn/api/v1/send", context, config);
             if (result.data.code !== 0) {
-                throw result.data.message;
+                throw new DeliveryError("WPush reported an error", result.data);
             }
 
             return okMsg;

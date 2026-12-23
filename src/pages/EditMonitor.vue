@@ -1946,7 +1946,7 @@ export default {
             gameList: null,
             connectionStringTemplates: {
                 sqlserver:
-                    "Server=<hostname>,<port>;Database=<your database>;User Id=<your user id>;Password=<your password>;Encrypt=<true/false>;TrustServerCertificate=<Yes/No>;Connection Timeout=<int>",
+                    "Server=<hostname>,1433;Database=<your database>;User Id=<your user id>;Password=<your password>;Encrypt=true;TrustServerCertificate=false",
                 postgres: "postgres://username:password@host:port/database",
                 mysql: "mysql://username:password@host:port/database",
                 oracledb: "localhost:1521/FREEPDB1",

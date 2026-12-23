@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 
@@ -63,11 +64,11 @@ class Octopush extends NotificationProvider {
                 let response = await httpClient.post(urlV1, {}, config);
                 if ("error_code" in response.data) {
                     if (response.data.error_code !== "000") {
-                        this.throwGeneralAxiosError(`Octopush error ${JSON.stringify(response.data)}`);
+                        throw new DeliveryError("Octopush reported an error", response.data);
                     }
                 }
             } else {
-                throw new Error("Unknown Octopush version!");
+                throw new DeliveryError("Unknown Octopush version!");
             }
 
             return okMsg;

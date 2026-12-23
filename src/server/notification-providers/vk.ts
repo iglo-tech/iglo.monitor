@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 
@@ -27,13 +28,14 @@ class VK extends NotificationProvider {
             const response = await httpClient.post(url, data, config);
 
             if (response.data?.error) {
-                throw new Error(
-                    `VK API returned error ${response.data.error.error_code}: ${response.data.error.error_msg}`
+                throw new DeliveryError(
+                    `VK API returned error ${Number(response.data.error.error_code)}`,
+                    response.data.error
                 );
             }
 
             if (typeof response.data?.response === "undefined") {
-                throw new Error("Invalid VK API response");
+                throw new DeliveryError("Invalid VK API response");
             }
 
             return okMsg;

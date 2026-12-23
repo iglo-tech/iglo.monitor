@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 import { UP, DOWN } from "@/constants";
@@ -47,10 +48,10 @@ class PagerTree extends NotificationProvider {
      */
     checkResult(result) {
         if (result.status == null) {
-            throw new Error("PagerTree notification failed with invalid response!");
+            throw new DeliveryError("PagerTree notification failed with invalid response!");
         }
         if (result.status < 200 || result.status >= 300) {
-            throw new Error("PagerTree notification failed with status code " + result.status);
+            throw new DeliveryError("PagerTree notification failed with status code " + result.status);
         }
     }
 

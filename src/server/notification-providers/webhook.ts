@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 
@@ -51,7 +52,7 @@ class Webhook extends NotificationProvider {
                         ...JSON.parse(notification.webhookAdditionalHeaders),
                     };
                 } catch (err) {
-                    throw new Error("Additional Headers is not a valid JSON");
+                    throw new DeliveryError("Additional Headers is not a valid JSON");
                 }
             }
 
