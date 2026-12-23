@@ -35,6 +35,27 @@ async function removeStatusCode(page: Page, code: string) {
     await statusCodes(page).filter({ hasText: code }).locator(".multiselect__tag-icon").click();
 }
 
+/** Holds back the requests for a saved monitor until the returned function is called. */
+async function holdSavedMonitor(page: Page) {
+    const held: Array<() => void> = [];
+    await page.routeWebSocket(/\/ws$/, (socket) => {
+        const server = socket.connectToServer();
+        socket.onMessage((message) => {
+            if (JSON.parse(String(message)).event === "getMonitor") {
+                held.push(() => server.send(message));
+            } else {
+                server.send(message);
+            }
+        });
+    });
+    return async () => {
+        await expect.poll(() => held.length).toBeGreaterThan(0);
+        for (const send of held.splice(0)) {
+            send();
+        }
+    };
+}
+
 /**
  * Save a WebSocket monitor that nothing answers. The WebSocket picker offers no HTTP code, so a monitor with
  * `200-299`, as an earlier version saved it, takes two codes on the HTTP form and one removed after the switch.
@@ -168,6 +189,34 @@ test.describe("Add form defaults", () => {
 
         await addInApp(page, "http");
         await expect(statusCodes(page)).toHaveText(["200-299"]);
+    });
+
+    test("shows the saved type and codes when the user chose a type before they arrived", async ({ page }) => {
+        const type = page.getByTestId("monitor-type-select");
+        const errors: Array<string> = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        page.on("console", (message) => {
+            if (message.type() === "error") {
+                errors.push(message.text());
+            }
+        });
+        const answer = await holdSavedMonitor(page);
+        await page.goto("./add");
+        await saveWebsocketMonitor(page, "200-299");
+
+        for (const form of ["Edit", "Clone"]) {
+            await page.getByRole("link", { name: form, exact: true }).click();
+            await type.selectOption("websocket-upgrade");
+            await type.selectOption("http");
+            await type.selectOption("websocket-upgrade");
+            await type.selectOption("keyword");
+            await answer();
+            await expect(type).toHaveValue("websocket-upgrade");
+            await expect(page.locator("#url")).toHaveValue("ws://127.0.0.1:9");
+            await expect(statusCodes(page)).toHaveText(["200-299"]);
+            await page.goBack();
+        }
+        expect(errors).toEqual([]);
     });
 
     test("names the buttons beside Monitor Group and Docker Host, and labels RabbitMQ once", async ({ page }) => {

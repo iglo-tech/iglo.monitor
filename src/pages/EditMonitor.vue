@@ -2545,7 +2545,8 @@ message HealthCheckResponse {
                 const after = defaultValueList[isWebsocket ? "websocket-upgrade" : "http"].accepted_statuscodes;
                 const codes = this.monitor.accepted_statuscodes;
 
-                if (codes.length === 1 && codes[0] === before[0]) {
+                // Edit and Clone have no codes until the saved monitor arrives and replaces the whole form.
+                if (codes?.length === 1 && codes[0] === before[0]) {
                     this.monitor.accepted_statuscodes = [...after];
                 }
             }
