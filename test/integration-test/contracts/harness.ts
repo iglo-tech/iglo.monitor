@@ -31,6 +31,52 @@ type ServerEvent = { event: string; args: Array<unknown> };
 /** A reply as it arrived, without its ID, and the number of events that arrived before it. */
 type Reply = { envelope: Fields; position: number };
 
+/** The fields of each frame that the server may send. An error has an ID only if the request had one. */
+const frameFields = new Map([
+    ["event", ["args", "event", "type"]],
+    ["reply", ["args", "id", "type"]],
+    ["error", ["message", "type"]],
+]);
+
+/** Says what is wrong with a frame, or returns `undefined`. Nothing is repaired: the browser client does not either. */
+function frameProblem(frame: unknown) {
+    if (!isRecord(frame)) {
+        return "it is not an object";
+    }
+    const { type, event, args, id, message } = frame;
+    const fields = frameFields.get(String(type));
+    if (!fields) {
+        return "its type is unknown";
+    }
+    const names = Object.keys(frame).filter((name) => type !== "error" || name !== "id");
+    if (names.sort().join() !== fields.join()) {
+        return `it does not have exactly the fields ${fields.join(", ")}`;
+    }
+    if (type !== "error" && !Array.isArray(args)) {
+        return "its args are not an array";
+    }
+    if (type === "event" && typeof event !== "string") {
+        return "its event is not a string";
+    }
+    if (type === "error" && typeof message !== "string") {
+        return "its message is not a string";
+    }
+    return "id" in frame && typeof id !== "string" ? "its id is not a string" : undefined;
+}
+
+function parseFrame(data: unknown) {
+    if (typeof data !== "string") {
+        return { problem: "it is not text" };
+    }
+    try {
+        const frame: unknown = JSON.parse(data);
+        const problem = frameProblem(frame);
+        return problem === undefined ? { frame: record(frame) } : { problem };
+    } catch {
+        return { problem: "it is not JSON" };
+    }
+}
+
 const portsPerProcess = 20;
 let portsTried = 0;
 
@@ -114,14 +160,17 @@ export function string(value: unknown) {
 /** A browser-side view of `/ws`: JSON envelopes only, no server code. */
 export class Client {
     readonly events: Array<ServerEvent> = [];
-    readonly errors: Array<unknown> = [];
+    /** Errors that answer no request of this client. A test that provokes one takes it out. */
+    readonly errors: Array<Fields> = [];
+    /** Frames that break the protocol. The next wait fails, and so does the end of the file. */
+    readonly problems: Array<string> = [];
     readonly #socket: WebSocket;
     readonly #sent = new Map<string, { event: string; replies: Array<Reply> }>();
     #nextID = 1;
 
     private constructor(socket: WebSocket) {
         this.#socket = socket;
-        socket.addEventListener("message", (message) => this.#receive(JSON.parse(String(message.data))));
+        socket.addEventListener("message", ({ data }) => this.#receive(data));
     }
 
     /** Resolves after the server has announced whether it needs a login, as the frontend does. */
@@ -130,11 +179,12 @@ export class Client {
         const construct: (target: typeof WebSocket, args: [string, Bun.WebSocketOptions]) => WebSocket =
             Reflect.construct;
         const client = new Client(construct(WebSocket, [url, { headers }]));
-        await until(
-            () =>
-                client.closed || client.events.some(({ event }) => event === "loginRequired" || event === "autoLogin"),
-            "the socket did not become ready"
-        );
+        await until(() => {
+            client.checkFrames();
+            return (
+                client.closed || client.events.some(({ event }) => event === "loginRequired" || event === "autoLogin")
+            );
+        }, "the socket did not become ready");
         if (client.closed) {
             throw new Error("The socket was refused");
         }
@@ -149,15 +199,29 @@ export class Client {
         this.#socket.close();
     }
 
-    #receive(message: unknown) {
-        const { id, ...envelope } = record(message);
-        const { type, event, args } = envelope;
-        if (type === "event") {
-            this.events.push({ event: string(event), args: Array.isArray(args) ? args : [] });
-        } else if ((type === "reply" || type === "error") && typeof id === "string") {
-            this.#sent.get(id)?.replies.push({ envelope, position: this.events.length });
+    #receive(data: unknown) {
+        const { frame, problem } = parseFrame(data);
+        if (!frame) {
+            this.problems.push(`The server sent a malformed frame, ${problem}: ${String(data)}`);
+            return;
+        }
+        const { id, ...envelope } = frame;
+        const sent = this.#sent.get(String(id));
+        if (Array.isArray(envelope.args) && envelope.type === "event") {
+            this.events.push({ event: string(envelope.event), args: envelope.args });
+        } else if (sent) {
+            sent.replies.push({ envelope, position: this.events.length });
+        } else if (envelope.type === "error") {
+            this.errors.push(frame);
         } else {
-            this.errors.push(message);
+            this.problems.push(`The server sent a reply to a request that was not made: ${String(data)}`);
+        }
+    }
+
+    /** Fails if the server broke the protocol. Every wait calls this. */
+    checkFrames() {
+        if (this.problems.length > 0) {
+            throw new Error(this.problems.join("\n"));
         }
     }
 
@@ -187,7 +251,14 @@ export class Client {
     async exchange(event: string, ...args: Array<unknown>) {
         const mark = this.mark();
         const replies = this.track(event, ...args);
-        await until(() => replies.length > 0 || this.closed, `no reply to ${event}`, 30_000);
+        await until(
+            () => {
+                this.checkFrames();
+                return replies.length > 0 || this.closed;
+            },
+            `no reply to ${event}`,
+            30_000
+        );
         const [reply] = replies;
         if (!reply) {
             throw new Error(`The socket closed before a reply to ${event}`);
@@ -196,8 +267,8 @@ export class Client {
         if (envelope.type === "error") {
             throw new Error(String(envelope.message));
         }
-        const values = Array.isArray(envelope.args) ? envelope.args : [];
-        if (values.length > 1 || Object.keys(envelope).length !== 2) {
+        const { args: values } = envelope;
+        if (!Array.isArray(values) || values.length > 1) {
             throw new Error(`${event} replied with more than one value: ${JSON.stringify(envelope)}`);
         }
         return { reply: values[0], before: this.events.slice(mark, position), position };
@@ -213,7 +284,10 @@ export class Client {
     }
 
     async next(mark: number, name: string, matches: (args: Array<unknown>) => boolean = () => true) {
-        const find = () => this.since(mark, name).find(({ args }) => matches(args));
+        const find = () => {
+            this.checkFrames();
+            return this.since(mark, name).find(({ args }) => matches(args));
+        };
         const found = await until(find, `no ${name} event`);
         return found.args;
     }
@@ -399,5 +473,11 @@ export class ContractServer {
         await this.#process?.exited;
         await this.outbound.stop();
         fs.rmSync(this.dataDir, { recursive: true, force: true });
+        for (const client of this.#clients) {
+            client.checkFrames();
+            if (client.errors.length > 0) {
+                throw new Error(`The server sent errors that no test expects: ${JSON.stringify(client.errors)}`);
+            }
+        }
     }
 }

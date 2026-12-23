@@ -152,9 +152,10 @@ describe("the WebSocket endpoint", () => {
         other.sendRaw("{");
         other.sendRaw(JSON.stringify({ type: "reply", id: "x" }));
         other.sendRaw(JSON.stringify({ type: "event" }));
-        await until(() => other.errors.length === 2, "two errors without an ID");
-        expect(other.errors).toEqual([
+        await until(() => other.errors.length === 3, "an error for each message");
+        expect(other.errors.splice(0)).toEqual([
             { type: "error", message: "Invalid JSON WebSocket message" },
+            { type: "error", id: "x", message: "Invalid WebSocket message envelope" },
             { type: "error", message: "Invalid WebSocket message envelope" },
         ]);
         // The second argument should be the callback, so the listener itself fails.

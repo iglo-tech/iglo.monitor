@@ -42,9 +42,18 @@ beforeAll(async () => {
 afterAll(() => server?.dispose());
 
 test("a login does not show the rows of another account", () => {
-    const lists = ["monitorList", "maintenanceList", "notificationList", "proxyList", "dockerHostList", "apiKeyList"];
-    const empty = other.since(0, ...lists, "remoteBrowserList").map(({ args: [list] }) => Object.keys(Object(list)));
-    expect(empty).toEqual(Array.from({ length: 7 }, () => []));
+    const empty = {
+        monitorList: [{}],
+        maintenanceList: [{}],
+        notificationList: [[]],
+        proxyList: [[]],
+        dockerHostList: [[]],
+        remoteBrowserList: [[]],
+        apiKeyList: [[]],
+    };
+    const lists = other.since(0, ...Object.keys(empty));
+    expect(lists).toHaveLength(Object.keys(empty).length);
+    expect(Object.fromEntries(lists.map(({ event, args }) => [event, args]))).toEqual(empty);
     expect(other.since(0, "heartbeatList", "heartbeat", "uptime")).toEqual([]);
 });
 

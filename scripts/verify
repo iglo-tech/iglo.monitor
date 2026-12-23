@@ -229,7 +229,7 @@ if [ "$mode" = changed ]; then
     else
         timed "rate-limit tests (alone) if changed since $base" "$bun" scripts/test/run-backend.ts serial --changed="$base"
     fi
-    if [ -n "$(git diff --name-only "$base" -- src/server src/db src/util)" ]; then
+    if [ -n "$(git diff --name-only "$base" -- src/server src/db src/util src/constants.ts src/notification-provider-metadata.ts src/package-meta.ts)" ]; then
         echo "verify: server code changed: run \`bun run test:contracts\` too (it starts a separate process, so --changed cannot select it)"
     fi
     echo ""
