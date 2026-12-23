@@ -93,7 +93,6 @@ describe("production authentication boundaries", () => {
         );
 
         // One burst per phase keeps the refill small where the clock runs: 200 source tokens per minute.
-        const startedAt = performance.now();
         await Promise.all(
             Array.from({ length: 100 }, (_, identity) =>
                 spoofedSockets[identity % spoofedSockets.length].request("login", {
@@ -104,6 +103,8 @@ describe("production authentication boundaries", () => {
             )
         );
 
+        // The first phase takes no source tokens, so none can come back before this one.
+        const startedAt = performance.now();
         const overflow = await Promise.all(
             Array.from({ length: 250 }, (_, attempt) =>
                 spoofedSockets[attempt % spoofedSockets.length].request("login", {

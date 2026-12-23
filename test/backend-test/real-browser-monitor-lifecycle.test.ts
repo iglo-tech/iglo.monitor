@@ -116,11 +116,11 @@ function monitor(timeout = 30) {
  * Moves the fake clock past the deadline of `monitor(0.1)` once the checks have reached the operation that hangs.
  * On the real clock, a busy machine passes the deadline before the browser has launched.
  */
-async function passDeadline(check, reached) {
+async function passDeadline(checks, reached) {
     await Promise.race([
         reached,
-        check.then((cause) => {
-            throw new Error("The check ended before it reached the operation that hangs", { cause });
+        ...checks.map(async (check) => {
+            throw new Error("The check ended before it reached the operation that hangs", { cause: await check });
         }),
     ]);
     jest.advanceTimersByTime(100);
@@ -921,7 +921,7 @@ describe("real-browser monitor lifecycle", () => {
             const check = runtimeType()
                 .check(monitor(0.1), heartbeat, { jwtSecret: "test" })
                 .catch((error) => error);
-            await passDeadline(check, reached.promise);
+            await passDeadline([check], reached.promise);
             const result = await check;
 
             expect(result).toBeInstanceOf(Error);
@@ -1016,16 +1016,16 @@ describe("real-browser monitor lifecycle", () => {
         const second = monitor(0.1);
         second.id = 2;
 
-        const checks = Promise.all([
+        const checks = [
             runtimeType()
                 .check(first, {}, { jwtSecret: "test" })
                 .catch((error) => error),
             runtimeType()
                 .check(second, {}, { jwtSecret: "test" })
                 .catch((error) => error),
-        ]);
+        ];
         await passDeadline(checks, reached.promise);
-        const results = await checks;
+        const results = await Promise.all(checks);
         await runtimeType().check(monitor(), {}, { jwtSecret: "test" });
 
         expect(results.every((result) => result instanceof Error)).toBe(true);
@@ -1055,17 +1055,15 @@ describe("real-browser monitor lifecycle", () => {
         useBrowser(browser);
         const heartbeats = Array.from({ length: 200 }, () => ({}));
 
-        const checks = Promise.all(
-            heartbeats.map((heartbeat, index) => {
-                const instance = monitor(0.1);
-                instance.id = index + 1;
-                return runtimeType()
-                    .check(instance, heartbeat, { jwtSecret: "test" })
-                    .catch((error) => error);
-            })
-        );
+        const checks = heartbeats.map((heartbeat, index) => {
+            const instance = monitor(0.1);
+            instance.id = index + 1;
+            return runtimeType()
+                .check(instance, heartbeat, { jwtSecret: "test" })
+                .catch((error) => error);
+        });
         await passDeadline(checks, reached.promise);
-        const results = await checks;
+        const results = await Promise.all(checks);
 
         expect(results.every((result) => result instanceof Error)).toBe(true);
         expect(heartbeats.every((heartbeat) => heartbeat.status === undefined)).toBe(true);
@@ -1093,7 +1091,7 @@ describe("real-browser monitor lifecycle", () => {
             const check = runtimeType()
                 .check(instance, {}, { jwtSecret: "test" })
                 .catch((error) => error);
-            await passDeadline(check, reached.promise);
+            await passDeadline([check], reached.promise);
             jest.useRealTimers();
             expect(await settleWithin(check, 50)).toBe(false);
             connection.resolve(lateBrowser);
