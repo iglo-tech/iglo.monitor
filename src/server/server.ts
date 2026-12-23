@@ -103,7 +103,7 @@ const appRuntime = makeAppRuntime({ store, settings, heartbeatData });
 const versionChecker = createVersionChecker(settings);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const backgroundJobs = [];
-const runHeartbeatWrite = (operation) => databaseMaintenance.run(operation);
+const runHeartbeatWrite = (signal, operation) => databaseMaintenance.runUnlessAborted(signal, operation);
 server.io.setDatabaseMaintenanceCoordinator(databaseMaintenance);
 server.io.setMaintenanceEvents(["clearEvents", "clearHeartbeats", "clearStatistics"]);
 const io = server.io;
