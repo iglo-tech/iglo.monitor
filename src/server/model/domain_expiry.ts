@@ -138,41 +138,10 @@ async function getRdapDomainExpiryDate(domain, settings) {
     return null;
 }
 
-/**
- * Send a certificate notification when domain expires in less than target days
- * @param {NotificationProviderRegistry} providerRegistry Runtime-owned provider registry
- * @param {string} domain Domain we monitor
- * @param {number} daysRemaining Number of days remaining on certificate
- * @param {number} targetDays Number of days to alert after
- * @param {LooseObject<any>[]} notificationList List of notification providers
- * @returns {Promise<void>}
- */
-async function sendDomainNotificationByTargetDays(
-    providerRegistry,
-    domain,
-    daysRemaining,
-    targetDays,
-    notificationList
-) {
-    let sent = false;
-    log.debug("domain_expiry", `Send domain expiry notification for ${targetDays} deadline.`);
+const RETRY_REFUSED_ALERT_MS = 60 * 60 * 1000;
 
-    for (let notification of notificationList) {
-        try {
-            log.debug("domain_expiry", `Sending to ${notification.name}`);
-            await sendNotification(
-                providerRegistry,
-                JSON.parse(notification.config),
-                `Domain name ${domain} will expire in ${daysRemaining} days`
-            );
-            sent = true;
-        } catch (e) {
-            log.error("domain_expiry", `Cannot send domain notification to ${notification.name}:`, e);
-        }
-    }
-
-    return sent;
-}
+/** The `type` of the alerts of a domain in `notification_sent_history`, followed by the ID of the notification. */
+const sentAlertType = (domainName) => `domain:${domainName}:`;
 
 class DomainExpiry extends SQLiteModel {
     /**
@@ -295,86 +264,99 @@ class DomainExpiry extends SQLiteModel {
         const expiryDate = await getRdapDomainExpiryDate(domainName, settings);
         const isRenewed = expiryDate !== null && dayjs.utc(expiryDate).isAfter(dayjs.utc(storedExpiry));
         const expiry = expiryDate === null ? storedExpiry : store.isoDateTimeMillis(expiryDate);
-        // Writes only these columns: an alert sent during the lookup must stay recorded.
         await store.exec(
             `INSERT INTO domain_expiry (domain, expiry, last_check) VALUES (?, ?, ?)
             ON CONFLICT (domain) DO UPDATE SET
                 expiry = excluded.expiry,
-                last_check = excluded.last_check,
-                last_expiry_notification_sent = CASE WHEN ? THEN NULL ELSE last_expiry_notification_sent END`,
-            [domainName, expiry, store.isoDateTimeMillis(), isRenewed ? 1 : 0]
+                last_check = excluded.last_check`,
+            [domainName, expiry, store.isoDateTimeMillis()]
         );
+        if (isRenewed) {
+            const type = sentAlertType(domainName);
+            await store.exec("DELETE FROM notification_sent_history WHERE substr(type, 1, ?) = ?", [type.length, type]);
+        }
         return expiry;
     }
 
     /**
-     * Sends the alert of the closest threshold that the domain has reached, once.
-     * It counts as sent when at least one notification accepted it, otherwise the next check tries again.
+     * Sends the alert of the closest threshold that the domain has reached, once to each notification.
+     * Monitors of the same domain can share a notification, so it is recorded per notification.
      * @param {NotificationProviderRegistry} providerRegistry Runtime-owned provider registry
      * @param {string} domainName the domain name to send notifications for
      * @param {LooseObject<any>[]} notificationList notification List
-     * @returns {Promise<number|undefined>} The threshold of the sent alert
+     * @param {number} monitorID The monitor that sends the alert
+     * @returns {Promise<void>}
      */
-    static async sendNotifications(providerRegistry, settings, store, domainName, notificationList) {
-        const sending = (settings.domainExpirySending ||= new Set());
-        if (notificationList.length === 0 || sending.has(domainName)) {
-            log.debug("domain_expiry", "No notification or already sending, no need to send domain notification");
+    static async sendNotifications(providerRegistry, settings, store, domainName, notificationList, monitorID) {
+        if (notificationList.length === 0) {
+            log.debug("domain_expiry", "No notification, no need to send domain notification");
             return;
         }
-        sending.add(domainName);
-        try {
-            const domain = await DomainExpiry.findByDomainNameOrCreate(domainName, store);
-            // sanity check if expiry date is valid before calculating days remaining. Should not happen and likely indicates a bug in the code.
-            if (!domain.expiry || isNaN(new Date(domain.expiry).getTime())) {
-                log.warn(
-                    "domain_expiry",
-                    `No valid expiry date passed to sendNotifications for ${domainName} (expiry: ${domain.expiry}), skipping notification`
-                );
-                return;
-            }
-
-            const daysRemaining = domain.daysRemaining;
-            log.debug("domain_expiry", `${domainName} expires in ${daysRemaining} days`);
-
-            let notifyDays = await settings.get("domainExpiryNotifyDays");
-            if (notifyDays == null || !Array.isArray(notifyDays)) {
-                // Reset Default
-                await settings.set("domainExpiryNotifyDays", [7, 14, 21], "general");
-                notifyDays = [7, 14, 21];
-            }
-            const reachedDays = notifyDays.filter((days) => daysRemaining <= days);
-            if (reachedDays.length === 0) {
-                log.debug("domain_expiry", `No need to send domain notification for ${domainName}`);
-                return;
-            }
-            const targetDays = Math.min(...reachedDays);
-
-            // An alert for fewer days than remain now belongs to the time before a renewal.
-            const lastSent = domain.last_expiry_notification_sent ?? null;
-            if (lastSent !== null && lastSent >= daysRemaining && lastSent <= targetDays) {
-                log.debug(
-                    "domain_expiry",
-                    `Notification for ${domainName} on ${targetDays} deadline sent already, no need to send again.`
-                );
-                return;
-            }
-
-            const sent = await sendDomainNotificationByTargetDays(
-                providerRegistry,
-                domainName,
-                daysRemaining,
-                targetDays,
-                notificationList
+        const domain = await DomainExpiry.findByDomainNameOrCreate(domainName, store);
+        // sanity check if expiry date is valid before calculating days remaining. Should not happen and likely indicates a bug in the code.
+        if (!domain.expiry || isNaN(new Date(domain.expiry).getTime())) {
+            log.warn(
+                "domain_expiry",
+                `No valid expiry date passed to sendNotifications for ${domainName} (expiry: ${domain.expiry}), skipping notification`
             );
-            if (sent) {
-                await store.exec("UPDATE domain_expiry SET last_expiry_notification_sent = ? WHERE domain = ?", [
-                    targetDays,
-                    domainName,
-                ]);
-                return targetDays;
+            return;
+        }
+
+        const daysRemaining = domain.daysRemaining;
+        log.debug("domain_expiry", `${domainName} expires in ${daysRemaining} days`);
+
+        let notifyDays = await settings.get("domainExpiryNotifyDays");
+        if (notifyDays == null || !Array.isArray(notifyDays)) {
+            // Reset Default
+            await settings.set("domainExpiryNotifyDays", [7, 14, 21], "general");
+            notifyDays = [7, 14, 21];
+        }
+        const reachedDays = notifyDays.filter((days) => daysRemaining <= days);
+        if (reachedDays.length === 0) {
+            log.debug("domain_expiry", `No need to send domain notification for ${domainName}`);
+            return;
+        }
+        const targetDays = Math.min(...reachedDays);
+
+        // When each alert may be tried again: never while it is being sent, and an hour after it was refused.
+        const nextAttempts = (settings.domainExpiryNextAttempts ||= new Map());
+        for (const notification of notificationList) {
+            const type = `${sentAlertType(domainName)}${notification.id}`;
+            if (Date.now() < (nextAttempts.get(type) ?? 0)) {
+                continue;
             }
-        } finally {
-            sending.delete(domainName);
+            nextAttempts.set(type, Infinity);
+            let nextAttempt = 0;
+            try {
+                // An alert for fewer days than remain now belongs to the time before a renewal.
+                const sent = await store.getRow(
+                    "SELECT id FROM notification_sent_history WHERE type = ? AND days BETWEEN ? AND ?",
+                    [type, daysRemaining, targetDays]
+                );
+                if (sent) {
+                    continue;
+                }
+                nextAttempt = Date.now() + RETRY_REFUSED_ALERT_MS;
+                await sendNotification(
+                    providerRegistry,
+                    JSON.parse(notification.config),
+                    `Domain name ${domainName} will expire in ${daysRemaining} days`
+                );
+                await store.exec("INSERT INTO notification_sent_history (type, monitor_id, days) VALUES (?, ?, ?)", [
+                    type,
+                    monitorID,
+                    targetDays,
+                ]);
+                nextAttempt = 0;
+            } catch (e) {
+                log.error("domain_expiry", `Cannot send domain notification to ${notification.name}:`, e);
+            } finally {
+                if (nextAttempt) {
+                    nextAttempts.set(type, nextAttempt);
+                } else {
+                    nextAttempts.delete(type);
+                }
+            }
         }
     }
 }

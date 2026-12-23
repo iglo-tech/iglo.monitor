@@ -61,7 +61,7 @@ test("a domain close to expiry is looked up once a day and alerts once, also aft
     const id = number(reply.monitorID);
     const beatCount = () => server.query("SELECT id FROM heartbeat WHERE monitor_id = ?", id).length;
     const first = `Domain name ${domain} will expire in 5 days`;
-    const recorded = () => server.row("SELECT last_expiry_notification_sent AS days FROM domain_expiry")?.days;
+    const recorded = () => server.row("SELECT days FROM notification_sent_history")?.days;
     await until(() => recorded() === 7, "the first alert was not recorded");
 
     const before = beatCount();
