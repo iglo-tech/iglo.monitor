@@ -230,8 +230,8 @@ class IgloMonitorServer {
 
         for (let maintenance of maintenanceList) {
             this.maintenanceList[maintenance.id] = maintenance;
-            if (maintenance.active) {
-                await maintenance.run(this.store, this, false, true);
+            if (maintenance.active && (await maintenance.run(this.store, this, false, true))) {
+                await this.store.saveModel(maintenance);
             }
         }
     }
