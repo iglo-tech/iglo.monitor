@@ -1,8 +1,10 @@
 // Linux only. Compares compiled executables in alternating order and prints one JSON line per run.
 // Usage: bun scripts/benchmark/compiled-pairs.ts <startup|scheduler> --rounds=24 --template=out/kuma.db label=/path/to/binary ...
-// Pass a byte-identical copy of the baseline as a control: its difference from the baseline is the noise.
+// Pass the baseline a second time under another label as a control: its difference from the baseline is the noise.
+// Every executable is first copied into the same directory in the same way. RSS counts mapped pages of the file, and
+// how many the kernel maps depends on how the file entered the page cache: the same bytes can differ by 20 MiB.
 import { Database } from "bun:sqlite";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -30,6 +32,14 @@ const variants = variantArguments.map((argument) => {
     const separator = argument.indexOf("=");
     return { label: argument.slice(0, separator), binary: resolve(argument.slice(separator + 1)) };
 });
+const copies = mkdtempSync(join(tmpdir(), "compiled-pairs-binaries-"));
+process.on("exit", () => rmSync(copies, { recursive: true, force: true }));
+for (const variant of variants) {
+    const copy = join(copies, variant.label);
+    copyFileSync(variant.binary, copy);
+    chmodSync(copy, 0o755);
+    variant.binary = copy;
+}
 if (variants.length < 2) {
     throw new Error("Pass at least two label=binary arguments.");
 }
