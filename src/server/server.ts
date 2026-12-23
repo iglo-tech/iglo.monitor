@@ -84,19 +84,19 @@ log.info("server", "Loading modules");
 log.debug("server", "Creating database store");
 log.debug("server", "Importing 2FA Modules");
 
-// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until it moves to Effect layers.
+// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until it moves to Effect layers.
+// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const settings = new Settings(store);
-// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until it moves to Effect layers.
+// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const server = new IgloMonitorServer(store, settings);
 await server.loadFrontendAssets();
-// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until it moves to Effect layers.
+// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const databaseMaintenance = new DatabaseMaintenanceCoordinator();
-// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until it moves to Effect layers.
+// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const heartbeatData = new HeartbeatDataPlane(store);
 const versionChecker = createVersionChecker(settings);
-// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until it moves to Effect layers.
+// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const backgroundJobs = [];
 const runHeartbeatWrite = (operation) => databaseMaintenance.run(operation);
 server.io.setDatabaseMaintenanceCoordinator(databaseMaintenance);
@@ -472,7 +472,7 @@ process.once("SIGTERM", async () => {
 });
 
 // Catch unexpected errors here
-// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until it moves to Effect layers.
+// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 let unexpectedErrorHandler = (error, promise) => {
     console.trace(error);
     writeErrorLog(error, false);

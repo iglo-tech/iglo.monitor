@@ -3,6 +3,8 @@ import preset from "@cloudflare/oxlint-config";
 import { defineConfig } from "oxlint";
 
 import baseline from "./scripts/lint/baseline.json" with { type: "json" };
+// With the extension, so that Node can load this config too.
+import { parseStrictList } from "./scripts/typecheck/strict-list.ts";
 
 // IGLO_LINT_NO_BASELINE=1 shows the debt that the baseline hides (see docs/lint.md).
 const baselineOverrides = process.env.IGLO_LINT_NO_BASELINE
@@ -13,18 +15,16 @@ const backendRoots = ["src/server", "src/db"];
 
 // The rewritten files and directories are the ones the typecheck ratchet holds to strict (docs/typecheck.md). The
 // Effect rules apply to their backend part; the Vue frontend does not use Effect.
-const rewrittenBackend = readFileSync(new URL("scripts/typecheck/strict-directories.txt", import.meta.url), "utf8")
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .flatMap((entry) =>
-        backendRoots.flatMap((root) => {
-            if (`${entry}/`.startsWith(`${root}/`)) {
-                const file = statSync(new URL(entry, import.meta.url), { throwIfNoEntry: false })?.isFile();
-                return [file ? entry : `${entry}/**`];
-            }
-            return root.startsWith(`${entry}/`) ? [`${root}/**`] : [];
-        })
-    );
+const strictList = readFileSync(new URL("scripts/typecheck/strict-directories.txt", import.meta.url), "utf8");
+const rewrittenBackend = parseStrictList(strictList).flatMap((entry) =>
+    backendRoots.flatMap((root) => {
+        if (`${entry}/`.startsWith(`${root}/`)) {
+            const file = statSync(new URL(entry, import.meta.url), { throwIfNoEntry: false })?.isFile();
+            return [file ? entry : `${entry}/**`];
+        }
+        return root.startsWith(`${entry}/`) ? [`${root}/**`] : [];
+    })
+);
 
 export default defineConfig({
     ...preset,

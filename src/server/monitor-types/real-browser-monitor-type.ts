@@ -32,11 +32,11 @@ while IFS= read -r command <&5; do
 done
 kill -KILL -$$ 2>/dev/null || exit 0
 `;
-// oxlint-disable-next-line iglo/no-global-state -- Legacy browser launch state, until the monitor runtime rewrite.
+// oxlint-disable-next-line iglo/no-global-state -- Legacy browser launch state, until #113 rewrites the monitor types.
 const localLaunchOwner = new AsyncLocalStorage();
-// oxlint-disable-next-line iglo/no-global-state -- Legacy browser launch state, until the monitor runtime rewrite.
+// oxlint-disable-next-line iglo/no-global-state -- Legacy browser launch state, until #113 rewrites the monitor types.
 let chromiumPromise = null;
-// oxlint-disable-next-line iglo/no-global-state -- Legacy browser launch state, until the monitor runtime rewrite.
+// oxlint-disable-next-line iglo/no-global-state -- Legacy browser launch state, until #113 rewrites the monitor types.
 let spawnCapture = null;
 
 /**
@@ -56,9 +56,9 @@ async function getChromium() {
     return await chromiumPromise;
 }
 
-// oxlint-disable-next-line iglo/no-global-state -- Legacy browser launch state, until the monitor runtime rewrite.
+// oxlint-disable-next-line iglo/no-global-state -- Legacy browser launch state, until #113 rewrites the monitor types.
 let allowedList = [];
-// oxlint-disable-next-line iglo/no-global-state -- Legacy browser launch state, until the monitor runtime rewrite.
+// oxlint-disable-next-line iglo/no-global-state -- Legacy browser launch state, until #113 rewrites the monitor types.
 let lastAutoDetectChromeExecutable = null;
 
 if (process.platform === "win32") {

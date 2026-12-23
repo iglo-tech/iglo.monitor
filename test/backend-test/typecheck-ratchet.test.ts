@@ -145,6 +145,15 @@ describe("typecheck ratchet", () => {
         for (const path of ["src/server/", "./src/server", "src/sevrer", "src/server/none.ts", "src/../src/server"]) {
             expect(() => readStrictDirectories(path)).toThrow("existing repository-relative file or directory");
         }
+        for (const path of [
+            "src/server/[id].ts",
+            "src/server/#test.ts",
+            "src/*",
+            "src/server ",
+            String.raw`src\server`,
+        ]) {
+            expect(() => readStrictDirectories(path)).toThrow("may use only letters, digits");
+        }
     });
 
     test("only warns for a lower inherited row on an untouched path", () => {
@@ -252,6 +261,14 @@ describe("typecheck ratchet", () => {
             write(strictList, "src/moved\n");
             commit("List the new directory");
             expect(check([]).exitCode).toBe(0);
+
+            branch("move-out", rewrite);
+            git("mv", "src/done/b.ts", "src/done/c.ts");
+            commit("Rename inside the listed directory");
+            expect(check([]).exitCode).toBe(0);
+            git("mv", "src/done/c.ts", "src/b.ts");
+            commit("Move a file out of the listed directory");
+            expect(failure(check([]))).toContain("list 'src/b.ts', renamed from the strict 'src/done/b.ts'");
 
             branch("files", rewrite);
             write(strictList, "src/done\nsrc/clean.ts\n");

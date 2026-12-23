@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { parse } from "@vue/compiler-sfc";
 import ts from "typescript";
+import { parseStrictList } from "./strict-list";
 
 const revertsPath = "scripts/typecheck/revert-allowances.txt";
 const baselinePath = "scripts/typecheck/baseline.txt";
@@ -139,12 +140,9 @@ export async function runCheck(tool: "bun" | "vue-tsc", args: string[]): Promise
 }
 
 export function readStrictDirectories(contents: string): string[] {
-    const directories = contents.split(/\r?\n/).filter(Boolean);
+    const directories = parseStrictList(contents);
     for (const directory of directories) {
-        const badSpelling =
-            directory !== directory.trim() ||
-            directory.includes("\\") ||
-            directory.split("/").some((part) => part === "" || part === "." || part === "..");
+        const badSpelling = directory.split("/").some((part) => part === "" || part === "." || part === "..");
         const stats = badSpelling ? undefined : lstatSync(directory, { throwIfNoEntry: false });
         if (!stats?.isDirectory() && !stats?.isFile()) {
             throw new Error(
@@ -335,7 +333,7 @@ function restoreCeiling(ref: string, baseline: Baseline, current: Baseline, allo
 
 /**
  * The strict list also selects the Effect lint rules, so an entry must not be dropped while its path
- * exists, and renamed files must stay listed. Only a validated revert restoration is exempt.
+ * exists, and a file renamed out of an entry must stay listed. Only a validated revert restoration is exempt.
  */
 export function removedStrictDirectories(
     before: string,
@@ -347,9 +345,9 @@ export function removedStrictDirectories(
     const listed = (path: string) => current.some((kept) => covers(kept, path));
     return before
         .split(/\r?\n/)
-        .filter((entry) => entry && !listed(entry))
+        .filter(Boolean)
         .flatMap((entry) => {
-            if (exists(entry)) {
+            if (!listed(entry) && exists(entry)) {
                 return restored.some((path) => covers(entry, path))
                     ? []
                     : [`${strictDirectoriesPath}: keep '${entry}', a rewritten path stays strict.`];

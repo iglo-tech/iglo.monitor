@@ -98,10 +98,13 @@ A line names a file or a directory:
 - List a **file** when its directory still holds legacy code, as in `src/server` or
   `src/server/notification-providers`. Replace the file lines with the directory when the last legacy file is gone.
 
+A line uses only letters, digits, `.`, `_`, `-`, and `/`. A file line has no coverage floor; add the floor with the
+directory line.
+
 A line cannot be removed while its path exists, unless a parent directory replaces it. When a listed file, or a file
-in a listed directory that disappears, is renamed, list its new path in the same change. A deleted path only needs its
-line removed. Git sees a rename that also changes most of the file as a deletion and a new file, so list the new file
-yourself. A revert allowance that the ratchet accepts for a path also allows removing its line.
+in a listed directory, is renamed out of the listed paths, list its new path in the same change. A deleted path only
+needs its line removed. Git sees a rename that also changes most of the file as a deletion and a new file, so list the
+new file yourself. A revert allowance that the ratchet accepts for a path also allows removing its line.
 
 At the Stage F exit gate (#120), clear the remaining TypeScript debt and
 set `strict: true` in the shared `tsconfig.json` so both Bun projects enforce

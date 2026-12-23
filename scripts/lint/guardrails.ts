@@ -84,13 +84,10 @@ function specifier(node: Node | null | undefined): string | undefined {
 
 const isRelative = (value: string) => /^\.\.?(?:\/|$)/.test(value);
 
+const WRAPPERS = new Set(["ParenthesizedExpression", "TSAsExpression", "TSNonNullExpression", "TSSatisfiesExpression"]);
+
 function unwrap(node: Node | null | undefined): Node | null | undefined {
-    return node &&
-        ["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression", "ParenthesizedExpression"].includes(
-            node.type
-        )
-        ? unwrap(node.expression)
-        : node;
+    return node && WRAPPERS.has(node.type) ? unwrap(node.expression) : node;
 }
 
 /** JSON next to the importer, imported as JSON, is a documented exception. */
@@ -206,10 +203,20 @@ function isReadonlyType(annotation: Node | null | undefined, value: Node | null 
     );
 }
 
+/** `as const`, also inside `satisfies` and parentheses. */
+function isConstAssertion(node: Node | null | undefined): boolean {
+    if (!node || !WRAPPERS.has(node.type)) {
+        return false;
+    }
+    const type = node.typeAnnotation;
+    return (type?.type === "TSTypeReference" && nameOf(type.typeName) === "const") || isConstAssertion(node.expression);
+}
+
 /** Whether a value kept for the life of the process is there to be changed. */
 function isMutableInstance(init: Node | null | undefined, annotation?: Node | null): boolean {
     const value = unwrap(init);
-    if (isReadonlyType(annotation, value)) {
+    // `as const` freezes a literal for the typechecker, but not what a constructor returns.
+    if (isReadonlyType(annotation, value) || (value?.type !== "NewExpression" && isConstAssertion(init))) {
         return false;
     }
     if (value?.type === "ArrayExpression") {

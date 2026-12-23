@@ -46,7 +46,7 @@ const RESEND_SCHEDULER_TOLERANCE_MS = 100;
 export const PUSH_RESEND_TOLERANCE_MS = 5_000;
 
 const brotliCompress = promisify(zlib.brotliCompress);
-// oxlint-disable-next-line iglo/no-global-state -- Legacy cache, until the monitor model rewrite.
+// oxlint-disable-next-line iglo/no-global-state -- Legacy cache, until #115 rewrites the models.
 let rootCertificates;
 
 function parseJSONColumn(value, fallback) {

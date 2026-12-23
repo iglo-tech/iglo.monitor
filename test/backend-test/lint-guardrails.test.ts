@@ -80,6 +80,17 @@ const fixtures: Array<[string, string, Array<string>]> = [
         ].join("\n"),
         [],
     ],
+    [
+        "src/server/frozen.ts",
+        [
+            "export const none = [] as const;",
+            "export const options = { headers: {} } as const;",
+            "export const checked = [] as const satisfies ReadonlyArray<string>;",
+            "export class A {\n    static readonly none = [] as const;\n}\n",
+        ].join("\n"),
+        [],
+    ],
+    ["src/server/cast.ts", "export const list = [] as Array<string>;\n", [GLOBAL]],
     ["src/server/shallow.ts", "export const map: Readonly<Map<string, string>> = new Map();\n", [GLOBAL]],
     ["src/server/local.ts", "export function count() {\n    let total = 0;\n    return total++;\n}\n", []],
     ["src/composables/state.ts", "let count = 0;\nexport const next = () => count++;\n", []],
@@ -185,6 +196,7 @@ beforeAll(async () => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lint-guardrails-")));
     copy("oxlint.config.ts");
     copy("scripts/lint/guardrails.ts");
+    copy("scripts/typecheck/strict-list.ts");
     write("scripts/lint/baseline.json", "{}");
     write("package.json", '{ "type": "module" }');
     write("tsconfig.json", '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } }, "include": ["src", "test"] }');
@@ -207,4 +219,10 @@ test("a strict directory above the backend covers all of it", async () => {
     const report = await lint("src\n");
     expect(findings(report, "src/server/legacy.ts").sort((a, b) => a.localeCompare(b))).toEqual([ENV, ASYNC, THROW]);
     expect(findings(report, "src/pages/strict.ts")).toEqual([]);
+}, 60_000);
+
+test("a strict list entry that a glob would read differently is rejected", async () => {
+    for (const entry of ["src/server/done/[id].ts", "src/server/done/#test.ts", "src/server/{a,b}", "src/*"]) {
+        expect(await lint(`${entry}\n`)).toContain(`'${entry}' may use only letters, digits`);
+    }
 }, 60_000);
