@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import nodemailer from "nodemailer";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import { log } from "@/server/logger";
@@ -65,7 +66,7 @@ class SMTP extends NotificationProvider {
                     ...JSON.parse(notification.smtpAdditionalHeaders),
                 };
             } catch (err) {
-                throw new Error("Additional Headers is not a valid JSON");
+                throw new DeliveryError("Additional Headers is not a valid JSON");
             }
         }
 

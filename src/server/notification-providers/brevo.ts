@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 
@@ -46,7 +47,7 @@ class Brevo extends NotificationProvider {
             if (result.status === 201) {
                 return okMsg;
             } else {
-                throw new Error(`Unexpected status code: ${result.status}`);
+                throw new DeliveryError(`Unexpected status code: ${result.status}`);
             }
         } catch (error) {
             this.throwGeneralAxiosError(error);

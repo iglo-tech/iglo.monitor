@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import { finalizeEvent, Relay, nip19, nip59 } from "nostr-tools";
 
@@ -29,7 +30,7 @@ class Nostr extends NotificationProvider {
                 const wrappedEvent = nip59.wrapEvent(event, senderPrivateKey, recipientPublicKey);
                 events.push(wrappedEvent);
             } catch (error) {
-                throw new Error(`Failed to create gift-wrapped event for recipient: ${error.message}`);
+                throw new DeliveryError("Failed to create a gift-wrapped event for a recipient");
             }
         }
 
@@ -58,7 +59,7 @@ class Nostr extends NotificationProvider {
                 }
                 successfulRelays++;
             } catch (error) {
-                console.error(`Failed to publish event to ${relayUrl}:`, error);
+                console.error(`Failed to publish event to ${URL.parse(relayUrl)?.host ?? "a relay"}`);
             } finally {
                 relay.close();
             }
@@ -66,7 +67,7 @@ class Nostr extends NotificationProvider {
 
         // Report success or failure
         if (successfulRelays === 0) {
-            throw Error("Failed to connect to any relays.");
+            throw new DeliveryError("Failed to connect to any relays.");
         }
         return `${successfulRelays}/${relays.length} relays connected.`;
     }
@@ -82,7 +83,7 @@ class Nostr extends NotificationProvider {
             const { data } = senderDecodeResult;
             return data;
         } catch (error) {
-            throw new Error(`Failed to decode private key for sender ${sender}: ${error.message}`);
+            throw new DeliveryError("Failed to decode the private key of the sender");
         }
     }
 
@@ -101,10 +102,10 @@ class Nostr extends NotificationProvider {
                 if (type === "npub") {
                     publicKeys.push(data);
                 } else {
-                    throw new Error(`Recipient ${recipient} is not an npub`);
+                    throw new DeliveryError("The recipient is not an npub");
                 }
             } catch (error) {
-                throw new Error(`Error decoding recipient ${recipient}: ${error}`);
+                throw new DeliveryError(`Recipient ${publicKeys.length + 1} is not an npub`);
             }
         }
         return publicKeys;

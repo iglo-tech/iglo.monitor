@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { describeDeliveryError } from "@/server/notification-error";
 
 // IMPORTANT: every provider must use a static import() path.
 // Template-string dynamic imports cannot be resolved by bun build --compile,
@@ -150,12 +151,27 @@ class NotificationProviderRegistry {
     }
 }
 
-async function sendNotification(providerRegistry, notification, msg, monitorJSON = null, heartbeatJSON = null) {
+async function sendNotification(
+    providerRegistry,
+    notification,
+    msg,
+    monitorJSON: unknown = null,
+    heartbeatJSON: unknown = null
+) {
     const provider = await providerRegistry.get(notification.type);
     if (!provider) {
         throw new Error("Notification type is not supported");
     }
-    return provider.send(notification, msg, monitorJSON, heartbeatJSON);
+    try {
+        return await provider.send(notification, msg, monitorJSON, heartbeatJSON);
+    } catch (error) {
+        throw describeDeliveryError(error, {
+            notification,
+            message: msg,
+            monitor: monitorJSON,
+            heartbeat: heartbeatJSON,
+        });
+    }
 }
 
 export { NotificationProviderRegistry, OPTIONAL_NOTIFICATION_PROVIDERS, sendNotification };

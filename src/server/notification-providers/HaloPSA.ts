@@ -3,6 +3,7 @@
 /**
  * Halo PSA notification provider implementation
  */
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 import { version as igloMonitorVersion } from "@/package-meta";
@@ -73,7 +74,9 @@ class HaloPSA extends NotificationProvider {
                 return okMsg;
             }
 
-            throw new Error(`Received unexpected status code ${result.status} from notification provider HaloPSA`);
+            throw new DeliveryError(
+                `Received unexpected status code ${result.status} from notification provider HaloPSA`
+            );
         } catch (error) {
             this.throwGeneralAxiosError(error);
         }

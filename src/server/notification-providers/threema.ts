@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 
@@ -37,43 +38,32 @@ class Threema extends NotificationProvider {
                 data.email = notification.threemaRecipient;
                 break;
             default:
-                throw new Error(`Unsupported recipient type: ${notification.threemaRecipientType}`);
+                throw new DeliveryError("Unsupported recipient type");
         }
 
         try {
             await httpClient.post(url, new URLSearchParams(data), config);
             return "Threema notification sent successfully.";
         } catch (error) {
-            const errorMessage = this.handleApiError(error);
-            this.throwGeneralAxiosError(errorMessage);
+            this.throwGeneralAxiosError(this.handleApiError(error));
         }
     }
 
     /**
-     * Handle Threema API errors
+     * Explain the known statuses of the Threema API
      * @param {any} error The error to handle
-     * @returns {string} Additional error context
+     * @returns {any} An error with the explanation, or the same error
      */
     handleApiError(error) {
-        if (!error.response) {
-            return error.message;
-        }
-        switch (error.response.status) {
-            case 400:
-                return "Invalid recipient identity or account not set up for basic mode (400).";
-            case 401:
-                return "Incorrect API identity or secret (401).";
-            case 402:
-                return "No credits remaining (402).";
-            case 404:
-                return "Recipient not found (404).";
-            case 413:
-                return "Message is too long (413).";
-            case 500:
-                return "Temporary internal server error (500).";
-            default:
-                return error.message;
-        }
+        const explanation = {
+            400: "Invalid recipient identity or account not set up for basic mode (400).",
+            401: "Incorrect API identity or secret (401).",
+            402: "No credits remaining (402).",
+            404: "Recipient not found (404).",
+            413: "Message is too long (413).",
+            500: "Temporary internal server error (500).",
+        }[error.response?.status];
+        return typeof explanation === "string" ? new DeliveryError(explanation) : error;
     }
 }
 
