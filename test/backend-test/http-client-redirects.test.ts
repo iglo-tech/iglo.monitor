@@ -382,3 +382,33 @@ test("webhook rejects a cross-origin 307 before sending its payload to the desti
     );
     expect(calls).toBe(0);
 });
+
+for (const status of [301, 302, 303]) {
+    test(`webhook does not treat the GET after a ${status} as successful delivery`, async () => {
+        const received: string[] = [];
+        const url = serve(async (req) => {
+            received.push(req.method);
+            await req.text();
+            return new URL(req.url).pathname === "/" ? redirect("/final", status) : new Response("ok");
+        });
+
+        await expect(new Webhook({}).send({ webhookURL: url.href }, "fixture")).rejects.toThrow("Use the final URL");
+        expect(received).toEqual(["POST"]);
+    });
+}
+
+for (const status of [307, 308]) {
+    test(`webhook delivers the POST payload after a same-origin ${status}`, async () => {
+        const url = serve(async (req) => {
+            const payload = await req.json();
+            if (new URL(req.url).pathname === "/") {
+                return redirect("/final", status);
+            }
+            expect(req.method).toBe("POST");
+            expect(payload).toEqual({ msg: "fixture", heartbeat: null, monitor: null });
+            return new Response("ok");
+        });
+
+        expect(await new Webhook({}).send({ webhookURL: url.href }, "fixture")).toBe("Sent Successfully.");
+    });
+}

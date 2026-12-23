@@ -26,6 +26,8 @@ HTTP, keyword, and JSON-query monitors follow redirects up to their configured l
 
 On a cross-origin redirect, monitor and notification requests drop configured headers, including authentication and cookies. Outbound requests also drop TLS client credentials. Later redirects never restore those credentials or configured headers, even if they return to the original origin. Proxy authentication stays scoped to the configured proxy. A request fails if following a cross-origin redirect would resend its body, such as a POST redirected with HTTP 307 or 308. Configure the final URL directly if that endpoint requires the original credentials or body.
 
+A webhook POST fails on an HTTP 301, 302, or 303 redirect because the follow-up GET would omit the payload. Enter the final URL in the webhook settings. A same-origin 307 or 308 can still deliver the POST with its payload.
+
 ## Maintenance
 
 Open **Maintenance** from the profile menu to create a maintenance window. Choose the affected monitors, schedule, duration, and timezone. Maintenance windows can be paused, edited, or deleted from the same screen.

@@ -185,7 +185,8 @@ async function fetchWithRedirects(
     url: string,
     init: BunFetchRequestInit & { method: string; headers: Headers },
     crossOriginHeaders: Headers,
-    maxRedirects: number | undefined
+    maxRedirects: number | undefined,
+    preservePost: boolean
 ) {
     let { method, headers, body, signal, ...transport } = init;
     const limit = maxRedirects ?? NATIVE_REDIRECT_LIMIT;
@@ -221,6 +222,13 @@ async function fetchWithRedirects(
                 ((response.status === 301 || response.status === 302) &&
                     (maxRedirects !== undefined || method === "POST")))
         ) {
+            if (preservePost && method === "POST") {
+                throw new HttpClientError(
+                    "The endpoint redirected the POST to a GET. Use the final URL.",
+                    null,
+                    "ERR_POST_REDIRECT_TO_GET"
+                );
+            }
             method = "GET";
             body = undefined;
             headers.delete("Content-Type");
@@ -277,7 +285,7 @@ async function fetchWithRedirects(
     throw new HttpClientError("max redirects exceeded", null, "ERR_FR_TOO_MANY_REDIRECTS");
 }
 
-async function request(options: HttpClientOptions): Promise<HttpClientResponse> {
+async function request(options: HttpClientOptions, preservePost = false): Promise<HttpClientResponse> {
     assertSupportedOptions(options);
 
     const method = (options.method || "GET").toUpperCase();
@@ -308,7 +316,8 @@ async function request(options: HttpClientOptions): Promise<HttpClientResponse> 
             url,
             { method, headers, body, signal, ...transport },
             crossOriginHeaders,
-            maxRedirects
+            maxRedirects,
+            preservePost
         );
         data = await readResponse(response);
     } catch (error) {
@@ -339,12 +348,12 @@ async function request(options: HttpClientOptions): Promise<HttpClientResponse> 
 }
 
 const verb =
-    (method: string) =>
+    (method: string, preservePost = false) =>
     (url: string, data?: unknown, options: HttpClientOptions = {}) =>
-        request({ ...options, url, ...(data !== undefined ? { data } : {}), method });
+        request({ ...options, url, ...(data !== undefined ? { data } : {}), method }, preservePost);
 
 const get = (url: string, options: HttpClientOptions = {}) => request({ ...options, url, method: "GET" });
-const post = verb("POST");
+const post = verb("POST", true);
 const put = verb("PUT");
 
 function isCancel(error: unknown) {
