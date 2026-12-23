@@ -286,7 +286,7 @@ async function checkOwner(userID, monitorID) {
  */
 async function initDatabase(testMode = false) {
     log.debug("server", "Connecting to the database");
-    await Database.connect(store, testMode);
+    await Database.connect(store, Database, testMode);
     log.info("server", "Connected to the database");
 
     let jwtSecretModel = await store.findOne("setting", " `key` = ? ", ["jwtSecret"]);

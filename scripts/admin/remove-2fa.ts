@@ -16,7 +16,7 @@ const rl = readline.createInterface({
 const main = async () => {
     const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
     Database.initDataDir(args);
-    await Database.connect(store);
+    await Database.connect(store, Database);
 
     try {
         // No need to actually reset the password for testing, just make sure no connection problem. It is ok for now.

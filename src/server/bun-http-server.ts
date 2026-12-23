@@ -143,7 +143,7 @@ async function takeSqliteSnapshot(
             const recoveryErrors = [];
             try {
                 if (!store.isOpen()) {
-                    await Database.connect(store);
+                    await Database.connect(store, Database);
                 }
             } catch (recoveryError) {
                 recoveryErrors.push(recoveryError);
@@ -223,7 +223,7 @@ async function restoreSqliteSnapshot(
             fs.renameSync(Database.sqlitePath, backupPath);
             backupCreated = true;
             fs.renameSync(restorePath, Database.sqlitePath);
-            await Database.connect(store);
+            await Database.connect(store, Database);
 
             snapshotState.phase = "rehydrating";
             await runtime.reload();
@@ -263,7 +263,7 @@ async function restoreSqliteSnapshot(
 
             if (!store.isOpen()) {
                 try {
-                    await Database.connect(store);
+                    await Database.connect(store, Database);
                 } catch (recoveryError) {
                     recoveryErrors.push(recoveryError);
                 }

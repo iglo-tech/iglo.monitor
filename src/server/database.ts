@@ -6,6 +6,8 @@
 import fs from "fs";
 import type { SQLiteStoreContract } from "@/server/db-migrations";
 
+type DatabasePaths = { dataDir: string; sqlitePath: string };
+
 const fsAsync = fs.promises;
 import { log } from "@/server/logger";
 import { isDev } from "@/server/runtime-flags";
@@ -29,7 +31,7 @@ class Database {
      * @type {string}
      */
     // oxlint-disable-next-line iglo/no-global-state -- Set once at startup, until #111 gives the data directory a service.
-    static dataDir;
+    static dataDir: string;
 
     /**
      * Chrome Screenshot Dir (Default: ./data/screenshots)
@@ -43,7 +45,7 @@ class Database {
      * @type {string}
      */
     // oxlint-disable-next-line iglo/no-global-state -- Set once at startup, until #111 gives the data directory a service.
-    static sqlitePath;
+    static sqlitePath: string;
 
     /**
      * For storing Docker TLS certs (Default: ./data/docker-tls)
@@ -56,8 +58,8 @@ class Database {
 
     // A source run regenerates the ignored template for every new database, so it is never missing or
     // older than the schema. Run by package script name: Bun bundles a script whose path appears here.
-    static generateSourceTemplate() {
-        if (isCompiledBinary() || fs.existsSync(Database.sqlitePath)) {
+    static generateSourceTemplate(sqlitePath: string) {
+        if (isCompiledBinary() || fs.existsSync(sqlitePath)) {
             return;
         }
         const result = runCommandSync(process.execPath, ["run", "build:kuma-db"], { cwd: checkoutRoot });
@@ -138,10 +140,11 @@ class Database {
     /**
      * Remove legacy db-config.json left over from multi-backend installs.
      * iglo.monitor is SQLite-only; the file is no longer read or written.
+     * @param {string} dataDir The data directory
      * @returns {void}
      */
-    static removeLegacyDbConfig() {
-        const legacyPath = path.join(Database.dataDir, "db-config.json");
+    static removeLegacyDbConfig(dataDir: string) {
+        const legacyPath = path.join(dataDir, "db-config.json");
         if (fs.existsSync(legacyPath)) {
             fs.unlinkSync(legacyPath);
             log.info("db", "Removed legacy db-config.json (SQLite-only, config file no longer used)");
@@ -150,16 +153,23 @@ class Database {
 
     /**
      * Connect to the database
+     * @param {SQLiteStoreContract} store The store to open
+     * @param {DatabasePaths} paths Where the database is
      * @param {boolean} testMode Should the connection be started in test mode?
      * @param {boolean} noLog Should logs not be output?
      * @returns {Promise<void>}
      */
-    static async connect(store: SQLiteStoreContract, testMode = false, noLog = false) {
-        Database.removeLegacyDbConfig();
+    static async connect(
+        store: SQLiteStoreContract,
+        { dataDir, sqlitePath }: DatabasePaths,
+        testMode = false,
+        noLog = false
+    ) {
+        Database.removeLegacyDbConfig(dataDir);
         log.info("db", "Database Type: sqlite (bun:sqlite)");
-        Database.generateSourceTemplate();
+        Database.generateSourceTemplate(sqlitePath);
         await store.connect({
-            sqlitePath: Database.sqlitePath,
+            sqlitePath,
             templatePath: Database.getTemplatePath(),
             testMode,
         });
@@ -186,11 +196,12 @@ class Database {
 
     /**
      * Get the size of the database (SQLite only)
+     * @param {string} sqlitePath The database file
      * @returns {Promise<number>} Size of database
      */
-    static async getSize() {
+    static async getSize(sqlitePath: string) {
         log.debug("db", "Database.getSize()");
-        let stats = await fsAsync.stat(Database.sqlitePath);
+        let stats = await fsAsync.stat(sqlitePath);
         log.debug("db", stats);
         return stats.size;
     }

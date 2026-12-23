@@ -19,7 +19,7 @@ class TestDB {
 
     async create() {
         Database.initDataDir({ "data-dir": this.dataDir });
-        await Database.connect(this.store, true);
+        await Database.connect(this.store, Database, true);
     }
 
     async destroy() {

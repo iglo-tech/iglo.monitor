@@ -15,7 +15,7 @@ export const databaseSocketHandler = (socket, store: SQLiteStoreContract) => {
             checkLogin(socket);
             callback({
                 ok: true,
-                size: await Database.getSize(),
+                size: await Database.getSize(Database.sqlitePath),
             });
         } catch (error) {
             callback({
