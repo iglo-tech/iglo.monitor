@@ -6,7 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { Database as BunDatabase } from "bun:sqlite";
 import { applySqlFile } from "@/db/schema/sql-utils";
-import { BunSQLiteRedbean } from "@/server/sqlite-core";
+import { SQLiteStore } from "@/server/sqlite-store";
+import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { LATEST_SCHEMA_VERSION, SCHEMA_VERSION_KEY, getSchemaVersion } from "@/server/db-migrations";
 
 setDefaultTimeout(30_000);
@@ -59,7 +60,7 @@ describe("Upstream Kuma upgrade", () => {
         const sql = fs.readFileSync(baselineFixturePath, "utf8");
         loadSqlFixture(dbPath, sql);
 
-        store = new BunSQLiteRedbean();
+        store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         await store.connect({
             sqlitePath: dbPath,
             templatePath: dbPath,
@@ -156,7 +157,7 @@ describe("Resend interval migration", () => {
 
     test("moves legacy resend cadence to the notification configuration", async () => {
         const dbPath = path.join(dir, "kuma.db");
-        store = new BunSQLiteRedbean();
+        store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         await store.connect({
             sqlitePath: dbPath,
             templatePath: dbPath,
@@ -191,7 +192,7 @@ describe("Resend interval migration", () => {
             db.close();
         }
 
-        store = new BunSQLiteRedbean();
+        store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         await store.connect({
             sqlitePath: dbPath,
             templatePath: dbPath,
@@ -233,7 +234,7 @@ describe("Resend interval migration", () => {
             .all();
         db.close();
 
-        store = new BunSQLiteRedbean();
+        store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         for (let start = 0; start < 2; start++) {
             await store.connect({ sqlitePath: dbPath, templatePath: dbPath, testMode: true });
             expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
@@ -267,7 +268,7 @@ describe("Resend interval migration", () => {
         db.run("UPDATE notification SET name = 'Existing SMTP', config = ? WHERE id = 1", ['{"type":"smtp"}']);
         db.close();
 
-        store = new BunSQLiteRedbean();
+        store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         await store.connect({ sqlitePath: dbPath, templatePath: dbPath, testMode: true });
         expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
         expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 1"))).toEqual({
@@ -302,7 +303,7 @@ describe("Resend interval migration", () => {
             db.close();
         }
 
-        store = new BunSQLiteRedbean();
+        store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         await store.connect({
             sqlitePath: dbPath,
             templatePath: dbPath,
@@ -342,7 +343,7 @@ describe("Upstream Kuma Knex end-state", () => {
 
         expect(readSettingValue(dbPath, SCHEMA_VERSION_KEY)).toBeUndefined();
 
-        store = new BunSQLiteRedbean();
+        store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         await store.connect({
             sqlitePath: dbPath,
             templatePath: dbPath,
@@ -401,7 +402,7 @@ describe("Fresh iglo.monitor template", () => {
 
         const beforeUserCount = readUserCount(dbPath);
 
-        store = new BunSQLiteRedbean();
+        store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         await store.connect({
             sqlitePath: dbPath,
             templatePath: dbPath,
@@ -421,7 +422,8 @@ describe("Upgrade transaction recovery", () => {
         loadSqlFixture(dbPath, fs.readFileSync(baselineFixturePath, "utf8"));
         let insideTransaction = false;
         let failFirstDataStatement = true;
-        const store = new BunSQLiteRedbean({
+        const store = new SQLiteStore({
+            modelMapping: SQLITE_MODEL_MAPPING,
             databaseFactory(sqlitePath, options) {
                 const db = new BunDatabase(sqlitePath, options);
                 return {

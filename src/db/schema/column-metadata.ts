@@ -155,21 +155,6 @@ export function normalizeMonitorColumnValue(column, value) {
     return value;
 }
 
-const tableColumnTypes = {
-    monitor: monitorColumnTypes,
-    user: {
-        twofa_secret: "TEXT",
-        twofa_status: "INTEGER NOT NULL DEFAULT 0",
-        twofa_last_token: "TEXT",
-    },
-    heartbeat: {
-        end_time: "DATETIME",
-        retries: "INTEGER NOT NULL DEFAULT 0",
-        response: "TEXT",
-        ping: "BIGINT",
-    },
-};
-
 export function validateColumnTypeFragment(type) {
     if (typeof type !== "string" || type.trim() === "") {
         throw new Error("Column type must be a non-empty string");
@@ -184,28 +169,9 @@ export function validateColumnTypeFragment(type) {
     }
 }
 
-export function getKnownColumnType(table, column) {
-    return tableColumnTypes[table]?.[column] ?? null;
-}
-
 export function isAllowedStoreColumn(table, column) {
     const allowed = expectedTableColumns[table];
     return Array.isArray(allowed) && allowed.includes(column);
-}
-
-export function resolveColumnType(table: string, column: string, explicitType?: string) {
-    if (explicitType !== undefined) {
-        validateColumnTypeFragment(explicitType);
-        return explicitType;
-    }
-
-    const knownType = getKnownColumnType(table, column);
-    if (knownType) {
-        validateColumnTypeFragment(knownType);
-        return knownType;
-    }
-
-    throw new Error(`Unknown column type for ${table}.${column}; refusing to ALTER TABLE`);
 }
 
 export { monitorPropertyColumns, monitorBooleanColumns, monitorSnakePrecedenceColumns };

@@ -4,11 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import { sendNotificationList } from "@/server/client";
 import { Notification } from "@/server/notification";
-import { BunSQLiteRedbean } from "@/server/sqlite-core";
+import { SQLiteStore } from "@/server/sqlite-store";
+import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 
 test("the notification list payload carries the stored default flag", async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-notification-list-"));
-    const store = new BunSQLiteRedbean();
+    const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
 
     try {
         await store.connect({

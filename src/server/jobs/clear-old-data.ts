@@ -1,6 +1,6 @@
 // @ts-nocheck
 
-import type { SQLiteStore } from "@/server/db-migrations";
+import type { SQLiteStoreContract } from "@/server/db-migrations";
 import { log } from "@/server/logger";
 import Database from "@/server/database";
 import type { Settings } from "@/server/settings";
@@ -12,7 +12,7 @@ const DEFAULT_KEEP_PERIOD = 365;
  * Clears old data from the heartbeat table and the stat_daily of the database.
  * @returns {Promise<void>} A promise that resolves when the data has been cleared.
  */
-const clearOldData = async (store: SQLiteStore, settings: Settings, heartbeatData = null) => {
+const clearOldData = async (store: SQLiteStoreContract, settings: Settings, heartbeatData = null) => {
     await Database.clearHeartbeatData(store);
     let period = await settings.get("keepDataPeriodDays");
 

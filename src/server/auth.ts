@@ -4,7 +4,7 @@
  * Login to web app
  * @param {string} username Username to login with
  * @param {string} password Password to login with
- * @returns {Promise<(Bean|null)>} User or null if login failed
+ * @returns {Promise<(Model|null)>} User or null if login failed
  */
 import passwordHash from "@/server/password-hash";
 

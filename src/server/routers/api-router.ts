@@ -42,40 +42,40 @@ async function pushResponse(url, pushToken, server, store, heartbeatData, settin
 
             let isFirstBeat = true;
 
-            let bean = store.dispense("heartbeat");
-            bean.time = store.isoDateTimeMillis(dayjs.utc());
-            bean.monitor_id = monitorID;
-            bean.ping = ping;
-            bean.msg = msg;
-            bean.downCount = 0;
+            let model = store.createModel("heartbeat");
+            model.time = store.isoDateTimeMillis(dayjs.utc());
+            model.monitor_id = monitorID;
+            model.ping = ping;
+            model.msg = msg;
+            model.downCount = 0;
 
             if (previousHeartbeat) {
                 isFirstBeat = false;
-                bean.duration = dayjs(bean.time).diff(dayjs(previousHeartbeat.time), "second");
+                model.duration = dayjs(model.time).diff(dayjs(previousHeartbeat.time), "second");
             }
 
             if (await Monitor.isUnderMaintenance(store, monitor.id, server)) {
                 msg = "Monitor under maintenance";
-                bean.status = MAINTENANCE;
+                model.status = MAINTENANCE;
             } else {
-                determineStatus(statusFromParam, previousHeartbeat, monitor.maxretries, monitor.isUpsideDown(), bean);
+                determineStatus(statusFromParam, previousHeartbeat, monitor.maxretries, monitor.isUpsideDown(), model);
             }
 
             log.debug("router", `/api/push/ called at ${dayjs().format("YYYY-MM-DD HH:mm:ss.SSS")}`);
             log.debug("router", "PreviousStatus: " + previousHeartbeat?.status);
-            log.debug("router", "Current Status: " + bean.status);
+            log.debug("router", "Current Status: " + model.status);
 
-            bean.important = Monitor.isImportantBeat(isFirstBeat, previousHeartbeat?.status, bean.status);
+            model.important = Monitor.isImportantBeat(isFirstBeat, previousHeartbeat?.status, model.status);
             let shouldNotify = false;
             let notificationsToSend;
 
-            if (Monitor.isImportantForNotification(isFirstBeat, previousHeartbeat?.status, bean.status)) {
+            if (Monitor.isImportantForNotification(isFirstBeat, previousHeartbeat?.status, model.status)) {
                 shouldNotify = true;
-            } else if (bean.status === DOWN) {
+            } else if (model.status === DOWN) {
                 notificationsToSend = await Monitor.getNotificationListForResend(
                     monitor,
                     store,
-                    bean.time,
+                    model.time,
                     PUSH_RESEND_TOLERANCE_MS
                 );
             }
@@ -85,14 +85,14 @@ async function pushResponse(url, pushToken, server, store, heartbeatData, settin
                 shouldNotify = true;
             }
 
-            await heartbeatData.commitWrite(bean);
+            await heartbeatData.commitWrite(model);
 
             if (shouldNotify) {
                 log.debug("monitor", `[${monitor.name}] sendNotification`);
-                await Monitor.sendNotification(isFirstBeat, monitor, bean, store, server, notificationsToSend);
+                await Monitor.sendNotification(isFirstBeat, monitor, model, store, server, notificationsToSend);
             }
 
-            server.io.to(monitor.user_id).emit("heartbeat", bean.toJSON());
+            server.io.to(monitor.user_id).emit("heartbeat", model.toJSON());
 
             await Monitor.sendStats(heartbeatData, server.io, monitor.id, monitor.user_id, settings);
         });
@@ -125,10 +125,10 @@ async function pushResponse(url, pushToken, server, store, heartbeatData, settin
  * @param {object} previousHeartbeat The previous heartbeat object.
  * @param {number} maxretries The maximum number of retries allowed.
  * @param {boolean} isUpsideDown Indicates if the monitor is upside down.
- * @param {object} bean The new heartbeat object.
+ * @param {object} model The new heartbeat object.
  * @returns {void}
  */
-function determineStatus(status, previousHeartbeat, maxretries, isUpsideDown, bean) {
+function determineStatus(status, previousHeartbeat, maxretries, isUpsideDown, model) {
     if (isUpsideDown) {
         status = flipStatus(status);
     }
@@ -136,28 +136,28 @@ function determineStatus(status, previousHeartbeat, maxretries, isUpsideDown, be
     if (previousHeartbeat) {
         if (previousHeartbeat.status === UP && status === DOWN) {
             if (maxretries > 0 && previousHeartbeat.retries < maxretries) {
-                bean.retries = previousHeartbeat.retries + 1;
-                bean.status = PENDING;
+                model.retries = previousHeartbeat.retries + 1;
+                model.status = PENDING;
             } else {
-                bean.retries = 0;
-                bean.status = DOWN;
+                model.retries = 0;
+                model.status = DOWN;
             }
         } else if (previousHeartbeat.status === PENDING && status === DOWN && previousHeartbeat.retries < maxretries) {
-            bean.retries = previousHeartbeat.retries + 1;
-            bean.status = PENDING;
+            model.retries = previousHeartbeat.retries + 1;
+            model.status = PENDING;
         } else if (status === DOWN) {
-            bean.retries = previousHeartbeat.retries + 1;
-            bean.status = status;
+            model.retries = previousHeartbeat.retries + 1;
+            model.status = status;
         } else {
-            bean.retries = 0;
-            bean.status = status;
+            model.retries = 0;
+            model.status = status;
         }
     } else if (status === DOWN && maxretries > 0) {
-        bean.retries = 1;
-        bean.status = PENDING;
+        model.retries = 1;
+        model.status = PENDING;
     } else {
-        bean.retries = 0;
-        bean.status = status;
+        model.retries = 0;
+        model.status = status;
     }
 }
 

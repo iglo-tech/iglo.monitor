@@ -4,7 +4,7 @@
  * Database & App Data Folder
  */
 import fs from "fs";
-import type { SQLiteStore } from "@/server/db-migrations";
+import type { SQLiteStoreContract } from "@/server/db-migrations";
 
 const fsAsync = fs.promises;
 import { log } from "@/server/logger";
@@ -150,7 +150,7 @@ class Database {
      * @param {boolean} noLog Should logs not be output?
      * @returns {Promise<void>}
      */
-    static async connect(store: SQLiteStore, testMode = false, noLog = false) {
+    static async connect(store: SQLiteStoreContract, testMode = false, noLog = false) {
         Database.removeLegacyDbConfig();
         log.info("db", "Database Type: sqlite (bun:sqlite)");
         Database.generateSourceTemplate();
@@ -170,7 +170,7 @@ class Database {
     /**
      * @returns {Promise<void>}
      */
-    static async close(store: SQLiteStore) {
+    static async close(store: SQLiteStoreContract) {
         log.info("db", "Closing the database");
 
         // Flush WAL to main database
@@ -195,7 +195,7 @@ class Database {
      * Shrink the database
      * @returns {Promise<void>}
      */
-    static async shrink(store: SQLiteStore) {
+    static async shrink(store: SQLiteStoreContract) {
         await store.exec("VACUUM");
     }
 
@@ -211,7 +211,7 @@ class Database {
      * @param {boolean} detailedLog Log detailed information
      * @returns {Promise<void>}
      */
-    static async clearHeartbeatData(store: SQLiteStore, detailedLog = false) {
+    static async clearHeartbeatData(store: SQLiteStoreContract, detailedLog = false) {
         let monitors = await store.getAll("SELECT id FROM monitor");
         const sqlHourOffset = Database.sqlHourOffset();
 

@@ -31,9 +31,9 @@ async function getUniqueRelationIDs(store, items, userID) {
 async function writeRelations(store, maintenanceID, ids, table, foreignKey) {
     await store.exec(`DELETE FROM ${table} WHERE maintenance_id = ?`, [maintenanceID]);
     for (const id of ids) {
-        const bean = store.dispense(table);
-        bean.import({ maintenance_id: maintenanceID, [foreignKey]: id });
-        await store.store(bean);
+        const model = store.createModel(table);
+        model.import({ maintenance_id: maintenanceID, [foreignKey]: id });
+        await store.saveModel(model);
     }
 }
 
@@ -80,7 +80,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             callback = relations;
             relations = null;
         }
-        let bean;
+        let model;
         let transaction;
         let maintenanceID;
         try {
@@ -89,10 +89,10 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             log.debug("maintenance", maintenance);
 
             const relationIDs = await validateRelations(store, relations, socket.userID);
-            bean = await Maintenance.jsonToBean(store.dispense("maintenance"), maintenance);
-            bean.user_id = socket.userID;
+            model = await Maintenance.jsonToModel(store.createModel("maintenance"), maintenance);
+            model.user_id = socket.userID;
             transaction = await store.begin();
-            maintenanceID = await transaction.store(bean);
+            maintenanceID = await transaction.saveModel(model);
             if (relationIDs) {
                 await writeRelations(
                     transaction,
@@ -102,11 +102,11 @@ export const maintenanceSocketHandler = (socket, store, server) => {
                     "monitor_id"
                 );
             }
-            await bean.run(store, server, true, true);
+            await model.run(store, server, true, true);
             await transaction.commit();
             transaction = null;
         } catch (e) {
-            bean?.stop();
+            model?.stop();
             await transaction?.rollback();
             callback({
                 ok: false,
@@ -114,7 +114,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             });
             return;
         }
-        server.maintenanceList[maintenanceID] = bean;
+        server.maintenanceList[maintenanceID] = model;
         callback({
             ok: true,
             msg: "successAdded",
@@ -130,18 +130,18 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             callback = relations;
             relations = null;
         }
-        let bean;
+        let model;
         let draft;
         try {
             checkLogin(socket);
 
-            bean = getOwnedMaintenance(server, maintenance?.id, socket.userID);
+            model = getOwnedMaintenance(server, maintenance?.id, socket.userID);
             const relationIDs = await validateRelations(store, relations, socket.userID);
-            draft = await Maintenance.jsonToBean(store.dispense("maintenance").import(bean.export()), maintenance);
+            draft = await Maintenance.jsonToModel(store.createModel("maintenance").import(model.export()), maintenance);
             const transaction = await store.begin();
             try {
-                bean.stop();
-                await transaction.store(draft);
+                model.stop();
+                await transaction.saveModel(draft);
                 if (relationIDs) {
                     await writeRelations(
                         transaction,
@@ -156,7 +156,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             } catch (error) {
                 draft.stop();
                 await transaction.rollback();
-                await bean.run(store, server, true, true);
+                await model.run(store, server, true, true);
                 throw error;
             }
         } catch (e) {
@@ -167,12 +167,12 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             });
             return;
         }
-        server.maintenanceList[bean.id] = draft;
+        server.maintenanceList[model.id] = draft;
         callback({
             ok: true,
             msg: "Saved.",
             msgi18n: true,
-            maintenanceID: bean.id,
+            maintenanceID: model.id,
         });
         await publishMaintenanceList(server, socket);
     });
@@ -206,11 +206,11 @@ export const maintenanceSocketHandler = (socket, store, server) => {
 
             log.debug("maintenance", `Get Maintenance: ${maintenanceID} User ID: ${socket.userID}`);
 
-            let bean = getOwnedMaintenance(server, maintenanceID, socket.userID);
+            let model = getOwnedMaintenance(server, maintenanceID, socket.userID);
 
             callback({
                 ok: true,
-                maintenance: await bean.toJSON(server),
+                maintenance: await model.toJSON(server),
             });
         } catch (e) {
             callback({
@@ -301,7 +301,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             const active = maintenance.active;
             maintenance.active = false;
             try {
-                await store.store(maintenance);
+                await store.saveModel(maintenance);
             } catch (error) {
                 maintenance.active = active;
                 throw error;
@@ -334,12 +334,12 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             const active = maintenance.active;
             maintenance.active = true;
             try {
-                await store.store(maintenance);
+                await store.saveModel(maintenance);
                 await maintenance.run(store, server, true, true);
             } catch (error) {
                 maintenance.stop();
                 maintenance.active = active;
-                await store.store(maintenance);
+                await store.saveModel(maintenance);
                 throw error;
             }
 

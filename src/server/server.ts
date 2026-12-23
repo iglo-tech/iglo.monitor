@@ -13,8 +13,8 @@ import { log } from "@/server/logger";
 import { getRandomInt } from "@/util/random";
 import config from "@/server/config";
 import { createVersionChecker, version } from "@/server/check-version";
-import { BunSQLiteRedbean } from "@/server/sqlite-core";
-import "@/server/model-registry";
+import { SQLiteStore } from "@/server/sqlite-store";
+import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { Settings } from "@/server/settings";
 
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
@@ -84,7 +84,7 @@ log.info("server", "Loading modules");
 log.debug("server", "Creating database store");
 log.debug("server", "Importing 2FA Modules");
 
-const store = new BunSQLiteRedbean();
+const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
 const settings = new Settings(store);
 const server = new IgloMonitorServer(store, settings);
 await server.loadFrontendAssets();
@@ -278,11 +278,11 @@ async function initDatabase(testMode = false) {
     await Database.connect(store, testMode);
     log.info("server", "Connected to the database");
 
-    let jwtSecretBean = await store.findOne("setting", " `key` = ? ", ["jwtSecret"]);
+    let jwtSecretModel = await store.findOne("setting", " `key` = ? ", ["jwtSecret"]);
 
-    if (!jwtSecretBean) {
+    if (!jwtSecretModel) {
         log.info("server", "JWT secret is not found, generate one.");
-        jwtSecretBean = await initJWTSecret(store);
+        jwtSecretModel = await initJWTSecret(store);
         log.info("server", "Stored JWT secret into database");
     } else {
         log.debug("server", "Load JWT secret from database.");
@@ -294,7 +294,7 @@ async function initDatabase(testMode = false) {
         authState.needSetup = true;
     }
 
-    server.jwtSecret = jwtSecretBean.value;
+    server.jwtSecret = jwtSecretModel.value;
 }
 
 function runMonitorLifecycleOperation(monitorID, operation) {

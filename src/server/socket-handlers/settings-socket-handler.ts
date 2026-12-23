@@ -10,7 +10,7 @@ import User from "@/server/model/user";
 
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { Settings } from "@/server/settings";
-import type { BunSQLiteRedbean } from "@/server/sqlite-core";
+import type { SQLiteStore } from "@/server/sqlite-store";
 import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import type { createVersionChecker } from "@/server/check-version";
 import type { NotificationProviderRegistry } from "@/server/notification-provider-registry";
@@ -28,7 +28,7 @@ type SettingsAck = (result: Record<string, unknown>) => void;
 
 export function settingsSocketHandler(
     socket: SettingsSocket,
-    store: BunSQLiteRedbean,
+    store: SQLiteStore,
     server: IgloMonitorServer,
     io: BunRealtimeAdapter,
     settings: Settings,
@@ -173,14 +173,14 @@ export function settingsSocketHandler(
             try {
                 checkLogin(socket);
 
-                let notificationBean = await Notification.save(store, notification, notificationID, socket.userID);
+                let notificationModel = await Notification.save(store, notification, notificationID, socket.userID);
                 await sendNotificationList(store, io, socket);
 
                 callback({
                     ok: true,
                     msg: "Saved.",
                     msgi18n: true,
-                    id: notificationBean.id,
+                    id: notificationModel.id,
                 });
             } catch (e) {
                 callback({
