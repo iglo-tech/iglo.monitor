@@ -158,6 +158,33 @@ const windowOf = (day: string, nextDay: string) => ({
     endDate: `2027-${nextDay}T01:15:00.000Z`,
 });
 
+describe("a window that ends in the hour that the clock skips", () => {
+    const { TZ: originalHost } = process.env;
+
+    afterEach(() => {
+        if (originalHost === undefined) {
+            delete process.env.TZ;
+        } else {
+            process.env.TZ = originalHost;
+        }
+    });
+
+    test.each(["UTC", "Europe/Warsaw", "Europe/London", "Europe/Lisbon", "America/New_York"])(
+        "closes that night after a restart on a host in %s",
+        async (host) => {
+            process.env.TZ = host;
+            const maintenance = await runMaintenance("2027-03-28T00:45:00Z", {
+                timezone: "Europe/Warsaw",
+                start_time: "01:30",
+                end_time: "02:30",
+            });
+            expect(await maintenance.getStatus(server)).toBe("under-maintenance");
+            await advanceTo("2027-03-28T01:30:01Z");
+            expect(await maintenance.getStatus(server)).toBe("scheduled");
+        }
+    );
+});
+
 describe("the slot list stays inside the date range", () => {
     const everyDay = { strategy: "recurring-weekday", weekdays: "[0,1,2,3,4,5,6]" };
     const cron = { strategy: "cron", cron: "30 22 * * *", duration: 9900 };
