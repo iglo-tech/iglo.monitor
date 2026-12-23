@@ -16,7 +16,7 @@ import { login } from "@/server/auth";
 import jwt from "@/server/jwt";
 import { passwordStrength } from "@/server/password-strength";
 import { doubleCheckPassword } from "@/server/server-auth-helpers";
-import { checkLogin } from "@/server/socket-auth";
+import { checkLogin, checkSameClient } from "@/server/socket-auth";
 import { encodeSecretForUri, verify as verifyTotp } from "@/server/totp";
 import TranslatableError from "@/server/translatable-error";
 import * as passwordHash from "@/server/password-hash";
@@ -42,6 +42,7 @@ type TwoFAState = {
 type AuthSocket = TwoFAState & {
     userID: number | null;
     sessionID: string | null;
+    connected: boolean;
     join(room: number): void;
     leave(room: number | null): void;
     disconnect(): void;
@@ -292,33 +293,35 @@ export function authSocketHandler(
     socket.on("prepare2FA", async (currentPassword: string, callback: AuthAck) => {
         try {
             checkLogin(socket);
-            if (!(await twoFaRateLimiter.pass(callback, 1, socket.userID))) {
+            const { userID } = socket;
+            if (!(await twoFaRateLimiter.pass(callback, 1, userID))) {
                 return;
             }
-            await doubleCheckPassword(store, socket, currentPassword);
+            const user = await doubleCheckPassword(store, userID, currentPassword);
+            checkSameClient(socket, userID);
 
-            let user = (await store.findOne("user", " id = ? AND active = 1 ", [socket.userID])) as StoredModel;
+            let newSecret = genSecret();
+            let encodedSecret = encodeSecretForUri(newSecret);
 
-            if (user.twofa_status === 0) {
-                let newSecret = genSecret();
-                let encodedSecret = encodeSecretForUri(newSecret);
+            let uri = `otpauth://totp/iglo.monitor:${user.username}?secret=${encodedSecret}`;
 
-                let uri = `otpauth://totp/iglo.monitor:${user.username}?secret=${encodedSecret}`;
+            socket.pendingTwoFASecret = newSecret;
+            socket.twoFAVerified = false;
+            socket.twoFAVerifiedSecret = null;
+            const prepared = await store.getRow(
+                "UPDATE `user` SET twofa_secret = ?, twofa_last_token = NULL WHERE id = ? AND twofa_status = 0 RETURNING id",
+                [newSecret, userID]
+            );
 
-                await store.exec("UPDATE `user` SET twofa_secret = ?, twofa_last_token = NULL WHERE id = ? ", [
-                    newSecret,
-                    socket.userID,
-                ]);
-                socket.pendingTwoFASecret = newSecret;
-                socket.twoFAVerified = false;
-                socket.twoFAVerifiedSecret = null;
-                twoFaRateLimiter.reset(socket.userID);
+            if (prepared) {
+                twoFaRateLimiter.reset(userID);
 
                 callback({
                     ok: true,
                     uri: uri,
                 });
             } else {
+                clearTwoFAState(socket);
                 callback({
                     ok: false,
                     msg: "2faAlreadyEnabled",
@@ -338,29 +341,27 @@ export function authSocketHandler(
 
         try {
             checkLogin(socket);
-            if (!(await twoFaRateLimiter.pass(callback, 1, socket.userID))) {
+            const { userID } = socket;
+            if (!(await twoFaRateLimiter.pass(callback, 1, userID))) {
                 return;
             }
-            await doubleCheckPassword(store, socket, currentPassword);
-            if (
-                !socket.pendingTwoFASecret ||
-                !socket.twoFAVerified ||
-                socket.twoFAVerifiedSecret !== socket.pendingTwoFASecret
-            ) {
+            await doubleCheckPassword(store, userID, currentPassword);
+            checkSameClient(socket, userID);
+            const secret = socket.twoFAVerifiedSecret;
+            if (!socket.pendingTwoFASecret || !socket.twoFAVerified || secret !== socket.pendingTwoFASecret) {
                 throw new Error("Verify the 2FA token before enabling 2FA");
             }
 
+            clearTwoFAState(socket);
             const saved = await store.getRow(
                 "UPDATE `user` SET twofa_status = 1 WHERE id = ? AND twofa_status = 0 AND twofa_secret = ? RETURNING id",
-                [socket.userID, socket.twoFAVerifiedSecret]
+                [userID, secret]
             );
             if (!saved) {
-                clearTwoFAState(socket);
                 throw new Error("2FA setup changed. Prepare a new token before enabling 2FA");
             }
 
-            clearTwoFAState(socket);
-            twoFaRateLimiter.reset(socket.userID);
+            twoFaRateLimiter.reset(userID);
 
             log.info("auth", `Saved 2FA token. IP=${clientIP}`);
 
@@ -384,13 +385,15 @@ export function authSocketHandler(
 
         try {
             checkLogin(socket);
-            if (!(await twoFaRateLimiter.pass(callback, 1, socket.userID))) {
+            const { userID } = socket;
+            if (!(await twoFaRateLimiter.pass(callback, 1, userID))) {
                 return;
             }
-            await doubleCheckPassword(store, socket, currentPassword);
-            await TwoFA.disable2FA(store, socket.userID);
+            await doubleCheckPassword(store, userID, currentPassword);
+            checkSameClient(socket, userID);
             clearTwoFAState(socket);
-            twoFaRateLimiter.reset(socket.userID);
+            await TwoFA.disable2FA(store, userID);
+            twoFaRateLimiter.reset(userID);
 
             log.info("auth", `Disabled 2FA token. IP=${clientIP}`);
 
@@ -412,22 +415,24 @@ export function authSocketHandler(
     socket.on("verifyToken", async (token: string, currentPassword: string, callback: AuthAck) => {
         try {
             checkLogin(socket);
-            if (!(await twoFaRateLimiter.pass(callback, 1, socket.userID))) {
+            const { userID } = socket;
+            if (!(await twoFaRateLimiter.pass(callback, 1, userID))) {
                 return;
             }
-            await doubleCheckPassword(store, socket, currentPassword);
-
-            let user = (await store.findOne("user", " id = ? AND active = 1 ", [socket.userID])) as StoredModel;
-            if (!socket.pendingTwoFASecret) {
+            const user = await doubleCheckPassword(store, userID, currentPassword);
+            checkSameClient(socket, userID);
+            const secret = socket.pendingTwoFASecret;
+            if (!secret) {
                 throw new Error("Prepare 2FA before verifying a token");
             }
 
-            let verify = verifyTotp(token, socket.pendingTwoFASecret, twoFAVerifyOptions);
+            let verify = verifyTotp(token, secret, twoFAVerifyOptions);
 
             if (verify && (await consumeTwoFAToken(store, user.id, token))) {
-                twoFaRateLimiter.reset(socket.userID);
+                checkSameClient(socket, userID);
+                twoFaRateLimiter.reset(userID);
                 socket.twoFAVerified = true;
-                socket.twoFAVerifiedSecret = socket.pendingTwoFASecret;
+                socket.twoFAVerifiedSecret = secret;
                 callback({
                     ok: true,
                     valid: true,

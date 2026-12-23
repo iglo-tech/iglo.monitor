@@ -72,8 +72,9 @@ export function createCloudflaredRuntime(io, settings, loadCloudflared = () => i
         socket.on(prefix + "stop", async (currentPassword, callback) => {
             try {
                 checkLogin(socket);
+                const userID: number | null = socket.userID;
                 if (!(await settings.get("disableAuth"))) {
-                    await doubleCheckPassword(store, socket, currentPassword);
+                    await doubleCheckPassword(store, userID, currentPassword);
                 }
                 const cloudflared = await getCloudflared();
                 cloudflared.stop();
