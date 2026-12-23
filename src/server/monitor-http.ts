@@ -1,3 +1,4 @@
+import { parseJsonSetting } from "@/server/json-setting";
 import dayjs from "dayjs";
 import httpClient from "@/server/http-client";
 import { checkStatusCode, encodeBase64 } from "@/server/http-utils";
@@ -220,7 +221,7 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
     if (monitor.body && typeof monitor.body === "string" && monitor.body.trim().length > 0) {
         if (!monitor.httpBodyEncoding || monitor.httpBodyEncoding === "json") {
             try {
-                bodyValue = JSON.parse(monitor.body);
+                bodyValue = parseJsonSetting(monitor.body);
                 contentType = "application/json";
             } catch (e) {
                 throw new Error("Your JSON body is invalid. " + (e as Error).message);
@@ -245,7 +246,7 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
             ...basicAuthHeader,
             ...bearerAuthHeader,
             ...oauth2AuthHeader,
-            ...(monitor.headers ? JSON.parse(monitor.headers) : {}),
+            ...(monitor.headers ? (parseJsonSetting(monitor.headers) as Record<string, string>) : {}),
         },
         maxRedirects: monitor.maxredirects,
         validateStatus: (status) => {

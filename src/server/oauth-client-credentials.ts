@@ -1,3 +1,4 @@
+import { describeConnectionError, secretsOfAddress } from "@/server/connection-error";
 import { redactHttpErrorUrls } from "@/server/http-error-url";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -112,7 +113,11 @@ export async function getOAuthClientCredentialsToken(
 
     const error = oauthError(body);
     if (error) {
-        throw new Error(error);
+        const secrets = secretsOfAddress(tokenEndpoint);
+        secrets.addSetting(clientSecret, "", true);
+        throw new Error(
+            describeConnectionError({ message: error, code: `HTTP ${response.status}` }, secrets, url.host)
+        );
     }
     if (response.status !== 200) {
         throw new Error(`expected 200 OK, got: ${response.status} ${response.statusText}`);

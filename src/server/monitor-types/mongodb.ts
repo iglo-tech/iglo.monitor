@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { parseJsonSetting } from "@/server/json-setting";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import { MongoClient } from "mongodb";
@@ -14,7 +15,7 @@ class MongodbMonitorType extends MonitorType {
     async check(monitor, heartbeat, _server) {
         let command = { ping: 1 };
         if (monitor.databaseQuery) {
-            command = JSON.parse(monitor.databaseQuery);
+            command = parseJsonSetting(monitor.databaseQuery);
         }
 
         let result = await this.runMongodbCommand(

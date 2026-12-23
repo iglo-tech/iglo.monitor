@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { CheckError, describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import dayjs from "dayjs";
@@ -25,7 +26,7 @@ function assertAddressOptions(connectionString: string) {
     const { searchParams } = new URL(connectionString);
     const misplaced = addressOptions.filter((name) => searchParams.has(name));
     if (misplaced.length > 0) {
-        throw new Error(
+        throw new CheckError(
             `The connection string sets ${misplaced.join(", ")} after the "?". ` +
                 "Login details, host, port and database belong in the address itself: mysql://user:password@host:port/database"
         );
@@ -93,7 +94,8 @@ class MysqlMonitorType extends MonitorType {
             if (error.message.includes("did not meet the specified conditions")) {
                 throw error;
             }
-            throw new Error(`Database connection/query failed: ${error.message}`);
+            const reason = describeConnectionError(error, secretsOfMonitor(monitor));
+            throw new CheckError(`Database connection/query failed: ${reason}`);
         }
     }
 

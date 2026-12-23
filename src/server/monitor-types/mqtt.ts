@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { hostOf } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { log } from "@/server/logger";
 import { UP } from "@/constants";
@@ -154,7 +155,7 @@ class MqttMonitorType extends MonitorType {
                 }
             }
 
-            log.debug(this.name, `MQTT connecting to ${mqttUrl}`);
+            log.debug(this.name, `MQTT connecting to ${hostOf(mqttUrl)}`);
 
             const client = mqtt.connect(mqttUrl, {
                 username,

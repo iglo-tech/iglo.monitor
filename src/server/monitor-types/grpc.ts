@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { parseJsonSetting } from "@/server/json-setting";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import { log } from "@/server/logger";
@@ -98,7 +99,7 @@ class GrpcKeywordMonitorType extends MonitorType {
     async grpcQuery(service, method, body) {
         return new Promise((resolve, reject) => {
             try {
-                service[method](JSON.parse(body), (err, response) => {
+                service[method](parseJsonSetting(body), (err, response) => {
                     if (err) {
                         if (err.code === 1) {
                             log.debug(this.name, `ignoring ${err.code} ${err.details}, as code=1 is considered OK`);

@@ -4,6 +4,8 @@
  * Cached instance of a browser
  * @type {import ("playwright-core").Browser}
  */
+import { CheckError, describeConnectionError, hostOf, secretsOfAddress } from "@/server/connection-error";
+import { redactHttpErrorUrls } from "@/server/http-error-url";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import { log } from "@/server/logger";
@@ -141,9 +143,20 @@ async function createRemoteBrowser(owner, remoteBrowser, deadline) {
     log.debug("chromium", `Using remote browser: ${remoteBrowser.name} (${remoteBrowser.id})`);
     const chromium = await getChromium();
     assertOwnerActive(owner, deadline);
-    const connectedBrowser = await chromium.connect(remoteBrowser.url, { timeout: acquisitionTimeout(deadline) });
+    const connectedBrowser = await connectRemoteBrowser(chromium, remoteBrowser.url, deadline);
     await attachBrowser(owner, connectedBrowser, null, deadline);
     return connectedBrowser;
+}
+
+/** Every part of the address but the host can be a key, so only the host may be in an error. */
+async function connectRemoteBrowser(chromium, url, deadline) {
+    const timeout = acquisitionTimeout(deadline);
+    try {
+        return await chromium.connect(url, { timeout });
+    } catch (error) {
+        const [reason] = String(error.message).split("\nCall log:");
+        throw new CheckError(describeConnectionError({ message: reason }, secretsOfAddress(url), hostOf(url)));
+    }
 }
 
 function remaining(deadline) {
@@ -653,7 +666,7 @@ async function testRemoteBrowser(browserOwners, remoteBrowserURL) {
     const owner = newBrowserOwner(browserOwners, `test-remote:${crypto.randomUUID()}`, async (candidate) => {
         const chromium = await getChromium();
         assertOwnerActive(candidate, deadline);
-        const connectedBrowser = await chromium.connect(remoteBrowserURL, { timeout: acquisitionTimeout(deadline) });
+        const connectedBrowser = await connectRemoteBrowser(chromium, remoteBrowserURL, deadline);
         await attachBrowser(candidate, connectedBrowser, null, deadline);
         return connectedBrowser;
     });
@@ -780,10 +793,14 @@ class RealBrowserMonitorType extends MonitorType {
             page.setDefaultTimeout(remaining(deadline));
 
             const res = await cancellable(
-                page.goto(monitor.url, {
-                    waitUntil: "networkidle",
-                    timeout: remaining(deadline),
-                }),
+                page
+                    .goto(monitor.url, {
+                        waitUntil: "networkidle",
+                        timeout: remaining(deadline),
+                    })
+                    .catch((error) => {
+                        throw redactHttpErrorUrls(error, true);
+                    }),
                 controller.signal,
                 () => invalidateBrowser(owner, controller.signal.reason)
             );

@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { parseJsonSetting } from "@/server/json-setting";
 import utc from "dayjs/plugin/utc";
 import httpClient from "@/server/http-client";
 import { getMonitorsInLoop, lineage } from "@/server/monitor-tree";
@@ -37,6 +38,7 @@ import { SQLiteModel } from "@/server/sqlite-model";
 import { Notification } from "@/server/notification";
 import { demoMode } from "@/server/config";
 import { belongsToOtherAccount } from "@/server/account-ownership";
+import { describeConnectionError, hostOf, secretsOfMonitor } from "@/server/connection-error";
 import { DockerHost } from "@/server/docker";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
@@ -679,7 +681,7 @@ class Monitor extends SQLiteModel {
 
                     const { kafkaProducerAsync } = await import("@/server/kafka");
                     model.msg = await kafkaProducerAsync(
-                        JSON.parse(this.kafkaProducerBrokers),
+                        parseJsonSetting(this.kafkaProducerBrokers),
                         this.kafkaProducerTopic,
                         this.kafkaProducerMessage,
                         {
@@ -690,7 +692,7 @@ class Monitor extends SQLiteModel {
                             timeout: this.timeout,
                             connectionTimeout: this.timeout,
                         },
-                        JSON.parse(this.kafkaProducerSaslOptions)
+                        parseJsonSetting(this.kafkaProducerSaslOptions)
                     );
                     model.status = UP;
                     model.ping = dayjs().valueOf() - startTime;
@@ -711,7 +713,11 @@ class Monitor extends SQLiteModel {
                 if (error?.name === "CanceledError") {
                     model.msg = `timeout by AbortSignal (${this.timeout}s)`;
                 } else {
-                    model.msg = error.message;
+                    model.msg = describeConnectionError(
+                        error,
+                        secretsOfMonitor(this),
+                        hostOf(this.databaseConnectionString || this.url)
+                    );
                 }
 
                 if (this.getSaveErrorResponse() && error?.response?.data !== undefined) {
@@ -1653,7 +1659,7 @@ class Monitor extends SQLiteModel {
         // Validate JSON fields to prevent invalid JSON from being stored in database
         if (this.kafkaProducerBrokers) {
             try {
-                JSON.parse(this.kafkaProducerBrokers);
+                parseJsonSetting(this.kafkaProducerBrokers);
             } catch (e) {
                 throw new Error(`Kafka Producer Brokers must be valid JSON: ${e.message}`);
             }
@@ -1661,7 +1667,7 @@ class Monitor extends SQLiteModel {
 
         if (this.kafkaProducerSaslOptions) {
             try {
-                JSON.parse(this.kafkaProducerSaslOptions);
+                parseJsonSetting(this.kafkaProducerSaslOptions);
             } catch (e) {
                 throw new Error(`Kafka Producer SASL Options must be valid JSON: ${e.message}`);
             }
@@ -1669,7 +1675,7 @@ class Monitor extends SQLiteModel {
 
         if (this.rabbitmqNodes) {
             try {
-                JSON.parse(this.rabbitmqNodes);
+                parseJsonSetting(this.rabbitmqNodes);
             } catch (e) {
                 throw new Error(`RabbitMQ Nodes must be valid JSON: ${e.message}`);
             }
@@ -1677,7 +1683,7 @@ class Monitor extends SQLiteModel {
 
         if (this.conditions) {
             try {
-                JSON.parse(this.conditions);
+                parseJsonSetting(this.conditions);
             } catch (e) {
                 throw new Error(`Conditions must be valid JSON: ${e.message}`);
             }
@@ -1685,7 +1691,7 @@ class Monitor extends SQLiteModel {
 
         if (this.headers) {
             try {
-                JSON.parse(this.headers);
+                parseJsonSetting(this.headers);
             } catch (e) {
                 throw new Error(`Headers must be valid JSON: ${e.message}`);
             }
@@ -1693,7 +1699,7 @@ class Monitor extends SQLiteModel {
 
         if (this.accepted_statuscodes_json) {
             try {
-                JSON.parse(this.accepted_statuscodes_json);
+                parseJsonSetting(this.accepted_statuscodes_json);
             } catch (e) {
                 throw new Error(`Accepted status codes must be valid JSON: ${e.message}`);
             }
@@ -1763,7 +1769,7 @@ class Monitor extends SQLiteModel {
         if (this.type === "mongodb" && this.databaseQuery) {
             // Validate that databaseQuery is valid JSON
             try {
-                JSON.parse(this.databaseQuery);
+                parseJsonSetting(this.databaseQuery);
             } catch (error) {
                 throw new Error(`Invalid JSON in database query: ${error.message}`);
             }

@@ -8,6 +8,7 @@
  *
  * API documentation: https://globalping.io/docs/api.globalping.io
  */
+import { parseJsonSetting } from "@/server/json-setting";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { Globalping, IpVersion, MeasurementStatus } from "globalping";
 import { log } from "@/server/logger";
@@ -90,7 +91,7 @@ class GlobalpingMonitorType extends MonitorType {
             opts.measurementOptions.ipVersion = IpVersion[6];
         }
 
-        log.debug("monitor", `Globalping create measurement: ${JSON.stringify(opts)}`);
+        log.debug("monitor", `Globalping create measurement: ${opts.type} ${opts.target}`);
         let res = await this.createMeasurement(client, clientOptions, opts, deadline);
 
         // Retry if the server returns a 500 error
@@ -158,7 +159,7 @@ class GlobalpingMonitorType extends MonitorType {
             ...basicAuthHeader,
             ...bearerAuthHeader,
             ...oauth2AuthHeader,
-            ...(monitor.headers ? JSON.parse(monitor.headers) : {}),
+            ...(monitor.headers ? parseJsonSetting(monitor.headers) : {}),
         };
 
         if (monitor.cacheBust) {
@@ -199,7 +200,7 @@ class GlobalpingMonitorType extends MonitorType {
             opts.measurementOptions.resolver = monitor.dns_resolve_server;
         }
 
-        log.debug("monitor", `Globalping create measurement: ${JSON.stringify(opts)}`);
+        log.debug("monitor", `Globalping create measurement: ${opts.type} ${opts.target}`);
         let res = await this.createMeasurement(client, clientOptions, opts, deadline);
 
         // Retry if the server returns a 500 error
@@ -295,10 +296,10 @@ class GlobalpingMonitorType extends MonitorType {
             opts.measurementOptions.resolver = monitor.dns_resolve_server;
         }
 
-        log.debug("monitor", `Globalping create measurement: ${JSON.stringify(opts)}`);
+        log.debug("monitor", `Globalping create measurement: ${opts.type} ${opts.target}`);
         let res = await this.createMeasurement(client, clientOptions, opts, deadline);
 
-        log.debug("monitor", `Globalping ${JSON.stringify(res)}`);
+        log.debug("monitor", `Globalping measurement created: ${res.ok}`);
 
         // Retry if the server returns a 500 error
         if (!res.ok && Globalping.isHttpStatus(500, res)) {

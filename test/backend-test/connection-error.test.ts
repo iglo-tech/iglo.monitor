@@ -1,0 +1,311 @@
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import net from "node:net";
+import Database from "@/server/database";
+import {
+    CheckError,
+    describeConnectionError,
+    hostOf,
+    secretsOfAddress,
+    secretsOfMonitor,
+} from "@/server/connection-error";
+import { DockerHost } from "@/server/docker";
+import { request } from "@/server/http-client";
+import { kafkaProducerAsync } from "@/server/kafka";
+import { GlobalpingMonitorType } from "@/server/monitor-types/globalping";
+import { GrpcKeywordMonitorType } from "@/server/monitor-types/grpc";
+import { MongodbMonitorType } from "@/server/monitor-types/mongodb";
+import { MqttMonitorType } from "@/server/monitor-types/mqtt";
+import { MssqlMonitorType } from "@/server/monitor-types/mssql";
+import { MysqlMonitorType } from "@/server/monitor-types/mysql";
+import { OracleDbMonitorType } from "@/server/monitor-types/oracledb";
+import { PostgresMonitorType } from "@/server/monitor-types/postgres";
+import { RabbitMqMonitorType } from "@/server/monitor-types/rabbitmq";
+import { RealBrowserMonitorType } from "@/server/monitor-types/real-browser-monitor-type";
+import { RedisMonitorType } from "@/server/monitor-types/redis";
+import { SNMPMonitorType } from "@/server/monitor-types/snmp";
+import { WebSocketMonitorType } from "@/server/monitor-types/websocket-upgrade";
+import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credentials";
+
+const SECRET = "fixtureSecret7";
+const servers: Array<{ close(): void }> = [];
+const ports = { redis: 0, postgres: 0, mysql: 0, http: 0 };
+
+const listen = (answer: (socket: net.Socket) => void) =>
+    new Promise<number>((resolve) => {
+        const server = net.createServer((socket) => {
+            socket.on("error", () => {});
+            answer(socket);
+        });
+        servers.push(server);
+        server.listen(0, "127.0.0.1", () => {
+            const address = server.address();
+            resolve(typeof address === "object" && address ? address.port : 0);
+        });
+    });
+
+beforeAll(async () => {
+    Database.dockerTLSDir = "/nonexistent";
+    // Each server refuses in its own protocol.
+    ports.redis = await listen((socket) =>
+        socket.on("data", (chunk) => socket.write(`-WRONGPASS ${chunk.toString().replaceAll(/\s+/g, " ")}\r\n`))
+    );
+    ports.postgres = await listen((socket) => {
+        socket.once("data", () => {
+            socket.write(Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 3]));
+            socket.once("data", (chunk) => {
+                const body = Buffer.from(
+                    `SFATAL\0C28P01\0Mrefused ${chunk.toString("latin1", 5).replaceAll("\0", "")}\0\0`
+                );
+                const head = Buffer.alloc(5);
+                head.write("E");
+                head.writeInt32BE(body.length + 4, 1);
+                socket.end(Buffer.concat([head, body]));
+            });
+        });
+    });
+    ports.mysql = await listen((socket) => {
+        const body = Buffer.concat([Buffer.from([0xff, 0x15, 0x04]), Buffer.from(`#28000refused ${SECRET}`)]);
+        socket.end(Buffer.concat([Buffer.from([body.length, 0, 0, 0]), body]));
+    });
+    const http = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch: async (incoming) => {
+            const echo = `${incoming.url} ${Array.from(incoming.headers).join(";")} ${await incoming.text()}`;
+            if (incoming.url.includes("/alarms")) {
+                return Response.json({ reason: echo }, { status: 503 });
+            }
+            return Response.json({ error: "refused", error_description: echo }, { status: 401 });
+        },
+    });
+    servers.push({ close: () => void http.stop(true) });
+    ports.http = Number(http.port);
+});
+
+afterAll(() => {
+    for (const server of servers) {
+        server.close();
+    }
+});
+
+interface Settings {
+    databaseConnectionString?: string;
+    url?: string;
+}
+
+interface Checked {
+    // oxlint-disable-next-line typescript/no-explicit-any -- The monitor types are not typed yet.
+    check(monitor: any, heartbeat: any, server: any): Promise<void>;
+}
+
+/** What a heartbeat shows, and everything that was printed meanwhile. */
+async function outcomeOf(run: () => Promise<void>, settings: Settings = {}) {
+    const printed: Array<string> = [];
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((level) =>
+        spyOn(console, level).mockImplementation((...items: Array<unknown>) => {
+            printed.push(items.map((item) => Bun.inspect(item)).join(" "));
+        })
+    );
+    const failure: unknown = await run().then(
+        () => undefined,
+        (error: unknown) => error
+    );
+    for (const spy of spies) {
+        spy.mockRestore();
+    }
+    expect(failure).toBeDefined();
+    const address = settings.databaseConnectionString ?? settings.url;
+    return { failure, reason: describeConnectionError(failure, secretsOfMonitor(settings), hostOf(address)), printed };
+}
+
+const encoded = [0, 1, 2].map((shift) =>
+    Buffer.from("x".repeat(shift) + SECRET)
+        .toString("base64")
+        .slice(4, 16)
+);
+
+function expectNoSecret(text: string) {
+    for (const form of [SECRET, ...encoded]) {
+        expect(text).not.toContain(form);
+    }
+}
+
+const defaults = {
+    timeout: 2,
+    conditions: null,
+    accepted_statuscodes_json: '["200-299"]',
+    basic_auth_user: "me",
+    basic_auth_pass: SECRET,
+    isInvertKeyword: () => false,
+};
+
+const databases: Array<[Checked, string, () => number, string]> = [
+    [new RedisMonitorType(), "redis", () => ports.redis, "failed"],
+    [new PostgresMonitorType(), "postgres", () => ports.postgres, "28P01"],
+    [new MysqlMonitorType(), "mysql", () => ports.mysql, "ER_ACCESS_DENIED_ERROR"],
+    [new MongodbMonitorType(), "mongodb", () => 1, "ECONNREFUSED"],
+    [new MssqlMonitorType(), "mssql", () => 1, "config.server"],
+    [new OracleDbMonitorType(), "oracle", () => 1, "NJS-"],
+];
+
+describe.each(databases)("connection string %#", (type, scheme, port, reason) => {
+    const database = scheme === "redis" ? "0" : "x";
+    test.each([
+        ["no host", () => `${scheme}://me:${SECRET}`],
+        ["a wrong port", () => `${scheme}://me:${SECRET}@h:abc/${database}`],
+        ["a slash in the password", () => `${scheme}://me:a/${SECRET}@127.0.0.1:1/${database}`],
+        ["no scheme", () => `me:${SECRET}@127.0.0.1:1/${database}`],
+        ["a refused connection", () => `${scheme}://me:${SECRET}@127.0.0.1:1/${database}?password=${SECRET}`],
+        ["a refused login", () => `${scheme}://me:${SECRET}@127.0.0.1:${port()}/${database}`],
+        ["a pair without a name", () => `Server=127.0.0.1,1;Password=a;${SECRET};User Id=me`],
+        ["only spaces", () => "  "],
+    ])("%s", async (_name, connection) => {
+        const settings = { ...defaults, databaseConnectionString: connection() };
+        const outcome = await outcomeOf(() => type.check(settings, {}, {}), settings);
+
+        expectNoSecret(outcome.reason);
+        expectNoSecret(outcome.printed.join("\n"));
+        expect(outcome.reason).not.toBe("");
+    });
+
+    test("a refused login keeps its code", async () => {
+        const settings = {
+            ...defaults,
+            databaseConnectionString: `${scheme}://me:${SECRET}@127.0.0.1:${port()}/${database}`,
+        };
+        const outcome = await outcomeOf(() => type.check(settings, {}, {}), settings);
+
+        expect(outcome.reason).toContain(reason);
+    });
+});
+
+const proto = 'syntax="proto3"; service S { rpc A (Q) returns (Q); } message Q { string a = 1; }';
+const grpc = { grpcProtobuf: proto, grpcServiceName: "S", grpcMethod: "a" };
+const globalping = new GlobalpingMonitorType({}, { get: () => Promise.resolve(null) }, "test");
+const addresses: Array<[Checked, () => Settings & Record<string, string | number>, string]> = [
+    [new MqttMonitorType(), () => ({ hostname: `mqtt://me:${SECRET}@h h`, port: 1, mqttPassword: SECRET }), ""],
+    [new MqttMonitorType(), () => ({ hostname: "127.0.0.1", port: 1, mqttPassword: SECRET }), "ECONNREFUSED"],
+    [new WebSocketMonitorType(), () => ({ url: `ws://me:${SECRET}@:x/` }), "Invalid WebSocket URL"],
+    [new WebSocketMonitorType(), () => ({ url: `h/${SECRET}` }), "Invalid WebSocket URL"],
+    [new WebSocketMonitorType(), () => ({ url: `ws://127.0.0.1:1/?token=${SECRET}` }), "ECONNREFUSED"],
+    [new WebSocketMonitorType(), () => ({ url: `ws://127.0.0.1:${ports.http}/?token=${SECRET}` }), "401"],
+    [new RabbitMqMonitorType(), () => ({ rabbitmqNodes: `["me:${SECRET}@h h"]`, rabbitmqPassword: SECRET }), "Node 1"],
+    [
+        new RabbitMqMonitorType(),
+        () => ({ rabbitmqNodes: `["http://me:${SECRET}@127.0.0.1:1"]`, rabbitmqPassword: SECRET }),
+        "ECONNREFUSED",
+    ],
+    [
+        new RabbitMqMonitorType(),
+        () => ({ rabbitmqNodes: `["http://127.0.0.1:${ports.http}"]`, rabbitmqPassword: SECRET }),
+        "HTTP 503",
+    ],
+    [new GrpcKeywordMonitorType(), () => ({ ...grpc, grpcUrl: `me:${SECRET}@h h`, grpcBody: "{}" }), "failed (14)"],
+    [new GrpcKeywordMonitorType(), () => ({ ...grpc, grpcUrl: "127.0.0.1:1", grpcBody: `{${SECRET}` }), "JSON"],
+    [globalping, () => ({ subtype: "http", url: `me:${SECRET}@h h`, location: "x" }), ""],
+    [globalping, () => ({ subtype: "http", url: "http://x.test", headers: `{${SECRET}`, location: "x" }), "JSON"],
+    [
+        new SNMPMonitorType(),
+        () => ({ hostname: "h h", radiusPassword: SECRET, snmpVersion: "2c", snmpOid: "1.3.6" }),
+        "ENOTFOUND",
+    ],
+];
+
+test.each(addresses)("address %#", async (type, configure, reason) => {
+    const settings = { ...defaults, ...configure() };
+    const outcome = await outcomeOf(() => type.check(settings, {}, {}), settings);
+
+    expectNoSecret(outcome.reason);
+    expectNoSecret(outcome.printed.join("\n"));
+    expect(outcome.reason).toContain(reason);
+});
+
+const browser = new RealBrowserMonitorType({}, {});
+const testBrowser = async (address: string) => {
+    await browser.testRemoteBrowser(address);
+};
+const testDocker = async (dockerDaemon: string) => {
+    await DockerHost.testDockerHost({ dockerType: "tcp", dockerDaemon });
+};
+const testKafka = async (broker: string) => {
+    const login = { mechanism: "plain", username: "me", password: SECRET };
+    await kafkaProducerAsync([broker], "t", SECRET, { timeout: 2 }, login);
+};
+const testOAuth = async (address: string, method: string) => {
+    await getOAuthClientCredentialsToken(address, "id", SECRET, "s", "a", method, 2000);
+};
+const testHeader = async (name: string, value: string) => {
+    await request({ url: "http://127.0.0.1:1", headers: { [name]: value } });
+};
+const direct: Array<[() => Promise<void>, string]> = [
+    [() => testBrowser(`ws://me:${SECRET}@127.0.0.1:1/${SECRET}?token=${SECRET}`), "ECONNREFUSED"],
+    [() => testBrowser(`ws://me:${SECRET}@h h/`), "failed"],
+    [() => testBrowser(`ws://127.0.0.1:${ports.http}/${SECRET}`), "failed"],
+    [() => testDocker(`tcp://me:${SECRET}@h h`), "not valid"],
+    [() => testDocker(`me:${SECRET}@h h`), ""],
+    [() => testDocker(`tcp://me:${SECRET}@127.0.0.1:1`), "ECONNREFUSED"],
+    [() => testKafka(`me:${SECRET}@h:x`), "Port should be"],
+    [() => testKafka("127.0.0.1:1"), "ECONNREFUSED"],
+    [() => testOAuth(`http://127.0.0.1:${ports.http}/token`, "client_secret_post"), "HTTP 401"],
+    [() => testOAuth(`http://127.0.0.1:${ports.http}/token`, "client_secret_basic"), "HTTP 401"],
+    [() => testOAuth(`http://me:${SECRET}@127.0.0.1:1/?key=${SECRET}`, "client_secret_post"), "ECONNREFUSED"],
+    [() => testHeader(`X ${SECRET}`, "a"), "Invalid header name"],
+    [() => testHeader("X", `${SECRET}\nb`), "invalid value"],
+];
+
+test.each(direct)("other connection %#", async (run, reason) => {
+    const { failure } = await outcomeOf(run);
+
+    // The whole error, because the callers print it.
+    expectNoSecret(Bun.inspect(failure));
+    expect(String(failure)).toContain(reason);
+});
+
+describe("the reason", () => {
+    const secrets = secretsOfMonitor({
+        databaseConnectionString: "postgres://postgres:hunter22@db.test:5432/app",
+        headers: '{"Accept":"application/json","X-Auth":"abcdefghijkl"}',
+    });
+
+    test.each([
+        'password authentication failed for user "postgres"',
+        "connect ECONNREFUSED db.test:5432",
+        "expected application/json",
+    ])("%s", (text) => {
+        expect(describeConnectionError(new Error(text), secrets)).toBe(text);
+    });
+
+    test("only the host and the code are left of a text with a secret", () => {
+        const error = Object.assign(new Error("login hunter22 refused"), { code: "28P01" });
+
+        expect(describeConnectionError(error, secrets, "db.test:5432")).toBe(
+            "Connection to db.test:5432 failed (28P01)"
+        );
+        expect(describeConnectionError(new Error("abcdefghijkl"), secrets)).toBe("Connection failed");
+    });
+
+    test("our own text is never changed", () => {
+        expect(describeConnectionError(new CheckError("Set hunter22 elsewhere"), secrets)).toBe(
+            "Set hunter22 elsewhere"
+        );
+    });
+
+    test("a long text is cut, and a secret at the cut is found", () => {
+        expect(describeConnectionError(new Error("a ".repeat(10_000)), secrets)).toHaveLength(10_001);
+        expect(describeConnectionError(new Error(`${"- ".repeat(4998)}hunter22`), secrets)).toBe("Connection failed");
+    });
+
+    test("every part of an address but its host counts", () => {
+        const address = secretsOfAddress("wss://host.test/abcdef123?key=short7");
+
+        expect(address.isIn("host.test refused")).toBe(false);
+        expect(address.isIn("no abcdef123")).toBe(true);
+        expect(address.isIn("no short7")).toBe(true);
+    });
+
+    test("anything can be thrown", () => {
+        for (const thrown of [undefined, null, 5, {}, new Error("")]) {
+            expect(typeof describeConnectionError(thrown, secrets)).toBe("string");
+        }
+    });
+});

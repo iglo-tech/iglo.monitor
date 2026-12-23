@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { CheckError, describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { log } from "@/server/logger";
 import { UP } from "@/constants";
@@ -65,7 +66,8 @@ class MssqlMonitorType extends MonitorType {
             if (error.message.includes("did not meet the specified conditions")) {
                 throw error;
             }
-            throw new Error(`Database connection/query failed: ${error.message}`);
+            const reason = describeConnectionError(error, secretsOfMonitor(monitor));
+            throw new CheckError(`Database connection/query failed: ${reason}`);
         }
     }
 
@@ -97,7 +99,7 @@ class MssqlMonitorType extends MonitorType {
                 return "No Error, but the result is not an array. Type: " + typeof result.recordset;
             }
         } catch (err) {
-            log.debug("sqlserver", "Error caught in the query execution.", err.message);
+            log.debug("sqlserver", "Error caught in the query execution.", err.code);
             throw err;
         } finally {
             if (pool) {
@@ -149,7 +151,7 @@ class MssqlMonitorType extends MonitorType {
             // Return the single value from the first (and only) column
             return firstRow[columnNames[0]];
         } catch (err) {
-            log.debug("sqlserver", "Error caught in the query execution.", err.message);
+            log.debug("sqlserver", "Error caught in the query execution.", err.code);
             throw err;
         } finally {
             if (pool) {

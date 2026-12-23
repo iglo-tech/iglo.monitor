@@ -1,6 +1,7 @@
 // @ts-nocheck
 
 import { MonitorType } from "@/server/monitor-types/monitor-type";
+import { CheckError, describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { log } from "@/server/logger";
 import { UP } from "@/constants";
 import dayjs from "dayjs";
@@ -65,7 +66,8 @@ class OracleDbMonitorType extends MonitorType {
             if (error.message.includes("did not meet the specified conditions")) {
                 throw error;
             }
-            throw new Error(`Database connection/query failed: ${error.message}`);
+            const reason = describeConnectionError(error, secretsOfMonitor(monitor));
+            throw new CheckError(`Database connection/query failed: ${reason}`);
         }
     }
 
@@ -107,7 +109,7 @@ class OracleDbMonitorType extends MonitorType {
 
             return "Query executed successfully";
         } catch (error) {
-            log.debug(this.name, "Error caught in the query execution.", error.message);
+            log.debug(this.name, "Error caught in the query execution.", error.code);
             throw error;
         } finally {
             if (connection) {
@@ -161,7 +163,7 @@ class OracleDbMonitorType extends MonitorType {
 
             return firstRow[columnNames[0]];
         } catch (error) {
-            log.debug(this.name, "Error caught in the query execution.", error.message);
+            log.debug(this.name, "Error caught in the query execution.", error.code);
             throw error;
         } finally {
             if (connection) {

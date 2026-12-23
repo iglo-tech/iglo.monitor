@@ -148,7 +148,11 @@ class DockerHost {
         };
         let certOptions = {};
 
-        let dirName = new URL(url).hostname;
+        const address = URL.parse(url);
+        if (!address) {
+            throw new Error("The address of the Docker host is not valid");
+        }
+        const dirName = address.hostname;
 
         let caPath = path.join(Database.dockerTLSDir, dirName, DockerHost.CertificateFileNameCA);
         let certPath = path.join(Database.dockerTLSDir, dirName, DockerHost.CertificateFileNameCert);
