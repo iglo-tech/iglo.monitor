@@ -41,7 +41,15 @@ type Adapter = {
     close(ws: Connection): void;
 };
 
-type Reply = { ok?: boolean; msg?: string; uri?: string; valid?: boolean; token?: string; msgi18n?: boolean };
+type Reply = {
+    ok?: boolean;
+    tokenRequired?: boolean;
+    msg?: string;
+    uri?: string;
+    valid?: boolean;
+    token?: string;
+    msgi18n?: boolean;
+};
 
 const password = "correct horse battery staple";
 export const accounts = {

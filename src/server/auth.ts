@@ -6,6 +6,7 @@
  * @param {string} password Password to login with
  * @returns {Promise<(Model|null)>} User or null if login failed
  */
+import User from "@/server/model/user";
 import passwordHash from "@/server/password-hash";
 
 export async function login(store, username, password) {
@@ -18,10 +19,12 @@ export async function login(store, username, password) {
     if (user && (await passwordHash.verify(password, user.password))) {
         // Upgrade legacy or non-native password hashes after successful login.
         if (passwordHash.needRehash(user.password)) {
-            await store.exec("UPDATE `user` SET password = ? WHERE id = ? ", [
-                await passwordHash.generate(password),
-                user.id,
-            ]);
+            const upgraded = await passwordHash.generate(password);
+            if (!(await User.replacePassword(store, user.id, user.password, upgraded))) {
+                // A password change or another login was faster, so check the password against the new hash.
+                return login(store, username, password);
+            }
+            user.password = upgraded;
         }
         return user;
     }

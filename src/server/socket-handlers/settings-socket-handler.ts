@@ -51,13 +51,18 @@ export function settingsSocketHandler(
                     throw new TranslatableError("passwordTooWeak");
                 }
 
-                let user = await doubleCheckPassword(store, userID, password.currentPassword);
-                // Another tab may have ended the session. A client that was logged in automatically has none.
-                if (sessionID && !(await User.hasSession(store, sessionID, userID))) {
-                    throw new Error("You are not logged in.");
+                let user;
+                let changed = false;
+                // The stored hash can change meanwhile. Then the current password is checked against the new one.
+                while (!changed) {
+                    user = await doubleCheckPassword(store, userID, password.currentPassword);
+                    // Another tab may have ended the session. A client that was logged in automatically has none.
+                    if (sessionID && !(await User.hasSession(store, sessionID, userID))) {
+                        throw new Error("You are not logged in.");
+                    }
+                    checkSameLogin(socket, userID);
+                    changed = await user.changePassword(store, password.newPassword);
                 }
-                checkSameLogin(socket, userID);
-                await user.resetPassword(store, password.newPassword);
                 await User.revokeAllSessions(store, user.id);
                 const session = await User.createSession(store, user, server.jwtSecret);
                 // The password is changed, but a client that has left must not get a new login for the account.
