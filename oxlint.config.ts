@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import preset from "@cloudflare/oxlint-config";
 import { defineConfig } from "oxlint";
 
@@ -8,8 +9,25 @@ const baselineOverrides = process.env.IGLO_LINT_NO_BASELINE
     ? []
     : Object.entries(baseline).map(([rule, { files }]) => ({ files, rules: { [rule]: "off" as const } }));
 
+const backendRoots = ["src/server", "src/db"];
+
+// The rewritten directories are the ones the typecheck ratchet holds to strict (docs/typecheck.md). The
+// Effect rules apply to their backend part; the Vue frontend does not use Effect.
+const rewrittenBackend = readFileSync(new URL("scripts/typecheck/strict-directories.txt", import.meta.url), "utf8")
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .flatMap((directory) =>
+        backendRoots.flatMap((root) => {
+            if (`${directory}/`.startsWith(`${root}/`)) {
+                return [`${directory}/**`];
+            }
+            return root.startsWith(`${directory}/`) ? [`${root}/**`] : [];
+        })
+    );
+
 export default defineConfig({
     ...preset,
+    jsPlugins: [...(preset.jsPlugins ?? []), "./scripts/lint/guardrails.ts"],
     rules: {
         ...preset.rules,
         // The typecheck ratchet counts and ceilings @ts-nocheck (docs/typecheck.md).
@@ -23,6 +41,8 @@ export default defineConfig({
         "typescript/no-unnecessary-type-assertion": "off",
         // There is no React here; the rule reads Vue composables (useX) as React hooks.
         "react/rules-of-hooks": "off",
+        "iglo/no-reexport": "error",
+        "iglo/no-relative-src-import": "error",
     },
     overrides: [
         ...(preset.overrides ?? []),
@@ -33,6 +53,20 @@ export default defineConfig({
         },
         // Command-line tools and tests report through the console.
         { files: ["scripts/**", "test/**"], rules: { "no-console": "off" } },
+        // Frontend composables and stores hold module state on purpose, and scripts and tests end with their run.
+        { files: backendRoots.map((root) => `${root}/**`), rules: { "iglo/no-global-state": "error" } },
+        ...(rewrittenBackend.length > 0
+            ? [
+                  {
+                      files: rewrittenBackend,
+                      rules: {
+                          "iglo/no-process-env": "error" as const,
+                          "iglo/no-raw-async": "error" as const,
+                          "iglo/no-throw": "error" as const,
+                      },
+                  },
+              ]
+            : []),
         ...baselineOverrides,
     ],
 });

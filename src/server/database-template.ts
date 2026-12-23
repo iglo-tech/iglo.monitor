@@ -1,3 +1,4 @@
+// oxlint-disable-next-line iglo/no-global-state -- Set once by the compiled entry before startup.
 let embeddedDatabaseTemplatePath: string | null = null;
 
 function registerDatabaseTemplate(templatePath: string) {

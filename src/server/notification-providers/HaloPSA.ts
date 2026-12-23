@@ -5,9 +5,7 @@
  */
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
-import packageJson from "@/package-meta";
-
-const igloMonitorVersion = packageJson.version;
+import { version as igloMonitorVersion } from "@/package-meta";
 
 class HaloPSA extends NotificationProvider {
     /**

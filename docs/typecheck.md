@@ -68,8 +68,9 @@ whose debt the revert restores. Each row is the full SHA of the reverted commit,
 a tab, and the repository-relative path. Review the allowance with the revert
 and regenerate the baseline with `bun run typecheck:ratchet --update`.
 
-An allowance requires the reverted commit to be in the branch's history and
-to have lowered debt on that path. The file contents and measured debt must
+An allowance requires the reverted commit to be on the first-parent history of
+`origin/main` (for a merged pull request, its merge commit), to be in the
+branch's history, and to have lowered debt on that path. The file contents and measured debt must
 exactly match the state before that commit. Keep the reverted file
 byte-identical until the revert lands. Remove its allowance row before fixing
 the restored debt.
@@ -88,6 +89,10 @@ baseline entries with the update command. For a rewritten source directory,
 add its measured line and function coverage floors to
 [coverage-floors.json](../scripts/test/coverage-floors.json) and verify them with
 `bun run test:coverage`.
+
+The same list selects the [Effect lint rules](lint.md#guardrails). A line cannot
+be removed while its directory exists, unless a parent directory replaces it or a
+revert allowance names a path inside it.
 
 At the Stage F exit gate (#120), clear the remaining TypeScript debt and
 set `strict: true` in the shared `tsconfig.json` so both Bun projects enforce

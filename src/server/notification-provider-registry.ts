@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { NOTIFICATION_PROVIDER_REGISTRY } from "@/notification-provider-metadata";
 
 // IMPORTANT: every provider must use a static import() path.
 // Template-string dynamic imports cannot be resolved by bun build --compile,
@@ -159,9 +158,4 @@ async function sendNotification(providerRegistry, notification, msg, monitorJSON
     return provider.send(notification, msg, monitorJSON, heartbeatJSON);
 }
 
-export {
-    NOTIFICATION_PROVIDER_REGISTRY,
-    NotificationProviderRegistry,
-    OPTIONAL_NOTIFICATION_PROVIDERS,
-    sendNotification,
-};
+export { NotificationProviderRegistry, OPTIONAL_NOTIFICATION_PROVIDERS, sendNotification };

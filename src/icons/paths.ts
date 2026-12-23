@@ -1,3 +1,6 @@
+// To add an icon:
+// 1) Add its SVG path data here
+// 2) Use <app-icon icon="name" /> in templates
 export type IconDefinition = {
     width: number;
     height: number;

@@ -13,7 +13,10 @@ import {
     readStrictDirectories,
     regressions,
     runCheck,
+    removedStrictDirectories,
 } from "../../scripts/typecheck/ratchet";
+
+const exists = (directory: string) => directory !== "src/server/moved";
 
 describe("typecheck ratchet", () => {
     test("rejects a new nocheck directive, even if another is removed", () => {
@@ -143,6 +146,15 @@ describe("typecheck ratchet", () => {
         ]);
     });
 
+    test("keeps a rewritten directory in the strict list while it exists", () => {
+        const before = "src/server/done\nsrc/server/moved\n";
+        expect(removedStrictDirectories(before, [], exists, [])).toEqual([
+            "scripts/typecheck/strict-directories.txt: keep 'src/server/done', a rewritten directory stays strict.",
+        ]);
+        expect(removedStrictDirectories(before, ["src/server"], exists, [])).toEqual([]);
+        expect(removedStrictDirectories(before, [], exists, ["src/server/done/a.ts"])).toEqual([]);
+    });
+
     test("revert allowances cannot mint debt before a branch or CI ceiling", () => {
         const cwd = realpathSync(mkdtempSync(join(tmpdir(), "iglo-ratchet-history-")));
         const baseline = "scripts/typecheck/baseline.txt";
@@ -237,6 +249,26 @@ describe("typecheck ratchet", () => {
             git("merge", "--no-ff", "--no-edit", "legitimate-revert");
             git("update-ref", "refs/remotes/origin/main", git("rev-parse", "HEAD"));
             expect(check([], fix).exitCode).toBe(0);
+
+            // A commit inside a merged branch adds and removes debt that main never carried.
+            git("switch", "-c", "add-and-delete");
+            write("src/inner.ts", "// @ts-nocheck\nexport {};\n");
+            write(baseline, `src/inner.ts\t0\tnocheck\n${row}`);
+            commit("Add debt inside a branch");
+            rmSync(join(cwd, "src/inner.ts"));
+            write(baseline, row);
+            const inner = commit("Delete it inside the branch");
+            git("switch", "main");
+            git("merge", "--no-ff", "--no-edit", "add-and-delete");
+            git("update-ref", "refs/remotes/origin/main", git("rev-parse", "HEAD"));
+            git("switch", "-c", "revert-inner");
+            git("revert", "--no-edit", inner);
+            write(allowances, `${fix}\t${file}\n${inner}\tsrc/inner.ts\n`);
+            write(baseline, git("show", `${inner}^1:${baseline}`) + "\n");
+            commit("Claim debt from inside a merged branch");
+            const sidestepped = check([]);
+            expect(sidestepped.exitCode).toBe(1);
+            expect(sidestepped.stderr.toString()).toContain("first-parent history of origin/main");
 
             git("switch", "-c", "merge-main", fix);
             write(file, "export const retained: number = 1;\n");

@@ -132,6 +132,7 @@ export class Logger {
     }
 }
 
+// oxlint-disable-next-line iglo/no-global-state -- The one legacy logger, until the logging rewrite.
 export const log = new Logger();
 
 export function debug(msg: unknown) {

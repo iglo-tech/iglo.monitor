@@ -38,7 +38,7 @@ import { demoMode } from "@/server/config";
 import { DockerHost } from "@/server/docker";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
-import packageJson from "@/package-meta";
+import { version } from "@/package-meta";
 import { writeErrorLog } from "@/server/error-log";
 
 // Timer and wall-clock rounding can put a scheduled heartbeat just before its deadline.
@@ -46,7 +46,7 @@ const RESEND_SCHEDULER_TOLERANCE_MS = 100;
 export const PUSH_RESEND_TOLERANCE_MS = 5_000;
 
 const brotliCompress = promisify(zlib.brotliCompress);
-const version = packageJson.version;
+// oxlint-disable-next-line iglo/no-global-state -- Legacy cache, until the monitor model rewrite.
 let rootCertificates;
 
 function parseJSONColumn(value, fallback) {

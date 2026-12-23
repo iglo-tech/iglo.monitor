@@ -1,7 +1,7 @@
 import {
     upgrade001UpstreamBaselineData,
     upgrade001UpstreamBaselineSchema,
-} from "../db/schema/upgrades/001-upstream-baseline.js";
+} from "@/db/schema/upgrades/001-upstream-baseline.js";
 import { upgrade002RemovePublicFeatures } from "@/db/schema/upgrades/002-remove-public-features";
 import {
     upgrade003NotificationResendIntervalData,
@@ -9,14 +9,6 @@ import {
 } from "@/db/schema/upgrades/003-notification-resend-interval";
 import { upgrade004HeartbeatColumnsSchema } from "@/db/schema/upgrades/004-heartbeat-columns";
 import { log } from "@/server/logger";
-
-export {
-    addColumnIfMissing,
-    columnExists,
-    createIndexIfMissing,
-    indexExists,
-    tableExists,
-} from "../db/schema/migration-helpers.js";
 
 // Persisted by the first rewrite migration series. Keep the value for existing databases.
 export const SCHEMA_VERSION_KEY = "buna_schema_version";

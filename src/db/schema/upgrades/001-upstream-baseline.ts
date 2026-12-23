@@ -1,6 +1,6 @@
-import { gameDig4to5IdMap } from "../gamedig-v4-to-v5-map.js";
+import { gameDig4to5IdMap } from "@/db/schema/gamedig-v4-to-v5-map.js";
 import type { SchemaMigration, SQLiteTransaction } from "@/server/db-migrations";
-import rdapDnsData from "../../../server/assets/rdap-dns.json" with { type: "json" };
+import rdapDnsData from "@/server/assets/rdap-dns.json" with { type: "json" };
 
 const LINE_NOTIFY_TYPE_VARIANTS = new Set(["linenotify", "line-notify", "line_notify", "line notify", "line"]);
 

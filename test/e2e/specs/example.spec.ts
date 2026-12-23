@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { expect, test } from "@playwright/test";
-import { login, restoreSqliteSnapshot, screenshot, serverUrl } from "../util-test";
+import { login, restoreSqliteSnapshot, screenshot } from "../util-test";
+import { url as serverUrl } from "../../../config/playwright.config";
 
 test.describe("Example Spec", () => {
     test.beforeEach(async ({ page }) => {

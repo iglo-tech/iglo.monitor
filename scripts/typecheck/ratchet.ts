@@ -269,7 +269,18 @@ function readReverts(contents: string): Map<string, string> {
     return reverts;
 }
 
+/** Whether main itself advanced through this commit. A commit inside a merged branch did not. */
+function onMainHistory(commit: string): boolean {
+    const history = git(["rev-list", "--first-parent", "refs/remotes/origin/main"]);
+    return history.ok && history.stdout.split("\n").includes(commit);
+}
+
 function restoredDebt(path: string, commit: string, debt: Debt | undefined): Debt {
+    if (!onMainHistory(commit)) {
+        throw new Error(
+            `${path}: revert allowance must name a commit on the first-parent history of origin/main, such as the merge commit of the reverted pull request (${commit}).`
+        );
+    }
     const before = committedBaseline(`${commit}^1`)?.get(path);
     const afterBaseline = committedBaseline(commit);
     const after = afterBaseline?.get(path);
@@ -311,6 +322,28 @@ function restoreCeiling(ref: string, baseline: Baseline, current: Baseline, allo
         });
     }
     return baseline;
+}
+
+/**
+ * The strict directories also select the Effect lint rules, so the list must not shrink while a directory
+ * exists. A revert that restores debt inside it carries an allowance.
+ */
+export function removedStrictDirectories(
+    before: string,
+    current: string[],
+    exists: (directory: string) => boolean,
+    reverted: string[]
+): string[] {
+    return before
+        .split(/\r?\n/)
+        .filter(
+            (directory) =>
+                directory &&
+                !current.some((kept) => `${directory}/`.startsWith(`${kept}/`)) &&
+                exists(directory) &&
+                !reverted.some((path) => path.startsWith(`${directory}/`))
+        )
+        .map((directory) => `${strictDirectoriesPath}: keep '${directory}', a rewritten directory stays strict.`);
 }
 
 export function assessBaseline(
@@ -377,7 +410,16 @@ async function main(update: boolean): Promise<void> {
 
     const saved = update ? undefined : await file.text();
     const previous = saved === undefined ? undefined : readBaseline(saved);
-    const problems = assessBaseline(current, previous, ceilings, directories);
+    const removed = history.flatMap(({ ref }) => {
+        const listed = git(["show", `${ref}:${strictDirectoriesPath}`]);
+        return removedStrictDirectories(
+            listed.ok ? listed.stdout : "",
+            directories,
+            (directory) => !!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory(),
+            [...allowances.keys()]
+        );
+    });
+    const problems = [...new Set(removed), ...assessBaseline(current, previous, ceilings, directories)];
     if (problems.length) {
         throw new Error(problems.join("\n"));
     }

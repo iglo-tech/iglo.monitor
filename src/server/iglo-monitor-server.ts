@@ -11,7 +11,7 @@ import { runCommandChecked } from "@/server/process-helper";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import Monitor from "@/server/model/monitor";
-import packageJson from "@/package-meta";
+import { version } from "@/package-meta";
 import { isCompiledBinary } from "@/server/app-paths";
 
 dayjs.extend(utc);
@@ -429,7 +429,7 @@ class IgloMonitorServer {
      * @returns {string} User-Agent
      */
     getUserAgent() {
-        return "iglo.monitor/" + packageJson.version;
+        return "iglo.monitor/" + version;
     }
 
     /**

@@ -10,9 +10,9 @@ import path from "path";
 const fsAsync = fs.promises;
 
 class DockerHost {
-    static CertificateFileNameCA = "ca.pem";
-    static CertificateFileNameCert = "cert.pem";
-    static CertificateFileNameKey = "key.pem";
+    static readonly CertificateFileNameCA = "ca.pem";
+    static readonly CertificateFileNameCert = "cert.pem";
+    static readonly CertificateFileNameKey = "key.pem";
 
     /**
      * Save a docker host

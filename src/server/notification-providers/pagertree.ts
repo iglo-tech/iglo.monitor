@@ -5,7 +5,7 @@ import httpClient from "@/server/http-client";
 import { UP, DOWN } from "@/constants";
 import { getMonitorRelativeURL } from "@/util/monitor-url";
 
-let successMessage = "Sent Successfully.";
+const successMessage = "Sent Successfully.";
 
 class PagerTree extends NotificationProvider {
     name = "PagerTree";
