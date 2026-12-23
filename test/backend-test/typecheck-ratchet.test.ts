@@ -348,7 +348,10 @@ describe("typecheck ratchet", () => {
             git("switch", "-c", "unsorted");
             write(baseline, rows.reverse().join(""));
             commit("Write the rows in another order");
-            expect(failure(await check())).toContain(`Refresh ${baseline}`);
+            expect(await check()).toEqual({
+                exitCode: 1,
+                stderr: `Error: Refresh ${baseline} with 'bun run typecheck:ratchet --update' and commit it. Changed files:\n`,
+            });
         } finally {
             rmSync(cwd, { recursive: true, force: true });
         }

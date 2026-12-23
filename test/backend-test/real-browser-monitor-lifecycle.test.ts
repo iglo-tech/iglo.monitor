@@ -186,6 +186,7 @@ function successfulBrowser(overrides = {}) {
 
 describe("Chromium executable", () => {
     const originalPath = process.env.PATH;
+    const originalContainer = process.env.IGLO_MONITOR_IS_CONTAINER;
     let directory;
     let executable;
 
@@ -194,11 +195,16 @@ describe("Chromium executable", () => {
         executable = path.join(directory, "chromium");
         fs.writeFileSync(executable, "#!/bin/sh\n", { mode: 0o755 });
         process.env.PATH = directory;
+        // In a container the server installs Chromium instead of searching for it.
+        delete process.env.IGLO_MONITOR_IS_CONTAINER;
         chromium.launch.mockRejectedValue(new Error("not launched"));
     });
 
     afterEach(() => {
         process.env.PATH = originalPath;
+        if (originalContainer !== undefined) {
+            process.env.IGLO_MONITOR_IS_CONTAINER = originalContainer;
+        }
         fs.rmSync(directory, { recursive: true, force: true });
     });
 

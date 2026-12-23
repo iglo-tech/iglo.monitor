@@ -24,15 +24,25 @@ function schema(server: ContractServer) {
     return Object.fromEntries(
         tables.map(({ name }) => {
             const table = string(name);
-            const columns = server.query(`PRAGMA table_info("${table}")`).map(
-                ({ name: column, type, notnull, dflt_value, pk }) =>
-                    [column, String(type).toLowerCase(), notnull && "not null", dflt_value !== null && `default ${dflt_value}`, pk && "primary key"]
+            const columns = server
+                .query(`PRAGMA table_info("${table}")`)
+                .map(({ name: column, type, notnull, dflt_value, pk }) =>
+                    [
+                        column,
+                        String(type).toLowerCase(),
+                        notnull && "not null",
+                        dflt_value !== null && `default ${dflt_value}`,
+                        pk && "primary key",
+                    ]
                         .filter(Boolean)
                         .join(" ")
-            );
+                );
             const keys = server
                 .query(`PRAGMA foreign_key_list("${table}")`)
-                .map((key) => `${key.from} -> ${key.table}.${key.to ?? "id"} on update ${key.on_update} on delete ${key.on_delete}`)
+                .map(
+                    (key) =>
+                        `${key.from} -> ${key.table}.${key.to ?? "id"} on update ${key.on_update} on delete ${key.on_delete}`
+                )
                 .sort();
             const indexes = server
                 .query(`PRAGMA index_list("${table}")`)
@@ -108,13 +118,45 @@ const seedRows = {
             domain_expiry_notification: 1,
             json_path_operator: "contains",
         },
-        { ...parsed, id: 2, name: "Push", type: "push", active: 1, push_token: token, interval: 3600, domain_expiry_notification: 0 },
+        {
+            ...parsed,
+            id: 2,
+            name: "Push",
+            type: "push",
+            active: 1,
+            push_token: token,
+            interval: 3600,
+            domain_expiry_notification: 0,
+        },
         { ...parsed, id: 3, name: "Game", type: "gamedig", active: 0, game: "7d2d", domain_expiry_notification: 0 },
-        { ...parsed, id: 4, name: "Unsupported domain", type: "ping", active: 0, hostname: "host.internal", domain_expiry_notification: 1 },
+        {
+            ...parsed,
+            id: 4,
+            name: "Unsupported domain",
+            type: "ping",
+            active: 0,
+            hostname: "host.internal",
+            domain_expiry_notification: 1,
+        },
     ],
     notification: [
-        { id: 1, name: "Hook", active: 1, config: JSON.stringify({ name: "Hook", type: "webhook", webhookURL: "https://hook.test/", webhookContentType: "json" }) },
-        { id: 2, name: "LINE Notify", active: 1, config: JSON.stringify({ type: "LineNotify", lineNotifyAccessToken: "old" }) },
+        {
+            id: 1,
+            name: "Hook",
+            active: 1,
+            config: JSON.stringify({
+                name: "Hook",
+                type: "webhook",
+                webhookURL: "https://hook.test/",
+                webhookContentType: "json",
+            }),
+        },
+        {
+            id: 2,
+            name: "LINE Notify",
+            active: 1,
+            config: JSON.stringify({ type: "LineNotify", lineNotifyAccessToken: "old" }),
+        },
     ],
     monitor_notification: [
         { id: 1, monitor_id: 1, notification_id: 1 },
@@ -131,19 +173,50 @@ const seedRows = {
         { id: 4, key: "initServerTimezone", value: "true", type: null },
         { id: 5, key: "keepDataPeriodDays", value: "180", type: "general" },
     ],
-    maintenance: [{ id: 1, active: 1, strategy: "manual", weekdays: "[]", days_of_month: "[]", timezone: "UTC", start_date: null, end_date: null }],
+    maintenance: [
+        {
+            id: 1,
+            active: 1,
+            strategy: "manual",
+            weekdays: "[]",
+            days_of_month: "[]",
+            timezone: "UTC",
+            start_date: null,
+            end_date: null,
+        },
+    ],
     proxy: [{ id: 1, protocol: "http", port: 8080, active: 1, default: 0, auth: 0 }],
     docker_host: [{ id: 1, docker_type: "tcp", docker_daemon: "tcp://docker.test:2375" }],
     api_key: [{ id: 1, active: 1, expires: null }],
-    stat_minutely: [{ id: 1, monitor_id: 2, timestamp: Math.floor(now.getTime() / 60_000) * 60, up: 1, down: 0, extras: null }],
-    stat_hourly: [{ id: 1, monitor_id: 2, timestamp: Math.floor(now.getTime() / 3_600_000) * 3600, up: 1, down: 0, extras: null }],
-    stat_daily: [{ id: 1, monitor_id: 2, timestamp: Math.floor(now.getTime() / 86_400_000) * 86_400, up: 1, down: 0, extras: null }],
+    stat_minutely: [
+        { id: 1, monitor_id: 2, timestamp: Math.floor(now.getTime() / 60_000) * 60, up: 1, down: 0, extras: null },
+    ],
+    stat_hourly: [
+        { id: 1, monitor_id: 2, timestamp: Math.floor(now.getTime() / 3_600_000) * 3600, up: 1, down: 0, extras: null },
+    ],
+    stat_daily: [
+        {
+            id: 1,
+            monitor_id: 2,
+            timestamp: Math.floor(now.getTime() / 86_400_000) * 86_400,
+            up: 1,
+            down: 0,
+            extras: null,
+        },
+    ],
     status_page: [{ id: 1, analytics_type: "google" }],
     monitor_tls_info: [{ id: 1, monitor_id: 1, info_json: "{}" }],
 } satisfies Record<string, Array<Seed>>;
 
 const seeds = new Map<string, Array<Seed>>(Object.entries(seedRows));
-const removedTables = ["group", "incident", "maintenance_status_page", "monitor_group", "status_page", "status_page_cname"];
+const removedTables = [
+    "group",
+    "incident",
+    "maintenance_status_page",
+    "monitor_group",
+    "status_page",
+    "status_page_cname",
+];
 
 function sample(table: string, { name, type }: Column, position: number) {
     if (name === "id" || /_id$|^docker_host$|^remote_browser$/.test(name)) {
@@ -165,7 +238,9 @@ async function seed(databasePath: string, release: string) {
     write(databasePath, (database) => {
         database.run(fs.readFileSync(file, "utf8"));
         const tables = database
-            .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+            .query<{ name: string }, []>(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            )
             .all();
         for (const { name: table } of tables) {
             const columns = database.query<Column, []>(`PRAGMA table_info("${table}")`).all();
@@ -178,7 +253,9 @@ async function seed(databasePath: string, release: string) {
                           ? values[column.name]
                           : sample(table, column, position)
                 );
-                database.query(`INSERT INTO "${table}" (${names}) VALUES (${row.map(() => "?").join(", ")})`).run(...row);
+                database
+                    .query(`INSERT INTO "${table}" (${names}) VALUES (${row.map(() => "?").join(", ")})`)
+                    .run(...row);
             }
         }
     });
@@ -186,7 +263,11 @@ async function seed(databasePath: string, release: string) {
 
 function dumpSeed(databasePath: string) {
     return write(databasePath, (database) => {
-        const tables = database.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all();
+        const tables = database
+            .query<{ name: string }, []>(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            )
+            .all();
         return Object.fromEntries(
             tables.map(({ name }) => [name, database.query<Fields, []>(`SELECT * FROM "${name}" ORDER BY rowid`).all()])
         );
@@ -241,7 +322,9 @@ describe("an Uptime Kuma database", () => {
                 expect(changes(before, upgraded)).toEqual({
                     ...Object.fromEntries(removedTables.map((table) => [table, "table removed"])),
                     // The interval was a number of checks per monitor. It becomes minutes per notification.
-                    ...Object.fromEntries([1, 2, 3, 4].map((id) => [`monitor.${id}.resend_interval`, "column removed"])),
+                    ...Object.fromEntries(
+                        [1, 2, 3, 4].map((id) => [`monitor.${id}.resend_interval`, "column removed"])
+                    ),
                     "notification.1.config": JSON.stringify({
                         ...record(JSON.parse(string(before.notification[0].config))),
                         resendInterval: 5,
@@ -356,7 +439,10 @@ test("a change that fails halfway stores nothing", async () => {
             [failOn("DELETE", "stat_daily"), ask("clearStatistics")],
             [
                 failOn("INSERT", "stat_daily"),
- async () => { const { ok } = await fetch(`${server.url}/api/push/silent`); expect(ok).toBe(false); },
+                async () => {
+                    const { ok } = await fetch(`${server.url}/api/push/silent`);
+                    expect(ok).toBe(false);
+                },
             ],
         ];
         const stored = server.dump();
