@@ -29,9 +29,13 @@ afterAll(() => server.stop(true));
 const monitor = { id: 1, name: "Shop", type: "http", url: "https://shop.test/" };
 const wentOffline = Date.UTC(2026, 1, 3, 4, 5, 6) / 1000;
 
-test.each(["Pacific/Kiritimati", "Pacific/Pago_Pago", "UTC"])("the times are right on a server in %s", async (zone) => {
+test.each([
+    ["Pacific/Kiritimati", -840],
+    ["Pacific/Pago_Pago", 660],
+    ["UTC", 0],
+])("the times are right on a server in %s", async (zone, offset) => {
     process.env.TZ = zone;
-    expect(new Date(2026, 1, 3).getTimezoneOffset()).toBe({ UTC: 0, "Pacific/Pago_Pago": 660 }[zone] ?? -840);
+    expect(new Date(2026, 1, 3).getTimezoneOffset()).toBe(offset);
     const notification = { type: "fluxer", fluxerWebhookUrl: server.url.href };
     const beat = { msg: "text", timezone: zone, localDateTime: "local time", ping: null };
 
