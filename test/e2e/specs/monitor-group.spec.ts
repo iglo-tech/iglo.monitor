@@ -25,7 +25,9 @@ function storedMonitors(): Array<StoredMonitor> {
         "FROM monitor m LEFT JOIN monitor p ON p.id = m.parent ORDER BY m.id";
     const script = [
         'import { Database } from "bun:sqlite";',
-        "console.log(JSON.stringify(new Database(process.argv[1]).query(process.argv[2]).all()));",
+        "const db = new Database(process.argv[1]);",
+        "console.log(JSON.stringify(db.query(process.argv[2]).all()));",
+        "db.close();",
     ].join(" ");
     const result = spawnSync("bun", ["-e", script, path.join(dataDir, "kuma.db"), sql], { encoding: "utf8" });
     expect(result.status, result.stderr).toBe(0);
@@ -360,7 +362,9 @@ function storedTags(): Array<string> {
         "JOIN monitor m ON m.id = mt.monitor_id JOIN tag t ON t.id = mt.tag_id ORDER BY m.id, t.name";
     const script = [
         'import { Database } from "bun:sqlite";',
-        "console.log(JSON.stringify(new Database(process.argv[1]).query(process.argv[2]).all().map((row) => row.entry)));",
+        "const db = new Database(process.argv[1]);",
+        "console.log(JSON.stringify(db.query(process.argv[2]).all().map((row) => row.entry)));",
+        "db.close();",
     ].join(" ");
     const result = spawnSync("bun", ["-e", script, path.join(dataDir, "kuma.db"), sql], { encoding: "utf8" });
     expect(result.status, result.stderr).toBe(0);
