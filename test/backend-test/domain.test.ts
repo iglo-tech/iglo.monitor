@@ -421,6 +421,8 @@ describe("Domain Expiry", () => {
             await testDb.store.exec("DELETE FROM domain_expiry WHERE domain = ?", [domain]);
         });
 
+        afterEach(() => setSystemTime());
+
         test("looks the domain up once a day", async () => {
             registrations.set(domain, daysAhead(100));
             await check();
@@ -592,6 +594,95 @@ describe("Domain Expiry", () => {
             expect(await recordedTypes(2)).toEqual([`domain:${domain}:2`, `domain:${domain}:1`]);
         });
 
+        /** Starts an alert at 3 days, changes the date while it is being delivered, and ends the delivery. */
+        async function changeDateDuringDelivery(newDate) {
+            const start = daysAhead(3);
+            registrations.set(domain, start);
+            const delivery = Promise.withResolvers();
+            const started = Promise.withResolvers();
+            send = async () => {
+                started.resolve();
+                await delivery.promise;
+            };
+            const slow = check();
+            await started.promise;
+            registrations.set(domain, newDate(start));
+            await dayPasses();
+            await check();
+            expect(alerts).toEqual([3]);
+            delivery.resolve();
+            await slow;
+            send = async () => {};
+        }
+
+        test("alerts again when the domain is renewed during a slow delivery", async () => {
+            await changeDateDuringDelivery(() => daysAhead(6));
+            expect(await history()).toEqual([]);
+            await check();
+            await dayPasses();
+            await check();
+            expect(alerts).toEqual([3, 6]);
+            expect(await history()).toEqual([{ type: `domain:${domain}:1`, monitor_id: 1, days: 7 }]);
+        });
+
+        test("does not start a third delivery when the first ends during the second, after a renewal", async () => {
+            const start = Date.now();
+            registrations.set(domain, daysAhead(3));
+            const deliveries = [];
+            send = async () => {
+                const delivery = Promise.withResolvers();
+                deliveries.push(delivery);
+                await delivery.promise;
+            };
+            const started = async (count) => {
+                while (deliveries.length < count) {
+                    await Bun.sleep(1);
+                }
+            };
+            const first = check();
+            await started(1);
+            registrations.set(domain, daysAhead(6));
+            await dayPasses();
+            setSystemTime(start + 61 * 60_000);
+            const second = check();
+            await started(2);
+            deliveries[0].resolve();
+            await first;
+            const third = check();
+            await Bun.sleep(20);
+            for (const { resolve } of deliveries) {
+                resolve();
+            }
+            await Promise.all([second, third]);
+            expect(alerts).toEqual([3, 6]);
+        });
+
+        test("records a slow delivery when the date is only corrected", async () => {
+            await changeDateDuringDelivery((date) => new Date(Date.parse(date) + 3_600_000).toISOString());
+            expect(await history()).toEqual([{ type: `domain:${domain}:1`, monitor_id: 1, days: 7 }]);
+            await check();
+            expect(alerts).toEqual([3]);
+        });
+
+        test("forgets alerts and stores the new date together", async () => {
+            registrations.set(domain, daysAhead(3));
+            await check();
+            registrations.set(domain, daysAhead(6));
+            await dayPasses();
+            await testDb.store.exec(
+                "CREATE TRIGGER refuse_date BEFORE UPDATE OF expiry ON domain_expiry BEGIN SELECT RAISE(ABORT, 'refused'); END"
+            );
+            try {
+                const failure = await DomainExpiry.checkExpiry(domain, server).catch(String);
+                expect(failure).toContain("refused");
+            } finally {
+                await testDb.store.exec("DROP TRIGGER refuse_date");
+            }
+            expect(await history()).toHaveLength(1);
+            await check();
+            expect(alerts).toEqual([3, 6]);
+        });
+
         test("treats every spelling of a domain as one", async () => {
             registrations.set("xn--mnchen-3ya.com", daysAhead(5));
             const messages = [];
@@ -718,8 +809,6 @@ describe("Domain Expiry", () => {
                 await check();
                 expect(alerts).toEqual([5]);
             });
-
-            afterEach(() => setSystemTime());
 
             test("recovers from an invalid date and an old check, and alerts from then on", async () => {
                 await settings.set("domainExpiryNotifyDays", [21, 14, 7], "general");
