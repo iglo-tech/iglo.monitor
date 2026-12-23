@@ -74,12 +74,17 @@ test("passes on the command line", () => {
 
 test("fails on the command line, with the previous tip of main from the environment", () => {
     onMain();
-    write("a.ts", "// eslint-disable-next-line eqeqeq\n");
     expect(checkFromCommandLine({ TYPECHECK_MAIN_BEFORE: "1".repeat(40) })).toEqual({
         exitCode: 1,
-        stderr: `TYPECHECK_MAIN_BEFORE names an unavailable commit (${"1".repeat(40)}). Fetch the previous main tip.
-a.ts:1: give the lint suppression a reason after " -- ".
-`,
+        stderr: `TYPECHECK_MAIN_BEFORE names an unavailable commit (${"1".repeat(40)}). Fetch the previous main tip.\n`,
+    });
+}, 30_000);
+
+test("fails on the command line for a single source violation", () => {
+    write("a.ts", "// eslint-disable-next-line eqeqeq\n");
+    expect(checkFromCommandLine()).toEqual({
+        exitCode: 1,
+        stderr: 'a.ts:1: give the lint suppression a reason after " -- ".\n',
     });
 }, 30_000);
 

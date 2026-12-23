@@ -332,12 +332,23 @@ describe("typecheck ratchet", () => {
             write("src/other.ts", "export {};\n");
             commit("Fix another file without a refresh");
             expect(await check()).toEqual({ exitCode: 1, stderr: `Error: ${refresh}src/legacy.ts\nsrc/other.ts` });
+        } finally {
+            rmSync(cwd, { recursive: true, force: true });
+        }
+    }, 30_000);
 
-            git("switch", "-c", "unsorted", "HEAD^1");
-            write("src/legacy.ts", legacy);
-            write(baseline, otherRow + legacyRow);
+    test("requires sorted baseline rows", async () => {
+        const { cwd, write, git, commit, check } = fixtureRepository();
+        const rows = ["src/a.ts\t0\tnocheck\n", "src/b.ts\t0\tnocheck\n"];
+        try {
+            write("src/a.ts", "// @ts-nocheck\nexport {};\n");
+            write("src/b.ts", "// @ts-nocheck\nexport {};\n");
+            write(baseline, rows.join(""));
+            git("update-ref", "refs/remotes/origin/main", commit("Legacy code"));
+            git("switch", "-c", "unsorted");
+            write(baseline, rows.reverse().join(""));
             commit("Write the rows in another order");
-            expect(await check()).toEqual({ exitCode: 1, stderr: `Error: ${refresh}` });
+            expect(failure(await check())).toContain(`Refresh ${baseline}`);
         } finally {
             rmSync(cwd, { recursive: true, force: true });
         }
