@@ -283,9 +283,32 @@ test("the reported error has only a message and a stack", () => {
     expect(error.stack).toContain("notification-error.test.ts");
 });
 
+test("the stack has only frames", () => {
+    const original = new Error(`one ${SECRET}\n${SECRET} two`);
+    original.message = "one";
+
+    expect(
+        describeDeliveryError(original, { notification: {}, message: "", monitor: null, heartbeat: null }).stack
+    ).toMatch(/^Error: one(\n\s+at .*)+$/);
+});
+
+test("an invalid header name is reported without the name", async () => {
+    const error = await failureOf({
+        type: "webhook",
+        httpMethod: "post",
+        webhookContentType: "json",
+        webhookURL: "http://127.0.0.1:1",
+        webhookAdditionalHeaders: JSON.stringify({ [`X ${SECRET}`]: "a" }),
+    });
+
+    expectNothingPrivate(error);
+    expect(String(error)).toContain("Invalid header name");
+});
+
 test.each<[string, unknown, string]>([
     ["a field", { message: "chat not found" }, ": chat not found"],
     ["a nested field", { error: { code: 5, message: "quota" } }, ": quota"],
+    ["a field in camel case", { error: "Unauthorized", errorDescription: "Invalid token." }, ": Invalid token."],
     ["a list", { errors: [{ detail: "bad address" }, { detail: "second" }] }, ": bad address"],
     ["JSON as text", '{"errmsg":"expired"}', ": expired"],
     ["a plain text", "invalid_payload\n", ": invalid_payload"],
@@ -360,7 +383,7 @@ function withSecrets(name: string, value: Json): Json {
     return value;
 }
 
-// Sends without waiting, see #239.
+// Without the case of #239.
 const waitingProviders = Array.from(httpProviders).filter(([name]) => name !== "smsir");
 
 const answers: Array<[string, (url: string, init: RequestInit) => Response]> = [

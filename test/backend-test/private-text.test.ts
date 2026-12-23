@@ -23,6 +23,7 @@ const encodings: Array<[string, (text: string) => string]> = [
     ["JSON", (text) => JSON.stringify(text)],
     ["JSON in JSON", (text) => JSON.stringify(JSON.stringify({ text }))],
     ["escaped slashes", (text) => text.replaceAll("/", String.raw`\/`).replaceAll("&", String.raw`\u0026`)],
+    ["hex", (text) => Buffer.from(text).toString("hex")],
     ["upper case", (text) => text.toUpperCase()],
     ["other spaces", (text) => text.split("").join(" ")],
     ["base64", (text) => Buffer.from(text).toString("base64")],
@@ -58,6 +59,16 @@ const settings: Array<[string, object, string]> = [
     ["one line of a key", { privateKey: "-----BEGIN-----\nqwertyuiopas\nzxcvbnmasdfg\n" }, "Bad line zxcvbnmasdfg"],
     ["a value without a telling name", { recipient: "+46 70 000 00 00" }, "Unknown number +46700000000"],
     ["a list", { tokens: ["first", "second"] }, "second expired"],
+    ["a value that ends in a question mark", { password: "fixtureSecret7?" }, "Rejected fixtureSecret7?"],
+    ["a value with a slash", { password: "fixtureSecret7/x" }, "Rejected fixtureSecret7/x"],
+    ["a value with a late slash", { password: "fixtureSecret7abcdefgh/xy" }, "Rejected fixtureSecret7abcdefgh"],
+    ["a short value with a slash", { password: "ab1/x?" }, "Rejected ab1/x?"],
+    ["a value like a host", { password: "fixture.secret/7" }, "Rejected fixture.secret/7"],
+    ["a slash without a telling name", { note: "S3cr3tPass/9" }, "Rejected S3cr3tPass/9"],
+    ["a slash in a header", { headers: '{"X-Key":"fixtureSecret7/x"}' }, "Rejected fixtureSecret7"],
+    ["a slash in a text", { customBody: '{"api_key":"fixtureSecret7/x", {{ msg }}}' }, "Rejected fixtureSecret7"],
+    ["an address after a name", { note: "url=https://host.test/hooks/fixture7" }, "No hook fixture7"],
+    ["a random value with the name of an option", { type: "a1b2c3d4e5f6g7" }, "Unknown a1b2c3d4e5f6g7"],
 ];
 
 test.each(settings)("finds %s", (_name, value, message) => {
@@ -90,4 +101,41 @@ test("the host of a private address is private too", () => {
 
     expect(text.isIn("shop.internal does not answer")).toBe(true);
     expect(text.isIn("The service does not answer")).toBe(false);
+});
+
+/** The shortest time in nanoseconds of several runs. */
+const work = (content: string) => {
+    const times = Array.from({ length: 7 }, () => {
+        const start = Bun.nanoseconds();
+        const text = new PrivateText();
+        text.addSetting(content, "header");
+        text.isIn("The service does not answer");
+        return Bun.nanoseconds() - start;
+    });
+    return Math.min(...times);
+};
+
+describe("a long text", () => {
+    const contents: Array<[string, (length: number) => string]> = [
+        ["one word", (length) => "a".repeat(length)],
+        ["words", (length) => "ab ".repeat(length / 3)],
+        ["digits", (length) => "7".repeat(length)],
+        ["slashes", (length) => "a/".repeat(length / 2)],
+        ["escapes", (length) => "%25".repeat(length / 3)],
+        ["marks", (length) => "&a://".repeat(length / 5)],
+    ];
+
+    test.each(contents)("of %s takes work in proportion to its length", (_name, make) => {
+        work(make(3000));
+
+        // 16 times the length. Work that grows with the square would take 256 times as long, on any machine.
+        expect(work(make(48_000)) / work(make(3000))).toBeLessThan(90);
+    });
+
+    test("is not compared, so every message counts", () => {
+        const text = new PrivateText();
+        text.addText("word ".repeat(100_000));
+
+        expect(text.isIn("The service does not answer")).toBe(true);
+    });
 });

@@ -2,6 +2,8 @@
 const RUN = 10;
 // Shorter values are parts of ordinary words and numbers, so they would hide almost every message.
 const MIN_LENGTH = 4;
+// More text than this is not compared. Instead, every message counts as private.
+const MAX_COMPARED = 50_000;
 const PRIVATE_NAME = /token|key|secret|pass|auth|hash|header|login|user|cookie|sid$|^sender$|topic/i;
 // One of the options of a list in the UI.
 const CHOICE_NAME = /(method|type)$/i;
@@ -46,16 +48,18 @@ function decode(text: string) {
 }
 
 const withoutSpaces = (text: string) => text.replaceAll(/[\s+\u00AD\u200B-\u200D\u2060\uFEFF]+/g, "");
-const compact = (text: string) => withoutSpaces(decode(text)).toLowerCase();
 
 /** The text behind each part that can be base64, for every position where an encoded value can start. */
 const decodeBase64 = (text: string) =>
     Array.from(text.matchAll(/[\w+/-]{6,}/g)).flatMap(([part]) =>
         [0, 1, 2, 3].map((start) => Buffer.from(part.slice(start), "base64").toString())
     );
+const decodeHex = (text: string) =>
+    Array.from(text.matchAll(/[\da-f]{12,}/gi), ([part]) => Buffer.from(part, "hex").toString());
 
+const isMixed = (text: string) => /[a-z]/i.test(text) && /\d/.test(text);
 const looksRandom = (text: string) =>
-    text.length >= 6 && (/[a-z].*\d|\d.*[a-z]/i.test(text) || /[a-z][A-Z]/.test(text) || /^\d+$/.test(text));
+    text.length >= 6 && (isMixed(text) || /[a-z][A-Z]/.test(text) || /^\d+$/.test(text));
 
 // oxlint-disable-next-line quality/no-unknown-returns -- Any JSON is searched for text.
 function parseObject(text: string): unknown {
@@ -69,7 +73,32 @@ function parseObject(text: string): unknown {
     }
 }
 
-const ADDRESS = /^(?:([a-z][\w+.-]*):\/\/)?([^/?#]*)([^]*)$/i;
+const SEPARATOR = /([\s,"'<>]+)/;
+const SCHEME = /[a-z][a-z\d+.-]{0,20}$/i;
+const HOST = /^(?:localhost|[\w-]+(?:\.[\w-]+)+|[\w.-]+(?=:\d)|\[[\da-f:.]+\])(?::\d+)?$/i;
+
+/** The parts of an address in a word, or nothing if the word is something else, such as a password with a slash. */
+function parseAddress(word: string) {
+    const mark = word.indexOf("://");
+    const scheme = mark === -1 ? "" : (SCHEME.exec(word.slice(Math.max(0, mark - 21), mark))?.[0] ?? "");
+    const address = scheme === "" ? word : word.slice(mark + 3);
+    const end = address.search(/[/?#]/);
+    const authority = end === -1 ? address : address.slice(0, end);
+    const at = authority.lastIndexOf("@");
+    const host = authority.slice(at + 1);
+    const login = at === -1 ? "" : authority.slice(0, at);
+    if (scheme === "" && !(HOST.test(host) && (end !== -1 || login.includes(":")))) {
+        return undefined;
+    }
+    return {
+        before: scheme === "" ? "" : word.slice(0, mark - scheme.length),
+        isWeb: scheme === "" || /^(https?|wss?)$/i.test(scheme),
+        hasScheme: scheme !== "",
+        login,
+        host,
+        rest: end === -1 ? "" : address.slice(end),
+    };
+}
 
 const isWordIn = (word: string, content: string) =>
     content.split(word).some((before, index, parts) => {
@@ -79,62 +108,64 @@ const isWordIn = (word: string, content: string) =>
 
 /** Texts that must not appear in a message, whatever encodes them. */
 export class PrivateText {
-    readonly #runs = new Set<string>();
+    readonly #pieces = new Set<string>();
     readonly #anywhere = new Set<string>();
     readonly #words = new Set<string>();
+    #length = 0;
 
-    #addPart(text: string) {
-        const value = compact(text);
+    /** A value that counts as a whole, also when it is short. */
+    #addValue(text: string) {
+        this.addText(text);
+        if (text.length > MAX_COMPARED) {
+            return;
+        }
+        const value = withoutSpaces(decode(text));
         if (value.length >= MIN_LENGTH && value.length < RUN) {
-            (looksRandom(text) ? this.#anywhere : this.#words).add(value);
+            (looksRandom(value) ? this.#anywhere : this.#words).add(value.toLowerCase());
         }
     }
 
     /** All parts of an address but its host, which a message may name. */
-    #addAddress(address: string) {
-        const [, scheme, authority = "", rest = ""] = ADDRESS.exec(address) ?? [];
-        const at = authority.lastIndexOf("@");
-        const isAddress = scheme !== undefined || rest !== "" || (at !== -1 && authority.includes(":"));
-        if (!isAddress) {
-            this.addText(address);
-            return;
-        }
-        if (at !== -1) {
-            authority
-                .slice(0, at)
-                .split(":")
-                .forEach((part) => this.#addPart(part));
-            this.addText(authority.slice(0, at));
-        }
-        if (scheme !== undefined && !/^(https?|wss?)$/i.test(scheme)) {
-            this.#addPart(authority.slice(at + 1));
-            this.addText(authority.slice(at + 1));
+    #addAddress({ isWeb, login, host, rest }: NonNullable<ReturnType<typeof parseAddress>>) {
+        this.#addValue(login);
+        login.split(":").forEach((part) => this.#addValue(part));
+        if (!isWeb) {
+            this.#addValue(host);
         }
         const [path = "", query = ""] = rest.split(/[?#]([^]*)/);
         this.addText(rest);
-        this.#addPart(path);
+        this.#addValue(path);
         path.split("/")
             .filter((segment) => segment.length >= 8 || looksRandom(segment))
-            .forEach((segment) => this.#addPart(segment));
-        query.split(/[&#]/).forEach((pair) => this.#addPart(pair.slice(pair.indexOf("=") + 1)));
+            .forEach((segment) => this.#addValue(segment));
+        query.split(/[&#]/).forEach((pair) => this.#addValue(pair.slice(pair.indexOf("=") + 1)));
     }
 
     /** Text of which no longer piece may appear. */
     addText(text: string) {
-        const value = compact(text);
-        if (value.length >= RUN) {
-            this.#runs.add(value);
+        this.#length += text.length;
+        if (this.#length > MAX_COMPARED) {
+            return;
         }
-        for (const [word] of decode(text).matchAll(/[\p{L}\d_-]+/gu)) {
-            if (looksRandom(word)) {
-                this.#addPart(word);
+        const decoded = decode(text);
+        const value = withoutSpaces(decoded).toLowerCase();
+        for (let start = 0; start + RUN <= value.length; start++) {
+            this.#pieces.add(value.slice(start, start + RUN));
+        }
+        for (const [word] of decoded.matchAll(/[\p{L}\d_-]+/gu)) {
+            if (word.length < RUN && looksRandom(word)) {
+                this.#anywhere.add(word.toLowerCase());
             }
         }
     }
 
     /** A setting and everything in it. Its name decides whether a short word counts. */
     addSetting(value: unknown, name = "", isPrivate = false) {
-        if (!isPrivate && CHOICE_NAME.test(name)) {
+        if (
+            !isPrivate &&
+            CHOICE_NAME.test(name) &&
+            !(typeof value === "string" && value.length >= RUN && isMixed(value))
+        ) {
             return;
         }
         const counts = isPrivate || PRIVATE_NAME.test(name);
@@ -148,35 +179,46 @@ export class PrivateText {
             if (parsed !== undefined) {
                 this.addSetting(parsed, name, counts);
             }
-            for (const part of text.split(/[\s,]+/)) {
-                this.#addAddress(part);
-                if (counts) {
-                    this.#addPart(part);
-                }
+            this.#addWords(text, counts);
+        }
+    }
+
+    #addWords(text: string, counts: boolean) {
+        const others = text.split(SEPARATOR).map((word) => {
+            const address = parseAddress(word);
+            // Without a scheme, a private value can only look like an address.
+            if (address && (address.hasScheme || !counts)) {
+                this.#addAddress(address);
+                return `${address.before} `;
             }
-            // Without the addresses, whose hosts a message may name.
-            this.addText(text.replaceAll(/[a-z][\w+.-]*:\/\/\S*|\S+[/?]\S*/gi, " "));
             if (counts) {
-                this.#addPart(text);
+                this.#addValue(word);
             }
+            return word;
+        });
+        const rest = others.join("");
+        if (counts) {
+            this.#addValue(rest);
+        } else {
+            this.addText(rest);
         }
     }
 
     /** An address of which the host is private as well. */
     addPrivateAddress(address: string) {
         this.addText(address);
-        this.#addAddress(address);
-        const [, , authority = ""] = ADDRESS.exec(address) ?? [];
-        this.#addPart(authority.replace(/:\d+$/, ""));
+        const parts = parseAddress(address);
+        if (parts) {
+            this.#addAddress(parts);
+        }
+        this.#addValue((parts?.host ?? address).replace(/:\d+$/, ""));
     }
 
     #isPlainlyIn(text: string) {
         const decoded = decode(text).toLowerCase();
-        const value = compact(text);
-        const runs = Array.from(this.#runs);
+        const value = withoutSpaces(decoded);
         for (let start = 0; start + RUN <= value.length; start++) {
-            const run = value.slice(start, start + RUN);
-            if (runs.some((candidate) => candidate.includes(run))) {
+            if (this.#pieces.has(value.slice(start, start + RUN))) {
                 return true;
             }
         }
@@ -186,11 +228,14 @@ export class PrivateText {
         );
     }
 
-    /** Whether the text has a private text in it. Meant for short texts: the work grows with the length. */
+    /** Whether the text has a private text in it. */
     isIn(text: string) {
+        if (this.#length > MAX_COMPARED) {
+            return true;
+        }
         const decoded = decode(text);
-        return [text, ...decodeBase64(decoded), ...decodeBase64(withoutSpaces(decoded))].some((form) =>
-            this.#isPlainlyIn(form)
-        );
+        return [decoded, withoutSpaces(decoded)]
+            .flatMap((form) => [form, ...decodeBase64(form), ...decodeHex(form)])
+            .some((form) => this.#isPlainlyIn(form));
     }
 }

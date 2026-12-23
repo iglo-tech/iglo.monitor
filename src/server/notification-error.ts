@@ -15,6 +15,7 @@ const MESSAGE_FIELDS = [
     "errormessage",
     "errormsg",
     "errmsg",
+    "errordescription",
     "description",
     "detail",
     "details",
@@ -163,8 +164,11 @@ function framesOf(error: unknown) {
     if (typeof stack !== "string" || typeof message !== "string" || !stack.includes(message)) {
         return "";
     }
-    // Only what follows the message, which can have lines that look like a frame.
-    return stack.slice(stack.indexOf(message) + message.length);
+    const frames = stack.slice(stack.indexOf(message) + message.length).split("\n");
+    return frames
+        .filter((line) => /^\s+at /.test(line))
+        .map((line) => `\n${line}`)
+        .join("");
 }
 
 /**
