@@ -13,6 +13,7 @@ type HttpRequestOptions = {
     method?: string;
     timeout?: number;
     headers?: Record<string, string>;
+    accept?: string;
     maxRedirects?: number;
     validateStatus?: (status: number) => boolean;
     data?: unknown;
@@ -238,8 +239,8 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
         url: monitor.url,
         method: (monitor.method || "get").toLowerCase(),
         timeout: remainingTimeout(),
+        accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
         headers: {
-            Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
             ...(contentType ? { "Content-Type": contentType } : {}),
             ...basicAuthHeader,
             ...bearerAuthHeader,
@@ -306,12 +307,7 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
     if (monitor.type === "http") {
         model.status = UP;
     } else if (monitor.type === "keyword") {
-        let data = res.data;
-
-        // Convert to string for object/array
-        if (typeof data !== "string") {
-            data = JSON.stringify(data);
-        }
+        let data = typeof res.data === "string" ? res.data : JSON.stringify(res.data);
 
         let keywordFound = data.includes(monitor.keyword);
         if (keywordFound === !monitor.isInvertKeyword()) {

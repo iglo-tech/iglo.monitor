@@ -156,7 +156,6 @@ src/server/encoding.ts	0	nocheck
 src/server/error-log.ts	0	nocheck
 src/server/hash.ts	2
 src/server/heartbeat-data-plane.ts	0	nocheck
-src/server/http-client.ts	0	nocheck
 src/server/http-utils.ts	0	nocheck
 src/server/iglo-monitor-server.ts	0	nocheck
 src/server/jobs/incremental-vacuum.ts	0	nocheck
