@@ -1819,10 +1819,6 @@
             "test/integration-test/auth-security/harness.ts"
         ]
     },
-    "unicorn/prefer-native-coercion-functions": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
-        "files": ["scripts/benchmark/startup-memory.ts"]
-    },
     "unicorn/prefer-node-protocol": {
         "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
         "files": [
