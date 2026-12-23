@@ -89,13 +89,12 @@ describe("each strategy", () => {
         { hours: 22, minutes: 30 },
         { hours: 1, minutes: 15 },
     ];
-    // Bug #251: the window of the first day is left out. The fix makes these dates one day earlier.
-    const secondDay = { startDate: "2999-01-02T22:30:00.000Z", endDate: "2999-01-03T01:15:00.000Z" };
+    const firstDay = { startDate: "2999-01-01T22:30:00.000Z", endDate: "2999-01-02T01:15:00.000Z" };
     const cases: Array<[string, Fields, Array<Fields>]> = [
         ["manual", {}, []],
         ["single", { dateRange: range, timezoneOption: "Asia/Tokyo" }, [{ startDate: range[0], endDate: range[1] }]],
         ["cron", { cron: "15 3 1 1 *", durationMinutes: 90, dateRange: [range[0]] }, [slot]],
-        ["recurring-interval", { intervalDay: 3, timeRange: times, dateRange: range }, [secondDay]],
+        ["recurring-interval", { intervalDay: 3, timeRange: times, dateRange: range }, [firstDay]],
         ["recurring-weekday", { weekdays: [1, 5], timeRange: times, dateRange: range }, [slot]],
         ["recurring-day-of-month", { daysOfMonth: [1, 15, "lastDay1"], timeRange: times, dateRange: range }, [slot]],
     ];
@@ -140,6 +139,20 @@ describe("each strategy", () => {
             expect(server.query("SELECT * FROM maintenance")).toEqual([]);
         });
     }
+
+    test("the window that opens with the range of an interval runs", async () => {
+        const opened = new Date(Date.now() - 3_600_000);
+        opened.setUTCSeconds(0, 0);
+        const id = await add({
+            strategy: "recurring-interval",
+            intervalDay: 3,
+            dateRange: [opened.toISOString().slice(0, 16)],
+            timeRange: [{ hours: opened.getUTCHours(), minutes: opened.getUTCMinutes() }, hourAway(1)],
+        });
+        const { status, timeslotList } = await get(id);
+        expect(status).toBe("under-maintenance");
+        expect(timeslotList).toContainEqual({ startDate: opened.toISOString(), endDate: isoDate });
+    });
 
     test("a window whose range has not begun does not silence alerts", async () => {
         const hook = { name: "Hook", type: "webhook", webhookURL: "https://hook.test/", webhookContentType: "json" };
