@@ -82,7 +82,7 @@
         "mongodb": "~4.17.2",
         "mqtt": "~4.3.8",
         "mssql": "~12.8.4",
-        "mysql2": "3.25.0",
+        "mysql2": "3.26.4",
         "net-snmp": "~3.26.1",
         "node-cloudflared-tunnel": "~1.0.10",
         "nodemailer": "~7.0.13",

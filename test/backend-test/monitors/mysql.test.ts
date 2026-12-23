@@ -221,18 +221,19 @@ describe("MysqlMonitorType with a fake server", () => {
         expect(await check(`${login}{"rejectUnauthorized":false}`)).toMatchObject({ status: UP, msg: "Rows: 1" });
     });
 
-    test("logs in with caching_sha2_password over a connection without TLS", async () => {
+    test("asks for the key of the server without TLS only when the connection string allows it", async () => {
         const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
         const pem = Buffer.from(publicKey.export({ type: "spki", format: "pem" }));
+        const askForKey = Buffer.from([2]);
         let password = "";
         // The server does not have the password cached: it asks for full authentication, then sends its key.
-        const { address } = startServer(
+        const { address, received } = startServer(
             (packet, step) => {
                 if (step === 0) {
                     return [Buffer.from([1, 4])];
                 }
                 if (step === 1) {
-                    return packet.equals(Buffer.from([2]))
+                    return packet.equals(askForKey)
                         ? [Buffer.concat([Buffer.from([1]), pem])]
                         : [error(1045, "The client did not ask for the key")];
                 }
@@ -243,8 +244,27 @@ describe("MysqlMonitorType with a fake server", () => {
             },
             { plugin: "caching_sha2_password" }
         );
-        expect(await check(`mysql://user@${address}/`, { radiusPassword: "secret" })).toMatchObject({ status: UP });
-        expect(password).toBe("secret\0");
+        const values = { radiusPassword: "s3cret" };
+        const message = await failure(`mysql://user@${address}/`, values);
+        expect(message).toContain("Connect over TLS (`ssl` option)");
+        expect(message).toContain("set `allowPublicKeyRetrieval` to `true`");
+        expect(message).not.toContain("s3cret");
+        // Only the login packet: neither the request for the key nor a password follows.
+        expect(received).toHaveLength(1);
+        expect(await check(`mysql://user@${address}/?allowPublicKeyRetrieval=true`, values)).toMatchObject({
+            status: UP,
+        });
+        expect(password).toBe("s3cret\0");
+    });
+
+    test("does not need the key of the server with TLS", async () => {
+        const { address, received } = startServer((_packet, step) => [step === 0 ? Buffer.from([1, 4]) : ok], {
+            plugin: "caching_sha2_password",
+        });
+        const login = `mysql://user:s3cret@${address}/?ssl={"rejectUnauthorized":false}`;
+        expect(await check(login)).toMatchObject({ status: UP });
+        // After the packet that asks for TLS and the login: the password, inside the encrypted connection.
+        expect(received[2]?.toString()).toBe("s3cret\0");
     });
 
     test("sends a clear-text password only when the connection string allows it", async () => {
