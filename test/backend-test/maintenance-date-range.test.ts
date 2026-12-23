@@ -7,7 +7,7 @@ import Maintenance from "@/server/model/maintenance";
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
-const store = { saveModel: async () => 1 };
+const store = { createModel: () => new Maintenance(), saveModel: async () => 1 };
 const server = { getTimezone: async () => "UTC", sendMaintenanceListByUserID: async () => {} };
 let current: Maintenance | undefined;
 
