@@ -18,6 +18,7 @@ const runners = new Set(["bun:test", "@playwright/test"]);
 /** Files without a test filename that may import a runner. A file that imports one of them needs a test filename too. */
 const helpers = new Set([
     "config/playwright.config.ts",
+    "test/backend-test/socket-handler-harness.ts",
     "test/e2e/util-test.ts",
     "test/integration-test/auth-security/harness.ts",
     "test/integration-test/maintenance/harness.ts",
