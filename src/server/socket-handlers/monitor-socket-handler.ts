@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { belongsToOtherAccount } from "@/server/account-ownership";
 import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import jwt from "@/server/jwt";
 import { log } from "@/server/logger";
@@ -27,6 +28,13 @@ type MonitorPayload = Record<string, unknown> & {
 };
 
 type MonitorAction = (userID: number | null, monitorID: number) => Promise<void>;
+
+/** Refuses a monitor that would use something of another account. */
+async function checkReferences(store: SQLiteStore, monitor: MonitorPayload, userID: number | null) {
+    if (await belongsToOtherAccount(store, "docker_host", monitor.docker_host, userID)) {
+        throw new Error("docker host not found");
+    }
+}
 
 /**
  * Update notifications for a given monitor
@@ -83,6 +91,7 @@ export function monitorSocketHandler(
     socket.on("add", async (monitor: MonitorPayload, callback: MonitorAck) => {
         try {
             checkLogin(socket);
+            await checkReferences(store, monitor, socket.userID);
             await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, socket.userID, monitor.ignoreTls);
             let model = store.createModel("monitor") as StoredModel<Monitor>;
 
@@ -172,6 +181,7 @@ export function monitorSocketHandler(
                 if (model.user_id !== socket.userID) {
                     throw new Error("Permission denied.");
                 }
+                await checkReferences(store, monitor, socket.userID);
                 await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, socket.userID, monitor.ignoreTls);
 
                 // Check if Parent is Descendant (would cause endless loop)

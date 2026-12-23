@@ -35,6 +35,7 @@ import { getTotalClientInRoom } from "@/server/client-room";
 import { SQLiteModel } from "@/server/sqlite-model";
 import { Notification } from "@/server/notification";
 import { demoMode } from "@/server/config";
+import { belongsToOtherAccount } from "@/server/account-ownership";
 import { DockerHost } from "@/server/docker";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
@@ -570,6 +571,10 @@ class Monitor extends SQLiteModel {
                             rejectUnauthorized: !this.getIgnoreTls(),
                         },
                     };
+
+                    if (await belongsToOtherAccount(store, "docker_host", this.docker_host, this.user_id)) {
+                        throw new Error("Failed to load docker host config");
+                    }
 
                     const dockerHost = await store.load("docker_host", this.docker_host);
 
