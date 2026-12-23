@@ -1,30 +1,27 @@
 // Reports Effect mistakes that a typechecker accepts, such as an effect that is created but never run.
-// `bun check` does not load tsconfig plugins, so this runs the language service's own command. It costs
-// about 0.2 s of CPU per file, so it reads only the files that import Effect.
-import { mkdirSync, writeFileSync } from "node:fs";
+// `bun check` does not load tsconfig plugins, so this runs the language service's own command.
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const project = path.join(root, "out/tsconfig-effect.json");
 
-const found = Bun.spawnSync(
-    [
-        "git",
-        "grep",
-        "--untracked",
-        "-lE",
-        'from "(effect|@effect/[^"]+)[/"]',
-        "--",
-        "src/*.ts",
-        "test/*.ts",
-        "scripts/*.ts",
-    ],
-    { cwd: root }
-);
-const files = found.stdout.toString().split("\n").filter(Boolean);
-if (files.length === 0) {
-    throw new Error(`No file imports Effect. ${found.stderr.toString()}`);
+function gitFiles(...args: Array<string>) {
+    const result = Bun.spawnSync(["git", ...args], { cwd: root });
+    const files = result.stdout.toString().split("\n").filter(Boolean);
+    if (files.length === 0) {
+        throw new Error(`git ${args[0]} found no files to check. ${result.stderr.toString()}`);
+    }
+    return files;
 }
+
+// All of src/server, because code that calls a service often does not import Effect. About 0.1 s per file.
+const files = [
+    ...new Set([
+        ...gitFiles("ls-files", "--cached", "--others", "--exclude-standard", "--", "src/server/*.ts"),
+        ...gitFiles("grep", "--untracked", "-lE", 'from "(effect|@effect/[^"]+)[/"]', "--", "*.ts"),
+    ]),
+].filter((file) => existsSync(path.join(root, file)));
 
 mkdirSync(path.dirname(project), { recursive: true });
 writeFileSync(
