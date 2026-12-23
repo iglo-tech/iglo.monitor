@@ -39,7 +39,7 @@ A revert of a rewrite that restores no type debt cannot drop its strict-list lin
 Global state that already existed carries an `oxlint-disable-next-line` comment with its reason.
 
 These rules read syntax only. They miss state held in a closure or returned by a factory, and a constant object or
-collection that code later changes. They do not read `<style>` blocks or `src` attributes in `.vue` files.
+collection that code later changes. An array literal that holds instances, such as `[new Map()]`, passes unless `as const` or a read-only type claims that it is frozen. They do not read `<style>` blocks or `src` attributes in `.vue` files.
 
 ## What the lint does not cover
 

@@ -213,18 +213,20 @@ function isConstAssertion(node: Node | null | undefined): boolean {
 }
 
 /**
- * Whether a value kept for the life of the process is there to be changed. `as const` freezes literals, so
- * it excuses an empty one, but never what is constructed inside.
+ * Whether a value kept for the life of the process is there to be changed. `as const` and a read-only type
+ * freeze literals, so they excuse an empty one, but never what is constructed inside.
  */
-function isMutableInstance(init: Node | null | undefined, annotation?: Node | null, inConst = false): boolean {
+function isMutableInstance(init: Node | null | undefined, annotation?: Node | null, inFrozen = false): boolean {
     const value = unwrap(init);
-    if (isReadonlyType(annotation, value)) {
+    const readonly = isReadonlyType(annotation, value);
+    // A read-only type on a constructed collection is about that collection itself.
+    if (readonly && value?.type === "NewExpression") {
         return false;
     }
-    const frozen = inConst || isConstAssertion(init);
+    const frozen = inFrozen || readonly || isConstAssertion(init);
     const holds = (item: unknown) => isNode(item) && isMutableInstance(item, undefined, frozen);
     if (value?.type === "ArrayExpression") {
-        // A table of instances is a constant; under `as const` the claim is checked.
+        // A table of instances is a constant; where it claims to be frozen, the claim is checked.
         return frozen ? !!value.elements?.some(holds) : value.elements?.length === 0;
     }
     if (value?.type === "ObjectExpression") {

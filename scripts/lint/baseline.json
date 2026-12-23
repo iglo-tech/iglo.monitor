@@ -276,7 +276,6 @@
             "src/modules/dayjs/plugin/timezone/index.ts",
             "src/server/auth.ts",
             "src/server/client.ts",
-            "src/server/config.ts",
             "src/server/database.ts",
             "src/server/docker.ts",
             "src/server/http-client.ts",
@@ -599,7 +598,6 @@
             "test/backend-test/sqlite-store.test.ts",
             "test/backend-test/startup-memory-harness.test.ts",
             "test/backend-test/system-service.test.ts",
-            "test/backend-test/typecheck-ratchet.test.ts",
             "test/backend-test/upgrade.test.ts",
             "test/backend-test/user-resources-injection.test.ts"
         ]
@@ -1003,7 +1001,6 @@
             "scripts/benchmark/startup-memory.ts",
             "scripts/build/smoke-aot.ts",
             "scripts/dev/simple-dns-server.ts",
-            "scripts/typecheck/ratchet.ts",
             "src/composables/useLang.ts",
             "src/composables/useSocket.ts",
             "src/db/schema/column-metadata.ts",
@@ -1208,7 +1205,6 @@
             "scripts/benchmark/startup-memory.ts",
             "scripts/build/smoke-aot.ts",
             "scripts/dev/simple-dns-server.ts",
-            "scripts/typecheck/ratchet.ts",
             "src/composables/useLang.ts",
             "src/composables/useSocket.ts",
             "src/composables/useTheme.ts",

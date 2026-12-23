@@ -4,6 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import manifest from "../../package.json" with { type: "json" };
+
 const repository = path.resolve(import.meta.dirname, "../..");
 const RELATIVE = "iglo(no-relative-src-import)";
 const REEXPORT = "iglo(no-reexport)";
@@ -111,6 +113,23 @@ const fixtures: Array<[string, string, Array<string>]> = [
         "export class A {\n    static readonly state = { seen: new Set<string>() } as const;\n}\n",
         [GLOBAL],
     ],
+    [
+        "src/server/typed-held.ts",
+        "export const state: Readonly<{ cache: Map<string, string> }> = { cache: new Map() };\n",
+        [GLOBAL],
+    ],
+    ["src/server/typed-list.ts", "export const stores: readonly Set<string>[] = [new Set()];\n", [GLOBAL]],
+    ["src/server/typed-array.ts", "export const stores: ReadonlyArray<Set<string>> = [new Set<string>()];\n", [GLOBAL]],
+    [
+        "src/server/typed-static.ts",
+        "export class A {\n    static readonly state: Readonly<{ seen: Set<string> }> = { seen: new Set() };\n}\n",
+        [GLOBAL],
+    ],
+    [
+        "src/server/typed-literals.ts",
+        'export const state: Readonly<{ list: string[]; names: Set<string> }> = { list: [], names: new Set(["a"]) };\n',
+        [],
+    ],
     ["src/server/cast.ts", "export const list = [] as Array<string>;\n", [GLOBAL]],
     ["src/server/shallow.ts", "export const map: Readonly<Map<string, string>> = new Map();\n", [GLOBAL]],
     ["src/server/local.ts", "export function count() {\n    let total = 0;\n    return total++;\n}\n", []],
@@ -187,20 +206,10 @@ function write(file: string, content: string) {
 
 async function lint(strictDirectories: string) {
     write("scripts/typecheck/strict-directories.txt", strictDirectories);
-    const child = Bun.spawn(
-        [
-            process.execPath,
-            "--bun",
-            path.join(repository, "node_modules/oxlint/bin/oxlint"),
-            "--config",
-            "./oxlint.config.ts",
-            "-f",
-            "unix",
-            "src",
-            "test",
-        ],
-        { cwd: root, stderr: "pipe" }
-    );
+    const child = Bun.spawn([process.execPath, "run", "--silent", "lint:js", "--format", "unix"], {
+        cwd: root,
+        stderr: "pipe",
+    });
     const [stdout, stderr] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
     await child.exited;
     return stdout + stderr;
@@ -219,7 +228,10 @@ beforeAll(async () => {
     copy("scripts/lint/guardrails.ts");
     copy("scripts/typecheck/strict-list.ts");
     write("scripts/lint/baseline.json", "{}");
-    write("package.json", '{ "type": "module" }');
+    // bunfig.toml makes `bun run` start oxlint and its type-aware backend with Bun.
+    copy("bunfig.toml");
+    write("package.json", JSON.stringify({ type: "module", scripts: { "lint:js": manifest.scripts["lint:js"] } }));
+    write(".gitignore", "");
     write("tsconfig.json", '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } }, "include": ["src", "test"] }');
     fs.symlinkSync(path.join(repository, "node_modules"), path.join(root, "node_modules"));
     for (const [file, source] of fixtures) {
