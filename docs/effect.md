@@ -134,15 +134,22 @@ const rename = Effect.fn("Things.rename")(function* (id: number, name: string) {
 - **Services called inside join it.** The fiber carries the transaction, so `history.add` needs no transaction argument.
 - **The effect must not wait.** `bun:sqlite` is synchronous, so the whole transaction runs without giving up the thread.
   Read files, hash passwords, call the network and read other databases before it, and notify others after it. An effect
-  that waits dies at once with a clear message, and its writes are undone. It can therefore never wait for itself.
+  that waits dies at once with a clear message, and its writes are undone. It can therefore never wait for itself. What it
+  had already started outside the database, such as a request, is not undone.
+- **One database.** Calling the service of another database inside dies before that call starts.
 - **Failure:** an expected failure, a defect or a failed `COMMIT` undoes everything. A failed `COMMIT` is a `SqliteError`.
 - **Nested:** a transaction inside another one is a savepoint. If it fails and the outer one handles that, only the
   nested writes are undone.
 - **Interruption** while it waits for its turn cancels it: nothing runs. Once it has started it finishes and commits, and
   the interruption takes effect afterwards. The caller then does not learn that it committed. If memory must
   follow the database, wrap both steps in `Effect.uninterruptible`.
-- A fiber forked inside that is still running after the end gets a `SqliteError`.
-- Keep it short. The server does nothing else until it ends.
+- **After the end**, a fiber forked inside or a finalizer of an outer scope gets a `SqliteError`. That also holds for a
+  nested transaction, even while the outer one goes on.
+- `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` and `RELEASE` are refused inside.
+- **Large writes:** timers, heartbeats and sockets stall until a transaction ends, and transactions one after another give
+  them no turn either. Split the work into batches of bounded size, with `yield* Effect.yieldNow` between them.
+- **Models:** SQL written by hand skips `normalizeRowForStore` and `filterStoreRow`, which `saveModel` applies. A
+  conversion has to keep that mapping of names and values.
 
 Modules that still use `store.begin()` keep their own rules: every call that does not go through that transaction object
 waits until it ends, so code between `begin()` and `commit()` must not call an Effect service, nor anything else that uses
@@ -152,13 +159,12 @@ the store. Convert the whole transaction at once.
 
 We keep our own small service, for these reasons (`effect` 4.2.1):
 
-- `@effect/platform-bun` has no client for `bun:sqlite`, so we would write and maintain the driver ourselves.
-- The modules that are not rewritten yet use the Promise store. Both must share one connection and one queue.
-- `SqlClient.withTransaction` allows waiting inside a transaction. With one connection, a call that does not go through
-  the fiber's transaction then waits for itself.
+- The modules that are not rewritten yet use the Promise store, and both must share one connection and one queue. The
+  official client, `@effect/sql-sqlite-bun`, opens its own database behind its own semaphore and accepts neither.
+- Its transactions allow waiting. With one connection, a call that does not go through the fiber's transaction then waits
+  for itself.
 
-Reconsider it when the Promise store is gone (#112, #114, #115) and there is an official client for `bun:sqlite`, or when
-we need its statement builder or a database that is not SQLite.
+Reconsider it when the Promise store is gone (#112, #114, #115).
 
 ## Resources and shutdown
 

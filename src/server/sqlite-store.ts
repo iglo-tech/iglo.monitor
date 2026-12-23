@@ -55,6 +55,10 @@ function isMissingTableError(error: unknown) {
     return error instanceof Error && error.message.includes("no such table");
 }
 
+// Comments and semicolons may come before the keyword.
+const TRANSACTION_CONTROL =
+    /^(?:[\s;]|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*(?:BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
+
 class SQLiteStore {
     #db: SQLiteDatabase | null = null;
     #databaseFactory: DatabaseFactory;
@@ -550,57 +554,75 @@ class SQLiteStore {
     }
 
     #runTransaction<Result>(db: SQLiteDatabase, body: TransactionBody<Result>): Result {
-        let state: "open" | "finished" | { failure: unknown } = "open";
-        let savepoints = 0;
+        let broken: { cause: unknown } | null = null;
+        // The number of the innermost transaction that is running. Only its own handle may be used: a write through an
+        // outer one would vanish with the savepoint, and one through a finished one would escape its rollback.
+        let active = 0;
+        let started = 0;
         // SQLite itself can end a transaction, for example when the disk is full. Later statements would then be
         // stored one by one, so nothing may run after that.
         const run = <Value>(operation: () => Value, required = false) => {
-            if (state === "finished") {
-                throw new Error("Transaction has finished");
-            }
-            if (state !== "open") {
-                throw state.failure;
+            if (broken) {
+                throw broken.cause;
             }
             try {
                 return operation();
             } catch (error) {
                 if (required || !db.inTransaction) {
-                    state = { failure: error };
+                    broken = { cause: error };
                 }
                 throw error;
             }
         };
         const control = (sql: string) => run(() => db.run(sql), true);
-        const transaction: SynchronousTransaction = {
-            exec: (sql, params) => run(() => this.#exec(sql, params)),
-            getAll: (sql, params) => run(() => this.#getAll(sql, params)),
-            nested: (nestedBody) => {
-                const savepoint = `nested_${++savepoints}`;
-                control(`SAVEPOINT ${savepoint}`);
-                let commit = false;
-                try {
-                    const outcome = nestedBody(transaction);
-                    commit = outcome.commit;
-                    return outcome.result;
-                } finally {
-                    if (state === "open") {
-                        if (!commit) {
-                            control(`ROLLBACK TO ${savepoint}`);
-                        }
-                        control(`RELEASE ${savepoint}`);
-                    }
+        const createHandle = (id: number): SynchronousTransaction => {
+            const assertActive = () => {
+                if (id !== active) {
+                    throw new Error("Transaction has finished, or another transaction inside it is running");
                 }
-            },
+            };
+            const statement = <Value>(sql: string, operation: () => Value) => {
+                assertActive();
+                if (TRANSACTION_CONTROL.test(sql)) {
+                    throw new Error("A statement inside a transaction cannot begin or end one");
+                }
+                return run(operation);
+            };
+            return {
+                exec: (sql, params) => statement(sql, () => this.#exec(sql, params)),
+                getAll: (sql, params) => statement(sql, () => this.#getAll(sql, params)),
+                nested: (nestedBody) => {
+                    assertActive();
+                    const nestedID = ++started;
+                    const savepoint = `nested_${nestedID}`;
+                    control(`SAVEPOINT ${savepoint}`);
+                    active = nestedID;
+                    let commit = false;
+                    try {
+                        const outcome = nestedBody(createHandle(nestedID));
+                        commit = outcome.commit;
+                        return outcome.result;
+                    } finally {
+                        active = id;
+                        if (!broken) {
+                            if (!commit) {
+                                control(`ROLLBACK TO ${savepoint}`);
+                            }
+                            control(`RELEASE ${savepoint}`);
+                        }
+                    }
+                },
+            };
         };
 
         try {
-            const outcome = body(transaction);
+            const outcome = body(createHandle(0));
             if (outcome.commit) {
                 control("COMMIT");
             }
             return outcome.result;
         } finally {
-            state = "finished";
+            active = -1;
             if (db.inTransaction) {
                 this.#rollbackOrQuarantine(db);
             }

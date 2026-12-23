@@ -218,19 +218,22 @@ describe("waiting", () => {
         expect(await stored()).toEqual([1]);
     });
 
-    test("another database does not join the transaction", async () => {
+    test("another database is refused before it stores anything", async () => {
         const other = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         await other.connect({
             sqlitePath: path.join(directory, "other.db"),
             templatePath: path.join(process.cwd(), "out/kuma.db"),
             testMode: true,
         });
-        const write = Sqlite.use((sqlite) => sqlite.exec("CREATE TABLE elsewhere (id)")).pipe(
-            Effect.provide(Sqlite.layerFromStore(other))
-        );
-        const exit = await run(transaction(Effect.andThen(add(1), write)));
-        expect(messageOf(exit)).toContain(waiting);
-        expect(await store.hasTable("elsewhere")).toBe(false);
+        const services = Sqlite.layerFromStore(other);
+        const write = Sqlite.use((sqlite) => sqlite.exec("CREATE TABLE elsewhere (id)")).pipe(Effect.provide(services));
+        const nested = Sqlite.use((sqlite) => sqlite.transaction(write)).pipe(Effect.provide(services));
+        for (const call of [write, nested]) {
+            const exit = await run(transaction(Effect.andThen(add(1), call)));
+            expect(messageOf(exit)).toContain("cannot use another database");
+        }
+        expect(await stored()).toEqual([]);
+        expect(await other.hasTable("elsewhere")).toBe(false);
         await other.close();
     });
 
@@ -248,6 +251,103 @@ describe("waiting", () => {
         );
         expect(messageOf(exit)).toContain("Transaction has finished");
         expect(await stored()).toEqual([1]);
+    });
+});
+
+describe("handles", () => {
+    const refused = "Transaction has finished, or another transaction inside it is running";
+
+    test.each([
+        ["committed", Effect.void, [1, 2]],
+        ["rolled back", Effect.fail("refused"), [1]],
+    ])("a fiber that outlives a nested transaction that %s cannot write", async (_name, end, expected) => {
+        const exit = await run(
+            transaction(
+                Effect.gen(function* () {
+                    const go = yield* Deferred.make<void>();
+                    const late = Sqlite.use((sqlite) => sqlite.exec("INSERT INTO note VALUES (3)"));
+                    const fork = Effect.forkDetach(Effect.andThen(Deferred.await(go), Effect.exit(late)));
+                    const forked = yield* Deferred.make<Fiber.Fiber<Exit.Exit<void, unknown>>>();
+                    yield* add(1);
+                    const nested = Effect.andThen(fork, (fiber) => Deferred.succeed(forked, fiber));
+                    yield* Effect.ignore(transaction(nested.pipe(Effect.andThen(add(2)), Effect.andThen(end))));
+                    yield* Deferred.succeed(go, undefined);
+                    return messageOf(yield* Fiber.join(yield* Deferred.await(forked)));
+                })
+            )
+        );
+        expect(exit).toEqual(Exit.succeed(expect.stringContaining(refused)));
+        expect(await stored()).toEqual(expected);
+    });
+
+    test.each([
+        ["committed", Effect.void, [1, 2]],
+        ["rolled back", Effect.fail("refused"), [1]],
+    ])("a finalizer that runs after its nested transaction %s cannot write", async (_name, end, expected) => {
+        const messages: Array<string> = [];
+        const late: Effect.Effect<void, never, Sqlite> = Effect.gen(function* () {
+            const exit = yield* Effect.exit(Sqlite.use((sqlite) => sqlite.exec("INSERT INTO note VALUES (3)")));
+            messages.push(messageOf(exit));
+        });
+        const exit = await run(
+            transaction(
+                Effect.gen(function* () {
+                    yield* add(1);
+                    const nested = Effect.gen(function* () {
+                        const inside = yield* Effect.context<Sqlite>();
+                        yield* Effect.addFinalizer(() => Effect.provideContext(late, inside));
+                        yield* add(2);
+                        yield* end;
+                    });
+                    yield* Effect.ignore(transaction(nested));
+                }).pipe(Effect.scoped)
+            )
+        );
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(messages).toEqual([expect.stringContaining(refused)]);
+        expect(await stored()).toEqual(expected);
+    });
+
+    test("a nested transaction does not take in the writes of a fiber outside it", async () => {
+        const exit = await run(
+            transaction(
+                Effect.gen(function* () {
+                    const go = yield* Deferred.make<void>();
+                    const outer = yield* Effect.forkChild(Effect.andThen(Deferred.await(go), Effect.exit(add(2))));
+                    yield* Effect.yieldNow;
+                    const wake = Effect.andThen(Deferred.succeed(go, undefined), Effect.yieldNow);
+                    yield* Effect.ignore(transaction(wake.pipe(Effect.andThen(Effect.fail("refused")))));
+                    const written = Exit.isSuccess(yield* Fiber.join(outer));
+                    const rows = yield* Sqlite.use((sqlite) => sqlite.getAll(Row, "SELECT id FROM note"));
+                    return { written, stored: rows.length === 1 };
+                })
+            )
+        );
+        if (!Exit.isSuccess(exit)) {
+            throw new Error(messageOf(exit));
+        }
+        expect(exit.value.stored).toBe(exit.value.written);
+    });
+
+    test.each([
+        "COMMIT",
+        "commit;",
+        " ; END TRANSACTION",
+        "/* now */ ROLLBACK",
+        "-- now\nBEGIN",
+        "SAVEPOINT mine",
+        "RELEASE nested_1",
+    ])("%j is refused inside, and nothing is stored", async (sql) => {
+        const exit = await run(
+            transaction(
+                Effect.andThen(
+                    add(1),
+                    Sqlite.use((sqlite) => sqlite.exec(sql))
+                )
+            )
+        );
+        expect(messageOf(exit)).toContain("cannot begin or end one");
+        expect(await stored()).toEqual([]);
     });
 });
 

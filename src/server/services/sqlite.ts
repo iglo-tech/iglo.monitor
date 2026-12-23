@@ -31,7 +31,9 @@ const runWithoutWaiting = <A, E, R>(effect: Effect.Effect<A, E, R>, context: Con
     }
     defect.fiber.interruptUnsafe();
     return Exit.die(
-        new Error("A transaction cannot wait for anything but its own statements. Do that work before or after it.")
+        new Error(
+            "A transaction cannot wait for anything, such as a direct call to the store. Do that work before or after it."
+        )
     );
 };
 
@@ -58,11 +60,15 @@ export class Sqlite extends Context.Service<
             inside: (transaction: SynchronousTransaction) => A,
             outside: (signal: AbortSignal) => Promise<A>
         ) =>
-            Effect.flatMap(CurrentTransaction, (current) =>
-                current?.store === store
+            Effect.flatMap(CurrentTransaction, (current) => {
+                if (current === null) {
+                    return Effect.tryPromise({ try: outside, catch: toSqliteError });
+                }
+                // The other database would keep its write when this transaction fails.
+                return current.store === store
                     ? Effect.try({ try: () => inside(current.transaction), catch: toSqliteError })
-                    : Effect.tryPromise({ try: outside, catch: toSqliteError })
-            );
+                    : Effect.die(new Error("A transaction cannot use another database. Do that before or after it."));
+            });
 
         return Layer.succeed(Sqlite, {
             exec: (sql, params) =>
