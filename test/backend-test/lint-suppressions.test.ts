@@ -74,16 +74,21 @@ test("passes on the command line", () => {
 
 test("fails on the command line, with the previous tip of main from the environment", () => {
     onMain();
+    write("a.ts", "// eslint-disable-next-line eqeqeq\n");
     expect(checkFromCommandLine({ TYPECHECK_MAIN_BEFORE: "1".repeat(40) })).toEqual({
         exitCode: 1,
-        stderr: `TYPECHECK_MAIN_BEFORE names an unavailable commit (${"1".repeat(40)}). Fetch the previous main tip.\n`,
+        stderr: `TYPECHECK_MAIN_BEFORE names an unavailable commit (${"1".repeat(40)}). Fetch the previous main tip.
+a.ts:1: give the lint suppression a reason after " -- ".
+`,
     });
 }, 30_000);
 
-test("allows a shrinking baseline and rejects a new exemption", async () => {
+test("allows a shrinking baseline", async () => {
     baseline(["a.ts"]);
     expect(await check()).toBe("");
+});
 
+test("rejects a new exemption", async () => {
     baseline(["a.ts", "new.ts"]);
     expect(await check()).toContain("new exemption eqeqeq in new.ts");
 });

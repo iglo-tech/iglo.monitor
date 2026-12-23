@@ -285,6 +285,64 @@ describe("typecheck ratchet", () => {
         }
     }, 30_000);
 
+    test("rejects a source file that no project checks or that is not TypeScript", async () => {
+        const { cwd, write, check } = fixtureRepository();
+        try {
+            write("outside.ts", "export {};\n");
+            write("src/script.js", "export {};\n");
+            expect(await check()).toEqual({
+                exitCode: 1,
+                stderr: [
+                    "Error: outside.ts: include this TypeScript file in a Bun typecheck project.",
+                    "src/script.js: use TypeScript for new source files in src/.",
+                ].join("\n"),
+            });
+        } finally {
+            rmSync(cwd, { recursive: true, force: true });
+        }
+    }, 30_000);
+
+    test("requires a refreshed baseline, and only warns on main or for a row that the branch inherited", async () => {
+        const { cwd, write, git, commit, check } = fixtureRepository();
+        const legacy = "// @ts-nocheck\nexport {};\n";
+        const legacyRow = "src/legacy.ts\t0\tnocheck\n";
+        const otherRow = "src/other.ts\t0\tnocheck\n";
+        const refresh = `Refresh ${baseline} with 'bun run typecheck:ratchet --update' and commit it. Changed files:\n`;
+        try {
+            write("src/legacy.ts", legacy);
+            write("src/other.ts", legacy);
+            write(baseline, legacyRow + otherRow);
+            git("update-ref", "refs/remotes/origin/main", commit("Legacy code"));
+
+            git("switch", "-c", "fix");
+            write("src/legacy.ts", "export {};\n");
+            const fix = commit("Fix without a refresh");
+            expect(await check()).toEqual({ exitCode: 1, stderr: `Error: ${refresh}src/legacy.ts` });
+
+            git("switch", "-C", "main");
+            const warning = { exitCode: 0, stderr: `typecheck ratchet: ${refresh}src/legacy.ts` };
+            expect(await check()).toEqual(warning);
+
+            git("update-ref", "refs/remotes/origin/main", fix);
+            git("switch", "-c", "unrelated");
+            write("src/clean.ts", "export const unrelated = 1;\n");
+            commit("Leave the stale row alone");
+            expect(await check()).toEqual(warning);
+
+            write("src/other.ts", "export {};\n");
+            commit("Fix another file without a refresh");
+            expect(await check()).toEqual({ exitCode: 1, stderr: `Error: ${refresh}src/legacy.ts\nsrc/other.ts` });
+
+            git("switch", "-c", "unsorted", "HEAD^1");
+            write("src/legacy.ts", legacy);
+            write(baseline, otherRow + legacyRow);
+            commit("Write the rows in another order");
+            expect(await check()).toEqual({ exitCode: 1, stderr: `Error: ${refresh}` });
+        } finally {
+            rmSync(cwd, { recursive: true, force: true });
+        }
+    }, 30_000);
+
     test("drops a strict list entry only for a deletion or a validated restoration", async () => {
         const { cwd, write, git, commit, check } = fixtureRepository();
         const legacy = "// @ts-nocheck\nexport const legacy: number = 1;\n";
@@ -433,6 +491,38 @@ describe("typecheck ratchet", () => {
             write(allowances, `${fix}\t${file}\n`);
             commit("Merge main while retaining the typed version");
             expect((await check()).exitCode).toBe(0);
+        } finally {
+            rmSync(cwd, { recursive: true, force: true });
+        }
+    }, 30_000);
+
+    test("a revert allowance requires the exact old file and a commit in the history of HEAD", async () => {
+        const file = "src/legacy.ts";
+        const { cwd, write, git, commit, check } = fixtureRepository();
+        try {
+            write(file, "// @ts-nocheck\nexport {};\n");
+            write(baseline, `${file}\t0\tnocheck\n`);
+            const legacy = commit("Legacy code");
+            write(file, "export {};\n");
+            write(baseline, "");
+            const fix = commit("Remove the debt");
+            git("update-ref", "refs/remotes/origin/main", fix);
+            const refusal = `Error: ${file}: revert allowance requires the exact file and debt from before ${fix}, which must have lowered its debt.`;
+
+            git("switch", "-c", "changed-file");
+            git("revert", "--no-edit", fix);
+            write(allowances, `${fix}\t${file}\n`);
+            commit("Allow the restored debt");
+            expect(await check()).toEqual({ exitCode: 0, stderr: "" });
+            write(file, "// @ts-nocheck\nexport const different = 1;\n");
+            commit("Change the restored file");
+            expect(await check()).toEqual({ exitCode: 1, stderr: refusal });
+
+            // Main was reset to before the fix, so HEAD has the old file but not the commit that it names.
+            git("switch", "-C", "main", legacy);
+            write(allowances, `${fix}\t${file}\n`);
+            commit("Name a commit that main no longer has");
+            expect(await check([], fix)).toEqual({ exitCode: 1, stderr: refusal });
         } finally {
             rmSync(cwd, { recursive: true, force: true });
         }
