@@ -1,8 +1,11 @@
 import { join } from "node:path";
+import { belongsToOtherAccount } from "@/server/account-ownership";
+import type { OwnedTable } from "@/server/account-ownership";
 import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import jwt from "@/server/jwt";
 import { log } from "@/server/logger";
 import Monitor from "@/server/model/monitor";
+import { saveMonitor } from "@/server/monitor-tree";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { checkLogin } from "@/server/socket-auth";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
@@ -29,6 +32,64 @@ type MonitorPayload = Record<string, unknown> & {
 type MonitorAction = (userID: number | null, monitorID: number) => Promise<void>;
 
 /**
+ * Whether the account may use a row. A missing row counts as one of another account: that account could create it
+ * before the monitor is saved. IDs are never used again, so the answer stays true for a row that exists.
+ */
+async function canUse(store: SQLiteStore, table: OwnedTable, id: unknown, userID: number | null) {
+    const exists = await store.getCell(`SELECT 1 FROM "${table}" WHERE id = ?`, [id]);
+    return exists !== null && !(await belongsToOtherAccount(store, table, id, userID));
+}
+
+/** Refuses a monitor that would use something missing or of another account. An edited monitor has an ID. */
+async function checkReferences(
+    store: SQLiteStore,
+    monitor: MonitorPayload,
+    userID: number | null,
+    monitorID: number | null
+) {
+    const { docker_host: dockerHost, parent } = monitor;
+    if (dockerHost !== null && dockerHost !== undefined && !(await canUse(store, "docker_host", dockerHost, userID))) {
+        throw new Error("docker host not found");
+    }
+    if (parent !== null && parent !== undefined && !(await canUse(store, "monitor", parent, userID))) {
+        throw new Error("Invalid Monitor Group");
+    }
+    for (const notificationID of getSelectedNotificationIDs(monitor.notificationIDList)) {
+        if (
+            !(await canUse(store, "notification", notificationID, userID)) &&
+            !(await hasDeadLink(store, monitorID, notificationID))
+        ) {
+            throw new Error("notification not found");
+        }
+    }
+}
+
+/** Old databases may link a monitor to a deleted notification. Such a monitor can still be saved. */
+async function hasDeadLink(store: SQLiteStore, monitorID: number | null, notificationID: number) {
+    const link = await store.getCell(
+        `SELECT 1 FROM monitor_notification WHERE monitor_id = ? AND notification_id = ?
+         AND notification_id NOT IN (SELECT id FROM notification)`,
+        [monitorID, notificationID]
+    );
+    return link !== null;
+}
+
+function getSelectedNotificationIDs(notificationIDList: Record<string, unknown> | undefined) {
+    return new Set(
+        Object.entries(notificationIDList || {})
+            .filter(([, selected]) => selected)
+            .map(([notificationID]) => Number(notificationID))
+            .filter((notificationID) => Number.isSafeInteger(notificationID) && notificationID > 0)
+    );
+}
+
+async function checkMonitorOwner(store: SQLiteStore, monitorID: number, userID: number | null) {
+    if (!(await store.getCell("SELECT 1 FROM monitor WHERE id = ? AND user_id = ?", [monitorID, userID]))) {
+        throw new Error("You do not own this monitor.");
+    }
+}
+
+/**
  * Update notifications for a given monitor
  * @param {number} monitorID ID of monitor to update
  * @param {number[]} notificationIDList List of new notification
@@ -40,12 +101,7 @@ async function updateMonitorNotification(
     monitorID: number,
     notificationIDList: Record<string, unknown> | undefined
 ) {
-    const selectedNotificationIDs = new Set(
-        Object.entries(notificationIDList || {})
-            .filter(([, selected]) => selected)
-            .map(([notificationID]) => Number(notificationID))
-            .filter((notificationID) => Number.isSafeInteger(notificationID) && notificationID > 0)
-    );
+    const selectedNotificationIDs = getSelectedNotificationIDs(notificationIDList);
     const existingRelations = await store.getAll(
         "SELECT id, notification_id FROM monitor_notification WHERE monitor_id = ?",
         [monitorID]
@@ -83,6 +139,7 @@ export function monitorSocketHandler(
     socket.on("add", async (monitor: MonitorPayload, callback: MonitorAck) => {
         try {
             checkLogin(socket);
+            await checkReferences(store, monitor, socket.userID, null);
             await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, socket.userID, monitor.ignoreTls);
             let model = store.createModel("monitor") as StoredModel<Monitor>;
 
@@ -95,6 +152,9 @@ export function monitorSocketHandler(
             }
             monitor.accepted_statuscodes_json = JSON.stringify(monitor.accepted_statuscodes);
             delete monitor.accepted_statuscodes;
+
+            // A new monitor gets its own ID. Saving it with an ID would overwrite that monitor.
+            delete monitor.id;
 
             monitor.kafkaProducerBrokers = JSON.stringify(monitor.kafkaProducerBrokers);
             monitor.kafkaProducerSaslOptions = JSON.stringify(monitor.kafkaProducerSaslOptions);
@@ -128,7 +188,7 @@ export function monitorSocketHandler(
 
             model.validate();
 
-            await store.saveModel(model);
+            await saveMonitor(store, model, monitor.parent);
 
             await updateMonitorNotification(store, model.id, notificationIDList);
 
@@ -172,15 +232,8 @@ export function monitorSocketHandler(
                 if (model.user_id !== socket.userID) {
                     throw new Error("Permission denied.");
                 }
+                await checkReferences(store, monitor, socket.userID, monitorID);
                 await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, socket.userID, monitor.ignoreTls);
-
-                // Check if Parent is Descendant (would cause endless loop)
-                if (monitor.parent !== null) {
-                    const childIDs = await Monitor.getAllChildrenIDs(monitorID, store);
-                    if (childIDs.includes(monitor.parent)) {
-                        throw new Error("Invalid Monitor Group");
-                    }
-                }
 
                 // Remove children if monitor type has changed (from group to non-group)
                 if (model.type === "group" && monitor.type !== model.type) {
@@ -305,7 +358,7 @@ export function monitorSocketHandler(
 
                 model.validate();
 
-                await store.saveModel(model);
+                await saveMonitor(store, model, monitor.parent);
 
                 if (removeGroupChildren) {
                     await Monitor.unlinkAllChildren(store, monitorID);
@@ -663,6 +716,7 @@ export function monitorSocketHandler(
     socket.on("addMonitorTag", async (tagID: number, monitorID: number, value: string, callback: MonitorAck) => {
         try {
             checkLogin(socket);
+            await checkMonitorOwner(store, monitorID, socket.userID);
 
             await store.exec("INSERT INTO monitor_tag (tag_id, monitor_id, value) VALUES (?, ?, ?)", [
                 tagID,
@@ -688,6 +742,7 @@ export function monitorSocketHandler(
     socket.on("editMonitorTag", async (tagID: number, monitorID: number, value: string, callback: MonitorAck) => {
         try {
             checkLogin(socket);
+            await checkMonitorOwner(store, monitorID, socket.userID);
 
             await store.exec("UPDATE monitor_tag SET value = ? WHERE tag_id = ? AND monitor_id = ?", [
                 value,
@@ -713,6 +768,7 @@ export function monitorSocketHandler(
     socket.on("deleteMonitorTag", async (tagID: number, monitorID: number, value: string, callback: MonitorAck) => {
         try {
             checkLogin(socket);
+            await checkMonitorOwner(store, monitorID, socket.userID);
 
             await store.exec("DELETE FROM monitor_tag WHERE tag_id = ? AND monitor_id = ? AND value = ?", [
                 tagID,

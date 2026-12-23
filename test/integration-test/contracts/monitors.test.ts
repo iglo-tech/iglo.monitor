@@ -409,13 +409,12 @@ describe("monitor lifecycle", () => {
         expect(countMonitors()).toEqual(before);
     });
 
-    test("a monitor is stored although its notification is gone", async () => {
-        // Bug #231: the fix makes this refuse the monitor, or accept it without the notification.
+    test("a monitor is not stored if its notification is gone", async () => {
         const name = "Partial";
         expect(
             await client.request("add", monitorPayload({ name, type: "manual", notificationIDList: { 999_999: true } }))
-        ).toEqual({ ok: false, msg: "FOREIGN KEY constraint failed" });
-        expect(server.query("SELECT name FROM monitor WHERE name = ?", name)).toEqual([{ name }]);
+        ).toEqual({ ok: false, msg: "notification not found" });
+        expect(server.query("SELECT name FROM monitor WHERE name = ?", name)).toEqual([]);
     });
 });
 

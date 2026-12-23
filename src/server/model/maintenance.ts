@@ -291,10 +291,6 @@ class Maintenance extends SQLiteModel {
                 throw new Error("Invalid cron");
             }
         }
-        if (obj.id) {
-            model.id = obj.id;
-        }
-
         model.title = obj.title;
         model.description = obj.description;
         model.strategy = obj.strategy;
