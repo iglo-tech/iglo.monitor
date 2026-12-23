@@ -75,7 +75,6 @@ const recorded = {
     Feishu: { config: { feishuWebHookUrl: "https://feishu.test/hook" } },
     FlashDuty: { config: { flashdutyIntegrationKey: "key", flashdutySeverity: "Warning" } },
     FreeMobile: { config: { freemobileUser: "user", freemobilePass: "pass" } },
-    // Bug #243: the body is "[object Object]".
     GoAlert: { config: { goAlertBaseURL: "https://goalert.test", goAlertToken: "token" } },
     GoogleChat: { config: { googleChatWebhookURL: "https://googlechat.test/hook" } },
     GoogleSheets: { config: { googleSheetsWebhookUrl: "https://sheets.test/hook" } },
@@ -190,9 +189,8 @@ const recorded = {
     SMSPartner: {
         config: { smspartnerApikey: "key", smspartnerPhoneNumber: "100", smspartnerSenderName: "sender" },
     },
-    // Bug #243: the body is "[object Object]".
     SMSPlanet: {
-        config: { smsplanetApiToken: "token", smsplanetPhoneNumbers: "100", smsplanetSenderName: "sender" },
+        config: { smsplanetApiToken: "token", smsplanetPhoneNumbers: "+48100, 200", smsplanetSenderName: "sender" },
         answer: json({ messageId: 1 }),
     },
     Splunk: {

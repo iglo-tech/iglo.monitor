@@ -341,6 +341,7 @@ describe("HTTP monitors", () => {
         const cases: Array<Fields> = [
             {},
             { method: "POST", body: '{"a": 1}', httpBodyEncoding: "json", headers: '{"x-contract": "yes"}' },
+            { method: "POST", body: '{"a": 1}', headers: '{"Content-Type": "application/vnd.api+json"}' },
             { method: "PUT", body: "a=1&b=2", httpBodyEncoding: "form", authMethod: "basic", ...auth },
             { method: "PATCH", body: "<a/>", httpBodyEncoding: "xml", authMethod: "bearer", bearer_token: "token" },
             { method: "HEAD", authMethod: "oauth2-cc", oauth_auth_method: "client_secret_basic", ...oauth },

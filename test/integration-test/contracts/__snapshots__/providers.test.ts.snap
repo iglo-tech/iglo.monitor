@@ -721,10 +721,10 @@ exports[`the requests for a test message, a down alert and an up alert GoAlert 1
 {
   "down": [
     {
-      "body": "[object Object]",
+      "body": "summary=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
       "headers": {
         "accept": "*/*",
-        "content-type": "multipart/form-data",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
         "user-agent": "iglo.monitor/<version>",
       },
       "request": "POST https://goalert.test/api/v2/generic/incoming?token=token",
@@ -732,10 +732,10 @@ exports[`the requests for a test message, a down alert and an up alert GoAlert 1
   ],
   "test": [
     {
-      "body": "[object Object]",
+      "body": "summary=Contract+Testing",
       "headers": {
         "accept": "*/*",
-        "content-type": "multipart/form-data",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
         "user-agent": "iglo.monitor/<version>",
       },
       "request": "POST https://goalert.test/api/v2/generic/incoming?token=token",
@@ -743,10 +743,10 @@ exports[`the requests for a test message, a down alert and an up alert GoAlert 1
   ],
   "up": [
     {
-      "body": "[object Object]",
+      "body": "summary=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed&action=close",
       "headers": {
         "accept": "*/*",
-        "content-type": "multipart/form-data",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
         "user-agent": "iglo.monitor/<version>",
       },
       "request": "POST https://goalert.test/api/v2/generic/incoming?token=token",
@@ -3194,11 +3194,11 @@ exports[`the requests for a test message, a down alert and an up alert SMSPlanet
 {
   "down": [
     {
-      "body": "[object Object]",
+      "body": "from=sender&msg=%5BContract%5D+%5B%E2%9D%8C+Down%5D+broken&to=%2B48100&to=200",
       "headers": {
         "accept": "*/*",
         "authorization": "Bearer token",
-        "content-type": "multipart/form-data",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
         "user-agent": "iglo.monitor/<version>",
       },
       "request": "POST https://api2.smsplanet.pl/sms",
@@ -3206,11 +3206,11 @@ exports[`the requests for a test message, a down alert and an up alert SMSPlanet
   ],
   "test": [
     {
-      "body": "[object Object]",
+      "body": "from=sender&msg=Contract+Testing&to=%2B48100&to=200",
       "headers": {
         "accept": "*/*",
         "authorization": "Bearer token",
-        "content-type": "multipart/form-data",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
         "user-agent": "iglo.monitor/<version>",
       },
       "request": "POST https://api2.smsplanet.pl/sms",
@@ -3218,11 +3218,11 @@ exports[`the requests for a test message, a down alert and an up alert SMSPlanet
   ],
   "up": [
     {
-      "body": "[object Object]",
+      "body": "from=sender&msg=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed&to=%2B48100&to=200",
       "headers": {
         "accept": "*/*",
         "authorization": "Bearer token",
-        "content-type": "multipart/form-data",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
         "user-agent": "iglo.monitor/<version>",
       },
       "request": "POST https://api2.smsplanet.pl/sms",

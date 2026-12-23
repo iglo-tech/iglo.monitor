@@ -259,7 +259,8 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
     };
 
     if (bodyValue) {
-        options.data = bodyValue;
+        // The headers of the monitor can replace the content type, but not the format of the body.
+        options.data = typeof bodyValue === "string" ? bodyValue : JSON.stringify(bodyValue);
     }
 
     if (monitor.cacheBust) {

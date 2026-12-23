@@ -125,8 +125,8 @@ function normalizeBody(body: unknown, headers: Headers): RequestInit["body"] {
         return JSON.stringify(body);
     }
 
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `fetch` checks what callers without types pass, until #117 owns the outgoing client.
-    return body as RequestInit["body"];
+    // `fetch` would send "[object Object]".
+    throw new HttpClientError("The request body does not match its content type", null, "ERR_UNSUPPORTED_REQUEST_BODY");
 }
 
 // oxlint-disable-next-line quality/no-unknown-returns -- Every caller expects another shape, until #117 owns the outgoing client.
