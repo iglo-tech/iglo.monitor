@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import Cron from "croner";
+import { Cron } from "croner";
 import dayjs from "dayjs";
 import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
@@ -260,7 +260,7 @@ describe("maintenance validation and timer lifecycle", () => {
         const springRuns = springDST.nextRuns(3, new Date("2026-03-28T00:00:00Z")).map((date) => date.toISOString());
         expect(springRuns).toEqual([
             "2026-03-28T01:30:00.000Z",
-            "2026-03-29T01:30:00.000Z",
+            "2026-03-29T01:00:00.000Z",
             "2026-03-30T00:30:00.000Z",
         ]);
         springDST.stop();
@@ -268,7 +268,7 @@ describe("maintenance validation and timer lifecycle", () => {
         const autumnDST = new Cron("30 2 * * *", { timezone: "Europe/Warsaw", paused: true });
         expect(autumnDST.nextRuns(3, new Date("2026-10-24T00:00:00Z")).map((date) => date.toISOString())).toEqual([
             "2026-10-24T00:30:00.000Z",
-            "2026-10-25T01:30:00.000Z",
+            "2026-10-25T00:30:00.000Z",
             "2026-10-26T01:30:00.000Z",
         ]);
         autumnDST.stop();
@@ -294,11 +294,11 @@ describe("maintenance validation and timer lifecycle", () => {
         maintenance.end_time = "02:30";
         expect(await maintenance.getTimeslot(runtimeServer, new Date("2026-03-29T00:30:00.000Z"))).toEqual({
             startDate: "2026-03-29T00:30:00.000Z",
-            endDate: "2026-03-29T01:30:00.000Z",
+            endDate: "2026-03-29T01:00:00.000Z",
         });
         expect(await maintenance.getTimeslot(runtimeServer, new Date("2026-10-24T23:30:00.000Z"))).toEqual({
             startDate: "2026-10-24T23:30:00.000Z",
-            endDate: "2026-10-25T01:30:00.000Z",
+            endDate: "2026-10-25T00:30:00.000Z",
         });
 
         maintenance.start_time = "23:30";

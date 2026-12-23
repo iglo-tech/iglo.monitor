@@ -5,7 +5,7 @@ import { parseTimeObject, parseTimeFromTimeObject } from "@/util/time";
 import { log } from "@/server/logger";
 import { SQL_DATETIME_FORMAT } from "@/constants";
 import dayjs from "dayjs";
-import Cron from "croner";
+import { Cron } from "croner";
 
 class Maintenance extends SQLiteModel {
     constructor() {
@@ -142,8 +142,8 @@ class Maintenance extends SQLiteModel {
         let end = dayjs(endJob.nextRun(start.toDate()));
         endJob.stop();
 
-        // Croner skips to the next day when a clock change moves the start past the end, or when the host and this
-        // timezone both skip the hour of the end. A clock change alone moves the end by two hours at most.
+        // Croner skips to the next day when a clock change moves the start past the end. A clock change alone moves the
+        // end by two hours at most.
         // An old row can have equal start and end times, which means a whole day.
         const duration = this.calcDuration();
         if (duration > 0 && end.diff(start, "second") > duration + 2 * 3600) {
@@ -402,7 +402,7 @@ class Maintenance extends SQLiteModel {
      * @returns {void}
      */
     static validateCron(cron) {
-        let job = new Cron(cron, () => {});
+        let job = new Cron(cron, { sloppyRanges: true }, () => {});
         job.stop();
     }
 
@@ -563,6 +563,8 @@ class Maintenance extends SQLiteModel {
                         this.cron,
                         {
                             timezone: await this.getTimezone(server),
+                            // Stored patterns such as "5/15 * * * *" were valid before Croner 10.
+                            sloppyRanges: true,
                         },
                         startEvent
                     );
