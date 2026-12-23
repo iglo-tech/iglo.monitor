@@ -145,15 +145,25 @@ describe("DataRetention.clearOldData", () => {
         expect(outcome.heartbeats).toEqual([0, 2, 29, 30.25, 31]);
     });
 
-    test.each([["soon"], [false], [{}], [[]], [["soon"]]])(
-        "replaces the unreadable period %p with the default",
-        async (keepPeriod) => {
-            const outcome = await runJob({ keepPeriod });
+    test.each([
+        ["soon"],
+        [false],
+        [{}],
+        [{ toString: 1 }],
+        [[]],
+        [["soon"]],
+        [Number.POSITIVE_INFINITY],
+        [[Number.POSITIVE_INFINITY, 30]],
+        ["9".repeat(400)],
+    ])("neither deletes by age nor overwrites the unreadable period %p", async (keepPeriod) => {
+        const outcome = await runJob({ keepPeriod });
 
-            expect(outcome.keepPeriod).toBe(365);
-            expect(outcome.heartbeats).toEqual([0, 2, 29, 30.25, 31]);
-        }
-    );
+        expect(outcome.result._tag).toBe("Success");
+        expect(outcome.keepPeriod).toEqual(keepPeriod);
+        expect(outcome.heartbeats).toEqual(AGES);
+        expect(outcome.dailyStats).toEqual(AGES);
+        expect(outcome.resets).toBe(1);
+    });
 
     test("reads a period stored as text", async () => {
         const outcome = await runJob({ keepPeriod: "30" });
@@ -166,6 +176,13 @@ describe("DataRetention.clearOldData", () => {
         [[0], AGES],
         [["-1"], AGES],
         [[730], AGES],
+        // JSON such as [0,1e309] is stored as text and parses to Infinity.
+        [[0, Number.POSITIVE_INFINITY], AGES],
+        [[730, Number.POSITIVE_INFINITY], AGES],
+        [
+            [30, Number.POSITIVE_INFINITY],
+            [0, 2, 29],
+        ],
         [[30], [0, 2, 29]],
         [
             [30, 7],

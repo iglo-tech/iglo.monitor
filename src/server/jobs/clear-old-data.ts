@@ -19,9 +19,6 @@ const DEFAULT_KEEP_PERIOD_DAYS = 365;
 const KEEP_ROWS_PER_MONITOR = 100;
 
 const MonitorRow = Schema.Struct({ id: Schema.Int });
-// Any JSON, because clients can store any shape and every one that parseInt reads has always counted:
-// `[0]` keeps all data. Replacing such a value with the default would delete history.
-const KeepPeriod = Schema.UndefinedOr(Schema.Json);
 
 // Bound as seconds so that tests control the clock. SQLite does the arithmetic, because it turns an
 // out-of-range period into NULL, which matches no row.
@@ -64,20 +61,14 @@ export class DataRetention extends Context.Service<
                 .set(KEEP_PERIOD_SETTING, DEFAULT_KEEP_PERIOD_DAYS, "general")
                 .pipe(Effect.as(DEFAULT_KEEP_PERIOD_DAYS));
 
+            // Any stored shape that parseInt reads counts: `[0]` keeps all data. NaN and Infinity mean unreadable.
             const keepPeriodDays = Effect.gen(function* () {
-                const value = yield* settings
-                    .get(KEEP_PERIOD_SETTING, KeepPeriod)
-                    .pipe(Effect.catchTag("SchemaError", () => Effect.succeed(Number.NaN)));
+                const value = yield* settings.get(KEEP_PERIOD_SETTING, Schema.Unknown);
                 if (value === null || value === undefined) {
                     return yield* resetKeepPeriod;
                 }
-                const days = Number.parseInt(String(value), 10);
-                if (!Number.isFinite(days)) {
-                    yield* Effect.logWarning("Failed to parse setting, resetting to default..");
-                    return yield* resetKeepPeriod;
-                }
-                return days;
-            });
+                return yield* Effect.try(() => Number.parseInt(String(value), 10));
+            }).pipe(Effect.catchTag(["SchemaError", "UnknownError"], () => Effect.succeed(Number.NaN)));
 
             const deleteOlderThan = Effect.fn("DataRetention.deleteOlderThan")(function* (days: number) {
                 const nowMs = yield* Clock.currentTimeMillis;
@@ -95,7 +86,11 @@ export class DataRetention extends Context.Service<
                 yield* clearUnimportantHeartbeats();
                 const days = yield* keepPeriodDays;
 
-                if (days < 1) {
+                if (!Number.isFinite(days)) {
+                    yield* Effect.logWarning(
+                        `The setting ${KEEP_PERIOD_SETTING} cannot be read, so no data is deleted by age.`
+                    );
+                } else if (days < 1) {
                     yield* Effect.logInfo(
                         `Data deletion has been disabled as period is less than 1. Period is ${days} days.`
                     );
