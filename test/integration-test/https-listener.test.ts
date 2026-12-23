@@ -68,6 +68,48 @@ describe("HTTPS listener", () => {
 
         await expectHttps(port);
     }, 40_000);
+
+    test.concurrent("stays off when the variables are empty", async () => {
+        const { directory } = createDataDirectory();
+        const port = freePort();
+        await using server = startServer(directory, port, {
+            env: { IGLO_MONITOR_SSL_KEY: "", IGLO_MONITOR_SSL_CERT: "", SSL_KEY: "", SSL_CERT: "" },
+        });
+        await server.waitFor(`http://127.0.0.1:${port}`);
+
+        expect((await fetch(`http://127.0.0.1:${port}/dashboard`)).status).toBe(200);
+    }, 40_000);
+
+    // The executable has no development mode, so it never logs the arguments.
+    test.concurrent.each(["production", "development"])(
+        "keeps secrets out of the %s output",
+        async (mode) => {
+            const { directory } = createDataDirectory();
+            await using server = startServer(directory, freePort(), {
+                args: ["--ssl-key-passphrase=secret-one", "--ssl-key-passphrase", "secret-two"],
+                env: { NODE_ENV: mode, IGLO_MONITOR_SSL_KEY_PASSPHRASE: "secret-three" },
+            });
+            await server.waitFor("Listening on");
+
+            expect(server.output.text).not.toMatch(/secret-(one|two|three)/);
+            if (mode === "development" && !process.env.IGLO_MONITOR_BINARY) {
+                expect(server.output.text).toContain('"ssl-key-passphrase": "[redacted]"');
+            }
+        },
+        40_000
+    );
+
+    test.concurrent("keeps the passphrase out of the output and error.log when it is wrong", async () => {
+        const { directory } = createDataDirectory();
+        await using server = startServer(directory, freePort(), {
+            args: [`--ssl-key=${encryptedKey(directory)}`, `--ssl-cert=${cert}`, "--ssl-key-passphrase=secret-wrong"],
+            env: { NODE_ENV: "development" },
+        });
+
+        expect(await server.exit()).toBe(1);
+        expect(server.output.text).not.toContain("secret-wrong");
+        expect(fs.readFileSync(path.join(directory, "error.log"), "utf8")).not.toContain("secret-wrong");
+    }, 40_000);
 });
 
 describe("a server with unusable HTTPS options says why and exits with 1", () => {
@@ -114,7 +156,15 @@ describe("a server with unusable HTTPS options says why and exits with 1", () =>
                 fs.writeFileSync(file, privateKey.export({ type: "pkcs8", format: "pem" }));
                 return [`--ssl-key=${file}`, `--ssl-cert=${cert}`];
             },
-            "The --ssl-key and --ssl-cert files do not belong together",
+            `other.key does not belong to the --ssl-cert file ${cert}`,
+        ],
+        ["empty options", () => ["--ssl-key=", "--ssl-cert="], "--ssl-key needs a value"],
+        ["an empty certificate option", () => [`--ssl-key=${key}`, "--ssl-cert="], "--ssl-cert needs a value"],
+        ["a key option without a value", () => ["--ssl-key", `--ssl-cert=${cert}`], "--ssl-key needs a value"],
+        [
+            "an empty passphrase option",
+            () => [`--ssl-key=${key}`, `--ssl-cert=${cert}`, "--ssl-key-passphrase="],
+            "--ssl-key-passphrase needs a value",
         ],
         ["a key without a certificate", () => [`--ssl-key=${key}`], "HTTPS needs a file path in both"],
         ["a certificate without a key", () => [`--ssl-cert=${cert}`], "HTTPS needs a file path in both"],

@@ -13,13 +13,12 @@ const port = [args.port, process.env.IGLO_MONITOR_PORT, process.env.PORT, 3001]
     .map((portValue) => parseInt(portValue))
     .find((portValue) => !isNaN(portValue));
 
-const sslKey = args["ssl-key"] || process.env.IGLO_MONITOR_SSL_KEY || process.env.SSL_KEY || undefined;
-const sslCert = args["ssl-cert"] || process.env.IGLO_MONITOR_SSL_CERT || process.env.SSL_CERT || undefined;
+// An empty argument is kept, so that the listener rejects it. An empty variable counts as not set.
+const sslKey = args["ssl-key"] ?? (process.env.IGLO_MONITOR_SSL_KEY || process.env.SSL_KEY || undefined);
+const sslCert = args["ssl-cert"] ?? (process.env.IGLO_MONITOR_SSL_CERT || process.env.SSL_CERT || undefined);
 const sslKeyPassphrase =
-    args["ssl-key-passphrase"] ||
-    process.env.IGLO_MONITOR_SSL_KEY_PASSPHRASE ||
-    process.env.SSL_KEY_PASSPHRASE ||
-    undefined;
+    args["ssl-key-passphrase"] ??
+    (process.env.IGLO_MONITOR_SSL_KEY_PASSPHRASE || process.env.SSL_KEY_PASSPHRASE || undefined);
 
 const isSSL = sslKey && sslCert;
 

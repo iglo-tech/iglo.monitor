@@ -7,7 +7,7 @@
 import dayjs from "dayjs";
 import customParseFormat from "dayjs/plugin/customParseFormat";
 import { getRuntimeInfo, isBunRuntime } from "@/server/runtime";
-import { args } from "@/server/args";
+import { args, redactArgs } from "@/server/args";
 import { sleep } from "@/util/sleep";
 import { log } from "@/server/logger";
 import { getRandomInt } from "@/util/random";
@@ -60,7 +60,7 @@ console.log(`Your ${runtimeInfo.name} version: ${runtimeInfo.version}`);
 process.title = "iglo.monitor";
 
 log.debug("server", "Arguments");
-log.debug("server", args);
+log.debug("server", redactArgs(args));
 
 if (!process.env.NODE_ENV) {
     process.env.NODE_ENV = "production";

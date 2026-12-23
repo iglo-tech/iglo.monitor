@@ -17,6 +17,12 @@ class ListenerTlsError extends Schema.TaggedError<ListenerTlsError>()("ListenerT
     cause: Schema.optional(Schema.Defect()),
 }) {}
 
+/** An empty or missing value on the command line is a mistake, not a choice of plain HTTP. */
+const requireValue = (option: string, value: OptionValue) =>
+    value === "" || typeof value === "boolean"
+        ? Effect.fail(new ListenerTlsError({ message: `${option} needs a value.` }))
+        : Effect.succeed(value);
+
 const readPem = Effect.fn("readPem")(function* (option: string, file: string) {
     const content = yield* Effect.try({
         try: () => fs.readFileSync(file, "utf8"),
@@ -40,21 +46,18 @@ const checkUsable = (context: { key?: string; cert?: string; passphrase?: string
  * The TLS settings for `Bun.serve`, or undefined when HTTPS is not configured. Fails instead of
  * letting the server fall back to plain HTTP.
  */
-export const readListenerTls = Effect.fn("readListenerTls")(function* ({
-    sslKey,
-    sslCert,
-    sslKeyPassphrase: passphrase,
-}: TlsOptions) {
-    if (!sslKey && !sslCert) {
+export const readListenerTls = Effect.fn("readListenerTls")(function* (options: TlsOptions) {
+    const sslKey = yield* requireValue("--ssl-key", options.sslKey);
+    const sslCert = yield* requireValue("--ssl-cert", options.sslCert);
+    const passphrase = yield* requireValue("--ssl-key-passphrase", options.sslKeyPassphrase);
+
+    if (sslKey === undefined && sslCert === undefined) {
         return undefined;
     }
-    if (typeof sslKey !== "string" || typeof sslCert !== "string") {
+    if (sslKey === undefined || sslCert === undefined) {
         return yield* new ListenerTlsError({
             message: "HTTPS needs a file path in both --ssl-key and --ssl-cert (or their environment variables).",
         });
-    }
-    if (typeof passphrase === "boolean") {
-        return yield* new ListenerTlsError({ message: "--ssl-key-passphrase needs a value." });
     }
 
     const key = yield* readPem("--ssl-key", sslKey);
@@ -64,6 +67,9 @@ export const readListenerTls = Effect.fn("readListenerTls")(function* ({
         `The --ssl-key file is not a valid key, or the passphrase is wrong: ${sslKey}`
     );
     yield* checkUsable({ cert }, `The --ssl-cert file is not a valid certificate: ${sslCert}`);
-    yield* checkUsable({ key, cert, passphrase }, "The --ssl-key and --ssl-cert files do not belong together");
+    yield* checkUsable(
+        { key, cert, passphrase },
+        `The --ssl-key file ${sslKey} does not belong to the --ssl-cert file ${sslCert}`
+    );
     return { key, cert, passphrase };
 });

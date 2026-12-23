@@ -22,7 +22,21 @@ The server can serve HTTPS itself. Pass a PEM key and a PEM certificate, with th
 ./iglo.monitor --ssl-key=/path/to/key.pem --ssl-cert=/path/to/cert.pem --data-dir=/path/to/data
 ```
 
-The variables `IGLO_MONITOR_SSL_KEY` and `IGLO_MONITOR_SSL_CERT` do the same. For an encrypted key, set the passphrase in `IGLO_MONITOR_SSL_KEY_PASSPHRASE`; a `--ssl-key-passphrase` argument is visible in the process list. The server does not start if a file is missing or invalid. It reads the files only at startup, so restart it after you renew the certificate.
+The port then serves HTTPS and WSS only. Plain HTTP no longer works on it, so point proxies, tunnels, health checks and push URLs to `https://`.
+
+Each option also has two variables. The argument wins over the first variable, and the first over the second:
+
+| Argument               | Variable                          | Generic variable     |
+| ---------------------- | --------------------------------- | -------------------- |
+| `--ssl-key`            | `IGLO_MONITOR_SSL_KEY`            | `SSL_KEY`            |
+| `--ssl-cert`           | `IGLO_MONITOR_SSL_CERT`           | `SSL_CERT`           |
+| `--ssl-key-passphrase` | `IGLO_MONITOR_SSL_KEY_PASSPHRASE` | `SSL_KEY_PASSPHRASE` |
+
+Set the passphrase of an encrypted key in a variable, because arguments are visible in the process list.
+
+The server does not start when only one of key and certificate is set, when a file or the passphrase cannot be used, or when one of these arguments is empty, as in `--ssl-key=`. An empty variable counts as not set.
+
+The files are read only at startup, so restart the server after you renew the certificate.
 
 ## Cloudflare Tunnel
 
