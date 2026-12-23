@@ -165,6 +165,7 @@ describe("the slot list and a restart respect the interval", () => {
         const maintenance = await startServer(now, values);
         const listed = await maintenance.toJSON(server);
         expect(listed.status).toBe(status);
-        expect(listed.timeslotList.slice(0, slots.length)).toEqual(slots);
+        const timeslotList: Array<unknown> = listed.timeslotList;
+        expect(timeslotList.slice(0, slots.length)).toEqual(slots);
     });
 });
