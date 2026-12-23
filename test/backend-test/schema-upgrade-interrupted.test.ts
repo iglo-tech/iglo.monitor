@@ -70,19 +70,39 @@ const READ = /^\s*(?:SELECT|PRAGMA)\b/i;
 // An upgrade adds up to 90 columns to this table, one statement each. Stopping at every tenth is enough.
 const MONITOR_COLUMN = /^ALTER TABLE "monitor" ADD COLUMN/;
 
+/** Never waits for the disk, which would take minutes here. The store asks for that when it connects. */
+class FastDatabase extends BunDatabase {
+    constructor(file: string) {
+        super(file, { create: true, strict: true });
+    }
+
+    /** Called before each statement. */
+    protected step(_sql: string) {}
+
+    override query: BunDatabase["query"] = (sql: string) => {
+        this.step(sql);
+        return super.query(sql);
+    };
+
+    override run: BunDatabase["run"] = (sql, ...bindings) => {
+        this.step(sql);
+        return super.run(sql.startsWith("PRAGMA synchronous") ? "PRAGMA synchronous = OFF" : sql, ...bindings);
+    };
+}
+
 /** Fails before the write with the given number. After a crash, every later write fails too. */
-class FailingDatabase extends BunDatabase {
+class FailingDatabase extends FastDatabase {
     #left: number;
     #crash: boolean;
     #monitorColumns = 0;
 
     constructor(file: string, failBefore: number, crash: boolean) {
-        super(file, { create: true, strict: true });
+        super(file);
         this.#left = failBefore;
         this.#crash = crash;
     }
 
-    #step(sql: string) {
+    protected override step(sql: string) {
         if (READ.test(sql)) {
             return;
         }
@@ -97,16 +117,6 @@ class FailingDatabase extends BunDatabase {
             throw new Error(failure);
         }
     }
-
-    override query: BunDatabase["query"] = (sql: string) => {
-        this.#step(sql);
-        return super.query(sql);
-    };
-
-    override run: BunDatabase["run"] = (sql, ...bindings) => {
-        this.#step(sql);
-        return super.run(sql, ...bindings);
-    };
 }
 
 /** Everything that is stored, with the definition of every table and index. */
@@ -128,11 +138,8 @@ function dump(file: string) {
 }
 
 /** Starts a store on the file, and returns the error of the upgrade instead of throwing it. */
-async function start(file: string, open?: (sqlitePath: string) => BunDatabase) {
-    const store = new SQLiteStore({
-        modelMapping: SQLITE_MODEL_MAPPING,
-        ...(open && { databaseFactory: open }),
-    });
+async function start(file: string, databaseFactory = (sqlitePath: string) => new FastDatabase(sqlitePath)) {
+    const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING, databaseFactory });
     try {
         await store.connect({ sqlitePath: file, templatePath: file, testMode: true });
     } catch (error) {
@@ -194,7 +201,7 @@ describe.each(databases)("Starting from %s", (name, create) => {
             );
             if (error) {
                 interrupted += 1;
-                expect(String(error)).toContain(crash ? "" : failure);
+                expect(String(error)).toContain(failure);
                 if (!crash && store.isOpen()) {
                     expect(await store.getCell("SELECT 1")).toBe(1);
                 }
@@ -213,7 +220,7 @@ describe.each(databases)("Starting from %s", (name, create) => {
         while (!finished) {
             const file = copy("full.db");
             const { store, error } = await start(file, (sqlitePath) => {
-                const db = new BunDatabase(sqlitePath, { create: true, strict: true });
+                const db = new FastDatabase(sqlitePath);
                 const pages = db.query<{ page_count: number }, []>("PRAGMA page_count").get()?.page_count ?? 0;
                 db.run(`PRAGMA max_page_count = ${pages + failures}`);
                 return db;

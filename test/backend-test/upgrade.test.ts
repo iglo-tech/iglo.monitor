@@ -178,31 +178,88 @@ describe("Resend interval migration", () => {
         ).toEqual([]);
     });
 
-    test("keeps repeats disabled when linked monitors had conflicting legacy settings", async () => {
+    test.each([
+        ["last", [3, 0]],
+        ["first", [0, 3]],
+        ["between others", [3, 0, 5]],
+    ])(
+        "keeps repeats disabled when the linked monitor without repeats comes %s",
+        async (_position, resendIntervals) => {
+            const dbPath = path.join(dir, "kuma.db");
+            const db = new BunDatabase(dbPath, { create: true, strict: true });
+            try {
+                db.run("DELETE FROM monitor_notification");
+                for (const resendInterval of resendIntervals) {
+                    const { lastInsertRowid } = db.run(
+                        "INSERT INTO monitor (name, type, user_id, interval, resend_interval) VALUES ('Linked', 'http', 1, 60, ?)",
+                        [resendInterval]
+                    );
+                    db.run("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (?, 4)", [
+                        lastInsertRowid,
+                    ]);
+                }
+            } finally {
+                db.close();
+            }
+
+            store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+            await store.connect({ sqlitePath: dbPath, templatePath: dbPath, testMode: true });
+
+            expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 4"))).not.toHaveProperty(
+                "resendInterval"
+            );
+        }
+    );
+
+    test("takes only heartbeats that sent a notification as the last one", async () => {
+        const time = "2026-08-07 12:00:00.000";
+        const cases = [
+            { name: "important down", important: 1, status: 0, downCount: 3, sent: true },
+            { name: "important up", important: 1, status: 1, downCount: 0, sent: true },
+            { name: "important pending", important: 1, status: 2, downCount: 0, sent: false },
+            { name: "important maintenance", important: 1, status: 3, downCount: 0, sent: false },
+            { name: "repeated down", important: 0, status: 0, downCount: 0, sent: true },
+            { name: "counted down", important: 0, status: 0, downCount: 1, sent: false },
+            { name: "unimportant up", important: 0, status: 1, downCount: 0, sent: false },
+        ];
         const dbPath = path.join(dir, "kuma.db");
         const db = new BunDatabase(dbPath, { create: true, strict: true });
         try {
-            const result = db.run(
-                "INSERT INTO monitor (name, type, user_id, interval, resend_interval) VALUES ('Disabled monitor', 'http', 1, 20, 0)"
-            );
-            db.run("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (?, ?)", [
-                result.lastInsertRowid,
-                4,
-            ]);
+            db.run("DELETE FROM monitor_notification");
+            db.run(`CREATE TABLE heartbeat (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                monitor_id INTEGER NOT NULL,
+                status INTEGER NOT NULL,
+                time DATETIME NOT NULL,
+                important BOOLEAN NOT NULL DEFAULT 0,
+                down_count INTEGER NOT NULL DEFAULT 0
+            )`);
+            for (const { name, important, status, downCount } of cases) {
+                const { lastInsertRowid } = db.run(
+                    "INSERT INTO monitor (name, type, user_id, interval) VALUES (?, 'http', 1, 60)",
+                    [name]
+                );
+                db.run("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (?, 4)", [
+                    lastInsertRowid,
+                ]);
+                db.run(
+                    "INSERT INTO heartbeat (monitor_id, status, time, important, down_count) VALUES (?, ?, ?, ?, ?)",
+                    [lastInsertRowid, status, time, important, downCount]
+                );
+            }
         } finally {
             db.close();
         }
 
         store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-        await store.connect({
-            sqlitePath: dbPath,
-            templatePath: dbPath,
-            testMode: true,
-        });
+        await store.connect({ sqlitePath: dbPath, templatePath: dbPath, testMode: true });
 
-        expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 4"))).not.toHaveProperty(
-            "resendInterval"
-        );
+        expect(
+            await store.getAll(
+                `SELECT monitor.name, last_notification_at AS sent, last_notification_attempt_at AS attempted
+                 FROM monitor_notification JOIN monitor ON monitor.id = monitor_id ORDER BY monitor.id`
+            )
+        ).toEqual(cases.map(({ name, sent }) => ({ name, sent: sent ? time : null, attempted: sent ? time : null })));
     });
 
     test("upgrades version 2 without rewriting unrelated rows, indexes, or foreign keys", async () => {
