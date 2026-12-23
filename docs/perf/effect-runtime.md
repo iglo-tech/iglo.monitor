@@ -71,7 +71,7 @@ limits, with `52750c2d` as the base, a control in the same run, and all executab
 - They keep the idle process under about 65 MiB, 6% of the 1 GB, 1 vCPU host in the
   [scale envelope](../north-star.md#scale-envelope).
 - The lag allowance is fixed, because "no measurable increase" depends on the noise of the day: in an earlier run on this
-  host the control alone differed by +0.9 ms at p95.
+  host the control alone differed by +0.9 ms at p95. A failed lag result on a loaded host means "measure again", not that the limit is exceeded.
 
 ## Two older questions
 

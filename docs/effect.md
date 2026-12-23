@@ -95,20 +95,23 @@ socket.on("deleteThing", (input: unknown, callback: (reply: Reply) => void) =>
   the others, and log which row was left out:
 
     ```ts
-    const rows = yield * sqlite.getAll(Schema.Record(Schema.String, Schema.Unknown), "SELECT * FROM monitor");
-    const [monitors, errors] =
-        yield *
-        Effect.partition(rows, (row) =>
+    const readMonitors = Effect.gen(function* () {
+        const sqlite = yield* Sqlite;
+        const rows = yield* sqlite.getAll(Schema.Record(Schema.String, Schema.Unknown), "SELECT * FROM monitor");
+        const [monitors, errors] = yield* Effect.partition(rows, (row) =>
             decodeMonitor(row).pipe(Effect.mapError((error) => `Monitor ${row.id} is not valid: ${error.message}`))
         );
-    yield * Effect.forEach(errors, (message) => Effect.logError(message), { discard: true });
+        yield* Effect.forEach(errors, (message) => Effect.logError(message), { discard: true });
+        return monitors;
+    });
     ```
 
-    A command that deletes or overwrites data must not act on a value it could not read. Return a tagged error instead.
+    A command that deletes or overwrites data must not act on a value it could not read, nor replace it with a
+    default. It logs a warning and changes nothing, or returns a tagged error.
 
 - `Schema.Struct` drops unknown keys without an error. When you write a decoded value back, as with monitor or
   notification config, keep the original object or the keys are lost.
-- When you port a check, accept every stored value that worked before (`KeepPeriod` in the reference module).
+- When you port a check, accept every stored value that worked before (`keepPeriodDays` in the reference module).
 - Define a schema once, at module level.
 
 ## Transactions
