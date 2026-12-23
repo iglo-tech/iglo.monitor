@@ -116,8 +116,13 @@ function monitor(timeout = 30) {
  * Moves the fake clock past the deadline of `monitor(0.1)` once the checks have reached the operation that hangs.
  * On the real clock, a busy machine passes the deadline before the browser has launched.
  */
-async function passDeadline(reached) {
-    await reached;
+async function passDeadline(check, reached) {
+    await Promise.race([
+        reached,
+        check.then((cause) => {
+            throw new Error("The check ended before it reached the operation that hangs", { cause });
+        }),
+    ]);
     jest.advanceTimersByTime(100);
 }
 
@@ -916,7 +921,7 @@ describe("real-browser monitor lifecycle", () => {
             const check = runtimeType()
                 .check(monitor(0.1), heartbeat, { jwtSecret: "test" })
                 .catch((error) => error);
-            await passDeadline(reached.promise);
+            await passDeadline(check, reached.promise);
             const result = await check;
 
             expect(result).toBeInstanceOf(Error);
@@ -1019,7 +1024,7 @@ describe("real-browser monitor lifecycle", () => {
                 .check(second, {}, { jwtSecret: "test" })
                 .catch((error) => error),
         ]);
-        await passDeadline(reached.promise);
+        await passDeadline(checks, reached.promise);
         const results = await checks;
         await runtimeType().check(monitor(), {}, { jwtSecret: "test" });
 
@@ -1059,7 +1064,7 @@ describe("real-browser monitor lifecycle", () => {
                     .catch((error) => error);
             })
         );
-        await passDeadline(reached.promise);
+        await passDeadline(checks, reached.promise);
         const results = await checks;
 
         expect(results.every((result) => result instanceof Error)).toBe(true);
@@ -1088,7 +1093,7 @@ describe("real-browser monitor lifecycle", () => {
             const check = runtimeType()
                 .check(instance, {}, { jwtSecret: "test" })
                 .catch((error) => error);
-            await passDeadline(reached.promise);
+            await passDeadline(check, reached.promise);
             jest.useRealTimers();
             expect(await settleWithin(check, 50)).toBe(false);
             connection.resolve(lateBrowser);

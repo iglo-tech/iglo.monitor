@@ -412,7 +412,7 @@ describe("monitor provider timeout cleanup", () => {
         const fixture = await createHangingGrpcServer();
         const monitor = new Monitor();
         Object.assign(monitor, {
-            timeout: 1,
+            timeout: 0.1,
             grpcUrl: `127.0.0.1:${fixture.port}`,
             grpcProtobuf: testProto,
             grpcServiceName: "test.TestService",
@@ -422,22 +422,21 @@ describe("monitor provider timeout cleanup", () => {
             grpcEnableTls: false,
             isInvertKeyword: () => false,
         });
-        const result = new GrpcKeywordMonitorType().check(monitor, {}).catch((error) => error);
-        monitor.activeHeartbeat = result.then(() => {});
-        await requestOf(result, fixture);
-
-        const stopping = monitor.stop();
-        const stoppedByDeadline = await settleWithin(stopping, 1_500);
-        if (!stoppedByDeadline) {
-            fixture.server.forceShutdown();
-        }
-        await stopping;
-
+        // The timeout also covers connecting, so its clock stands still until the request has arrived.
+        jest.useFakeTimers();
         try {
-            expect(stoppedByDeadline).toBe(true);
-            expect(await settleWithin(fixture.requestCanceled.promise, 100)).toBe(true);
+            const result = new GrpcKeywordMonitorType().check(monitor, {}).catch((error) => error);
+            monitor.activeHeartbeat = result.then(() => {});
+            await requestOf(result, fixture);
+
+            const stopping = monitor.stop();
+            jest.advanceTimersByTime(100);
+            jest.useRealTimers();
+            expect(await settleWithin(stopping, 2_000)).toBe(true);
+            expect(await settleWithin(fixture.requestCanceled.promise, 2_000)).toBe(true);
             expect(await result).toBeInstanceOf(Error);
         } finally {
+            jest.useRealTimers();
             fixture.server.forceShutdown();
         }
     });

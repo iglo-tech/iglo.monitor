@@ -1,13 +1,37 @@
 // @ts-nocheck
 
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { connectRealtime, ctx, lowCostPasswordHash, registerCleanup, startApp, stopApp } from "./harness";
+import { binaryPath, connectRealtime, ctx, lowCostPasswordHash, registerCleanup, startApp, stopApp } from "./harness";
 
 registerCleanup();
+
+// The buckets refill in real time. The source server gets a clock that stands still, so its counts are exact.
+// A compiled binary cannot load a preload, so there the refill of the measured time is allowed.
+const inheritedOptions = process.env.BUN_OPTIONS;
+beforeAll(() => {
+    if (!binaryPath) {
+        process.env.BUN_OPTIONS = `--preload=${path.join(import.meta.dirname, "preload-frozen-clock.ts")}`;
+    }
+});
+afterAll(() => {
+    if (inheritedOptions === undefined) {
+        delete process.env.BUN_OPTIONS;
+    } else {
+        process.env.BUN_OPTIONS = inheritedOptions;
+    }
+});
+
+/** Checks how many requests were blocked, when one token per `refillMs` came back since `startedAt`. */
+function expectBlocked(results: Array<{ msg?: string }>, expected: number, startedAt: number, refillMs: number) {
+    const refilled = binaryPath ? Math.floor((performance.now() - startedAt) / refillMs) : 0;
+    const blocked = results.filter((result) => result.msg === "Too frequently, try again later.").length;
+    expect(blocked).toBeLessThanOrEqual(expected);
+    expect(blocked).toBeGreaterThanOrEqual(expected - refilled);
+}
 
 describe("production authentication boundaries", () => {
     test("reserves a password-login token before concurrent credential verification", async () => {
@@ -68,10 +92,8 @@ describe("production authentication boundaries", () => {
             )
         );
 
-        // The buckets refill in real time (200 source tokens per minute, one per
-        // 300 ms), so each phase is sent as one burst instead of one request per
-        // round trip. Sequential round trips let a loaded host refill a token
-        // mid-phase and turned the exact counts below into a timing race.
+        // One burst per phase keeps the refill small where the clock runs: 200 source tokens per minute.
+        const startedAt = performance.now();
         await Promise.all(
             Array.from({ length: 100 }, (_, identity) =>
                 spoofedSockets[identity % spoofedSockets.length].request("login", {
@@ -92,9 +114,7 @@ describe("production authentication boundaries", () => {
             )
         );
 
-        const blocked = overflow.filter((result) => result.msg === "Too frequently, try again later.").length;
-        expect(blocked).toBe(50);
-        expect(overflow.length - blocked).toBe(200);
+        expectBlocked(overflow, 50, startedAt, 300);
         expect(
             await spoofedSockets[0].request("login", {
                 username: "admin",
@@ -135,6 +155,7 @@ describe("production authentication boundaries", () => {
             ).ok
         ).toBe(true);
 
+        const startedAt = performance.now();
         for (let attempt = 0; attempt < 19; attempt++) {
             await socket.request("login", { username: "admin", password: "wrong-password", token: "" });
         }
@@ -146,9 +167,7 @@ describe("production authentication boundaries", () => {
                 socket.request("login", { username: "admin", password: "wrong-password", token: "" })
             )
         );
-        expect(wsAttemptsAfterChurn.filter((result) => result.msg === "Too frequently, try again later.")).toHaveLength(
-            19
-        );
+        expectBlocked(wsAttemptsAfterChurn, 19, startedAt, 3000);
         expect(
             await socket.request("login", { username: "admin", password: "admin-password", token: "" })
         ).toMatchObject({
