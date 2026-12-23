@@ -100,6 +100,13 @@ if (process.platform === "win32") {
     ];
 }
 
+const CHROMIUM_NOT_FOUND = "Chromium not found, please specify Chromium executable path in the settings page.";
+
+/** Playwright needs the path of a file: it does not search `PATH` for a name. */
+function executableFile(executable) {
+    return Bun.which(executable, { PATH: process.env.PATH ?? "" });
+}
+
 /**
  * Is the executable path allowed?
  * @param {string} executablePath Path to executable
@@ -528,7 +535,7 @@ async function prepareChromeExecutable(executablePath, deadline = Date.now() + B
             executablePath = "/usr/bin/chromium";
             await installChromiumViaApt(executablePath, deadline);
         } else {
-            executablePath = await findChrome(allowedList, deadline);
+            executablePath = findChrome(allowedList);
         }
     } else {
         // User specified a path
@@ -538,6 +545,12 @@ async function prepareChromeExecutable(executablePath, deadline = Date.now() + B
                 "This Chromium executable path is not allowed by default. If you are sure this is safe, please add an environment variable IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC=1 to allow it."
             );
         }
+        const file = executableFile(executablePath);
+        // Playwright names a missing path in its own error, which says less about a bare name.
+        if (!file && !/[/\\]/.test(executablePath)) {
+            throw new CheckError(CHROMIUM_NOT_FOUND);
+        }
+        executablePath = file ?? executablePath;
     }
     return executablePath;
 }
@@ -583,24 +596,23 @@ async function installChromiumViaApt(executablePath, deadline) {
 /**
  * Find the chrome executable
  * @param {string[]} executables Executables to search through
- * @returns {Promise<string>} Executable
+ * @returns {string} Path of the executable
  * @throws {Error} Could not find executable
  */
-async function findChrome(executables, deadline = Date.now() + BROWSER_TEST_TIMEOUT_MS) {
+function findChrome(executables) {
     // Use the last working executable, so we don't have to search for it again
-    if (lastAutoDetectChromeExecutable) {
-        if (await commandExists(lastAutoDetectChromeExecutable, remaining(deadline))) {
-            return lastAutoDetectChromeExecutable;
-        }
+    if (lastAutoDetectChromeExecutable && executableFile(lastAutoDetectChromeExecutable)) {
+        return lastAutoDetectChromeExecutable;
     }
 
-    for (let executable of executables) {
-        if (await commandExists(executable, remaining(deadline))) {
-            lastAutoDetectChromeExecutable = executable;
-            return executable;
+    for (const executable of executables) {
+        const file = executableFile(executable);
+        if (file) {
+            lastAutoDetectChromeExecutable = file;
+            return file;
         }
     }
-    throw new CheckError("Chromium not found, please specify Chromium executable path in the settings page.");
+    throw new CheckError(CHROMIUM_NOT_FOUND);
 }
 
 /**

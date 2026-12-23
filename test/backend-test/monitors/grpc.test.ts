@@ -112,14 +112,11 @@ async function createRawGrpcServer() {
 }
 
 /**
- * Reserve an ephemeral port and release it, leaving nothing listening there.
- * @returns {number} A port that no server is bound to
+ * A port that refuses connections: only root can bind it, so no other process takes it as a free port.
+ * @returns {number} The port
  */
 function closedPort() {
-    const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
-    const port = listener.port;
-    listener.stop(true);
-    return port;
+    return 1;
 }
 
 describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arch !== "x64"))(

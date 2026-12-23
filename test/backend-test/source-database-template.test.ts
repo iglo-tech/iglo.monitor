@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { reservePort } from "../integration-test/auth-security/harness";
+import { launchServer } from "@/../test/integration-test/server-process";
 
 const projectRoot = join(import.meta.dirname, "../..");
 let checkout: string;
@@ -31,35 +31,17 @@ beforeAll(() => {
 afterAll(() => rmSync(checkout, { recursive: true, force: true }));
 
 async function startAndStop(dataDir: string, cwd = checkout) {
-    const port = reservePort();
-    const server = Bun.spawn(
-        [
-            process.execPath,
-            join(checkout, "src/server/server.ts"),
-            "--host=127.0.0.1",
-            `--port=${port}`,
-            `--data-dir=${dataDir}`,
-        ],
-        { cwd, env: { ...process.env, NODE_ENV: "development" }, stdout: "ignore", stderr: "pipe" }
-    );
-    const stderr = new Response(server.stderr).text();
+    const server = launchServer({
+        command: [process.execPath, join(checkout, "src/server/server.ts")],
+        cwd,
+        dataDirectory: dataDir,
+        env: { ...process.env, NODE_ENV: "development" },
+    });
     try {
-        const deadline = Date.now() + 30_000;
-        let ready = false;
-        while (!ready && server.exitCode === null && Date.now() < deadline) {
-            ready = await fetch(`http://127.0.0.1:${port}/`, { redirect: "manual" }).then(
-                () => true,
-                () => false
-            );
-            await Bun.sleep(50);
-        }
-        if (!ready) {
-            server.kill("SIGKILL");
-            throw new Error(`Server did not start: ${await stderr}`);
-        }
+        await server.listening();
     } finally {
-        server.kill("SIGKILL");
-        await server.exited;
+        server.child.kill("SIGKILL");
+        await server.child.exited;
     }
 }
 
