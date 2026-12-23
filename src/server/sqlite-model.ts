@@ -32,7 +32,7 @@ class SQLiteModel {
         return result;
     }
 
-    toJSON(...options: unknown[]): unknown;
+    toJSON(...options: Array<unknown>): unknown;
     toJSON() {
         return this.export();
     }

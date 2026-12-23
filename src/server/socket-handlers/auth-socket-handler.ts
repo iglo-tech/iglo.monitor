@@ -46,7 +46,7 @@ type AuthSocket = TwoFAState & {
     leave(room: number | null): void;
     disconnect(): void;
     emit(event: string): void;
-    on(event: string, listener: (...args: never[]) => Promise<void>): void;
+    on(event: string, listener: (...args: Array<never>) => Promise<void>): void;
 };
 
 type AuthError = Error & { msgi18n?: boolean };

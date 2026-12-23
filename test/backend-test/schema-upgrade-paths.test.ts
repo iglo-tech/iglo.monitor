@@ -11,7 +11,7 @@ import { SQLiteStore } from "@/server/sqlite-store";
 
 const projectRoot = path.join(import.meta.dirname, "../..");
 const upstreamSchemas = path.join(import.meta.dirname, "fixtures/upstream-kuma-schemas");
-const tables = expectedTableColumns as Record<string, string[]>;
+const tables = expectedTableColumns as Record<string, Array<string>>;
 const heartbeatTime = "2025-10-21 12:00:00.000";
 
 type ColumnInfo = { name: string; type: string };
@@ -165,7 +165,7 @@ describe.each(Object.entries(startingSchemas))("Starting from %s", (_name, { ver
 
     test.each(Object.keys(tables))("saves and loads every mapped column of %s", async (table) => {
         await store.exec("PRAGMA foreign_keys = OFF");
-        const columns = (await store.getAll(`PRAGMA table_info("${table}")`)) as ColumnInfo[];
+        const columns = (await store.getAll(`PRAGMA table_info("${table}")`)) as Array<ColumnInfo>;
         const mapped = tables[table].filter((column) => column !== "id");
 
         for (const offset of [0, 1]) {
