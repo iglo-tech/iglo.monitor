@@ -72,7 +72,7 @@ const maintenances = (): Array<Maintenance> => Object.values(server.maintenanceL
 
 const answer = (promise: Promise<unknown>) => Promise.race([promise, Bun.sleep(REPLY_LIMIT).then(() => "no answer")]);
 
-const request = (event: string, input: typeof maintenance & { strategy: string; id?: number }) =>
+const request = (event: string, input: Input) =>
     answer(
         new Promise((resolve, reject) => {
             handlers.get(event)?.(input, { monitors: [] }, resolve).catch(reject);
@@ -98,6 +98,12 @@ const maintenance = {
     daysOfMonth: Array.from({ length: 31 }, (_, index) => index + 1),
     durationMinutes: 1440,
     cron: "0 0 * * *",
+};
+
+type Input = Omit<typeof maintenance, "dateRange"> & {
+    dateRange: Array<string | null>;
+    strategy: string;
+    id?: number;
 };
 
 const strategies = ["manual", "single", "cron", "recurring-interval", "recurring-weekday", "recurring-day-of-month"];
