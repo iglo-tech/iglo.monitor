@@ -2017,9 +2017,5 @@
     "unicorn/prefer-top-level-await": {
         "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
         "files": ["scripts/dev/simple-mqtt-server.ts", "src/main.ts", "src/server/server.ts"]
-    },
-    "unicorn/text-encoding-identifier-case": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
-        "files": ["scripts/dev/simple-mqtt-server.ts", "test/backend-test/check-translations.test.ts"]
     }
 }

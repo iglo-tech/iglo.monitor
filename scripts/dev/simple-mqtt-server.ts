@@ -12,8 +12,8 @@ const main = async () => {
 
     aedes.authenticate = function (client, username, password, callback) {
         if (username && password) {
-            console.log(password.toString("utf-8"));
-            callback(null, username === mqttUsername && password.toString("utf-8") === mqttPassword);
+            console.log(password.toString("utf8"));
+            callback(null, username === mqttUsername && password.toString("utf8") === mqttPassword);
         } else {
             callback(null, false);
         }

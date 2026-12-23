@@ -13,7 +13,7 @@ function extractParams(value) {
 
 describe("English translation data contract", () => {
     test("en.json translations preserve placeholder parameters", async () => {
-        const enTranslations = JSON.parse(await fs.readFile("src/lang/en.json", "utf-8"));
+        const enTranslations = JSON.parse(await fs.readFile("src/lang/en.json", "utf8"));
         const contract = Object.entries(enTranslations)
             .map(([key, value]) => [key, [...extractParams(value)].sort()])
             .filter(([, params]) => params.length > 0)
