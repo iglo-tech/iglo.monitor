@@ -1836,6 +1836,23 @@ const defaultValueList = {
     },
 };
 
+/**
+ * The monitor to send, without a remote browser or Docker host that its type does not use. The form keeps both, so
+ * that a refused save loses nothing.
+ * @param {{ notificationIDList: object, type?: string, remote_browser?: ?number, docker_host?: ?number }} monitor Monitor of the form
+ * @returns {object} Copy to send
+ */
+function withoutHiddenFields(monitor) {
+    const copy = { ...monitor };
+    if (copy.type !== "real-browser") {
+        copy.remote_browser = null;
+    }
+    if (copy.type !== "docker") {
+        copy.docker_host = null;
+    }
+    return copy;
+}
+
 const monitorDefaults = {
     type: "http",
     name: "",
@@ -2914,7 +2931,7 @@ message HealthCheckResponse {
             }
 
             if (this.isAdd || this.isClone) {
-                this.$root.add(this.monitor, async (res) => {
+                this.$root.add(withoutHiddenFields(this.monitor), async (res) => {
                     if (generation !== this.requestGeneration) {
                         this.$root.toastRes(res);
                         return;
@@ -2937,7 +2954,7 @@ message HealthCheckResponse {
                 const tagsManager = this.$refs.tagsManager;
                 const monitorID = this.monitor.id;
 
-                this.$root.getSocket().emit("editMonitor", this.monitor, async (res) => {
+                this.$root.getSocket().emit("editMonitor", withoutHiddenFields(this.monitor), async (res) => {
                     // Tags go after the monitor, so that a rejected edit stores nothing
                     if (res.ok) {
                         await tagsManager.submit(monitorID);
