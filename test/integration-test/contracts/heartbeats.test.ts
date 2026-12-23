@@ -464,14 +464,14 @@ test("a group reports the worst state of its active children", async () => {
     }
 });
 
-test("a Docker monitor does not reach its daemon", async () => {
+test("a Docker monitor reads the container state from its daemon", async () => {
     const host = { name: "Host", dockerType: "tcp", dockerDaemon: "tcp://docker.test:2375" };
     const reply = record(await client.request("addDockerHost", host, null));
     server.outbound.requests.length = 0;
+    server.outbound.respond = () => Response.json({ State: { Running: true, Health: { Status: "healthy" } } });
     const { heartbeat } = await firstBeat({ type: "docker", docker_container: "web", docker_host: reply.id });
-    // Bug #235: the fix makes this UP, with one request to http://docker.test:2375/containers/web/json.
-    expect(heartbeat).toMatchObject({ status: DOWN, msg: "fetch() URL is invalid" });
-    expect(server.outbound.requests).toEqual([]);
+    expect(heartbeat).toMatchObject({ status: UP, msg: "healthy" });
+    expect(server.outbound.requests.map(({ url }) => url)).toEqual(["http://docker.test:2375/containers/web/json"]);
 });
 
 test("a monitor's notification times are stored, and a failed delivery does not count as sent", async () => {

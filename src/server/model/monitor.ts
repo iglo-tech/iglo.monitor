@@ -570,14 +570,14 @@ class Monitor extends SQLiteModel {
                         throw new Error("Failed to load docker host config");
                     }
 
-                    if (dockerHost._dockerType === "socket") {
-                        options.socketPath = dockerHost._dockerDaemon;
+                    if (dockerHost.docker_type === "socket") {
+                        options.socketPath = dockerHost.docker_daemon;
                         options.url = "http://localhost" + options.url;
-                    } else if (dockerHost._dockerType === "tcp") {
-                        options.baseURL = DockerHost.patchDockerURL(dockerHost._dockerDaemon);
+                    } else if (dockerHost.docker_type === "tcp") {
+                        options.baseURL = DockerHost.patchDockerURL(dockerHost.docker_daemon);
                         options.tls = {
                             ...options.tls,
-                            ...(await DockerHost.getHttpsAgentOptions(dockerHost._dockerType, options.baseURL)),
+                            ...(await DockerHost.getHttpsAgentOptions(dockerHost.docker_type, options.baseURL)),
                         };
                         // Bun fetch cannot enable SSL_OP_LEGACY_SERVER_CONNECT for older Docker daemons.
                         log.debug(

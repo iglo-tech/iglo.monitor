@@ -6,6 +6,7 @@ import timezone from "dayjs/plugin/timezone";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import Database from "@/server/database";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { sendHeartbeatList } from "@/server/client";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
@@ -21,14 +22,13 @@ import { handleApiRequest } from "@/server/routers/api-router";
 import { chartSocketHandler } from "@/server/socket-handlers/chart-socket-handler";
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
-import httpClient from "@/server/http-client";
+import { DockerHost } from "@/server/docker";
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
 
 const resources = [];
 const originalSendNotification = Monitor.sendNotification;
 const originalIsUnderMaintenance = Monitor.isUnderMaintenance;
 const originalNotificationSend = Notification.send;
-const originalHttpClientRequest = httpClient.request;
 
 dayjs.extend(timezone);
 
@@ -79,7 +79,6 @@ afterEach(async () => {
     Monitor.sendNotification = originalSendNotification;
     Monitor.isUnderMaintenance = originalIsUnderMaintenance;
     Notification.send = originalNotificationSend;
-    httpClient.request = originalHttpClientRequest;
     for (const { directory, settings, store } of resources.splice(0)) {
         settings.stopCacheCleaner();
         await store.close();
@@ -88,44 +87,41 @@ afterEach(async () => {
 });
 
 describe("heartbeat data plane", () => {
-    test("runs a Docker heartbeat through the HTTP client", async () => {
-        const { data, server, store } = await createRuntime("docker-heartbeat");
-        await store.exec(
-            "INSERT INTO docker_host (id, user_id, docker_daemon, docker_type, name) VALUES (1, 1, 'tcp://docker.test', 'tcp', 'fixture')"
-        );
-        await store.exec(
-            "UPDATE monitor SET type = 'docker', docker_host = 1, docker_container = 'fixture', interval = 60, timeout = 5, maxretries = 0 WHERE id = 1"
-        );
-
+    test.each(["socket", "tcp"])("a Docker monitor reads the container state over %s", async (dockerType) => {
+        const { data, directory, server, store } = await createRuntime(`docker-${dockerType}`);
         const requests = [];
-        httpClient.request = async (options) => {
-            requests.push(options);
-            return {
-                data: { State: { Running: true, Health: { Status: "healthy" } } },
-                status: 200,
-                statusText: "OK",
-            };
-        };
-
-        Monitor.sendNotification = async () => {};
-        server.sendMaintenanceListByUserID = async () => {};
-        const io = {
-            rooms: new Map(),
-            to: () => ({ emit: () => {} }),
-        };
-        server.io = io;
-
-        const monitor = await store.load("monitor", 1);
-        monitor.scheduleHeartbeat = () => {};
-        await monitor.start(io, data, server);
-        await monitor.activeHeartbeat;
-
-        expect(requests).toHaveLength(1);
-        expect(requests[0]).toMatchObject({
-            url: "/containers/fixture/json",
-            timeout: 5000,
+        const socketPath = path.join(directory, "docker.sock");
+        Database.dockerTLSDir = path.join(directory, "docker-tls");
+        const daemon = Bun.serve({
+            ...(dockerType === "socket" ? { unix: socketPath } : { hostname: "127.0.0.1", port: 0 }),
+            fetch(request) {
+                requests.push(new URL(request.url).pathname);
+                return Response.json({ State: { Running: true, Health: { Status: "healthy" } } });
+            },
         });
-        expect((await data.latest(1)).toJSON()).toMatchObject({ status: UP, msg: "healthy" });
+
+        try {
+            const dockerDaemon = dockerType === "socket" ? socketPath : `tcp://127.0.0.1:${daemon.port}`;
+            const dockerHost = await DockerHost.save(store, { name: "fixture", dockerType, dockerDaemon }, null, 1);
+            await store.exec(
+                "UPDATE monitor SET type = 'docker', docker_host = ?, docker_container = 'fixture', timeout = 5, maxretries = 0 WHERE id = 1",
+                [dockerHost.id]
+            );
+            Monitor.sendNotification = async () => {};
+            server.sendMaintenanceListByUserID = async () => {};
+            const io = { rooms: new Map(), to: () => ({ emit: () => {} }) };
+            server.io = io;
+
+            const monitor = await store.load("monitor", 1);
+            monitor.scheduleHeartbeat = () => {};
+            await monitor.start(io, data, server);
+            await monitor.activeHeartbeat;
+
+            expect((await data.latest(1)).toJSON()).toMatchObject({ status: UP, msg: "healthy" });
+            expect(requests).toEqual(["/containers/fixture/json"]);
+        } finally {
+            await daemon.stop(true);
+        }
     });
 
     test("treats resend interval as elapsed minutes", () => {
