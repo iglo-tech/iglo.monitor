@@ -1430,7 +1430,10 @@
                                     v-model="monitor.parent"
                                     :action-aria-label="$t('openModalTo', 'setup a new monitor group')"
                                     :options="parentMonitorOptionsList"
-                                    :disabled="sortedGroupMonitorList.length === 0 && draftGroupName == null"
+                                    :disabled="
+                                        processing || (sortedGroupMonitorList.length === 0 && draftGroupName == null)
+                                    "
+                                    :action-disabled="processing"
                                     :icon="'plus'"
                                     :action="() => $refs.createGroupDialog.show()"
                                 />
@@ -1757,7 +1760,6 @@ import ProxyDialog from "@/components/ProxyDialog.vue";
 import TagsManager from "@/components/TagsManager.vue";
 import { MAX_INTERVAL_SECOND, MIN_INTERVAL_SECOND, TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD } from "@/constants";
 import { genSecret } from "@/util/random";
-import { sleep } from "@/util/sleep";
 import { formatDuration } from "@/util-frontend";
 import HiddenInput from "@/components/HiddenInput.vue";
 import EditMonitorConditions from "@/components/EditMonitorConditions.vue";
@@ -2566,11 +2568,7 @@ message HealthCheckResponse {
                     }
                 }
 
-                for (let i = 0; i < this.$root.notificationList.length; i++) {
-                    if (this.$root.notificationList[i].isDefault === true) {
-                        this.monitor.notificationIDList[this.$root.notificationList[i].id] = true;
-                    }
-                }
+                Object.assign(this.monitor.notificationIDList, this.defaultNotificationIDList());
             } else if (this.isEdit || this.isClone) {
                 this.$root.getSocket().emit("getMonitor", this.$route.params.id, (res) => {
                     if (generation !== this.requestGeneration) {
@@ -2644,6 +2642,15 @@ message HealthCheckResponse {
             }
 
             this.draftGroupName = null;
+            this.processing = false;
+        },
+
+        defaultNotificationIDList() {
+            return Object.fromEntries(
+                this.$root.notificationList
+                    .filter((notification) => notification.isDefault === true)
+                    .map((notification) => [notification.id, true])
+            );
         },
 
         addKafkaProducerBroker(newBroker) {
@@ -2805,6 +2812,7 @@ message HealthCheckResponse {
          */
         async submit() {
             this.processing = true;
+            const generation = this.requestGeneration;
 
             // Check user has confirmed use of low interval value. Only
             // do this if the interval value has changed since last save.
@@ -2874,8 +2882,6 @@ message HealthCheckResponse {
                 }
             }
 
-            let createdNewParent = false;
-
             if (this.draftGroupName && this.monitor.parent === -1) {
                 // Create Monitor with name of draft group
                 const res = await new Promise((resolve) => {
@@ -2885,14 +2891,20 @@ message HealthCheckResponse {
                             type: "group",
                             name: this.draftGroupName,
                             interval: this.monitor.interval,
-                            active: false,
+                            timeout: this.clampTimeout(48),
+                            notificationIDList: this.defaultNotificationIDList(),
                         },
                         resolve
                     );
                 });
 
+                if (generation !== this.requestGeneration) {
+                    return;
+                }
+
                 if (res.ok) {
-                    createdNewParent = true;
+                    // A retry after a failed save must use this group instead of creating another
+                    this.draftGroupName = null;
                     this.monitor.parent = res.monitorID;
                 } else {
                     this.$root.toastError(res.msg);
@@ -2903,12 +2915,15 @@ message HealthCheckResponse {
 
             if (this.isAdd || this.isClone) {
                 this.$root.add(this.monitor, async (res) => {
+                    if (generation !== this.requestGeneration) {
+                        this.$root.toastRes(res);
+                        return;
+                    }
+
                     if (res.ok) {
                         await this.$refs.tagsManager.submit(res.monitorID);
-
-                        // Start the new parent monitor after edit is done
-                        if (createdNewParent) {
-                            await this.startParentGroupMonitor();
+                        if (generation !== this.requestGeneration) {
+                            return;
                         }
                         this.processing = false;
                         this.$router.push("/dashboard/" + res.monitorID);
@@ -2919,24 +2934,25 @@ message HealthCheckResponse {
                     this.$root.toastRes(res);
                 });
             } else {
-                await this.$refs.tagsManager.submit(this.monitor.id);
+                const tagsManager = this.$refs.tagsManager;
+                const monitorID = this.monitor.id;
 
-                this.$root.getSocket().emit("editMonitor", this.monitor, (res) => {
-                    this.processing = false;
+                this.$root.getSocket().emit("editMonitor", this.monitor, async (res) => {
+                    // Tags go after the monitor, so that a rejected edit stores nothing
+                    if (res.ok) {
+                        await tagsManager.submit(monitorID);
+                    }
                     this.$root.toastRes(res);
-                    this.init();
-
-                    // Start the new parent monitor after edit is done
-                    if (createdNewParent) {
-                        this.startParentGroupMonitor();
+                    if (generation !== this.requestGeneration) {
+                        return;
+                    }
+                    this.processing = false;
+                    // A rejected edit keeps what the user typed
+                    if (res.ok) {
+                        this.init();
                     }
                 });
             }
-        },
-
-        async startParentGroupMonitor() {
-            await sleep(2000);
-            await this.$root.getSocket().emit("resumeMonitor", this.monitor.parent, () => {});
         },
 
         /**

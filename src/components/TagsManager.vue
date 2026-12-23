@@ -449,7 +449,7 @@ export default {
         /**
          * Add a tag asynchronously
          * @param {object} newTag Object representing new tag to add
-         * @returns {Promise<void>}
+         * @returns {Promise<{ ok: boolean, msg?: string, tag?: { id: number } }>} Server reply
          */
         addTagAsync(newTag) {
             return new Promise((resolve) => {
@@ -461,7 +461,7 @@ export default {
          * @param {number} tagId ID of tag to add
          * @param {number} monitorId ID of monitor to add tag to
          * @param {string} value Value of tag
-         * @returns {Promise<void>}
+         * @returns {Promise<{ ok: boolean, msg?: string }>} Server reply
          */
         addMonitorTagAsync(tagId, monitorId, value) {
             return new Promise((resolve) => {
@@ -473,7 +473,7 @@ export default {
          * @param {number} tagId ID of tag to remove
          * @param {number} monitorId ID of monitor to remove tag from
          * @param {string} value Value of tag
-         * @returns {Promise<void>}
+         * @returns {Promise<{ ok: boolean, msg?: string }>} Server reply
          */
         deleteMonitorTagAsync(tagId, monitorId, value) {
             return new Promise((resolve) => {
@@ -490,7 +490,7 @@ export default {
             }
         },
         /**
-         * Submit the form data
+         * Submit the form data. A change is dropped once it is stored, and a failed one does not stop the others.
          * @param {number} monitorId ID of monitor this change affects
          * @returns {Promise<void>}
          */
@@ -499,70 +499,46 @@ export default {
             this.processing = true;
 
             for (const newTag of this.newTags) {
-                let tagId;
-                if (newTag.id == null) {
+                let tagId = newTag.id;
+                if (tagId == null) {
                     // Create a New Tag
-                    let newTagResult;
-                    await this.addTagAsync(newTag).then((res) => {
-                        if (!res.ok) {
-                            this.appStore.toastError(res.msg);
-                            newTagResult = false;
-                        }
-                        newTagResult = res.tag;
-                    });
-                    if (!newTagResult) {
-                        // abort
-                        this.processing = false;
-                        return;
+                    const created = await this.addTagAsync(newTag);
+                    if (!created.ok || !created.tag) {
+                        this.appStore.toastError(created.msg);
+                        continue;
                     }
-                    tagId = newTagResult.id;
+                    tagId = created.tag.id;
                     // Assign the new ID to the tags of the same name & color
                     this.newTags.forEach((tag) => {
                         if (tag.name === newTag.name && tag.color === newTag.color) {
-                            tag.id = newTagResult.id;
+                            tag.id = tagId;
                         }
                     });
-                } else {
-                    tagId = newTag.id;
                 }
 
-                let newMonitorTagResult;
                 // Assign tag to monitor
-                await this.addMonitorTagAsync(tagId, monitorId, newTag.value).then((res) => {
-                    if (!res.ok) {
-                        this.appStore.toastError(res.msg);
-                        newMonitorTagResult = false;
-                    }
-                    newMonitorTagResult = true;
-                });
-                if (!newMonitorTagResult) {
-                    // abort
-                    this.processing = false;
-                    return;
+                const assigned = await this.addMonitorTagAsync(tagId, monitorId, newTag.value);
+                if (!assigned.ok) {
+                    this.appStore.toastError(assigned.msg);
+                    continue;
                 }
+                this.newTags = this.newTags.filter((tag) => tag !== newTag);
             }
 
             for (const deleteTag of this.deleteTags) {
-                let deleteMonitorTagResult;
-                await this.deleteMonitorTagAsync(deleteTag.tag_id, deleteTag.monitor_id, deleteTag.value).then(
-                    (res) => {
-                        if (!res.ok) {
-                            this.appStore.toastError(res.msg);
-                            deleteMonitorTagResult = false;
-                        }
-                        deleteMonitorTagResult = true;
-                    }
+                const deleted = await this.deleteMonitorTagAsync(
+                    deleteTag.tag_id,
+                    deleteTag.monitor_id,
+                    deleteTag.value
                 );
-                if (!deleteMonitorTagResult) {
-                    // abort
-                    this.processing = false;
-                    return;
+                if (!deleted.ok) {
+                    this.appStore.toastError(deleted.msg);
+                    continue;
                 }
+                this.deleteTags = this.deleteTags.filter((tag) => tag !== deleteTag);
             }
 
             this.getExistingTags();
-            this.newTags = [];
-            this.deleteTags = [];
             this.processing = false;
         },
         /**
