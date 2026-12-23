@@ -2,6 +2,7 @@
 
 import { log } from "@/server/logger";
 import { sendInfo } from "@/server/client";
+import { assertPushExampleType } from "@/server/push-examples";
 import { checkLogin } from "@/server/socket-auth";
 import fs from "fs";
 import path from "path";
@@ -103,6 +104,7 @@ export const generalSocketHandler = (socket, server, settings, versionChecker) =
     socket.on("getPushExample", async (type, callback) => {
         try {
             checkLogin(socket);
+            assertPushExampleType(type);
             const filename = path.join(pushExamplesDir, type + ".json");
             const content = await fsAsync.readFile(filename, "utf8");
             callback({
