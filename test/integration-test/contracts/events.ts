@@ -113,6 +113,7 @@ export const sessionEvents = {
     getPushExampleList: { args: [], denied: notLoggedIn },
     getSettings: { args: [], denied: notLoggedIn },
     getTags: { args: [], denied: notLoggedIn },
+    getWebpushVapidPublicKey: { args: [], denied: notLoggedIn },
     initServerTimezone: { args: ["Asia/Tokyo"], denied: null },
     monitorImportantHeartbeatListCount: { args: [1], denied: notLoggedIn },
     monitorImportantHeartbeatListPaged: { args: [1, 0, 10], denied: notLoggedIn },
@@ -133,14 +134,7 @@ export const sessionEvents = {
 } satisfies Record<string, SessionEvent>;
 
 /** Events that work without a login. */
-export const openEvents = [
-    "getWebpushVapidPublicKey",
-    "login",
-    "loginByToken",
-    "logout",
-    "needSetup",
-    "setup",
-] as const;
+export const openEvents = ["login", "loginByToken", "logout", "needSetup", "setup"] as const;
 
 /** Events that the server sends to a browser. */
 export const serverEvents = [

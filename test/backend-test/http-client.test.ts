@@ -316,7 +316,11 @@ describe("fetch HTTP client", () => {
     });
 
     test("converts POST to GET when following 303 redirects", async () => {
-        const res = await httpClient.post(`${baseUrl}/post-redirect`, { hello: "world" });
+        const res = await httpClient.request({
+            method: "POST",
+            url: `${baseUrl}/post-redirect`,
+            data: { hello: "world" },
+        });
 
         expect(res.status).toBe(200);
         expect(res.data).toEqual({ method: "GET" });

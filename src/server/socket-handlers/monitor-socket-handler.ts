@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { belongsToOtherAccount } from "@/server/account-ownership";
 import type { OwnedTable } from "@/server/account-ownership";
+import { isHttpUrl } from "@/server/http-client";
 import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import jwt from "@/server/jwt";
 import { log } from "@/server/logger";
@@ -30,6 +31,26 @@ type MonitorPayload = Record<string, unknown> & {
 };
 
 type MonitorAction = (userID: number | null, monitorID: number) => Promise<void>;
+
+const HTTP_URL_MONITOR_TYPES = new Set(["http", "keyword", "json-query"]);
+
+function hasHttpUrl(value: unknown): boolean {
+    const url = typeof value === "string" ? URL.parse(value) : null;
+    return url !== null && isHttpUrl(url);
+}
+
+function validateMonitorUrl(monitor: MonitorPayload): void {
+    if (HTTP_URL_MONITOR_TYPES.has(monitor.type) && !hasHttpUrl(monitor.url)) {
+        throw new Error("Monitor URL must use HTTP or HTTPS");
+    }
+    if (
+        monitor.type === "rabbitmq" &&
+        Array.isArray(monitor.rabbitmqNodes) &&
+        !monitor.rabbitmqNodes.every(hasHttpUrl)
+    ) {
+        throw new Error("RabbitMQ node URLs must use HTTP or HTTPS");
+    }
+}
 
 /**
  * Whether the account may use a row. A missing row counts as one of another account: that account could create it
@@ -139,6 +160,7 @@ export function monitorSocketHandler(
     socket.on("add", async (monitor: MonitorPayload, callback: MonitorAck) => {
         try {
             checkLogin(socket);
+            validateMonitorUrl(monitor);
             await checkReferences(store, monitor, socket.userID, null);
             await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, socket.userID, monitor.ignoreTls);
             let model = store.createModel("monitor") as StoredModel<Monitor>;
@@ -232,6 +254,7 @@ export function monitorSocketHandler(
                 if (model.user_id !== socket.userID) {
                     throw new Error("Permission denied.");
                 }
+                validateMonitorUrl(monitor);
                 await checkReferences(store, monitor, socket.userID, monitorID);
                 await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, socket.userID, monitor.ignoreTls);
 

@@ -1,9 +1,49 @@
-// @ts-nocheck
+import { redactHttpErrorUrls } from "@/server/http-error-url";
+
+type ClientDefaults = {
+    timeout: number;
+    headers: Record<string, string>;
+};
+
+const UNSUPPORTED_OPTIONS = ["httpAgent", "httpsAgent", "transport", "agent"] as const;
+
+type TransportOptions = Pick<BunFetchRequestInit, "proxy" | "tls">;
+
+type HttpClientOptions = Partial<ClientDefaults> &
+    TransportOptions &
+    // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- These options are only refused, never read, until #117 owns the outgoing client.
+    Partial<Record<(typeof UNSUPPORTED_OPTIONS)[number], unknown>> & {
+        url?: string;
+        baseURL?: string;
+        // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Callers pass any value and it is sent as text, until #117 owns the outgoing client.
+        params?: Record<string, unknown>;
+        method?: string;
+        accept?: string;
+        body?: unknown;
+        data?: unknown;
+        signal?: AbortSignal | null;
+        socketPath?: string;
+        cert?: Bun.TLSOptions["cert"];
+        key?: Bun.TLSOptions["key"];
+        ca?: Bun.TLSOptions["ca"];
+        rejectUnauthorized?: boolean;
+        maxRedirects?: number;
+        validateStatus?: (status: number) => boolean;
+    };
+
+type HttpClientResponse = {
+    data: unknown;
+    status: number;
+    statusText: string;
+    headers: Headers;
+    url: string;
+    request: null;
+};
 
 // oxlint-disable-next-line iglo/no-global-state -- Client-wide defaults, until #117 owns the outgoing client.
-const defaultOptions = { timeout: 300_000, headers: {} };
+const defaultOptions: ClientDefaults = { timeout: 300_000, headers: {} };
 
-function setDefaults(options = {}) {
+function setDefaults(options: Partial<ClientDefaults> = {}) {
     if (options.timeout !== undefined) {
         defaultOptions.timeout = options.timeout;
     }
@@ -13,47 +53,61 @@ function setDefaults(options = {}) {
 }
 
 class HttpClientError extends Error {
-    constructor(message, response = null, code = null) {
+    constructor(
+        message: string,
+        readonly response: HttpClientResponse | null = null,
+        readonly code: string | null = null
+    ) {
         super(message);
         this.name = "HttpClientError";
-        this.response = response;
-        this.code = code;
     }
 }
 
-function appendParams(url, params) {
-    if (!params) {
-        return url;
+export function isHttpUrl(url: URL): boolean {
+    return url.protocol === "http:" || url.protocol === "https:";
+}
+
+// "myhost:8080/path" parses as a URL with the scheme "myhost:". Treat it as an HTTP address, except for
+// names that are schemes themselves.
+const HOST_AND_PORT = /^\s*([\w.-]+):\d+(?=[/?#]|\s*$)/;
+const RESERVED_SCHEMES = new Set([
+    "about",
+    "blob",
+    "data",
+    "file",
+    "ftp",
+    "http",
+    "https",
+    "javascript",
+    "s3",
+    "ws",
+    "wss",
+]);
+
+function addDefaultScheme(input: string): string {
+    const name = HOST_AND_PORT.exec(input)?.[1].toLowerCase();
+    return name && !RESERVED_SCHEMES.has(name) ? `http://${input.trim()}` : input;
+}
+
+function resolveRequestUrl(options: HttpClientOptions): URL {
+    const input = addDefaultScheme(options.url || options.baseURL || "");
+    const url = URL.parse(input, options.baseURL);
+    if (!url || !isHttpUrl(url)) {
+        throw new HttpClientError("Request URL must use HTTP or HTTPS", null, "ERR_INVALID_HTTP_URL");
     }
-    const parsed = new URL(url);
-    for (const [key, value] of Object.entries(params)) {
+    for (const [key, value] of Object.entries(options.params ?? {})) {
         if (value !== undefined && value !== null) {
-            parsed.searchParams.set(key, value);
+            url.searchParams.set(key, String(value));
         }
     }
-    return parsed.toString();
+    return url;
 }
 
-function resolveRequestUrl(options) {
-    let url = options.url ?? "";
-
-    if (options.baseURL && url && !/^https?:\/\//.test(url)) {
-        url = new URL(url, options.baseURL).toString();
-    } else if (options.baseURL && !url) {
-        url = options.baseURL;
+function normalizeBody(body: unknown, headers: Headers): RequestInit["body"] {
+    if (body === null || body === undefined) {
+        return undefined;
     }
-
-    return appendParams(url, options.params);
-}
-
-function normalizeBody(body, headers) {
-    if (
-        body === undefined ||
-        body === null ||
-        typeof body === "string" ||
-        body instanceof URLSearchParams ||
-        body instanceof FormData
-    ) {
+    if (typeof body === "string" || body instanceof URLSearchParams || body instanceof FormData) {
         return body;
     }
 
@@ -65,10 +119,12 @@ function normalizeBody(body, headers) {
         return JSON.stringify(body);
     }
 
-    return body;
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `fetch` checks what callers without types pass, until #117 owns the outgoing client.
+    return body as RequestInit["body"];
 }
 
-async function readResponse(response) {
+// oxlint-disable-next-line quality/no-unknown-returns -- Every caller expects another shape, until #117 owns the outgoing client.
+async function readResponse(response: Response): Promise<unknown> {
     const text = await response.text();
     const contentType = response.headers.get("content-type") || "";
 
@@ -83,7 +139,7 @@ async function readResponse(response) {
     return text;
 }
 
-function timeoutSignal(timeout) {
+function timeoutSignal(timeout: number) {
     if (!timeout || timeout <= 0) {
         return null;
     }
@@ -95,9 +151,7 @@ function timeoutSignal(timeout) {
     return controller.signal;
 }
 
-const UNSUPPORTED_OPTIONS = ["httpAgent", "httpsAgent", "transport", "agent"];
-
-function assertSupportedOptions(options) {
+function assertSupportedOptions(options: HttpClientOptions) {
     for (const option of UNSUPPORTED_OPTIONS) {
         if (options[option] !== undefined) {
             throw new HttpClientError(
@@ -109,8 +163,8 @@ function assertSupportedOptions(options) {
     }
 }
 
-function buildFetchTransportOptions(options) {
-    const fetchOptions = {};
+function buildFetchTransportOptions(options: HttpClientOptions) {
+    const fetchOptions: Pick<BunFetchRequestInit, "unix" | "proxy" | "tls"> = {};
 
     if (options.socketPath) {
         fetchOptions.unix = options.socketPath;
@@ -139,84 +193,176 @@ function buildFetchTransportOptions(options) {
 }
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
-const DROP_BODY_ON_REDIRECT = new Set([301, 302, 303]);
+const NATIVE_REDIRECT_LIMIT = 126; // Last redirect count followed by Bun 1.5.0.
+// Apps Script serves the output of a processed request from a second origin.
+// https://developers.google.com/apps-script/guides/content#redirects
+const APPS_SCRIPT_ORIGIN = "https://script.google.com";
+const APPS_SCRIPT_RESULT_ORIGIN = "https://script.googleusercontent.com";
+const ORIGIN_CREDENTIAL_HEADERS = ["Authorization", "Cookie", "Proxy-Authorization"];
 
-async function fetchWithRedirects(url, init, maxRedirects) {
+async function fetchWithRedirects(
+    url: URL,
+    init: BunFetchRequestInit & { method: string; headers: Headers },
+    crossOriginHeaders: Headers,
+    maxRedirects: number | undefined,
+    isNotification: boolean
+) {
     let { method, headers, body, signal, ...transport } = init;
+    const limit = maxRedirects ?? NATIVE_REDIRECT_LIMIT;
+    let crossedOrigin = false;
+    let isAppsScriptResult = false;
 
-    for (let redirects = 0; redirects <= maxRedirects; redirects++) {
-        const response = await fetch(url, {
-            method,
-            headers,
-            body: method === "GET" || method === "HEAD" ? undefined : body,
-            signal,
-            redirect: "manual",
-            ...transport,
-        });
-
+    for (let redirects = 0; redirects <= limit; redirects++) {
+        const response = await fetch(url, { method, headers, body, signal, redirect: "manual", ...transport });
         if (!REDIRECT_STATUSES.has(response.status)) {
             return response;
         }
 
+        if (isAppsScriptResult) {
+            throw new HttpClientError(
+                "Apps Script redirected instead of returning a result. Check who has access to the web app.",
+                null,
+                "ERR_UNEXPECTED_REDIRECT"
+            );
+        }
+
         const location = response.headers.get("location");
-        if (!location || redirects === maxRedirects) {
+        if (!location && maxRedirects === undefined) {
+            return response;
+        }
+        await response.body?.cancel().catch(() => undefined);
+        if (!location || redirects === limit) {
+            if (maxRedirects === undefined) {
+                throw Object.assign(
+                    new TypeError(
+                        "TooManyRedirects: The response redirected too many times. For more information, pass `verbose: true` in the second argument to fetch()"
+                    ),
+                    { code: "TooManyRedirects" }
+                );
+            }
             throw new HttpClientError("max redirects exceeded", null, "ERR_FR_TOO_MANY_REDIRECTS");
         }
 
-        if (DROP_BODY_ON_REDIRECT.has(response.status) && method !== "GET" && method !== "HEAD") {
+        const target = URL.parse(location, url);
+        if (!target) {
+            throw new HttpClientError("Invalid redirect URL", null, "ERR_INVALID_REDIRECT");
+        }
+        if (!isHttpUrl(target)) {
+            throw new HttpClientError("Redirect URL must use HTTP or HTTPS", null, "ERR_INVALID_REDIRECT");
+        }
+
+        if (
+            method !== "GET" &&
+            method !== "HEAD" &&
+            (response.status === 303 ||
+                ((response.status === 301 || response.status === 302) &&
+                    (maxRedirects !== undefined || method === "POST")))
+        ) {
+            isAppsScriptResult =
+                isNotification &&
+                response.status === 302 &&
+                url.origin === APPS_SCRIPT_ORIGIN &&
+                target.origin === APPS_SCRIPT_RESULT_ORIGIN;
+            if (isNotification && !isAppsScriptResult) {
+                throw new HttpClientError(
+                    `The endpoint redirected the ${method} to a GET. Use the final URL.`,
+                    null,
+                    "ERR_REDIRECT_TO_GET"
+                );
+            }
             method = "GET";
             body = undefined;
-            for (const header of ["Content-Type", "content-type", "Content-Length", "content-length"]) {
-                headers.delete(header);
+            headers.delete("Content-Type");
+            headers.delete("Content-Length");
+            if (maxRedirects === undefined) {
+                for (const header of [
+                    "Content-Encoding",
+                    "Content-Language",
+                    "Content-Location",
+                    "Transfer-Encoding",
+                ]) {
+                    headers.delete(header);
+                }
             }
         }
 
-        url = new URL(location, url).toString();
+        if (target.origin !== url.origin) {
+            if (body !== null && body !== undefined && body !== "") {
+                throw new HttpClientError(
+                    "Cross-origin redirect would resend the request body",
+                    null,
+                    "ERR_CROSS_ORIGIN_REDIRECT_BODY"
+                );
+            }
+            if (body === "") {
+                body = undefined;
+            }
+            crossedOrigin = true;
+            headers = crossOriginHeaders;
+            if (transport.tls) {
+                delete transport.tls.cert;
+                delete transport.tls.key;
+                delete transport.tls.passphrase;
+            }
+        }
+        if (crossedOrigin && (target.username || target.password)) {
+            target.username = "";
+            target.password = "";
+        }
+        url = target;
     }
+
+    throw new HttpClientError("max redirects exceeded", null, "ERR_FR_TOO_MANY_REDIRECTS");
 }
 
-async function request(options) {
+async function send(options: HttpClientOptions, isNotification: boolean): Promise<HttpClientResponse> {
     assertSupportedOptions(options);
 
     const method = (options.method || "GET").toUpperCase();
-    const headers = new Headers({ ...defaultOptions.headers, ...(options.headers || {}) });
+    const defaults = {
+        ...defaultOptions.headers,
+        ...(options.accept ? { Accept: options.accept } : {}),
+    };
+    const headers = new Headers({ ...defaults, ...options.headers });
+    const crossOriginHeaders = new Headers(defaults);
+    for (const name of Object.keys(options.headers ?? {})) {
+        if (name.toLowerCase() !== "user-agent") {
+            crossOriginHeaders.delete(name);
+        }
+    }
+    for (const name of ORIGIN_CREDENTIAL_HEADERS) {
+        crossOriginHeaders.delete(name);
+    }
     const url = resolveRequestUrl(options);
-    const body = normalizeBody(options.data ?? options.body, headers);
+    const normalizedBody = normalizeBody(options.data ?? options.body, headers);
     const timeout = options.timeout ?? defaultOptions.timeout;
     const signal = options.signal || timeoutSignal(timeout);
     const transport = buildFetchTransportOptions(options);
-    const requestBody = method === "GET" || method === "HEAD" ? undefined : body;
+    const body = method === "GET" || method === "HEAD" ? undefined : normalizedBody;
+    const maxRedirects = Number.isInteger(options.maxRedirects) ? options.maxRedirects : undefined;
 
-    let response;
+    let response: Response;
+    let data: unknown;
     try {
-        if (Number.isInteger(options.maxRedirects)) {
-            response = await fetchWithRedirects(
-                url,
-                { method, headers, body, signal, ...transport },
-                options.maxRedirects
-            );
-        } else {
-            response = await fetch(url, {
-                method,
-                headers,
-                body: requestBody,
-                signal,
-                redirect: "follow",
-                ...transport,
-            });
-        }
+        response = await fetchWithRedirects(
+            url,
+            { method, headers, body, signal, ...transport },
+            crossOriginHeaders,
+            maxRedirects,
+            isNotification
+        );
+        data = await readResponse(response);
     } catch (error) {
         if (error instanceof HttpClientError) {
             throw error;
         }
-        if (error.name === "AbortError" || error.name === "TimeoutError") {
+        if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
             throw new HttpClientError(`timeout of ${timeout}ms exceeded`, null, "ECONNABORTED");
         }
-        throw error;
+        throw error instanceof Error ? redactHttpErrorUrls(error, !isNotification) : error;
     }
 
-    const data = await readResponse(response);
-    const result = {
+    const result: HttpClientResponse = {
         data,
         status: response.status,
         statusText: response.statusText,
@@ -233,21 +379,29 @@ async function request(options) {
     return result;
 }
 
-const verb =
-    (method) =>
-    (url, data, options = {}) =>
-        request({ ...options, url, ...(data !== undefined ? { data } : {}), method });
+const request = (options: HttpClientOptions) => send(options, false);
 
-const get = (url, options = {}) => request({ ...options, url, method: "GET" });
+// Callers without types pass a stored setting of any kind. `resolveRequestUrl` refuses what is not a URL.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Parsed on use, until #117 rewrites the providers.
+const untypedUrl = (url: unknown) => url as string;
+
+// For notification providers: a redirect must not drop the payload, and errors omit URL paths, which often
+// contain a token. Monitors that report on a user's URL call request().
+const verb =
+    (method: string) =>
+    (url: unknown, data?: unknown, options: HttpClientOptions = {}) =>
+        send({ ...options, url: untypedUrl(url), ...(data !== undefined ? { data } : {}), method }, true);
+
+const get = (url: unknown, options: HttpClientOptions = {}) =>
+    send({ ...options, url: untypedUrl(url), method: "GET" }, true);
 const post = verb("POST");
 const put = verb("PUT");
 
-function isCancel(error) {
-    return (
-        error?.name === "AbortError" ||
-        (error instanceof HttpClientError && error.code === "ECONNABORTED") ||
-        error?.code === "ECONNABORTED"
-    );
+function isCancel(error: unknown) {
+    if (typeof error !== "object" || error === null) {
+        return false;
+    }
+    return ("name" in error && error.name === "AbortError") || ("code" in error && error.code === "ECONNABORTED");
 }
 
 export { HttpClientError, request, get, post, put, isCancel, setDefaults };

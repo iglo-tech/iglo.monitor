@@ -1,3 +1,5 @@
+import { redactHttpErrorUrls } from "@/server/http-error-url";
+
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 function formValue(value) {
@@ -98,10 +100,12 @@ export async function getOAuthClientCredentialsToken(
         });
         body = await response.text();
     } catch (error) {
-        if (controller.signal.aborted) {
-            throw new Error(`OAuth token request timed out after ${timeoutMs}ms`, { cause: error });
-        }
-        throw new Error(`OAuth token request failed: ${error.message}`, { cause: error });
+        const redacted = redactHttpErrorUrls(error, true);
+        const message = controller.signal.aborted
+            ? `OAuth token request timed out after ${timeoutMs}ms`
+            : `OAuth token request failed: ${redacted.message}`;
+        // oxlint-disable-next-line preserve-caught-error -- The caught error may contain the credentials of the URL.
+        throw new Error(message, { cause: redacted });
     } finally {
         clearTimeout(timeoutId);
     }
