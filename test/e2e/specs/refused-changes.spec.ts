@@ -73,6 +73,9 @@ async function addRemoteBrowser(page: Page) {
     await modal.locator("#remote-browser-url").fill("ws://127.0.0.1:9");
     await modal.getByRole("button", { name: "Save" }).click();
     await expect(modal).toBeHidden();
+    // Saving the monitor shows the same message.
+    await page.getByText("Saved.").click();
+    await expect(page.getByText("Saved.")).toHaveCount(0);
     await page.locator(`${remoteBrowserField} select`).selectOption({ label: "New browser" });
 }
 
