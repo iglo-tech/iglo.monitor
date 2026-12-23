@@ -249,6 +249,7 @@ export function settingsSocketHandler(
 
     socket.on("getWebpushVapidPublicKey", async (callback: SettingsAck) => {
         try {
+            checkLogin(socket);
             const publicVapidKey = await getWebpushVapidPublicKey(settings);
 
             callback({
