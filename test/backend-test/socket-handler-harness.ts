@@ -138,7 +138,7 @@ export async function createSocketHandlers() {
             return request("loginByToken", token);
         }
 
-        return { socket, received, request, loginAs };
+        return { socket, received, request, loginAs, close: () => ws.close() };
     }
 
     return {
