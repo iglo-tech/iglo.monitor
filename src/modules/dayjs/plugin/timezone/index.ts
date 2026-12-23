@@ -19,7 +19,7 @@ type Zoned = Dayjs & {
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
 function getFormatter(timezone: string | undefined, timeZoneName: "short" | "long" = "short") {
-    const key = `${timezone}|${timeZoneName}`;
+    const key = JSON.stringify([timezone, timeZoneName]);
     const cached = formatters.get(key);
     if (cached) {
         return cached;

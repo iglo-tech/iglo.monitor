@@ -102,6 +102,11 @@ describe.each(["UTC", "Europe/Warsaw", "Europe/London", "America/New_York"])("on
     });
 });
 
+test('the text "undefined" is not taken for the zone of the host', () => {
+    dayjs().tz();
+    expect(() => dayjs().tz("undefined")).toThrow(RangeError);
+});
+
 test("invalid input is refused or stays invalid", () => {
     expect(() => dayjs().tz("Mars/Base")).toThrow(RangeError);
     expect(dayjs("nonsense").tz("Asia/Tokyo").isValid()).toBe(false);
