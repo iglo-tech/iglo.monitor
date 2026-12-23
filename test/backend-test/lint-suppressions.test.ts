@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { suppressionErrors } from "../../scripts/lint/suppressions";
 
 const script = path.resolve(import.meta.dirname, "../../scripts/lint/suppressions.ts");
 const BASELINE = "scripts/lint/baseline.json";
@@ -30,10 +31,19 @@ function commit(message: string) {
     return git("rev-parse", "HEAD");
 }
 
-function check(cwd = repo, env: Record<string, string> = {}) {
-    // CI sets both of these for the run of the gate itself.
-    const inherited = { ...process.env, GITHUB_REF: undefined, TYPECHECK_MAIN_BEFORE: undefined };
-    const result = Bun.spawnSync([process.execPath, script], { cwd, env: { ...inherited, ...env } });
+/** CI sets both variables for the run of the gate itself. */
+function environment(env: Record<string, string>) {
+    return { ...process.env, GITHUB_REF: undefined, TYPECHECK_MAIN_BEFORE: undefined, ...env };
+}
+
+/** The problems that the check finds. This process has loaded TypeScript and the Vue compiler already. */
+async function check(directory = repo, env: Record<string, string> = {}) {
+    return (await suppressionErrors(directory, environment(env))).join("\n");
+}
+
+/** Runs the check as `bun run lint` does. Each start loads TypeScript and the Vue compiler. */
+function checkFromCommandLine(env: Record<string, string> = {}) {
+    const result = Bun.spawnSync([process.execPath, script], { cwd: repo, env: environment(env) });
     return { exitCode: result.exitCode, stderr: result.stderr.toString() };
 }
 
@@ -58,92 +68,88 @@ function onMain() {
     git("update-ref", "refs/remotes/origin/main", "HEAD");
 }
 
-test("allows a shrinking baseline and rejects a new exemption", () => {
+test("passes on the command line", () => {
+    expect(checkFromCommandLine()).toEqual({ exitCode: 0, stderr: "" });
+}, 30_000);
+
+test("fails on the command line, with the previous tip of main from the environment", () => {
+    onMain();
+    expect(checkFromCommandLine({ TYPECHECK_MAIN_BEFORE: "1".repeat(40) })).toEqual({
+        exitCode: 1,
+        stderr: `TYPECHECK_MAIN_BEFORE names an unavailable commit (${"1".repeat(40)}). Fetch the previous main tip.\n`,
+    });
+}, 30_000);
+
+test("allows a shrinking baseline and rejects a new exemption", async () => {
     baseline(["a.ts"]);
-    expect(check().exitCode).toBe(0);
+    expect(await check()).toBe("");
 
     baseline(["a.ts", "new.ts"]);
-    const added = check();
-    expect(added.exitCode).toBe(1);
-    expect(added.stderr).toContain("new exemption eqeqeq in new.ts");
+    expect(await check()).toContain("new exemption eqeqeq in new.ts");
 });
 
-test("rejects a baseline entry with an empty reason", () => {
+test("rejects a baseline entry with an empty reason", async () => {
     baseline(["a.ts"], " ");
-    const empty = check();
-    expect(empty.exitCode).toBe(1);
-    expect(empty.stderr).toContain("eqeqeq needs a reason");
+    expect(await check()).toContain("eqeqeq needs a reason");
 });
 
-test("rejects a shallow checkout that cannot show the parent commit", () => {
+test("rejects a shallow checkout that cannot show the parent commit", async () => {
     baseline(["a.ts", "b.ts", "new.ts"]);
     commit("addition");
     onMain();
     const shallow = path.join(root, "shallow");
     git("clone", "-q", "--depth", "1", `file://${repo}`, shallow);
-    const result = check(shallow);
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain("The parent of HEAD is missing");
+    expect(await check(shallow)).toContain("The parent of HEAD is missing");
 });
 
-test("compares a push to main with the previous tip", () => {
+test("compares a push to main with the previous tip", async () => {
     const before = git("rev-parse", "HEAD");
     baseline(["a.ts", "b.ts", "new.ts"]);
     commit("addition");
     commit("unrelated");
     onMain();
-    const result = check(repo, { TYPECHECK_MAIN_BEFORE: before });
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain("new exemption eqeqeq in new.ts");
+    expect(await check(repo, { TYPECHECK_MAIN_BEFORE: before })).toContain("new exemption eqeqeq in new.ts");
 });
 
-test("fails when the previous tip of main is unavailable", () => {
+test("fails when the previous tip of main is unavailable", async () => {
     onMain();
-    const result = check(repo, { TYPECHECK_MAIN_BEFORE: "1".repeat(40) });
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain("unavailable commit");
+    expect(await check(repo, { TYPECHECK_MAIN_BEFORE: "1".repeat(40) })).toContain("unavailable commit");
 });
 
-test("accepts the push to main that introduces the baseline", () => {
+test("accepts the push to main that introduces the baseline", async () => {
     fs.rmSync(path.join(repo, BASELINE));
     const before = commit("no baseline yet");
     baseline(["a.ts"]);
     commit("introduce the baseline");
     onMain();
-    expect(check(repo, { TYPECHECK_MAIN_BEFORE: before }).exitCode).toBe(0);
+    expect(await check(repo, { TYPECHECK_MAIN_BEFORE: before })).toBe("");
 });
 
-test("accepts a disable comment that carries its own reason", () => {
+test("accepts a disable comment that carries its own reason", async () => {
     write("a.ts", "// eslint-disable-next-line eqeqeq -- the env value is a string\n");
     write("b.ts", "/*\n eslint-disable eqeqeq\n -- generated file\n */\n");
-    expect(check().exitCode).toBe(0);
+    expect(await check()).toBe("");
 });
 
-test("rejects a disable directive in a multi-line block comment", () => {
+test("rejects a disable directive in a multi-line block comment", async () => {
     write("a.ts", "/*\n eslint-disable typescript/no-explicit-any\n*/\nexport type Bad = any;\n");
-    const result = check();
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain("a.ts:1:");
+    expect(await check()).toContain("a.ts:1:");
 });
 
-test("rejects one in a Vue script block, at its line in the file", () => {
+test("rejects one in a Vue script block, at its line in the file", async () => {
     write(
         "A.vue",
         '<template>\n    <div></div>\n</template>\n<script setup lang="ts">\n/*\n oxlint-disable\n*/\n</script>\n'
     );
-    const result = check();
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain("A.vue:5:");
+    expect(await check()).toContain("A.vue:5:");
 });
 
-test("does not take the reason from another comment", () => {
+test("does not take the reason from another comment", async () => {
     write("a.ts", "export const a = 1; /* eslint-disable eqeqeq */ // -- unrelated\n");
-    const result = check();
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain("a.ts:1:");
+    expect(await check()).toContain("a.ts:1:");
 });
 
-test("does not read a string or a template literal as a comment", () => {
+test("does not read a string or a template literal as a comment", async () => {
     write("a.ts", 'export const a = "// eslint-disable";\nexport const b = `/* oxlint-disable */ ${a}`;\n');
-    expect(check().exitCode).toBe(0);
+    expect(await check()).toBe("");
 });

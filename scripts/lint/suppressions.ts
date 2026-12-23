@@ -2,6 +2,7 @@
  * Keeps lint suppressions honest. The baseline may not gain an entry that main lacks, every entry
  * needs a reason, and so does every inline disable comment. Run from the repository root.
  */
+import path from "node:path";
 import { parse } from "@vue/compiler-sfc";
 import ts from "typescript";
 
@@ -10,10 +11,15 @@ const BASELINE = "scripts/lint/baseline.json";
 const DIRECTIVE = /^(?:eslint|oxlint)-disable/;
 const REASON = /\s--\s+\S/;
 
-function git(...args: Array<string>) {
-    const result = Bun.spawnSync(["git", ...args], { stdout: "pipe", stderr: "pipe" });
-    return { ok: result.exitCode === 0, stdout: result.stdout.toString() };
+/** Runs Git in the repository to check. */
+function gitIn(root: string) {
+    return (...args: Array<string>) => {
+        const result = Bun.spawnSync(["git", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
+        return { ok: result.exitCode === 0, stdout: result.stdout.toString() };
+    };
 }
+
+type Git = ReturnType<typeof gitIn>;
 
 function rules(json: string) {
     const baseline: unknown = JSON.parse(json);
@@ -46,7 +52,7 @@ function unexplainedEntries(json: string) {
 }
 
 /** The commits whose baseline the current one must not exceed, chosen as the typecheck ratchet does. */
-function ceilingCommits() {
+function ceilingCommits(git: Git, env: NodeJS.ProcessEnv) {
     const fork = git("merge-base", "HEAD", "origin/main");
     if (!fork.ok) {
         return {
@@ -56,8 +62,7 @@ function ceilingCommits() {
     }
     const commits = [fork.stdout.trim()];
     const errors: Array<string> = [];
-    const onMain =
-        git("branch", "--show-current").stdout.trim() === "main" || process.env.GITHUB_REF === "refs/heads/main";
+    const onMain = git("branch", "--show-current").stdout.trim() === "main" || env.GITHUB_REF === "refs/heads/main";
     // On main the fork point is HEAD itself, so earlier commits are the ceilings.
     if (onMain || commits[0] === git("rev-parse", "HEAD").stdout.trim()) {
         if (git("rev-parse", "--verify", "HEAD^1").ok) {
@@ -66,7 +71,7 @@ function ceilingCommits() {
             errors.push("The parent of HEAD is missing. Fetch the history before verifying.");
         }
     }
-    const before = process.env.TYPECHECK_MAIN_BEFORE;
+    const before = env.TYPECHECK_MAIN_BEFORE;
     if (onMain && before && before !== "0".repeat(40)) {
         if (git("cat-file", "-e", `${before}^{commit}`).ok) {
             commits.push(before);
@@ -77,10 +82,10 @@ function ceilingCommits() {
     return { commits, errors };
 }
 
-async function baselineFindings() {
-    const file = Bun.file(BASELINE);
+async function baselineFindings(root: string, git: Git, env: NodeJS.ProcessEnv) {
+    const file = Bun.file(path.join(root, BASELINE));
     const json = (await file.exists()) ? await file.text() : "{}";
-    const { commits, errors } = ceilingCommits();
+    const { commits, errors } = ceilingCommits(git, env);
     const current = [...exemptions(json)];
     const added = commits.flatMap((commit) => {
         const listed = git("ls-tree", "--name-only", commit, "--", BASELINE);
@@ -138,7 +143,7 @@ function scripts(name: string, source: string) {
     );
 }
 
-async function unexplainedDisables() {
+async function unexplainedDisables(root: string, git: Git) {
     const files = git(
         "ls-files",
         "--cached",
@@ -160,7 +165,7 @@ async function unexplainedDisables() {
         .filter(Boolean);
     const findings = await Promise.all(
         files.map(async (name) => {
-            const file = Bun.file(name);
+            const file = Bun.file(path.join(root, name));
             const source = (await file.exists()) ? await file.text() : "";
             // Parsing is only worth it for a file that can hold a directive.
             if (!source.includes("-disable")) {
@@ -178,8 +183,16 @@ async function unexplainedDisables() {
     return findings.flat();
 }
 
-const errors = [...(await baselineFindings()), ...(await unexplainedDisables())];
-if (errors.length > 0) {
-    process.stderr.write(`${errors.join("\n")}\n`);
-    process.exit(1);
+/** Every problem in the repository at `root`. */
+export async function suppressionErrors(root: string, env: NodeJS.ProcessEnv) {
+    const git = gitIn(root);
+    return [...(await baselineFindings(root, git, env)), ...(await unexplainedDisables(root, git))];
+}
+
+if (import.meta.main) {
+    const errors = await suppressionErrors(process.cwd(), process.env);
+    if (errors.length > 0) {
+        process.stderr.write(`${errors.join("\n")}\n`);
+        process.exit(1);
+    }
 }
