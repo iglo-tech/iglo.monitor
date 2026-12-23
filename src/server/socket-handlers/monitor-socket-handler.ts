@@ -58,7 +58,7 @@ function validateMonitorUrl(monitor: MonitorPayload): void {
  */
 async function canUse(store: SQLiteStore, table: OwnedTable, id: unknown, userID: number | null) {
     const exists = await store.getCell(`SELECT 1 FROM "${table}" WHERE id = ?`, [id]);
-    return exists !== null && !(await belongsToOtherAccount(store, table, id, userID));
+    return userID !== null && exists !== null && !(await belongsToOtherAccount(store, table, id, userID));
 }
 
 /** Refuses a monitor that would use something missing or of another account. An edited monitor has an ID. */
@@ -160,9 +160,10 @@ export function monitorSocketHandler(
     socket.on("add", async (monitor: MonitorPayload, callback: MonitorAck) => {
         try {
             checkLogin(socket);
+            const { userID } = socket;
             validateMonitorUrl(monitor);
-            await checkReferences(store, monitor, socket.userID, null);
-            await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, socket.userID, monitor.ignoreTls);
+            await checkReferences(store, monitor, userID, null);
+            await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
             let model = store.createModel("monitor") as StoredModel<Monitor>;
 
             let notificationIDList = monitor.notificationIDList;
@@ -206,7 +207,7 @@ export function monitorSocketHandler(
             if (monitor.retryOnlyOnStatusCodeFailure !== undefined) {
                 model.retry_only_on_status_code_failure = monitor.retryOnlyOnStatusCodeFailure;
             }
-            model.user_id = socket.userID;
+            model.user_id = userID;
 
             model.validate();
 
@@ -214,13 +215,13 @@ export function monitorSocketHandler(
 
             await updateMonitorNotification(store, model.id, notificationIDList);
 
-            await server.sendUpdateMonitorIntoList(socket, model.id);
+            await server.sendUpdateMonitorIntoList({ userID }, model.id);
 
             if (monitor.active !== false) {
-                await startMonitor(socket.userID, model.id);
+                await startMonitor(userID, model.id);
             }
 
-            log.info("monitor", `Added Monitor: ${model.id} User ID: ${socket.userID}`);
+            log.info("monitor", `Added Monitor: ${model.id} User ID: ${userID}`);
 
             callback({
                 ok: true,
@@ -242,6 +243,7 @@ export function monitorSocketHandler(
     socket.on("editMonitor", async (monitor: MonitorPayload, callback: MonitorAck) => {
         try {
             checkLogin(socket);
+            const { userID } = socket;
             const monitorID = Number(monitor?.id);
             if (!Number.isSafeInteger(monitorID) || monitorID <= 0) {
                 throw new Error("Invalid monitor ID.");
@@ -251,12 +253,12 @@ export function monitorSocketHandler(
                 let removeGroupChildren = false;
                 let model = (await store.findOne("monitor", " id = ? ", [monitorID])) as StoredModel<Monitor>;
 
-                if (model.user_id !== socket.userID) {
+                if (model.user_id !== userID) {
                     throw new Error("Permission denied.");
                 }
                 validateMonitorUrl(monitor);
-                await checkReferences(store, monitor, socket.userID, monitorID);
-                await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, socket.userID, monitor.ignoreTls);
+                await checkReferences(store, monitor, userID, monitorID);
+                await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
 
                 // Remove children if monitor type has changed (from group to non-group)
                 if (model.type === "group" && monitor.type !== model.type) {
@@ -390,10 +392,10 @@ export function monitorSocketHandler(
                 await updateMonitorNotification(store, model.id, monitor.notificationIDList);
 
                 if (await Monitor.isActive(model.id, model.active, store)) {
-                    await startMonitorInternal(socket.userID, model.id);
+                    await startMonitorInternal(userID, model.id);
                 }
 
-                await server.sendUpdateMonitorIntoList(socket, model.id);
+                await server.sendUpdateMonitorIntoList({ userID }, model.id);
 
                 callback({
                     ok: true,
@@ -522,8 +524,9 @@ export function monitorSocketHandler(
     socket.on("resumeMonitor", async (monitorID: number, callback: MonitorAck) => {
         try {
             checkLogin(socket);
-            await startMonitor(socket.userID, monitorID);
-            await server.sendUpdateMonitorIntoList(socket, monitorID);
+            const { userID } = socket;
+            await startMonitor(userID, monitorID);
+            await server.sendUpdateMonitorIntoList({ userID }, monitorID);
 
             callback({
                 ok: true,
@@ -541,8 +544,9 @@ export function monitorSocketHandler(
     socket.on("pauseMonitor", async (monitorID: number, callback: MonitorAck) => {
         try {
             checkLogin(socket);
-            await pauseMonitor(socket.userID, monitorID);
-            await server.sendUpdateMonitorIntoList(socket, monitorID);
+            const { userID } = socket;
+            await pauseMonitor(userID, monitorID);
+            await server.sendUpdateMonitorIntoList({ userID }, monitorID);
 
             callback({
                 ok: true,
@@ -568,21 +572,22 @@ export function monitorSocketHandler(
                 }
 
                 checkLogin(socket);
+                const { userID } = socket;
 
                 const startTime = Date.now();
 
                 // Check if this is a group monitor
-                const monitor = await store.findOne("monitor", " id = ? AND user_id = ? ", [monitorID, socket.userID]);
+                const monitor = await store.findOne("monitor", " id = ? AND user_id = ? ", [monitorID, userID]);
 
                 // Log with context about deletion type
                 if (monitor && monitor.type === "group") {
                     if (deleteChildren) {
-                        log.info("manage", `Delete Group and Children: ${monitorID} User ID: ${socket.userID}`);
+                        log.info("manage", `Delete Group and Children: ${monitorID} User ID: ${userID}`);
                     } else {
-                        log.info("manage", `Delete Group (unlink children): ${monitorID} User ID: ${socket.userID}`);
+                        log.info("manage", `Delete Group (unlink children): ${monitorID} User ID: ${userID}`);
                     }
                 } else {
-                    log.info("manage", `Delete Monitor: ${monitorID} User ID: ${socket.userID}`);
+                    log.info("manage", `Delete Monitor: ${monitorID} User ID: ${userID}`);
                 }
 
                 if (monitor && monitor.type === "group") {
@@ -593,8 +598,8 @@ export function monitorSocketHandler(
                         // Delete all child monitors recursively
                         if (children && children.length > 0) {
                             for (const child of children) {
-                                await Monitor.deleteMonitorRecursively(store, server, child.id, socket.userID);
-                                await server.sendDeleteMonitorFromList(socket, child.id);
+                                await Monitor.deleteMonitorRecursively(store, server, child.id, userID);
+                                await server.sendDeleteMonitorFromList({ userID }, child.id);
                             }
                         }
                     } else {
@@ -604,14 +609,14 @@ export function monitorSocketHandler(
                         // Notify frontend to update each child monitor's parent to null
                         if (children && children.length > 0) {
                             for (const child of children) {
-                                await server.sendUpdateMonitorIntoList(socket, child.id);
+                                await server.sendUpdateMonitorIntoList({ userID }, child.id);
                             }
                         }
                     }
                 }
 
                 // Delete the monitor itself
-                await Monitor.deleteMonitor(store, server, monitorID, socket.userID);
+                await Monitor.deleteMonitor(store, server, monitorID, userID);
 
                 const endTime = Date.now();
 
@@ -637,7 +642,7 @@ export function monitorSocketHandler(
                     msg: "successDeleted",
                     msgi18n: true,
                 });
-                await server.sendDeleteMonitorFromList(socket, monitorID);
+                await server.sendDeleteMonitorFromList({ userID }, monitorID);
             } catch (e) {
                 callback({
                     ok: false,
@@ -739,7 +744,8 @@ export function monitorSocketHandler(
     socket.on("addMonitorTag", async (tagID: number, monitorID: number, value: string, callback: MonitorAck) => {
         try {
             checkLogin(socket);
-            await checkMonitorOwner(store, monitorID, socket.userID);
+            const { userID } = socket;
+            await checkMonitorOwner(store, monitorID, userID);
 
             await store.exec("INSERT INTO monitor_tag (tag_id, monitor_id, value) VALUES (?, ?, ?)", [
                 tagID,
@@ -747,7 +753,7 @@ export function monitorSocketHandler(
                 value,
             ]);
 
-            await server.sendUpdateMonitorIntoList(socket, monitorID);
+            await server.sendUpdateMonitorIntoList({ userID }, monitorID);
 
             callback({
                 ok: true,
@@ -765,7 +771,8 @@ export function monitorSocketHandler(
     socket.on("editMonitorTag", async (tagID: number, monitorID: number, value: string, callback: MonitorAck) => {
         try {
             checkLogin(socket);
-            await checkMonitorOwner(store, monitorID, socket.userID);
+            const { userID } = socket;
+            await checkMonitorOwner(store, monitorID, userID);
 
             await store.exec("UPDATE monitor_tag SET value = ? WHERE tag_id = ? AND monitor_id = ?", [
                 value,
@@ -773,7 +780,7 @@ export function monitorSocketHandler(
                 monitorID,
             ]);
 
-            await server.sendUpdateMonitorIntoList(socket, monitorID);
+            await server.sendUpdateMonitorIntoList({ userID }, monitorID);
 
             callback({
                 ok: true,
@@ -791,7 +798,8 @@ export function monitorSocketHandler(
     socket.on("deleteMonitorTag", async (tagID: number, monitorID: number, value: string, callback: MonitorAck) => {
         try {
             checkLogin(socket);
-            await checkMonitorOwner(store, monitorID, socket.userID);
+            const { userID } = socket;
+            await checkMonitorOwner(store, monitorID, userID);
 
             await store.exec("DELETE FROM monitor_tag WHERE tag_id = ? AND monitor_id = ? AND value = ?", [
                 tagID,
@@ -799,7 +807,7 @@ export function monitorSocketHandler(
                 value,
             ]);
 
-            await server.sendUpdateMonitorIntoList(socket, monitorID);
+            await server.sendUpdateMonitorIntoList({ userID }, monitorID);
 
             callback({
                 ok: true,

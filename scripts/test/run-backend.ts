@@ -12,6 +12,7 @@ const sourceScanner = new Bun.Transpiler({ loader: "ts" });
 const jsxScanner = new Bun.Transpiler({ loader: "tsx" });
 
 const testHarnesses = new Set([
+    "test/backend-test/socket-handler-harness.ts",
     "test/integration-test/auth-security/harness.ts",
     "test/integration-test/maintenance/harness.ts",
 ]);

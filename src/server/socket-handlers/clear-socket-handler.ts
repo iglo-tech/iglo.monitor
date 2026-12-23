@@ -85,17 +85,19 @@ export function clearSocketHandler(
         try {
             checkLogin(socket);
 
-            log.info("manage", `Clear Heartbeats Monitor: ${monitorID} User ID: ${socket.userID}`);
+            const { userID } = socket;
+
+            log.info("manage", `Clear Heartbeats Monitor: ${monitorID} User ID: ${userID}`);
 
             const monitor = server.monitorList[monitorID];
-            const ownedMonitors = monitor?.user_id === socket.userID ? [monitor] : [];
+            const ownedMonitors = monitor?.user_id === userID ? [monitor] : [];
             await clearWithStoppedMonitors(
                 ownedMonitors,
-                () => heartbeatData.clearMonitor(socket.userID, monitorID),
-                (runningMonitor: ClearableMonitor) => restartMonitor(socket.userID, runningMonitor.id)
+                () => heartbeatData.clearMonitor(userID, monitorID),
+                (runningMonitor: ClearableMonitor) => restartMonitor(userID, runningMonitor.id)
             );
 
-            await sendHeartbeatList(heartbeatData, io, socket, monitorID, true, true);
+            await sendHeartbeatList(heartbeatData, io, { userID }, monitorID, true, true);
 
             callback({
                 ok: true,
@@ -112,15 +114,15 @@ export function clearSocketHandler(
         try {
             checkLogin(socket);
 
-            log.info("manage", `Clear Statistics User ID: ${socket.userID}`);
+            const { userID } = socket;
 
-            const ownedMonitors = Object.values(server.monitorList).filter(
-                (monitor) => monitor.user_id === socket.userID
-            );
+            log.info("manage", `Clear Statistics User ID: ${userID}`);
+
+            const ownedMonitors = Object.values(server.monitorList).filter((monitor) => monitor.user_id === userID);
             await clearWithStoppedMonitors(
                 ownedMonitors,
-                () => heartbeatData.clearAll(socket.userID),
-                (monitor: ClearableMonitor) => restartMonitor(socket.userID, monitor.id)
+                () => heartbeatData.clearAll(userID),
+                (monitor: ClearableMonitor) => restartMonitor(userID, monitor.id)
             );
 
             callback({
