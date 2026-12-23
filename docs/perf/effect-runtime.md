@@ -5,7 +5,8 @@ What adding the Effect runtime and one ported job costs, and the budget for the 
 ## Result
 
 Before is `52750c2d`. After is `1756ac53`: `effect` and `@effect/platform-bun` 4.2.1, the runtime, and the
-`clear-old-data` port. The control is the "before" executable under a second name, so its difference is noise.
+`clear-old-data` port. It was measured before PR #247 was rebased; in the history of `main` the same change is
+`92f35549`. The control is the "before" executable under a second name, so its difference is noise.
 
 | Metric (median)                    | Before      | After       | Paired difference (95% interval) | Control difference     |
 | ---------------------------------- | ----------- | ----------- | -------------------------------- | ---------------------- |
@@ -53,10 +54,10 @@ anonymous memory. [The house style](../effect.md#imports) therefore imports each
 
 ## Budget for Stage F
 
-**Proposed, waiting for the owner's confirmation.** The Stage F gate (#120) checks the finished rewrite against these
-limits, with `52750c2d` as the base, a control in the same run, and all executables prepared alike.
+**Agreed on 2026-12-23.** The limits cover the growth over all of Stage F. The Stage F gate (#120) checks the
+finished rewrite against them, with `52750c2d` as the base, a control in the same run, and all executables prepared alike.
 
-| Metric                                         | Before   | Now                  | Proposed limit                  |
+| Metric                                         | Before   | Now                  | Limit                           |
 | ---------------------------------------------- | -------- | -------------------- | ------------------------------- |
 | Anonymous memory, idle (**hard limit**)        | 6.5 MiB  | +1.1 MiB             | +4 MiB                          |
 | Anonymous memory, 50 monitors (**hard limit**) | 14.5 MiB | +1.0 MiB             | +6 MiB                          |
@@ -66,12 +67,13 @@ limits, with `52750c2d` as the base, a control in the same run, and all executab
 | Scheduler lag, p95                             | 2.7 ms   | No measurable change | +2 ms                           |
 | Ready                                          | 58 ms    | +7 ms, inconclusive  | +50 ms, on a quiet host only    |
 
-- The limits are for the whole of Stage F, not for each rewrite. CPU is the share of one core.
+- Each rewrite uses a part of the limits; they are not per rewrite. CPU is the share of one core.
 - The larger allowance with 50 monitors leaves about 40 KiB for the fibers and state of each monitor.
 - They keep the idle process under about 65 MiB, 6% of the 1 GB, 1 vCPU host in the
   [scale envelope](../north-star.md#scale-envelope).
 - The lag allowance is fixed, because "no measurable increase" depends on the noise of the day: in an earlier run on this
-  host the control alone differed by +0.9 ms at p95. A failed lag result on a loaded host means "measure again", not that the limit is exceeded.
+  host the control alone differed by +0.9 ms at p95. A failed lag result on a loaded host means "measure
+  again", not that the limit is exceeded.
 
 ## Two older questions
 
