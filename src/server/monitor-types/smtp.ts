@@ -21,7 +21,8 @@ class SMTPMonitorType extends MonitorType {
             secure: monitor.smtpSecurity === "secure", // use SMTPS (not STARTTLS)
             ignoreTLS: monitor.smtpSecurity === "nostarttls", // don't use STARTTLS even if it's available
             requireTLS: monitor.smtpSecurity === "starttls", // use STARTTLS or fail
-            connectionTimeout: phaseTimeout,
+            // Covers the DNS lookup, connecting, the greeting and STARTTLS together.
+            connectionTimeout: timeout,
             greetingTimeout: phaseTimeout,
             socketTimeout: phaseTimeout,
         };

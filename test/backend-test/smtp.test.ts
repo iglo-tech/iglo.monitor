@@ -17,6 +17,8 @@ type Behaviour = {
     startTls?: boolean;
     auth?: string;
     replies?: Record<string, string>;
+    /** How long the greeting takes, in milliseconds. */
+    greetingDelay?: number;
 };
 
 type Settings = Record<string, string | number | boolean>;
@@ -30,7 +32,13 @@ afterEach(() => {
 });
 
 /** A fake mail server that records the commands, marked with TLS if they came encrypted, and the messages. */
-async function startServer({ secure = false, startTls = false, auth, replies = {} }: Behaviour = {}) {
+async function startServer({
+    secure = false,
+    startTls = false,
+    auth,
+    replies = {},
+    greetingDelay = 0,
+}: Behaviour = {}) {
     const commands: Array<string> = [];
     const messages: Array<string> = [];
     const serve = (socket: net.Socket, encrypted: boolean) => {
@@ -70,7 +78,7 @@ async function startServer({ secure = false, startTls = false, auth, replies = {
     };
     const greet = (socket: net.Socket) => {
         serve(socket, secure);
-        socket.write("220 fake ESMTP\r\n");
+        setTimeout(() => socket.write("220 fake ESMTP\r\n"), greetingDelay);
     };
     const server = secure ? tls.createServer(stubCertificate, greet) : net.createServer(greet);
     await once(server.listen(0, "127.0.0.1"), "listening");
@@ -82,14 +90,15 @@ async function startServer({ secure = false, startTls = false, auth, replies = {
     return { port: address.port, commands, messages };
 }
 
-const answerWith = (answer: Array<string>) => (_host: string, done: (error: null, result: Array<string>) => void) =>
-    done(null, [...answer]);
+const answerWith =
+    (answer: Array<string>, delay: number) => (_host: string, done: (error: null, result: Array<string>) => void) =>
+        void setTimeout(() => done(null, [...answer]), delay);
 
-/** Makes every host name lead to these addresses. */
-function resolveTo(...addresses: Array<string>) {
+/** Makes every host name lead to these addresses, after a delay in milliseconds. */
+function resolveTo(addresses: Array<string>, delay = 0) {
     for (const owner of [dns, dns.Resolver.prototype]) {
         const { resolve4, resolve6 } = owner;
-        Object.assign(owner, { resolve4: answerWith(addresses), resolve6: answerWith([]) });
+        Object.assign(owner, { resolve4: answerWith(addresses, delay), resolve6: answerWith([], delay) });
         cleanups.push(() => Object.assign(owner, { resolve4, resolve6 }));
     }
 }
@@ -196,13 +205,13 @@ describe("Email notification", () => {
 
     test("tries every address of the host", async () => {
         const { port } = await startServer();
-        resolveTo("127.0.0.2", "127.0.0.1");
+        resolveTo(["127.0.0.2", "127.0.0.1"]);
         expect(await send(port, { smtpHost: "one.mail.test" })).toBe("Sent Successfully.");
     });
 
     test("gives the reason for each address if none accepts a connection", async () => {
         const { port } = await startServer();
-        resolveTo("127.0.0.2", "127.0.0.3");
+        resolveTo(["127.0.0.2", "127.0.0.3"]);
         const registry = new NotificationProviderRegistry({ get: () => Promise.resolve("https://monitor.test") });
         const notification = { type: "smtp", ...settingsFor(port), smtpHost: "none.mail.test" };
         const message = await failure(sendNotification(registry, notification, "Testing"));
@@ -235,10 +244,25 @@ describe("SMTP monitor", () => {
         expect(await failure(verify(port, { smtpSecurity: "starttls" }))).toContain("SMTP connection doesn't verify");
     });
 
+    test("is up if the lookup and the greeting together take more than half of the timeout", async () => {
+        const { port } = await startServer({ greetingDelay: 600 });
+        resolveTo(["127.0.0.1"], 600);
+        expect(await verify(port, { hostname: "slow.mail.test", timeout: 2 })).toMatchObject({ status: UP });
+    });
+
+    test("ends at its timeout if the lookup takes longer", async () => {
+        const { port } = await startServer();
+        resolveTo(["127.0.0.1"], 3000);
+        const start = performance.now();
+        const message = await failure(verify(port, { hostname: "slower.mail.test", timeout: 0.5 }));
+        expect(message).toContain("SMTP connection doesn't verify");
+        expect(performance.now() - start).toBeLessThan(2500);
+    });
+
     describe("shows no secret of the monitor", () => {
         test("in the reasons of several addresses", async () => {
             const { port } = await startServer();
-            resolveTo("127.0.0.2", "127.0.0.3");
+            resolveTo(["127.0.0.2", "127.0.0.3"]);
             const monitor = { hostname: "down.mail.test", port };
             const shown = await shownFailure(monitor);
             expect(shown).toStartWith("SMTP connection doesn't verify: Error: connect ECONNREFUSED 127.0.0.");
