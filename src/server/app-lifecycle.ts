@@ -36,7 +36,13 @@ const teardown: Teardown = (exit, onExit) => {
  */
 export function runApp<R, E>({ runtime, start, stop, onStartError }: AppLifecycle<R, E>) {
     const app = Effect.gen(function* () {
-        yield* Effect.addFinalizer(() => exitOnSecondSignal.pipe(Effect.andThen(Effect.promise(stop))));
+        // Logged here because runMain does not report a failure that follows an interruption.
+        yield* Effect.addFinalizer(() =>
+            exitOnSecondSignal.pipe(
+                Effect.andThen(Effect.promise(stop)),
+                Effect.tapCause((cause) => Effect.logError("Shutdown failed", cause))
+            )
+        );
         // Not acquireRelease: starting many monitors takes a while, and a signal must not wait for it.
         // A server that failed to start keeps running, as it did before the Effect runtime (#245).
         yield* Effect.tryPromise({ try: start, catch: (cause) => new ServerStartError({ cause }) }).pipe(
