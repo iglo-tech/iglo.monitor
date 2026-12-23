@@ -177,7 +177,7 @@ export function settingsSocketHandler(
                 });
 
                 await sendInfo(server, settings, versionChecker, socket);
-                await server.sendMaintenanceList(socket);
+                await server.sendMaintenanceList({ userID });
             } catch (e) {
                 callback({
                     ok: false,
@@ -197,9 +197,10 @@ export function settingsSocketHandler(
         ) => {
             try {
                 checkLogin(socket);
+                const { userID } = socket;
 
-                let notificationModel = await Notification.save(store, notification, notificationID, socket.userID);
-                await sendNotificationList(store, io, socket);
+                let notificationModel = await Notification.save(store, notification, notificationID, userID);
+                await sendNotificationList(store, io, { userID });
 
                 callback({
                     ok: true,
@@ -219,9 +220,10 @@ export function settingsSocketHandler(
     socket.on("deleteNotification", async (notificationID: number | null, callback: SettingsAck) => {
         try {
             checkLogin(socket);
+            const { userID } = socket;
 
-            await Notification.delete(store, notificationID, socket.userID);
-            await sendNotificationList(store, io, socket);
+            await Notification.delete(store, notificationID, userID);
+            await sendNotificationList(store, io, { userID });
 
             callback({
                 ok: true,

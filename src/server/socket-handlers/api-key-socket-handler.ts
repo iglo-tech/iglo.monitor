@@ -39,7 +39,8 @@ export const apiKeySocketHandler = (socket: APIKeySocket, store, io) => {
             // Append key ID and prefix to start of key separated by _, used to get
             // correct hash when validating key.
             let formattedKey = "uk" + model.id + "_" + clearKey;
-            await sendAPIKeyList(store, io, socket);
+            await sendAPIKeyList(store, io, { userID });
+            checkSameClient(socket, userID);
 
             callback({
                 ok: true,
@@ -75,10 +76,11 @@ export const apiKeySocketHandler = (socket: APIKeySocket, store, io) => {
     socket.on("deleteAPIKey", async (keyID, callback) => {
         try {
             checkLogin(socket);
+            const { userID } = socket;
 
-            log.debug("apikeys", `Deleted API Key: ${keyID} User ID: ${socket.userID}`);
+            log.debug("apikeys", `Deleted API Key: ${keyID} User ID: ${userID}`);
 
-            await store.exec("DELETE FROM api_key WHERE id = ? AND user_id = ? ", [keyID, socket.userID]);
+            await store.exec("DELETE FROM api_key WHERE id = ? AND user_id = ? ", [keyID, userID]);
 
             callback({
                 ok: true,
@@ -86,7 +88,7 @@ export const apiKeySocketHandler = (socket: APIKeySocket, store, io) => {
                 msgi18n: true,
             });
 
-            await sendAPIKeyList(store, io, socket);
+            await sendAPIKeyList(store, io, { userID });
         } catch (e) {
             callback({
                 ok: false,
@@ -98,10 +100,11 @@ export const apiKeySocketHandler = (socket: APIKeySocket, store, io) => {
     socket.on("disableAPIKey", async (keyID, callback) => {
         try {
             checkLogin(socket);
+            const { userID } = socket;
 
-            log.debug("apikeys", `Disabled Key: ${keyID} User ID: ${socket.userID}`);
+            log.debug("apikeys", `Disabled Key: ${keyID} User ID: ${userID}`);
 
-            await store.exec("UPDATE api_key SET active = 0 WHERE id = ? AND user_id = ? ", [keyID, socket.userID]);
+            await store.exec("UPDATE api_key SET active = 0 WHERE id = ? AND user_id = ? ", [keyID, userID]);
 
             callback({
                 ok: true,
@@ -109,7 +112,7 @@ export const apiKeySocketHandler = (socket: APIKeySocket, store, io) => {
                 msgi18n: true,
             });
 
-            await sendAPIKeyList(store, io, socket);
+            await sendAPIKeyList(store, io, { userID });
         } catch (e) {
             callback({
                 ok: false,
@@ -121,10 +124,11 @@ export const apiKeySocketHandler = (socket: APIKeySocket, store, io) => {
     socket.on("enableAPIKey", async (keyID, callback) => {
         try {
             checkLogin(socket);
+            const { userID } = socket;
 
-            log.debug("apikeys", `Enabled Key: ${keyID} User ID: ${socket.userID}`);
+            log.debug("apikeys", `Enabled Key: ${keyID} User ID: ${userID}`);
 
-            await store.exec("UPDATE api_key SET active = 1 WHERE id = ? AND user_id = ? ", [keyID, socket.userID]);
+            await store.exec("UPDATE api_key SET active = 1 WHERE id = ? AND user_id = ? ", [keyID, userID]);
 
             callback({
                 ok: true,
@@ -132,7 +136,7 @@ export const apiKeySocketHandler = (socket: APIKeySocket, store, io) => {
                 msgi18n: true,
             });
 
-            await sendAPIKeyList(store, io, socket);
+            await sendAPIKeyList(store, io, { userID });
         } catch (e) {
             callback({
                 ok: false,
