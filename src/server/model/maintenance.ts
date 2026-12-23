@@ -382,20 +382,34 @@ class Maintenance extends SQLiteModel {
     }
 
     /**
+     * Count the interval from a window that is resumed instead of opened by the job, unless its start is known.
+     * @returns {boolean} True if the start was set
+     */
+    recordResumedWindow(startDate) {
+        const start = dayjs.utc(startDate);
+        const lastStart = this.last_start_date && dayjs.utc(this.last_start_date);
+        if (this.strategy !== "recurring-interval" || (lastStart && !lastStart.isBefore(start))) {
+            return false;
+        }
+        this.last_start_date = start.format(SQL_DATETIME_FORMAT);
+        return true;
+    }
+
+    /**
      * Run the cron
      * @param {boolean} throwError Should an error be thrown on failure
      * @param {boolean} recovery Restore an already-running timeslot without persistence or publication
-     * @returns {Promise<void>}
+     * @returns {Promise<boolean>} True if a recovery changed the model, which the caller has to save
      */
     async run(store, server, throwError = false, recovery = false) {
         this.stop();
         if (!this.active) {
-            return;
+            return false;
         }
         const generation = this.modelMeta.generation;
 
         if (this.end_date && dayjs().isAfter(dayjs.tz(this.end_date, await this.getTimezone(server)))) {
-            return;
+            return false;
         }
 
         log.debug("maintenance", "Run maintenance id: " + this.id);
@@ -533,6 +547,9 @@ class Maintenance extends SQLiteModel {
                     let duration = dayjs(runningTimeslot.endDate).diff(dayjs(), "second") * 1000;
                     log.debug("maintenance", "Maintenance id: " + this.id + " Remaining duration: " + duration + "ms");
                     await startEvent(duration, !recovery, !recovery);
+                    if (recovery && this.modelMeta.generation === generation) {
+                        return this.recordResumedWindow(runningTimeslot.startDate);
+                    }
                 }
             } catch (e) {
                 this.stop();
@@ -547,6 +564,7 @@ class Maintenance extends SQLiteModel {
         } else {
             log.error("maintenance", "Maintenance id: " + this.id + " has no cron");
         }
+        return false;
     }
 
     /**
