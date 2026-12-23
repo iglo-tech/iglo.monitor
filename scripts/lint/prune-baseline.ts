@@ -8,6 +8,7 @@ const run = Bun.spawnSync(
     [
         process.execPath,
         "run",
+        "--silent",
         "oxlint",
         "--config",
         "oxlint.config.ts",
@@ -37,7 +38,9 @@ const pruned = Object.entries(baseline).flatMap(([rule, entry]) => {
     return files.length > 0 ? [[rule, { ...entry, files }]] : [];
 });
 
-await Bun.write(
-    path.join(root, "scripts/lint/baseline.json"),
-    `${JSON.stringify(Object.fromEntries(pruned), null, 4)}\n`
-);
+// Leaves the file alone, formatting included, unless an entry goes away.
+if (JSON.stringify(pruned) !== JSON.stringify(Object.entries(baseline))) {
+    const file = path.join(root, "scripts/lint/baseline.json");
+    await Bun.write(file, `${JSON.stringify(Object.fromEntries(pruned), null, 4)}\n`);
+    Bun.spawnSync([process.execPath, "fmt", "--no-script", file], { cwd: root, stderr: "inherit" });
+}
