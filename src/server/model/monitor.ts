@@ -761,12 +761,10 @@ class Monitor extends SQLiteModel {
                 try {
                     const { default: DomainExpiry } = await import("@/server/model/domain_expiry");
                     const supportInfo = await DomainExpiry.checkSupport(this, server.settings);
-                    const domainExpiryDate = await DomainExpiry.checkExpiry(supportInfo.domain, store, server.settings);
+                    const domainExpiryDate = await DomainExpiry.checkExpiry(supportInfo.domain, server);
                     if (domainExpiryDate) {
                         DomainExpiry.sendNotifications(
-                            server.notificationProviderRegistry,
-                            server.settings,
-                            store,
+                            server,
                             supportInfo.domain,
                             (await Monitor.getNotificationList(this, store)) || [],
                             this.id

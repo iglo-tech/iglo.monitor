@@ -44,6 +44,8 @@ if (!cloudflaredJoined) {
 const domainSupport = await DomainExpiry.checkSupport(
     { type: "http", url: "https://status.example.com/path" },
     {
+        get: async () => null,
+        set: async () => {},
         rdapDnsCache: {
             data: { services: [[["com"], ["https://rdap.example/"]]] },
             nextChecking: Number.POSITIVE_INFINITY,

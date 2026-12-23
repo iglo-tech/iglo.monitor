@@ -1,22 +1,64 @@
-// @ts-nocheck
-
 import { SQLiteModel } from "@/server/sqlite-model";
 import { log } from "@/server/logger";
 import { TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD } from "@/constants";
 import rdapDnsDataFallback from "@/server/assets/rdap-dns.json" with { type: "json" };
+import { errorMessage } from "@/server/services/error-message";
 import { sendNotification } from "@/server/notification-provider-registry";
 import TranslatableError from "@/server/translatable-error";
+import type { NotificationProviderRegistry } from "@/server/notification-provider-registry";
+import type { SQLiteStore } from "@/server/sqlite-store";
 import dayjs from "dayjs";
 import { domainToASCII, domainToUnicode } from "node:url";
+
+interface RdapDnsData {
+    services: Array<Array<Array<string>>>;
+}
+
+type SettingValue = RdapDnsData | Array<number> | null;
+
+interface DomainSettings {
+    get(key: string): Promise<SettingValue>;
+    set(key: string, value: SettingValue, type?: string): Promise<void>;
+    rdapDnsCache?: { data: RdapDnsData | null; nextChecking: number; running: boolean };
+}
+
+interface DomainNotification {
+    id: number;
+    name: string;
+    config: string;
+}
+
+interface DomainAlert {
+    type: string;
+    monitorID: number;
+    targetDays: number;
+    message: string;
+}
+
+/** The parts of the server that the domain checks use. */
+interface DomainExpiryServer {
+    store: SQLiteStore;
+    settings: DomainSettings;
+    notificationProviderRegistry: Pick<NotificationProviderRegistry, "get">;
+    domainExpiryRuns: {
+        lookups: Map<string, Promise<string | null>>;
+        /** When each alert may be tried again. */
+        nextAttempts: Map<string, number>;
+    };
+}
+
+function isRdapDnsData(data: unknown): data is RdapDnsData {
+    return typeof data === "object" && data !== null && "services" in data && Array.isArray(data.services);
+}
 
 /**
  * Find the RDAP server for a given TLD
  * @param {string} tld TLD
  * @returns {string|null} First RDAP server found
  */
-async function getRdapServer(tld, settings) {
+async function getRdapServer(tld: string | null, settings: DomainSettings) {
     const rdapDnsData = await getRdapDnsData(settings);
-    const services = rdapDnsData["services"] ?? [];
+    const services = rdapDnsData.services;
     const rootTld = tld?.split(".").pop();
     if (rootTld) {
         for (const [tlds, urls] of services) {
@@ -33,7 +75,7 @@ async function getRdapServer(tld, settings) {
  * Get RDAP DNS data from IANA and save to Setting
  * @returns {Promise<{}>} RDAP DNS data
  */
-async function getRdapDnsData(settings) {
+async function getRdapDnsData(settings: DomainSettings): Promise<RdapDnsData> {
     const state = (settings.rdapDnsCache ||= { data: null, nextChecking: 0, running: false });
     // Cache for one week
     if (state.data && Date.now() < state.nextChecking) {
@@ -54,10 +96,8 @@ async function getRdapDnsData(settings) {
             throw new Error(`HTTP error: ${response.status}`);
         }
 
-        const data = await response.json();
-
-        // Simple validation
-        if (!data.services || !Array.isArray(data.services)) {
+        const data: unknown = await response.json();
+        if (!isRdapDnsData(data)) {
             throw new Error("Invalid RDAP DNS data structure");
         }
 
@@ -68,7 +108,7 @@ async function getRdapDnsData(settings) {
         await settings.set("rdapDnsData", data);
         log.info("rdap", "RDAP DNS data updated successfully. Number of services: " + data.services.length);
     } catch (error) {
-        log.info("rdap", `Uable to update RDAP DNS data from source: ${error.message}`);
+        log.info("rdap", `Uable to update RDAP DNS data from source: ${errorMessage(error)}`);
         state.data = await getOfflineRdapDnsData(settings);
 
         // Check again next day
@@ -76,7 +116,7 @@ async function getRdapDnsData(settings) {
     }
 
     state.running = false;
-    return state.data;
+    return state.data ?? rdapDnsDataFallback;
 }
 
 /**
@@ -84,20 +124,10 @@ async function getRdapDnsData(settings) {
  * Fail safe
  * @returns {Promise<{}>} RDAP DNS data
  */
-async function getOfflineRdapDnsData(settings) {
-    let data = null;
-    try {
-        data = await settings.get("rdapDnsData");
-
-        // Simple validation
-        if (!data.services || !Array.isArray(data.services)) {
-            throw new Error("Invalid RDAP DNS data structure");
-        }
-    } catch (e) {
-        // If not downloaded previously, use the hardcoded data
-        data = rdapDnsDataFallback;
-    }
-    return data;
+async function getOfflineRdapDnsData(settings: DomainSettings): Promise<RdapDnsData> {
+    const data = await settings.get("rdapDnsData").catch(() => null);
+    // If not downloaded previously, use the hardcoded data
+    return isRdapDnsData(data) ? data : rdapDnsDataFallback;
 }
 
 /**
@@ -105,7 +135,7 @@ async function getOfflineRdapDnsData(settings) {
  * @param {string} domain Domain to retrieve the expiry date from
  * @returns {Promise<(Date|null)>} Expiry date from RDAP server
  */
-async function getRdapDomainExpiryDate(domain, settings) {
+async function getRdapDomainExpiryDate(domain: string, settings: DomainSettings) {
     const { parse } = await import("tldts");
     const tld = parse(domain).publicSuffix;
     const rdapServer = await getRdapServer(tld, settings);
@@ -115,29 +145,40 @@ async function getRdapDomainExpiryDate(domain, settings) {
     }
     const url = `${rdapServer}domain/${domain}`;
 
-    let rdapInfos;
+    let answer: unknown;
     try {
         const res = await fetch(url);
         if (res.status !== 200) {
             return null;
         }
-        rdapInfos = await res.json();
+        answer = await res.json();
     } catch {
         log.warn("rdap", "Not able to get expiry date from RDAP");
         return null;
     }
 
-    if (rdapInfos["events"] === undefined) {
+    const expiryDate = new Date(expirationDate(answer) ?? "");
+    return isNaN(expiryDate.getTime()) ? null : expiryDate;
+}
+
+/** The date of the `expiration` event in an RDAP answer. */
+function expirationDate(answer: unknown) {
+    if (typeof answer !== "object" || answer === null || !("events" in answer) || !Array.isArray(answer.events)) {
         return null;
     }
-    for (const event of rdapInfos["events"]) {
-        if (event["eventAction"] === "expiration") {
-            const expiryDate = new Date(event["eventDate"]);
-            return isNaN(expiryDate.getTime()) ? null : expiryDate;
+    const events: Array<unknown> = answer.events;
+    for (const event of events) {
+        const isExpiration =
+            typeof event === "object" && event !== null && "eventAction" in event && event.eventAction === "expiration";
+        if (isExpiration && "eventDate" in event && typeof event.eventDate === "string") {
+            return event.eventDate;
         }
     }
     return null;
 }
+
+const isMonitorType = (type: string): type is keyof typeof TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD =>
+    type in TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD;
 
 /** RDAP servers correct a date by up to a time zone, while a renewal normally adds a year. */
 const LARGEST_CORRECTION_DAYS = 1;
@@ -147,23 +188,34 @@ const RETRY_ALERT_MS = 60 * 60 * 1000;
  * The `type` of a domain alert in `notification_sent_history`, a table shared with the certificate alerts.
  * Without a notification ID, it is the prefix of all alerts of the domain.
  */
-const sentAlertType = (domainName, notificationID = "") => `domain:${domainName}:${notificationID}`;
+const sentAlertType = (domainName: string, notificationID: number | "" = "") =>
+    `domain:${domainName}:${notificationID}`;
+
+const isDomainExpiry = (model: SQLiteModel | null): model is DomainExpiry => model !== null && "daysRemaining" in model;
 
 class DomainExpiry extends SQLiteModel {
+    declare domain: string;
+    declare expiry: string | null;
+    declare last_check: string | null;
+
     /**
      * @param {string} domain Domain name
      * @returns {Promise<DomainExpiry>} Domain model
      */
-    static async findByName(domain, store) {
-        return store.findOne("domain_expiry", "domain = ?", [domain]);
+    static async findByName(domain: string, store: SQLiteStore) {
+        const row = await store.findOne("domain_expiry", "domain = ?", [domain]);
+        return isDomainExpiry(row) ? row : null;
     }
 
     /**
      * @param {string} domain Domain name
      * @returns {DomainExpiry} Domain model
      */
-    static createByName(domain, store) {
+    static createByName(domain: string, store: SQLiteStore) {
         const d = store.createModel("domain_expiry");
+        if (!isDomainExpiry(d)) {
+            throw new TypeError("The store has no model for domain_expiry");
+        }
         d.domain = domain;
         return d;
     }
@@ -173,8 +225,11 @@ class DomainExpiry extends SQLiteModel {
      * @throws {TranslatableError} Throws an error if the monitor type is unsupported or missing target.
      * @returns {Promise<{ domain: string, tld: string }>} Domain expiry support info
      */
-    static async checkSupport(monitor, settings) {
-        if (!(monitor.type in TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD)) {
+    static async checkSupport(
+        monitor: { type: string; url?: unknown; hostname?: unknown; grpcUrl?: unknown },
+        settings: DomainSettings
+    ) {
+        if (!isMonitorType(monitor.type)) {
             throw new TranslatableError("domain_expiry_unsupported_monitor_type");
         }
         const targetField = TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD[monitor.type];
@@ -196,7 +251,7 @@ class DomainExpiry extends SQLiteModel {
         }
 
         const publicSuffix = tld.publicSuffix;
-        const rootTld = publicSuffix.split(".").pop();
+        const rootTld = publicSuffix?.split(".").pop();
         const rdap = await getRdapServer(publicSuffix, settings);
         if (!rdap) {
             throw new TranslatableError("domain_expiry_unsupported_unsupported_tld_no_rdap_endpoint", {
@@ -215,25 +270,21 @@ class DomainExpiry extends SQLiteModel {
      * @param {string} domainName Domain name
      * @returns {Promise<DomainExpiry>} Domain expiry model
      */
-    static async findByDomainNameOrCreate(domainName, store) {
-        let domain = await DomainExpiry.findByName(domainName, store);
-        if (!domain && domainName) {
-            domain = await DomainExpiry.createByName(domainName, store);
-        }
-        return domain;
+    static async findByDomainNameOrCreate(domainName: string, store: SQLiteStore) {
+        return (await DomainExpiry.findByName(domainName, store)) ?? DomainExpiry.createByName(domainName, store);
     }
 
     /**
      * @returns {number} number of days remaining before expiry
      */
-    get daysRemaining() {
+    get daysRemaining(): number {
         return dayjs.utc(this.expiry).diff(dayjs.utc(), "day");
     }
 
     /**
      * @returns {Promise<(Date|null)>} Expiry date from RDAP
      */
-    async getExpiryDate(settings) {
+    async getExpiryDate(settings: DomainSettings) {
         return getRdapDomainExpiryDate(this.domain, settings);
     }
 
@@ -242,20 +293,19 @@ class DomainExpiry extends SQLiteModel {
      * @param {string} domainName Domain name
      * @returns {Promise<string|null>} Stored expiry date, null if it is unknown
      */
-    static async checkExpiry(domainName, store, settings) {
+    static async checkExpiry(domainName: string, server: DomainExpiryServer) {
         // Monitors of the same domain share one row, so they share a running lookup as well.
-        const lookups = (settings.domainExpiryLookups ||= new Map());
-        if (!lookups.has(domainName)) {
-            const lookup = DomainExpiry.#refreshExpiry(domainName, store, settings);
-            lookups.set(
-                domainName,
-                lookup.finally(() => lookups.delete(domainName))
-            );
+        const { lookups } = server.domainExpiryRuns;
+        const running = lookups.get(domainName);
+        if (running !== undefined) {
+            return running;
         }
-        return lookups.get(domainName);
+        const lookup = DomainExpiry.#refreshExpiry(domainName, server).finally(() => lookups.delete(domainName));
+        lookups.set(domainName, lookup);
+        return lookup;
     }
 
-    static async #refreshExpiry(domainName, store, settings) {
+    static async #refreshExpiry(domainName: string, { store, settings }: DomainExpiryServer) {
         if (!domainName) {
             return null;
         }
@@ -287,7 +337,12 @@ class DomainExpiry extends SQLiteModel {
      * After a renewal, every alert is due again. Without a stored date, a renewal cannot be ruled out.
      * An alert for clearly fewer days than remain is from before a renewal as well.
      */
-    static async #forgetOutdatedAlerts(domainName, expiryDate, storedExpiry, store) {
+    static async #forgetOutdatedAlerts(
+        domainName: string,
+        expiryDate: Date,
+        storedExpiry: string | null,
+        store: SQLiteStore
+    ) {
         const isRenewed =
             storedExpiry === null ||
             dayjs.utc(expiryDate).isAfter(dayjs.utc(storedExpiry).add(LARGEST_CORRECTION_DAYS, "day"));
@@ -304,13 +359,18 @@ class DomainExpiry extends SQLiteModel {
     /**
      * Sends the alert of the closest threshold that the domain has reached, once to each notification.
      * Monitors of the same domain can share a notification, so it is recorded per notification.
-     * @param {NotificationProviderRegistry} providerRegistry Runtime-owned provider registry
      * @param {string} domainName the domain name to send notifications for
      * @param {LooseObject<any>[]} notificationList notification List
      * @param {number} monitorID The monitor that sends the alert
      * @returns {Promise<void>}
      */
-    static async sendNotifications(providerRegistry, settings, store, domainName, notificationList, monitorID) {
+    static async sendNotifications(
+        server: DomainExpiryServer,
+        domainName: string,
+        notificationList: Array<DomainNotification>,
+        monitorID: number
+    ) {
+        const { settings, store } = server;
         if (notificationList.length === 0) {
             log.debug("domain_expiry", "No notification, no need to send domain notification");
             return;
@@ -329,10 +389,10 @@ class DomainExpiry extends SQLiteModel {
         log.debug("domain_expiry", `${domainName} expires in ${daysRemaining} days`);
 
         let notifyDays = await settings.get("domainExpiryNotifyDays");
-        if (notifyDays == null || !Array.isArray(notifyDays)) {
+        if (!Array.isArray(notifyDays)) {
             // Reset Default
-            await settings.set("domainExpiryNotifyDays", [7, 14, 21], "general");
             notifyDays = [7, 14, 21];
+            await settings.set("domainExpiryNotifyDays", notifyDays, "general");
         }
         const reachedDays = notifyDays.filter((days) => daysRemaining <= days);
         if (reachedDays.length === 0) {
@@ -343,7 +403,7 @@ class DomainExpiry extends SQLiteModel {
 
         await Promise.all(
             notificationList.map((notification) =>
-                DomainExpiry.#sendOnce(providerRegistry, settings, store, notification, {
+                DomainExpiry.#sendOnce(server, notification, {
                     type: sentAlertType(domainName, notification.id),
                     monitorID,
                     targetDays,
@@ -354,8 +414,11 @@ class DomainExpiry extends SQLiteModel {
     }
 
     /** An alert that is being sent or was refused is not tried again for an hour. */
-    static async #sendOnce(providerRegistry, settings, store, notification, { type, monitorID, targetDays, message }) {
-        const nextAttempts = (settings.domainExpiryNextAttempts ||= new Map());
+    static async #sendOnce(
+        { store, notificationProviderRegistry, domainExpiryRuns: { nextAttempts } }: DomainExpiryServer,
+        notification: DomainNotification,
+        { type, monitorID, targetDays, message }: DomainAlert
+    ) {
         if (Date.now() < (nextAttempts.get(type) ?? 0)) {
             return;
         }
@@ -366,7 +429,7 @@ class DomainExpiry extends SQLiteModel {
                 targetDays,
             ]);
             if (!sent) {
-                await sendNotification(providerRegistry, JSON.parse(notification.config), message);
+                await sendNotification(notificationProviderRegistry, JSON.parse(notification.config), message);
                 // An attempt that took over an hour can end after the next one.
                 await store.exec(
                     "INSERT INTO notification_sent_history (type, monitor_id, days) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",

@@ -60,7 +60,8 @@ test("a domain close to expiry is looked up once a day and alerts once, also aft
     };
     const alert = (name: string, days: number) => `/${name} Domain name ${domain} will expire in ${days} days`;
     const recorded = () => server.query("SELECT type, days FROM notification_sent_history ORDER BY id");
-    const ownBeats = (id: number) => server.query("SELECT id FROM heartbeat WHERE monitor_id = ?", id).length;
+    const isCheckedSince = (id: number, start: string) =>
+        server.query("SELECT id FROM heartbeat WHERE monitor_id = ? AND time > ?", id, start).length > 0;
 
     const shared = await addNotification("shared");
     const original = await addMonitor(shared);
@@ -78,9 +79,12 @@ test("a domain close to expiry is looked up once a day and alerts once, also aft
     expect(await client.request("clearHeartbeats", id)).toEqual({ ok: true });
     expect(await client.request("clearStatistics")).toEqual({ ok: true });
     expect(await client.request("deleteMonitor", original, false)).toMatchObject({ ok: true });
-    const before = ownBeats(id);
-    await server.restart();
-    await until(() => ownBeats(id) > before, "no beat after the restart");
+    // The old server has stopped at this point, so a later beat is from the new one.
+    let stopped = "";
+    await server.restart(() => {
+        stopped = new Date().toISOString().replace("T", " ").replace("Z", "");
+    });
+    await until(() => isCheckedSince(id, stopped), "no beat after the restart");
     expect([lookups, alerts, recorded()]).toEqual([1, sent, marks]);
 
     eventDate = daysAhead(10);
