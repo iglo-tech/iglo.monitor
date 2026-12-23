@@ -13,10 +13,66 @@ import {
     readStrictDirectories,
     regressions,
     runCheck,
-    removedStrictDirectories,
 } from "../../scripts/typecheck/ratchet";
 
-const exists = (directory: string) => directory !== "src/server/moved";
+const baseline = "scripts/typecheck/baseline.txt";
+const allowances = "scripts/typecheck/revert-allowances.txt";
+const strictList = "scripts/typecheck/strict-directories.txt";
+
+/** A repository whose origin/main is a clean commit that the real ratchet accepts. */
+function fixtureRepository() {
+    const cwd = realpathSync(mkdtempSync(join(tmpdir(), "iglo-ratchet-history-")));
+    const localGitEnv = Bun.spawnSync(["git", "rev-parse", "--local-env-vars"]);
+    expect(localGitEnv.exitCode).toBe(0);
+    const env = { ...process.env };
+    for (const name of localGitEnv.stdout.toString().trim().split("\n")) {
+        delete env[name];
+    }
+    const write = (path: string, value: string) => writeFileSync(join(cwd, path), value);
+    const git = (...args: string[]) => {
+        const result = Bun.spawnSync(["git", ...args], { cwd, env });
+        if (result.exitCode !== 0) {
+            throw new Error(result.stderr.toString());
+        }
+        return result.stdout.toString().trim();
+    };
+    const commit = (subject: string) => {
+        git("add", ".");
+        git("commit", "-m", subject);
+        return git("rev-parse", "HEAD");
+    };
+    const ratchet = resolve(import.meta.dir, "../../scripts/typecheck/ratchet.ts");
+    const check = (args: string[], mainBefore = "") =>
+        Bun.spawnSync([process.execPath, ratchet, ...args], {
+            cwd,
+            env: {
+                ...env,
+                GITHUB_REF: mainBefore ? "refs/heads/main" : "",
+                TYPECHECK_MAIN_BEFORE: mainBefore,
+            },
+        });
+
+    for (const dir of ["scripts/typecheck", "node_modules/vue-tsc/bin", "src"]) {
+        mkdirSync(join(cwd, dir), { recursive: true });
+    }
+    git("init", "-b", "main");
+    expect(git("rev-parse", "--show-toplevel")).toBe(cwd);
+    git("config", "user.name", "Typecheck fixture");
+    git("config", "user.email", "fixture@example.test");
+    write(".gitignore", "node_modules/\n");
+    write("node_modules/vue-tsc/bin/vue-tsc.js", 'console.log("Total time: 0.01s");');
+    const config = '{"compilerOptions":{"types":[]},"include":["src/**/*.ts"]}';
+    write("tsconfig.json", config);
+    write("tsconfig-backend.json", config);
+    write("src/clean.ts", "export {};\n");
+    write(baseline, "");
+    write(allowances, "");
+    write("scripts/typecheck/allowed-src-js.txt", "");
+    write(strictList, "");
+    const clean = commit("Clean main");
+    git("update-ref", "refs/remotes/origin/main", clean);
+    return { cwd, write, git, commit, check, clean };
+}
 
 describe("typecheck ratchet", () => {
     test("rejects a new nocheck directive, even if another is removed", () => {
@@ -83,10 +139,11 @@ describe("typecheck ratchet", () => {
         ]);
     });
 
-    test("validates strict directories against the checkout", async () => {
-        expect(await readStrictDirectories("src/server\n")).toEqual(["src/server"]);
-        for (const path of ["src/server/", "./src/server", "src/sevrer", "tsconfig.json", "src/../src/server"]) {
-            await expect(readStrictDirectories(path)).rejects.toThrow("existing repository-relative directory");
+    test("validates strict directories and files against the checkout", () => {
+        const listed = ["src/server", "src/server/server.ts"];
+        expect(readStrictDirectories(listed.join("\n"))).toEqual(listed);
+        for (const path of ["src/server/", "./src/server", "src/sevrer", "src/server/none.ts", "src/../src/server"]) {
+            expect(() => readStrictDirectories(path)).toThrow("existing repository-relative file or directory");
         }
     });
 
@@ -146,71 +203,84 @@ describe("typecheck ratchet", () => {
         ]);
     });
 
-    test("keeps a rewritten directory in the strict list while it exists", () => {
-        const before = "src/server/done\nsrc/server/moved\n";
-        expect(removedStrictDirectories(before, [], exists, [])).toEqual([
-            "scripts/typecheck/strict-directories.txt: keep 'src/server/done', a rewritten directory stays strict.",
-        ]);
-        expect(removedStrictDirectories(before, ["src/server"], exists, [])).toEqual([]);
-        expect(removedStrictDirectories(before, [], exists, ["src/server/done/a.ts"])).toEqual([]);
-    });
-
-    test("revert allowances cannot mint debt before a branch or CI ceiling", () => {
-        const cwd = realpathSync(mkdtempSync(join(tmpdir(), "iglo-ratchet-history-")));
-        const baseline = "scripts/typecheck/baseline.txt";
-        const allowances = "scripts/typecheck/revert-allowances.txt";
-        const file = "src/legacy.ts";
-        const row = `${file}\t0\tnocheck\n`;
-        const localGitEnv = Bun.spawnSync(["git", "rev-parse", "--local-env-vars"]);
-        expect(localGitEnv.exitCode).toBe(0);
-        const env = { ...process.env };
-        for (const name of localGitEnv.stdout.toString().trim().split("\n")) {
-            delete env[name];
-        }
-        const write = (path: string, value: string) => writeFileSync(join(cwd, path), value);
-        const git = (...args: string[]) => {
-            const result = Bun.spawnSync(["git", ...args], { cwd, env });
-            if (result.exitCode !== 0) {
-                throw new Error(result.stderr.toString());
-            }
-            return result.stdout.toString().trim();
+    test("drops a strict list entry only for a deletion or a validated restoration", () => {
+        const { cwd, write, git, commit, check } = fixtureRepository();
+        const legacy = "// @ts-nocheck\nexport const legacy: number = 1;\n";
+        const failure = (result: ReturnType<typeof check>) => {
+            expect(result.exitCode).toBe(1);
+            return result.stderr.toString();
         };
-        const commit = (subject: string) => {
-            git("add", ".");
-            git("commit", "-m", subject);
-            return git("rev-parse", "HEAD");
-        };
-        const ratchet = resolve(import.meta.dir, "../../scripts/typecheck/ratchet.ts");
-        const check = (args: string[], mainBefore = "") =>
-            Bun.spawnSync([process.execPath, ratchet, ...args], {
-                cwd,
-                env: {
-                    ...env,
-                    GITHUB_REF: mainBefore ? "refs/heads/main" : "",
-                    TYPECHECK_MAIN_BEFORE: mainBefore,
-                },
-            });
+        const branch = (name: string, from: string) => git("switch", "-c", name, from);
 
         try {
-            for (const dir of ["scripts/typecheck", "node_modules/vue-tsc/bin", "src"]) {
-                mkdirSync(join(cwd, dir), { recursive: true });
-            }
-            git("init", "-b", "main");
-            expect(git("rev-parse", "--show-toplevel")).toBe(cwd);
-            git("config", "user.name", "Typecheck fixture");
-            git("config", "user.email", "fixture@example.test");
-            write(".gitignore", "node_modules/\n");
-            write("node_modules/vue-tsc/bin/vue-tsc.js", 'console.log("Total time: 0.01s");');
-            const config = '{"compilerOptions":{"types":[]},"include":["src/**/*.ts"]}';
-            write("tsconfig.json", config);
-            write("tsconfig-backend.json", config);
-            write("src/clean.ts", "export {};\n");
+            mkdirSync(join(cwd, "src/done"));
+            write("src/done/a.ts", legacy);
+            write("src/done/b.ts", "export const second: string = 'b';\n");
+            write(baseline, "src/done/a.ts\t0\tnocheck\n");
+            commit("Legacy code");
+            write("src/done/a.ts", "export const typed: number = 1;\n");
             write(baseline, "");
-            write(allowances, "");
-            write("scripts/typecheck/allowed-src-js.txt", "");
-            write("scripts/typecheck/strict-directories.txt", "");
-            const clean = commit("Clean main");
-            git("update-ref", "refs/remotes/origin/main", clean);
+            write(strictList, "src/done\n");
+            const rewrite = commit("Rewrite and lock");
+            git("update-ref", "refs/remotes/origin/main", rewrite);
+
+            branch("removal", rewrite);
+            write(strictList, "");
+            commit("Drop the entry");
+            expect(failure(check([]))).toContain("keep 'src/done'");
+
+            write(allowances, `${"0".repeat(40)}\tsrc/done/b.ts\n`);
+            const forged = commit("Name a commit that does not exist");
+            expect(failure(check([]))).toContain("keep 'src/done'");
+            git("update-ref", "refs/remotes/origin/main", forged);
+            expect(failure(check(["--update"], rewrite))).toContain("keep 'src/done'");
+            git("update-ref", "refs/remotes/origin/main", rewrite);
+
+            branch("restoration", rewrite);
+            git("revert", "--no-edit", rewrite);
+            write(allowances, `${rewrite}\tsrc/done/a.ts\n`);
+            commit("Allow the restored debt");
+            expect(check([]).stderr.toString()).toBe("");
+
+            branch("rename", rewrite);
+            mkdirSync(join(cwd, "src/moved"));
+            git("mv", "src/done/a.ts", "src/moved/a.ts");
+            git("mv", "src/done/b.ts", "src/moved/b.ts");
+            write(strictList, "src/moved/a.ts\n");
+            commit("Move the directory, list one file");
+            expect(failure(check([]))).toContain("list 'src/moved/b.ts', renamed from the strict 'src/done/b.ts'");
+            write(strictList, "src/moved\n");
+            commit("List the new directory");
+            expect(check([]).exitCode).toBe(0);
+
+            branch("files", rewrite);
+            write(strictList, "src/done\nsrc/clean.ts\n");
+            const locked = commit("Lock a file");
+            git("update-ref", "refs/remotes/origin/main", locked);
+            write("src/clean.ts", "// @ts-nocheck\nexport {};\n");
+            write(baseline, "src/clean.ts\t0\tnocheck\n");
+            expect(failure(check(["--update"]))).toContain("src/clean.ts: remove the @ts-nocheck");
+            git("restore", ".");
+            write(strictList, "src/done\n");
+            expect(failure(check([]))).toContain("keep 'src/clean.ts'");
+            git("mv", "src/clean.ts", "src/renamed.ts");
+            expect(failure(check([]))).toContain("list 'src/renamed.ts'");
+            write(strictList, "src/done\nsrc/renamed.ts\n");
+            expect(check([]).exitCode).toBe(0);
+            git("rm", "-f", "src/renamed.ts");
+            write(strictList, "src/done\n");
+            expect(check([]).exitCode).toBe(0);
+        } finally {
+            rmSync(cwd, { recursive: true, force: true });
+        }
+    }, 30_000);
+
+    test("revert allowances cannot mint debt before a branch or CI ceiling", () => {
+        const file = "src/legacy.ts";
+        const row = `${file}\t0\tnocheck\n`;
+        const { cwd, write, git, commit, check, clean } = fixtureRepository();
+
+        try {
             git("switch", "-c", "forged-revert");
             write(file, "// @ts-nocheck\nexport {};\n");
             write(baseline, row);

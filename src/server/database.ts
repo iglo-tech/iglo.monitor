@@ -22,8 +22,7 @@ class Database {
      * Bootstrap database for SQLite
      * @type {string}
      */
-    // oxlint-disable-next-line iglo/no-global-state -- Paths set once at startup, until the database rewrite.
-    static templatePath = path.join(checkoutRoot, "out/kuma.db");
+    static readonly templatePath = path.join(checkoutRoot, "out/kuma.db");
 
     /**
      * Data Dir (Default: ./data)

@@ -40,6 +40,10 @@ interface Node {
     local?: Node;
     imported?: Node;
     moduleReference?: Node;
+    operator?: string;
+    typeName?: Node;
+    typeArguments?: Node | null;
+    typeAnnotation?: Node | null;
 }
 
 interface Context {
@@ -156,6 +160,14 @@ const noReexport: Rule = {
                     const value = unwrap(node);
                     return value?.type === "Identifier" && imported.has(value.name);
                 };
+                const isImportedType = (node: Node | null | undefined) => {
+                    const type = node?.type === "TSTypeAliasDeclaration" ? node.typeAnnotation : undefined;
+                    let name = type?.type === "TSTypeReference" && !type.typeArguments ? type.typeName : undefined;
+                    while (name?.left) {
+                        name = name.left;
+                    }
+                    return !!name && imported.has(name.name);
+                };
                 for (const node of statements) {
                     const declaration = node.declaration;
                     const reexports =
@@ -163,7 +175,8 @@ const noReexport: Rule = {
                         (node.type === "ExportNamedDeclaration" &&
                             (!!node.source ||
                                 !!node.specifiers?.some((item) => isImport(item.local)) ||
-                                !!declaration?.declarations?.some((item) => isImport(item.init)))) ||
+                                !!declaration?.declarations?.some((item) => isImport(item.init)) ||
+                                isImportedType(declaration))) ||
                         (node.type === "ExportDefaultDeclaration" && isImport(declaration)) ||
                         (node.type === "TSExportAssignment" && isImport(node.expression));
                     if (reexports) {
@@ -179,14 +192,34 @@ const noReexport: Rule = {
 const COLLECTIONS = new Set(["Map", "Set", "WeakMap", "WeakSet"]);
 const VALUES = new Set(["Date", "RegExp", "TextDecoder", "TextEncoder", "URL"]);
 
+/** Whether the type annotation forbids changing the value. */
+function isReadonlyType(annotation: Node | null | undefined, value: Node | null | undefined) {
+    const type = annotation?.typeAnnotation;
+    if (type?.type === "TSTypeOperator") {
+        return type.operator === "readonly";
+    }
+    const name = type?.type === "TSTypeReference" ? nameOf(type.typeName) : undefined;
+    // `Readonly<T>` freezes the properties of a literal, but not the contents of a Map or a Set.
+    return (
+        ["ReadonlyArray", "ReadonlyMap", "ReadonlySet"].includes(name ?? "") ||
+        (name === "Readonly" && value?.type !== "NewExpression")
+    );
+}
+
 /** Whether a value kept for the life of the process is there to be changed. */
-function isMutableInstance(init: Node | null | undefined) {
+function isMutableInstance(init: Node | null | undefined, annotation?: Node | null): boolean {
     const value = unwrap(init);
+    if (isReadonlyType(annotation, value)) {
+        return false;
+    }
     if (value?.type === "ArrayExpression") {
         return value.elements?.length === 0;
     }
     if (value?.type === "ObjectExpression") {
-        return value.properties?.length === 0;
+        return (
+            value.properties?.length === 0 ||
+            !!value.properties?.some((item) => isNode(item.value) && isMutableInstance(item.value))
+        );
     }
     if (value?.type !== "NewExpression" || nameOf(value.callee?.object) === "Intl") {
         return false;
@@ -217,11 +250,8 @@ const noGlobalState: Rule = {
                 message: `${what} is process-global state. Give it an owner (an instance or an Effect service).`,
             });
         const staticField = (node: Node) => {
-            if (
-                node.static &&
-                !node.declare &&
-                (!node.readonly || (isNode(node.value) && isMutableInstance(node.value)))
-            ) {
+            const value = isNode(node.value) ? node.value : undefined;
+            if (node.static && !node.declare && (!node.readonly || isMutableInstance(value, node.typeAnnotation))) {
                 report(node, "A mutable static class field");
             }
         };
@@ -233,7 +263,7 @@ const noGlobalState: Rule = {
                 }
                 if (node.kind !== "const") {
                     report(node, `A module-level '${node.kind}'`);
-                } else if (node.declarations?.some((item) => isMutableInstance(item.init))) {
+                } else if (node.declarations?.some((item) => isMutableInstance(item.init, item.id?.typeAnnotation))) {
                     report(node, "A module-level instance or empty collection");
                 }
             },
@@ -254,25 +284,44 @@ const noGlobalState: Rule = {
     },
 };
 
-/** `Effect.tryPromise` and `Effect.promise` are where Promise code enters Effect. */
-function isPromiseBoundary(node: Node) {
-    let argument = node;
+const PROMISE_BOUNDARIES = ["promise", "tryPromise"];
+/** `bun:sqlite` rolls a transaction back when its synchronous callback throws, inside `Effect.try`. */
+const THROW_BOUNDARIES = [...PROMISE_BOUNDARIES, "try"];
+
+/** Whether the function is the callback that one of these `Effect` methods runs. */
+function isCallbackOf(func: Node, methods: Array<string>) {
+    let argument = func;
     if (argument.parent?.type === "Property" && nameOf(argument.parent.key) === "try" && argument.parent.parent) {
         argument = argument.parent.parent;
     }
     const callee = argument.parent?.type === "CallExpression" ? argument.parent.callee : undefined;
-    return nameOf(callee?.object) === "Effect" && ["promise", "tryPromise"].includes(nameOf(callee?.property) ?? "");
+    return nameOf(callee?.object) === "Effect" && methods.includes(nameOf(callee?.property) ?? "");
+}
+
+/** Whether the code is lexically inside such a callback, where the other side's conventions apply. */
+function isInsideCallbackOf(node: Node, methods: Array<string>) {
+    let current: Node | null = node;
+    while (current) {
+        if (/Function/.test(current.type) && isCallbackOf(current, methods)) {
+            return true;
+        }
+        current = current.parent;
+    }
+    return false;
 }
 
 const noRawAsync: Rule = {
     create(context) {
-        const report = (node: Node, what: string) =>
-            context.report({
-                node,
-                message: `${what} in a rewritten directory. Return an Effect, and wrap Promise APIs in Effect.tryPromise.`,
-            });
+        const report = (node: Node, what: string) => {
+            if (!isInsideCallbackOf(node, PROMISE_BOUNDARIES)) {
+                context.report({
+                    node,
+                    message: `${what} in rewritten code. Return an Effect, and keep Promise code inside Effect.tryPromise.`,
+                });
+            }
+        };
         const func = (node: Node) => {
-            if (node.async && !isPromiseBoundary(node)) {
+            if (node.async) {
                 report(node, "An async function");
             }
         };
@@ -304,10 +353,13 @@ const noThrow: Rule = {
     create(context) {
         return {
             ThrowStatement(node) {
+                if (isInsideCallbackOf(node, THROW_BOUNDARIES)) {
+                    return;
+                }
                 context.report({
                     node,
                     message:
-                        "No throw in a rewritten directory. Fail with a tagged error; use Effect.die for a bug that cannot happen.",
+                        "No throw in rewritten code. Fail with a tagged error; use Effect.die for a bug that cannot happen.",
                 });
             },
         };

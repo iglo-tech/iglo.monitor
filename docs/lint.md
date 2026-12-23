@@ -23,11 +23,20 @@ express. `oxlint.config.ts` decides where each applies, and
 | `iglo/no-throw`               | Every `throw`.                                                                                                                                           | Rewritten directories                                                                                |
 | `iglo/no-process-env`         | `process.env`, `Bun.env`, and `import.meta.env`.                                                                                                         | Rewritten directories                                                                                |
 
-A directory is rewritten when [`strict-directories.txt`](../scripts/typecheck/strict-directories.txt) lists it. That
-one line also holds it to strict types and no `@ts-nocheck` (see [typechecking](typecheck.md)). The last three rules
-apply to its `src/server` and `src/db` part only, because the Vue frontend does not use Effect.
+A file or directory is rewritten when [`strict-directories.txt`](../scripts/typecheck/strict-directories.txt) lists it.
+That one line also holds it to strict types and no `@ts-nocheck` (see [typechecking](typecheck.md)). The last three
+rules apply to its `src/server` and `src/db` part only, because the Vue frontend does not use Effect.
 
-Global state that already existed carries an `oxlint-disable-next-line` comment with its reason. A rewrite removes it.
+Anything lexically inside an `Effect.tryPromise` or `Effect.promise` callback is Promise code, so `iglo/no-raw-async`
+and `iglo/no-throw` allow it. `iglo/no-throw` also allows an `Effect.try` callback, where a `bun:sqlite` transaction
+rolls back by throwing.
+
+`iglo/no-process-env` has no exception yet. If the config layer of #111 reads the environment itself,
+`oxlint.config.ts` turns the rule off for its files.
+
+A revert of a rewrite that restores no type debt cannot drop its strict-list line.
+
+Global state that already existed carries an `oxlint-disable-next-line` comment with its reason.
 
 These rules read syntax only. They miss state held in a closure or returned by a factory, and a constant object or
 collection that code later changes. They do not read `<style>` blocks or `src` attributes in `.vue` files.

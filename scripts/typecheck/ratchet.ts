@@ -1,5 +1,5 @@
 import { lstatSync } from "node:fs";
-import { lstat, mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { parse } from "@vue/compiler-sfc";
@@ -51,11 +51,16 @@ export function formatBaseline(baseline: Baseline): string {
         .join("");
 }
 
+/** Whether a strict list entry, a file or a directory, includes the path. */
+function covers(entry: string, path: string): boolean {
+    return `${path}/`.startsWith(`${entry}/`);
+}
+
 export function regressions(before: Baseline, after: Baseline, strictDirectories: string[]): string[] {
     const problems: string[] = [];
     for (const [file, { errors, nocheck }] of after) {
         const previous = before.get(file);
-        const strict = strictDirectories.some((directory) => file.startsWith(`${directory}/`));
+        const strict = strictDirectories.some((entry) => covers(entry, file));
         if (nocheck && (strict || !previous?.nocheck)) {
             problems.push(`${file}: remove the @ts-nocheck directive.`);
         }
@@ -133,16 +138,17 @@ export async function runCheck(tool: "bun" | "vue-tsc", args: string[]): Promise
     }
 }
 
-export async function readStrictDirectories(contents: string): Promise<string[]> {
+export function readStrictDirectories(contents: string): string[] {
     const directories = contents.split(/\r?\n/).filter(Boolean);
     for (const directory of directories) {
         const badSpelling =
             directory !== directory.trim() ||
             directory.includes("\\") ||
             directory.split("/").some((part) => part === "" || part === "." || part === "..");
-        if (badSpelling || !(await lstat(directory).catch(() => undefined))?.isDirectory()) {
+        const stats = badSpelling ? undefined : lstatSync(directory, { throwIfNoEntry: false });
+        if (!stats?.isDirectory() && !stats?.isFile()) {
             throw new Error(
-                `${strictDirectoriesPath}: '${directory}' must name an existing repository-relative directory without a trailing slash.`
+                `${strictDirectoriesPath}: '${directory}' must name an existing repository-relative file or directory without a trailing slash.`
             );
         }
     }
@@ -304,9 +310,11 @@ function restoredDebt(path: string, commit: string, debt: Debt | undefined): Deb
     return before;
 }
 
-function restoreCeiling(ref: string, baseline: Baseline, current: Baseline, allowances: Map<string, string>): Baseline {
+/** Raises the ceiling for the allowances that are new since `ref` and hold up, and names their paths. */
+function restoreCeiling(ref: string, baseline: Baseline, current: Baseline, allowances: Map<string, string>) {
+    const restored: string[] = [];
     if (!allowances.size) {
-        return baseline;
+        return { baseline, restored };
     }
     const previous = git(["show", `${ref}:${revertsPath}`]);
     const existing = readReverts(previous.ok ? previous.stdout : "");
@@ -315,35 +323,62 @@ function restoreCeiling(ref: string, baseline: Baseline, current: Baseline, allo
             continue;
         }
         const debt = restoredDebt(path, commit, current.get(path));
+        restored.push(path);
         const limit = baseline.get(path);
         baseline.set(path, {
             errors: Math.max(debt.errors, limit?.errors ?? 0),
             nocheck: debt.nocheck || !!limit?.nocheck,
         });
     }
-    return baseline;
+    return { baseline, restored };
 }
 
 /**
- * The strict directories also select the Effect lint rules, so the list must not shrink while a directory
- * exists. A revert that restores debt inside it carries an allowance.
+ * The strict list also selects the Effect lint rules, so an entry must not be dropped while its path
+ * exists, and renamed files must stay listed. Only a validated revert restoration is exempt.
  */
 export function removedStrictDirectories(
     before: string,
     current: string[],
-    exists: (directory: string) => boolean,
-    reverted: string[]
+    exists: (entry: string) => boolean,
+    restored: string[],
+    renames: Array<[string, string]>
 ): string[] {
+    const listed = (path: string) => current.some((kept) => covers(kept, path));
     return before
         .split(/\r?\n/)
-        .filter(
-            (directory) =>
-                directory &&
-                !current.some((kept) => `${directory}/`.startsWith(`${kept}/`)) &&
-                exists(directory) &&
-                !reverted.some((path) => path.startsWith(`${directory}/`))
-        )
-        .map((directory) => `${strictDirectoriesPath}: keep '${directory}', a rewritten directory stays strict.`);
+        .filter((entry) => entry && !listed(entry))
+        .flatMap((entry) => {
+            if (exists(entry)) {
+                return restored.some((path) => covers(entry, path))
+                    ? []
+                    : [`${strictDirectoriesPath}: keep '${entry}', a rewritten path stays strict.`];
+            }
+            return renames.flatMap(([from, to]) =>
+                covers(entry, from) && !listed(to) && !restored.includes(to)
+                    ? [`${strictDirectoriesPath}: list '${to}', renamed from the strict '${from}'.`]
+                    : []
+            );
+        });
+}
+
+/** Whether the checkout still has the file, or files under the directory. Git leaves empty directories behind. */
+function holdsFiles(entry: string): boolean {
+    const listed = git(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", entry]);
+    return !!listed.stdout && !!lstatSync(entry, { throwIfNoEntry: false });
+}
+
+/** Files renamed between `ref` and the working tree. */
+function renamedSince(ref: string): Array<[string, string]> {
+    const result = git(["diff", "--name-status", "-z", "--find-renames", "--diff-filter=R", ref, "--"]);
+    if (!result.ok) {
+        throw new Error(result.stderr);
+    }
+    const fields = result.stdout.split("\0");
+    return Array.from({ length: Math.floor(fields.length / 3) }, (_, index): [string, string] => [
+        fields[index * 3 + 1],
+        fields[index * 3 + 2],
+    ]);
 }
 
 export function assessBaseline(
@@ -406,18 +441,19 @@ async function main(update: boolean): Promise<void> {
         collect(),
         Bun.file(revertsPath).text().then(readReverts),
     ]);
-    const ceilings = history.map(({ ref, baseline }) => restoreCeiling(ref, new Map(baseline), current, allowances));
+    const restorations = history.map(({ ref, baseline }) => ({
+        ref,
+        ...restoreCeiling(ref, new Map(baseline), current, allowances),
+    }));
+    const ceilings = restorations.map(({ baseline }) => baseline);
 
     const saved = update ? undefined : await file.text();
     const previous = saved === undefined ? undefined : readBaseline(saved);
-    const removed = history.flatMap(({ ref }) => {
+    const removed = restorations.flatMap(({ ref, restored }) => {
         const listed = git(["show", `${ref}:${strictDirectoriesPath}`]);
-        return removedStrictDirectories(
-            listed.ok ? listed.stdout : "",
-            directories,
-            (directory) => !!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory(),
-            [...allowances.keys()]
-        );
+        return listed.ok
+            ? removedStrictDirectories(listed.stdout, directories, holdsFiles, restored, renamedSince(ref))
+            : [];
     });
     const problems = [...new Set(removed), ...assessBaseline(current, previous, ceilings, directories)];
     if (problems.length) {

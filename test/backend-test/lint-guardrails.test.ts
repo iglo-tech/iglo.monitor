@@ -41,6 +41,13 @@ const fixtures: Array<[string, string, Array<string>]> = [
     ["src/barrel/indirect.ts", 'import { b } from "@/a/b";\nexport { b };\n', [REEXPORT]],
     ["src/barrel/default.ts", 'import { b } from "@/a/b";\nexport default b;\n', [REEXPORT]],
     ["src/barrel/alias.ts", 'import { b } from "@/a/b";\nexport const c = b;\n', [REEXPORT]],
+    ["src/barrel/type-alias.ts", 'import type { B } from "@/a/b";\nexport type C = B;\n', [REEXPORT]],
+    ["src/barrel/namespace-type.ts", 'import type * as b from "@/a/b";\nexport type C = b.B;\n', [REEXPORT]],
+    [
+        "src/barrel/own-type.ts",
+        'import type { B } from "@/a/b";\nexport type C = B<string>;\nexport type D = { b: B };\n',
+        [],
+    ],
     ["src/barrel/own.ts", 'import { b } from "@/a/b";\nconst c = b + 1;\nexport { c };\n', []],
 
     // Process-global state in backend code.
@@ -58,6 +65,22 @@ const fixtures: Array<[string, string, Array<string>]> = [
         'export const names = new Set(["a"]);\nexport const decoder = new TextDecoder();\nexport class A {\n    static readonly limit = 1;\n}\n',
         [],
     ],
+    ["src/server/holder.ts", "export const state = { cache: new Map<string, string>() };\n", [GLOBAL]],
+    ["src/server/nested.ts", "export const state = { seen: { list: [] } };\n", [GLOBAL]],
+    ["src/server/table.ts", 'export const table = { names: new Set(["a"]), list: ["a"] };\n', []],
+    [
+        "src/server/readonly.ts",
+        [
+            "export const none: ReadonlySet<string> = new Set();",
+            "export const map: ReadonlyMap<string, string> = new Map();",
+            "export const list: readonly string[] = [];",
+            "export const array: ReadonlyArray<string> = [];",
+            "export const record: Readonly<Record<string, string>> = {};",
+            "export class A {\n    static readonly none: ReadonlySet<string> = new Set();\n}\n",
+        ].join("\n"),
+        [],
+    ],
+    ["src/server/shallow.ts", "export const map: Readonly<Map<string, string>> = new Map();\n", [GLOBAL]],
     ["src/server/local.ts", "export function count() {\n    let total = 0;\n    return total++;\n}\n", []],
     ["src/composables/state.ts", "let count = 0;\nexport const next = () => count++;\n", []],
 
@@ -70,6 +93,38 @@ const fixtures: Array<[string, string, Array<string>]> = [
         'import * as Effect from "effect/Effect";\nexport const a = (f: () => Promise<number>) => Effect.tryPromise({ try: async () => f(), catch: String });\nexport const b = (f: () => Promise<number>) => Effect.promise(async () => f());\n',
         [],
     ],
+    [
+        "src/server/done/inside.ts",
+        [
+            'import * as Effect from "effect/Effect";',
+            "export const chain = (url: string) =>",
+            "    Effect.tryPromise({ try: (signal) => fetch(url, { signal }).then((r) => r.json()), catch: String });",
+            "export const all = (p: Array<Promise<number>>) => Effect.tryPromise(() => Promise.all(p));",
+            "export const nested = (p: Array<number>) =>",
+            "    Effect.tryPromise({ try: async () => Promise.all(p.map(async (n) => n)), catch: String });",
+            "export const made = Effect.promise(() => new Promise<void>((done) => done()));",
+            "export const rollback = (run: () => void) =>",
+            '    Effect.try({ try: () => { run(); throw new Error("rollback"); }, catch: String });',
+            "export const rejected = Effect.tryPromise(async () => {",
+            '    throw new Error("no");',
+            "});",
+        ].join("\n"),
+        [],
+    ],
+    [
+        "src/server/done/outside.ts",
+        [
+            'import * as Effect from "effect/Effect";',
+            "export const caught = Effect.tryPromise({ try: () => fetch('a'), catch: async (e) => e });",
+            "export const sync = Effect.sync(() => {",
+            '    throw new Error("no");',
+            "});",
+            "export const later = (p: Promise<number>) => Effect.try(() => p.then((n) => n));",
+        ].join("\n"),
+        [ASYNC, THROW, ASYNC],
+    ],
+    // A listed file, next to legacy code.
+    ["src/server/flat.ts", "export async function load() {}\n", [ASYNC]],
     ["src/server/done/throw.ts", 'export function fail() {\n    throw new Error("no");\n}\n', [THROW]],
     ["src/server/done/env.ts", "export const a = () => process.env.A;\n", [ENV]],
     ["src/server/done/bun-env.ts", 'export const a = () => Bun["env"].A;\n', [ENV]],
@@ -137,7 +192,7 @@ beforeAll(async () => {
     for (const [file, source] of fixtures) {
         write(file, source);
     }
-    output = await lint("src/server/done\nsrc/pages\n");
+    output = await lint("src/server/done\nsrc/server/flat.ts\nsrc/pages\n");
 }, 60_000);
 
 afterAll(() => {

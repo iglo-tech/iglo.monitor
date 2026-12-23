@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import preset from "@cloudflare/oxlint-config";
 import { defineConfig } from "oxlint";
 
@@ -11,17 +11,18 @@ const baselineOverrides = process.env.IGLO_LINT_NO_BASELINE
 
 const backendRoots = ["src/server", "src/db"];
 
-// The rewritten directories are the ones the typecheck ratchet holds to strict (docs/typecheck.md). The
+// The rewritten files and directories are the ones the typecheck ratchet holds to strict (docs/typecheck.md). The
 // Effect rules apply to their backend part; the Vue frontend does not use Effect.
 const rewrittenBackend = readFileSync(new URL("scripts/typecheck/strict-directories.txt", import.meta.url), "utf8")
     .split(/\r?\n/)
     .filter(Boolean)
-    .flatMap((directory) =>
+    .flatMap((entry) =>
         backendRoots.flatMap((root) => {
-            if (`${directory}/`.startsWith(`${root}/`)) {
-                return [`${directory}/**`];
+            if (`${entry}/`.startsWith(`${root}/`)) {
+                const file = statSync(new URL(entry, import.meta.url), { throwIfNoEntry: false })?.isFile();
+                return [file ? entry : `${entry}/**`];
             }
-            return root.startsWith(`${directory}/`) ? [`${root}/**`] : [];
+            return root.startsWith(`${entry}/`) ? [`${root}/**`] : [];
         })
     );
 
