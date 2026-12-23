@@ -114,10 +114,10 @@ function startServer({
         if (message.type === packetType.prelogin) {
             socket.write(packet(packetType.reply, preloginReply(mode)));
         } else {
-            // Before its first query the client sends the settings of the connection.
-            const isSettings = message.body.includes(ucs2("set ansi_nulls on"));
+            // Before its first query the client sends the settings of the connection, and a query to test it.
+            const isSetup = ["set ansi_nulls on", "SELECT 1;"].some((text) => message.body.includes(ucs2(text)));
             const body = message.type === packetType.login ? login : answer;
-            socket.write(packet(packetType.reply, isSettings ? done() : body));
+            socket.write(packet(packetType.reply, isSetup ? done() : body));
         }
     };
     const secure = Bun.listen<PacketReader>({
@@ -340,14 +340,66 @@ describe("MssqlMonitorType with a fake server", () => {
         expect(message).toContain("Encrypt=true works with every server that has TLS.");
     });
 
-    test.each(["127.0.0.1,abc", "127.0.0.1,<port>", "tcp:127.0.0.1,0", "127.0.0.1,65536", "127.0.0.1,14x33"])(
-        "refuses the port of %s",
-        async (server) => {
-            expect(await failure(login(server))).toBe(
-                'Error: Database connection/query failed: The port after the comma in the option "Server" must be a number from 1 to 65535.'
+    test.each([
+        "127.0.0.1,abc",
+        "127.0.0.1,<port>",
+        "tcp:127.0.0.1,0",
+        "127.0.0.1,65536",
+        "127.0.0.1,-1",
+        "127.0.0.1,14x33",
+        "127.0.0.1,",
+        "127.0.0.1,bad\\",
+    ])("refuses the port of %s", async (server) => {
+        expect(await failure(login(server))).toBe(
+            'Error: Database connection/query failed: The port after the comma in the option "Server" must be a number from 1 to 65535.'
+        );
+    });
+
+    test.each([
+        ["Encrypt", " strict ", "true, false or strict"],
+        ["Encrypt", " false ", "true, false or strict"],
+        ["Encrypt", " optional ", "true, false or strict"],
+        ["TrustServerCertificate", " off ", "true or false"],
+    ])("refuses %s with the quoted value %p, which the client reads as true", async (option, value, allowed) => {
+        const { address, received } = startServer({ mode: encryption.on });
+        for (const quoted of [`"${value}"`, `'${value}'`, `{${value}}`]) {
+            expect(await failure(login(address, `${option}=${quoted}`))).toBe(
+                `Error: Database connection/query failed: The option "${option}" of the connection string must be ${allowed}.`
             );
         }
-    );
+        expect(received).toEqual([]);
+    });
+
+    test.each([
+        "Data Source=ADDRESS;Server=other,bad",
+        "Server=other,bad;Data Source=ADDRESS",
+        "Address=ADDRESS;Server=other,bad",
+        "Server=ADDRESS;Connection Timeout=10;Timeout=bad",
+        "Server=ADDRESS;Timeout=bad;Connect Timeout=10",
+        "Server=ADDRESS;Timeout=bad;Connection Timeout=",
+        "Server=other,bad;Server=ADDRESS",
+    ])("ignores a value that the client does not use in %s", async (options) => {
+        const { address } = startServer();
+        const connectionString = `${options.replace("ADDRESS", address)};User Id=user;Password=s3cret;Encrypt=false`;
+        expect(await check(connectionString)).toMatchObject({ status: UP });
+    });
+
+    test.each([
+        ["Data Source=127.0.0.1,bad;Server=127.0.0.1,1433", 'The port after the comma in the option "Data Source"'],
+        ["Server=127.0.0.1,bad;Network Address=127.0.0.1,1433", 'The port after the comma in the option "Server"'],
+        ["Server=127.0.0.1,1433;Timeout=10;Connect Timeout=bad", 'The option "Connect Timeout"'],
+    ])("names the option that the client uses in %s", async (connectionString, message) => {
+        expect(await failure(connectionString)).toContain(message);
+    });
+
+    test("shows the error of a query about certificates as it is", async () => {
+        const text = "The signing certificate has expired. Server did not negotiate encryption";
+        const { address } = startServer({ answer: serverError(50_000, text), mode: encryption.on });
+        const message = `Error: Database connection/query failed: ${text}`;
+        expect(await failure(login(address, "TrustServerCertificate=true"))).toBe(message);
+        const refused = startServer({ login: serverError(18_456, text) });
+        expect(await failure(login(refused.address))).toBe(message);
+    });
 
     test("reports a login reply that it cannot read", async () => {
         const { address } = startServer({ login: Buffer.from([1, 2, 3]) });

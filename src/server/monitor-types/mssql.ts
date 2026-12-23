@@ -5,7 +5,7 @@ import { log } from "@/server/logger";
 import { UP } from "@/constants";
 import dayjs from "dayjs";
 import mssql from "mssql";
-import { parse } from "@tediousjs/connection-string";
+import { MSSQL_SCHEMA, parse } from "@tediousjs/connection-string";
 import { ConditionVariable } from "@/server/monitor-conditions/variables";
 import { defaultStringOperators } from "@/server/monitor-conditions/operators";
 import { ConditionExpressionGroup } from "@/server/monitor-conditions/expression";
@@ -13,18 +13,24 @@ import { evaluateExpressionGroup } from "@/server/monitor-conditions/evaluator";
 
 const numberOptions = [
     "Connection Timeout",
-    "Connect Timeout",
-    "Timeout",
     "Request Timeout",
     "ConnectRetryInterval",
     "Max Pool Size",
     "Min Pool Size",
     "Packet Size",
 ];
-const yesNoValues = new Set(["true", "yes", "1", "false", "no", "0"]);
-const encryptValues = new Set([...yesNoValues, "strict", "mandatory", "optional"]);
-const yesNoOptions = ["TrustServerCertificate", "MultiSubnetFailover", "UseUTC", "Stream", "ParseJSON"];
-const serverOptions = ["Data Source", "Server", "Address", "Addr", "Network Address"];
+const yesNoValues = new Map<string, boolean | string>([
+    ["true", true],
+    ["yes", true],
+    ["1", true],
+    ["false", false],
+    ["no", false],
+    ["0", false],
+]);
+const encryptValues = new Map([...yesNoValues, ["strict", "strict"], ["mandatory", true], ["optional", false]]);
+
+/** The codes of errors that can come from TLS: a failed connection, and a server that does not offer it. */
+const tlsErrorCodes = new Set(["ESOCKET", "EENCRYPT"]);
 
 /** A query result that does not meet the conditions of the monitor. */
 class ConditionError extends Error {}
@@ -33,40 +39,68 @@ class ConditionError extends Error {}
 class OptionError extends Error {}
 
 /**
+ * Finds the value that the SQL Server client uses for an option that can have several names.
+ * @param {ReturnType<typeof parse>} options The options of the connection string
+ * @param {string} option The main name of the option
+ * @returns {{ name: string, value: string }} The name in the connection string, and the value as it is written there
+ */
+function findOption(options: ReturnType<typeof parse>, option: string) {
+    const key = option.toLowerCase();
+    const alias = options.has(key) ? undefined : MSSQL_SCHEMA[key]?.aliases?.find((name) => options.has(name));
+    return {
+        name: alias?.replaceAll(/\b[a-z]/g, (letter) => letter.toUpperCase()) ?? option,
+        value: options.get(alias ?? key) ?? "",
+    };
+}
+
+/**
  * Refuses a connection string with a value that the SQL Server client would misread: it takes any unknown text as
- * "yes", which can turn off the certificate check, and a port that it cannot read as 1433. The client also repeats a
- * wrong number in its error. The errors here name the option, never its value, which may hold a part of a password.
+ * "yes", which can turn off the certificate check, and a port that it cannot read as 1433. For this, it compares each
+ * value with the configuration that the client makes of it. The client also repeats a wrong number in its error. The
+ * errors here name the option, never its value, which may hold a part of a password.
  * @param {string} connectionString The database connection string
  * @returns {boolean} Whether the connection string asks for strict encryption
  * @throws {OptionError} If an option has a value that is not valid
  */
 function checkOptions(connectionString: string) {
     const options = parse(connectionString);
-    // An empty value counts as not set.
-    const read = (name: string) => options.get(name)?.trim().toLowerCase() ?? "";
-    for (const name of numberOptions) {
-        if (read(name) !== "" && Number.isNaN(Number.parseInt(read(name), 10))) {
+    for (const option of numberOptions) {
+        const { name, value } = findOption(options, option);
+        // An empty value counts as not set.
+        if (value.trim() !== "" && Number.isNaN(Number.parseInt(value, 10))) {
             throw new OptionError(
                 `The option "${name}" of the connection string must be a number. Correct it or remove it.`
             );
         }
     }
-    for (const name of yesNoOptions) {
-        if (read(name) !== "" && !yesNoValues.has(read(name))) {
-            throw new OptionError(`The option "${name}" of the connection string must be true or false.`);
+
+    const { config } = new mssql.ConnectionPool(connectionString);
+    const { encrypt, trustServerCertificate, multiSubnetFailover, useUTC, instanceName } = config.options;
+    const choices = [
+        { option: "TrustServerCertificate", used: trustServerCertificate },
+        { option: "MultiSubnetFailover", used: multiSubnetFailover },
+        { option: "UseUTC", used: useUTC },
+        { option: "Stream", used: config.stream },
+        { option: "ParseJSON", used: config.parseJSON },
+        { option: "Encrypt", used: encrypt, values: encryptValues, allowed: "true, false or strict" },
+    ];
+    for (const { option, used, values = yesNoValues, allowed = "true or false" } of choices) {
+        const value = findOption(options, option).value.trim().toLowerCase();
+        if (value !== "" && values.get(value) !== used) {
+            throw new OptionError(`The option "${option}" of the connection string must be ${allowed}.`);
         }
     }
-    if (read("Encrypt") !== "" && !encryptValues.has(read("Encrypt"))) {
-        throw new OptionError('The option "Encrypt" of the connection string must be true, false or strict.');
+
+    const server = findOption(options, "Data Source");
+    const port = /,([^,\\]*)(?:\\[^\\]*)?$/.exec(server.value)?.[1];
+    // With an instance name the client asks the server for the port.
+    const isPort = Number(port) === config.port && config.port >= 1 && config.port <= 65_535;
+    if (port !== undefined && !instanceName && !isPort) {
+        throw new OptionError(
+            `The port after the comma in the option "${server.name}" must be a number from 1 to 65535.`
+        );
     }
-    for (const name of serverOptions) {
-        // With an instance name the client asks the server for the port.
-        const port = read(name).includes("\\") ? undefined : /,([^,]*)$/.exec(read(name))?.[1]?.trim();
-        if (port && !(/^\d+$/.test(port) && Number(port) >= 1 && Number(port) <= 65_535)) {
-            throw new OptionError(`The port after the comma in the option "${name}" must be a number from 1 to 65535.`);
-        }
-    }
-    return read("Encrypt") === "strict";
+    return encrypt === "strict";
 }
 
 /**
@@ -78,7 +112,8 @@ function checkOptions(connectionString: string) {
 function describeError(error: unknown, strict: boolean) {
     const message = error instanceof Error ? error.message : String(error);
     const sentence = message.endsWith(".") ? message : `${message}.`;
-    if (error instanceof OptionError) {
+    // Only an error of the connection is about TLS. The message of a query can hold the same words.
+    if (!tlsErrorCodes.has(error?.code)) {
         return message;
     }
     if (message.includes("Server did not negotiate encryption")) {
