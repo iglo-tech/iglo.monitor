@@ -58,6 +58,10 @@ class GrpcKeywordMonitorType extends MonitorType {
      */
     constructGrpcService(url, protobufData, serviceName, enableTls, timeout) {
         const protocObject = protojs.parse(protobufData);
+        // parse() leaves the features unresolved that decide how packed fields, groups and missing required fields
+        // are encoded. The public resolveAll() also resolves every type, so it rejects a file that names an unknown
+        // type anywhere, even where the call does not use it.
+        protocObject.root._resolveFeaturesRecursive(protocObject.root._edition);
         const protoServiceObject = protocObject.root.lookupService(serviceName);
         const Client = grpc.makeGenericClientConstructor({});
         const credentials = enableTls ? grpc.credentials.createSsl() : grpc.credentials.createInsecure();
