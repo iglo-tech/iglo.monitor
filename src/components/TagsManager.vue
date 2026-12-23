@@ -449,7 +449,7 @@ export default {
         /**
          * Add a tag asynchronously
          * @param {object} newTag Object representing new tag to add
-         * @returns {Promise<void>}
+         * @returns {Promise<{ ok: boolean, msg?: string, tag?: { id: number } }>} Server reply
          */
         addTagAsync(newTag) {
             return new Promise((resolve) => {
@@ -461,7 +461,7 @@ export default {
          * @param {number} tagId ID of tag to add
          * @param {number} monitorId ID of monitor to add tag to
          * @param {string} value Value of tag
-         * @returns {Promise<void>}
+         * @returns {Promise<{ ok: boolean, msg?: string }>} Server reply
          */
         addMonitorTagAsync(tagId, monitorId, value) {
             return new Promise((resolve) => {
@@ -473,7 +473,7 @@ export default {
          * @param {number} tagId ID of tag to remove
          * @param {number} monitorId ID of monitor to remove tag from
          * @param {string} value Value of tag
-         * @returns {Promise<void>}
+         * @returns {Promise<{ ok: boolean, msg?: string }>} Server reply
          */
         deleteMonitorTagAsync(tagId, monitorId, value) {
             return new Promise((resolve) => {
