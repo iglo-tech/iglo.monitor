@@ -96,19 +96,27 @@ describe("settings", () => {
         expect(record(record(await client.request("getSettings")).data)).not.toHaveProperty("jwtSecret");
     });
 
-    test("keep the other values of a request with an invalid timezone", async () => {
+    test("a request with an invalid timezone changes nothing, and a valid one is applied", async () => {
+        const values = { keepDataPeriodDays: 90, serverTimezone: "Asia/Tokyo" };
+        expect(await client.request("setSettings", values, "")).toEqual(saved);
+        const before = await client.request("getSettings");
+        expect(before).toMatchObject({ ok: true, data: values });
         expect(
             await client.request("setSettings", { keepDataPeriodDays: 77, serverTimezone: "Mars/Base" }, "")
         ).toEqual({
             ok: false,
             msg: "Invalid timezone:Mars/Base",
         });
-        // Bug #234: the refused request is stored. The fix makes these the values from before: 90 and Asia/Tokyo.
-        expect(record(record(await client.request("getSettings")).data)).toMatchObject({
-            keepDataPeriodDays: 77,
-            serverTimezone: "Mars/Base",
+        expect(await client.request("getSettings")).toEqual(before);
+
+        const mark = client.mark();
+        const valid = { keepDataPeriodDays: 77, serverTimezone: "UTC" };
+        expect(await client.request("setSettings", valid, "")).toEqual(saved);
+        expect((await client.next(mark, "info"))[0]).toMatchObject({
+            serverTimezone: "UTC",
+            serverTimezoneOffset: "+00:00",
         });
-        expect(await client.request("setSettings", { serverTimezone: "UTC" }, "")).toEqual(saved);
+        expect(await client.request("getSettings")).toMatchObject({ ok: true, data: valid });
     });
 
     test("turning authentication on logs out the other sessions, unless the timezone is refused", async () => {

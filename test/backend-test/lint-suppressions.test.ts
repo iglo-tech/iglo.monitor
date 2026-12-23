@@ -80,10 +80,20 @@ test("fails on the command line, with the previous tip of main from the environm
     });
 }, 30_000);
 
-test("allows a shrinking baseline and rejects a new exemption", async () => {
+test("fails on the command line for a single source violation", () => {
+    write("a.ts", "// eslint-disable-next-line eqeqeq\n");
+    expect(checkFromCommandLine()).toEqual({
+        exitCode: 1,
+        stderr: 'a.ts:1: give the lint suppression a reason after " -- ".\n',
+    });
+}, 30_000);
+
+test("allows a shrinking baseline", async () => {
     baseline(["a.ts"]);
     expect(await check()).toBe("");
+});
 
+test("rejects a new exemption", async () => {
     baseline(["a.ts", "new.ts"]);
     expect(await check()).toContain("new exemption eqeqeq in new.ts");
 });
