@@ -4,7 +4,7 @@
  * Database & App Data Folder
  */
 import fs from "fs";
-import type { SQLiteStoreContract } from "@/server/db-migrations";
+import type { SQLiteStoreContract } from "@/server/sqlite-store";
 
 const fsAsync = fs.promises;
 import { log } from "@/server/logger";

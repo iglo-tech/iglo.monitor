@@ -9,7 +9,6 @@ import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { createBunFetchHandler, restoreSqliteSnapshot, takeSqliteSnapshot } from "@/server/bun-http-server";
 import Database from "@/server/database";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
-import { runPendingUpgrades } from "@/server/db-migrations";
 import { scheduleBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { incrementalVacuum } from "@/server/jobs/incremental-vacuum";
 import { databaseSocketHandler } from "@/server/socket-handlers/database-socket-handler";
@@ -100,40 +99,6 @@ afterEach(() => {
 });
 
 describe("database lifecycle wiring", () => {
-    test("runs migrations through the injected store transaction", async () => {
-        const calls = [];
-        const transaction = {
-            hasTable: async () => false,
-            getAll: async () => [],
-            getRow: async () => null,
-            exec: async (sql) => calls.push(sql),
-            commit: async () => calls.push("commit"),
-            rollback: async () => calls.push("rollback"),
-        };
-        const store = {
-            hasTable: async () => false,
-            getCell: async () => null,
-            begin: async () => {
-                calls.push("begin");
-                return transaction;
-            },
-        };
-        const migration = {
-            exec: () => {},
-            hasTable: () => false,
-            hasColumn: () => false,
-            addColumnIfMissing: () => false,
-            createIndexIfMissing: () => false,
-        };
-
-        await runPendingUpgrades(store, migration);
-
-        expect(calls[0]).toBe("begin");
-        expect(calls.some((call) => String(call).includes("INSERT INTO setting"))).toBe(true);
-        expect(calls.at(-1)).toBe("commit");
-        expect(calls).not.toContain("rollback");
-    });
-
     test("schedules job SQL through the coordinator without changing ordering", async () => {
         const callbacks = new Map();
         class FakeCron {

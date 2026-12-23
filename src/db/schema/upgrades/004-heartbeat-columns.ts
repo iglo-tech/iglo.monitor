@@ -1,12 +1,13 @@
-import type { SchemaMigration } from "@/server/db-migrations";
+import * as Effect from "effect/Effect";
+import { addColumnIfMissing, hasTable } from "@/db/schema/migration-helpers";
 
 // Uptime Kuma 2.0.x has no `response` column, and 1.23 has none of these. Saving a heartbeat used to add them.
-export async function upgrade004HeartbeatColumnsSchema(migration: SchemaMigration) {
-    if (!migration.hasTable("heartbeat")) {
+export const upgrade004HeartbeatColumnsSchema = Effect.gen(function* () {
+    if (!(yield* hasTable("heartbeat"))) {
         return;
     }
 
-    migration.addColumnIfMissing("heartbeat", "end_time", "DATETIME");
-    migration.addColumnIfMissing("heartbeat", "retries", "INTEGER NOT NULL DEFAULT 0");
-    migration.addColumnIfMissing("heartbeat", "response", "TEXT");
-}
+    yield* addColumnIfMissing("heartbeat", "end_time", "DATETIME");
+    yield* addColumnIfMissing("heartbeat", "retries", "INTEGER NOT NULL DEFAULT 0");
+    yield* addColumnIfMissing("heartbeat", "response", "TEXT");
+});
