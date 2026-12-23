@@ -55,6 +55,7 @@ const settings: Array<[string, object, string]> = [
     ["JSON inside a text", { customBody: '{"api_key":"short7"}' }, "Invalid short7"],
     ["a text that is not JSON", { customBody: '{"api_key":"short7", {{ msg }}}' }, "Invalid short7"],
     ["a trimmed value", { headers: '{"X-Key": "  abcd  "}' }, "Invalid abcd"],
+    ["a short value with a space", { password: "tig er" }, "Value tig er is not valid"],
     ["a number", { token: 48_151_623 }, "Invalid 48151623"],
     ["one line of a key", { privateKey: "-----BEGIN-----\nqwertyuiopas\nzxcvbnmasdfg\n" }, "Bad line zxcvbnmasdfg"],
     ["a value without a telling name", { recipient: "+46 70 000 00 00" }, "Unknown number +46700000000"],

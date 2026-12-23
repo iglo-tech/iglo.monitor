@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import net from "node:net";
+import { parse } from "@tediousjs/connection-string";
 import Database from "@/server/database";
 import {
     checkedText,
@@ -595,9 +596,37 @@ describe("the sensitive settings of a monitor", () => {
     test.each([
         ["a short password after a slash", { databaseConnectionString: "me/tiger77@h:1/x" }, "tiger77"],
         ["a password with a question mark", { databaseConnectionString: "mysql://u:pa?ss=word@h/db" }, "pa?ss=word"],
+        ["a question mark after a slash", { databaseConnectionString: "me/ti?ger@h:1/x" }, "ti?ger"],
+        ["a colon after a slash", { databaseConnectionString: "me/tig:er@h:1/x" }, "tig:er"],
         ["a fetched token", { oauthAccessToken: { access_token: SECRET } }, SECRET],
         ["the login of a proxy", { proxyInUse: { username: "me", password: SECRET } }, SECRET],
     ])("%s", (_name, settings, secret) => {
         expect(secretsOfMonitor(settings).isIn(`no ${secret} here`)).toBe(true);
+    });
+
+    describe.each(["Password", "Pwd", " PASSWORD "])("the SQL Server option %p", (name) => {
+        test.each([
+            ["tiger", "tiger"],
+            ['"tig;er"', "tig;er"],
+            ["'tig;er'", "tig;er"],
+            ["{tiger}", "tiger"],
+            ["{ti}}ger}", "ti}ger"],
+            ['"ti""ger"', 'ti"ger'],
+            ["'ti''ger'", "ti'ger"],
+            [' "tig er" ', "tig er"],
+            ['"ab;cd;ef;gh;ij"', "ab;cd;ef;gh;ij"],
+        ])("%s", (written, secret) => {
+            const databaseConnectionString = `Server=db.test,1433;Database=shop;User Id=me;${name}=${written};Encrypt=true`;
+            const secrets = secretsOfMonitor({ databaseConnectionString });
+
+            expect(parse(databaseConnectionString).get(name.trim().toLowerCase())).toBe(secret);
+            expect(secrets.isIn(`no ${secret} here`)).toBe(true);
+            expect(secrets.isIn("Login failed for user 'me' on db.test, database shop.")).toBe(false);
+        });
+    });
+
+    test("a malformed SQL Server connection string still hides what follows the name", () => {
+        const secrets = secretsOfMonitor({ databaseConnectionString: 'Server=h;Password=tiger;Database="x' });
+        expect(secrets.isIn("no tiger here")).toBe(true);
     });
 });

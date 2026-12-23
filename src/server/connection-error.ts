@@ -1,3 +1,4 @@
+import { parse as parseOptions } from "@tediousjs/connection-string";
 import { HttpClientError } from "@/server/http-client";
 import { PrivateText } from "@/server/private-text";
 
@@ -17,6 +18,8 @@ const ELEMENT = /<(?:[\w.-]{1,100}:)?([\w.-]{1,100})(?:\s[^<>]*)?>([^<>]*)/g;
 const PUBLIC_HEADER = /^(accept|content|cache|user-agent|host$|origin$|referer$|connection$|pragma$)/i;
 
 const HIDDEN = "[hidden]";
+/** `user/password@host`, with a question mark in the password. */
+const SLASH_LOGIN = /^[^/@?=;]+\/[^?]*\?[^]*@/;
 // Enough to recognize a secret that starts before the cut of an excerpt.
 const AFTER_CUT = 100;
 
@@ -143,25 +146,42 @@ const field = (value: unknown, name: string): unknown =>
 
 const addCredential = (secrets: PrivateText, value: unknown) => secrets.addSetting(value, "", true);
 
+/** The options of a SQL Server connection string as its driver reads them, without the quotes around a value. */
+function readOptions(text: string) {
+    try {
+        return Array.from(parseOptions(text));
+    } catch {
+        return [];
+    }
+}
+
 /** Adds what authorizes in a connection string: the password, options that name a secret, or all of it if it has no host. */
 function addConnection(secrets: PrivateText, text: string) {
     const [, scheme = "", rest = ""] = /^(?:([a-z][\w+.-]*):\/\/)?([^]*)$/i.exec(text.trim()) ?? [];
     // A question mark before the host belongs to the password.
     const [authority = ""] = rest.split("/", 1);
     const mark = authority.indexOf("?");
-    const isInPassword = authority.slice(0, mark).includes(":") && authority.indexOf("@") > mark && mark !== -1;
+    const isInPassword =
+        (authority.slice(0, mark).includes(":") && authority.indexOf("@") > mark && mark !== -1) ||
+        (scheme === "" && SLASH_LOGIN.test(rest));
     const [address = "", query = ""] = isInPassword ? [rest] : rest.split(/\?([^]*)/);
     const at = address.lastIndexOf("@");
     if (at !== -1) {
         const login = address.slice(0, at);
         const colon = login.indexOf(":");
         addCredential(secrets, colon === -1 ? login : login.slice(colon + 1));
-        if (colon === -1 && login.includes("/")) {
+        if (login.includes("/") && (colon === -1 || scheme === "")) {
             addCredential(secrets, login.slice(login.indexOf("/") + 1));
         }
     } else if (scheme !== "" && !URL.canParse(text.trim()) && !rest.includes("=")) {
         addCredential(secrets, rest);
     }
+    for (const [name, value] of scheme === "" && rest.includes("=") ? readOptions(text) : []) {
+        if (PRIVATE_OPTION.test(name)) {
+            addCredential(secrets, value);
+        }
+    }
+    // Also after the parser, which gives up on a malformed text and keeps only the last of several equal names.
     const isPairs = scheme === "" && rest.includes(";") && rest.includes("=");
     for (const pair of [...query.split("&"), ...rest.split(";")]) {
         const equals = pair.indexOf("=");

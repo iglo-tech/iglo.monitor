@@ -122,6 +122,8 @@ export class PrivateText {
         const value = withoutSpaces(decode(text));
         if (value.length >= MIN_LENGTH && value.length < RUN) {
             (looksRandom(value) ? this.#anywhere : this.#words).add(value.toLowerCase());
+            // Without its spaces, a value has no word boundaries in an ordinary sentence.
+            this.#words.add(decode(text).trim().toLowerCase());
         }
     }
 
