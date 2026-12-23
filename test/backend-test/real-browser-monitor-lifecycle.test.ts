@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { afterEach, beforeAll, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { RemoteBrowser } from "@/server/remote-browser";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
@@ -18,7 +19,6 @@ let configuredExecutable = "#playwright_chromium";
 mock.module("playwright-core", () => ({ chromium }));
 
 let Monitor;
-let Database;
 let StoreClass;
 let store;
 let RealBrowserMonitorType;
@@ -27,8 +27,6 @@ let browserRuntime;
 
 beforeAll(async () => {
     ({ SQLiteStore: StoreClass } = await import("@/server/sqlite-store"));
-    Database = (await import("@/server/database")).default;
-    Database.screenshotDir = os.tmpdir();
     Monitor = (await import("@/server/model/monitor")).default;
     ({ MonitorRuntimeRegistry } = await import("@/server/monitor-runtime-registry"));
     ({ RealBrowserMonitorType } = await import("@/server/monitor-types/real-browser-monitor-type"));
@@ -39,7 +37,11 @@ let settings;
 beforeEach(() => {
     store = new StoreClass({ modelMapping: SQLITE_MODEL_MAPPING });
     settings = { get: async () => configuredExecutable };
-    browserRuntime = new RealBrowserMonitorType(store, settings);
+    browserRuntime = new RealBrowserMonitorType(store, settings, {
+        screenshotDir: os.tmpdir(),
+        allowAnyExecutable: false,
+        installChromium: false,
+    });
 });
 
 function runtimeType() {
@@ -179,8 +181,8 @@ describe("real-browser monitor lifecycle", () => {
             url: "ws://remote.test/browser",
         });
         chromium.connect.mockResolvedValueOnce(firstBrowser).mockResolvedValueOnce(secondBrowser);
-        const firstServer = { store, settings };
-        const secondServer = { store: secondStore, settings };
+        const firstServer = { store, settings, config: defaultAppConfig, dataPaths: unusedDataPaths };
+        const secondServer = { ...firstServer, store: secondStore };
         const firstRegistry = new MonitorRuntimeRegistry(firstServer);
         const secondRegistry = new MonitorRuntimeRegistry(secondServer);
         const instance = monitor();
@@ -224,30 +226,21 @@ describe("real-browser monitor lifecycle", () => {
     });
 
     test("a changed local executable cannot reuse the browser launched for the old setting", async () => {
-        const originalAllowAll = process.env.IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC;
-        process.env.IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC = "1";
+        browserRuntime.options.allowAnyExecutable = true;
         const firstBrowser = successfulBrowser();
         const secondBrowser = successfulBrowser();
         chromium.launch.mockResolvedValueOnce(firstBrowser).mockResolvedValueOnce(secondBrowser);
         configuredExecutable = "/first/chromium";
-        try {
-            await runtimeType().check(monitor(), {}, { jwtSecret: "test" });
-            configuredExecutable = "/second/chromium";
-            await runtimeType().check(monitor(), {}, { jwtSecret: "test" });
+        await runtimeType().check(monitor(), {}, { jwtSecret: "test" });
+        configuredExecutable = "/second/chromium";
+        await runtimeType().check(monitor(), {}, { jwtSecret: "test" });
 
-            expect(chromium.launch).toHaveBeenCalledTimes(2);
-            expect(chromium.launch.mock.calls.map(([options]) => options.executablePath)).toEqual([
-                "/first/chromium",
-                "/second/chromium",
-            ]);
-            expect(firstBrowser.close).toHaveBeenCalledTimes(1);
-        } finally {
-            if (originalAllowAll === undefined) {
-                delete process.env.IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC;
-            } else {
-                process.env.IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC = originalAllowAll;
-            }
-        }
+        expect(chromium.launch).toHaveBeenCalledTimes(2);
+        expect(chromium.launch.mock.calls.map(([options]) => options.executablePath)).toEqual([
+            "/first/chromium",
+            "/second/chromium",
+        ]);
+        expect(firstBrowser.close).toHaveBeenCalledTimes(1);
     });
 
     test("resetChrome invalidates an idle successful owner before a replacement starts", async () => {
@@ -476,38 +469,29 @@ describe("real-browser monitor lifecycle", () => {
     });
 
     test("a pending local configuration retires before its replacement launches", async () => {
-        const originalAllowAll = process.env.IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC;
-        process.env.IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC = "1";
+        browserRuntime.options.allowAnyExecutable = true;
         const firstLaunch = deferred();
         const firstBrowser = successfulBrowser();
         const replacement = successfulBrowser();
         chromium.launch.mockReturnValueOnce(firstLaunch.promise).mockResolvedValueOnce(replacement);
         configuredExecutable = "/first/chromium";
-        try {
-            const first = runtimeType()
-                .check(monitor(), {}, { jwtSecret: "test" })
-                .catch((error) => error);
-            await waitForCondition(() => chromium.launch.mock.calls.length >= 1, "calls to chromium.launch");
-            const [owner] = runtimeType().browserOwners.values();
-            configuredExecutable = "/second/chromium";
-            const second = runtimeType().check(monitor(), {}, { jwtSecret: "test" });
-            await waitForCondition(() => owner.abortController.signal.aborted, "old browser owner to be cancelled");
-            const launchesBeforeRetirement = chromium.launch.mock.calls.length;
-            firstLaunch.resolve(firstBrowser);
+        const first = runtimeType()
+            .check(monitor(), {}, { jwtSecret: "test" })
+            .catch((error) => error);
+        await waitForCondition(() => chromium.launch.mock.calls.length >= 1, "calls to chromium.launch");
+        const [owner] = runtimeType().browserOwners.values();
+        configuredExecutable = "/second/chromium";
+        const second = runtimeType().check(monitor(), {}, { jwtSecret: "test" });
+        await waitForCondition(() => owner.abortController.signal.aborted, "old browser owner to be cancelled");
+        const launchesBeforeRetirement = chromium.launch.mock.calls.length;
+        firstLaunch.resolve(firstBrowser);
 
-            expect(await first).toBeInstanceOf(Error);
-            await second;
-            expect(launchesBeforeRetirement).toBe(1);
-            expect(chromium.launch).toHaveBeenCalledTimes(2);
-            expect(firstBrowser.close).toHaveBeenCalledTimes(1);
-            expect(replacement.close).not.toHaveBeenCalled();
-        } finally {
-            if (originalAllowAll === undefined) {
-                delete process.env.IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC;
-            } else {
-                process.env.IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC = originalAllowAll;
-            }
-        }
+        expect(await first).toBeInstanceOf(Error);
+        await second;
+        expect(launchesBeforeRetirement).toBe(1);
+        expect(chromium.launch).toHaveBeenCalledTimes(2);
+        expect(firstBrowser.close).toHaveBeenCalledTimes(1);
+        expect(replacement.close).not.toHaveBeenCalled();
     });
 
     test("resetChrome cancels an active context without closing a replacement owner", async () => {

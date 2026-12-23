@@ -6,12 +6,16 @@ import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import type { SQLiteStore } from "@/server/sqlite-store";
 import type { Settings } from "@/server/settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import type { AppConfigValues } from "@/server/services/app-config";
+import type { DataPaths } from "@/server/services/data-directory";
 import { ConditionVariable } from "@/server/monitor-conditions/variables";
 import { defaultStringOperators } from "@/server/monitor-conditions/operators";
 
 type MonitorRuntimeServer = {
     store: SQLiteStore;
     settings: Settings;
+    config: Pick<AppConfigValues, "allowAnyChromeExecutable" | "hasContainerServices">;
+    dataPaths: Pick<DataPaths, "screenshotDir">;
     getUserAgent: () => string;
 };
 
@@ -61,10 +65,15 @@ const CORE_MONITOR_TYPES = ["http", "keyword", "json-query", "ping", "push", "do
 
 const optionalMonitorDefinitions = {
     "real-browser": {
-        load: async (server) =>
+        load: async (server: MonitorRuntimeServer) =>
             new (await import("@/server/monitor-types/real-browser-monitor-type")).RealBrowserMonitorType(
                 server.store,
-                server.settings
+                server.settings,
+                {
+                    screenshotDir: server.dataPaths.screenshotDir,
+                    allowAnyExecutable: server.config.allowAnyChromeExecutable,
+                    installChromium: server.config.hasContainerServices,
+                }
             ),
     },
     "tailscale-ping": {

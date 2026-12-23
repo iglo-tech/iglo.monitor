@@ -4,14 +4,15 @@
  * bun "src/server/server.ts"
  * DO NOT require("./server") in other modules, it likely creates circular dependency!
  */
+import * as Redacted from "effect/Redacted";
 import dayjs from "dayjs";
 import customParseFormat from "dayjs/plugin/customParseFormat";
 import { getRuntimeInfo, isBunRuntime } from "@/server/runtime";
-import { args, redactArgs } from "@/server/args";
+import { parseArgs, redactArgs } from "@/server/args";
 import { sleep } from "@/util/sleep";
 import { log } from "@/server/logger";
 import { getRandomInt } from "@/util/random";
-import config from "@/server/config";
+import { nodeEnv, setEnvironmentDefaults } from "@/server/runtime-flags";
 import { createVersionChecker } from "@/server/check-version";
 import { version } from "@/package-meta";
 import { SQLiteStore } from "@/server/sqlite-store";
@@ -42,6 +43,8 @@ import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-ha
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
 import { writeErrorLog } from "@/server/error-log";
 import { makeAppRuntime } from "@/server/app-runtime";
+import { AppConfig } from "@/server/services/app-config";
+import { DataDirectory } from "@/server/services/data-directory";
 import { errorMessage } from "@/server/services/error-message";
 import { runApp } from "@/server/app-lifecycle";
 
@@ -59,25 +62,30 @@ console.log(`Your ${runtimeInfo.name} version: ${runtimeInfo.version}`);
 
 process.title = "iglo.monitor";
 
+const args = parseArgs(process.argv);
 log.debug("server", "Arguments");
 log.debug("server", redactArgs(args));
 
-if (!process.env.NODE_ENV) {
-    process.env.NODE_ENV = "production";
+setEnvironmentDefaults();
+
+// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
+const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
+const settings = new Settings(store);
+// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
+const heartbeatData = new HeartbeatDataPlane(store);
+const appRuntime = makeAppRuntime(args, { store, settings, heartbeatData });
+const config = await appRuntime.runPromise(AppConfig.useSync((values) => values));
+const dataPaths = await appRuntime.runPromise(DataDirectory.useSync(({ paths }) => paths));
+
+log.info("server", "Env: " + nodeEnv);
+log.debug("server", "Inside Container: " + config.isContainer);
+
+if (config.bypassWebSocketOriginCheck) {
+    log.warn("server", "WebSocket Origin Check: bypass");
 }
 
-if (!process.env.IGLO_MONITOR_WS_ORIGIN_CHECK) {
-    process.env.IGLO_MONITOR_WS_ORIGIN_CHECK = "cors-like";
-}
-
-log.info("server", "Env: " + process.env.NODE_ENV);
-log.debug("server", "Inside Container: " + (process.env.IGLO_MONITOR_IS_CONTAINER === "1"));
-
-if (process.env.IGLO_MONITOR_WS_ORIGIN_CHECK === "bypass") {
-    log.warn("server", "WebSocket Origin Check: " + process.env.IGLO_MONITOR_WS_ORIGIN_CHECK);
-}
-
-if (process.env.IGLO_MONITOR_DEBUG_INSPECTOR === "1") {
+if (config.warnAboutDebugInspector) {
     log.warn("server", "IGLO_MONITOR_DEBUG_INSPECTOR is not supported under Bun. Start Bun with --inspect instead.");
 }
 
@@ -85,22 +93,14 @@ log.info("server", "iglo.monitor Version:", version);
 
 log.info("server", "Loading modules");
 
-log.debug("server", "Creating database store");
 log.debug("server", "Importing 2FA Modules");
 
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const settings = new Settings(store);
-// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const server = new IgloMonitorServer(store, settings);
+const server = new IgloMonitorServer(store, settings, config, dataPaths);
 await server.loadFrontendAssets();
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const databaseMaintenance = new DatabaseMaintenanceCoordinator();
-// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const heartbeatData = new HeartbeatDataPlane(store);
-const appRuntime = makeAppRuntime({ store, settings, heartbeatData });
-const versionChecker = createVersionChecker(settings);
+const versionChecker = createVersionChecker(settings, config.pretendUpdateExists);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const backgroundJobs = [];
 const runHeartbeatWrite = (operation) => databaseMaintenance.run(operation);
@@ -116,23 +116,11 @@ log.debug("server", "Importing Web-Push");
 log.debug("server", "Importing Database");
 log.debug("server", "Importing Background Jobs");
 
-const hostname = config.hostname;
+const { hostname, port } = config;
 
 if (hostname) {
     log.info("server", "Custom hostname: " + hostname);
 }
-
-const port = config.port;
-
-const disableFrameSameOrigin =
-    !!process.env.IGLO_MONITOR_DISABLE_FRAME_SAMEORIGIN || args["disable-frame-sameorigin"] || false;
-const cloudflaredToken = args["cloudflared-token"] || process.env.IGLO_MONITOR_CLOUDFLARED_TOKEN || undefined;
-
-/**
- * Run unit test after the server is ready
- * @type {boolean}
- */
-const testMode = !!args["test"] || false;
 
 const authState = { needSetup: false, setupInProgress: false };
 
@@ -141,12 +129,11 @@ const authState = { needSetup: false, setupInProgress: false };
  * @returns {Promise<void>}
  */
 async function startServer() {
-    // Create a data directory
-    Database.initDataDir(args);
+    await appRuntime.runPromise(DataDirectory.use(({ create }) => create));
 
-    const tls = await appRuntime.runPromise(readListenerTls(config));
+    const tls = await appRuntime.runPromise(readListenerTls(config.tls));
 
-    await initDatabase(testMode).catch((cause: unknown) => {
+    await initDatabase(config.testMode).catch((cause: unknown) => {
         throw new Error("Failed to prepare your database: " + errorMessage(cause), { cause });
     });
 
@@ -192,7 +179,7 @@ async function startServer() {
             server,
             settings,
             heartbeatData,
-            Database.screenshotDir,
+            dataPaths.screenshotDir,
             runMonitorLifecycleOperation,
             startMonitor,
             startMonitorInternal,
@@ -202,9 +189,9 @@ async function startServer() {
         clearSocketHandler(socket, heartbeatData, io, server, restartMonitor);
 
         cloudflared.socketHandler(socket, store);
-        databaseSocketHandler(socket, store);
+        databaseSocketHandler(socket, store, dataPaths.sqlitePath);
         proxySocketHandler(socket, store, io, server);
-        dockerSocketHandler(socket, store, io);
+        dockerSocketHandler(socket, store, io, dataPaths.dockerTlsDir);
         maintenanceSocketHandler(socket, store, server);
         apiKeySocketHandler(socket, store, io);
         remoteBrowserSocketHandler(socket, store, io, server);
@@ -243,7 +230,8 @@ async function startServer() {
         hostname,
         port,
         tls,
-        disableFrameSameOrigin,
+        disableFrameSameOrigin: config.disableFrameSameOrigin,
+        dataPaths,
     });
 }
 
@@ -260,7 +248,7 @@ async function startBackgroundWork() {
     versionChecker.start();
 
     // Start cloudflared at the end if configured
-    await cloudflared.autoStart(cloudflaredToken);
+    await cloudflared.autoStart(config.cloudflaredToken && Redacted.value(config.cloudflaredToken));
 }
 
 /**
@@ -286,7 +274,7 @@ async function checkOwner(userID, monitorID) {
  */
 async function initDatabase(testMode = false) {
     log.debug("server", "Connecting to the database");
-    await Database.connect(store, Database, testMode);
+    await Database.connect(store, dataPaths, testMode);
     log.info("server", "Connected to the database");
 
     let jwtSecretModel = await store.findOne("setting", " `key` = ? ", ["jwtSecret"]);
@@ -460,7 +448,7 @@ async function shutdownFunction() {
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 let unexpectedErrorHandler = (error, promise) => {
     console.trace(error);
-    writeErrorLog(error, false);
+    writeErrorLog(dataPaths.dataDir, error, false);
     console.error("If you keep encountering errors, please report to https://github.com/iglo-tech/iglo.monitor/issues");
 };
 process.addListener("unhandledRejection", unexpectedErrorHandler);

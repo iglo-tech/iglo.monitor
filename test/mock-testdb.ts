@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { sync as rimrafSync } from "rimraf";
 import Database from "@/server/database";
+import { dataPathsIn } from "@/server/services/data-directory";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 
@@ -18,8 +19,7 @@ class TestDB {
     }
 
     async create() {
-        Database.initDataDir({ "data-dir": this.dataDir });
-        await Database.connect(this.store, Database, true);
+        await Database.connect(this.store, dataPathsIn(this.dataDir), true);
     }
 
     async destroy() {

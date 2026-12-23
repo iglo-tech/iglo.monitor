@@ -1,4 +1,5 @@
 /* oxlint-disable typescript/await-thenable -- Bun's types do not say that a `rejects` matcher returns a promise. */
+import { defaultAppConfig } from "@/../test/app-config";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -339,7 +340,12 @@ test("monitor drops a configured Accept header on an origin change", async () =>
         return redirect(destination);
     });
     const monitor = monitorFixture(first, { headers: '{"Accept":"application/vnd.fixture+json"}' });
-    await checkHttpMonitor(monitor, {}, {}, { settings: {}, notificationProviderRegistry: {} });
+    await checkHttpMonitor(
+        monitor,
+        {},
+        {},
+        { config: defaultAppConfig, settings: {}, notificationProviderRegistry: {} }
+    );
     expect(seen).toEqual(["application/vnd.fixture+json", "*/*"]);
 });
 
@@ -369,7 +375,12 @@ test("OAuth refresh retries the original monitor URL without forwarding either t
         },
     });
 
-    await checkHttpMonitor(monitor, {}, {}, { settings: {}, notificationProviderRegistry: {} });
+    await checkHttpMonitor(
+        monitor,
+        {},
+        {},
+        { config: defaultAppConfig, settings: {}, notificationProviderRegistry: {} }
+    );
     expect(initial).toEqual(["Bearer fixture-old", "Bearer fixture-new"]);
     expect(redirected).toEqual([null]);
 });
@@ -543,7 +554,9 @@ test("Docker Unix socket requests use an HTTP URL", async () => {
         fetch: () => Response.json([{ ImageID: "fixture" }]),
     });
     try {
-        expect(await DockerHost.testDockerHost({ dockerType: "socket", dockerDaemon: socketPath })).toBe(1);
+        expect(
+            await DockerHost.testDockerHost({ dockerType: "socket", dockerDaemon: socketPath }, join(dir, "docker-tls"))
+        ).toBe(1);
     } finally {
         await server.stop(true);
         rmSync(dir, { recursive: true, force: true });

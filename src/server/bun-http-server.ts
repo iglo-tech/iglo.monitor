@@ -8,6 +8,7 @@ import { isDev } from "@/server/runtime-flags";
 import { log } from "@/server/logger";
 import { printServerUrls } from "@/server/server-urls";
 import Database from "@/server/database";
+import type { DataPaths } from "@/server/services/data-directory";
 import type { SQLiteStoreContract } from "@/server/db-migrations";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { initBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
@@ -116,6 +117,7 @@ function createSnapshotMonitorRuntime(server, heartbeatData, databaseMaintenance
 
 async function takeSqliteSnapshot(
     store: SQLiteStoreContract,
+    dataPaths: DataPaths,
     databaseMaintenance: DatabaseMaintenanceCoordinator,
     runtime,
     copySnapshot = fs.cpSync,
@@ -132,7 +134,7 @@ async function takeSqliteSnapshot(
                 await Database.close(store);
                 snapshotState.phase = "copying";
                 try {
-                    await copySnapshot(Database.sqlitePath, `${Database.sqlitePath}.e2e-snapshot`);
+                    await copySnapshot(dataPaths.sqlitePath, `${dataPaths.sqlitePath}.e2e-snapshot`);
                 } catch (error) {
                     throw new Error("Unable to copy SQLite DB.", { cause: error });
                 }
@@ -143,7 +145,7 @@ async function takeSqliteSnapshot(
             const recoveryErrors = [];
             try {
                 if (!store.isOpen()) {
-                    await Database.connect(store, Database);
+                    await Database.connect(store, dataPaths);
                 }
             } catch (recoveryError) {
                 recoveryErrors.push(recoveryError);
@@ -177,6 +179,7 @@ async function takeSqliteSnapshot(
 async function restoreSqliteSnapshot(
     server,
     store: SQLiteStoreContract,
+    dataPaths: DataPaths,
     databaseMaintenance: DatabaseMaintenanceCoordinator,
     runtime = null,
     settings,
@@ -199,14 +202,14 @@ async function restoreSqliteSnapshot(
             ),
     };
     return databaseMaintenance.maintain(async () => {
-        const snapshotPath = `${Database.sqlitePath}.e2e-snapshot`;
+        const snapshotPath = `${dataPaths.sqlitePath}.e2e-snapshot`;
         if (!fs.existsSync(snapshotPath)) {
             throw new Error("Snapshot doesn't exist.");
         }
 
         const suffix = crypto.randomUUID();
-        const restorePath = `${Database.sqlitePath}.e2e-restore-${suffix}`;
-        const backupPath = `${Database.sqlitePath}.e2e-backup-${suffix}`;
+        const restorePath = `${dataPaths.sqlitePath}.e2e-restore-${suffix}`;
+        const backupPath = `${dataPaths.sqlitePath}.e2e-backup-${suffix}`;
         let backupCreated = false;
         let runtimeStopped = false;
 
@@ -220,10 +223,10 @@ async function restoreSqliteSnapshot(
             await runtime.stop();
             snapshotState.phase = "restoring";
             await Database.close(store);
-            fs.renameSync(Database.sqlitePath, backupPath);
+            fs.renameSync(dataPaths.sqlitePath, backupPath);
             backupCreated = true;
-            fs.renameSync(restorePath, Database.sqlitePath);
-            await Database.connect(store, Database);
+            fs.renameSync(restorePath, dataPaths.sqlitePath);
+            await Database.connect(store, dataPaths);
 
             snapshotState.phase = "rehydrating";
             await runtime.reload();
@@ -253,8 +256,8 @@ async function restoreSqliteSnapshot(
 
             if (backupCreated && canRollback) {
                 try {
-                    fs.rmSync(Database.sqlitePath, { force: true });
-                    fs.renameSync(backupPath, Database.sqlitePath);
+                    fs.rmSync(dataPaths.sqlitePath, { force: true });
+                    fs.renameSync(backupPath, dataPaths.sqlitePath);
                     backupCreated = false;
                 } catch (recoveryError) {
                     recoveryErrors.push(recoveryError);
@@ -263,7 +266,7 @@ async function restoreSqliteSnapshot(
 
             if (!store.isOpen()) {
                 try {
-                    await Database.connect(store, Database);
+                    await Database.connect(store, dataPaths);
                 } catch (recoveryError) {
                     recoveryErrors.push(recoveryError);
                 }
@@ -428,6 +431,7 @@ async function handleDevRequest(
     request,
     server,
     store: SQLiteStoreContract,
+    dataPaths: DataPaths,
     databaseMaintenance: DatabaseMaintenanceCoordinator,
     snapshotRuntime,
     settings,
@@ -449,7 +453,7 @@ async function handleDevRequest(
     }
 
     if (request.method === "GET" && url.pathname === "/_e2e/take-sqlite-snapshot") {
-        await takeSqliteSnapshot(store, databaseMaintenance, snapshotRuntime, fs.cpSync, snapshotState);
+        await takeSqliteSnapshot(store, dataPaths, databaseMaintenance, snapshotRuntime, fs.cpSync, snapshotState);
 
         return textResponse("Snapshot taken.", { disableFrameSameOrigin });
     }
@@ -458,6 +462,7 @@ async function handleDevRequest(
         await restoreSqliteSnapshot(
             server,
             store,
+            dataPaths,
             databaseMaintenance,
             null,
             settings,
@@ -484,6 +489,7 @@ const appDocumentRoutes = [
 function createBunFetchHandler({
     server,
     store,
+    dataPaths,
     databaseMaintenance,
     heartbeatData,
     backgroundJobs = [],
@@ -516,6 +522,7 @@ function createBunFetchHandler({
             request,
             server,
             store,
+            dataPaths,
             databaseMaintenance,
             snapshotRuntime,
             settings,
@@ -566,6 +573,7 @@ function createBunFetchHandler({
                 request,
                 server,
                 store,
+                dataPaths,
                 databaseMaintenance,
                 snapshotRuntime,
                 settings,
@@ -585,6 +593,7 @@ function createBunFetchHandler({
 function listenWithBunServe({
     server,
     store,
+    dataPaths,
     databaseMaintenance,
     heartbeatData,
     backgroundJobs,
@@ -602,6 +611,7 @@ function listenWithBunServe({
         fetch: createBunFetchHandler({
             server,
             store,
+            dataPaths,
             databaseMaintenance,
             heartbeatData,
             backgroundJobs,

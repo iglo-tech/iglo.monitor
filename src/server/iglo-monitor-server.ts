@@ -13,6 +13,9 @@ import { NotificationProviderRegistry } from "@/server/notification-provider-reg
 import Monitor from "@/server/model/monitor";
 import { version } from "@/package-meta";
 import { isCompiledBinary } from "@/server/app-paths";
+import { isDev } from "@/server/runtime-flags";
+import type { AppConfigValues } from "@/server/services/app-config";
+import type { DataPaths } from "@/server/services/data-directory";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -50,10 +53,12 @@ class IgloMonitorServer {
      */
     jwtSecret = null;
 
-    constructor(store, settings) {
+    constructor(store, settings, config: AppConfigValues, dataPaths: DataPaths) {
         this.store = store;
         this.settings = settings;
-        this.environmentTimezone = process.env.TZ;
+        this.config = config;
+        this.dataPaths = dataPaths;
+        this.environmentTimezone = config.timezone;
         this.timezone = null;
 
         httpClient.setDefaults({
@@ -86,7 +91,7 @@ class IgloMonitorServer {
             }
         } catch (e) {
             // "dist/index.html" is not necessary for development
-            if (process.env.NODE_ENV !== "development") {
+            if (!isDev) {
                 throw new Error("Cannot find frontend assets. Build the binary with `bun run build`.", {
                     cause: e,
                 });
@@ -401,7 +406,7 @@ class IgloMonitorServer {
      * @returns {void}
      */
     async startNSCDServices() {
-        if (process.env.IGLO_MONITOR_IS_CONTAINER) {
+        if (this.config.hasContainerServices) {
             try {
                 log.info("services", "Starting nscd");
                 await runCommandChecked("sudo", ["service", "nscd", "start"]);
@@ -416,7 +421,7 @@ class IgloMonitorServer {
      * @returns {void}
      */
     async stopNSCDServices() {
-        if (process.env.IGLO_MONITOR_IS_CONTAINER) {
+        if (this.config.hasContainerServices) {
             try {
                 log.info("services", "Stopping nscd");
                 await runCommandChecked("sudo", ["service", "nscd", "stop"]);

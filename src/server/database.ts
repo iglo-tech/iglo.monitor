@@ -1,19 +1,16 @@
 // @ts-nocheck
 
-/**
- * Database & App Data Folder
- */
 import fs from "fs";
 import type { SQLiteStoreContract } from "@/server/db-migrations";
+import type { DataPaths } from "@/server/services/data-directory";
 
-type DatabasePaths = { dataDir: string; sqlitePath: string };
+type DatabasePaths = Pick<DataPaths, "dataDir" | "sqlitePath">;
 
 const fsAsync = fs.promises;
 import { log } from "@/server/logger";
-import { isDev } from "@/server/runtime-flags";
 import { runCommandSync } from "@/server/process-helper";
 import path from "path";
-import { defaultDataDir, isCompiledBinary } from "@/server/app-paths";
+import { isCompiledBinary } from "@/server/app-paths";
 import { getEmbeddedDatabaseTemplatePath } from "@/server/database-template";
 
 // Source runs only; the executable embeds its template.
@@ -25,36 +22,6 @@ class Database {
      * @type {string}
      */
     static readonly templatePath = path.join(checkoutRoot, "out/kuma.db");
-
-    /**
-     * Data Dir (Default: ./data)
-     * @type {string}
-     */
-    // oxlint-disable-next-line iglo/no-global-state -- Set once at startup, until #111 gives the data directory a service.
-    static dataDir: string;
-
-    /**
-     * Chrome Screenshot Dir (Default: ./data/screenshots)
-     * @type {string}
-     */
-    // oxlint-disable-next-line iglo/no-global-state -- Set once at startup, until #111 gives the data directory a service.
-    static screenshotDir;
-
-    /**
-     * SQLite file path (Default: ./data/kuma.db)
-     * @type {string}
-     */
-    // oxlint-disable-next-line iglo/no-global-state -- Set once at startup, until #111 gives the data directory a service.
-    static sqlitePath: string;
-
-    /**
-     * For storing Docker TLS certs (Default: ./data/docker-tls)
-     * @type {string}
-     */
-    // oxlint-disable-next-line iglo/no-global-state -- Set once at startup, until #111 gives the data directory a service.
-    static dockerTLSDir;
-
-
 
     // A source run regenerates the ignored template for every new database, so it is never missing or
     // older than the schema. Run by package script name: Bun bundles a script whose path appears here.
@@ -68,73 +35,8 @@ class Database {
         }
     }
 
-    /**
-     * Initialize the data directory
-     * @param {object} args Arguments to initialize DB with
-     * @returns {void}
-     */
     static getTemplatePath() {
         return isCompiledBinary() ? getEmbeddedDatabaseTemplatePath() : Database.templatePath;
-    }
-
-    static initDataDir(args) {
-        // Data Directory (must be end with "/")
-        const fallbackDataDir = isCompiledBinary() ? defaultDataDir() : "./data/";
-        Database.dataDir = process.env.DATA_DIR || args["data-dir"] || Database.getDevDataDir() || fallbackDataDir;
-
-        Database.sqlitePath = path.join(Database.dataDir, "kuma.db");
-        if (!fs.existsSync(Database.dataDir)) {
-            fs.mkdirSync(Database.dataDir, { recursive: true });
-        }
-
-
-
-        // Create screenshot dir
-        Database.screenshotDir = path.join(Database.dataDir, "screenshots/");
-        if (!fs.existsSync(Database.screenshotDir)) {
-            fs.mkdirSync(Database.screenshotDir, { recursive: true });
-        }
-
-        Database.dockerTLSDir = path.join(Database.dataDir, "docker-tls/");
-        if (!fs.existsSync(Database.dockerTLSDir)) {
-            fs.mkdirSync(Database.dockerTLSDir, { recursive: true });
-        }
-
-        log.info("server", `Data Dir: ${Database.dataDir}`);
-    }
-
-    /**
-     * Development + non-main branch + no custom only
-     * To avoid database migration issue during different pull request testing.
-     * Path: ./data/dev-data/<git branch name>/
-     * @returns {string} The dev data dir, empty string if not in dev mode or on main
-     */
-    static getDevDataDir() {
-        if (isDev) {
-            const gitBranch = this.getCurrentGitBranch();
-
-            // HEAD means detached head. Don't handle this case, becasuse it is not common.
-            if (gitBranch !== "" && gitBranch !== "main" && gitBranch !== "HEAD") {
-                log.info("server", `Using development data directory for branch ${gitBranch}`);
-                return path.join("./data/dev-data/", gitBranch, "/");
-            } else {
-                log.debug("server", "No branch-specific development data directory selected");
-            }
-        }
-        return "";
-    }
-
-    /**
-     * Get the current git branch name
-     * @returns {string} The current git branch name, or empty string if it cannot be determined
-     */
-    static getCurrentGitBranch() {
-        try {
-            // Reference: https://stackoverflow.com/questions/6245570/how-do-i-get-the-current-branch-name-in-git
-            return runCommandSync("git", ["rev-parse", "--abbrev-ref", "HEAD"]).stdout.trim();
-        } catch {
-            return "";
-        }
     }
 
     /**

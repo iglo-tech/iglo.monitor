@@ -8,13 +8,17 @@ import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import { log } from "@/server/logger";
 import path from "path";
-import Database from "@/server/database";
 import jwt from "@/server/jwt";
-import config from "@/server/config";
 import { RemoteBrowser } from "@/server/remote-browser";
 import { commandExists, runCommand, runCommandChecked } from "@/server/process-helper";
 import childProcess from "node:child_process";
 import { AsyncLocalStorage } from "node:async_hooks";
+
+interface BrowserOptions {
+    screenshotDir: string;
+    allowAnyExecutable: boolean;
+    installChromium: boolean;
+}
 
 const BROWSER_CLEANUP_GRACE_MS = 100;
 const BROWSER_ACQUISITION_TIMEOUT_MS = 5_000;
@@ -99,26 +103,12 @@ if (process.platform === "win32") {
 }
 
 /**
- * Is the executable path allowed?
- * @param {string} executablePath Path to executable
- * @returns {Promise<boolean>} The executable is allowed?
- */
-async function isAllowedChromeExecutable(executablePath) {
-    if (config.args["allow-all-chrome-exec"] || process.env.IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC === "1") {
-        return true;
-    }
-
-    // Check if the executablePath is in the list of allowed executables
-    return allowedList.includes(executablePath);
-}
-
-/**
  * Get the current instance of the browser. If there isn't one, create
  * it.
  * @returns {Promise<import ("playwright-core").Browser>} The browser
  */
-async function createLocalBrowser(owner, executablePath, deadline) {
-    executablePath = await prepareChromeExecutable(executablePath, deadline);
+async function createLocalBrowser(owner, executablePath, options, deadline) {
+    executablePath = await prepareChromeExecutable(executablePath, options, deadline);
     assertOwnerActive(owner, deadline);
 
     const chromium = await getChromium();
@@ -500,13 +490,17 @@ async function cancellable(promise, signal, cancel, lateValue) {
  * @param {string} executablePath Path to chrome executable
  * @returns {Promise<string>} Executable path
  */
-async function prepareChromeExecutable(executablePath, deadline = Date.now() + BROWSER_TEST_TIMEOUT_MS) {
+async function prepareChromeExecutable(
+    executablePath,
+    options: BrowserOptions,
+    deadline = Date.now() + BROWSER_TEST_TIMEOUT_MS
+) {
     // Special code for using the playwright_chromium
     if (typeof executablePath === "string" && executablePath.toLocaleLowerCase() === "#playwright_chromium") {
         // Set to undefined = use playwright_chromium
         executablePath = undefined;
     } else if (!executablePath) {
-        if (process.env.IGLO_MONITOR_IS_CONTAINER) {
+        if (options.installChromium) {
             executablePath = "/usr/bin/chromium";
             await installChromiumViaApt(executablePath, deadline);
         } else {
@@ -515,7 +509,7 @@ async function prepareChromeExecutable(executablePath, deadline = Date.now() + B
     } else {
         // User specified a path
         // Check if the executablePath is in the list of allowed
-        if (!(await isAllowedChromeExecutable(executablePath))) {
+        if (!options.allowAnyExecutable && !allowedList.includes(executablePath)) {
             throw new Error(
                 "This Chromium executable path is not allowed by default. If you are sure this is safe, please add an environment variable IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC=1 to allow it."
             );
@@ -609,12 +603,12 @@ async function resetRemoteBrowser(browserOwners, remoteBrowserID, userID) {
  * @param {string} executablePath Path to executable
  * @returns {Promise<string>} Chrome version
  */
-async function testChrome(browserOwners, executablePath) {
+async function testChrome(browserOwners, executablePath, options) {
     const deadline = Date.now() + BROWSER_TEST_TIMEOUT_MS;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(new Error("Chromium test timed out")), BROWSER_TEST_TIMEOUT_MS);
     const owner = newBrowserOwner(browserOwners, `test-local:${crypto.randomUUID()}`, async (candidate) => {
-        executablePath = await prepareChromeExecutable(executablePath, deadline);
+        executablePath = await prepareChromeExecutable(executablePath, options, deadline);
         const chromium = await getChromium();
         assertOwnerActive(candidate, deadline);
         const launchedBrowser = await launchLocalBrowser(candidate, chromium, {
@@ -673,8 +667,9 @@ async function testRemoteBrowser(browserOwners, remoteBrowserURL) {
 class RealBrowserMonitorType extends MonitorType {
     name = "real-browser";
 
-    constructor(store, settings) {
+    constructor(store, settings, options: BrowserOptions) {
         super();
+        this.options = options;
         this.store = store;
         this.settings = settings;
         this.browserOwners = new Map();
@@ -689,7 +684,7 @@ class RealBrowserMonitorType extends MonitorType {
     }
 
     testChrome(executablePath) {
-        return testChrome(this.browserOwners, executablePath);
+        return testChrome(this.browserOwners, executablePath, this.options);
     }
 
     testRemoteBrowser(remoteBrowserURL) {
@@ -758,7 +753,7 @@ class RealBrowserMonitorType extends MonitorType {
                 owner = await getBrowserOwner(
                     this.browserOwners,
                     key,
-                    (candidate) => createLocalBrowser(candidate, executablePath, deadline),
+                    (candidate) => createLocalBrowser(candidate, executablePath, this.options, deadline),
                     controller.signal
                 );
             }
@@ -805,7 +800,7 @@ class RealBrowserMonitorType extends MonitorType {
 
             await cancellable(
                 page.screenshot({
-                    path: path.join(Database.screenshotDir, filename),
+                    path: path.join(this.options.screenshotDir, filename),
                     timeout: remaining(deadline),
                 }),
                 controller.signal,

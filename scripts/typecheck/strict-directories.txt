@@ -5,3 +5,6 @@ src/server/app-lifecycle.ts
 src/server/app-runtime.ts
 src/server/jobs/clear-old-data.ts
 src/server/listener-tls.ts
+src/server/args.ts
+src/server/app-paths.ts
+src/server/runtime-flags.ts

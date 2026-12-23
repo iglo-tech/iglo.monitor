@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -23,7 +24,7 @@ async function createRuntime(name, timezone, trustProxy) {
         testMode: true,
     });
     const settings = new Settings(store);
-    const server = new IgloMonitorServer(store, settings);
+    const server = new IgloMonitorServer(store, settings, defaultAppConfig, unusedDataPaths);
     const heartbeatData = new HeartbeatDataPlane(store);
     const emissions = [];
     const scheduled = [];
