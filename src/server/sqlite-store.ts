@@ -16,10 +16,15 @@ import {
     tableExists as schemaTableExists,
 } from "@/db/schema/migration-helpers";
 import { runPendingUpgrades } from "@/server/db-migrations";
-import type { SchemaMigration, SQLiteTransaction } from "@/server/db-migrations";
+import type {
+    SchemaMigration,
+    SQLiteTransaction,
+    SynchronousTransaction,
+    TransactionBody,
+} from "@/server/db-migrations";
 
 type SQLiteModelMapping = Readonly<Record<string, ModelConstructor>>;
-type SQLiteDatabase = Pick<BunDatabase, "query" | "run" | "close">;
+type SQLiteDatabase = Pick<BunDatabase, "query" | "run" | "close" | "inTransaction">;
 type DatabaseFactory = (sqlitePath: string, options: { create: boolean; strict: boolean }) => SQLiteDatabase;
 type StoreTransaction = SQLiteTransaction & Pick<SQLiteStore, "createModel" | "saveModel" | "deleteModel">;
 type QueueItem =
@@ -61,6 +66,7 @@ class SQLiteStore {
     #transactionOwner: symbol | null = null;
     #transactionQueue: Array<QueueItem> = [];
     #processingQueue = false;
+    #transacting = false;
 
     constructor({
         modelMapping,
@@ -371,10 +377,18 @@ class SQLiteStore {
         );
     }
 
-    #runDatabaseOperation<Result>(owner: symbol | null, operation: () => Result): Result | Promise<Result> {
+    #assertUsable() {
         if (this.#poisonError) {
             throw this.#poisonError;
         }
+        // The body of `transact` never gives up the thread, so this call comes from that body.
+        if (this.#transacting) {
+            throw new Error("Code inside a transaction called the SQLite store directly instead of the transaction");
+        }
+    }
+
+    #runDatabaseOperation<Result>(owner: symbol | null, operation: () => Result): Result | Promise<Result> {
+        this.#assertUsable();
         if (owner !== null) {
             if (owner !== this.#transactionOwner) {
                 throw new Error("Transaction has finished");
@@ -517,10 +531,92 @@ class SQLiteStore {
         };
     }
 
-    async begin() {
-        if (this.#poisonError) {
-            throw this.#poisonError;
+    /**
+     * Runs a synchronous body between BEGIN and COMMIT, after the work that is already queued. Nothing else runs in
+     * between, so the body cannot wait for the queue, and `signal` can cancel it only before it starts.
+     */
+    async transact<Result>(body: TransactionBody<Result>, signal?: AbortSignal): Promise<Result> {
+        return this.#runDatabaseOperation(null, () => {
+            signal?.throwIfAborted();
+            const db = this.#database();
+            db.run("BEGIN");
+            this.#transacting = true;
+            try {
+                return this.#runTransaction(db, body);
+            } finally {
+                this.#transacting = false;
+            }
+        });
+    }
+
+    #runTransaction<Result>(db: SQLiteDatabase, body: TransactionBody<Result>): Result {
+        let state: "open" | "finished" | { failure: unknown } = "open";
+        let savepoints = 0;
+        // SQLite itself can end a transaction, for example when the disk is full. Later statements would then be
+        // stored one by one, so nothing may run after that.
+        const run = <Value>(operation: () => Value, required = false) => {
+            if (state === "finished") {
+                throw new Error("Transaction has finished");
+            }
+            if (state !== "open") {
+                throw state.failure;
+            }
+            try {
+                return operation();
+            } catch (error) {
+                if (required || !db.inTransaction) {
+                    state = { failure: error };
+                }
+                throw error;
+            }
+        };
+        const control = (sql: string) => run(() => db.run(sql), true);
+        const transaction: SynchronousTransaction = {
+            exec: (sql, params) => run(() => this.#exec(sql, params)),
+            getAll: (sql, params) => run(() => this.#getAll(sql, params)),
+            nested: (nestedBody) => {
+                const savepoint = `nested_${++savepoints}`;
+                control(`SAVEPOINT ${savepoint}`);
+                let commit = false;
+                try {
+                    const outcome = nestedBody(transaction);
+                    commit = outcome.commit;
+                    return outcome.result;
+                } finally {
+                    if (state === "open") {
+                        if (!commit) {
+                            control(`ROLLBACK TO ${savepoint}`);
+                        }
+                        control(`RELEASE ${savepoint}`);
+                    }
+                }
+            },
+        };
+
+        try {
+            const outcome = body(transaction);
+            if (outcome.commit) {
+                control("COMMIT");
+            }
+            return outcome.result;
+        } finally {
+            state = "finished";
+            if (db.inTransaction) {
+                this.#rollbackOrQuarantine(db);
+            }
         }
+    }
+
+    #rollbackOrQuarantine(db: SQLiteDatabase) {
+        try {
+            db.run("ROLLBACK");
+        } catch (error) {
+            this.#quarantine(error);
+        }
+    }
+
+    async begin() {
+        this.#assertUsable();
         this.#database();
         return new Promise<StoreTransaction>((resolve, reject) => {
             this.#transactionQueue.push({ type: "transaction", resolve, reject });

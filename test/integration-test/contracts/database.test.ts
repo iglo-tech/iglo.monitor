@@ -344,7 +344,10 @@ test("a change that fails halfway stores nothing", async () => {
                 expect(await client.request(event, ...args)).toEqual(failed);
             };
         const edited = { ...manualMaintenance, id: 1, title: "Edited" };
+        const silent = monitorPayload({ type: "push", pushToken: "silent", interval: 3600 });
         const cases: Array<[string, () => Promise<void>]> = [
+            [failOn("INSERT", "monitor"), ask("add", { ...silent, pushToken: "third" })],
+            [failOn("UPDATE", "monitor"), ask("editMonitor", { ...silent, id: 3, name: "Edited" })],
             [failOn("INSERT", "monitor_maintenance"), ask("addMaintenance", manualMaintenance, second)],
             [failOn("INSERT", "monitor_maintenance"), ask("editMaintenance", edited, second)],
             [failOn("INSERT", "monitor_maintenance"), ask("addMonitorMaintenance", 1, second.monitors)],
