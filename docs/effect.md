@@ -183,10 +183,11 @@ Reconsider it when the Promise store is gone (#112, #114, #115).
 
 ### Exit codes
 
+The same rules hold from the moment the services are built. `server.ts` calls `runApp` before it uses a service.
+
 | Event                                                      | Result                                                |
 | ---------------------------------------------------------- | ----------------------------------------------------- |
 | SIGINT or SIGTERM                                          | Stops the server, disposes the services, exits with 0 |
-| The same before the server starts                          | Disposes the services, exits with 0                   |
 | Another signal while stopping, the same or a different one | Exits at once: 130 for SIGINT, 143 for SIGTERM        |
 | The server cannot start listening                          | Logs the cause, stops what had started, exits with 1  |
 | Later start work fails (monitors, jobs, tunnel)            | Logs the cause and keeps running                      |

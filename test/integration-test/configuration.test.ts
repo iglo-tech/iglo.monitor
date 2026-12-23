@@ -206,7 +206,7 @@ test.concurrent(
         });
 
         expect(await server.exit()).toBe(1);
-        expect(server.output.text).toContain("The server did not start: --data-dir needs a value.");
+        expect(server.output.text).toContain("DataDirectoryError: --data-dir needs a value.");
         expect(fs.readdirSync(directory).sort()).toEqual(["dist", "true"]);
         expect(fs.readdirSync(path.join(directory, "true"))).toEqual([]);
     },

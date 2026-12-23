@@ -47,7 +47,7 @@ import { makeAppRuntime } from "@/server/app-runtime";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
 import { errorMessage } from "@/server/services/error-message";
-import { exitOnEarlySignal, runApp } from "@/server/app-lifecycle";
+import { runApp } from "@/server/app-lifecycle";
 
 console.log("Welcome to iglo.monitor");
 
@@ -76,13 +76,12 @@ const settings = new Settings(store);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const heartbeatData = new HeartbeatDataPlane(store);
 const appRuntime = makeAppRuntime(args, { store, settings, heartbeatData });
-const ignoreEarlySignals = exitOnEarlySignal(() => appRuntime.dispose());
+const phases = Promise.withResolvers();
+runApp(appRuntime, phases.promise);
 const { config, dataPaths } = await appRuntime
     .runPromise(Effect.all({ config: AppConfig, dataPaths: DataDirectory.useSync(({ paths }) => paths) }))
-    .catch((error: unknown) => {
-        log.error("server", `The server did not start: ${errorMessage(error)}`);
-        process.exit(1);
-    });
+    // `runApp` reports the failure and ends the process.
+    .catch(() => new Promise(() => {}));
 
 log.info("server", "Env: " + nodeEnv);
 log.debug("server", "Inside Container: " + config.isContainer);
@@ -103,10 +102,6 @@ log.debug("server", "Importing 2FA Modules");
 
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const server = new IgloMonitorServer(store, settings, config, dataPaths);
-await server.loadFrontendAssets().catch(async (error: unknown) => {
-    await appRuntime.dispose();
-    throw error;
-});
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const databaseMaintenance = new DatabaseMaintenanceCoordinator();
 const versionChecker = createVersionChecker(settings, config.pretendUpdateExists);
@@ -138,6 +133,7 @@ const authState = { needSetup: false, setupInProgress: false };
  * @returns {Promise<void>}
  */
 async function startServer() {
+    await server.loadFrontendAssets();
     await appRuntime.runPromise(DataDirectory.use(({ create }) => create));
 
     const tls = await appRuntime.runPromise(readListenerTls(config.tls));
@@ -463,9 +459,7 @@ let unexpectedErrorHandler = (error, promise) => {
 process.addListener("unhandledRejection", unexpectedErrorHandler);
 process.addListener("uncaughtException", unexpectedErrorHandler);
 
-ignoreEarlySignals();
-runApp({
-    runtime: appRuntime,
+phases.resolve({
     start: startServer,
     afterStart: startBackgroundWork,
     stop: shutdownFunction,
