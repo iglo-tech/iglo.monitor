@@ -3,13 +3,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const projectRoot = path.join(import.meta.dirname, "../..");
+export const projectRoot = path.join(import.meta.dirname, "../..");
 const serverCommand = process.env.IGLO_MONITOR_BINARY
     ? [path.resolve(projectRoot, process.env.IGLO_MONITOR_BINARY)]
-    : [process.execPath, "src/server/server.ts"];
+    : [process.execPath, path.join(projectRoot, "src/server/server.ts")];
 
 export function createDataDirectory(monitors = 0) {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-shutdown-"));
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-server-"));
     const databasePath = path.join(directory, "kuma.db");
     fs.copyFileSync(path.join(projectRoot, "out/kuma.db"), databasePath);
     const db = new Database(databasePath);
@@ -25,26 +25,41 @@ export function createDataDirectory(monitors = 0) {
     return { directory, databasePath };
 }
 
-interface ServerOptions {
+interface SpawnOptions {
+    cwd?: string;
+    /** An undefined value removes the variable. */
+    env?: Record<string, string | undefined>;
+}
+
+interface ServerOptions extends SpawnOptions {
     dataDirectory?: string;
     args?: Array<string>;
-    env?: Record<string, string>;
 }
 
 export function startServer(
     directory: string,
     port: number,
-    { dataDirectory = directory, args = [], env = {} }: ServerOptions = {}
+    { dataDirectory = directory, args = [], ...options }: ServerOptions = {}
 ) {
-    const child = Bun.spawn(
-        [...serverCommand, "--host=127.0.0.1", `--port=${port}`, `--data-dir=${dataDirectory}`, ...args],
-        {
-            cwd: projectRoot,
-            env: { ...process.env, NODE_ENV: "production", ...env },
-            stdout: "pipe",
-            stderr: "pipe",
-        }
+    return spawnServer(
+        directory,
+        ["--host=127.0.0.1", `--port=${port}`, `--data-dir=${dataDirectory}`, ...args],
+        options
     );
+}
+
+/** Starts a server with exactly these arguments. Disposing it also removes the directory. */
+export function spawnServer(
+    directory: string,
+    args: Array<string>,
+    { cwd = projectRoot, env = {} }: SpawnOptions = {}
+) {
+    const child = Bun.spawn([...serverCommand, ...args], {
+        cwd,
+        env: { ...process.env, NODE_ENV: "production", ...env },
+        stdout: "pipe",
+        stderr: "pipe",
+    });
     const output = { text: "" };
     const collect = async (stream: ReadableStream<Uint8Array>) => {
         const decoder = new TextDecoder();
