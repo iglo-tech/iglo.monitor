@@ -20,7 +20,7 @@ const requests: Array<string> = [];
 const notifications: Array<string> = [];
 
 beforeAll(async () => {
-    // Accepts the right password, rejects every other one, and never answers the user `silent`.
+    // Accepts the right password and rejects every other one. Some user names get a reply that must not count.
     radiusServer.on("message", (packet, sender) => {
         const request = radius.decode({ packet, secret });
         const username = String(request.attributes["User-Name"]);
@@ -29,7 +29,22 @@ beforeAll(async () => {
             return;
         }
         const code = request.attributes["User-Password"] === password ? "Access-Accept" : "Access-Reject";
-        radiusServer.send(radius.encode_response({ packet: request, code, secret }), sender.port, sender.address);
+        const reply = (replySecret: string, identifier = request.identifier) =>
+            radius.encode_response({ packet: { ...request, identifier }, code, secret: replySecret });
+        const send = (datagram: Buffer) => radiusServer.send(datagram, sender.port, sender.address);
+        if (username === "forged") {
+            send(reply(wrongSecret));
+        } else if (username === "forged-first") {
+            send(reply(wrongSecret));
+            send(reply(secret));
+        } else if (username === "other-identifier") {
+            send(reply(secret, (request.identifier + 1) % 256));
+        } else if (username === "padded") {
+            // Octets after the length of the packet are padding.
+            send(Buffer.concat([reply(secret), Buffer.alloc(4)]));
+        } else {
+            send(reply(secret));
+        }
     });
     await new Promise<void>((resolve) => {
         radiusServer.bind(0, "127.0.0.1", resolve);
@@ -93,18 +108,37 @@ test("reports what the RADIUS server answers without revealing the password or t
         status: 0,
         msg: `RADIUS Access-Reject from 127.0.0.1:${port}`,
     });
-    expect(await check("mismatched", password, wrongSecret)).toEqual({
-        status: 0,
-        msg: `RADIUS Access-Reject from 127.0.0.1:${port}`,
-    });
-    expect(await check("silent", password, secret)).toEqual({
+    const timedOut = {
         status: 0,
         msg: `RADIUS authentication failed for 127.0.0.1:${port}: RADIUS request timeout after 2 attempts`,
-    });
-    expect(requests).toEqual(["accepted", "rejected", "mismatched", "silent", "silent"]);
+    };
+    const unverified = {
+        status: 0,
+        msg: `${timedOut.msg}: a reply came that did not match the request or the shared secret`,
+    };
+    expect(await check("mismatched", password, wrongSecret)).toEqual(unverified);
+    expect(await check("silent", password, secret)).toEqual(timedOut);
+    expect(await check("forged", password, secret)).toEqual(unverified);
+    expect(await check("forged-first", password, secret)).toEqual({ status: 1, msg: "Access-Accept" });
+    expect(await check("other-identifier", password, secret)).toEqual(unverified);
+    expect(await check("padded", password, secret)).toEqual({ status: 1, msg: "Access-Accept" });
+    expect(requests).toEqual([
+        "accepted",
+        "rejected",
+        "mismatched",
+        "mismatched",
+        "silent",
+        "silent",
+        "forged",
+        "forged",
+        "forged-first",
+        "other-identifier",
+        "other-identifier",
+        "padded",
+    ]);
 
     // The first beat of a monitor notifies only when it is down.
-    await until(() => notifications.length === 3, "the three notifications did not arrive");
+    await until(() => notifications.length === 5, "the five notifications did not arrive");
     await client.settle();
     const published = {
         heartbeats: JSON.stringify([

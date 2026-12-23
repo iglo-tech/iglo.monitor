@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { createHash, timingSafeEqual } from "node:crypto";
 import dgram from "dgram";
 import radiusProtocol from "radius";
 import dictionary from "radius/dictionaries/dictionary.rfc2865" with { type: "text" };
@@ -8,6 +9,27 @@ import { RADIUS_ATTRS } from "@/server/radius-attrs";
 // The library reads its dictionaries from disk, where a compiled binary does not have them.
 radiusProtocol.load_dictionaries = () => {};
 radiusProtocol._load_dictionary(dictionary);
+
+/**
+ * Whether `reply` answers `request` and is signed with the shared secret (RFC 2865, section 3).
+ * The library's `verify_response` compares the digests as text, which takes different bytes for equal.
+ */
+function isReplyTo(reply, request, secret) {
+    if (reply.length < 20 || reply[1] !== request[1]) {
+        return false;
+    }
+    const length = reply.readUInt16BE(2);
+    if (length < 20 || length > reply.length) {
+        return false;
+    }
+    const expected = createHash("md5")
+        .update(reply.subarray(0, 4))
+        .update(request.subarray(4, 20))
+        .update(reply.subarray(20, length))
+        .update(secret)
+        .digest();
+    return timingSafeEqual(expected, reply.subarray(4, 20));
+}
 
 /**
  * Send a RADIUS Access-Request and wait for a response.
@@ -40,6 +62,7 @@ function radiusAccessRequest({ host, port, timeout, retries, secret, attributes 
         let responseReceived = false;
         let timeoutHandle;
         let socketClosed = false;
+        let unverifiedReply = false;
 
         const cleanup = () => {
             if (timeoutHandle) {
@@ -78,7 +101,10 @@ function radiusAccessRequest({ host, port, timeout, retries, secret, attributes 
                         sendRequest();
                     } else {
                         cleanup();
-                        reject(new Error(`RADIUS request timeout after ${attempts} attempts`));
+                        const reason = unverifiedReply
+                            ? ": a reply came that did not match the request or the shared secret"
+                            : "";
+                        reject(new Error(`RADIUS request timeout after ${attempts} attempts${reason}`));
                     }
                 }, timeout);
             });
@@ -86,6 +112,12 @@ function radiusAccessRequest({ host, port, timeout, retries, secret, attributes 
 
         socket.on("message", (msg) => {
             if (responseReceived || socketClosed) {
+                return;
+            }
+
+            // Anyone can send a datagram to this port, so keep waiting for the server's reply.
+            if (!isReplyTo(msg, encodedPacket, secret)) {
+                unverifiedReply = true;
                 return;
             }
 
