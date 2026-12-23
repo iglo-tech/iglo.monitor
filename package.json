@@ -157,7 +157,7 @@
     "allowScripts": {
         "cpu-features@0.0.10": true,
         "protobufjs@7.6.6": true,
-        "esbuild@0.21.5": true,
+        "esbuild@0.25.12": true,
         "oracledb@6.10.0": true,
         "ssh2@1.17.0": true,
         "vue-demi@0.12.5": true
