@@ -15,7 +15,8 @@ import { MAX_INTERVAL_SECOND } from "@/constants";
 const projectRoot = path.join(import.meta.dirname, "../..");
 const binaryPath = process.env.IGLO_MONITOR_BINARY ? path.resolve(projectRoot, process.env.IGLO_MONITOR_BINARY) : null;
 const standaloneBinary = process.env.IGLO_MONITOR_STANDALONE_BINARY === "1";
-const realBrowserExecutable = process.env.IGLO_MONITOR_REAL_BROWSER_CHROME || null;
+// The Chromium of Playwright, which startApp puts on PATH under this name.
+const browserExecutable = "chromium";
 const credentials = { username: "monitor-test", password: "monitor-test-password" };
 
 let appServer;
@@ -310,7 +311,12 @@ function startRejectingEnvProxyServer() {
 }
 
 async function startApp() {
-    const { BUN_INSTALL: _bunInstall, NODE_PATH: _nodePath, ...env } = process.env;
+    const {
+        BUN_INSTALL: _bunInstall,
+        NODE_PATH: _nodePath,
+        IGLO_MONITOR_IS_CONTAINER: _isContainer,
+        ...env
+    } = process.env;
     appServer = launchServer({
         ...(standaloneBinaryPath && { command: [standaloneBinaryPath] }),
         cwd: standaloneDir ?? projectRoot,
@@ -318,6 +324,7 @@ async function startApp() {
         args: ["--test"],
         env: {
             ...env,
+            PATH: `${path.join(dataDir, "bin")}${path.delimiter}${env.PATH}`,
             NODE_ENV: binaryPath ? "production" : "development",
             HTTP_PROXY: envProxyUrl,
             HTTPS_PROXY: envProxyUrl,
@@ -556,6 +563,8 @@ beforeAll(async () => {
         expect(fs.readdirSync(standaloneDir)).toEqual(["iglo.monitor"]);
     }
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-monitor-lifecycle-"));
+    fs.mkdirSync(path.join(dataDir, "bin"));
+    fs.symlinkSync(chromium.executablePath(), path.join(dataDir, "bin", browserExecutable));
     targetServer = startTargetServer();
     await listen(targetServer);
     targetUrl = `http://127.0.0.1:${targetServer.address().port}`;
@@ -1470,25 +1479,23 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         }
     }, 60_000);
 
-    // Opt-in until #319: the server cannot start a browser that it finds through PATH.
-    test.skipIf(!realBrowserExecutable || process.platform === "win32")(
+    test.skipIf(process.platform === "win32")(
         standaloneBinary
             ? "copied standalone binary completes a real-browser monitor without node_modules"
             : "real-browser monitor completes screenshots, cancels navigation, relaunches, and cleans Chromium",
         async () => {
-            fs.accessSync(realBrowserExecutable, fs.constants.X_OK);
             const settings = await realtime.request("getSettings");
             expect(settings.ok).toBe(true);
             expect(
                 (
                     await realtime.request(
                         "setSettings",
-                        { ...settings.data, chromeExecutable: realBrowserExecutable },
+                        { ...settings.data, chromeExecutable: browserExecutable },
                         credentials.password
                     )
                 ).ok
             ).toBe(true);
-            const chromeTest = await realtime.request("testChrome", realBrowserExecutable);
+            const chromeTest = await realtime.request("testChrome", browserExecutable);
             expect(chromeTest.ok, JSON.stringify(chromeTest)).toBe(true);
 
             let monitorID;
@@ -1610,6 +1617,10 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 targetBarrier = null;
                 if (monitorID && appProcess?.exitCode === null) {
                     await realtime.request("deleteMonitor", monitorID, false).catch(() => {});
+                }
+                if (!realtime) {
+                    await startApp();
+                    await login();
                 }
             }
         },
@@ -1938,8 +1949,6 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
     test.skipIf(binaryPath || process.platform === "win32")(
         "SQLite restore retires an idle real-browser owner before using restored settings",
         async () => {
-            const browserExecutable = realBrowserExecutable ?? chromium.executablePath();
-            fs.accessSync(browserExecutable, fs.constants.X_OK);
             if (!appProcess || appProcess.exitCode !== null) {
                 await startApp();
                 await login();
