@@ -4,90 +4,117 @@ What adding the Effect runtime and one ported job costs, and the budget for the 
 
 ## Result
 
-Before is `a23bebb8`. After is `891000a1`: `effect` and `@effect/platform-bun` 4.2.1, the runtime, and the
-`clear-old-data` port. The control is a byte-identical copy of the "before" executable, so its difference is noise.
+Before is `52750c2d`. After is `1756ac53`: `effect` and `@effect/platform-bun` 4.2.1, the runtime, and the
+`clear-old-data` port. The control is the "before" executable under a second name, so its difference is noise.
 
-| Metric (median)                    | Before      | After       | Paired difference (95% interval) | Control difference      |
-| ---------------------------------- | ----------- | ----------- | -------------------------------- | ----------------------- |
-| Executable (bytes)                 | 222,337,696 | 226,073,248 | +3,735,552 (+1.7%)               | 0                       |
-| Ready (ms)                         | 106         | 126         | +17 (−8 to +58)                  | −3 (−18 to +26)         |
-| Startup RSS, 1 s after ready (KiB) | 54,452      | 65,940      | +11,366 (+10,194 to +11,878)     | +180 (+6 to +262)       |
-| Idle RSS, 5 s after ready (KiB)    | 54,452      | 65,454      | +11,038 (+10,162 to +11,920)     | +122 (−6 to +282)       |
-| of which anonymous (KiB)           | 6,684       | 7,804       | +1,128 (+1,090 to +1,168)        | +4 (−6 to +12)          |
-| RSS with 50 active monitors (KiB)  | 64,284      | 73,506      | +9,040 (+4,908 to +12,772)       | −590 (−1,740 to +816)   |
-| Scheduler lag, median (ms)         | 0.51        | 0.46        | −0.01 (−0.07 to +0.03)           | +0.01 (−0.05 to +0.05)  |
-| Scheduler lag, p95 (ms)            | 8.14        | 8.40        | +0.16 (−0.63 to +1.47)           | +0.89 (+0.04 to +2.88)  |
-| Scheduler lag, p99 (ms)            | 26.12       | 27.60       | +1.67 (−10.38 to +5.40)          | +3.99 (−0.05 to +11.37) |
-| CPU for 30 s with 50 monitors (ms) | 2,040       | 2,065       | −20 (−60 to +20)                 | −15 (−40 to +30)        |
+| Metric (median)                    | Before      | After       | Paired difference (95% interval) | Control difference     |
+| ---------------------------------- | ----------- | ----------- | -------------------------------- | ---------------------- |
+| Executable (bytes)                 | 222,337,696 | 226,384,544 | +4,046,848 (+1.8%)               | 0                      |
+| Ready (ms)                         | 58          | 70          | +7 (+5 to +18)                   | +8 (−9 to +16)         |
+| Startup RSS, 1 s after ready (KiB) | 54,158      | 59,752      | +5,592 (+5,408 to +5,828)        | +48 (−36 to +80)       |
+| Idle RSS, 5 s after ready (KiB)    | 54,126      | 59,752      | +5,602 (+5,380 to +5,764)        | +56 (−52 to +92)       |
+| of which anonymous (KiB)           | 6,704       | 7,818       | +1,128 (+1,094 to +1,176)        | −12 (−24 to 0)         |
+| RSS with 50 active monitors (KiB)  | 63,590      | 68,738      | +5,168 (+4,412 to +5,988)        | −310 (−544 to +540)    |
+| of which anonymous (KiB)           | 14,856      | 16,014      | +1,022 (+248 to +1,540)          | −252 (−400 to +604)    |
+| Scheduler lag, median (ms)         | 0.19        | 0.20        | +0.01 (−0.01 to +0.02)           | +0.01 (−0.03 to +0.02) |
+| Scheduler lag, p95 (ms)            | 2.71        | 2.61        | +0.05 (−0.53 to +0.38)           | −0.10 (−0.36 to +0.32) |
+| Scheduler lag, p99 (ms)            | 7.46        | 7.13        | +0.05 (−1.63 to +1.13)           | −0.86 (−3.46 to +0.09) |
+| CPU for 30 s with 50 monitors (ms) | 1,590       | 1,550       | −10 (−40 to +30)                 | +20 (−50 to +60)       |
 
-- **Memory is the real cost:** about 11 MiB, on every pair. About 10 MiB of it is pages of the executable that the
-  kernel can drop and read again. The anonymous part, which it cannot drop, grows by about 1.1 MiB.
-- **Scheduler lag did not change measurably.** The difference is smaller than the one between two identical files.
-- **Startup time is inconclusive.** The interval includes zero.
-- **A source run starts later:** median 303 ms against 214 ms (nine alternating pairs of `bun src/server/server.ts`, same
+- **Memory grows by about 5.5 MiB when idle.** 1.1 MiB of it is anonymous. The rest is pages of the executable, which the
+  kernel can drop and read again.
+- **Scheduler lag and CPU did not change measurably.** The differences are as small as those of the control.
+- **Startup time is inconclusive.** The control differs from the same file by as much as the change does.
+- **A source run starts later:** median 303 ms against 214 ms (nine alternating pairs of `bun src/server/server.ts` on a
   busy host, no control). It affects development and tests, not the executable. Stopping takes the same time, about 2.1 s.
 - Most of this is paid once, by loading the runtime. Later rewrites add their own code but not a second runtime.
 
+### RSS depends on the page cache
+
+An earlier version of this report said +11 MiB. It compared executables that had been written in different ways. RSS
+counts the mapped pages of the executable, and how many the kernel maps at once depends on how the file entered the page
+cache. The same bytes gave these values, with two copies of each file and two runs of each copy (XFS):
+
+| State of the file                | Before, RSS (KiB) | After, RSS (KiB) | Anonymous part, before and after (KiB) |
+| -------------------------------- | ----------------- | ---------------- | -------------------------------------- |
+| Copied                           | 56,520 to 57,500  | 61,444 to 62,836 | 7,212 to 7,244, 8,328 to 8,372         |
+| Dropped from the cache, then run | 56,288 to 57,752  | 61,388 to 62,548 | 7,200 to 7,260, 8,320 to 8,376         |
+| Dropped, then read in full       | 73,180 to 79,012  | 80,796 to 85,680 | 7,196 to 7,216, 8,316 to 8,336         |
+
+(These runs started at the same time, so RSS is a little higher than in the main table.) Therefore `compiled-pairs.ts`
+copies every executable the same way first, a control that disagrees makes an RSS comparison invalid, and the hard limit
+below is on anonymous memory, which does not depend on the cache.
+
 ### Import style
 
-`import { Effect } from "effect"` loads the whole package. The `root-import` variant is the same change written that way.
-It adds 3,244,032 more bytes to the executable, about 2 MiB more startup RSS, and 0.5 MiB more anonymous memory.
-[The house style](../effect.md#imports) therefore imports each module by its path.
+`import { Effect } from "effect"` loads the whole package. The `root` variant is `891000a1` written that way, compared
+with `891000a1` itself. It adds 3,244,032 bytes to the executable, 2.0 MiB of startup RSS (1.8 to 2.3), and 0.5 MiB of
+anonymous memory. [The house style](../effect.md#imports) therefore imports each module by its path.
 
 ## Budget for Stage F
 
 **Proposed, waiting for the owner's confirmation.** The Stage F gate (#120) checks the finished rewrite against these
-limits, with `a23bebb8` as the base and a control copy in the same run.
+limits, with `52750c2d` as the base, a control in the same run, and all executables prepared alike.
 
-| Metric                     | Limit                                                | Now                  |
-| -------------------------- | ---------------------------------------------------- | -------------------- |
-| Executable                 | +5% (233.5 MB)                                       | +1.7%                |
-| Startup and idle RSS       | +20 MiB                                              | +11 MiB              |
-| Anonymous part of idle RSS | +4 MiB                                               | +1.1 MiB             |
-| Ready                      | +50 ms on a quiet host                               | +17 ms, inconclusive |
-| Scheduler lag, p95 and p99 | No increase that is distinguishable from the control | None                 |
+| Metric                                         | Before   | Now                  | Proposed limit                  |
+| ---------------------------------------------- | -------- | -------------------- | ------------------------------- |
+| Anonymous memory, idle (**hard limit**)        | 6.5 MiB  | +1.1 MiB             | +4 MiB                          |
+| Anonymous memory, 50 monitors (**hard limit**) | 14.5 MiB | +1.0 MiB             | +6 MiB                          |
+| Executable                                     | 222.3 MB | +4.0 MB (+1.8%)      | +5% (233.5 MB)                  |
+| Idle RSS                                       | 52.9 MiB | +5.5 MiB             | +12 MiB                         |
+| CPU, 50 monitors with a 1 s interval           | 5.3%     | No measurable change | +10% of the value before (5.8%) |
+| Scheduler lag, p95                             | 2.7 ms   | No measurable change | +2 ms                           |
+| Ready                                          | 58 ms    | +7 ms, inconclusive  | +50 ms, on a quiet host only    |
 
-The memory limits leave room for the remaining rewrites and keep the idle process under 75 MiB, about 7% of the 1 GB
-host in the [scale envelope](../north-star.md#scale-envelope).
+- The limits are for the whole of Stage F, not for each rewrite. CPU is the share of one core.
+- The larger allowance with 50 monitors leaves about 40 KiB for the fibers and state of each monitor.
+- They keep the idle process under about 65 MiB, 6% of the 1 GB, 1 vCPU host in the
+  [scale envelope](../north-star.md#scale-envelope).
+- The lag allowance is fixed, because "no measurable increase" depends on the noise of the day: in an earlier run on this
+  host the control alone differed by +0.9 ms at p95.
 
 ## Two older questions
 
-- **RSS after SCOPE-001 (#224) rose by 3.67%, cause unknown.** Still unknown. Here 88% of startup RSS is pages of the
-  executable, so a change in code layout can move it without any new allocation. That fits the finding but does not
-  prove it. The base of this report already contains the increase, so it is part of the baseline.
+- **RSS after SCOPE-001 (#224) did not rise.** The reported +3.67% came from executables in different states. With both
+  prepared alike, `aa02c370` uses 1.9 MiB **less** startup RSS than its parent `8bd044d4` (interval 1.8 to 2.2 MiB less,
+  6 of 6 pairs, control −0.01 MiB), and 0.7 MiB less anonymous memory.
 - **Startup after the socket handler extraction (#68).** Still open. It needs a quiet host, and the load average here
-  was never below 35.
+  was never below 13.
 
 ## Method
 
-Linux x64, Ubuntu 26.04.1, Ryzen 5 5600 (6 cores, 12 threads), 30 GiB RAM, Bun 1.5.0, native AOT executables from
-`bun run build`. The host is shared and was busy: the load average was 35 to 79 and is recorded with every run. That
-makes times noisy. Memory is steady, as the control shows.
+Linux x64, Ubuntu 26.04.1, Ryzen 5 5600 (6 cores, 12 threads), 30 GiB RAM, XFS, Bun 1.5.0, native AOT executables from
+`bun run build`. The host is shared and was busy: the load average was 13 to 78 during the startup rounds and
+15 to 124 during the scheduler rounds, and is recorded with every run. That makes times noisy. Memory is steady, as
+the control shows.
 
-- **Startup:** 20 rounds, one process at a time, in an order that rotates and reverses. Each run has a fresh copy of the
+- **Startup:** 16 rounds, one process at a time, in an order that rotates and reverses. Each run has a fresh copy of the
   database template and no monitors. Ready means the first 200 response from `/`. Memory comes from `/proc`.
 - **Scheduler lag:** 8 rounds. 50 HTTP monitors with a 1 s interval check a local server, which records when requests
   arrive. Lag is the gap between two checks of one monitor minus the interval. Recording starts 45 s after the start,
   when all monitors run, and lasts 30 s, about 1,450 checks. The three variants run at the same time, so that outside
   load hits all of them. The startup rounds ran during the first scheduler rounds.
+- **Import style and SCOPE-001:** 6 startup rounds each.
 - Round −1 warms the cache and is not counted. Intervals are 95% bootstrap intervals of the median paired difference.
 - This is a synthetic load on one machine. It does not cover ingest, browser checks, arm64 or musl.
 
-Raw data: [startup](effect-runtime-startup.ndjson), [scheduler](effect-runtime-scheduler.ndjson).
+Raw data: [startup](effect-runtime-startup.ndjson), [scheduler](effect-runtime-scheduler.ndjson),
+[import style](effect-runtime-import-style.ndjson), [SCOPE-001](effect-runtime-scope-001.ndjson).
 
 ## Reproduction
 
 In separate clean clones of both commits, with `D` as an empty directory on disk:
 
 ```bash
-bun install --frozen-lockfile && bun run build --outfile="$D/base.bin"     # at a23bebb8
-bun install --frozen-lockfile && bun run build --outfile="$D/effect.bin"   # at 891000a1
-cp "$D/base.bin" "$D/control.bin"
-bun scripts/benchmark/compiled-pairs.ts startup --rounds=20 \
-  base="$D/base.bin" control="$D/control.bin" effect="$D/effect.bin" > startup.ndjson
+bun install --frozen-lockfile && bun run build --outfile="$D/base.bin"     # at 52750c2d
+bun install --frozen-lockfile && bun run build --outfile="$D/effect.bin"   # at 1756ac53
+bun scripts/benchmark/compiled-pairs.ts startup --rounds=16 \
+  base="$D/base.bin" control="$D/base.bin" effect="$D/effect.bin" > startup.ndjson
 bun scripts/benchmark/compiled-pairs.ts scheduler --rounds=8 \
-  base="$D/base.bin" control="$D/control.bin" effect="$D/effect.bin" > scheduler.ndjson
+  base="$D/base.bin" control="$D/base.bin" effect="$D/effect.bin" > scheduler.ndjson
 bun scripts/benchmark/compiled-pairs-summary.ts startup.ndjson base
 ```
 
-For `root-import`, replace every `import * as X from "effect/X"` in `src/server/` with `import { X } from "effect"`.
+For SCOPE-001, build `8bd044d4` and `aa02c370` the same way. For `root`, replace every `import * as X from "effect/X"`
+in `src/server/` with `import { X } from "effect"`. To drop a file from the page cache, run
+`sync FILE && dd of=FILE oflag=nocache conv=notrunc,fdatasync count=0`.
