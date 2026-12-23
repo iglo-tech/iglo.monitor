@@ -68,8 +68,9 @@ whose debt the revert restores. Each row is the full SHA of the reverted commit,
 a tab, and the repository-relative path. Review the allowance with the revert
 and regenerate the baseline with `bun run typecheck:ratchet --update`.
 
-An allowance requires the reverted commit to be in the branch's history and
-to have lowered debt on that path. The file contents and measured debt must
+An allowance requires the reverted commit to be on the first-parent history of
+`origin/main` (for a merged pull request, its merge commit), to be in the
+branch's history, and to have lowered debt on that path. The file contents and measured debt must
 exactly match the state before that commit. Keep the reverted file
 byte-identical until the revert lands. Remove its allowance row before fixing
 the restored debt.
@@ -78,7 +79,7 @@ An allowance can raise a historical ceiling only when the reverted commit is
 already in that ceiling's history and the ceiling does not record the
 allowance. Strict directories continue to require zero debt.
 
-## Locking a rewritten directory
+## Locking rewritten code
 
 When a directory rewrite lands, add its repository-relative path without a
 trailing slash to [strict-directories.txt](../scripts/typecheck/strict-directories.txt),
@@ -88,6 +89,22 @@ baseline entries with the update command. For a rewritten source directory,
 add its measured line and function coverage floors to
 [coverage-floors.json](../scripts/test/coverage-floors.json) and verify them with
 `bun run test:coverage`.
+
+The same list selects the [Effect lint rules](lint.md#guardrails).
+
+A line names a file or a directory:
+
+- List a **directory** when everything in it is rewritten. New files there are strict from the start.
+- List a **file** when its directory still holds legacy code, as in `src/server` or
+  `src/server/notification-providers`. Replace the file lines with the directory when the last legacy file is gone.
+
+A line uses only letters, digits, `.`, `_`, `-`, and `/`. A file line has no coverage floor; add the floor with the
+directory line.
+
+A line cannot be removed while its path exists, unless a parent directory replaces it. When a listed file, or a file
+in a listed directory, is renamed out of the listed paths, list its new path in the same change. A deleted path only
+needs its line removed. Git sees a rename that also changes most of the file as a deletion and a new file, so list the
+new file yourself. A revert allowance that the ratchet accepts for a path also allows removing its line.
 
 At the Stage F exit gate (#120), clear the remaining TypeScript debt and
 set `strict: true` in the shared `tsconfig.json` so both Bun projects enforce

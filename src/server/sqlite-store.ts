@@ -13,9 +13,9 @@ import {
     addColumnIfMissing as addSchemaColumnIfMissing,
     columnExists as schemaColumnExists,
     createIndexIfMissing as createSchemaIndexIfMissing,
-    runPendingUpgrades,
     tableExists as schemaTableExists,
-} from "@/server/db-migrations";
+} from "@/db/schema/migration-helpers";
+import { runPendingUpgrades } from "@/server/db-migrations";
 import type { SchemaMigration, SQLiteTransaction } from "@/server/db-migrations";
 
 type SQLiteModelMapping = Readonly<Record<string, ModelConstructor>>;

@@ -32,8 +32,11 @@ while IFS= read -r command <&5; do
 done
 kill -KILL -$$ 2>/dev/null || exit 0
 `;
+// oxlint-disable-next-line iglo/no-global-state -- Legacy browser launch state, until #113 rewrites the monitor types.
 const localLaunchOwner = new AsyncLocalStorage();
+// oxlint-disable-next-line iglo/no-global-state -- Legacy browser launch state, until #113 rewrites the monitor types.
 let chromiumPromise = null;
+// oxlint-disable-next-line iglo/no-global-state -- Legacy browser launch state, until #113 rewrites the monitor types.
 let spawnCapture = null;
 
 /**
@@ -53,7 +56,9 @@ async function getChromium() {
     return await chromiumPromise;
 }
 
+// oxlint-disable-next-line iglo/no-global-state -- Legacy browser launch state, until #113 rewrites the monitor types.
 let allowedList = [];
+// oxlint-disable-next-line iglo/no-global-state -- Legacy browser launch state, until #113 rewrites the monitor types.
 let lastAutoDetectChromeExecutable = null;
 
 if (process.platform === "win32") {
@@ -71,7 +76,7 @@ if (process.platform === "win32") {
 
     // For Loop A to Z
     for (let i = 65; i <= 90; i++) {
-        let drive = String.fromCharCode(i);
+        const drive = String.fromCharCode(i);
         allowedList.push(drive + ":\\Program Files\\Google\\Chrome\\Application\\chrome.exe");
         allowedList.push(drive + ":\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe");
     }

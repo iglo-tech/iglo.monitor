@@ -3,7 +3,7 @@
 import { SUPPORTED_PROXY_PROTOCOLS, validateProxyDefinition } from "@/server/proxy-validation";
 
 class Proxy {
-    static SUPPORTED_PROXY_PROTOCOLS = SUPPORTED_PROXY_PROTOCOLS;
+    static readonly SUPPORTED_PROXY_PROTOCOLS = SUPPORTED_PROXY_PROTOCOLS;
 
     /**
      * Saves and updates given proxy entity

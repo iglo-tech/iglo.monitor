@@ -13,6 +13,7 @@ interface WebpushModule {
 
 type WebpushLoader = () => Promise<WebpushModule>;
 
+// oxlint-disable-next-line iglo/no-global-state -- Deduplicates key generation per store, until #117.
 const pendingKeys = new WeakMap<WebpushSettings, Promise<string>>();
 
 export async function getWebpushVapidPublicKey(

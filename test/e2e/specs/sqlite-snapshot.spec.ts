@@ -5,14 +5,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import {
-    createManualMonitor,
-    dataDir,
-    login,
-    selectAffectedMonitor,
-    restoreSqliteSnapshot,
-    serverUrl,
-} from "../util-test";
+import { createManualMonitor, login, selectAffectedMonitor, restoreSqliteSnapshot } from "../util-test";
+import { dataDir, url as serverUrl } from "../../../config/playwright.config";
 
 const errorLogPath = path.join(dataDir, "error.log");
 const snapshotPath = path.join(dataDir, "kuma.db.e2e-snapshot");

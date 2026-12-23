@@ -6,7 +6,7 @@ import { args } from "@/server/args";
 // Also read HOST if not FreeBSD, as HOST is a system environment variable in FreeBSD
 const isFreeBSD = /^freebsd/.test(process.platform);
 
-let hostEnv = isFreeBSD ? null : process.env.HOST;
+const hostEnv = isFreeBSD ? null : process.env.HOST;
 const hostname = args.host || process.env.IGLO_MONITOR_HOST || hostEnv;
 
 const port = [args.port, process.env.IGLO_MONITOR_PORT, process.env.PORT, 3001]
@@ -37,6 +37,6 @@ const localWebSocketURL = getLocalWebSocketURL();
 
 const demoMode = args["demo"] || false;
 
-export { args, hostname, port, sslKey, sslCert, sslKeyPassphrase, isSSL, localWebSocketURL, demoMode };
+export { hostname, port, sslKey, sslCert, sslKeyPassphrase, isSSL, localWebSocketURL, demoMode };
 
 export default { args, hostname, port, sslKey, sslCert, sslKeyPassphrase, isSSL, localWebSocketURL, demoMode };

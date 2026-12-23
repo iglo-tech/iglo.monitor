@@ -2,7 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 
-import { dataDir, login, restoreSqliteSnapshot } from "../util-test";
+import { login, restoreSqliteSnapshot } from "../util-test";
+import { dataDir } from "../../../config/playwright.config";
 
 const defaultName = "Default alerts";
 const optionalName = "Optional alerts";

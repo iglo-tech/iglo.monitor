@@ -2,9 +2,7 @@
 
 import httpClient from "@/server/http-client";
 import { log } from "@/server/logger";
-import packageJson from "@/package-meta";
-
-export const version = packageJson.version;
+import { version } from "@/package-meta";
 
 const UPDATE_CHECKER_INTERVAL_MS = 1000 * 60 * 60 * 48;
 const UPDATE_CHECKER_LATEST_VERSION_URL = "https://api.github.com/repos/iglo-tech/iglo.monitor/releases/latest";

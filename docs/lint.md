@@ -8,6 +8,39 @@ oxlint uses the [`@cloudflare/oxlint-config`](https://github.com/cloudflare/oxli
 information for the type-aware rules; it needs no Node executable when oxlint runs through `bun run`, as the scripts and hooks do. It is a lint backend only, and
 `bun run typecheck` stays the typechecker. See [lint time](perf/lint-preset.md).
 
+## Guardrails
+
+[`scripts/lint/guardrails.ts`](../scripts/lint/guardrails.ts) holds the AGENTS.md conventions that the preset cannot
+express. `oxlint.config.ts` decides where each applies, and
+[`lint-guardrails.test.ts`](../test/backend-test/lint-guardrails.test.ts) seeds a violation of each.
+
+| Rule                          | Rejects                                                                                                                                                  | Covers                                                                                               |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `iglo/no-relative-src-import` | A relative import that resolves into `src/`. JSON in the same directory, imported `with { type: "json" }`, is allowed.                                   | Everything. Outside `src/` there is no alias, so tests and scripts may import each other relatively. |
+| `iglo/no-reexport`            | `export ... from`, and exporting an imported name again.                                                                                                 | Everything                                                                                           |
+| `iglo/no-global-state`        | Module-level `let` and `var`, instances and empty collections kept by a module, mutable static class fields, and properties set on `globalThis`.         | `src/server` and `src/db`                                                                            |
+| `iglo/no-raw-async`           | `async` functions, `new Promise`, `Promise.*`, `.then`, and top-level `await`. Callbacks passed to `Effect.tryPromise` and `Effect.promise` are allowed. | Rewritten directories                                                                                |
+| `iglo/no-throw`               | Every `throw` outside an `Effect.try`, `Effect.tryPromise`, or `Effect.promise` callback.                                                                | Rewritten directories                                                                                |
+| `iglo/no-process-env`         | `process.env`, `Bun.env`, and `import.meta.env`.                                                                                                         | Rewritten directories                                                                                |
+
+A file or directory is rewritten when [`strict-directories.txt`](../scripts/typecheck/strict-directories.txt) lists it.
+That one line also holds it to strict types and no `@ts-nocheck` (see [typechecking](typecheck.md)). The last three
+rules apply to its `src/server` and `src/db` part only, because the Vue frontend does not use Effect.
+
+Anything lexically inside an `Effect.tryPromise` or `Effect.promise` callback is Promise code, so `iglo/no-raw-async`
+and `iglo/no-throw` allow it. `iglo/no-throw` also allows an `Effect.try` callback, where a `bun:sqlite` transaction
+rolls back by throwing.
+
+`iglo/no-process-env` has no exception yet. If the config layer of #111 reads the environment itself,
+`oxlint.config.ts` turns the rule off for its files.
+
+A revert of a rewrite that restores no type debt cannot drop its strict-list line.
+
+Global state that already existed carries an `oxlint-disable-next-line` comment with its reason.
+
+These rules read syntax only. They miss state held in a closure or returned by a factory, and a constant object or
+collection that code later changes. An array literal that holds instances, such as `[new Map()]`, passes unless `as const` or a read-only type claims that it is frozen. They do not read `<style>` blocks or `src` attributes in `.vue` files.
+
 ## What the lint does not cover
 
 - Type-aware rules (the `no-unsafe-*` family, promise rules, `await-thenable`, and so on) do not run inside `.vue`

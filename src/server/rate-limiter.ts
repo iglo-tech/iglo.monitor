@@ -219,6 +219,7 @@ class CredentialRateLimiter {
     }
 }
 
+// oxlint-disable-next-line iglo/no-global-state -- Shared by every connection, until #114 gives auth a service.
 const loginRateLimiter = new CredentialRateLimiter({
     tokensPerInterval: 20,
     sourceTokensPerInterval: 200,
@@ -227,6 +228,7 @@ const loginRateLimiter = new CredentialRateLimiter({
     errorMessage: "Too frequently, try again later.",
 });
 
+// oxlint-disable-next-line iglo/no-global-state -- Shared by every connection, until #114 gives auth a service.
 const twoFaRateLimiter = new KeyedRateLimiter({
     tokensPerInterval: 30,
     interval: "minute",

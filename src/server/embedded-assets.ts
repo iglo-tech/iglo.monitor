@@ -1,3 +1,4 @@
+// oxlint-disable-next-line iglo/no-global-state -- Stays: the compiled entry sets it once, before any runtime exists.
 let embeddedWebAssets: Record<string, string> = {};
 
 function registerEmbeddedAssets(assets: Record<string, string>) {

@@ -22,30 +22,34 @@ class Database {
      * Bootstrap database for SQLite
      * @type {string}
      */
-    static templatePath = path.join(checkoutRoot, "out/kuma.db");
+    static readonly templatePath = path.join(checkoutRoot, "out/kuma.db");
 
     /**
      * Data Dir (Default: ./data)
      * @type {string}
      */
+    // oxlint-disable-next-line iglo/no-global-state -- Set once at startup, until #111 gives the data directory a service.
     static dataDir;
 
     /**
      * Chrome Screenshot Dir (Default: ./data/screenshots)
      * @type {string}
      */
+    // oxlint-disable-next-line iglo/no-global-state -- Set once at startup, until #111 gives the data directory a service.
     static screenshotDir;
 
     /**
      * SQLite file path (Default: ./data/kuma.db)
      * @type {string}
      */
+    // oxlint-disable-next-line iglo/no-global-state -- Set once at startup, until #111 gives the data directory a service.
     static sqlitePath;
 
     /**
      * For storing Docker TLS certs (Default: ./data/docker-tls)
      * @type {string}
      */
+    // oxlint-disable-next-line iglo/no-global-state -- Set once at startup, until #111 gives the data directory a service.
     static dockerTLSDir;
 
 

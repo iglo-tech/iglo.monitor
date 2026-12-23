@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+// oxlint-disable-next-line iglo/no-global-state -- Client-wide defaults, until #117 owns the outgoing client.
 const defaultOptions = { timeout: 300_000, headers: {} };
 
 function setDefaults(options = {}) {

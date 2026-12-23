@@ -7,7 +7,7 @@ import App from "@/App.vue";
 import "@/assets/app.scss";
 import "@/assets/vue-datepicker.scss";
 import { i18n } from "@/i18n";
-import { AppIcon } from "@/icon";
+import AppIcon from "@/components/AppIcon.vue";
 import { initLang } from "@/composables/useLang";
 import { initMobile } from "@/composables/useMobile";
 import { initTheme } from "@/composables/useTheme";

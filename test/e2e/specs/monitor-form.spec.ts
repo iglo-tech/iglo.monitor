@@ -1,7 +1,8 @@
 // @ts-nocheck
 import { expect, test } from "@playwright/test";
 import dns2 from "dns2";
-import { login, restoreSqliteSnapshot, screenshot, serverUrl } from "../util-test";
+import { login, restoreSqliteSnapshot, screenshot } from "../util-test";
+import { url as serverUrl } from "../../../config/playwright.config";
 
 async function startDnsFixture() {
     const server = dns2.createServer({
