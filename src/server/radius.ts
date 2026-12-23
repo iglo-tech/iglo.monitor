@@ -1,8 +1,13 @@
 // @ts-nocheck
 
 import dgram from "dgram";
-import radius from "radius";
+import radiusProtocol from "radius";
+import dictionary from "radius/dictionaries/dictionary.rfc2865" with { type: "text" };
 import { RADIUS_ATTRS } from "@/server/radius-attrs";
+
+// The library reads its dictionaries from disk, where a compiled binary does not have them.
+radiusProtocol.load_dictionaries = () => {};
+radiusProtocol._load_dictionary(dictionary);
 
 /**
  * Send a RADIUS Access-Request and wait for a response.
@@ -25,7 +30,7 @@ function radiusAccessRequest({ host, port, timeout, retries, secret, attributes 
 
         let encodedPacket;
         try {
-            encodedPacket = radius.encode(packet);
+            encodedPacket = radiusProtocol.encode(packet);
         } catch (error) {
             return reject(new Error(`RADIUS packet encoding failed: ${error.message}`));
         }
@@ -89,7 +94,7 @@ function radiusAccessRequest({ host, port, timeout, retries, secret, attributes 
 
             let response;
             try {
-                response = radius.decode({ packet: msg, secret });
+                response = radiusProtocol.decode({ packet: msg, secret });
             } catch (error) {
                 return reject(new Error(`RADIUS response decoding failed: ${error.message}`));
             }
