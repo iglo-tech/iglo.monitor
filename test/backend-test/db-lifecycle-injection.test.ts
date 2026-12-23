@@ -152,7 +152,7 @@ describe("database lifecycle wiring", () => {
             },
         };
 
-        scheduleBackgroundJobs(store, coordinator, "UTC", FakeCron, undefined, null, scheduledJobs);
+        scheduleBackgroundJobs(store, coordinator, "UTC", null, FakeCron, scheduledJobs);
         await callbacks.get("incremental-vacuum")();
 
         expect(coordinated).toBe(1);
@@ -166,7 +166,7 @@ describe("database lifecycle wiring", () => {
             maintain: async (operation) => operation(),
         };
 
-        scheduledJobs = scheduleBackgroundJobs(store, coordinator, "UTC");
+        scheduledJobs = scheduleBackgroundJobs(store, coordinator, "UTC", null);
         expect(scheduledJobs).toHaveLength(2);
         expect(typeof scheduledJobs[0].stop).toBe("function");
         stopBackgroundJobs(scheduledJobs);
@@ -351,7 +351,7 @@ describe("database maintenance coordination", () => {
             }
             return originalExec(sql);
         };
-        scheduleBackgroundJobs(store, coordinator, "UTC", FakeCron, undefined, null, scheduledJobs);
+        scheduleBackgroundJobs(store, coordinator, "UTC", null, FakeCron, scheduledJobs);
         const fetchHandler = createBunFetchHandler({
             server: { indexHTML: "", io: {} },
             store,

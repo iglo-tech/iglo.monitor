@@ -1,61 +1,116 @@
-// @ts-nocheck
-
-import type { SQLiteStoreContract } from "@/server/db-migrations";
-import { log } from "@/server/logger";
-import Database from "@/server/database";
-import type { Settings } from "@/server/settings";
 import dayjs from "dayjs";
+import utc from "dayjs/plugin/utc";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import { HeartbeatCache } from "@/server/services/heartbeat-cache";
+import { logModule } from "@/server/services/logging";
+import { SettingsStore } from "@/server/services/settings-store";
+import type { SettingsError } from "@/server/services/settings-store";
+import { Sqlite } from "@/server/services/sqlite";
+import type { SqliteError } from "@/server/services/sqlite";
 
-const DEFAULT_KEEP_PERIOD = 365;
+dayjs.extend(utc);
 
-/**
- * Clears old data from the heartbeat table and the stat_daily of the database.
- * @returns {Promise<void>} A promise that resolves when the data has been cleared.
- */
-const clearOldData = async (store: SQLiteStoreContract, settings: Settings, heartbeatData = null) => {
-    await Database.clearHeartbeatData(store);
-    let period = await settings.get("keepDataPeriodDays");
+const KEEP_PERIOD_SETTING = "keepDataPeriodDays";
+const DEFAULT_KEEP_PERIOD_DAYS = 365;
+const KEEP_ROWS_PER_MONITOR = 100;
 
-    // Set Default Period
-    if (period === null || period === undefined) {
-        await settings.set("keepDataPeriodDays", DEFAULT_KEEP_PERIOD, "general");
-        period = DEFAULT_KEEP_PERIOD;
-    }
+const MonitorRow = Schema.Struct({ id: Schema.Int });
+const KeepPeriod = Schema.NullishOr(Schema.Union([Schema.String, Schema.Number]));
 
-    // Try parse setting
-    let parsedPeriod = Number.parseInt(period, 10);
-    if (!Number.isFinite(parsedPeriod)) {
-        log.warn("clearOldData", "Failed to parse setting, resetting to default..");
-        await settings.set("keepDataPeriodDays", DEFAULT_KEEP_PERIOD, "general");
-        parsedPeriod = DEFAULT_KEEP_PERIOD;
-    }
+// Bound as seconds so that tests control the clock. SQLite does the arithmetic, because it turns an
+// out-of-range period into NULL, which matches no row.
+const HOURS_AGO = "DATETIME(?, 'unixepoch', ? || ' hours')";
 
-    if (parsedPeriod < 1) {
-        log.info(
-            "clearOldData",
-            `Data deletion has been disabled as period is less than 1. Period is ${parsedPeriod} days.`
-        );
-    } else {
-        log.debug("clearOldData", `Clearing Data older than ${parsedPeriod} days...`);
-        const sqlHourOffset = Database.sqlHourOffset();
+/** Applies the retention settings to the uptime history in `kuma.db`. */
+export class DataRetention extends Context.Service<
+    DataRetention,
+    { readonly clearOldData: Effect.Effect<void, SettingsError | SqliteError> }
+>()("iglo.monitor/jobs/DataRetention") {
+    static readonly layer = Layer.effect(
+        DataRetention,
+        Effect.gen(function* () {
+            const sqlite = yield* Sqlite;
+            const settings = yield* SettingsStore;
+            const heartbeatCache = yield* HeartbeatCache;
 
-        try {
-            // Heartbeat
-            await store.exec("DELETE FROM heartbeat WHERE time < " + sqlHourOffset, [parsedPeriod * -24]);
+            const clearUnimportantHeartbeats = Effect.fn("DataRetention.clearUnimportantHeartbeats")(function* () {
+                const monitors = yield* sqlite.getAll(MonitorRow, "SELECT id FROM monitor");
+                const nowMs = yield* Clock.currentTimeMillis;
 
-            let timestamp = dayjs().subtract(parsedPeriod, "day").utc().startOf("day").unix();
+                yield* Effect.forEach(
+                    monitors,
+                    ({ id }) =>
+                        sqlite.exec(
+                            `DELETE FROM heartbeat
+                             WHERE monitor_id = ?
+                             AND important = 0
+                             AND time < ${HOURS_AGO}
+                             AND id NOT IN (
+                                 SELECT id FROM heartbeat WHERE monitor_id = ? ORDER BY time DESC LIMIT ?
+                             )`,
+                            [id, Math.floor(nowMs / 1000), -24, id, KEEP_ROWS_PER_MONITOR]
+                        ),
+                    { discard: true }
+                );
+            });
 
-            // stat_daily
-            await store.exec("DELETE FROM stat_daily WHERE timestamp < ? ", [timestamp]);
+            const resetKeepPeriod = settings
+                .set(KEEP_PERIOD_SETTING, DEFAULT_KEEP_PERIOD_DAYS, "general")
+                .pipe(Effect.as(DEFAULT_KEEP_PERIOD_DAYS));
 
-            await store.exec("PRAGMA optimize;");
-        } catch (e) {
-            log.error("clearOldData", `Failed to clear old data: ${e.message}`);
-        }
-    }
+            const keepPeriodDays = Effect.gen(function* () {
+                const value = yield* settings
+                    .get(KEEP_PERIOD_SETTING, KeepPeriod)
+                    .pipe(Effect.catchTag("SchemaError", () => Effect.succeed(Number.NaN)));
+                if (value === null || value === undefined) {
+                    return yield* resetKeepPeriod;
+                }
+                const days = Number.parseInt(String(value), 10);
+                if (!Number.isFinite(days)) {
+                    yield* Effect.logWarning("Failed to parse setting, resetting to default..");
+                    return yield* resetKeepPeriod;
+                }
+                return days;
+            });
 
-    heartbeatData?.reset();
-    log.debug("clearOldData", "Data cleared.");
-};
+            const deleteOlderThan = Effect.fn("DataRetention.deleteOlderThan")(function* (days: number) {
+                const nowMs = yield* Clock.currentTimeMillis;
+                yield* sqlite.exec(`DELETE FROM heartbeat WHERE time < ${HOURS_AGO}`, [
+                    Math.floor(nowMs / 1000),
+                    days * -24,
+                ]);
+                yield* sqlite.exec("DELETE FROM stat_daily WHERE timestamp < ? ", [
+                    dayjs(nowMs).subtract(days, "day").utc().startOf("day").unix(),
+                ]);
+                yield* sqlite.exec("PRAGMA optimize;");
+            });
 
-export { clearOldData };
+            const clearOldData = Effect.gen(function* () {
+                yield* clearUnimportantHeartbeats();
+                const days = yield* keepPeriodDays;
+
+                if (days < 1) {
+                    yield* Effect.logInfo(
+                        `Data deletion has been disabled as period is less than 1. Period is ${days} days.`
+                    );
+                } else {
+                    yield* Effect.logDebug(`Clearing Data older than ${days} days...`);
+                    yield* deleteOlderThan(days).pipe(
+                        Effect.catchTag("SqliteError", (error) =>
+                            Effect.logError(`Failed to clear old data: ${error.message}`)
+                        )
+                    );
+                }
+
+                yield* heartbeatCache.reset;
+                yield* Effect.logDebug("Data cleared.");
+            }).pipe(Effect.annotateLogs(logModule("clearOldData")), Effect.withSpan("DataRetention.clearOldData"));
+
+            return DataRetention.of({ clearOldData });
+        })
+    );
+}

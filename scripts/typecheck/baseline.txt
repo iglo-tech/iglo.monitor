@@ -159,8 +159,6 @@ src/server/heartbeat-data-plane.ts	0	nocheck
 src/server/http-client.ts	0	nocheck
 src/server/http-utils.ts	0	nocheck
 src/server/iglo-monitor-server.ts	0	nocheck
-src/server/jobs.ts	1
-src/server/jobs/clear-old-data.ts	0	nocheck
 src/server/jobs/incremental-vacuum.ts	0	nocheck
 src/server/jwt.ts	0	nocheck
 src/server/kafka.ts	0	nocheck

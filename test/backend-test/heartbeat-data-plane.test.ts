@@ -11,7 +11,8 @@ import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { sendHeartbeatList } from "@/server/client";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { clearWithStoppedMonitors } from "@/server/monitor-clear";
-import { clearOldData } from "@/server/jobs/clear-old-data";
+import { makeAppRuntime } from "@/server/app-runtime";
+import { DataRetention } from "@/server/jobs/clear-old-data";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 import Monitor from "@/server/model/monitor";
@@ -1474,9 +1475,11 @@ describe("heartbeat data plane", () => {
             },
         };
 
+        await using runtime = makeAppRuntime({ store, settings, heartbeatData: data });
+
         await Promise.all([
             coordinator.run(() => data.write(heartbeat(store, { time: store.isoDateTimeMillis(now) }))),
-            coordinator.maintain(() => clearOldData(store, settings, data)),
+            coordinator.maintain(() => runtime.runPromise(DataRetention.use((retention) => retention.clearOldData))),
         ]);
 
         const list = await data.list(1);

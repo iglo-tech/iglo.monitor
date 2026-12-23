@@ -159,6 +159,7 @@ lint_and_typecheck() {
     timed lint quiet "$bun" run lint
     timed typecheck "$bun" run typecheck
     timed "typecheck ratchet" "$bun" run typecheck:ratchet
+    timed "Effect diagnostics" "$bun" run typecheck:effect
 }
 
 # --retries=2 and --forbid-only are what config/playwright.config.ts applies when

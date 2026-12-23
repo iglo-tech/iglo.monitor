@@ -40,6 +40,8 @@ import { authSocketHandler, clearTwoFAState } from "@/server/socket-handlers/aut
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
 import { writeErrorLog } from "@/server/error-log";
+import { makeAppRuntime } from "@/server/app-runtime";
+import { runApp } from "@/server/app-lifecycle";
 
 console.log("Welcome to iglo.monitor");
 
@@ -95,6 +97,7 @@ await server.loadFrontendAssets();
 const databaseMaintenance = new DatabaseMaintenanceCoordinator();
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const heartbeatData = new HeartbeatDataPlane(store);
+const appRuntime = makeAppRuntime({ store, settings, heartbeatData });
 const versionChecker = createVersionChecker(settings);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const backgroundJobs = [];
@@ -131,7 +134,11 @@ const testMode = !!args["test"] || false;
 
 const authState = { needSetup: false, setupInProgress: false };
 
-(async () => {
+/**
+ * Start the server
+ * @returns {Promise<void>}
+ */
+async function startServer() {
     // Create a data directory
     Database.initDataDir(args);
 
@@ -229,14 +236,7 @@ const authState = { needSetup: false, setupInProgress: false };
         await startMonitors();
 
         // Put this here. Start background jobs after the db and server is ready to prevent clear up during db migration.
-        await initBackgroundJobs(
-            store,
-            databaseMaintenance,
-            await server.getTimezone(),
-            settings,
-            heartbeatData,
-            backgroundJobs
-        );
+        await initBackgroundJobs(store, databaseMaintenance, await server.getTimezone(), appRuntime, backgroundJobs);
 
         versionChecker.start();
     };
@@ -247,6 +247,7 @@ const authState = { needSetup: false, setupInProgress: false };
         databaseMaintenance,
         heartbeatData,
         backgroundJobs,
+        appRuntime,
         settings,
         hostname,
         port,
@@ -256,7 +257,7 @@ const authState = { needSetup: false, setupInProgress: false };
 
     // Start cloudflared at the end if configured
     await cloudflared.autoStart(cloudflaredToken);
-})();
+}
 
 /**
  * Check if a given user owns a specific monitor
@@ -422,12 +423,10 @@ async function startMonitors() {
 /**
  * Shutdown the application
  * Stops all monitors and closes the database connection.
- * @param {string} signal The signal that triggered this function to be called.
  * @returns {Promise<void>}
  */
-async function shutdownFunction(signal) {
+async function shutdownFunction() {
     log.info("server", "Shutdown requested");
-    log.info("server", "Called signal: " + signal);
 
     await server.stop();
 
@@ -450,26 +449,8 @@ async function shutdownFunction(signal) {
     if (server.bunHttpServer) {
         server.bunHttpServer.stop(true);
     }
-}
-
-/**
- * Final function called before application exits
- * @returns {void}
- */
-function finalFunction() {
     log.info("server", "Graceful shutdown successful!");
 }
-
-process.once("SIGINT", async () => {
-    await shutdownFunction("SIGINT");
-    finalFunction();
-    process.exit(0);
-});
-process.once("SIGTERM", async () => {
-    await shutdownFunction("SIGTERM");
-    finalFunction();
-    process.exit(0);
-});
 
 // Catch unexpected errors here
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
@@ -480,3 +461,5 @@ let unexpectedErrorHandler = (error, promise) => {
 };
 process.addListener("unhandledRejection", unexpectedErrorHandler);
 process.addListener("uncaughtException", unexpectedErrorHandler);
+
+runApp({ runtime: appRuntime, start: startServer, stop: shutdownFunction, onStartError: unexpectedErrorHandler });
