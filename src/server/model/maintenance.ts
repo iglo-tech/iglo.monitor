@@ -491,7 +491,8 @@ class Maintenance extends SQLiteModel {
             try {
                 this.modelMeta.status = "scheduled";
 
-                let startEvent = async (customDuration = 0, notify = true, persist = true) => {
+                // Returns true if a recovery changed the model.
+                let startEvent = async (customDuration = 0, notify = true, persist = true, resumedStart = null) => {
                     const timezone = await this.getTimezone(server);
                     if (
                         !this.active ||
@@ -531,7 +532,9 @@ class Maintenance extends SQLiteModel {
 
                     if (persist) {
                         await store.saveModel(this);
+                        return;
                     }
+                    return this.recordResumedWindow(resumedStart);
                 };
 
                 // Create Cron
@@ -574,10 +577,7 @@ class Maintenance extends SQLiteModel {
                 if (runningTimeslot) {
                     let duration = dayjs(runningTimeslot.endDate).diff(dayjs(), "second") * 1000;
                     log.debug("maintenance", "Maintenance id: " + this.id + " Remaining duration: " + duration + "ms");
-                    await startEvent(duration, !recovery, !recovery);
-                    if (recovery && this.modelMeta.generation === generation) {
-                        return this.recordResumedWindow(runningTimeslot.startDate);
-                    }
+                    return Boolean(await startEvent(duration, !recovery, !recovery, runningTimeslot.startDate));
                 }
             } catch (e) {
                 this.stop();
