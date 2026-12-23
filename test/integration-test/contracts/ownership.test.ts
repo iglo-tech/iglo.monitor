@@ -31,6 +31,8 @@ beforeAll(async () => {
         ["addAPIKey", { name: "Key", active: true, expires: null }],
         ["addAPIKey", { name: "Disabled", active: true, expires: null }],
         ["disableAPIKey", 2],
+        ["addTag", { name: "Tag", color: "#111111" }],
+        ["addMonitorTag", 1, 1, "stored"],
     ];
     for (const [event, ...args] of rows) {
         expect(await admin.request(event, ...args)).toMatchObject({ ok: true });
@@ -66,6 +68,9 @@ test("an event about a row of another account changes nothing and tells its owne
     const noMaintenance = refused("Maintenance not found");
     const cases: Array<[keyof typeof sessionEvents, Fields, Array<unknown>?]> = [
         ["editMonitor", refused("Permission denied.")],
+        ["addMonitorTag", notOwner, [1, 1, "added"]],
+        ["editMonitorTag", notOwner, [1, 1, "changed"]],
+        ["deleteMonitorTag", notOwner, [1, 1, "stored"]],
         ["pauseMonitor", notOwner],
         ["resumeMonitor", notOwner],
         ["clearHeartbeats", notOwner],

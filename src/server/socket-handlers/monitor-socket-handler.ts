@@ -36,6 +36,12 @@ async function checkReferences(store: SQLiteStore, monitor: MonitorPayload, user
     }
 }
 
+async function checkMonitorOwner(store: SQLiteStore, monitorID: number, userID: number | null) {
+    if (!(await store.getCell("SELECT 1 FROM monitor WHERE id = ? AND user_id = ?", [monitorID, userID]))) {
+        throw new Error("You do not own this monitor.");
+    }
+}
+
 /**
  * Update notifications for a given monitor
  * @param {number} monitorID ID of monitor to update
@@ -676,6 +682,7 @@ export function monitorSocketHandler(
     socket.on("addMonitorTag", async (tagID: number, monitorID: number, value: string, callback: MonitorAck) => {
         try {
             checkLogin(socket);
+            await checkMonitorOwner(store, monitorID, socket.userID);
 
             await store.exec("INSERT INTO monitor_tag (tag_id, monitor_id, value) VALUES (?, ?, ?)", [
                 tagID,
@@ -701,6 +708,7 @@ export function monitorSocketHandler(
     socket.on("editMonitorTag", async (tagID: number, monitorID: number, value: string, callback: MonitorAck) => {
         try {
             checkLogin(socket);
+            await checkMonitorOwner(store, monitorID, socket.userID);
 
             await store.exec("UPDATE monitor_tag SET value = ? WHERE tag_id = ? AND monitor_id = ?", [
                 value,
@@ -726,6 +734,7 @@ export function monitorSocketHandler(
     socket.on("deleteMonitorTag", async (tagID: number, monitorID: number, value: string, callback: MonitorAck) => {
         try {
             checkLogin(socket);
+            await checkMonitorOwner(store, monitorID, socket.userID);
 
             await store.exec("DELETE FROM monitor_tag WHERE tag_id = ? AND monitor_id = ? AND value = ?", [
                 tagID,
