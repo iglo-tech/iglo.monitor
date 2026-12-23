@@ -134,6 +134,11 @@ export function settingsSocketHandler(
                     await doubleCheckPassword(store, userID, currentPassword);
                 }
 
+                // A refused request must not change anything, so check this before the first effect.
+                if (data.serverTimezone) {
+                    server.checkTimezone(data.serverTimezone);
+                }
+
                 // Log out all clients if enabling auth
                 // GHSA-23q2-5gf8-gjpp
                 if (currentDisabledAuth && !data.disableAuth) {

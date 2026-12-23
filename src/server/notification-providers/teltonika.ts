@@ -3,6 +3,7 @@
 // See: https://community.teltonika.lt/t/implementation-of-read-only-system-files-and-mobile-and-i-o-post-get-service-removal-with-rutos-7-14/12470
 // API reference https://developers.teltonika-networks.com/reference/rut241/7.19.4/v1.11.1/messages
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 
@@ -23,7 +24,7 @@ class Teltonika extends NotificationProvider {
         try {
             passedUrl = new URL(notification.teltonikaUrl);
         } catch (error) {
-            throw Error("Invalid URL: " + notification.teltonikaUrl);
+            throw new DeliveryError("Invalid URL");
         }
 
         const baseUrl = passedUrl.origin;
@@ -65,7 +66,7 @@ class Teltonika extends NotificationProvider {
             let loginResp = await httpClient.post(loginUrl, loginData, axiosConfig);
 
             if (loginResp.data.success !== true) {
-                throw Error("Login failed: " + loginResp.data.errors.error);
+                throw new DeliveryError("Login failed", loginResp.data);
             }
 
             // Sending the SMS.
@@ -82,7 +83,7 @@ class Teltonika extends NotificationProvider {
             let smsResp = await httpClient.post(smsUrl, smsData, axiosConfig);
 
             if (smsResp.data.success !== true) {
-                throw Error("Api returned: ", smsResp.data.errors.error);
+                throw new DeliveryError("The router reported an error", smsResp.data);
             }
 
             return okMsg;

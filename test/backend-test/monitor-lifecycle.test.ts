@@ -8,6 +8,7 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { launchServer } from "@/../test/integration-test/server-process";
 import { MAX_INTERVAL_SECOND } from "@/constants";
 
 const projectRoot = path.join(import.meta.dirname, "../..");
@@ -17,6 +18,7 @@ const realBrowserExecutable = process.env.IGLO_MONITOR_REAL_BROWSER_CHROME || nu
 const pendingBrowserAcquisition = process.env.IGLO_MONITOR_PENDING_BROWSER_ACQUISITION === "1";
 const credentials = { username: "monitor-test", password: "monitor-test-password" };
 
+let appServer;
 let appProcess;
 let appPort;
 let dataDir;
@@ -32,7 +34,6 @@ const proxyRequests = [];
 const envProxyRequests = [];
 const targetRequests = [];
 const appLogs = [];
-let appLogReaders = [];
 let standaloneDir;
 let standaloneBinaryPath;
 const parentProxyEnv = Object.fromEntries(
@@ -47,17 +48,6 @@ function withTimeout(promise, timeout, message) {
             timeoutID = setTimeout(() => reject(new Error(message)), timeout);
         }),
     ]).finally(() => clearTimeout(timeoutID));
-}
-
-function reservePort() {
-    const listener = Bun.listen({
-        hostname: "127.0.0.1",
-        port: 0,
-        socket: { data() {} },
-    });
-    const port = listener.port;
-    listener.stop(true);
-    return port;
 }
 
 function listen(server) {
@@ -126,15 +116,6 @@ async function createHangingUdpServer() {
         },
         close: () => new Promise((resolve) => server.close(resolve)),
     };
-}
-
-async function collectProcessOutput(stream) {
-    if (!stream) {
-        return;
-    }
-    for await (const chunk of stream) {
-        appLogs.push(Buffer.from(chunk).toString());
-    }
 }
 
 function processTable() {
@@ -326,31 +307,13 @@ function startRejectingEnvProxyServer() {
     });
 }
 
-async function waitForApp() {
-    const deadline = Date.now() + 30_000;
-    while (Date.now() < deadline) {
-        if (appProcess.exitCode !== null) {
-            throw new Error(`iglo.monitor exited before readiness with code ${appProcess.exitCode}`);
-        }
-        try {
-            if ((await fetch(`http://127.0.0.1:${appPort}/dashboard`)).ok) {
-                return;
-            }
-        } catch {}
-        await Bun.sleep(50);
-    }
-    throw new Error("iglo.monitor did not become ready within 30 seconds");
-}
-
 async function startApp() {
-    appPort = reservePort();
-    const executable = standaloneBinaryPath ?? binaryPath;
-    const command = binaryPath
-        ? [executable, `--port=${appPort}`, "--host=127.0.0.1", `--data-dir=${dataDir}`, "--test"]
-        : ["bun", "src/server/server.ts", `--port=${appPort}`, "--host=127.0.0.1", `--data-dir=${dataDir}`, "--test"];
     const { BUN_INSTALL: _bunInstall, NODE_PATH: _nodePath, ...env } = process.env;
-    appProcess = Bun.spawn(command, {
+    appServer = launchServer({
+        ...(standaloneBinaryPath && { command: [standaloneBinaryPath] }),
         cwd: standaloneDir ?? projectRoot,
+        dataDirectory: dataDir,
+        args: ["--test"],
         env: {
             ...env,
             NODE_ENV: binaryPath ? "production" : "development",
@@ -366,11 +329,10 @@ async function startApp() {
                 ? path.join(dataDir, "pending-browser-pids")
                 : undefined,
         },
-        stdout: "pipe",
-        stderr: "pipe",
+        onOutput: (text) => appLogs.push(text),
     });
-    appLogReaders = [collectProcessOutput(appProcess.stdout), collectProcessOutput(appProcess.stderr)];
-    await waitForApp();
+    appProcess = appServer.child;
+    appPort = await appServer.listening();
 }
 
 async function stopApp() {
@@ -386,8 +348,7 @@ async function stopApp() {
         appProcess.kill("SIGKILL");
         await appProcess.exited;
     }
-    await Promise.allSettled(appLogReaders);
-    appLogReaders = [];
+    await appServer.exit();
 }
 
 async function connectRealtime() {
@@ -607,7 +568,7 @@ beforeAll(async () => {
     envProxyUrl = `http://127.0.0.1:${envProxyServer.address().port}`;
     await startApp();
     await login({ setup: true });
-});
+}, 40_000);
 
 afterAll(async () => {
     await stopApp();
@@ -621,7 +582,7 @@ afterAll(async () => {
     expect(
         Object.fromEntries(["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"].map((name) => [name, process.env[name]]))
     ).toEqual(parentProxyEnv);
-});
+}, 40_000);
 
 describe("monitor lifecycle over the production WebSocket transport", () => {
     test("real-browser monitor responses preserve the configured screenshot delay", async () => {

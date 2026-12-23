@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 import { DOWN, UP } from "@/constants";
@@ -14,7 +15,7 @@ class GrafanaOncall extends NotificationProvider {
         const okMsg = "Sent Successfully.";
 
         if (!notification.GrafanaOncallURL) {
-            throw new Error("GrafanaOncallURL cannot be empty");
+            throw new DeliveryError("GrafanaOncallURL cannot be empty");
         }
 
         try {
