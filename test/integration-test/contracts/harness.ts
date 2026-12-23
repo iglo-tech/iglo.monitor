@@ -293,6 +293,7 @@ export class ContractServer {
     readonly #options: ServerOptions;
     readonly #clients: Array<Client> = [];
     #process: Bun.Subprocess | undefined;
+    readonly #outputs: Array<{ text: string }> = [];
     #port = 0;
 
     private constructor(options: ServerOptions) {
@@ -365,7 +366,13 @@ export class ContractServer {
             },
         });
         this.#process = server.child;
+        this.#outputs.push(server.output);
         this.#port = await server.listening(60_000);
+    }
+
+    /** Everything that the server has printed, also before a restart. */
+    output() {
+        return this.#outputs.map(({ text }) => text).join("");
     }
 
     /**
