@@ -553,8 +553,15 @@ class Monitor extends SQLiteModel {
                 } else if (this.type === "docker") {
                     log.debug("monitor", `[${this.name}] Prepare Options for Axios`);
 
+                    // Docker reports container names with a leading slash.
+                    const container = String(this.docker_container ?? "").replace(/^\//, "");
+
+                    if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(container)) {
+                        throw new Error("Invalid Docker container name or ID");
+                    }
+
                     const options = {
-                        url: `/containers/${this.docker_container}/json`,
+                        url: `/containers/${encodeURIComponent(container)}/json`,
                         timeout: this.timeout * 1000,
                         headers: {
                             Accept: "*/*",
