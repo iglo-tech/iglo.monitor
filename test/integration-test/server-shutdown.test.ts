@@ -5,6 +5,10 @@ import os from "node:os";
 import path from "node:path";
 
 const projectRoot = path.join(import.meta.dirname, "../..");
+const serverCommand = process.env.IGLO_MONITOR_BINARY
+    ? [path.resolve(projectRoot, process.env.IGLO_MONITOR_BINARY)]
+    : [process.execPath, "src/server/server.ts"];
+
 function createDataDirectory(monitors = 0) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-shutdown-"));
     const databasePath = path.join(directory, "kuma.db");
@@ -22,11 +26,13 @@ function createDataDirectory(monitors = 0) {
     return { directory, databasePath };
 }
 
-function startServer(directory: string, port: number) {
-    const child = Bun.spawn(
-        [process.execPath, "src/server/server.ts", "--host=127.0.0.1", `--port=${port}`, `--data-dir=${directory}`],
-        { cwd: projectRoot, env: { ...process.env, NODE_ENV: "production" }, stdout: "pipe", stderr: "pipe" }
-    );
+function startServer(directory: string, port: number, dataDirectory = directory) {
+    const child = Bun.spawn([...serverCommand, "--host=127.0.0.1", `--port=${port}`, `--data-dir=${dataDirectory}`], {
+        cwd: projectRoot,
+        env: { ...process.env, NODE_ENV: "production" },
+        stdout: "pipe",
+        stderr: "pipe",
+    });
     const output = { text: "" };
     const collect = async (stream: ReadableStream<Uint8Array>) => {
         const decoder = new TextDecoder();
@@ -82,6 +88,7 @@ describe("server shutdown", () => {
             server.child.kill(signal);
 
             expect(await server.exit()).toBe(0);
+            expect(server.output.text).toContain(`Called signal: ${signal}`);
             expect(server.output.text).toContain("Database closed");
             expect(server.output.text).toContain("Graceful shutdown successful!");
             expect(fs.existsSync(`${databasePath}-wal`)).toBe(false);
@@ -102,29 +109,58 @@ describe("server shutdown", () => {
         expect(Date.now() - signalledAt).toBeLessThan(15_000);
     }, 40_000);
 
-    test.concurrent("a second signal exits without waiting for the shutdown", async () => {
-        const { directory } = createDataDirectory();
-        await using server = startServer(directory, freePort());
-        await server.waitFor("Listening on");
+    test.concurrent.each([
+        ["SIGINT", "SIGINT", 130],
+        ["SIGINT", "SIGTERM", 143],
+        ["SIGTERM", "SIGINT", 130],
+    ] as const)(
+        "%s and then %s exits at once with %p",
+        async (first, second, exitCode) => {
+            const { directory } = createDataDirectory();
+            await using server = startServer(directory, freePort());
+            await server.waitFor("Listening on");
 
-        server.child.kill("SIGINT");
-        await server.waitFor("Shutdown requested");
-        server.child.kill("SIGINT");
+            server.child.kill(first);
+            await server.waitFor("Shutdown requested");
+            server.child.kill(second);
 
-        expect(await server.exit()).toBe(130);
-        expect(server.output.text).not.toContain("Graceful shutdown successful!");
-    }, 40_000);
+            expect(await server.exit()).toBe(exitCode);
+            expect(server.output.text).toContain(`Called signal: ${first}`);
+            expect(server.output.text).not.toContain("Graceful shutdown successful!");
+        },
+        40_000
+    );
+});
 
-    test.concurrent("a server that failed to start reports the error and still stops on a signal", async () => {
-        const { directory } = createDataDirectory();
+describe("a server that cannot start logs the cause, stops, and exits with 1", () => {
+    test.concurrent("when the port is in use", async () => {
+        const { directory, databasePath } = createDataDirectory();
         const { port, close } = listen();
         await using server = startServer(directory, port);
-        await server.waitFor("EADDRINUSE");
 
-        server.child.kill("SIGTERM");
-
-        expect(await server.exit()).toBe(0);
-        expect(server.output.text).toContain("Database closed");
+        expect(await server.exit()).toBe(1);
         close();
+        expect(server.output.text).toContain("EADDRINUSE");
+        expect(server.output.text).toContain("Database closed");
+        expect(fs.readFileSync(path.join(directory, "error.log"), "utf8")).toContain("EADDRINUSE");
+        expect(fs.existsSync(`${databasePath}-wal`)).toBe(false);
+    }, 40_000);
+
+    test.concurrent("when the data directory cannot be written", async () => {
+        const { directory, databasePath } = createDataDirectory();
+        // A path below a file fails for root too, unlike missing permissions.
+        await using server = startServer(directory, freePort(), path.join(databasePath, "data"));
+
+        expect(await server.exit()).toBe(1);
+        expect(server.output.text).toMatch(/ENOTDIR|EEXIST/);
+    }, 40_000);
+
+    test.concurrent("when the database is damaged", async () => {
+        const { directory, databasePath } = createDataDirectory();
+        fs.writeFileSync(databasePath, "not a database".repeat(1000));
+        await using server = startServer(directory, freePort());
+
+        expect(await server.exit()).toBe(1);
+        expect(server.output.text).toContain("Failed to prepare your database: file is not a database");
     }, 40_000);
 });

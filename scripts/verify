@@ -156,10 +156,11 @@ quiet() {
 }
 
 lint_and_typecheck() {
+    # Single-threaded and slower than the rest, so it runs next to the other checks.
+    job effect "$bun" run typecheck:effect
     timed lint quiet "$bun" run lint
     timed typecheck "$bun" run typecheck
     timed "typecheck ratchet" "$bun" run typecheck:ratchet
-    timed "Effect diagnostics" "$bun" run typecheck:effect
 }
 
 # --retries=2 and --forbid-only are what config/playwright.config.ts applies when
@@ -210,6 +211,7 @@ binary="$root/dist/verify/iglo.monitor"
 binary_tests() {
     binary_status=0
     CI=true IGLO_MONITOR_BINARY="$binary" "$bun" run test:notification-provider-binary || binary_status=1
+    CI=true IGLO_MONITOR_BINARY="$binary" "$bun" test ./test/integration-test/server-shutdown.test.ts || binary_status=1
     CI=true IGLO_MONITOR_BINARY="$binary" "$bun" run test:auth-security-binary "$timing_ignore" || binary_status=1
     IGLO_MONITOR_BINARY="$binary" "$bun" run test:contracts-binary || binary_status=1
     return "$binary_status"

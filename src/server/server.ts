@@ -41,6 +41,7 @@ import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-ha
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
 import { writeErrorLog } from "@/server/error-log";
 import { makeAppRuntime } from "@/server/app-runtime";
+import { errorMessage } from "@/server/services/error-message";
 import { runApp } from "@/server/app-lifecycle";
 
 console.log("Welcome to iglo.monitor");
@@ -135,20 +136,16 @@ const testMode = !!args["test"] || false;
 const authState = { needSetup: false, setupInProgress: false };
 
 /**
- * Start the server
+ * Start the server and resolve once it listens
  * @returns {Promise<void>}
  */
 async function startServer() {
     // Create a data directory
     Database.initDataDir(args);
 
-    // Connect to database
-    try {
-        await initDatabase(testMode);
-    } catch (e) {
-        log.error("server", "Failed to prepare your database: " + e.message);
-        process.exit(1);
-    }
+    await initDatabase(testMode).catch((cause: unknown) => {
+        throw new Error("Failed to prepare your database: " + errorMessage(cause), { cause });
+    });
 
     // Database should be ready now
     await server.initAfterDatabaseReady();
@@ -232,15 +229,6 @@ async function startServer() {
 
     await server.start();
 
-    const afterListen = async () => {
-        await startMonitors();
-
-        // Put this here. Start background jobs after the db and server is ready to prevent clear up during db migration.
-        await initBackgroundJobs(store, databaseMaintenance, await server.getTimezone(), appRuntime, backgroundJobs);
-
-        versionChecker.start();
-    };
-
     listenWithBunServe({
         server,
         store: store,
@@ -253,7 +241,19 @@ async function startServer() {
         port,
         disableFrameSameOrigin,
     });
-    await afterListen();
+}
+
+/**
+ * Start the monitors and everything else that needs a listening server
+ * @returns {Promise<void>}
+ */
+async function startBackgroundWork() {
+    await startMonitors();
+
+    // Put this here. Start background jobs after the db and server is ready to prevent clear up during db migration.
+    await initBackgroundJobs(store, databaseMaintenance, await server.getTimezone(), appRuntime, backgroundJobs);
+
+    versionChecker.start();
 
     // Start cloudflared at the end if configured
     await cloudflared.autoStart(cloudflaredToken);
@@ -462,4 +462,10 @@ let unexpectedErrorHandler = (error, promise) => {
 process.addListener("unhandledRejection", unexpectedErrorHandler);
 process.addListener("uncaughtException", unexpectedErrorHandler);
 
-runApp({ runtime: appRuntime, start: startServer, stop: shutdownFunction, onStartError: unexpectedErrorHandler });
+runApp({
+    runtime: appRuntime,
+    start: startServer,
+    afterStart: startBackgroundWork,
+    stop: shutdownFunction,
+    reportError: unexpectedErrorHandler,
+});
