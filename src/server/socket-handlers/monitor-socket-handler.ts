@@ -105,6 +105,9 @@ export function monitorSocketHandler(
             monitor.accepted_statuscodes_json = JSON.stringify(monitor.accepted_statuscodes);
             delete monitor.accepted_statuscodes;
 
+            // A new monitor gets its own ID. Saving it with an ID would overwrite that monitor.
+            delete monitor.id;
+
             monitor.kafkaProducerBrokers = JSON.stringify(monitor.kafkaProducerBrokers);
             monitor.kafkaProducerSaslOptions = JSON.stringify(monitor.kafkaProducerSaslOptions);
 

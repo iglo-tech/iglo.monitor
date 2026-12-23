@@ -111,6 +111,33 @@ test("an event about a row of another account changes nothing and tells its owne
     expect(admin.since(mark)).toEqual([]);
 });
 
+test("a new monitor or maintenance gets its own ID, whatever ID the client sends", async () => {
+    const tables = { monitor: "SELECT * FROM monitor", maintenance: "SELECT * FROM maintenance" };
+    const stored = { monitor: server.query(tables.monitor), maintenance: server.query(tables.maintenance) };
+    const ids: Array<number> = [];
+    for (const [client, sent] of [
+        [other, 1],
+        [other, "1"],
+        [other, 999],
+        [admin, 1],
+    ] as const) {
+        const monitor = record(await client.request("add", { ...push(`new-${ids.length}`), id: sent }));
+        const window = { ...manualMaintenance, active: false, id: sent };
+        const maintenance = record(await client.request("addMaintenance", window, { monitors: [] }));
+        expect([monitor, maintenance]).toMatchObject([{ ok: true }, { ok: true }]);
+        const created = [number(monitor.monitorID), number(maintenance.maintenanceID)];
+        expect(created).not.toContain(Number(sent));
+        ids.push(created[0]);
+        const owner = client === admin ? 1 : 2;
+        expect(server.row("SELECT user_id FROM monitor WHERE id = ?", created[0])).toEqual({ user_id: owner });
+        expect(server.row("SELECT user_id FROM maintenance WHERE id = ?", created[1])).toEqual({ user_id: owner });
+        expect(await client.request("deleteMaintenance", created[1])).toMatchObject({ ok: true });
+        expect(await client.request("deleteMonitor", created[0])).toMatchObject({ ok: true });
+    }
+    expect(new Set(ids).size).toBe(ids.length);
+    expect({ monitor: server.query(tables.monitor), maintenance: server.query(tables.maintenance) }).toEqual(stored);
+});
+
 test("changes and heartbeats are sent only to the account that owns the row", async () => {
     const mark = admin.mark();
     const created = record(await other.request("add", push("other")));
