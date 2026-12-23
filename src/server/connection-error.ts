@@ -18,8 +18,8 @@ const ELEMENT = /<(?:[\w.-]{1,100}:)?([\w.-]{1,100})(?:\s[^<>]*)?>([^<>]*)/g;
 const PUBLIC_HEADER = /^(accept|content|cache|user-agent|host$|origin$|referer$|connection$|pragma$)/i;
 
 const HIDDEN = "[hidden]";
-/** `user/password@host`, with a question mark in the password. */
-const SLASH_LOGIN = /^[^/@?=;]+\/[^?]*\?[^]*@/;
+// The value of an option such as TrustServerCertificate.
+const SWITCH = /^\W*(true|false|yes|no)\W*$/i;
 // Enough to recognize a secret that starts before the cut of an excerpt.
 const AFTER_CUT = 100;
 
@@ -146,6 +146,8 @@ const field = (value: unknown, name: string): unknown =>
 
 const addCredential = (secrets: PrivateText, value: unknown) => secrets.addSetting(value, "", true);
 
+const isPrivateOption = (name: string, value: string) => PRIVATE_OPTION.test(name) && !SWITCH.test(value);
+
 /** The options of a SQL Server connection string as its driver reads them, without the quotes around a value. */
 function readOptions(text: string) {
     try {
@@ -161,23 +163,21 @@ function addConnection(secrets: PrivateText, text: string) {
     // A question mark before the host belongs to the password.
     const [authority = ""] = rest.split("/", 1);
     const mark = authority.indexOf("?");
-    const isInPassword =
-        (authority.slice(0, mark).includes(":") && authority.indexOf("@") > mark && mark !== -1) ||
-        (scheme === "" && SLASH_LOGIN.test(rest));
+    const isInPassword = authority.slice(0, mark).includes(":") && authority.indexOf("@") > mark && mark !== -1;
     const [address = "", query = ""] = isInPassword ? [rest] : rest.split(/\?([^]*)/);
     const at = address.lastIndexOf("@");
     if (at !== -1) {
         const login = address.slice(0, at);
         const colon = login.indexOf(":");
         addCredential(secrets, colon === -1 ? login : login.slice(colon + 1));
-        if (login.includes("/") && (colon === -1 || scheme === "")) {
+        if (colon === -1 && login.includes("/")) {
             addCredential(secrets, login.slice(login.indexOf("/") + 1));
         }
     } else if (scheme !== "" && !URL.canParse(text.trim()) && !rest.includes("=")) {
         addCredential(secrets, rest);
     }
     for (const [name, value] of scheme === "" && rest.includes("=") ? readOptions(text) : []) {
-        if (PRIVATE_OPTION.test(name)) {
+        if (isPrivateOption(name, value)) {
             addCredential(secrets, value);
         }
     }
@@ -185,7 +185,7 @@ function addConnection(secrets: PrivateText, text: string) {
     const isPairs = scheme === "" && rest.includes(";") && rest.includes("=");
     for (const pair of [...query.split("&"), ...rest.split(";")]) {
         const equals = pair.indexOf("=");
-        if (equals !== -1 && PRIVATE_OPTION.test(pair.slice(0, equals))) {
+        if (equals !== -1 && isPrivateOption(pair.slice(0, equals), pair.slice(equals + 1))) {
             addCredential(secrets, pair.slice(equals + 1));
         } else if (equals === -1 && isPairs) {
             // The rest of a value that has the separator in it.

@@ -198,6 +198,46 @@ describe.each(databases)("connection string %#", (type, scheme, port, reason) =>
     });
 });
 
+/** Addresses that a driver reads in another way than their author meant. */
+const misread = ["?", "#", ":", "%", "=", "&", "/"].flatMap((sign) => {
+    const password = `ti${sign}ger88`;
+    return [
+        () => `localhost/${password}@127.0.0.1:1/0`,
+        (scheme: string) => `${scheme}://localhost:${password}@127.0.0.1:1/0`,
+        (scheme: string) => `${scheme}://localhost/${password}@127.0.0.1:1/0`,
+        (scheme: string) => `${scheme}://localhost:1?${password}@127.0.0.1:1/0`,
+    ];
+});
+
+test.each(databases)("an address that the driver misreads is not repeated %#", async (type, scheme) => {
+    for (const address of misread) {
+        const settings = { ...defaults, databaseConnectionString: address(scheme) };
+        const { reason, printed } = await outcomeOf(() => type.check(settings, {}, {}), settings);
+        expect(reason + printed.join("")).not.toContain("ger88");
+    }
+});
+
+test.each([
+    [new MysqlMonitorType(), "mysql://localhost:1?a@127.0.0.1:1/x", 'has an "@" after a "?"'],
+    [new MongodbMonitorType(), "mongodb://localhost:x=y", "mongodb://user:password@host:port/database"],
+    [new OracleDbMonitorType(), "localhost/x#y", "host:port/service, without a user name and password (NJS-515)"],
+])("an address that cannot be read is explained %#", async (type, databaseConnectionString, text) => {
+    const settings = { ...defaults, databaseConnectionString };
+    const { reason } = await outcomeOf(() => type.check(settings, {}, {}), settings);
+    expect(reason).toContain(text);
+});
+
+test.each([
+    ["mysql://127.0.0.1:1/x?note=a@b", "percent-encoded"],
+    ["mysql://127.0.0.1:1/x?note=a%40b", "closed state"],
+    ["mysql://me@127.0.0.1:1/x?note=a@b", "closed state"],
+    ["mariadb://me:p%3Fw@127.0.0.1:1/x", "closed state"],
+])("the MySQL address %s ends with an error about: %s", async (databaseConnectionString, text) => {
+    const settings = { ...defaults, databaseConnectionString };
+    const { reason } = await outcomeOf(() => new MysqlMonitorType().check(settings, {}, {}), settings);
+    expect(reason).toContain(text);
+});
+
 const proto = 'syntax="proto3"; service S { rpc A (Q) returns (Q); } message Q { string a = 1; }';
 const grpc = { grpcProtobuf: proto, grpcServiceName: "S", grpcMethod: "a" };
 const globalping = new GlobalpingMonitorType({}, { get: () => Promise.resolve(null) }, "test");
@@ -596,8 +636,6 @@ describe("the sensitive settings of a monitor", () => {
     test.each([
         ["a short password after a slash", { databaseConnectionString: "me/tiger77@h:1/x" }, "tiger77"],
         ["a password with a question mark", { databaseConnectionString: "mysql://u:pa?ss=word@h/db" }, "pa?ss=word"],
-        ["a question mark after a slash", { databaseConnectionString: "me/ti?ger@h:1/x" }, "ti?ger"],
-        ["a colon after a slash", { databaseConnectionString: "me/tig:er@h:1/x" }, "tig:er"],
         ["a fetched token", { oauthAccessToken: { access_token: SECRET } }, SECRET],
         ["the login of a proxy", { proxyInUse: { username: "me", password: SECRET } }, SECRET],
     ])("%s", (_name, settings, secret) => {
@@ -623,6 +661,21 @@ describe("the sensitive settings of a monitor", () => {
             expect(secrets.isIn(`no ${secret} here`)).toBe(true);
             expect(secrets.isIn("Login failed for user 'me' on db.test, database shop.")).toBe(false);
         });
+    });
+
+    test("an option after the host is not a part of the login", () => {
+        const secrets = secretsOfMonitor({
+            databaseConnectionString: "shop/tigerpw@db.example.test:1521/XE?wallet=a@b",
+        });
+        expect(secrets.isIn("no tigerpw here")).toBe(true);
+        expect(secrets.isIn("getaddrinfo ENOTFOUND db.example.test")).toBe(false);
+    });
+
+    test.each(["true", "False", " yes", '"no"'])("the option value %s is not private", (value) => {
+        const databaseConnectionString = `Server=h;Password=tiger7;TrustServerCertificate=${value};Database=x`;
+        const secrets = secretsOfMonitor({ databaseConnectionString });
+        expect(secrets.isIn("It is not true, false or yes")).toBe(false);
+        expect(secrets.isIn("no tiger7 here")).toBe(true);
     });
 
     test("a malformed SQL Server connection string still hides what follows the name", () => {
