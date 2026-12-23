@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import dayjs from "dayjs";
 import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
@@ -51,6 +51,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+    setSystemTime();
     for (const started of maintenances()) {
         started.stop();
     }
@@ -147,3 +148,167 @@ test(
     },
     TIME_LIMIT
 );
+
+const starts = () => answer(store.getCol("SELECT last_start_date FROM maintenance"));
+const nextSlots = async () => {
+    const { timeslotList } = await maintenances()[0].toJSON(server);
+    return timeslotList.map(({ startDate }: { startDate: string }) => startDate);
+};
+const resume = () =>
+    answer(
+        new Promise((resolve, reject) => {
+            handlers.get("resumeMaintenance")?.(1, resolve).catch(reject);
+        })
+    );
+/** Makes the commit fail, after every write of the request has succeeded. */
+const refuseCommit = async () => {
+    await store.exec(
+        "CREATE TABLE commit_guard (parent_id INTEGER REFERENCES maintenance(id) DEFERRABLE INITIALLY DEFERRED)"
+    );
+    for (const event of ["INSERT", "UPDATE"]) {
+        await store.exec(`CREATE TRIGGER refuse_${event} AFTER ${event} ON maintenance WHEN NEW.title = 'Refused'
+            BEGIN INSERT INTO commit_guard (parent_id) VALUES (-1); END`);
+    }
+};
+
+const restart = async () => {
+    for (const started of maintenances()) {
+        started.stop();
+    }
+    server.maintenanceList = {};
+    await server.loadMaintenanceList();
+};
+
+const setLast = async (last: string) => {
+    maintenances()[0].last_start_date = last;
+    await store.exec("UPDATE maintenance SET last_start_date = ?", [last]);
+};
+
+describe.each(["UTC", "America/New_York"])("the start of a running window, on a host in %s", (host) => {
+    const { TZ: originalHost } = process.env;
+    const interval = {
+        ...maintenance,
+        strategy: "recurring-interval",
+        timezoneOption: "UTC",
+        dateRange: ["2027-01-01 00:00:00", null],
+    };
+    // The window is open at `now`. The last one that was stored opened at `last`.
+    const evening = { intervalDay: 3, hours: [22, 23], last: "16 22", start: "19 22", next: "22T22" };
+    const windows = [
+        { ...evening, name: "of an evening", now: "19T22:30" },
+        { ...evening, name: "after midnight", now: "20T00:30", hours: [22, 1] },
+        {
+            name: "after midnight in another zone",
+            now: "19T15:30",
+            intervalDay: 3,
+            hours: [22, 1],
+            timezoneOption: "Asia/Tokyo",
+            last: "16 13",
+            start: "19 13",
+            next: "22T13",
+        },
+        {
+            name: "on another date than the last",
+            now: "18T00:30",
+            intervalDay: 2,
+            hours: [0, 1],
+            last: "16 22",
+            start: "18 00",
+            next: "20T00",
+        },
+    ].map(({ name, now, hours, last, start, next, ...values }) => ({
+        name,
+        now: new Date(`2027-01-${now}:00Z`),
+        values: { ...interval, ...values, timeRange: hours.map(time) },
+        last: `2027-01-${last}:00:00`,
+        start: `2027-01-${start}:00:00`,
+        next: `2027-01-${next}:00:00.000Z`,
+    }));
+
+    const paths = {
+        "a server start": async (values: typeof interval, last: string) => {
+            await request("addMaintenance", { ...values, active: false });
+            await setLast(last);
+            await store.exec("UPDATE maintenance SET active = 1");
+            await restart();
+        },
+        "a resume": async (values: typeof interval, last: string) => {
+            await request("addMaintenance", { ...values, active: false });
+            await setLast(last);
+            expect(await resume()).toMatchObject({ ok: true });
+        },
+        "an edit": async (values: typeof interval, last: string) => {
+            await request("addMaintenance", { ...values, timeRange: [time(10), time(11)] });
+            await setLast(last);
+            expect(await request("editMaintenance", { ...values, id: 1 })).toMatchObject({ ok: true });
+        },
+        "an add": async (values: typeof interval) => {
+            expect(await request("addMaintenance", values)).toMatchObject({ ok: true });
+        },
+    };
+
+    beforeEach(() => {
+        process.env.TZ = host;
+    });
+    afterEach(() => {
+        if (originalHost === undefined) {
+            delete process.env.TZ;
+        } else {
+            process.env.TZ = originalHost;
+        }
+    });
+
+    describe.each(Object.entries(paths))("is stored by %s", (_name, open) => {
+        test.each(windows)(
+            "for a window $name, and the next one follows after the interval",
+            async ({ now, values, last, start, next }) => {
+                setSystemTime(now);
+                await open(values, last);
+                expect(await maintenances()[0].getStatus(server)).toBe("under-maintenance");
+                expect(await starts()).toEqual([start]);
+                const slots = await nextSlots();
+                expect(slots).toEqual([new Date(`${start.replace(" ", "T")}Z`).toISOString(), next]);
+            },
+            TIME_LIMIT
+        );
+    });
+
+    const [, night] = windows;
+
+    test(
+        "is not stored when the request is refused",
+        async () => {
+            setSystemTime(night.now);
+            await request("addMaintenance", { ...night.values, timeRange: [time(10), time(11)] });
+            const before = await stored();
+            await refuseCommit();
+            const refused = { ...night.values, title: "Refused" };
+            expect(await request("editMaintenance", { ...refused, id: 1 })).toMatchObject({ ok: false });
+            expect(await request("addMaintenance", refused)).toMatchObject({ ok: false });
+            expect(await stored()).toEqual(before);
+            expect(maintenances()).toHaveLength(1);
+            expect(maintenances()[0].last_start_date ?? null).toBeNull();
+        },
+        TIME_LIMIT
+    );
+
+    test(
+        "is stored once when the server starts several times",
+        async () => {
+            setSystemTime(night.now);
+            await request("addMaintenance", { ...night.values, active: false });
+            await setLast(night.last);
+            await store.exec("UPDATE maintenance SET active = 1");
+            await store.exec("CREATE TABLE writes (start TEXT)");
+            await store.exec(`CREATE TRIGGER log_writes AFTER UPDATE ON maintenance
+                BEGIN INSERT INTO writes VALUES (NEW.last_start_date); END`);
+            for (const minutes of [0, 5, 10]) {
+                setSystemTime(new Date(night.now.getTime() + minutes * 60_000));
+                await restart();
+                expect(await maintenances()[0].getStatus(server)).toBe("under-maintenance");
+            }
+            expect(await answer(store.getCol("SELECT start FROM writes"))).toEqual([night.start]);
+        },
+        TIME_LIMIT
+    );
+});

@@ -63,6 +63,7 @@ async function validateRelations(store, relations, userID) {
 /**
  * Starting a maintenance reads the timezone of the server from the store. Inside a transaction that read would wait for
  * the transaction, and the transaction for the read. So this reads it now, for the start that follows in the transaction.
+ * The start reports whether it changed the model, which then has to be saved through the transaction.
  */
 async function prepareStart(store, server, model) {
     const timezone = await model.getTimezone(server);
@@ -74,7 +75,7 @@ async function prepareStart(store, server, model) {
             sendMaintenanceListByUserID: (userID) => server.sendMaintenanceListByUserID(userID),
         };
         try {
-            await model.run(store, startServer, true, true);
+            return await model.run(store, startServer, true, true);
         } finally {
             starting = false;
         }
@@ -124,7 +125,9 @@ export const maintenanceSocketHandler = (socket, store, server) => {
                     "monitor_id"
                 );
             }
-            await start();
+            if (await start()) {
+                await transaction.saveModel(model);
+            }
             await transaction.commit();
             transaction = null;
         } catch (e) {
@@ -174,7 +177,9 @@ export const maintenanceSocketHandler = (socket, store, server) => {
                         "monitor_id"
                     );
                 }
-                await start();
+                if (await start()) {
+                    await transaction.saveModel(draft);
+                }
                 await transaction.commit();
             } catch (error) {
                 draft.stop();
@@ -358,7 +363,9 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             maintenance.active = true;
             try {
                 await store.saveModel(maintenance);
-                await maintenance.run(store, server, true, true);
+                if (await maintenance.run(store, server, true, true)) {
+                    await store.saveModel(maintenance);
+                }
             } catch (error) {
                 maintenance.stop();
                 maintenance.active = active;
