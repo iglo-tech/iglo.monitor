@@ -8,52 +8,60 @@ setDefaultTimeout(60_000);
 // The server used to hang for good here, so every wait has a limit.
 const answer = <T>(reply: Promise<T>) => Promise.race([reply, Bun.sleep(5000).then(() => "no answer" as const)]);
 
-test.each(["clearStatistics", "clearHeartbeats"])("%s works while a finished check waits to be stored", async (event) => {
-    const { server, client } = await ContractServer.startWithAdmin();
-    await server.during(async () => {
-        const held = new Map<string, (response: Response) => void>();
-        server.outbound.respond = ({ url }) => {
-            const { promise, resolve } = Promise.withResolvers<Response>();
-            held.set(new URL(url).pathname, resolve);
-            return promise;
-        };
-        const release = async (path: string) => {
-            await until(() => held.has(path), `a request to ${path}`);
-            held.get(path)?.(new Response());
-        };
-        const add = async (path: string, values: Fields = {}) => {
-            const reply = await client.request(
-                "add",
-                monitorPayload({ url: `http://target.test${path}`, interval: 3600, timeout: 30, ...values })
-            );
-            return number(record(reply).monitorID);
-        };
-        const id = await add("/check");
-        await until(() => held.has("/check"), "the check");
+test.each(["clearStatistics", "clearHeartbeats"])(
+    "%s works while a finished check waits to be stored",
+    async (event) => {
+        const { server, client } = await ContractServer.startWithAdmin();
+        await server.during(async () => {
+            const held = new Map<string, (response: Response) => void>();
+            server.outbound.respond = ({ url }) => {
+                const { promise, resolve } = Promise.withResolvers<Response>();
+                held.set(new URL(url).pathname, resolve);
+                return promise;
+            };
+            const release = async (path: string) => {
+                await until(() => held.has(path), `a request to ${path}`);
+                held.get(path)?.(new Response());
+            };
+            const add = async (path: string, values: Fields = {}) => {
+                const reply = await client.request(
+                    "add",
+                    monitorPayload({ url: `http://target.test${path}`, interval: 3600, timeout: 30, ...values })
+                );
+                return number(record(reply).monitorID);
+            };
+            const id = await add("/check");
+            await until(() => held.has("/check"), "the check");
 
-        // The clear waits for this slow request, and holds back everything that comes after it.
-        const hook = { name: "Hook", type: "webhook", webhookURL: "http://hook.test/hook", webhookContentType: "json" };
-        const slow = client.request("testNotification", hook);
-        await until(() => held.has("/hook"), "the notification");
-        const cleared = client.request(event, ...(event === "clearHeartbeats" ? [id] : []));
-        const isHeldBack = () =>
-            fetch(server.url, { signal: AbortSignal.timeout(300) }).then(
-                () => false,
-                () => true
-            );
-        await until(isHeldBack, "the clear holds back other requests");
+            // The clear waits for this slow request, and holds back everything that comes after it.
+            const hook = {
+                name: "Hook",
+                type: "webhook",
+                webhookURL: "http://hook.test/hook",
+                webhookContentType: "json",
+            };
+            const slow = client.request("testNotification", hook);
+            await until(() => held.has("/hook"), "the notification");
+            const cleared = client.request(event, ...(event === "clearHeartbeats" ? [id] : []));
+            const isHeldBack = () =>
+                fetch(server.url, { signal: AbortSignal.timeout(300) }).then(
+                    () => false,
+                    () => true
+                );
+            await until(isHeldBack, "the clear holds back other requests");
 
-        await release("/check");
-        await Bun.sleep(300);
-        held.delete("/check");
-        await release("/hook");
-        expect(await answer(slow)).toMatchObject({ ok: true });
-        expect(await answer(cleared)).toEqual({ ok: true });
-        expect(await answer(client.request("getSettings"))).toMatchObject({ ok: true });
+            await release("/check");
+            await Bun.sleep(300);
+            held.delete("/check");
+            await release("/hook");
+            expect(await answer(slow)).toMatchObject({ ok: true });
+            expect(await answer(cleared)).toEqual({ ok: true });
+            expect(await answer(client.request("getSettings"))).toMatchObject({ ok: true });
 
-        // The result of the stopped check is gone, and the monitor checks again.
-        expect(server.query("SELECT * FROM heartbeat")).toEqual([]);
-        await release("/check");
-        await until(() => server.query("SELECT * FROM heartbeat").length === 1, "a new heartbeat");
-    });
-});
+            // The result of the stopped check is gone, and the monitor checks again.
+            expect(server.query("SELECT * FROM heartbeat")).toEqual([]);
+            await release("/check");
+            await until(() => server.query("SELECT * FROM heartbeat").length === 1, "a new heartbeat");
+        });
+    }
+);

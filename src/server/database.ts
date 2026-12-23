@@ -52,8 +52,6 @@ class Database {
     // oxlint-disable-next-line iglo/no-global-state -- Set once at startup, until #111 gives the data directory a service.
     static dockerTLSDir;
 
-
-
     // A source run regenerates the ignored template for every new database, so it is never missing or
     // older than the schema. Run by package script name: Bun bundles a script whose path appears here.
     static generateSourceTemplate() {
@@ -84,8 +82,6 @@ class Database {
         if (!fs.existsSync(Database.dataDir)) {
             fs.mkdirSync(Database.dataDir, { recursive: true });
         }
-
-
 
         // Create screenshot dir
         Database.screenshotDir = path.join(Database.dataDir, "screenshots/");

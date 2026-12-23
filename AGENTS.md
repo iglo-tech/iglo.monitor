@@ -66,7 +66,7 @@ scripts/verify                  # the full gate (same as --full and as CI): abou
 
 How it stays fast, and what to keep in mind when you add tests:
 
-- The backend gate discovers tests under `test/backend-test/` and `test/integration-test/`. Put Testcontainers suites under `test/backend-test/docker/` and run them with `bun run test:docker`. The gate rejects test files outside a recognized group.
+- The backend gate discovers tests under `test/backend-test/` and `test/integration-test/`. Put Testcontainers suites under `test/backend-test/docker/` and run them with `bun run test:docker`. The gate rejects test files outside a recognized group, symbolic links under `test/`, and files that define tests without a test filename. A shared `harness.ts` may import hooks such as `afterEach` from `bun:test`, but not `test`, `it` or `describe`.
 - `bun run test:coverage` reports backend line and function coverage in `coverage/backend/lcov.info`. The full and pre-push gates enforce the floors in `scripts/test/coverage-floors.json` in the same backend run. Add a measured floor when locking a rewritten source directory.
 - Backend tests run with `bun test --parallel`, one isolated process per file. A test must not use a fixed port or a shared directory: bind port `0` and create data directories with `fs.mkdtempSync(path.join(os.tmpdir(), ...))`.
 - Start a real server with `launchServer` from `test/integration-test/server-process.ts` and take its port from `listening()`. It starts the server with `--port=0` and reads the port that this server logs. Do not look for a free port first: the server of another test can take it and then answer in its place. If the server exits early, `listening()` fails with its output.

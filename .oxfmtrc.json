@@ -13,5 +13,5 @@
     "singleAttributePerLine": false,
     "htmlWhitespaceSensitivity": "ignore",
     "sortPackageJson": false,
-    "ignorePatterns": ["node_modules", "dist", "dist-ssr", "data", "data*", "private", "out", "tmp"]
+    "ignorePatterns": ["node_modules", "dist", "dist-ssr", "/data*", "private", "out", "tmp"]
 }

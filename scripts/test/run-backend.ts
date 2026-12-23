@@ -11,37 +11,57 @@ const sourceFile = /\.[cm]?[jt]sx?$/;
 const sourceScanner = new Bun.Transpiler({ loader: "ts" });
 const jsxScanner = new Bun.Transpiler({ loader: "tsx" });
 
-const testHarnesses = new Set([
-    "test/backend-test/socket-handler-harness.ts",
-    "test/integration-test/auth-security/harness.ts",
-    "test/integration-test/maintenance/harness.ts",
-]);
+const problems: Array<string> = [];
 
-function importsBunTest(file: string) {
-    if (testHarnesses.has(file) || !sourceFile.test(file)) {
+/**
+ * Whether the file defines tests, whatever its name. A shared `harness.ts` may import hooks such as `afterEach`,
+ * but no test function.
+ */
+function definesTests(file: string) {
+    if (!sourceFile.test(file)) {
         return false;
     }
     const source = readFileSync(path.join(root, file), "utf8");
-    if (!source.includes("bun:test")) {
+    // Most files name neither runner nor a test function at the start of a line, so they need no parser.
+    const globals = /^(?:test|it|describe)(?:\.\w+)*\(/m.test(source);
+    if (!globals && !/["'](?:bun:test|@playwright\/test)["']/.test(source)) {
         return false;
     }
     const scanner = file.endsWith("x") ? jsxScanner : sourceScanner;
-    return scanner.scanImports(source).some(({ path }) => path === "bun:test");
+    const runners = scanner.scanImports(source).filter(({ path }) => /^(?:bun:test|@playwright\/test)$/.test(path));
+    const imported = [...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["'](?:bun:test|@playwright\/test)["']/g)];
+    return (
+        globals ||
+        // Any other form of import, such as a namespace, can reach the test functions.
+        runners.length > imported.length ||
+        imported.some(([, names]) => /(?:^|[\s,])(?:test|it|describe)(?:$|[\s,])/.test(names))
+    );
 }
 
 function* discover(directory = ""): Generator<string> {
     for (const entry of readdirSync(path.join(root, directory), { withFileTypes: true })) {
-        if (entry.name.startsWith(".")) {
+        if (entry.name.startsWith(".") || entry.name === "node_modules") {
             continue;
         }
         const file = path.posix.join(directory, entry.name);
-        if (entry.isDirectory()) {
+        if (entry.isSymbolicLink()) {
+            if (file.startsWith("test/") || testFile.test(entry.name)) {
+                problems.push(
+                    `${file}: replace the symbolic link with a file. Symbolic links are not searched for tests.`
+                );
+            }
+        } else if (entry.isDirectory()) {
             const artifact = directory === "" && (artifactDirectories.has(entry.name) || entry.name.startsWith("data"));
-            if (entry.name !== "node_modules" && !artifact) {
+            if (!artifact) {
                 yield* discover(file);
             }
-        } else if (entry.isFile() && (testFile.test(entry.name) || file === browserSetup || importsBunTest(file))) {
+        } else if (entry.isFile() && (testFile.test(entry.name) || file === browserSetup)) {
             yield file;
+        } else if (entry.isFile() && definesTests(file)) {
+            problems.push(
+                `${file}: rename it to *.test.ts, or *.spec.ts for Playwright, because it defines tests. ` +
+                    "A shared harness may import hooks from bun:test, but not test, it or describe."
+            );
         }
     }
 }
@@ -121,15 +141,14 @@ if (mode !== "backend" && mode !== "parallel" && mode !== "serial" && mode !== "
 }
 
 const files = [...discover()].sort();
-const ungrouped = files.filter(
-    (file) => !group(file) || (file !== browserSetup && !testFile.test(path.basename(file)))
-);
-if (ungrouped.length) {
-    throw new Error(
-        `Test files with no verification group:\n${ungrouped.join("\n")}\n` +
-            "Use Bun test filenames under test/backend-test/ or test/integration-test/, " +
-            "or Playwright test filenames under test/e2e/specs/."
+for (const file of files.filter((name) => !group(name))) {
+    problems.push(
+        `${file}: move it. Bun tests belong under test/backend-test/ or test/integration-test/, ` +
+            "and Playwright tests under test/e2e/specs/."
     );
+}
+if (problems.length > 0) {
+    throw new Error(`These files would not run as tests:\n${problems.sort().join("\n")}`);
 }
 
 function run(selected: "parallel" | "serial" | "docker", extraOptions: string[] = []) {

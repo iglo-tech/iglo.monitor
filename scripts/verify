@@ -222,20 +222,23 @@ binary_tests() {
 if [ "$mode" = changed ]; then
     lint_and_typecheck
     timed "SQLite template build" quiet "$bun" run build:kuma-db
-    # Bun's import graph does not include SQL read at runtime or the rate limiter's server subprocess.
+    # Bun's import graph does not include SQL read at runtime.
     if [ -n "$(git diff --name-only "$base" -- '*.sql')" ] ||
         [ -n "$(git ls-files --others --exclude-standard -- '*.sql')" ]; then
         timed "backend tests (SQL changed)" "$bun" scripts/test/run-backend.ts parallel
     else
         timed "backend tests changed since $base" "$bun" scripts/test/run-backend.ts parallel --changed="$base"
     fi
-    if [ -n "$(git diff --name-only "$base" -- src/server/rate-limiter.ts src/server/server.ts)" ]; then
-        timed "rate-limit tests (server or rate limiter changed)" "$bun" scripts/test/run-backend.ts serial
+    # The tests start the server as a separate process, so --changed cannot see which of its files they use.
+    server_changed=$(git diff --name-only "$base" -- src/server src/db src/util src/constants.ts src/notification-provider-metadata.ts src/package-meta.ts)
+    if [ -n "$server_changed" ]; then
+        timed "auth and session tests (server changed)" env CI=true "$bun" test --parallel "$timing_ignore" ./test/integration-test/auth-security
+        timed "rate-limit tests (server changed)" "$bun" scripts/test/run-backend.ts serial
     else
         timed "rate-limit tests (alone) if changed since $base" "$bun" scripts/test/run-backend.ts serial --changed="$base"
     fi
     wait_jobs
-    if [ -n "$(git diff --name-only "$base" -- src/server src/db src/util src/constants.ts src/notification-provider-metadata.ts src/package-meta.ts)" ]; then
+    if [ -n "$server_changed" ]; then
         echo "verify: server code changed: run \`bun run test:contracts\` too (it starts a separate process, so --changed cannot select it)"
     fi
     echo ""
