@@ -72,12 +72,11 @@ test("a server started with port 0 logs the port that it listens on", async () =
 describe("a server that cannot start logs the cause, stops, and exits with 1", () => {
     test.concurrent("when the port is in use", async () => {
         const { directory, databasePath } = createDataDirectory();
-        const { port, close } = listen();
-        await using server = startServer(directory, { port });
+        using listener = listen();
+        await using server = startServer(directory, { port: listener.port });
 
         expect(await server.listening().then(() => "listening", String)).toMatch(/exited with 1:[^]*EADDRINUSE/);
         expect(await server.exit()).toBe(1);
-        close();
         expect(server.output.text).toContain("EADDRINUSE");
         expect(server.output.text).toContain("Database closed");
         expect(fs.readFileSync(path.join(directory, "error.log"), "utf8")).toContain("EADDRINUSE");
