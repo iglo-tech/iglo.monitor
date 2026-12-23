@@ -20,8 +20,8 @@ import * as Schema from "effect/Schema";
 import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 ```
 
-Importing `{ Effect } from "effect"` loads every module. It costs about 3 MB more in the executable and about 3 MiB
-more memory at startup ([measurements](perf/effect-runtime.md)).
+Importing `{ Effect } from "effect"` loads every module. It costs about 3 MB more in the executable and 2 MiB more memory
+at startup ([measurements](perf/effect-runtime.md#import-style)).
 
 ## Services and layers
 
