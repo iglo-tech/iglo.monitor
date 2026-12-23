@@ -20,9 +20,13 @@ const baseline = "scripts/typecheck/baseline.txt";
 const allowances = "scripts/typecheck/revert-allowances.txt";
 const strictList = "scripts/typecheck/strict-directories.txt";
 
+let latestFixture = "";
+let runningCheck: Promise<unknown> = Promise.resolve();
+
 /** A repository whose origin/main is a clean commit that the real ratchet accepts. */
 function fixtureRepository() {
     const cwd = realpathSync(mkdtempSync(join(tmpdir(), "iglo-ratchet-history-")));
+    latestFixture = cwd;
     // A Git hook sets variables that would point Git at the outer repository.
     const localGitEnv = Bun.spawnSync(["git", "rev-parse", "--local-env-vars"]);
     expect(localGitEnv.exitCode).toBe(0);
@@ -47,13 +51,15 @@ function fixtureRepository() {
         TYPECHECK_MAIN_BEFORE: mainBefore,
     });
     /** Runs the ratchet as `bun run typecheck:ratchet` does. Each start loads TypeScript and the Vue compiler. */
-    const checkFromCommandLine = () => {
+    const checkFromCommandLine = (...args: string[]) => {
         const script = resolve(import.meta.dir, "../../scripts/typecheck/ratchet.ts");
-        const { exitCode, stderr } = Bun.spawnSync([process.execPath, script], { cwd, env: ciEnv("") });
+        const { exitCode, stderr } = Bun.spawnSync([process.execPath, script, ...args], { cwd, env: ciEnv("") });
         return { exitCode, stderr: stderr.toString() };
     };
-    /** Runs the same check in this process, which has loaded both already. */
-    const check = async (args: Array<"--update"> = [], mainBefore = "") => {
+    const checkHere = async (args: Array<"--update">, mainBefore: string) => {
+        if (cwd !== latestFixture) {
+            throw new Error("The test of this fixture has timed out");
+        }
         const outer = { cwd: process.cwd(), env: process.env };
         const warnings = spyOn(console, "warn").mockImplementation(() => {});
         const log = spyOn(console, "log").mockImplementation(() => {});
@@ -70,6 +76,16 @@ function fixtureRepository() {
             warnings.mockRestore();
             log.mockRestore();
         }
+    };
+    /**
+     * Runs the same check in this process, which has loaded both already. It changes the directory and the
+     * environment of the process, and a test that timed out keeps running: so checks wait for each other,
+     * and an old test cannot start another one.
+     */
+    const check = (args: Array<"--update"> = [], mainBefore = "") => {
+        const result = runningCheck.then(() => checkHere(args, mainBefore));
+        runningCheck = result.catch(() => {});
+        return result;
     };
 
     for (const dir of ["scripts/typecheck", "node_modules/vue-tsc/bin", "src"]) {
@@ -247,6 +263,23 @@ describe("typecheck ratchet", () => {
                 exitCode: 1,
                 stderr: "typecheck ratchet: src/clean.ts: remove the @ts-nocheck directive.\n",
             });
+        } finally {
+            rmSync(cwd, { recursive: true, force: true });
+        }
+    }, 30_000);
+
+    test("regenerates the baseline on the command line", async () => {
+        const { cwd, write, git, commit, checkFromCommandLine } = fixtureRepository();
+        try {
+            for (const file of ["src/clean.ts", "src/legacy.ts"]) {
+                write(file, "// @ts-nocheck\nexport {};\n");
+            }
+            write(baseline, "src/clean.ts\t0\tnocheck\nsrc/legacy.ts\t0\tnocheck\n");
+            git("update-ref", "refs/remotes/origin/main", commit("Legacy code"));
+            git("switch", "-c", "fix");
+            write("src/clean.ts", "export {};\n");
+            expect(checkFromCommandLine("--update")).toEqual({ exitCode: 0, stderr: "" });
+            expect(await Bun.file(join(cwd, baseline)).text()).toBe("src/legacy.ts\t0\tnocheck\n");
         } finally {
             rmSync(cwd, { recursive: true, force: true });
         }
