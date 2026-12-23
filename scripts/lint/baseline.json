@@ -1926,10 +1926,6 @@
             "src/util-frontend.ts"
         ]
     },
-    "unicorn/prefer-set-has": {
-        "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
-        "files": ["src/i18n.ts"]
-    },
     "unicorn/prefer-single-call": {
         "reason": "temporary: style only; a repo-wide autofix now would conflict with the open store rewrite (#67)",
         "files": [
