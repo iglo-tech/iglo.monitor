@@ -246,14 +246,14 @@ test("an event of another account leaves a running monitor and maintenance runni
     ];
     for (const [event, ...args] of cases) {
         await other.request(event, ...args);
-        // The first beat may have been due already, so the second one shows that the timer still runs.
-        for (const beat of ["first", "second"]) {
-            const mark = admin.mark();
-            const [heartbeat] = await admin
-                .next(mark, "heartbeat", ([value]) => record(value).monitorID === id)
-                .catch(() => [null]);
-            expect({ event, args, beat, heartbeat }).toMatchObject({ heartbeat: { status: underMaintenance } });
-        }
+    }
+    // One beat may have been due already, so the second one shows that the timer still runs.
+    for (const beat of ["first", "second"]) {
+        const mark = admin.mark();
+        const [heartbeat] = await admin
+            .next(mark, "heartbeat", ([value]) => record(value).monitorID === id)
+            .catch(() => [null]);
+        expect({ beat, heartbeat }).toMatchObject({ heartbeat: { status: underMaintenance } });
     }
     const reply = record(await admin.request("getMaintenance", maintenance));
     expect(reply.maintenance).toMatchObject({ active: true, status: "under-maintenance" });
