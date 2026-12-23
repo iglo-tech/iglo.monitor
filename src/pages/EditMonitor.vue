@@ -2946,7 +2946,8 @@ message HealthCheckResponse {
 
         async startParentGroupMonitor() {
             await sleep(2000);
-            await this.$root.getSocket().emit("resumeMonitor", this.monitor.parent, () => {});
+            // Resume only reports the group, so its children would stay shown as paused
+            await this.$root.getSocket().emit("resumeMonitor", this.monitor.parent, () => this.$root.getMonitorList());
         },
 
         /**

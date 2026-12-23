@@ -87,6 +87,7 @@ test.describe("Group created from the monitor form", () => {
         await page.getByLabel("Optional alerts").check();
         await page.getByTestId("save-button").click();
         await page.waitForURL("**/dashboard/*");
+        await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
 
         await expect.poll(storedMonitors).toEqual([
             { name: groupName, type: "group", active: 1, parent: null, notifications: "Default alerts" },
