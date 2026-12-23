@@ -72,17 +72,9 @@ class Maintenance extends SQLiteModel {
                     obj.timeslotList.push(runningTimeslot);
                 }
 
-                let nextRunDate = this.modelMeta.job.nextRun();
-                if (nextRunDate) {
-                    if (this.strategy.startsWith("recurring-")) {
-                        obj.timeslotList.push(await this.getTimeslot(server, nextRunDate));
-                    } else {
-                        const startDate = dayjs(nextRunDate);
-                        obj.timeslotList.push({
-                            startDate: startDate.toISOString(),
-                            endDate: startDate.add(this.duration, "second").toISOString(),
-                        });
-                    }
+                const nextTimeslot = await this.getNextTimeslot(server);
+                if (nextTimeslot) {
+                    obj.timeslotList.push(nextTimeslot);
                 }
             }
         }
@@ -165,6 +157,52 @@ class Maintenance extends SQLiteModel {
             startDate: start.toISOString(),
             endDate: end.toISOString(),
         };
+    }
+
+    /**
+     * Read the effective date range in the timezone of the maintenance.
+     * @returns {Promise<{start: dayjs.Dayjs|null, end: dayjs.Dayjs|null}>} Limits, null where the range is open
+     */
+    async getDateRange(server) {
+        const timezone = await this.getTimezone(server);
+        const parse = (value) => {
+            const date = value ? dayjs.tz(value, timezone) : null;
+            return date?.isValid() ? date : null;
+        };
+        return { start: parse(this.start_date), end: parse(this.end_date) };
+    }
+
+    /**
+     * Cut a timeslot that crosses a limit of the date range.
+     * @returns {{startDate: string, endDate: string}} The part inside the range
+     */
+    clipTimeslot(range, { startDate, endDate }) {
+        return {
+            startDate: range.start?.isAfter(startDate) ? range.start.toISOString() : startDate,
+            endDate: range.end?.isBefore(endDate) ? range.end.toISOString() : endDate,
+        };
+    }
+
+    /**
+     * Get the next timeslot that starts inside the date range
+     * @returns {Promise<{startDate: string, endDate: string}|null>} Next timeslot
+     */
+    async getNextTimeslot(server) {
+        const range = await this.getDateRange(server);
+        const now = dayjs();
+        // Croner looks for runs after the given time, and the range may begin with a window.
+        const after = range.start?.isAfter(now) ? range.start.subtract(1, "millisecond") : now;
+        const nextRun = this.modelMeta.job.nextRun(after.toDate());
+        if (!nextRun || (range.end && !range.end.isAfter(nextRun))) {
+            return null;
+        }
+        const timeslot = this.strategy.startsWith("recurring-")
+            ? await this.getTimeslot(server, nextRun)
+            : {
+                  startDate: nextRun.toISOString(),
+                  endDate: dayjs(nextRun).add(this.duration, "second").toISOString(),
+              };
+        return this.clipTimeslot(range, timeslot);
     }
 
     /**
@@ -454,11 +492,9 @@ class Maintenance extends SQLiteModel {
                 // Create Cron
                 if (this.strategy === "recurring-interval") {
                     const timezone = await this.getTimezone(server);
-                    const rangeStart = this.start_date ? dayjs.tz(this.start_date, timezone) : null;
+                    const { start } = await this.getDateRange(server);
                     // Croner only looks for runs after startAt, so a window that opens with the range needs an earlier one.
-                    const startAt = rangeStart?.isValid()
-                        ? rangeStart.subtract(1, "millisecond").toISOString()
-                        : undefined;
+                    const startAt = start?.subtract(1, "millisecond").toISOString();
 
                     this.modelMeta.job = new Cron(
                         this.cron,
@@ -554,14 +590,14 @@ class Maintenance extends SQLiteModel {
             end = start.add(this.duration, "second");
         }
 
-        if (current.isAfter(start) && current.isBefore(end)) {
-            return {
-                startDate: start.toISOString(),
-                endDate: end.toISOString(),
-            };
-        } else {
+        if (!current.isAfter(start) || !current.isBefore(end)) {
             return null;
         }
+        const range = await this.getDateRange(server);
+        if (range.start?.isAfter(current) || range.end?.isBefore(current)) {
+            return null;
+        }
+        return this.clipTimeslot(range, { startDate: start.toISOString(), endDate: end.toISOString() });
     }
 
     /**

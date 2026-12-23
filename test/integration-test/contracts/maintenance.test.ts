@@ -83,20 +83,25 @@ test("every change is announced after its reply", async () => {
 });
 
 describe("each strategy", () => {
-    const slot = { startDate: isoDate, endDate: isoDate };
     const range = ["2999-01-01 00:00:00", "2999-02-01 00:00:00"];
     const times = [
         { hours: 22, minutes: 30 },
         { hours: 1, minutes: 15 },
     ];
     const firstDay = { startDate: "2999-01-01T22:30:00.000Z", endDate: "2999-01-02T01:15:00.000Z" };
+    const firstFriday = { startDate: "2999-01-04T22:30:00.000Z", endDate: "2999-01-05T01:15:00.000Z" };
+    const cronSlot = { startDate: "2999-01-01T03:15:00.000Z", endDate: "2999-01-01T04:45:00.000Z" };
     const cases: Array<[string, Fields, Array<Fields>]> = [
         ["manual", {}, []],
         ["single", { dateRange: range, timezoneOption: "Asia/Tokyo" }, [{ startDate: range[0], endDate: range[1] }]],
-        ["cron", { cron: "15 3 1 1 *", durationMinutes: 90, dateRange: [range[0]] }, [slot]],
+        ["cron", { cron: "15 3 1 1 *", durationMinutes: 90, dateRange: [range[0]] }, [cronSlot]],
         ["recurring-interval", { intervalDay: 3, timeRange: times, dateRange: range }, [firstDay]],
-        ["recurring-weekday", { weekdays: [1, 5], timeRange: times, dateRange: range }, [slot]],
-        ["recurring-day-of-month", { daysOfMonth: [1, 15, "lastDay1"], timeRange: times, dateRange: range }, [slot]],
+        ["recurring-weekday", { weekdays: [1, 5], timeRange: times, dateRange: range }, [firstFriday]],
+        [
+            "recurring-day-of-month",
+            { daysOfMonth: [1, 15, "lastDay1"], timeRange: times, dateRange: range },
+            [firstDay],
+        ],
     ];
 
     for (const [strategy, values, timeslotList] of cases) {
@@ -112,10 +117,7 @@ describe("each strategy", () => {
             expect(listed).toBeUndefined();
             expect(reply).toEqual({ ...added, maintenanceID: id });
             const stored = await get(id);
-            // The slots move with the clock, and are checked apart from the fixed fields.
-            // Bug #250: today's slot comes first while it is open, although the range starts in 2999.
-            const isSlotOpen = Array.isArray(stored.timeslotList) && stored.timeslotList.length > timeslotList.length;
-            expect(stored.timeslotList).toEqual(isSlotOpen ? [slot, ...timeslotList] : timeslotList);
+            expect(stored.timeslotList).toEqual(timeslotList);
             expect(stored).toMatchSnapshot({ id: expect.any(Number), timeslotList: expect.any(Array) }, "payload");
             expect(server.query("SELECT * FROM maintenance WHERE id = ?", id)).toMatchSnapshot(
                 [{ id: expect.any(Number) }],
@@ -180,11 +182,8 @@ describe("each strategy", () => {
         );
         const { status, timeslotList } = await get(id);
         expect(status).toBe("scheduled");
-        // Bug #250: these are the slots of today and tomorrow. The fix leaves one slot, of 2999-01-01.
-        const early = expect.stringMatching(/^(?!2999)/);
         expect(timeslotList).toEqual([
-            { startDate: early, endDate: early },
-            { startDate: early, endDate: early },
+            { startDate: expect.stringMatching(/^2999-01-01T/), endDate: expect.stringMatching(/^2999-01-0[12]T/) },
         ]);
         await fetch(`${server.url}/api/push/early?status=up`);
         await fetch(`${server.url}/api/push/early?status=down&msg=broken`);
