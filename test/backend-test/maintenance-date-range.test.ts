@@ -224,4 +224,26 @@ describe("the slot list stays inside the date range", () => {
         const maintenance = await runMaintenance(midWindow, { ...everyDay, start_date: "2027-01-05T23:00" });
         expect(await maintenance.getStatus(server)).toBe("under-maintenance");
     });
+
+    test("a server that starts just before the range ends keeps the maintenance until the end", async () => {
+        const maintenance = await runMaintenance("2027-01-05T23:00:00.500Z", {
+            ...everyDay,
+            end_date: "2027-01-05T23:01",
+        });
+        await advanceTo("2027-01-05T23:00:59.900Z");
+        expect(await maintenance.getStatus(server)).toBe("under-maintenance");
+    });
+
+    test("a window that opened before the range began is not listed as running", async () => {
+        const maintenance = await runMaintenance("2027-01-05T12:00:00Z", {
+            ...everyDay,
+            start_date: "2027-01-05T22:45",
+        });
+        await advanceTo("2027-01-05T22:31:00Z");
+        await advanceTo("2027-01-05T23:00:00Z");
+        expect(await maintenance.toJSON(server)).toMatchObject({
+            status: "scheduled",
+            timeslotList: [windowOf("01-06", "01-07")],
+        });
+    });
 });

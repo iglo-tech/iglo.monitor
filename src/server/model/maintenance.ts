@@ -66,10 +66,12 @@ class Maintenance extends SQLiteModel {
         } else {
             // Should be cron or recurring here
             if (this.modelMeta.job) {
-                const runningTimeslot = await this.getRunningTimeslot(server);
+                // A window whose opening was skipped, for example before the range began, is not running.
+                const runningTimeslot =
+                    obj.status === "under-maintenance" ? await this.getRunningTimeslot(server) : null;
 
                 if (runningTimeslot) {
-                    obj.timeslotList.push(runningTimeslot);
+                    obj.timeslotList.push(this.clipTimeslot(await this.getDateRange(server), runningTimeslot));
                 }
 
                 const nextTimeslot = await this.getNextTimeslot(server);
@@ -597,7 +599,7 @@ class Maintenance extends SQLiteModel {
         if (range.start?.isAfter(current) || range.end?.isBefore(current)) {
             return null;
         }
-        return this.clipTimeslot(range, { startDate: start.toISOString(), endDate: end.toISOString() });
+        return { startDate: start.toISOString(), endDate: end.toISOString() };
     }
 
     /**
