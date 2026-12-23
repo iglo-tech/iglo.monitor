@@ -11,31 +11,60 @@ const sourceFile = /\.[cm]?[jt]sx?$/;
 const sourceScanner = new Bun.Transpiler({ loader: "ts" });
 const jsxScanner = new Bun.Transpiler({ loader: "tsx" });
 
+const ciScanner = new Bun.Transpiler({
+    loader: "ts",
+    define: { "process.env.CI": "__ci", "Bun.env.CI": "__ci" },
+});
+
 const problems: Array<string> = [];
 
+const runner = /^(?:bun:test|@playwright\/test)$/;
+const runnerImport = /^import (?:\{ (.*) \}|\* as (\w+)) from "(?:bun:test|@playwright\/test)";$/gm;
+const testCall =
+    /\b__runner\.(?:test|it|describe)(?:\.(?:only|skip|todo|if|skipIf|todoIf|each|failing|concurrent|serial|parallel|fixme|fail|describe))*\(/;
+
 /**
- * Whether the file defines tests, whatever its name. A shared `harness.ts` may import hooks such as `afterEach`,
- * but no test function.
+ * Whether the file defines tests, whatever its name. A shared `harness.ts` may use hooks such as `afterEach`, and a
+ * Playwright helper may call `test.extend`. The transpiler renames only names that the file does not declare itself, so
+ * a method, a parameter or a text called `test` does not count.
  */
 function definesTests(file: string) {
     if (!sourceFile.test(file)) {
         return false;
     }
     const source = readFileSync(path.join(root, file), "utf8");
-    // Most files name neither runner nor a test function at the start of a line, so they need no parser.
-    const globals = /^(?:test|it|describe)(?:\.\w+)*\(/m.test(source);
-    if (!globals && !/["'](?:bun:test|@playwright\/test)["']/.test(source)) {
+    // Most files have neither a runner nor such a call, so they need no parser.
+    if (!/\b(?:test|it|describe)\s*[.(]|bun:test|@playwright\/test/.test(source)) {
         return false;
     }
-    const scanner = file.endsWith("x") ? jsxScanner : sourceScanner;
-    const runners = scanner.scanImports(source).filter(({ path }) => /^(?:bun:test|@playwright\/test)$/.test(path));
-    const imported = [...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["'](?:bun:test|@playwright\/test)["']/g)];
+    const loader = file.endsWith("x") ? "tsx" : "ts";
+    const names = new Map(["test", "it", "describe"].map((name) => [name, `__runner.${name}`]));
+    const transpiler = loader === "tsx" ? jsxScanner : sourceScanner;
+    const code = transpiler.transformSync(source);
+    const imports = transpiler.scanImports(code).filter((entry) => runner.test(entry.path));
+    let found = 0;
+    const withoutImports = code.replaceAll(runnerImport, (_line, named?: string, namespace?: string) => {
+        found++;
+        if (namespace) {
+            names.set(namespace, "__runner");
+        }
+        for (const specifier of named?.split(", ") ?? []) {
+            const [imported, local = imported] = specifier.split(" as ");
+            names.set(local, `__runner.${imported}`);
+        }
+        return "";
+    });
+    // Any other form, such as a re-export or a dynamic import, can hand the test functions on.
     return (
-        globals ||
-        // Any other form of import, such as a namespace, can reach the test functions.
-        runners.length > imported.length ||
-        imported.some(([, names]) => /(?:^|[\s,])(?:test|it|describe)(?:$|[\s,])/.test(names))
+        imports.length > found ||
+        testCall.test(new Bun.Transpiler({ loader, define: Object.fromEntries(names) }).transformSync(withoutImports))
     );
+}
+
+/** Whether code in the file, not only a text in it, reads the CI variable. */
+function readsCI(file: string) {
+    const source = readFileSync(path.join(root, file), "utf8");
+    return /\bCI\b/.test(source) && ciScanner.transformSync(source).includes("__ci");
 }
 
 function* discover(directory = ""): Generator<string> {
@@ -60,7 +89,7 @@ function* discover(directory = ""): Generator<string> {
         } else if (entry.isFile() && definesTests(file)) {
             problems.push(
                 `${file}: rename it to *.test.ts, or *.spec.ts for Playwright, because it defines tests. ` +
-                    "A shared harness may import hooks from bun:test, but not test, it or describe."
+                    "A shared harness may use hooks from bun:test, but must not call test, it or describe."
             );
         }
     }
@@ -146,6 +175,11 @@ for (const file of files.filter((name) => !group(name))) {
         `${file}: move it. Bun tests belong under test/backend-test/ or test/integration-test/, ` +
             "and Playwright tests under test/e2e/specs/."
     );
+}
+for (const file of files.filter((name) => /^(?:parallel|serial)$/.test(group(name) ?? ""))) {
+    if (readsCI(file)) {
+        problems.push(`${file}: do not read the CI variable. This script always sets it, so the test would never run.`);
+    }
 }
 if (problems.length > 0) {
     throw new Error(`These files would not run as tests:\n${problems.sort().join("\n")}`);
