@@ -3,7 +3,7 @@ import { log } from "@/server/logger";
 import { Notification } from "@/server/notification";
 import { passwordStrength } from "@/server/password-strength";
 import { doubleCheckPassword } from "@/server/server-auth-helpers";
-import { checkLogin } from "@/server/socket-auth";
+import { checkLogin, checkSameLogin } from "@/server/socket-auth";
 import { getWebpushVapidPublicKey } from "@/server/webpush-vapid";
 import TranslatableError from "@/server/translatable-error";
 import User from "@/server/model/user";
@@ -19,6 +19,7 @@ type SettingsSocket = {
     id: string;
     userID: number | null;
     sessionID: string | null;
+    connected: boolean;
     on(event: string, listener: (...args: never[]) => Promise<void>): void;
 };
 
@@ -40,6 +41,7 @@ export function settingsSocketHandler(
         async (password: { newPassword: string; currentPassword: string }, callback: SettingsAck) => {
             try {
                 checkLogin(socket);
+                const { userID, sessionID } = socket;
 
                 if (!password.newPassword) {
                     throw new Error("Invalid new password");
@@ -49,17 +51,28 @@ export function settingsSocketHandler(
                     throw new TranslatableError("passwordTooWeak");
                 }
 
-                let user = await doubleCheckPassword(store, socket.userID, password.currentPassword);
+                let user = await doubleCheckPassword(store, userID, password.currentPassword);
+                // Another tab may have ended the session. A client that was logged in automatically has none.
+                if (sessionID && !(await User.hasSession(store, sessionID, userID))) {
+                    throw new Error("You are not logged in.");
+                }
+                checkSameLogin(socket, userID);
                 await user.resetPassword(store, password.newPassword);
                 await User.revokeAllSessions(store, user.id);
                 const session = await User.createSession(store, user, server.jwtSecret);
-                socket.sessionID = session.id;
+                // The password is changed, but a client that has left must not get a new login for the account.
+                const stayed = socket.connected && socket.userID === userID;
+                if (stayed) {
+                    socket.sessionID = session.id;
+                } else {
+                    await User.revokeSession(store, session.id, user.id);
+                }
 
                 server.disconnectAllSocketClients(user.id, socket.id);
 
                 callback({
                     ok: true,
-                    token: session.token,
+                    ...(stayed && { token: session.token }),
                     msg: "successAuthChangePassword",
                     msgi18n: true,
                 });
