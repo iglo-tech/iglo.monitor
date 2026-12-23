@@ -8,7 +8,7 @@
  *
  * API documentation: https://globalping.io/docs/api.globalping.io
  */
-import { CheckError, checkError, Excerpt } from "@/server/connection-error";
+import { checkedText, CheckError, checkError, Excerpt } from "@/server/connection-error";
 import { parseJsonSetting } from "@/server/json-setting";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { Globalping, IpVersion, MeasurementStatus } from "globalping";
@@ -482,10 +482,9 @@ class GlobalpingMonitorType extends MonitorType {
             throw checkError`${this.formatProbeLocation(probe)} : JSON query does not pass (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
         }
 
-        heartbeat.msg = this.formatResponse(
-            probe,
-            `JSON query passes (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`
-        );
+        heartbeat.msg = checkedText(
+            monitor
+        )`${this.formatProbeLocation(probe)} : JSON query passes (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
         heartbeat.status = UP;
     }
 

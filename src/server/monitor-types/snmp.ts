@@ -1,6 +1,6 @@
 // @ts-nocheck
 
-import { CheckError, checkError } from "@/server/connection-error";
+import { checkedText, CheckError, checkError } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { MAX_INTERVAL_SECOND, MAX_MONITOR_RETRIES, MIN_PROVIDER_TIMEOUT_SECOND, UP } from "@/constants";
 import { evaluateJsonQuery } from "@/server/json-query";
@@ -116,7 +116,9 @@ class SNMPMonitorType extends MonitorType {
 
             if (status) {
                 heartbeat.status = UP;
-                heartbeat.msg = `JSON query passes (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
+                heartbeat.msg = checkedText(
+                    monitor
+                )`JSON query passes (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
             } else {
                 throw checkError`JSON query does not pass (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
             }

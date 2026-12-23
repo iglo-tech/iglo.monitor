@@ -1,4 +1,4 @@
-import { CheckError, checkError, Excerpt } from "@/server/connection-error";
+import { checkedText, CheckError, checkError, Excerpt } from "@/server/connection-error";
 import { parseJsonSetting } from "@/server/json-setting";
 import dayjs from "dayjs";
 import httpClient from "@/server/http-client";
@@ -338,7 +338,9 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
 
         if (status) {
             model.status = UP;
-            model.msg = `JSON query passes (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
+            model.msg = checkedText(
+                monitor
+            )`JSON query passes (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
         } else {
             throw checkError`JSON query does not pass (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
         }

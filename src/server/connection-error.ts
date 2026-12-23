@@ -8,9 +8,12 @@ const CHECKED_LENGTH = MAX_LENGTH + 1000;
 const CODE =
     /\b(?:net::)?(?:status code:? \d{3}|ERR_[A-Z_]{3,40}|E[A-Z]{4,20}|EAI_[A-Z]{2,20}|(?:NJS|ORA|DPY)-\d{3,5})\b/;
 const PRIVATE_OPTION = /pass|pwd|secret|token|key|auth|sig|cert|code/i;
-const PRIVATE_FIELD = /pass|pwd|secret|token|key|auth|sig|cert|code|cookie|session|credential/i;
-// A name with its value in a form, XML or a query: a=b, a: "b" or <a>b</a>.
-const FIELD = /(?<![\w.-])([\w.-]{1,100})["']?\s*(?:>([^<>]*)<|[:=]\s*(?:"([^"]*)"|'([^']*)'|([^\s"'&<>,;]+)))/g;
+const PRIVATE_FIELD =
+    /pass|pwd|secret|token|key(?!word|board)|auth(?!or(?!i))|signature|certificate|cookie|session|credential|(?:^|[^a-z])(?:sig|cert)(?![a-z])/i;
+// A name with its value in a text: a=b, a: "b" or a: Bearer b. A pattern must start at one place per name only.
+const FIELD =
+    /(?<![\w.[\]-])([\w.[\]-]{1,100})["']?\s*[:=]\s*(?:"([^"]*)"|'([^']*)'|(?:(?:bearer|basic|token)\s+)?([^\s"'&<>,;]+))/gi;
+const ELEMENT = /<(?:[\w.-]{1,100}:)?([\w.-]{1,100})(?:\s[^<>]*)?>([^<>]*)/g;
 const PUBLIC_HEADER = /^(accept|content|cache|user-agent|host$|origin$|referer$|connection$|pragma$)/i;
 
 const HIDDEN = "[hidden]";
@@ -45,6 +48,9 @@ const textOf = (value: unknown) => (value instanceof Error ? value.message : Str
 /**
  * A failure with a text of our own. The text is always shown. What was inserted into it can come from a server or a
  * setting, so it is checked.
+ *
+ * `message` has the raw text with everything in it. Only `describe` hides what is private, so format an error with
+ * `describeConnectionError` before it is logged or stored.
  */
 export class CheckError extends Error {
     readonly #texts: ReadonlyArray<string>;
@@ -74,13 +80,19 @@ export class CheckError extends Error {
 /** A `CheckError` from a template: checkError`Unexpected answer: ${answer}` */
 export const checkError = (texts: TemplateStringsArray, ...inserted: Array<unknown>) => new CheckError(texts, inserted);
 
+/** The text of a successful check, with the same check of what is inserted: checkedText(monitor)`Got ${answer}` */
+export const checkedText =
+    (monitor: unknown) =>
+    (texts: TemplateStringsArray, ...inserted: Array<unknown>) =>
+        new CheckError(texts, inserted).describe(secretsOfMonitor(monitor));
+
 /** How a setting of a monitor is read for what an error must not show. */
 type Reading =
     /** The whole value authorizes. */
     | "secret"
     /** An address that can have a login in it. */
     | "address"
-    /** Text or JSON in which a name tells what is private. */
+    /** A body in which a name tells what is private. */
     | "named"
     | "headers"
     | "login"
@@ -135,7 +147,10 @@ const addCredential = (secrets: PrivateText, value: unknown) => secrets.addSetti
 function addConnection(secrets: PrivateText, text: string) {
     const [, scheme = "", rest = ""] = /^(?:([a-z][\w+.-]*):\/\/)?([^]*)$/i.exec(text.trim()) ?? [];
     // A question mark before the host belongs to the password.
-    const [address = "", query = ""] = /^[^/@?]*:[^/@]*\?[^/]*@/.test(rest) ? [rest] : rest.split(/\?([^]*)/);
+    const [authority = ""] = rest.split("/", 1);
+    const mark = authority.indexOf("?");
+    const isInPassword = authority.slice(0, mark).includes(":") && authority.indexOf("@") > mark && mark !== -1;
+    const [address = "", query = ""] = isInPassword ? [rest] : rest.split(/\?([^]*)/);
     const at = address.lastIndexOf("@");
     if (at !== -1) {
         const login = address.slice(0, at);
@@ -147,11 +162,12 @@ function addConnection(secrets: PrivateText, text: string) {
     } else if (scheme !== "" && !URL.canParse(text.trim()) && !rest.includes("=")) {
         addCredential(secrets, rest);
     }
+    const isPairs = scheme === "" && rest.includes(";") && rest.includes("=");
     for (const pair of [...query.split("&"), ...rest.split(";")]) {
         const equals = pair.indexOf("=");
         if (equals !== -1 && PRIVATE_OPTION.test(pair.slice(0, equals))) {
             addCredential(secrets, pair.slice(equals + 1));
-        } else if (equals === -1 && scheme === "" && rest.includes(";") && rest.includes("=")) {
+        } else if (equals === -1 && isPairs) {
             // The rest of a value that has the separator in it.
             addCredential(secrets, pair);
         }
@@ -195,44 +211,67 @@ function addNamed(secrets: PrivateText, value: unknown, isPublic: (name: string)
     }
 }
 
-/** Adds the values of which the name tells that they are private. Ordinary text does not count. */
-function addFields(secrets: PrivateText, value: unknown) {
-    if (typeof value === "string") {
-        const parsed = parse(value);
-        if (Object.keys(parsed).length > 0) {
-            addFields(secrets, parsed);
-            return;
+/** Adds the values in a text of which the name tells that they are private. */
+function addNamesIn(secrets: PrivateText, text: string) {
+    const elements = text.replaceAll("<![CDATA[", "").replaceAll("]]>", "").matchAll(ELEMENT);
+    for (const [, name = "", ...values] of [...elements, ...text.matchAll(FIELD)]) {
+        if (PRIVATE_FIELD.test(name)) {
+            addCredential(secrets, values.find(Boolean));
         }
-        for (const [, name = "", ...values] of value.matchAll(FIELD)) {
-            if (PRIVATE_FIELD.test(name)) {
-                addCredential(secrets, values.find(Boolean));
+    }
+    for (const word of text.includes("://") ? text.split(/[\s"'<>]+/) : []) {
+        if (word.includes("://")) {
+            addConnection(secrets, word);
+        }
+    }
+}
+
+const isPrivateName = (value: unknown) => typeof value === "string" && value.length <= 100 && PRIVATE_FIELD.test(value);
+
+/** The same for JSON. Other values do not count, so that ordinary text stays visible. */
+function addFields(secrets: PrivateText, json: unknown) {
+    const rest: Array<unknown> = [json];
+    while (rest.length > 0) {
+        const value = rest.pop();
+        if (typeof value === "string") {
+            addNamesIn(secrets, value);
+        } else if (typeof value === "object" && value !== null) {
+            // A list of pairs has the name in a field of its own.
+            const isPair = "value" in value;
+            const entries = Object.entries(value);
+            const isPrivatePair = isPair && entries.some(([name, item]) => name !== "value" && isPrivateName(item));
+            for (const [name, item] of entries) {
+                if (name === "value" ? isPrivatePair : PRIVATE_FIELD.test(name) && !(isPair && name === "key")) {
+                    addCredential(secrets, item);
+                } else {
+                    rest.push(item);
+                }
             }
         }
-        if (value.includes("://")) {
-            value.split(/[\s"'<>]+/).forEach((word) => word.includes("://") && addConnection(secrets, word));
-        }
+    }
+}
+
+/** JSON and forms are read by their names. In another format a name can be missed, so there every longer text counts. */
+function addBody(secrets: PrivateText, body: unknown) {
+    if (typeof body !== "string") {
         return;
     }
-    if (typeof value !== "object" || value === null) {
-        return;
-    }
-    // A list of pairs has the name in a field of its own.
-    const isPair = "value" in value;
-    const label = isPair ? (field(value, "name") ?? field(value, "key")) : undefined;
-    for (const [name, item] of Object.entries(value)) {
-        const itsName = isPair && name === "value" && typeof label === "string" ? label : name;
-        if (PRIVATE_FIELD.test(itsName) && !(isPair && name === "key")) {
-            addCredential(secrets, item);
-        } else {
-            addFields(secrets, item);
-        }
+    const json = parse(body);
+    if (Object.keys(json).length > 0) {
+        addFields(secrets, json);
+    } else if (body.includes("=") && !/[\s<>]/.test(body.trim())) {
+        const pairs = Array.from(new URLSearchParams(body.trim()), ([name, value]) => ({ name, value }));
+        addFields(secrets, pairs);
+    } else {
+        secrets.addSetting(body);
+        addNamesIn(secrets, body);
     }
 }
 
 const READERS: Record<Reading, (secrets: PrivateText, value: unknown) => void> = {
     secret: addCredential,
     address: (secrets, value) => typeof value === "string" && addConnection(secrets, value),
-    named: addFields,
+    named: addBody,
     headers: (secrets, value) => addNamed(secrets, value, (name) => PUBLIC_HEADER.test(name)),
     login: (secrets, value) => addNamed(secrets, value, (name) => name === "mechanism" || name === "username"),
     public: () => {},

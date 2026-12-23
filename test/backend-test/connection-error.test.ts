@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import net from "node:net";
 import Database from "@/server/database";
 import {
+    checkedText,
     CheckError,
     checkError,
     describeConnectionError,
@@ -513,6 +514,19 @@ describe("the sensitive settings of a monitor", () => {
     });
 
     test.each([
+        ["XML with a prefix", `<ns:user>ordinary</ns:user><wsse:Password Type="t">${SECRET}</wsse:Password>`],
+        ["XML with attributes", `<user>ordinary</user><password type="t">${SECRET}</password>`],
+        ["CDATA", `<user>ordinary</user><password><![CDATA[${SECRET}]]></password>`],
+        ["a nested form name", `user[name]=ordinary&user[password]=${SECRET}`],
+        ["a header in a text", `ordinary\nAuthorization: Bearer ${SECRET}`],
+        [
+            "a pair with another name",
+            JSON.stringify([
+                { field: "password", value: SECRET },
+                { field: "a", value: "ordinary" },
+            ]),
+        ],
+        ["another format", `ordinary\n${SECRET}extended`],
         ["a form", `user=ordinary&password=${SECRET}`],
         ["XML", `<user>ordinary</user><Password>${SECRET}</Password>`],
         ["text inside JSON", JSON.stringify({ query: `login(user: "ordinary", password: "${SECRET}")` })],
@@ -533,11 +547,43 @@ describe("the sensitive settings of a monitor", () => {
         expect(secrets.isIn("an ordinary answer")).toBe(false);
     });
 
+    test("a name that only looks private", () => {
+        const names = ["author", "design", "statusCode", "code", "keyword", "assignee"];
+        const secrets = secretsOfMonitor({
+            body: JSON.stringify(Object.fromEntries(names.map((name) => [name, SECRET]))),
+        });
+
+        expect(secrets.isIn(SECRET)).toBe(false);
+        expect(secretsOfMonitor({ body: JSON.stringify({ authorization: SECRET }) }).isIn(SECRET)).toBe(true);
+    });
+
+    test("a successful check hides what is private as well", () => {
+        expect(checkedText({ basic_auth_pass: SECRET })`Got ${SECRET} and ${"more"}`).toBe("Got [hidden] and more");
+    });
+
     test("a long body does not take long", () => {
         const start = performance.now();
-        for (const part of ["a", "a=", "a>", 'a="', "a ", "<a", "password", "a://"]) {
-            secretsOfMonitor({ body: part.repeat(200_000 / part.length) });
+        for (const part of [
+            "a",
+            "a=",
+            "a>",
+            'a="',
+            "a ",
+            "<a",
+            "<a>",
+            "<a ",
+            "<![CDATA[",
+            "[",
+            "a[",
+            "password=x ",
+            ";",
+            ":",
+            "?",
+        ]) {
+            const text = part.repeat(100_000 / part.length);
+            secretsOfMonitor({ body: text, databaseConnectionString: text });
         }
+        secretsOfMonitor({ url: ":".repeat(50_000) + "?".repeat(50_000) });
 
         expect(performance.now() - start).toBeLessThan(5000);
     });

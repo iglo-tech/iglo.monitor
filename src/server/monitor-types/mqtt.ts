@@ -1,6 +1,6 @@
 // @ts-nocheck
 
-import { CheckError, checkError, hostOf } from "@/server/connection-error";
+import { checkedText, CheckError, checkError, hostOf } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { log } from "@/server/logger";
 import { UP } from "@/constants";
@@ -64,7 +64,7 @@ class MqttMonitorType extends MonitorType {
      */
     checkKeyword(monitor, heartbeat, messageTopic, receivedMessage) {
         if (receivedMessage != null && receivedMessage.includes(monitor.mqttSuccessMessage)) {
-            heartbeat.msg = `Topic: ${messageTopic}; Message: ${receivedMessage}`;
+            heartbeat.msg = checkedText(monitor)`Topic: ${messageTopic}; Message: ${receivedMessage}`;
             heartbeat.status = UP;
         } else {
             throw checkError`Message Mismatch - Topic: ${monitor.mqttTopic}; Message: ${receivedMessage}`;
@@ -121,7 +121,7 @@ class MqttMonitorType extends MonitorType {
         const conditionsResult = evaluateExpressionGroup(conditions, conditionData);
 
         if (conditionsResult) {
-            heartbeat.msg = `Topic: ${messageTopic}; Message: ${receivedMessage}`;
+            heartbeat.msg = checkedText(monitor)`Topic: ${messageTopic}; Message: ${receivedMessage}`;
             heartbeat.status = UP;
         } else {
             throw checkError`Conditions not met - Topic: ${messageTopic}; Message: ${receivedMessage}`;

@@ -1,6 +1,6 @@
 // @ts-nocheck
 
-import { checkError, Excerpt } from "@/server/connection-error";
+import { checkedText, checkError, Excerpt } from "@/server/connection-error";
 import { parseJsonSetting } from "@/server/json-setting";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
@@ -31,12 +31,12 @@ class GrpcKeywordMonitorType extends MonitorType {
             client.close();
         }
         heartbeat.ping = dayjs().valueOf() - startTime;
-        log.debug(this.name, "gRPC response:", response);
+        log.debug(this.name, `gRPC response: ${response.length} characters`);
         let keywordFound = response.toString().includes(monitor.keyword);
         if (keywordFound !== !monitor.isInvertKeyword()) {
             log.debug(
                 this.name,
-                `GRPC response [${response}] + ", but keyword [${monitor.keyword}] is ${keywordFound ? "present" : "not"} in [" + ${response} + "]"`
+                `gRPC keyword is ${keywordFound ? "present" : "not"} in ${response.length} characters`
             );
 
             const shown = response.length > 50 ? new Excerpt(response.toString(), 47) : response;
@@ -46,7 +46,9 @@ class GrpcKeywordMonitorType extends MonitorType {
                 : checkError`keyword [${monitor.keyword}] is not in [" + ${shown} + "]`;
         }
         heartbeat.status = UP;
-        heartbeat.msg = `${response}, keyword [${monitor.keyword}] ${keywordFound ? "is" : "not"} found`;
+        heartbeat.msg = keywordFound
+            ? checkedText(monitor)`${response}, keyword [${monitor.keyword}] is found`
+            : checkedText(monitor)`${response}, keyword [${monitor.keyword}] not found`;
     }
 
     /**
