@@ -1,70 +1,5 @@
 // Bun Snapshot v1, https://bun.sh/docs/test/snapshots
 
-exports[`the requests for a test message, a down alert and an up alert FlashDuty 1`] = `
-{
-  "down": [
-    {
-      "body": {
-        "alert_key": "1",
-        "description": "[iglo.monitor Monitor 🔴 Down] [Contract] broken",
-        "event_status": "Warning",
-        "labels": {
-          "check": "Contract",
-          "resource": "https://monitored.test/",
-        },
-        "title": "iglo.monitor Monitor 🔴 Down",
-      },
-      "headers": {
-        "accept": "*/*",
-        "content-type": "application/json",
-        "user-agent": "iglo.monitor/<version>",
-      },
-      "request": "POST https://api.flashcat.cloud/event/push/alert/standard?integration_key=key",
-    },
-  ],
-  "test": [
-    {
-      "body": {
-        "alert_key": "<random>",
-        "description": "[iglo.monitor Alert] [https://flashcat.cloud] Contract Testing",
-        "event_status": "Info",
-        "labels": {
-          "check": "https://flashcat.cloud",
-          "resource": "Contract Testing",
-        },
-        "title": "iglo.monitor Alert",
-      },
-      "headers": {
-        "accept": "*/*",
-        "content-type": "application/json",
-        "user-agent": "iglo.monitor/<version>",
-      },
-      "request": "POST https://api.flashcat.cloud/event/push/alert/standard?integration_key=key",
-    },
-  ],
-  "up": [
-    {
-      "body": {
-        "alert_key": "1",
-        "description": "[iglo.monitor Monitor ✅ Up] [Contract] fixed",
-        "event_status": "Ok",
-        "labels": {
-          "check": "Contract",
-          "resource": "https://monitored.test/",
-        },
-        "title": "iglo.monitor Monitor ✅ Up",
-      },
-      "headers": {
-        "accept": "*/*",
-        "content-type": "application/json",
-        "user-agent": "iglo.monitor/<version>",
-      },
-      "request": "POST https://api.flashcat.cloud/event/push/alert/standard?integration_key=key",
-    },
-  ],
-}
-`;
-
 exports[`the requests for a test message, a down alert and an up alert AlertNow 1`] = `
 {
   "down": [
@@ -670,6 +605,71 @@ exports[`the requests for a test message, a down alert and an up alert Feishu 1`
 }
 `;
 
+exports[`the requests for a test message, a down alert and an up alert FlashDuty 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "alert_key": "1",
+        "description": "[iglo.monitor Monitor 🔴 Down] [Contract] broken",
+        "event_status": "Warning",
+        "labels": {
+          "check": "Contract",
+          "resource": "https://monitored.test/",
+        },
+        "title": "iglo.monitor Monitor 🔴 Down",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.flashcat.cloud/event/push/alert/standard?integration_key=key",
+    },
+  ],
+  "test": [
+    {
+      "body": {
+        "alert_key": "<random>",
+        "description": "[iglo.monitor Alert] [https://flashcat.cloud] Contract Testing",
+        "event_status": "Info",
+        "labels": {
+          "check": "https://flashcat.cloud",
+          "resource": "Contract Testing",
+        },
+        "title": "iglo.monitor Alert",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.flashcat.cloud/event/push/alert/standard?integration_key=key",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "alert_key": "1",
+        "description": "[iglo.monitor Monitor ✅ Up] [Contract] fixed",
+        "event_status": "Ok",
+        "labels": {
+          "check": "Contract",
+          "resource": "https://monitored.test/",
+        },
+        "title": "iglo.monitor Monitor ✅ Up",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.flashcat.cloud/event/push/alert/standard?integration_key=key",
+    },
+  ],
+}
+`;
+
 exports[`the requests for a test message, a down alert and an up alert FreeMobile 1`] = `
 {
   "down": [
@@ -1162,7 +1162,7 @@ exports[`the requests for a test message, a down alert and an up alert HeiiOnCal
   "up": [
     {
       "body": {
-        "duration": 0,
+        "duration": "<duration>",
         "important": true,
         "lastDownTime": "<UTC time>",
         "localDateTime": "<local time>",
@@ -1444,7 +1444,7 @@ exports[`the requests for a test message, a down alert and an up alert Keep 1`] 
     {
       "body": {
         "heartbeat": {
-          "duration": 0,
+          "duration": "<duration>",
           "important": true,
           "lastDownTime": "<UTC time>",
           "localDateTime": "<local time>",
@@ -1851,7 +1851,7 @@ exports[`the requests for a test message, a down alert and an up alert Onesender
     {
       "body": {
         "heartbeat": {
-          "duration": 0,
+          "duration": "<duration>",
           "important": true,
           "lastDownTime": "<UTC time>",
           "localDateTime": "<local time>",
@@ -2202,7 +2202,7 @@ exports[`the requests for a test message, a down alert and an up alert PagerTree
       "body": {
         "event_type": "resolve",
         "heartbeat": {
-          "duration": 0,
+          "duration": "<duration>",
           "important": true,
           "lastDownTime": "<UTC time>",
           "localDateTime": "<local time>",
@@ -2883,7 +2883,7 @@ exports[`the requests for a test message, a down alert and an up alert SIGNL4 1`
         "X-S4-SourceSystem": "iglo.monitor",
         "X-S4-Status": "resolved",
         "heartbeat": {
-          "duration": 0,
+          "duration": "<duration>",
           "important": true,
           "lastDownTime": "<UTC time>",
           "localDateTime": "<local time>",
@@ -4148,7 +4148,7 @@ exports[`the requests for a test message, a down alert and an up alert discord 1
               },
               {
                 "name": "Downtime Duration",
-                "value": "0s",
+                "value": "<duration>",
               },
               {
                 "name": "Time (Asia/Tokyo)",
@@ -4432,7 +4432,7 @@ exports[`the requests for a test message, a down alert and an up alert fluxer 1`
               },
               {
                 "name": "Downtime Duration",
-                "value": "0s",
+                "value": "<duration>",
               },
               {
                 "name": "Time (Asia/Tokyo)",
@@ -6105,7 +6105,7 @@ exports[`the requests for a test message, a down alert and an up alert squadcast
         "description": "fixed",
         "event_id": 1,
         "heartbeat": {
-          "duration": 0,
+          "duration": "<duration>",
           "important": true,
           "lastDownTime": "<UTC time>",
           "localDateTime": "<local time>",
@@ -6878,7 +6878,7 @@ exports[`the requests for a test message, a down alert and an up alert webhook 1
     {
       "body": {
         "heartbeat": {
-          "duration": 0,
+          "duration": "<duration>",
           "important": true,
           "lastDownTime": "<UTC time>",
           "localDateTime": "<local time>",
@@ -7023,7 +7023,7 @@ exports[`the requests for a test message, a down alert and an up alert webhook/f
         "--<boundary>",
         "Content-Disposition: form-data; name="data"",
         "",
-        "{"heartbeat":{"monitorID":1,"status":1,"time":"<UTC time>","msg":"fixed","ping":12,"important":true,"duration":0,"retries":0,"timezone":"Asia/Tokyo","timezoneOffset":"+09:00","localDateTime":"<local time>","lastDownTime":"<UTC time>"},"monitor":{"id":1,"name":"Contract","description":"Description","path":["Contract"],"pathName":"Contract","parent":null,"childrenIDs":[],"url":"https://monitored.test/","wsIgnoreSecWebsocketAcceptHeader":false,"wsSubprotocol":"","method":"GET","hostname":null,"port":null,"location":null,"protocol":null,"maxretries":0,"weight":2000,"active":true,"forceInactive":false,"type":"push","subtype":null,"timeout":5,"interval":3600,"retryInterval":60,"retryOnlyOnStatusCodeFailure":false,"keyword":null,"invertKeyword":false,"expiryNotification":false,"domainExpiryNotification":false,"ignoreTls":false,"upsideDown":false,"packetSize":56,"maxredirects":0,"accepted_statuscodes":["200-299"],"dns_resolve_type":null,"dns_resolve_server":null,"dns_last_result":null,"docker_container":null,"docker_host":null,"proxyId":null,"notificationIDList":{"1":true},"tags":[],"maintenance":false,"mqttCheckType":"keyword","grpcEnableTls":false,"game":null,"gamedigGivenPortOnly":true,"system_service_name":null,"kafkaProducerBrokers":[],"kafkaProducerSsl":false,"kafkaProducerAllowAutoTopicCreation":false,"screenshot_delay":0,"cacheBust":false,"remote_browser":null,"snmpVersion":"2c","rabbitmqNodes":[],"conditions":[],"expectedTlsAlert":null,"ping_numeric":true,"ping_count":1,"ping_per_request_timeout":2,"saveResponse":false,"saveErrorResponse":true,"responseMaxLength":1024,"includeSensitiveData":false},"msg":"[Contract] [✅ Up] fixed"}",
+        "{"heartbeat":{"monitorID":1,"status":1,"time":"<UTC time>","msg":"fixed","ping":12,"important":true,"duration":"<duration>","retries":0,"timezone":"Asia/Tokyo","timezoneOffset":"+09:00","localDateTime":"<local time>","lastDownTime":"<UTC time>"},"monitor":{"id":1,"name":"Contract","description":"Description","path":["Contract"],"pathName":"Contract","parent":null,"childrenIDs":[],"url":"https://monitored.test/","wsIgnoreSecWebsocketAcceptHeader":false,"wsSubprotocol":"","method":"GET","hostname":null,"port":null,"location":null,"protocol":null,"maxretries":0,"weight":2000,"active":true,"forceInactive":false,"type":"push","subtype":null,"timeout":5,"interval":3600,"retryInterval":60,"retryOnlyOnStatusCodeFailure":false,"keyword":null,"invertKeyword":false,"expiryNotification":false,"domainExpiryNotification":false,"ignoreTls":false,"upsideDown":false,"packetSize":56,"maxredirects":0,"accepted_statuscodes":["200-299"],"dns_resolve_type":null,"dns_resolve_server":null,"dns_last_result":null,"docker_container":null,"docker_host":null,"proxyId":null,"notificationIDList":{"1":true},"tags":[],"maintenance":false,"mqttCheckType":"keyword","grpcEnableTls":false,"game":null,"gamedigGivenPortOnly":true,"system_service_name":null,"kafkaProducerBrokers":[],"kafkaProducerSsl":false,"kafkaProducerAllowAutoTopicCreation":false,"screenshot_delay":0,"cacheBust":false,"remote_browser":null,"snmpVersion":"2c","rabbitmqNodes":[],"conditions":[],"expectedTlsAlert":null,"ping_numeric":true,"ping_count":1,"ping_per_request_timeout":2,"saveResponse":false,"saveErrorResponse":true,"responseMaxLength":1024,"includeSensitiveData":false},"msg":"[Contract] [✅ Up] fixed"}",
         "--<boundary>--",
         "",
       ],

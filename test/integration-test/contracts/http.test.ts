@@ -160,7 +160,9 @@ describe("the WebSocket endpoint", () => {
         // The second argument should be the callback, so the listener itself fails.
         const failed = other.track("getSettings", "no callback");
         await until(() => failed.length > 0, "an error for a listener that fails");
-        expect(failed).toEqual([{ type: "error", value: expect.stringContaining("not a function") }]);
+        expect(failed.map(({ envelope }) => envelope)).toEqual([
+            { type: "error", message: expect.stringContaining("not a function") },
+        ]);
         const unknown = other.track("noSuchEvent");
         expect(await other.request("needSetup")).toBe(false);
         expect(unknown).toEqual([]);

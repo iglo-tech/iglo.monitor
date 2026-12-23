@@ -55,7 +55,7 @@ describe("the coverage list", () => {
 
     test("has a behaviour test for every event", () => {
         const files = sources("test/integration-test/contracts/*.test.ts", (file) => !file.endsWith("/events.test.ts"));
-        const requested = new Set(eventNames(files, /\.(?:request|send|track)\(()\s*"([^"]+)"/g));
+        const requested = new Set(eventNames(files, /\.(?:request|exchange|send|track)\(()\s*"([^"]+)"/g));
         const observed = new Set(eventNames(files, /(?:\.next|\.since|withList)\(()[^"]*?"([^"]+)"/g));
         expect(listed.filter((event) => !requested.has(event))).toEqual([]);
         expect(serverEvents.filter((event) => !observed.has(event))).toEqual([]);
@@ -106,9 +106,11 @@ describe("a client that is not logged in", () => {
         );
         await stranger.request("needSetup");
 
-        expect(Object.fromEntries(replies.map(({ event, received }) => [event, received]))).toEqual(
+        expect(
+            Object.fromEntries(replies.map(({ event, received }) => [event, received.map(({ envelope }) => envelope)]))
+        ).toEqual(
             Object.fromEntries(
-                replies.map(({ event, denied }) => [event, denied === null ? [] : [{ type: "reply", value: denied }]])
+                replies.map(({ event, denied }) => [event, denied === null ? [] : [{ type: "reply", args: [denied] }]])
             )
         );
         expect(server.dump()).toEqual(stored);

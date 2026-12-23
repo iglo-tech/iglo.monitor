@@ -9,6 +9,9 @@ const binary = process.env.IGLO_MONITOR_BINARY ? path.resolve(projectRoot, proce
 
 export const credentials = { username: "contract-admin", password: "contract-password-1", token: "" };
 
+/** The account of `connectOtherAccount`. */
+export const otherUsername = "contract-other";
+
 type ServerOptions = {
     /** Writes the database before the first start. Without it the server creates its own. */
     seed?: (databasePath: string) => void | Promise<void>;
@@ -17,7 +20,7 @@ type ServerOptions = {
     programs?: Record<string, string>;
 };
 
-type Json = string | number | boolean | null | undefined | Array<Json> | Fields;
+export type Json = string | number | boolean | null | undefined | Array<Json> | Fields;
 
 /** An object that the tests send or receive. They assert its shape instead of assuming it. */
 export interface Fields {
@@ -25,13 +28,37 @@ export interface Fields {
 }
 
 type ServerEvent = { event: string; args: Array<unknown> };
-type Reply = { type: "reply" | "error"; value: unknown };
+/** A reply as it arrived, without its ID, and the number of events that arrived before it. */
+type Reply = { envelope: Fields; position: number };
 
+const portsPerProcess = 20;
+let portsTried = 0;
+
+/**
+ * A free port for a server. It is not one that the system hands out: any outgoing connection could take such
+ * a port before the server binds it. Test processes that run at the same time look in different places.
+ */
 function reservePort() {
-    const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
-    const { port } = listener;
-    listener.stop(true);
-    return port;
+    const first = 10_000 + (process.pid % 1000) * portsPerProcess;
+    const candidates = Array.from(
+        { length: portsPerProcess },
+        (_, index) => first + ((portsTried + index) % portsPerProcess)
+    );
+    const free = candidates.find(isFree);
+    if (free === undefined) {
+        throw new Error(`No free port from ${first} to ${first + portsPerProcess - 1}`);
+    }
+    portsTried += candidates.indexOf(free) + 1;
+    return free;
+}
+
+function isFree(port: number) {
+    try {
+        Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } }).stop(true);
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 export async function within<T>(promise: Promise<T>, message: string, timeout = 15_000): Promise<T> {
@@ -123,14 +150,12 @@ export class Client {
     }
 
     #receive(message: unknown) {
-        const { type, event, args, id, message: text } = record(message);
-        const values: Array<unknown> = Array.isArray(args) ? args : [];
+        const { id, ...envelope } = record(message);
+        const { type, event, args } = envelope;
         if (type === "event") {
-            this.events.push({ event: string(event), args: values });
-        } else if (type === "reply" && typeof id === "string") {
-            this.#sent.get(id)?.replies.push({ type, value: values[0] });
-        } else if (type === "error" && typeof id === "string") {
-            this.#sent.get(id)?.replies.push({ type, value: text });
+            this.events.push({ event: string(event), args: Array.isArray(args) ? args : [] });
+        } else if ((type === "reply" || type === "error") && typeof id === "string") {
+            this.#sent.get(id)?.replies.push({ envelope, position: this.events.length });
         } else {
             this.errors.push(message);
         }
@@ -155,16 +180,27 @@ export class Client {
     }
 
     async request(event: string, ...args: Array<unknown>) {
+        return (await this.exchange(event, ...args)).reply;
+    }
+
+    /** Sends an event and returns its reply with the events that arrived before the reply. */
+    async exchange(event: string, ...args: Array<unknown>) {
+        const mark = this.mark();
         const replies = this.track(event, ...args);
         await until(() => replies.length > 0 || this.closed, `no reply to ${event}`, 30_000);
         const [reply] = replies;
         if (!reply) {
             throw new Error(`The socket closed before a reply to ${event}`);
         }
-        if (reply.type === "error") {
-            throw new Error(String(reply.value));
+        const { envelope, position } = reply;
+        if (envelope.type === "error") {
+            throw new Error(String(envelope.message));
         }
-        return reply.value;
+        const values = Array.isArray(envelope.args) ? envelope.args : [];
+        if (values.length > 1 || Object.keys(envelope).length !== 2) {
+            throw new Error(`${event} replied with more than one value: ${JSON.stringify(envelope)}`);
+        }
+        return { reply: values[0], before: this.events.slice(mark, position), position };
     }
 
     /** Position in the event stream. Pass it to `next` or `since` to look only at later events. */
@@ -187,8 +223,8 @@ export class Client {
         return [...this.#sent.values()].flatMap(({ event, replies }) => (replies.length > 1 ? [event] : []));
     }
 
-    async login() {
-        const reply = record(await this.request("login", credentials));
+    async login(username = credentials.username) {
+        const reply = record(await this.request("login", { ...credentials, username }));
         if (reply.ok !== true) {
             throw new Error(`Login failed: ${JSON.stringify(reply)}`);
         }
@@ -209,15 +245,21 @@ export class ContractServer {
         this.#options = options;
     }
 
-    static async start(options: ServerOptions = {}) {
+    /** Prepares a data directory without starting a server. The caller calls `boot` and `dispose`. */
+    static async prepare(options: ServerOptions = {}) {
         const server = new ContractServer(options);
+        const programs = path.join(server.dataDir, "bin");
+        fs.mkdirSync(programs);
+        for (const [name, script] of Object.entries(options.programs ?? {})) {
+            fs.writeFileSync(path.join(programs, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+        }
+        await options.seed?.(server.databasePath);
+        return server;
+    }
+
+    static async start(options: ServerOptions = {}) {
+        const server = await ContractServer.prepare(options);
         try {
-            const programs = path.join(server.dataDir, "bin");
-            fs.mkdirSync(programs);
-            for (const [name, script] of Object.entries(options.programs ?? {})) {
-                fs.writeFileSync(path.join(programs, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
-            }
-            await options.seed?.(server.databasePath);
             await server.boot();
         } catch (error) {
             await server.dispose();
@@ -264,6 +306,8 @@ export class ContractServer {
                     PATH: `${path.join(this.dataDir, "bin")}:${process.env.PATH ?? ""}`,
                     HOME: this.dataDir,
                     TMPDIR: os.tmpdir(),
+                    // Empty means UTC to the runtime and "not set" to the server. Without it, the host's zone counts.
+                    TZ: "",
                     NODE_ENV: "production",
                     HTTP_PROXY: proxy,
                     HTTPS_PROXY: proxy,
@@ -288,6 +332,23 @@ export class ContractServer {
             "the server did not start",
             60_000
         );
+    }
+
+    /**
+     * Logs in a second account. The product has one, but every row has an owner that the server checks.
+     */
+    async connectOtherAccount() {
+        const password = await Bun.password.hash(credentials.password, {
+            algorithm: "argon2id",
+            memoryCost: 8,
+            timeCost: 1,
+        });
+        const database = new Database(this.databasePath, { strict: true });
+        database.run("INSERT INTO user (username, password, active) VALUES (?, ?, 1)", [otherUsername, password]);
+        database.close();
+        const client = await this.connect();
+        await client.login(otherUsername);
+        return client;
     }
 
     async connect(headers?: Record<string, string>) {

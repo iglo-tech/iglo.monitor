@@ -99,8 +99,10 @@ describe("login", () => {
     test("returns a token and sends the dashboard state before the reply", async () => {
         const client = await server.connect();
         const mark = client.mark();
-        const reply = await client.request("login", { ...credentials, username: ` ${credentials.username} ` });
-        const before = client.since(mark);
+        const { reply, before } = await client.exchange("login", {
+            ...credentials,
+            username: ` ${credentials.username} `,
+        });
         expect(reply).toEqual({ ok: true, token: expect.any(String) });
 
         const claims: unknown = JSON.parse(
@@ -172,9 +174,19 @@ describe("login", () => {
         const first = await server.connect();
         const token = await first.login();
         const second = await server.connect();
-        const mark = second.mark();
-        expect(await second.request("loginByToken", token)).toEqual({ ok: true });
-        expect(second.since(mark, "monitorList")).toHaveLength(1);
+        const { reply, before } = await second.exchange("loginByToken", token);
+        expect(reply).toEqual({ ok: true });
+        expect(before.map(({ event }) => event).sort()).toEqual([
+            "apiKeyList",
+            "dockerHostList",
+            "info",
+            "maintenanceList",
+            "monitorList",
+            "monitorTypeList",
+            "notificationList",
+            "proxyList",
+            "remoteBrowserList",
+        ]);
         expect(await second.request("twoFAStatus")).toEqual({ ok: true, status: false });
 
         expect(await first.request("logout")).toBeUndefined();

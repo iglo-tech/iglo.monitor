@@ -1,0 +1,2 @@
+test/integration-test/contracts
+test/integration-test/source-server

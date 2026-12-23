@@ -40,6 +40,8 @@ function stable(text: string) {
         .replaceAll(/\d{4}-\d\d-\d\dT\d\d(:|%3A)\d\d\1\d\d\.\d{3}Z/g, "<ISO time>")
         .replaceAll(/\d{4}-\d\d-\d\d( |\+|%20)\d\d(:|%3A)\d\d\2\d\d\.\d{3}/g, "<UTC time>")
         .replaceAll(/\d{4}-\d\d-\d\d( |\+|%20)\d\d(:|%3A)\d\d\2\d\d/g, "<local time>")
+        .replaceAll(/("duration": ?)\d+(?=, ?"retries")/g, '$1"<duration>"')
+        .replaceAll(/("Downtime Duration", ?"value": ?")\d+s(?=")/g, "$1<duration>")
         .replace(/(random_id=)\d+/, "$1<random>")
         .replaceAll(/\b1[789]\d{11}\b/g, "<milliseconds>")
         .replaceAll(/\b1[789]\d{8}\b/g, (seconds) => {
@@ -136,6 +138,11 @@ describe("the requests for a test message, a down alert and an up alert", () => 
         test(name, async () => {
             server.outbound.respond = answer ?? (() => Response.json({ ok: true, success: true, code: 200 }));
             const { tested, isDelivered, sent } = await deliver(name, config);
+            if (name === "matrix") {
+                // A homeserver drops a message whose transaction ID it has seen.
+                const ids = [sent.test, sent.down, sent.up].map(([{ url }]) => url.split("/").at(-1));
+                expect(new Set(ids).size).toBe(3);
+            }
             expect(tested).toEqual({ ok: true, msg: expect.anything() });
             expect(isDelivered).toBe(true);
             expect({

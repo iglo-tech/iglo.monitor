@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ContractServer, credentials, projectRoot, record, string } from "./harness";
 import type { Fields } from "./harness";
-import { monitorPayload } from "./payloads";
+import { manualMaintenance, monitorPayload } from "./payloads";
 
 setDefaultTimeout(60_000);
 
@@ -32,7 +32,7 @@ function schema(server: ContractServer) {
             );
             const keys = server
                 .query(`PRAGMA foreign_key_list("${table}")`)
-                .map((key) => `${key.from} -> ${key.table}.${key.to ?? "id"} on delete ${key.on_delete}`)
+                .map((key) => `${key.from} -> ${key.table}.${key.to ?? "id"} on update ${key.on_update} on delete ${key.on_delete}`)
                 .sort();
             const indexes = server
                 .query(`PRAGMA index_list("${table}")`)
@@ -303,6 +303,78 @@ describe("an Uptime Kuma database", () => {
                 await server.dispose();
             }
         });
+    }
+});
+
+/** Makes every write of one kind to a table fail, until the trigger is dropped. */
+const failOn = (change: "INSERT" | "UPDATE" | "DELETE", table: string) =>
+    `CREATE TRIGGER contract_failure BEFORE ${change} ON ${table} BEGIN SELECT RAISE(ABORT, 'injected failure'); END`;
+const dropFailure = "DROP TRIGGER contract_failure";
+
+test("an upgrade that fails halfway leaves the data as it was, and works on the next start", async () => {
+    const server = await ContractServer.prepare({ seed: (databasePath) => seed(databasePath, "2.4") });
+    try {
+        const config = () => server.query("SELECT config FROM notification WHERE id = 1");
+        const before = config();
+        // Upgrade 003 changes the configurations first, then these rows, and drops the columns last.
+        write(server.databasePath, (database) => database.run(failOn("UPDATE", "monitor_notification")));
+        expect(await server.boot().then(() => "started", String)).toContain("The server exited with 1");
+        expect(version(server)).toBe("2");
+        expect(config()).toEqual(before);
+        expect(server.query("SELECT resend_interval FROM monitor WHERE id = 1")).toEqual([{ resend_interval: 3 }]);
+
+        write(server.databasePath, (database) => database.run(dropFailure));
+        await server.boot();
+        expect(version(server)).toBe("4");
+        expect(record(JSON.parse(string(config()[0].config)))).toMatchObject({ resendInterval: 5 });
+        expect(server.row("SELECT * FROM monitor WHERE id = 1")).not.toHaveProperty("resend_interval");
+    } finally {
+        await server.dispose();
+    }
+});
+
+test("a change that fails halfway stores nothing", async () => {
+    const { server, client } = await ContractServer.startWithAdmin();
+    try {
+        for (const pushToken of ["first", "second"]) {
+            await client.request("add", monitorPayload({ type: "push", pushToken, interval: 3600 }));
+            await fetch(`${server.url}/api/push/${pushToken}`);
+        }
+        await client.request("add", monitorPayload({ type: "push", pushToken: "silent", interval: 3600 }));
+        const first = { monitors: [{ id: 1 }] };
+        const second = { monitors: [{ id: 2 }] };
+        await client.request("addMaintenance", { ...manualMaintenance, active: false }, first);
+
+        const failed = { ok: false, msg: expect.stringContaining("injected failure") };
+        const ask =
+            (event: string, ...args: Array<unknown>) =>
+            async () => {
+                expect(await client.request(event, ...args)).toEqual(failed);
+            };
+        const edited = { ...manualMaintenance, id: 1, title: "Edited" };
+        const cases: Array<[string, () => Promise<void>]> = [
+            [failOn("INSERT", "monitor_maintenance"), ask("addMaintenance", manualMaintenance, second)],
+            [failOn("INSERT", "monitor_maintenance"), ask("editMaintenance", edited, second)],
+            [failOn("INSERT", "monitor_maintenance"), ask("addMonitorMaintenance", 1, second.monitors)],
+            [failOn("DELETE", "stat_daily"), ask("clearHeartbeats", 1)],
+            [failOn("DELETE", "stat_daily"), ask("clearStatistics")],
+            [
+                failOn("INSERT", "stat_daily"),
+ async () => { const { ok } = await fetch(`${server.url}/api/push/silent`); expect(ok).toBe(false); },
+            ],
+        ];
+        const stored = server.dump();
+        for (const [failure, change] of cases) {
+            write(server.databasePath, (database) => database.run(failure));
+            await change();
+            write(server.databasePath, (database) => database.run(dropFailure));
+            expect({ failure, stored: server.dump() }).toEqual({ failure, stored });
+        }
+        // The server is still able to write.
+        expect(await client.request("clearStatistics")).toEqual({ ok: true });
+        expect(server.query("SELECT * FROM heartbeat")).toEqual([]);
+    } finally {
+        await server.dispose();
     }
 });
 

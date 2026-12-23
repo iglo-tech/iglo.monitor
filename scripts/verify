@@ -210,6 +210,7 @@ binary_tests() {
     binary_status=0
     CI=true IGLO_MONITOR_BINARY="$binary" "$bun" run test:notification-provider-binary || binary_status=1
     CI=true IGLO_MONITOR_BINARY="$binary" "$bun" run test:auth-security-binary "$timing_ignore" || binary_status=1
+    IGLO_MONITOR_BINARY="$binary" "$bun" run test:contracts-binary || binary_status=1
     return "$binary_status"
 }
 
@@ -227,6 +228,9 @@ if [ "$mode" = changed ]; then
         timed "rate-limit tests (server or rate limiter changed)" "$bun" scripts/test/run-backend.ts serial
     else
         timed "rate-limit tests (alone) if changed since $base" "$bun" scripts/test/run-backend.ts serial --changed="$base"
+    fi
+    if [ -n "$(git diff --name-only "$base" -- src/server src/db src/util)" ]; then
+        echo "verify: server code changed: run \`bun run test:contracts\` too (it starts a separate process, so --changed cannot select it)"
     fi
     echo ""
     echo "verify: changed checks passed in $(($(now) - started))s (run scripts/verify --full before pushing)"

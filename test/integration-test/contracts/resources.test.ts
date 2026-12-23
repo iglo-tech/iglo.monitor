@@ -15,12 +15,20 @@ const saved = { ok: true, msg: "Saved.", msgi18n: true };
 const deleted = { ok: true, msg: "successDeleted", msgi18n: true };
 const sqlDate = expect.stringMatching(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
 
+type Exchange = Awaited<ReturnType<Client["exchange"]>>;
+
 /** Runs an action and returns its reply with the list event that it causes in every session of the user. */
-async function withList<T>(name: string, action: () => Promise<T>) {
-    const mark = client.mark();
+async function withList(
+    name: string,
+    action: () => Promise<Exchange>,
+    order: "list first" | "reply first" = "list first"
+) {
     const secondMark = secondSession.mark();
-    const reply = record(await action());
-    const [list] = await client.next(mark, name);
+    const { reply: value, before, position } = await action();
+    const reply = record(value);
+    const early = before.filter(({ event }) => event === name);
+    expect(early).toHaveLength(order === "list first" ? 1 : 0);
+    const [list] = early[0]?.args ?? (await client.next(position, name));
     expect(await secondSession.next(secondMark, name)).toEqual([list]);
     return { reply, list };
 }
@@ -107,7 +115,7 @@ describe("settings", () => {
 describe("notifications", () => {
     test("are saved, changed and deleted, with their list sent each time", async () => {
         const config = { name: "Hook", type: "webhook", webhookURL: "https://hook.test/", isDefault: true };
-        const created = await withList("notificationList", () => client.request("addNotification", config, null));
+        const created = await withList("notificationList", () => client.exchange("addNotification", config, null));
         const id = number(created.reply.id);
         expect(created.reply).toEqual({ ...saved, id });
         const row = {
@@ -122,7 +130,7 @@ describe("notifications", () => {
         expect(server.query("SELECT * FROM notification")).toEqual([{ ...row, active: 1 }]);
 
         const changed = { ...config, name: "Changed", isDefault: false, resendInterval: "15" };
-        const edited = await withList("notificationList", () => client.request("addNotification", changed, id));
+        const edited = await withList("notificationList", () => client.exchange("addNotification", changed, id));
         expect(edited.reply).toEqual({ ...saved, id });
         expect(edited.list).toEqual([
             {
@@ -134,7 +142,7 @@ describe("notifications", () => {
             },
         ]);
 
-        const removed = await withList("notificationList", () => client.request("deleteNotification", id));
+        const removed = await withList("notificationList", () => client.exchange("deleteNotification", id));
         expect(removed).toEqual({ reply: deleted, list: [] });
         expect(server.query("SELECT * FROM notification")).toEqual([]);
     });
@@ -199,7 +207,7 @@ describe("proxies, Docker hosts and remote browsers", () => {
     test("a proxy is saved, made the default, applied to monitors and deleted", async () => {
         const values = { protocol: "http", host: "proxy.test", port: 8080, auth: true, username: "u", password: "p" };
         const first = await withList("proxyList", () =>
-            client.request("addProxy", { ...values, active: true, default: true }, null)
+            client.exchange("addProxy", { ...values, active: true, default: true }, null)
         );
         const firstID = number(first.reply.id);
         expect(first.reply).toEqual({ ...saved, id: firstID });
@@ -207,7 +215,7 @@ describe("proxies, Docker hosts and remote browsers", () => {
 
         const mark = client.mark();
         const second = await withList("proxyList", () =>
-            client.request(
+            client.exchange(
                 "addProxy",
                 { ...values, auth: false, active: true, default: true, applyExisting: true },
                 null
@@ -222,11 +230,11 @@ describe("proxies, Docker hosts and remote browsers", () => {
         ]);
 
         const edited = await withList("proxyList", () =>
-            client.request("addProxy", { ...values, host: "changed.test", active: true, default: false }, firstID)
+            client.exchange("addProxy", { ...values, host: "changed.test", active: true, default: false }, firstID)
         );
         expect(edited.list).toMatchObject([{ id: firstID, host: "changed.test" }, { id: secondID }]);
 
-        const removed = await withList("proxyList", () => client.request("deleteProxy", secondID));
+        const removed = await withList("proxyList", () => client.exchange("deleteProxy", secondID));
         expect(removed.reply).toEqual(deleted);
         expect(removed.list).toMatchObject([{ id: firstID }]);
         expect(server.query("SELECT proxy_id FROM monitor")).toEqual([{ proxy_id: null }]);
@@ -237,11 +245,11 @@ describe("proxies, Docker hosts and remote browsers", () => {
 
     test("a Docker host is saved, changed, deleted and tested", async () => {
         const values = { name: "Host", dockerType: "tcp", dockerDaemon: "tcp://docker.test:2375" };
-        const created = await withList("dockerHostList", () => client.request("addDockerHost", values, null));
+        const created = await withList("dockerHostList", () => client.exchange("addDockerHost", values, null));
         const id = number(created.reply.id);
         expect(created).toEqual({ reply: { ...saved, id }, list: [{ id, userID: 1, ...values }] });
         const changed = { ...values, name: "Changed" };
-        expect((await withList("dockerHostList", () => client.request("addDockerHost", changed, id))).list).toEqual([
+        expect((await withList("dockerHostList", () => client.exchange("addDockerHost", changed, id))).list).toEqual([
             { id, userID: 1, ...changed },
         ]);
 
@@ -269,7 +277,7 @@ describe("proxies, Docker hosts and remote browsers", () => {
         });
         await daemon.stop(true);
 
-        const removed = await withList("dockerHostList", () => client.request("deleteDockerHost", id));
+        const removed = await withList("dockerHostList", () => client.exchange("deleteDockerHost", id));
         expect(removed).toEqual({ reply: deleted, list: [] });
         const missing = { ok: false, msg: "docker host not found" };
         expect(await client.request("deleteDockerHost", id)).toEqual(missing);
@@ -278,14 +286,14 @@ describe("proxies, Docker hosts and remote browsers", () => {
 
     test("a remote browser is saved, changed and deleted", async () => {
         const values = { name: "Browser", url: "ws://browser.test" };
-        const created = await withList("remoteBrowserList", () => client.request("addRemoteBrowser", values, null));
+        const created = await withList("remoteBrowserList", () => client.exchange("addRemoteBrowser", values, null));
         const id = number(created.reply.id);
         expect(created).toEqual({ reply: { ...saved, id }, list: [{ id, ...values }] });
         const changed = { ...values, name: "Changed" };
         expect(
-            (await withList("remoteBrowserList", () => client.request("addRemoteBrowser", changed, id))).list
+            (await withList("remoteBrowserList", () => client.exchange("addRemoteBrowser", changed, id))).list
         ).toEqual([{ id, ...changed }]);
-        const removed = await withList("remoteBrowserList", () => client.request("deleteRemoteBrowser", id));
+        const removed = await withList("remoteBrowserList", () => client.exchange("deleteRemoteBrowser", id));
         expect(removed).toEqual({ reply: deleted, list: [] });
         expect(await client.request("deleteRemoteBrowser", id)).toEqual({ ok: false, msg: "Remote Browser not found" });
         expect(await client.request("addRemoteBrowser", values, id)).toEqual({
@@ -297,7 +305,7 @@ describe("proxies, Docker hosts and remote browsers", () => {
 
 test("an API key is shown once, stored as a hash, and can be disabled, enabled and deleted", async () => {
     const values = { name: "Key", active: true, expires: "2999-01-01 00:00:00" };
-    const created = await withList("apiKeyList", () => client.request("addAPIKey", values));
+    const created = await withList("apiKeyList", () => client.exchange("addAPIKey", values));
     const keyID = number(created.reply.keyID);
     expect(created.reply).toEqual({
         ok: true,
@@ -312,23 +320,23 @@ test("an API key is shown once, stored as a hash, and can be disabled, enabled a
     const [, clearKey] = string(created.reply.key).split("_");
     expect(await Bun.password.verify(clearKey, hash)).toBe(true);
 
-    const disabled = await withList("apiKeyList", () => client.request("disableAPIKey", keyID));
+    const disabled = await withList("apiKeyList", () => client.exchange("disableAPIKey", keyID), "reply first");
     expect(disabled).toEqual({
         reply: { ok: true, msg: "successDisabled", msgi18n: true },
         list: [{ ...listed, active: 0, status: "inactive" }],
     });
-    const enabled = await withList("apiKeyList", () => client.request("enableAPIKey", keyID));
+    const enabled = await withList("apiKeyList", () => client.exchange("enableAPIKey", keyID), "reply first");
     expect(enabled).toEqual({
         reply: { ok: true, msg: "successEnabled", msgi18n: true },
         list: [{ ...listed, active: 1, status: "active" }],
     });
 
     const expired = record(await client.request("addAPIKey", { ...values, expires: "2001-01-01 00:00:00" }));
-    const all = await withList("apiKeyList", () => client.request("getAPIKeyList"));
+    const all = await withList("apiKeyList", () => client.exchange("getAPIKeyList"));
     expect(all.reply).toEqual({ ok: true });
     expect(all.list).toMatchObject([{ status: "active" }, { id: expired.keyID, status: "expired" }]);
 
-    const removed = await withList("apiKeyList", () => client.request("deleteAPIKey", keyID));
+    const removed = await withList("apiKeyList", () => client.exchange("deleteAPIKey", keyID), "reply first");
     expect(removed.reply).toEqual(deleted);
     expect(removed.list).toMatchObject([{ id: expired.keyID }]);
     expect(server.query("SELECT id FROM api_key")).toEqual([{ id: number(expired.keyID) }]);

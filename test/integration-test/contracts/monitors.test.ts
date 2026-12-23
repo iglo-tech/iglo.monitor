@@ -206,12 +206,11 @@ describe("every monitor field", () => {
     let id: number;
 
     test("survives add and is returned by getMonitor and the list event", async () => {
-        const mark = client.mark();
         const fields = everyField(1);
-        id = await add(fields);
+        const { reply, before } = await client.exchange("add", monitorPayload({ active: false, ...fields }));
+        id = number(record(reply).monitorID);
         const expected = { ...derived, ...fields, id, path: [fields.name], pathName: fields.name };
-        const [list] = await client.next(mark, "updateMonitorIntoList");
-        expect(list).toEqual({ [id]: expected });
+        expect(before).toEqual([{ event: "updateMonitorIntoList", args: [{ [id]: expected }] }]);
         expect(await get(id)).toEqual({ ...expected, ...withoutName });
         expect(server.query("SELECT * FROM monitor WHERE id = ?", id)).toMatchSnapshot(
             [{ created_date: expect.any(String) }],
@@ -229,9 +228,9 @@ describe("every monitor field", () => {
     });
 
     test("changes with editMonitor", async () => {
-        const mark = client.mark();
         const fields = everyField(2);
-        expect(await client.request("editMonitor", { ...fields, id })).toEqual({ ...saved, monitorID: id });
+        const { reply, before } = await client.exchange("editMonitor", { ...fields, id });
+        expect(reply).toEqual({ ...saved, monitorID: id });
         const expected = {
             ...derived,
             ...fields,
@@ -240,8 +239,7 @@ describe("every monitor field", () => {
             path: [fields.name],
             pathName: fields.name,
         };
-        const [list] = await client.next(mark, "updateMonitorIntoList");
-        expect(list).toEqual({ [id]: expected });
+        expect(before).toEqual([{ event: "updateMonitorIntoList", args: [{ [id]: expected }] }]);
         expect(await get(id)).toEqual({ ...expected, ...withoutName });
         expect(server.query("SELECT * FROM monitor WHERE id = ?", id)).toMatchSnapshot(
             [{ created_date: expect.any(String) }],

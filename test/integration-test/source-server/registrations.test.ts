@@ -1,0 +1,33 @@
+import { expect, setDefaultTimeout, test } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { openEvents, sessionEvents } from "@/../test/integration-test/contracts/events";
+import { ContractServer } from "@/../test/integration-test/contracts/harness";
+
+setDefaultTimeout(60_000);
+
+// A client cannot see a second listener of an event without a reply, or of one that repeats a harmless write.
+// This check looks inside the server, so it is not part of the contract suite.
+test("a socket gets one listener for every event, also after a login", async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-registrations-"));
+    const file = path.join(directory, "registrations");
+    const { server } = await ContractServer.startWithAdmin({
+        env: {
+            BUN_OPTIONS: `--preload=${path.join(import.meta.dirname, "preload-registrations.ts")}`,
+            TEST_REGISTRATIONS: file,
+        },
+    });
+    try {
+        const sockets = new Map<string, Array<string>>();
+        for (const line of fs.readFileSync(file, "utf8").trim().split("\n")) {
+            const [id, event] = line.split(" ");
+            sockets.set(id, [...(sockets.get(id) ?? []), event].sort());
+        }
+        const expected = [...Object.keys(sessionEvents), ...openEvents, "disconnect"].sort();
+        expect([...sockets.values()]).toEqual([expected]);
+    } finally {
+        await server.dispose();
+        fs.rmSync(directory, { recursive: true, force: true });
+    }
+});

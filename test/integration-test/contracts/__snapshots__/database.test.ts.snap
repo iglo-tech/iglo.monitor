@@ -14,7 +14,7 @@ exports[`a fresh kuma.db has the pinned tables, columns, keys and indexes 1`] = 
     ],
     "indexes": [],
     "keys": [
-      "user_id -> user.id on delete CASCADE",
+      "user_id -> user.id on update CASCADE on delete CASCADE",
     ],
   },
   "docker_host": {
@@ -63,7 +63,7 @@ exports[`a fresh kuma.db has the pinned tables, columns, keys and indexes 1`] = 
       "monitor_time_index (monitor_id, time)",
     ],
     "keys": [
-      "monitor_id -> monitor.id on delete CASCADE",
+      "monitor_id -> monitor.id on update CASCADE on delete CASCADE",
     ],
   },
   "maintenance": {
@@ -92,7 +92,7 @@ exports[`a fresh kuma.db has the pinned tables, columns, keys and indexes 1`] = 
       "manual_active (strategy, active)",
     ],
     "keys": [
-      "user_id -> user.id on delete SET NULL",
+      "user_id -> user.id on update CASCADE on delete SET NULL",
     ],
   },
   "monitor": {
@@ -212,11 +212,11 @@ exports[`a fresh kuma.db has the pinned tables, columns, keys and indexes 1`] = 
       "monitor_remote_browser_index (remote_browser)",
     ],
     "keys": [
-      "docker_host -> docker_host.id on delete NO ACTION",
-      "parent -> monitor.id on delete SET NULL",
-      "proxy_id -> proxy.id on delete NO ACTION",
-      "remote_browser -> remote_browser.id on delete NO ACTION",
-      "user_id -> user.id on delete SET NULL",
+      "docker_host -> docker_host.id on update NO ACTION on delete NO ACTION",
+      "parent -> monitor.id on update CASCADE on delete SET NULL",
+      "proxy_id -> proxy.id on update NO ACTION on delete NO ACTION",
+      "remote_browser -> remote_browser.id on update NO ACTION on delete NO ACTION",
+      "user_id -> user.id on update CASCADE on delete SET NULL",
     ],
   },
   "monitor_maintenance": {
@@ -230,8 +230,8 @@ exports[`a fresh kuma.db has the pinned tables, columns, keys and indexes 1`] = 
       "monitor_id_index (monitor_id)",
     ],
     "keys": [
-      "maintenance_id -> maintenance.id on delete CASCADE",
-      "monitor_id -> monitor.id on delete CASCADE",
+      "maintenance_id -> maintenance.id on update CASCADE on delete CASCADE",
+      "monitor_id -> monitor.id on update CASCADE on delete CASCADE",
     ],
   },
   "monitor_notification": {
@@ -246,8 +246,8 @@ exports[`a fresh kuma.db has the pinned tables, columns, keys and indexes 1`] = 
       "monitor_notification_index (monitor_id, notification_id)",
     ],
     "keys": [
-      "monitor_id -> monitor.id on delete CASCADE",
-      "notification_id -> notification.id on delete CASCADE",
+      "monitor_id -> monitor.id on update CASCADE on delete CASCADE",
+      "notification_id -> notification.id on update CASCADE on delete CASCADE",
     ],
   },
   "monitor_tag": {
@@ -259,8 +259,8 @@ exports[`a fresh kuma.db has the pinned tables, columns, keys and indexes 1`] = 
     ],
     "indexes": [],
     "keys": [
-      "monitor_id -> monitor.id on delete CASCADE",
-      "tag_id -> tag.id on delete CASCADE",
+      "monitor_id -> monitor.id on update CASCADE on delete CASCADE",
+      "tag_id -> tag.id on update CASCADE on delete CASCADE",
     ],
   },
   "monitor_tls_info": {
@@ -271,7 +271,7 @@ exports[`a fresh kuma.db has the pinned tables, columns, keys and indexes 1`] = 
     ],
     "indexes": [],
     "keys": [
-      "monitor_id -> monitor.id on delete CASCADE",
+      "monitor_id -> monitor.id on update CASCADE on delete CASCADE",
     ],
   },
   "notification": {
@@ -364,7 +364,7 @@ exports[`a fresh kuma.db has the pinned tables, columns, keys and indexes 1`] = 
       "stat_daily_monitor_id_timestamp_unique (monitor_id, timestamp) unique",
     ],
     "keys": [
-      "monitor_id -> monitor.id on delete CASCADE",
+      "monitor_id -> monitor.id on update CASCADE on delete CASCADE",
     ],
   },
   "stat_hourly": {
@@ -383,7 +383,7 @@ exports[`a fresh kuma.db has the pinned tables, columns, keys and indexes 1`] = 
       "stat_hourly_monitor_id_timestamp_unique (monitor_id, timestamp) unique",
     ],
     "keys": [
-      "monitor_id -> monitor.id on delete CASCADE",
+      "monitor_id -> monitor.id on update CASCADE on delete CASCADE",
     ],
   },
   "stat_minutely": {
@@ -402,7 +402,7 @@ exports[`a fresh kuma.db has the pinned tables, columns, keys and indexes 1`] = 
       "stat_minutely_monitor_id_timestamp_unique (monitor_id, timestamp) unique",
     ],
     "keys": [
-      "monitor_id -> monitor.id on delete CASCADE",
+      "monitor_id -> monitor.id on update CASCADE on delete CASCADE",
     ],
   },
   "tag": {

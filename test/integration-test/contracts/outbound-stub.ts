@@ -16,11 +16,14 @@ export type OutboundRequest = {
     body: string;
 };
 
+const updateCheck = "https://api.github.com/repos/iglo-tech/iglo.monitor/releases/latest";
+
 type Tunnel = { upstream: Promise<Socket> | null };
 
 /**
  * Stands in for the internet. The server under test gets it as its HTTP(S) proxy, so every outbound
- * request, whatever its host, ends here and is recorded. No test reaches a real service.
+ * request, whatever its host, ends here. No test reaches a real service. All requests are recorded but
+ * the update check, which the server sends at a time of its own.
  */
 export class OutboundStub {
     readonly requests: Array<OutboundRequest> = [];
@@ -57,6 +60,9 @@ export class OutboundStub {
     }
 
     async #record(request: Request) {
+        if (request.url === updateCheck) {
+            return new Response("", { status: 404 });
+        }
         const recorded = {
             method: request.method,
             url: request.url,
