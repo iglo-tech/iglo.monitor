@@ -51,7 +51,10 @@ function belongsToTests(file: string) {
     );
 }
 
-/** Whether the code has a name or a string `CI`, such as `process.env.CI`, `const { CI }` or `env["CI"]`. */
+/**
+ * Whether the code has a name or a string `CI`, such as `process.env.CI`, `const { CI }` or `env["CI"]`.
+ * Only test files are checked, not the modules that they import.
+ */
 function mentionsCI(file: string) {
     const source = readFileSync(path.join(root, file), "utf8");
     const visit = (node: ts.Node): boolean =>
@@ -172,7 +175,7 @@ for (const file of files.filter((name) => !group(name))) {
 for (const file of files.filter((name) => group(name) !== "docker")) {
     if (mentionsCI(file)) {
         problems.push(
-            `${file}: do not use the CI variable. The gate always sets it, so the test could be skipped for good.`
+            `${file}: do not use the CI variable (any name or exact string "CI" counts). The gate always sets it, so the test could be skipped for good.`
         );
     }
 }

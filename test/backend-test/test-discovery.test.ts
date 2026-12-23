@@ -83,7 +83,9 @@ test.each([
         write(`test/backend-test/a.test.${extension}`, content);
         const { exitCode, stderr } = runBackend();
         expect(exitCode).toBe(1);
-        expect(stderr).toContain(`test/backend-test/a.test.${extension}: do not use the CI variable.`);
+        expect(stderr).toContain(
+            `test/backend-test/a.test.${extension}: do not use the CI variable (any name or exact string "CI" counts).`
+        );
     },
     30_000
 );

@@ -564,6 +564,8 @@ beforeAll(async () => {
     }
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-monitor-lifecycle-"));
     fs.mkdirSync(path.join(dataDir, "bin"));
+    // The server would use the Chromium of the host instead of a broken link.
+    fs.accessSync(chromium.executablePath(), fs.constants.X_OK);
     fs.symlinkSync(chromium.executablePath(), path.join(dataDir, "bin", browserExecutable));
     targetServer = startTargetServer();
     await listen(targetServer);
