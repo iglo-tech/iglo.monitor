@@ -158,6 +158,18 @@ const windowOf = (day: string, nextDay: string) => ({
     endDate: `2027-${nextDay}T01:15:00.000Z`,
 });
 
+test("a stored window that ends at its start time still lasts a day", async () => {
+    const maintenance = await runMaintenance("2027-01-10T10:30:00Z", {
+        strategy: "recurring-weekday",
+        weekdays: "[0]",
+        start_time: "10:00",
+        end_time: "10:00",
+    });
+    expect(await maintenance.getStatus(server)).toBe("under-maintenance");
+    const { timeslotList } = await maintenance.toJSON(server);
+    expect(timeslotList[0]).toEqual({ startDate: "2027-01-10T10:00:00.000Z", endDate: "2027-01-11T10:00:00.000Z" });
+});
+
 describe("a window that ends in the hour that the clock skips", () => {
     const { TZ: originalHost } = process.env;
 
