@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { describe, test, expect, beforeAll, afterAll, spyOn } from "bun:test";
 import DomainExpiry from "@/server/model/domain_expiry";
-import mockWebhook from "./notification-providers/mock-webhook";
+import startMockWebhook from "./notification-providers/mock-webhook";
 import TestDB from "../mock-testdb";
 import { Settings } from "@/server/settings";
 import dayjs from "dayjs";
@@ -224,28 +224,32 @@ describe("Domain Expiry", () => {
 
     test("sendNotifications() triggers notification for expiring domain", async () => {
         await DomainExpiry.findByName("google.com", testDb.store);
-        const hook = {
-            port: 3010,
-            url: "capture",
-        };
         const manyDays = 3650;
         await settings.set("domainExpiryNotifyDays", [manyDays], "general");
-        const notif = testDb.store.hydrateModel("notification", {
-            config: JSON.stringify({
-                type: "webhook",
-                httpMethod: "post",
-                webhookContentType: "json",
-                webhookURL: `http://127.0.0.1:${hook.port}/${hook.url}`,
-            }),
-            active: 1,
-            user_id: 1,
-            name: "Testhook",
-        });
-        const [, data] = await Promise.all([
-            DomainExpiry.sendNotifications(providerRegistry, settings, testDb.store, "google.com", [notif]),
-            mockWebhook(hook.port, hook.url),
-        ]);
-        expect(data.msg).toMatch(/will expire in/);
+        const hook = startMockWebhook();
+        try {
+            const notif = testDb.store.hydrateModel("notification", {
+                config: JSON.stringify({
+                    type: "webhook",
+                    httpMethod: "post",
+                    webhookContentType: "json",
+                    webhookURL: hook.url,
+                }),
+                active: 1,
+                user_id: 1,
+                name: "Testhook",
+            });
+            await DomainExpiry.sendNotifications(providerRegistry, settings, testDb.store, "google.com", [notif]);
+            expect(hook.requests).toEqual([
+                {
+                    method: "POST",
+                    path: "/capture",
+                    body: expect.objectContaining({ msg: expect.stringMatching(/will expire in/) }),
+                },
+            ]);
+        } finally {
+            await hook.stop();
+        }
     });
 
     test("sendNotifications() handles domain with null expiry without sending NaN", async () => {
@@ -261,40 +265,22 @@ describe("Domain Expiry", () => {
             async () => mockDomain
         );
 
+        const hook = startMockWebhook();
         try {
-            const hook = {
-                port: 3012,
-                url: "should-not-be-called-null",
-            };
-
             const notif = {
                 name: "TestNullExpiry",
                 config: JSON.stringify({
                     type: "webhook",
                     httpMethod: "post",
                     webhookContentType: "json",
-                    webhookURL: `http://127.0.0.1:${hook.port}/${hook.url}`,
+                    webhookURL: hook.url,
                 }),
             };
 
-            // Race between sendNotifications and mockWebhook timeout
-            // If webhook is called, we fail. If it times out, we pass.
-            const result = await Promise.race([
-                DomainExpiry.sendNotifications(providerRegistry, settings, testDb.store, "test-null.com", [notif]),
-                mockWebhook(hook.port, hook.url, 500)
-                    .then(() => {
-                        throw new Error("Webhook was called but should not have been for null expiry");
-                    })
-                    .catch((e) => {
-                        if (e.reason === "Timeout") {
-                            return "timeout"; // Expected - webhook was not called
-                        }
-                        throw e;
-                    }),
-            ]);
-
-            expect(result === undefined || result === "timeout").toBeTruthy();
+            await DomainExpiry.sendNotifications(providerRegistry, settings, testDb.store, "test-null.com", [notif]);
+            expect(hook.requests).toEqual([]);
         } finally {
+            await hook.stop();
             findByDomainNameOrCreateSpy.mockRestore();
         }
     });
@@ -311,40 +297,24 @@ describe("Domain Expiry", () => {
             async () => mockDomain
         );
 
+        const hook = startMockWebhook();
         try {
-            const hook = {
-                port: 3013,
-                url: "should-not-be-called-undefined",
-            };
-
             const notif = {
                 name: "TestUndefinedExpiry",
                 config: JSON.stringify({
                     type: "webhook",
                     httpMethod: "post",
                     webhookContentType: "json",
-                    webhookURL: `http://127.0.0.1:${hook.port}/${hook.url}`,
+                    webhookURL: hook.url,
                 }),
             };
 
-            // Race between sendNotifications and mockWebhook timeout
-            // If webhook is called, we fail. If it times out, we pass.
-            const result = await Promise.race([
-                DomainExpiry.sendNotifications(providerRegistry, settings, testDb.store, "test-undefined.com", [notif]),
-                mockWebhook(hook.port, hook.url, 500)
-                    .then(() => {
-                        throw new Error("Webhook was called but should not have been for undefined expiry");
-                    })
-                    .catch((e) => {
-                        if (e.reason === "Timeout") {
-                            return "timeout"; // Expected - webhook was not called
-                        }
-                        throw e;
-                    }),
+            await DomainExpiry.sendNotifications(providerRegistry, settings, testDb.store, "test-undefined.com", [
+                notif,
             ]);
-
-            expect(result === undefined || result === "timeout").toBeTruthy();
+            expect(hook.requests).toEqual([]);
         } finally {
+            await hook.stop();
             findByDomainNameOrCreateSpy.mockRestore();
         }
     });

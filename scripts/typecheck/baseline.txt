@@ -371,7 +371,6 @@ test/backend-test/monitors/websocket.test.ts	0	nocheck
 test/backend-test/native-utils.test.ts	0	nocheck
 test/backend-test/notification-provider-loading.test.ts	0	nocheck
 test/backend-test/notification-provider-metadata.test.ts	0	nocheck
-test/backend-test/notification-providers/mock-webhook.ts	0	nocheck
 test/backend-test/notification-providers/notification-provider.test.ts	0	nocheck
 test/backend-test/oauth-client-credentials.test.ts	0	nocheck
 test/backend-test/optional-startup-integrations.test.ts	2
