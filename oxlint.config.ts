@@ -18,6 +18,9 @@ export default defineConfig({
         "no-empty": ["error", { allowEmptyCatch: true }],
         // Sanitizers and protocol parsers match control characters on purpose.
         "no-control-regex": "off",
+        // Type-aware lint reads tsconfig with strict off, so it calls assertions unnecessary that the strict
+        // typecheck ratchet requires. Turn it on again with strict (#120).
+        "typescript/no-unnecessary-type-assertion": "off",
         // There is no React here; the rule reads Vue composables (useX) as React hooks.
         "react/rules-of-hooks": "off",
     },

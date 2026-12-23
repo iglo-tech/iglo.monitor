@@ -17,11 +17,14 @@ information for the type-aware rules; it needs no Node executable when oxlint ru
   `@vue-ignore`, `@vue-skip`, and `@ts-ignore` anywhere in a `.vue` file.
 - `@ts-nocheck` is allowed by lint. The [typecheck ratchet](typecheck.md) stops new ones.
 
-## Rules that are off for good
+## Rules that are off
 
 Each has its reason beside it in `oxlint.config.ts`: `no-control-regex`, `react/rules-of-hooks`, and `no-console`
 under `scripts/` and `test/`. `no-empty` accepts an empty `catch` block. The preset allows explicit `any` in test
 files; this repository does not.
+
+`typescript/no-unnecessary-type-assertion` is off until `strict` is on (#120). Type-aware lint reads the tsconfig, where
+`strict` is still off, so it rejects assertions that the [strict ratchet](typecheck.md) requires.
 
 ## The baseline
 

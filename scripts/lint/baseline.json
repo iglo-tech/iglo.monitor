@@ -649,21 +649,6 @@
         "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
         "files": ["src/server/socket-handlers/monitor-socket-handler.ts"]
     },
-    "typescript/no-unnecessary-type-assertion": {
-        "reason": "temporary: type-aware lint reads tsconfig with strict off, so assertions that the strict ratchet needs look unnecessary; cleared once strict is on",
-        "files": [
-            "src/components/notifications/create-generic-notification-form.ts",
-            "src/server/monitor-http.ts",
-            "src/server/socket-handlers/auth-socket-handler.ts",
-            "src/server/socket-handlers/monitor-socket-handler.ts",
-            "src/server/sqlite-store.ts",
-            "src/server/webpush-vapid.ts",
-            "test/backend-test/import-boundaries.test.ts",
-            "test/backend-test/schema-upgrade-paths.test.ts",
-            "test/backend-test/sqlite-store.test.ts",
-            "test/e2e/specs/modal-focus.spec.ts"
-        ]
-    },
     "typescript/no-unsafe-argument": {
         "reason": "temporary: `any` flows through files still on @ts-nocheck or untyped contracts; the rewrite of each file types them (#110-#119)",
         "files": [
