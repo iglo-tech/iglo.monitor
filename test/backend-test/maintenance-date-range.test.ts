@@ -166,7 +166,7 @@ test("a stored window that ends at its start time still lasts a day", async () =
         end_time: "10:00",
     });
     expect(await maintenance.getStatus(server)).toBe("under-maintenance");
-    const { timeslotList } = await maintenance.toJSON(server);
+    const { timeslotList }: { timeslotList: Array<unknown> } = await maintenance.toJSON(server);
     expect(timeslotList[0]).toEqual({ startDate: "2027-01-10T10:00:00.000Z", endDate: "2027-01-11T10:00:00.000Z" });
 });
 
