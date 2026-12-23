@@ -183,6 +183,38 @@ function successfulBrowser(overrides = {}) {
     };
 }
 
+describe("Chromium executable", () => {
+    const originalPath = process.env.PATH;
+    let directory;
+    let executable;
+
+    beforeEach(() => {
+        directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-chromium-"));
+        executable = path.join(directory, "chromium");
+        fs.writeFileSync(executable, "#!/bin/sh\n", { mode: 0o755 });
+        process.env.PATH = directory;
+        chromium.launch.mockRejectedValue(new Error("not launched"));
+    });
+
+    afterEach(() => {
+        process.env.PATH = originalPath;
+        fs.rmSync(directory, { recursive: true, force: true });
+    });
+
+    test.skipIf(process.platform !== "linux").each([
+        ["found on PATH", ""],
+        ["named in the settings", "chromium"],
+    ])("launches a browser %s by the path of its file", async (_case, setting) => {
+        await expect(testChrome(setting)).rejects.toThrow("not launched");
+        expect(chromium.launch.mock.calls[0][0].executablePath).toBe(executable);
+    });
+
+    test.skipIf(process.platform !== "linux")("says that Chromium is missing for a name not on PATH", async () => {
+        await expect(testChrome("google-chrome")).rejects.toThrow("Chromium not found");
+        expect(chromium.launch).not.toHaveBeenCalled();
+    });
+});
+
 describe("real-browser monitor lifecycle", () => {
     test("two server registries do not share a remote browser owner", async () => {
         const secondStore = new StoreClass({ modelMapping: SQLITE_MODEL_MAPPING });
