@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import { UP, DOWN } from "@/constants";
 import Crypto from "crypto";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
@@ -51,7 +52,7 @@ class NextcloudTalk extends NotificationProvider {
                 return okMsg;
             }
 
-            throw new Error("Nextcloud Talk Error " + (result?.status ?? "Unknown"));
+            throw new DeliveryError("Nextcloud Talk Error " + (result?.status ?? "Unknown"));
         } catch (error) {
             this.throwGeneralAxiosError(error);
         }

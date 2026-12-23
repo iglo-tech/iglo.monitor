@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 
@@ -30,7 +31,7 @@ class SMSPlanet extends NotificationProvider {
 
             let response = await httpClient.post(url, data, config);
             if (!response.data?.messageId) {
-                throw new Error(response.data?.errorMsg ?? "SMSPlanet server did not respond with the expected result");
+                throw new DeliveryError("SMSPlanet server did not respond with the expected result", response.data);
             }
 
             return okMsg;

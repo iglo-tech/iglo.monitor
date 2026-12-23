@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 
@@ -70,8 +71,7 @@ class SMSEagle extends NotificationProvider {
                 let resp = await httpClient.get(url.toString(), config);
 
                 if (resp.data.indexOf("OK") === -1) {
-                    let error = `SMSEagle API returned error: ${resp.data}`;
-                    throw new Error(error);
+                    throw new DeliveryError("SMSEagle API returned an error", resp.data);
                 }
 
                 return okMsg;
@@ -126,9 +126,9 @@ class SMSEagle extends NotificationProvider {
 
                 if (resp.status !== 200 || queuedCount === 0) {
                     if (!resp.data.length) {
-                        throw new Error("SMSEagle API returned an empty response");
+                        throw new DeliveryError("SMSEagle API returned an empty response");
                     }
-                    throw new Error(`SMSEagle API returned error: ${JSON.stringify(resp.data)}`);
+                    throw new DeliveryError("SMSEagle API returned an error", resp.data);
                 }
 
                 if (unqueuedCount) {

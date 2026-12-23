@@ -638,6 +638,7 @@ describe("maintenance validation and timer lifecycle", () => {
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-maintenance-add-first-error-"));
         const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         const originalBeginForTest = runtimeStore.begin;
+        runtimeServer.getTimezone = async () => "UTC";
         await store.connect({
             sqlitePath: path.join(directory, "kuma.db"),
             templatePath: path.join(process.cwd(), "out/kuma.db"),
@@ -740,6 +741,7 @@ describe("maintenance validation and timer lifecycle", () => {
         const server = runtimeServer;
         const previousMaintenanceList = server.maintenanceList;
         const originalBeginForTest = runtimeStore.begin;
+        runtimeServer.getTimezone = async () => "UTC";
         await store.connect({
             sqlitePath: path.join(directory, "kuma.db"),
             templatePath: path.join(process.cwd(), "out/kuma.db"),

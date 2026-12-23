@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import { DOWN, UP } from "@/constants";
 import httpClient from "@/server/http-client";
@@ -32,7 +33,7 @@ class YZJ extends NotificationProvider {
 
             const result = await httpClient.post(url, params, config);
             if (!result.data?.success) {
-                throw new Error(result.data?.errmsg ?? "yzj's server did not respond with the expected result");
+                throw new DeliveryError("yzj's server did not respond with the expected result", result.data);
             }
             return okMsg;
         } catch (error) {

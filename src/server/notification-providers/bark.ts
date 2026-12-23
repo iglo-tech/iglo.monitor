@@ -9,6 +9,7 @@
 
 // bark is an APN bridge that sends notifications to Apple devices.
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import { DOWN, UP } from "@/constants";
 import httpClient from "@/server/http-client";
@@ -80,10 +81,10 @@ class Bark extends NotificationProvider {
      */
     checkResult(result) {
         if (result.status == null) {
-            throw new Error("Bark notification failed with invalid response!");
+            throw new DeliveryError("Bark notification failed with invalid response!");
         }
         if (result.status < 200 || result.status >= 300) {
-            throw new Error("Bark notification failed with status code " + result.status);
+            throw new DeliveryError("Bark notification failed with status code " + result.status);
         }
     }
 
