@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { UP } from "@/constants";
-import { targetOf } from "@/server/notifications/message";
+import { linkTo, targetOf } from "@/server/notifications/message";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { anySetting, defineProvider } from "@/server/notifications/provider";
 
@@ -14,6 +14,7 @@ export default defineProvider(
         const http = yield* OutgoingHttp;
         const { flashdutyIntegrationKey: key, flashdutySeverity: severity } = settings;
         const isUp = heartbeat?.status === UP;
+        const link = yield* linkTo(monitor);
         const title = heartbeat ? `iglo.monitor Monitor ${isUp ? "✅ Up" : "🔴 Down"}` : "iglo.monitor Alert";
         const check = monitor ? monitor.name : "https://flashcat.cloud";
         const status = isUp ? "Ok" : heartbeat && severity;
@@ -29,6 +30,7 @@ export default defineProvider(
                 labels: {
                     resource: monitor ? targetOf(monitor) : text,
                     check,
+                    ...(link !== undefined && { monitor_url: link }),
                     ...Object.fromEntries((monitor?.tags ?? []).map(({ name, value }) => [name, value])),
                 },
             },

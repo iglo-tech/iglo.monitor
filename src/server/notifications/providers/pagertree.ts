@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { DOWN, UP } from "@/constants";
+import { linkTo } from "@/server/notifications/message";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { anySetting, defineProvider } from "@/server/notifications/provider";
 
@@ -19,6 +20,7 @@ export default defineProvider(
         if (isUp && settings.pagertreeAutoResolve !== "resolve") {
             return "No action required";
         }
+        const link = yield* linkTo(monitor);
         const alertTitle = heartbeat?.status === DOWN ? `iglo.monitor Monitor "${monitor?.name}" is DOWN` : text;
         yield* http.post(
             settings.pagertreeIntegrationUrl,
@@ -27,7 +29,11 @@ export default defineProvider(
                 id: heartbeat?.monitorID || "iglo-monitor",
                 title: isUp ? null : alertTitle,
                 urgency: settings.pagertreeUrgency,
-                heartbeat,
+                // PagerTree has no field for a link. It shows this message as the description of the alert.
+                heartbeat:
+                    link !== undefined && !isUp
+                        ? { ...heartbeat, msg: [heartbeat?.msg, link].filter(Boolean).join("\n") }
+                        : heartbeat,
                 monitor,
             },
             { headers: { "Content-Type": "application/json" } }

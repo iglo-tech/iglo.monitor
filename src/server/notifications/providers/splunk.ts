@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { UP } from "@/constants";
 import { failWith } from "@/server/notifications/delivery-failed";
-import { targetOf } from "@/server/notifications/message";
+import { linkTo, targetOf } from "@/server/notifications/message";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { anySetting, answerOf, defineProvider } from "@/server/notifications/provider";
 
@@ -24,6 +24,7 @@ export default defineProvider(
         if (isUp && settings.splunkAutoResolve === "0") {
             return "No action required";
         }
+        const link = yield* linkTo(monitor);
         const title = heartbeat ? `iglo.monitor Monitor ${isUp ? "✅ Up" : "🔴 Down"}` : "iglo.monitor Alert";
         const target = monitor ? targetOf(monitor) : "iglo.monitor Test Button";
         const response = yield* http.post(
@@ -34,6 +35,8 @@ export default defineProvider(
                 entity_display_name: `iglo.monitor Alert: ${monitor?.name}`,
                 routing_key: settings.pagerdutyIntegrationKey,
                 entity_id: `iglo.monitor/${monitor?.id}`,
+                // An annotation with a URL and the title "Monitor".
+                ...(link !== undefined && { "vo_annotate.u.Monitor": link }),
             },
             { headers: { "Content-Type": "application/json" } }
         );
