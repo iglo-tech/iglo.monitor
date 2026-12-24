@@ -944,6 +944,15 @@ describe("a new timezone of the server", () => {
         expect(await nextStarts()).toEqual(["05:00"]);
     });
 
+    test("leaves jobs that read the timezone of the moment when they run", async () => {
+        await request("addMaintenance", { ...maintenance, strategy: "cron" });
+        await answer(server.setTimezone("Asia/Kolkata"));
+        const readTimezone = spyOn(server, "getTimezone");
+        await maintenances()[0].modelMeta.job?.trigger();
+        expect(readTimezone).toHaveBeenCalled();
+        readTimezone.mockRestore();
+    });
+
     test("ends with the stored one if two changes meet", async () => {
         await request("addMaintenance", morning);
         await answer(Promise.all([server.setTimezone("Asia/Kolkata"), server.setTimezone("Asia/Kathmandu")]));
