@@ -24,7 +24,10 @@ test("a monitor that is being paused does not start when its group resumes", asy
         const add = async (values: Fields) =>
             number(record(await client.request("add", monitorPayload(values))).monitorID);
         const group = await add({ type: "group", name: "Group" });
+        const mark = client.mark();
         const child = await add({ url: "http://target.test/", parent: group, interval: 3600 });
+        // Its first check still sends a request after the reply, and may do so late.
+        await client.next(mark, "heartbeat", ([beat]) => record(beat).monitorID === child);
         expect(await client.request("pauseMonitor", group)).toMatchObject(ok);
 
         fs.writeFileSync(hold, "");
