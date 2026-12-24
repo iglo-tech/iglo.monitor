@@ -69,6 +69,44 @@ Open **Maintenance** from the profile menu to create a maintenance window. Choos
 
 A monitor under maintenance reports maintenance status instead of its usual up/down status.
 
+## MySQL logins
+
+A MySQL account that uses `caching_sha2_password` (the default since MySQL 8.0) or `sha256_password` sends its password only over TLS, or encrypted with the public key of the server. This query, run by an administrator, shows what each account uses:
+
+```sql
+SELECT user, host, plugin FROM mysql.user;
+```
+
+With `caching_sha2_password`, the server remembers a successful login until it restarts or someone runs `FLUSH PRIVILEGES`. Until then, a monitor without TLS can work, and go down afterwards. Accounts with `mysql_native_password` are not affected.
+
+Add one of these options to the connection string of the monitor.
+
+**TLS with a verified certificate** is the safe way. If the monitor host trusts the authority that signed the certificate:
+
+```text
+mysql://user@db.example.com:3306/app?ssl={"verifyIdentity":true}
+```
+
+`verifyIdentity` checks that the certificate belongs to the host in the connection string. Without it, any certificate of a trusted authority is accepted.
+
+If you run your own certificate authority, add its certificate:
+
+```text
+mysql://user@db.example.com:3306/app?ssl={"verifyIdentity":true,"ca":"-----BEGIN CERTIFICATE-----\nMIID...\n-----END CERTIFICATE-----\n"}
+```
+
+It must be on one line, with `\n` for each line break and `%2B` for each `+`. This command prints it that way, and removes the null byte at the end of the files that MySQL creates:
+
+```bash
+tr -d '\000' < ca.pem | awk '{printf "%s\\n", $0}' | sed 's/+/%2B/g'
+```
+
+**The certificate that MySQL creates for itself** does not contain the host name, so `verifyIdentity` refuses it. Use `ssl={"ca":"..."}` without `verifyIdentity`, with the `ca.pem` from the data directory of that server. The server creates this authority for itself, so another server does not have a certificate from it.
+
+**Without TLS, with the key of the server:** `serverPublicKey="-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n"`. Use `public_key.pem` from the data directory of the server and the same command. This protects the password, but not the queries and their results.
+
+**Without TLS, with any key:** `allowPublicKeyRetrieval=true` accepts the key that the server sends without verifying it. Someone who can intercept the connection can send their own key and learn the password. Use it only on a network that you trust.
+
 ## API keys
 
 Create and manage keys in **Settings → API Keys**. Copy it when created and store it securely; the full value is not shown again. Keys can be disabled or deleted, and can have an expiry date. They currently authenticate no requests. Scoped agent authentication is tracked in [#83](https://github.com/iglo-tech/iglo.monitor/issues/83).

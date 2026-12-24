@@ -246,8 +246,8 @@ describe("MysqlMonitorType with a fake server", () => {
         );
         const values = { radiusPassword: "s3cret" };
         const message = await failure(`mysql://user@${address}/`, values);
-        expect(message).toContain("The safer fix is TLS: add ssl={}");
-        expect(message).toContain("allowPublicKeyRetrieval=true accepts the key of the server without verifying it");
+        expect(message).toContain("The safe way is TLS with a verified certificate");
+        expect(message).toContain("docs/operations.md#mysql-logins");
         expect(message).toContain("after a restart of the MySQL server");
         expect(message).not.toContain("s3cret");
         // Only the login packet: neither the request for the key nor a password follows.
@@ -256,6 +256,18 @@ describe("MysqlMonitorType with a fake server", () => {
             status: UP,
         });
         expect(password).toBe("s3cret\0");
+    });
+
+    test.each([
+        ["enableCleartextPlugin=1", "The `enableCleartextPlugin` option must be a boolean"],
+        ["allowPublicKeyRetrieval=1", "The `allowPublicKeyRetrieval` option must be a boolean"],
+        ["maxAllowedPacket=0", "maxAllowedPacket must be a positive integer"],
+        [
+            "allowPublicKeyRetrieval=true&enableCleartextPlugin=1",
+            "The `enableCleartextPlugin` option must be a boolean",
+        ],
+    ])("names an option with a value that the client refuses: %s", async (option, reason) => {
+        expect(await failure(`mysql://user:s3cret@127.0.0.1:1/?${option}`)).toContain(reason);
     });
 
     test("does not need the key of the server with TLS", async () => {

@@ -12,10 +12,12 @@ import { evaluateExpressionGroup } from "@/server/monitor-conditions/evaluator";
 
 const fullLoginNeedsTls =
     "The server asks for a full login, which needs TLS or the public key of the server. " +
-    "This can start after a restart of the MySQL server, because it then forgets earlier logins. A wrong password also leads here. " +
-    "The safer fix is TLS: add ssl={} to the connection string, such as mysql://user@host:3306/database?ssl={}. " +
-    'If the server uses its own certificate authority, add its certificate: ssl={"ca":"..."}. ' +
-    "Without TLS, the option allowPublicKeyRetrieval=true accepts the key of the server without verifying it.";
+    "This can start after a restart of the MySQL server. A wrong password also leads here. " +
+    "The safe way is TLS with a verified certificate. For the connection string, see " +
+    "https://github.com/iglo-tech/iglo.monitor/blob/main/docs/operations.md#mysql-logins";
+
+// These errors of the MySQL client name the option and the type of its value, never the value.
+const refusedOption = /^(?:The `(?:allowPublicKeyRetrieval|enableCleartextPlugin)` option|maxAllowedPacket) must be a /;
 
 const addressOptions = ["user", "password", "host", "port", "database"];
 
@@ -113,6 +115,9 @@ class MysqlMonitorType extends MonitorType {
             }
             if (error.code === "PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED") {
                 throw new CheckError(`Database connection/query failed: ${fullLoginNeedsTls}`);
+            }
+            if (error instanceof TypeError && refusedOption.test(error.message)) {
+                throw new CheckError(`Database connection/query failed: ${error.message}`);
             }
             const reason = describeConnectionError(error, secretsOfMonitor(monitor));
             throw new CheckError(`Database connection/query failed: ${reason}`);
