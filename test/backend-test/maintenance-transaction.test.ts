@@ -745,6 +745,20 @@ describe("a job that is due before its maintenance is stored", () => {
     });
 });
 
+test("a new maintenance that is refused leaves no job behind", async () => {
+    await refuseCommit();
+    const drafts: Array<Maintenance> = [];
+    using _hold = spyOn(Maintenance.prototype, "hold").mockImplementation(function hold(this: Maintenance) {
+        drafts.push(this);
+    });
+    const input = { ...maintenance, strategy: "cron", title: "Refused" };
+    expect(await request("addMaintenance", input)).toMatchObject({ ok: false });
+    expect(drafts).toHaveLength(1);
+    const [draft] = drafts;
+    expect(jobOf(draft)).toEqual({ job: undefined });
+    expect(draft.modelMeta).not.toHaveProperty("durationTimeout");
+});
+
 test("a new maintenance is refused if the timezone cannot be read", async () => {
     server.getTimezone = async () => {
         throw new Error("unreadable");
