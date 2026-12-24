@@ -265,4 +265,54 @@ test.describe("Default notifications on new monitors", () => {
         await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
         expect(storedNotifications("reconnected")).toEqual(names);
     });
+
+    test("keeps a notification that was applied to all monitors when one is dragged into a group", async ({ page }) => {
+        await page.goto("./add");
+        await fillManualMonitor(page, "dragged");
+        await save(page);
+        await page.goto("./add");
+        await page.getByTestId("monitor-type-select").selectOption("group");
+        await page.getByTestId("friendly-name-input").fill("target group");
+        await save(page);
+        await page.goto("./settings/notifications");
+        await addNotification(page, "Applied alerts", "Apply on all existing monitors");
+
+        const list = page.getByTestId("monitor-list");
+        await list.getByText("dragged").dragTo(list.getByText("target group"));
+        await expect(list.getByText("dragged")).toBeHidden();
+        await expect(page.getByText("Saved.", { exact: true }).last()).toBeVisible();
+        expect(storedNotifications("dragged")).toEqual(["Applied alerts", defaultName]);
+    });
+
+    test("keeps a notification that was applied to all monitors while the form was open", async ({ page, context }) => {
+        await page.goto("./add");
+        await fillManualMonitor(page, "open form");
+        await save(page);
+        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        await expect(page.getByLabel(defaultName)).toBeChecked();
+        await page.getByLabel(defaultName).uncheck();
+        await page.getByLabel(optionalName).check();
+        await page.getByLabel(optionalName).uncheck();
+
+        const otherTab = await context.newPage();
+        await otherTab.goto("./settings/notifications");
+        await addNotification(otherTab, "Applied alerts", "Apply on all existing monitors");
+        await otherTab
+            .locator(".notification-list li")
+            .filter({ hasText: optionalName })
+            .getByText("Edit", { exact: true })
+            .click();
+        const modal = otherTab.locator(".modal.show");
+        await modal.locator(".form-check").filter({ hasText: "Apply on all" }).getByRole("checkbox").check();
+        await modal.getByRole("button", { name: "Save" }).click();
+        await expect(modal).toBeHidden();
+        expect(storedNotifications("open form")).toEqual(["Applied alerts", defaultName, optionalName]);
+
+        await expect(page.getByLabel("Applied alerts")).toBeChecked();
+        await expect(page.getByLabel(defaultName)).not.toBeChecked();
+        await expect(page.getByLabel(optionalName)).not.toBeChecked();
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+        expect(storedNotifications("open form")).toEqual(["Applied alerts"]);
+    });
 });

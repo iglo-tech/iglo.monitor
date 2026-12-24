@@ -404,7 +404,9 @@ export function monitorSocketHandler(
                     if (removeGroupChildren) {
                         await Monitor.unlinkAllChildren(transaction, monitorID);
                     }
-                    await updateMonitorNotification(transaction, model.id, monitor.notificationIDList);
+                    if (monitor.notificationIDList !== undefined) {
+                        await updateMonitorNotification(transaction, model.id, monitor.notificationIDList);
+                    }
                 });
 
                 if (await Monitor.isActive(model.id, model.active, store)) {
