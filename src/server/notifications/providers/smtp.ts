@@ -60,7 +60,7 @@ export default defineProvider(
         const body = customBody ? yield* renderTemplate(customBody, message) : plainBody;
 
         yield* Effect.tryPromise({
-            try: () =>
+            try: (signal) =>
                 nodemailer
                     .createTransport({
                         host: settings.smtpHost ?? undefined,
@@ -90,6 +90,7 @@ export default defineProvider(
                         bcc: addressesOf(settings.smtpBCC),
                         to: addressesOf(settings.smtpTo),
                         subject,
+                        signal,
                         headers: Object.fromEntries(headers),
                         [customBody && settings.htmlBody ? "html" : "text"]: body,
                     }),

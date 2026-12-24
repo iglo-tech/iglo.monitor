@@ -1,6 +1,5 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { DeliveryFailed } from "@/server/notifications/delivery-failed";
 import { renderTemplate } from "@/server/notifications/message";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { anySetting, defineProvider, parseHeaders, textSetting } from "@/server/notifications/provider";
@@ -24,9 +23,7 @@ export default defineProvider(
 
         const custom =
             !isGet && settings.webhookContentType === "custom"
-                ? yield* typeof settings.webhookCustomBody === "string"
-                      ? renderTemplate(settings.webhookCustomBody, message)
-                      : Effect.fail(DeliveryFailed.because("The custom body of the webhook is missing"))
+                ? yield* renderTemplate(String(settings.webhookCustomBody), message)
                 : undefined;
         const additional = settings.webhookAdditionalHeaders
             ? yield* parseHeaders(settings.webhookAdditionalHeaders)
