@@ -40,9 +40,6 @@ beforeAll(async () => {
 afterAll(() => server?.dispose());
 afterEach(() => expect(server.repeatedReplies()).toEqual([]));
 
-/** Bug #241: `getMonitor` leaves out the monitor's own name. The fix makes this `{}`. */
-const withoutName = { path: [null], pathName: "" };
-
 /** A different value for every field that the monitor form can send. `n` picks one of two sets. */
 function everyField(n: 1 | 2) {
     const text = (name: string) => `${name}-${n}`;
@@ -183,7 +180,7 @@ describe("every monitor field", () => {
         id = number(record(reply).monitorID);
         const expected = { ...derived, ...returned(1), id, path: [fields.name], pathName: fields.name };
         expect(before).toEqual([{ event: "updateMonitorIntoList", args: [{ [id]: expected }] }]);
-        expect(await get(id)).toEqual({ ...expected, ...withoutName });
+        expect(await get(id)).toEqual(expected);
         expect(server.query("SELECT * FROM monitor WHERE id = ?", id)).toMatchSnapshot(
             [{ created_date: expect.any(String) }],
             "row after add"
@@ -212,7 +209,7 @@ describe("every monitor field", () => {
             pathName: fields.name,
         };
         expect(before).toEqual([{ event: "updateMonitorIntoList", args: [{ [id]: expected }] }]);
-        expect(await get(id)).toEqual({ ...expected, ...withoutName });
+        expect(await get(id)).toEqual(expected);
         expect(server.query("SELECT * FROM monitor WHERE id = ?", id)).toMatchSnapshot(
             [{ created_date: expect.any(String) }],
             "row after edit"
@@ -358,6 +355,20 @@ describe("monitor lifecycle", () => {
             pathName: "Root / Middle / Leaf",
         });
         expect(record(list[root])).toMatchObject({ childrenIDs: [middle, leaf] });
+        for (const id of [root, middle, leaf]) {
+            expect(await get(id)).toEqual(record(list[id]));
+        }
+
+        // The form sends the path back when it saves. The server neither stores nor uses it.
+        const row = server.row("SELECT * FROM monitor WHERE id = ?", leaf);
+        const { reply, before } = await client.exchange("editMonitor", {
+            ...(await get(leaf)),
+            path: ["Other"],
+            pathName: "Other",
+        });
+        expect(reply).toEqual({ ...saved, monitorID: leaf });
+        expect(before).toEqual([{ event: "updateMonitorIntoList", args: [{ [leaf]: list[leaf] }] }]);
+        expect(server.row("SELECT * FROM monitor WHERE id = ?", leaf)).toEqual(row);
         expect(await client.request("editMonitor", { ...(await get(root)), parent: leaf })).toEqual({
             ok: false,
             msg: "Invalid Monitor Group",
