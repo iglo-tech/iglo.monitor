@@ -25,6 +25,11 @@ async function addHost(client: Client, name: string) {
     return number(record(await client.request("addDockerHost", host, null)).id);
 }
 
+async function addBrowser(client: Client) {
+    const browser = { name: "Browser", url: "ws://browser.test" };
+    return number(record(await client.request("addRemoteBrowser", browser, null)).id);
+}
+
 async function add(client: Client, values: Fields) {
     const reply = record(await client.request("add", values));
     expect(reply).toMatchObject({ ok: true });
@@ -64,6 +69,21 @@ test("a monitor cannot be saved with a Docker host of another account", async ()
     expect(server.query("SELECT * FROM monitor")).toEqual(stored.monitor);
     expect(contacted("saved-admin")).toEqual([]);
     expect(contacted("saved-other")).toHaveLength(1);
+});
+
+test("a monitor cannot be saved with a remote browser of another account", async () => {
+    const adminBrowser = await addBrowser(admin);
+    const ownBrowser = await addBrowser(other);
+    const own = await add(other, push({ remote_browser: ownBrowser }));
+    const missing = number(server.row("SELECT seq FROM sqlite_sequence WHERE name = 'remote_browser'")?.seq) + 1;
+    const stored = rows();
+    for (const browser of [adminBrowser, String(adminBrowser), missing]) {
+        const values = push({ remote_browser: browser });
+        expect(await other.request("add", values)).toEqual(refused("Remote browser not found"));
+        expect(await other.request("editMonitor", { ...values, id: own })).toEqual(refused("Remote browser not found"));
+    }
+    expect(rows()).toEqual(stored);
+    expect(await other.request("editMonitor", push({ id: own, remote_browser: null }))).toMatchObject({ ok: true });
 });
 
 test("a monitor cannot be saved with a parent or notification of another account", async () => {

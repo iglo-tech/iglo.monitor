@@ -97,6 +97,38 @@ beforeEach(async () => {
 
 afterEach(() => handlers.dispose());
 
+test.each(["deleteAPIKey", "disableAPIKey", "enableAPIKey"])(
+    "%s refuses a key of another account and corrects the list",
+    async (event) => {
+        const { store } = handlers;
+        await store.exec("INSERT INTO api_key (id, user_id, name, key, active) VALUES (2, ?, 'key', 'hash', 1)", [
+            other.id,
+        ]);
+        const stored = await store.getAll("SELECT * FROM api_key");
+        const before = { admin: updates(adminTab, "apiKeyList"), other: updates(otherTab, "apiKeyList") };
+        for (const key of [2, 999]) {
+            expect(await client.request(event, key)).toEqual({ ok: false, msg: "You do not own this API key." });
+        }
+        expect(await store.getAll("SELECT * FROM api_key")).toEqual(stored);
+        expect(updates(adminTab, "apiKeyList")).toBe(before.admin + 2);
+        expect(updates(otherTab, "apiKeyList")).toBe(before.other);
+    }
+);
+
+test("saving the settings sends no server information to a client that logged out", async () => {
+    const spy = writes.settings(async () => {
+        const reply = await client.request("logout");
+        client.received.length = 0;
+        return reply;
+    });
+    try {
+        expect(await client.request("setSettings", { disableAuth: false }, "")).toMatchObject({ ok: true });
+    } finally {
+        spy.mockRestore();
+    }
+    expect(updates(client, "info")).toBe(0);
+});
+
 describe.each(interruptions)("after %s", (_name, interrupt) => {
     /** Sends an event whose login changes after the write, and counts the lists that each account gets for it. */
     async function send(event: string, list: string, write: keyof typeof writes, args: Array<unknown>) {
@@ -109,8 +141,6 @@ describe.each(interruptions)("after %s", (_name, interrupt) => {
         });
         try {
             const reply = await client.request(event, ...args);
-            // Some events answer before they send the list.
-            await Bun.sleep(20);
             counts.admin += updates(adminTab, list);
             counts.other += updates(otherTab, list);
             return { reply, counts };

@@ -68,9 +68,16 @@ async function checkReferences(
     userID: number | null,
     monitorID: number | null
 ) {
-    const { docker_host: dockerHost, parent } = monitor;
+    const { docker_host: dockerHost, parent, remote_browser: remoteBrowser } = monitor;
     if (dockerHost !== null && dockerHost !== undefined && !(await canUse(store, "docker_host", dockerHost, userID))) {
         throw new Error("docker host not found");
+    }
+    if (
+        remoteBrowser !== null &&
+        remoteBrowser !== undefined &&
+        !(await canUse(store, "remote_browser", remoteBrowser, userID))
+    ) {
+        throw new Error("Remote browser not found");
     }
     if (parent !== null && parent !== undefined && !(await canUse(store, "monitor", parent, userID))) {
         throw new Error("Invalid Monitor Group");
@@ -158,9 +165,9 @@ export function monitorSocketHandler(
 ): void {
     // Add a new monitor
     socket.on("add", async (monitor: MonitorPayload, callback: MonitorAck) => {
+        const { userID } = socket;
         try {
             checkLogin(socket);
-            const { userID } = socket;
             validateMonitorUrl(monitor);
             await checkReferences(store, monitor, userID, null);
             await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
@@ -230,7 +237,7 @@ export function monitorSocketHandler(
                 monitorID: model.id,
             });
         } catch (e) {
-            log.error("monitor", `Error adding Monitor: ${monitor.id} User ID: ${socket.userID}`);
+            log.error("monitor", `Error adding Monitor: ${monitor.id} User ID: ${userID}`);
 
             callback({
                 ok: false,
@@ -251,10 +258,10 @@ export function monitorSocketHandler(
 
             await runMonitorLifecycleOperation(monitorID, async () => {
                 let removeGroupChildren = false;
-                let model = (await store.findOne("monitor", " id = ? ", [monitorID])) as StoredModel<Monitor>;
+                let model = (await store.findOne("monitor", " id = ? ", [monitorID])) as StoredModel<Monitor> | null;
 
-                if (model.user_id !== userID) {
-                    throw new Error("Permission denied.");
+                if (model === null || model.user_id !== userID) {
+                    throw new Error("You do not own this monitor.");
                 }
                 validateMonitorUrl(monitor);
                 await checkReferences(store, monitor, userID, monitorID);
@@ -578,9 +585,14 @@ export function monitorSocketHandler(
 
                 // Check if this is a group monitor
                 const monitor = await store.findOne("monitor", " id = ? AND user_id = ? ", [monitorID, userID]);
+                if (!monitor) {
+                    // The client that asked may still show it.
+                    await server.sendDeleteMonitorFromList({ userID }, monitorID);
+                    throw new Error("You do not own this monitor.");
+                }
 
                 // Log with context about deletion type
-                if (monitor && monitor.type === "group") {
+                if (monitor.type === "group") {
                     if (deleteChildren) {
                         log.info("manage", `Delete Group and Children: ${monitorID} User ID: ${userID}`);
                     } else {
@@ -590,7 +602,7 @@ export function monitorSocketHandler(
                     log.info("manage", `Delete Monitor: ${monitorID} User ID: ${userID}`);
                 }
 
-                if (monitor && monitor.type === "group") {
+                if (monitor.type === "group") {
                     // Get all children before processing
                     const children = await Monitor.getChildren(monitorID, store);
 
@@ -621,7 +633,7 @@ export function monitorSocketHandler(
                 const endTime = Date.now();
 
                 // Log completion with context about children handling
-                if (monitor && monitor.type === "group") {
+                if (monitor.type === "group") {
                     if (deleteChildren) {
                         log.info(
                             "DB",

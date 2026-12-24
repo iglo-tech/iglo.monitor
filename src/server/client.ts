@@ -137,7 +137,9 @@ async function sendInfo(server, settings, versionChecker, socket) {
         runtime: getRuntimeInfo(),
     };
 
-    socket.emit("info", info);
+    if (socket.userID) {
+        socket.emit("info", info);
+    }
 }
 
 /**
