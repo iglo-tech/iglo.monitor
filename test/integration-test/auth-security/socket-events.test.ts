@@ -40,7 +40,7 @@ test("getPushExample accepts only the known example types", async () => {
     const refused = { ok: false, msg: "Unknown push example." };
     const knownReplies = await Promise.all(types.map((type) => admin.request("getPushExample", type)));
     for (const reply of knownReplies) {
-        expect(reply).not.toEqual(refused);
+        expect(reply).toEqual({ ok: true, content: expect.stringContaining("/api/push/key?status=up") });
     }
 
     const marker = path.join(dataDir, "marker");
