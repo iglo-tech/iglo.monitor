@@ -11,14 +11,14 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { Sqlite } from "@/server/services/sqlite";
+import { Sqlite, SqliteError } from "@/server/services/sqlite";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 // A deadlock must show up as a failure of its test, not as a gate that never ends.
 const TIME_LIMIT = 5000;
 
-type Faults = { commit?: boolean; rollback?: boolean };
+type Faults = { commit?: boolean; endedCommit?: boolean; rollback?: boolean };
 
 const Row = Schema.Struct({ id: Schema.Int });
 
@@ -46,6 +46,10 @@ beforeEach(async () => {
             return {
                 query: db.query.bind(db),
                 run(sql: string) {
+                    if (sql === "COMMIT" && faults.endedCommit) {
+                        db.run("ROLLBACK");
+                        throw new Error("forced full disk");
+                    }
                     if ((sql === "COMMIT" && faults.commit) || (sql === "ROLLBACK" && faults.rollback)) {
                         throw new Error(`forced ${sql} failure`);
                     }
@@ -76,6 +80,11 @@ const run = <A, E>(effect: Effect.Effect<A, E, Sqlite | Notes>) =>
 const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>) => Sqlite.use((sqlite) => sqlite.transaction(effect));
 const add = (id: number) => Notes.use((notes) => notes.add(id));
 const stored = () => store.getCol("SELECT id FROM note ORDER BY id");
+/** An error of the store that the effect expects, not a defect. */
+const failureOf = (exit: Exit.Exit<unknown, unknown>) => {
+    const failure = Exit.isFailure(exit) && !Exit.hasDies(exit) ? Cause.squash(exit.cause) : undefined;
+    return failure instanceof SqliteError ? failure.message : undefined;
+};
 const messageOf = (exit: Exit.Exit<unknown, unknown>) =>
     Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : "succeeded";
 
@@ -176,6 +185,61 @@ describe("commit and rollback", () => {
         expect(messageOf(exit)).toContain("ended");
         expect(await stored()).toEqual([]);
         expect(await run(transaction(add(4)))).toEqual(Exit.void);
+    });
+
+    describe("when SQLite ends the transaction without an error that reaches the caller", () => {
+        const ended = "SQLite has already ended this transaction";
+        // The store reads an error with these words as a missing table and returns no rows.
+        const conflict = Sqlite.use((sqlite) =>
+            sqlite.getAll(Row, "INSERT OR ROLLBACK INTO swallowed VALUES ('a') RETURNING 1 AS id")
+        );
+
+        beforeEach(async () => {
+            await store.exec('CREATE TABLE swallowed ("no such table" TEXT UNIQUE)');
+            await store.exec("INSERT INTO swallowed VALUES ('a')");
+        });
+
+        test.each([
+            ["the transaction", conflict],
+            ["a nested transaction", transaction(conflict)],
+        ])("nothing after it in %s is stored", async (_name, end) => {
+            const late = Sqlite.use((sqlite) => sqlite.exec("INSERT INTO note VALUES (2)"));
+            const exit = await run(transaction(Effect.andThen(add(1), Effect.andThen(end, late))));
+            expect(failureOf(exit)).toBe(ended);
+            expect(await stored()).toEqual([]);
+            expect(await run(transaction(add(3)))).toEqual(Exit.void);
+        });
+
+        test("the commit fails", async () => {
+            const exit = await run(transaction(Effect.andThen(add(1), conflict)));
+            expect(failureOf(exit)).toBe(ended);
+            expect(await stored()).toEqual([]);
+        });
+
+        test("an error of a nested transaction still reaches the caller", async () => {
+            const nested = transaction(Effect.andThen(conflict, Effect.fail("refused")));
+            expect(messageOf(await run(transaction(nested)))).toBe("refused");
+        });
+    });
+
+    test("a full database fails with its own error and the store stays usable", async () => {
+        await store.exec("CREATE TABLE filled (value TEXT)");
+        await store.getCell(`PRAGMA max_page_count = ${Number(await store.getCell("PRAGMA page_count")) + 3}`);
+        const fill = Sqlite.use((sqlite) => sqlite.exec("INSERT INTO filled VALUES (?)", ["x".repeat(3000)]));
+        const exit = await run(transaction(Effect.andThen(add(1), Effect.repeat(fill, { times: 100 }))));
+        expect(failureOf(exit)).toBe("database or disk is full");
+        expect(await stored()).toEqual([]);
+        expect(await store.count("filled")).toBe(0);
+        expect(await run(transaction(add(2)))).toEqual(Exit.void);
+    });
+
+    test("a commit during which SQLite ends the transaction fails with its own error", async () => {
+        faults.endedCommit = true;
+        const exit = await run(transaction(add(1)));
+        faults.endedCommit = false;
+        expect(failureOf(exit)).toBe("forced full disk");
+        expect(await stored()).toEqual([]);
+        expect(await run(transaction(add(2)))).toEqual(Exit.void);
     });
 });
 
