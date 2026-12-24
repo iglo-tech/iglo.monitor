@@ -8,13 +8,14 @@ import type { Fields, Json } from "@/../test/integration-test/contracts/harness"
 import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
 import { httpProviders } from "@/../test/integration-test/contracts/providers";
 import { request, setDefaults } from "@/server/http-client";
-import { NotificationProviderRegistry, sendNotification } from "@/server/notification-provider-registry";
+import { sendNotification } from "@/server/notification-provider-registry";
+import { testRegistry } from "@/../test/notification-registry";
 import { DeliveryError, describeDeliveryError } from "@/server/notification-error";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
-const registry = new NotificationProviderRegistry({ get: () => Promise.resolve("https://monitor.test") });
+const registry = testRegistry("https://monitor.test");
 const SECRET = "fixtureSecret7";
 // What the owner wrote or watches is private as well, and a service gets it in the request.
 const MESSAGE = "messageMarker4";
@@ -408,11 +409,8 @@ const answers: Array<[string, (url: string, init: RequestInit) => Response]> = [
     ],
 ];
 
-// Bug #436: SMSEagle sends nothing with settings from an older version.
-const sending = Array.from(httpProviders).filter(([name]) => name !== "SMSEagle/old");
-
 describe.each(answers)("the error after an answer in %s has nothing private of", (_part, respond) => {
-    test.each(sending)("%s", async (name, { config }) => {
+    test.each(Array.from(httpProviders))("%s", async (name, { config }) => {
         const settings = Object.entries(config).map(([key, value]) => [key, withSecrets(key, value)]);
         using fetch = spyOn(globalThis, "fetch").mockImplementation(
             Object.assign(

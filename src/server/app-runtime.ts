@@ -4,6 +4,8 @@ import type { Arguments } from "@/server/args";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { DataRetention } from "@/server/jobs/clear-old-data";
 import { ListenerTls } from "@/server/listener-tls";
+import { Notifications } from "@/server/notifications/notifications";
+import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
 import { DatabaseTemplate } from "@/server/services/database-template";
@@ -44,7 +46,11 @@ export function makeAppRuntime(args: Arguments, { store, heartbeatData, monitors
         recordStartFailure
     );
     return ManagedRuntime.make(
-        Layer.merge(DataRetention.layer, MonitorLifecycle.layer).pipe(
+        Layer.mergeAll(
+            DataRetention.layer,
+            MonitorLifecycle.layer,
+            Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer))
+        ).pipe(
             Layer.provide(interop),
             Layer.provideMerge(SettingsStore.layer),
             Layer.provideMerge(database),
