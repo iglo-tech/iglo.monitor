@@ -220,7 +220,7 @@ describe("Email notification", () => {
         ["recipient", { RCPT: "550 no such user" }, "Can't send mail - all recipients were rejected: 550 no such user"],
     ])("reports a refused %s", async (_name, replies, message) => {
         const { port } = await startServer({ auth: "PLAIN", replies });
-        expect(await failure(send(port, { smtpUsername: "user", smtpPassword: "s3cret" }))).toContain(message);
+        expect(await failure(send(port, { smtpUsername: "account", smtpPassword: "s3cret" }))).toContain(message);
     });
 
     test("tries every address of the host", async () => {
