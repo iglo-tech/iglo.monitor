@@ -296,6 +296,7 @@ The handlers of unexpected errors use `makeRecordError`: it never fails and also
 | A provider                                      | `export default defineProvider(type, Settings, Effect.fnUntraced(function* ...))`     |
 | A request                                       | `OutgoingHttp`: it has the proxy, the timeout, the redirect rule and the interruption |
 | A failure with our own text                     | `yield* failWith(text, reply)`: only a text written in the code; an answer is `reply` |
+| Our own text with a number of the answer        | `yield* failWithNumber(before, value, after)`: both texts written in the code         |
 | A call of a library                             | `tryDelivery((signal) => ...)`                                                        |
 | The address of a monitor, a template, our links | `addressOf`, `renderTemplate` and `linkTo` in `message.ts`                            |
 
