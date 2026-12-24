@@ -10813,3 +10813,17 @@ exports[`the reply after a failure that the provider recognizes PushByTechulus 4
   "ok": true,
 }
 `;
+
+exports[`the reply after a failure that the provider recognizes SevenIO 41 1`] = `
+{
+  "msg": "SevenIO did not accept the message. Return code 500.",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes SevenIO 42 1`] = `
+{
+  "msg": "SevenIO did not accept the message. Return code 900.",
+  "ok": false,
+}
+`;

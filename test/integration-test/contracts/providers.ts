@@ -1401,4 +1401,6 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     // Delivered: an empty list has no failure.
     ["gorush", { success: "ok", counts: 1, logs: [] }],
     ["PushByTechulus", { success: true, responses: [] }],
+    ["SevenIO", { success: "500", total_price: 0, messages: [] }],
+    ["SevenIO", "900"],
 ];
