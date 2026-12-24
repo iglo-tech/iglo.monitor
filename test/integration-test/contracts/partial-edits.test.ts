@@ -270,3 +270,15 @@ test("a value that the server changes for a new type is saved without being sent
     expect(row(id)).toMatchObject({ type: "ping", timeout: 20, retry_interval: 90 });
     write("DROP TRIGGER no_retry");
 });
+
+test("a new Docker host without TLS turns the stored option off", async () => {
+    write(
+        "INSERT INTO docker_host (id, user_id, name, docker_type, docker_daemon) VALUES (7, 1, 'TLS', 'tcp', 'https://docker.test')"
+    );
+    const id = await add({ type: "docker", docker_container: "container", docker_host: 7, ignoreTls: true });
+    expect(row(id).ignore_tls).toBe(1);
+    expect(await edit(id, { name: "Renamed" })).toEqual(saved(id));
+    expect(row(id)).toMatchObject({ name: "Renamed", ignore_tls: 1 });
+    expect(await edit(id, { docker_host: 1 })).toEqual(saved(id));
+    expect(row(id)).toMatchObject({ docker_host: 1, ignore_tls: 0 });
+});

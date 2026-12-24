@@ -32,7 +32,6 @@ const filled = {
     description: "A description",
     url: "https://monitored.test/",
     hostname: "monitored.test",
-    port: 4321,
     interval: 120,
     retry_interval: 90,
     maxretries: 2,
@@ -95,6 +94,20 @@ const connections = new Map([
     ["redis", "redis://user:password@database.test:6379"],
 ]);
 
+/** The other types show no port, so the form must send `null` for it. */
+const portTypes = new Set([
+    "port",
+    "dns",
+    "steam",
+    "gamedig",
+    "mqtt",
+    "radius",
+    "smtp",
+    "snmp",
+    "sip-options",
+    "globalping",
+]);
+
 const bodyTypes = new Set(["http", "keyword", "json-query"]);
 
 /** What only one type can have, or must have in another form. */
@@ -104,6 +117,7 @@ function ownValues(type: string) {
         name: `Saved ${type}`,
         database_connection_string: connections.get(type) ?? "connection",
         http_body_encoding: bodyTypes.has(type) ? "json" : null,
+        port: portTypes.has(type) ? 4321 : null,
         docker_host: type === "docker" ? 1 : null,
         ...(type === "mqtt" && { hostname: "mqtt://monitored.test" }),
         ...(type === "websocket-upgrade" && { url: "wss://monitored.test/", accepted_statuscodes_json: '["1000"]' }),
@@ -131,40 +145,85 @@ async function addMonitors(page: Page) {
     return storedMonitors();
 }
 
+interface Monitor {
+    type?: string;
+    port?: number | string | null;
+}
+
+interface Frame {
+    type: string;
+    id?: string;
+    event?: string;
+    args?: Array<Monitor & { monitor?: Monitor; ok?: boolean }>;
+}
+
+/** Collects the monitors that the page loads and those that it sends to be saved. */
+function recordMonitors(page: Page) {
+    const events = new Map<string, string>();
+    const loaded: Array<Monitor> = [];
+    const sent: Array<Monitor> = [];
+    const answers: Array<{ ok?: boolean }> = [];
+    page.on("websocket", (socket) => {
+        socket.on("framesent", ({ payload }) => {
+            const { id = "", event, args = [] }: Frame = JSON.parse(String(payload));
+            events.set(id, event ?? "");
+            if (event === "editMonitor") {
+                sent.push(args[0] ?? {});
+            }
+        });
+        socket.on("framereceived", ({ payload }) => {
+            const { type, id = "", args = [] }: Frame = JSON.parse(String(payload));
+            const event = type === "reply" ? events.get(id) : undefined;
+            if (event === "getMonitor") {
+                loaded.push(args[0]?.monitor ?? {});
+            } else if (event === "editMonitor") {
+                answers.push(args[0] ?? {});
+            }
+        });
+    });
+    return { loaded, sent, answers };
+}
+
+/** Opens the form without loading the page again. */
 async function openForm(page: Page, { id, name, type }: Row) {
-    await page.goto(`./edit/${id}`);
+    await page.locator(`a.item[href="/dashboard/${id}"]`).click();
+    await page.locator(`a[href="/edit/${id}"]`).click();
     await expect(page.getByTestId("friendly-name-input")).toHaveValue(String(name));
     await expect(typeSelect(page)).toHaveValue(String(type));
 }
 
-async function save(page: Page) {
-    await page.getByTestId("save-button").click();
-    await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
-}
-
 test.describe("Stored values of an edited monitor", () => {
+    let monitors: Array<Row>;
+    let recorded: ReturnType<typeof recordMonitors>;
+
+    /** Saves the form. The server keeps a field that is left out, so the form has to send every field that it got. */
+    async function save(page: Page) {
+        const { loaded, sent, answers } = recorded;
+        const before = loaded.at(-1) ?? {};
+        const count = answers.length;
+        await page.getByTestId("save-button").click();
+        await expect
+            .poll(() => answers.slice(count), { intervals: [25] })
+            .toEqual([expect.objectContaining({ ok: true })]);
+        const payload = sent.at(-1) ?? {};
+        expect(Object.keys(before)).toContain("port");
+        expect(Object.keys(before).filter((field) => !(field in payload))).toEqual([]);
+        return payload;
+    }
+
     test.beforeEach(async ({ page }) => {
         await restoreSqliteSnapshot();
+        await page.emulateMedia({ reducedMotion: "reduce" });
         await page.goto("./add");
         await login(page);
         await expect(typeSelect(page)).toBeVisible();
-    });
-
-    test("stay as they are when a monitor of any type is saved unchanged", async ({ page }) => {
-        test.setTimeout(180_000);
-        const monitors = await addMonitors(page);
-        for (const monitor of monitors) {
-            await test.step(String(monitor.type), async () => {
-                await openForm(page, monitor);
-                await save(page);
-            });
-        }
-        expect(storedMonitors()).toEqual(monitors);
+        monitors = await addMonitors(page);
+        recorded = recordMonitors(page);
+        await page.goto("./dashboard");
     });
 
     test("stay as they are when the type is changed and changed back", async ({ page }) => {
-        test.setTimeout(180_000);
-        const monitors = await addMonitors(page);
+        test.setTimeout(90_000);
         for (const monitor of monitors) {
             await test.step(String(monitor.type), async () => {
                 await openForm(page, monitor);
@@ -184,13 +243,22 @@ test.describe("Stored values of an edited monitor", () => {
         );
     });
 
+    test("stay as they are when nothing is changed", async ({ page }) => {
+        const types = new Set(["http", "docker", "group", "rabbitmq"]);
+        for (const monitor of monitors.filter(({ type }) => types.has(String(type)))) {
+            await openForm(page, monitor);
+            await save(page);
+        }
+        expect(recorded.sent).toHaveLength(types.size);
+        expect(storedMonitors()).toEqual(monitors);
+    });
+
     test("lose an emptied port with the change to a type without one", async ({ page }) => {
-        const monitors = await addMonitors(page);
         const dns = monitors.find(({ type }) => type === "dns") ?? {};
         await openForm(page, dns);
         await page.locator("#port").fill("");
         await typeSelect(page).selectOption("manual");
-        await save(page);
+        expect(await save(page)).toMatchObject({ type: "manual", port: null });
         const after = storedMonitors().find(({ id }) => id === dns.id);
         expect(after).toMatchObject({ type: "manual", port: null, hostname: "monitored.test" });
     });
