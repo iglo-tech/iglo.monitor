@@ -357,7 +357,7 @@ The handlers of unexpected errors use `makeRecordError`: it never fails and also
 | A provider                                      | `export default defineProvider(type, Settings, Effect.fnUntraced(function* ...))`     |
 | A request                                       | `OutgoingHttp`: it has the proxy, the timeout, the redirect rule and the interruption |
 | A failure with our own text                     | `yield* failWith(text, reply)`: only a text written in the code; an answer is `reply` |
-| Our own text with a number of the answer        | `yield* failWithNumber(before, value, after)`: both texts written in the code         |
+| Our own text with a number of the answer        | `yield* failWithNumber(before, value, after, reply)`: both texts written in the code  |
 | A call of a library                             | `tryDelivery((signal) => ...)`                                                        |
 | The address of a monitor, a template, our links | `addressOf`, `renderTemplate` and `linkTo` in `message.ts`                            |
 
@@ -371,7 +371,8 @@ are known. Lint keeps `DeliveryError` and `DeliveryFailed` out of a provider.
 
 1. Read the old class. Every stored value that it can deliver today must pass the new `Schema`, also values of old
    versions and of imported databases: `null`, numbers as text, missing settings. Use `anySetting` for a value that is
-   only passed on or checked for being set, and `textSetting` for one that is read as text.
+   only passed on or checked for being set, and `textSetting` for one that is read as text. `textOr` reads an
+   optional text with a default.
 2. Write the new provider, delete the old class and change its line in `notification-provider-registry.ts`.
 3. Run `bun scripts/notifications/compare-providers.ts <type>`. It sends messages with the old code (from a fixed
    commit) and the new code and compares the requests, their bytes and headers, and the errors. The result must be
