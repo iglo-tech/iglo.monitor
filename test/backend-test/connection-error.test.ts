@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import net from "node:net";
 import { parse } from "@tediousjs/connection-string";
-import Database from "@/server/database";
+import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import {
     checkedText,
     CheckError,
@@ -51,7 +51,6 @@ const listen = (answer: (socket: net.Socket) => void) =>
     });
 
 beforeAll(async () => {
-    Database.dockerTLSDir = "/nonexistent";
     // Each server refuses in its own protocol.
     ports.redis = await listen((socket) =>
         socket.on("data", (chunk) => socket.write(`-WRONGPASS ${chunk.toString().replaceAll(/\s+/g, " ")}\r\n`))
@@ -330,12 +329,16 @@ test.each(addresses)("address %#", async (type, configure, reason) => {
     expect(outcome.reason).toContain(reason);
 });
 
-const browser = new RealBrowserMonitorType({}, {});
+const browser = new RealBrowserMonitorType(
+    {},
+    {},
+    { allowAnyExecutable: false, installChromium: false, searchPath: "", screenshotDir: unusedDataPaths.screenshotDir }
+);
 const testBrowser = async (address: string) => {
     await browser.testRemoteBrowser(address);
 };
 const testDocker = async (dockerDaemon: string) => {
-    await DockerHost.testDockerHost({ dockerType: "tcp", dockerDaemon });
+    await DockerHost.testDockerHost({ dockerType: "tcp", dockerDaemon }, unusedDataPaths.dockerTlsDir);
 };
 const testKafka = async (broker: string) => {
     const login = { mechanism: "plain", username: "me", password: SECRET };
@@ -460,7 +463,12 @@ const checkHttp = async (
 ) => {
     const monitor = { ...httpMonitor, url: `http://127.0.0.1:${ports.http}/page`, method: "post", ...settings };
     return await outcomeOf(
-        () => checkHttpMonitor(monitor, {}, proxyStore, { notificationProviderRegistry: {}, settings: {} }),
+        () =>
+            checkHttpMonitor(monitor, {}, proxyStore, {
+                notificationProviderRegistry: {},
+                settings: {},
+                config: defaultAppConfig,
+            }),
         monitor
     );
 };

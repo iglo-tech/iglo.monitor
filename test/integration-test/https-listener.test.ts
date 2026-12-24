@@ -69,6 +69,24 @@ describe("HTTPS listener", () => {
         await expectHttps(port);
     }, 40_000);
 
+    test.concurrent("serves HTTPS from the generic variables", async () => {
+        const { directory } = createDataDirectory();
+        await using server = startServer(directory, {
+            env: {
+                IGLO_MONITOR_SSL_KEY: "",
+                IGLO_MONITOR_SSL_CERT: "",
+                IGLO_MONITOR_SSL_KEY_PASSPHRASE: "",
+                SSL_KEY: encryptedKey(directory),
+                SSL_CERT: cert,
+                SSL_KEY_PASSPHRASE: passphrase,
+            },
+        });
+        const port = await server.listening();
+        await server.waitFor(`https://127.0.0.1:${port}`);
+
+        await expectHttps(port);
+    }, 40_000);
+
     test.concurrent("stays off when the variables are empty", async () => {
         const { directory } = createDataDirectory();
         await using server = startServer(directory, {

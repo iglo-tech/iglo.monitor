@@ -3,10 +3,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const projectRoot = path.join(import.meta.dirname, "../..");
+export const projectRoot = path.join(import.meta.dirname, "../..");
 const serverCommand = process.env.IGLO_MONITOR_BINARY
     ? [path.resolve(projectRoot, process.env.IGLO_MONITOR_BINARY)]
-    : [process.execPath, "src/server/server.ts"];
+    : [process.execPath, path.join(projectRoot, "src/server/server.ts")];
 
 export function createDataDirectory(monitors = 0) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-shutdown-"));
@@ -25,41 +25,29 @@ export function createDataDirectory(monitors = 0) {
     return { directory, databasePath };
 }
 
-interface LaunchOptions {
-    dataDirectory: string;
+interface ProcessOptions {
     /** The whole environment of the server, except that it cannot hide log lines. */
     env: Record<string, string | undefined>;
-    command?: Array<string>;
     cwd?: string;
-    /** Only for a test about the port itself. By default the system picks one when the server binds it. */
-    port?: number;
-    args?: Array<string>;
     onOutput?: (text: string) => void;
 }
 
-/**
- * Starts a server. `listening` returns the port that this server reports. A port that a test reserves for it
- * can be taken by the server of another test, which then answers in its place.
- */
-export function launchServer({
-    dataDirectory,
-    env,
-    command = serverCommand,
-    cwd = projectRoot,
-    port = 0,
-    args = [],
-    onOutput,
-}: LaunchOptions) {
-    const child = Bun.spawn(
-        [...command, "--host=127.0.0.1", `--port=${port}`, `--data-dir=${dataDirectory}`, ...args],
-        {
-            cwd,
-            // Empty, not missing: Bun would read a missing variable from an .env file.
-            env: { ...env, IGLO_MONITOR_HIDE_LOG: "" },
-            stdout: "pipe",
-            stderr: "pipe",
-        }
-    );
+interface LaunchOptions extends ProcessOptions {
+    dataDirectory: string;
+    command?: Array<string>;
+    /** Only for a test about the port itself. By default the system picks one when the server binds it. */
+    port?: number;
+    args?: Array<string>;
+}
+
+function launchProcess(command: Array<string>, { env, cwd = projectRoot, onOutput }: ProcessOptions) {
+    const child = Bun.spawn(command, {
+        cwd,
+        // Empty, not missing: Bun would read a missing variable from an .env file.
+        env: { ...env, IGLO_MONITOR_HIDE_LOG: "" },
+        stdout: "pipe",
+        stderr: "pipe",
+    });
     const output = { text: "" };
     let stdout = "";
     // Only whole lines: a chunk can end in the middle of one, and the other stream can come next.
@@ -139,23 +127,53 @@ export function launchServer({
     };
 }
 
+/**
+ * Starts a server. `listening` returns the port that this server reports. A port that a test reserves for it
+ * can be taken by the server of another test, which then answers in its place.
+ */
+export function launchServer({
+    dataDirectory,
+    command = serverCommand,
+    port = 0,
+    args = [],
+    ...options
+}: LaunchOptions) {
+    return launchProcess(
+        [...command, "--host=127.0.0.1", `--port=${port}`, `--data-dir=${dataDirectory}`, ...args],
+        options
+    );
+}
+
 type ServerOptions = Partial<Pick<LaunchOptions, "dataDirectory" | "env" | "port" | "args">>;
+
+const environment = (env: ProcessOptions["env"] = {}) => ({
+    ...process.env,
+    NODE_ENV: "production",
+    IGLO_MONITOR_LOG_FORMAT: "",
+    ...env,
+});
+
+const withDirectory = (server: ReturnType<typeof launchProcess>, directory: string) => ({
+    ...server,
+    async [Symbol.asyncDispose]() {
+        server.child.kill("SIGKILL");
+        await server.child.exited;
+        fs.rmSync(directory, { recursive: true, force: true });
+    },
+});
 
 /** Starts a server that is disposed of together with its directory. */
 export function startServer(directory: string, { env, ...options }: ServerOptions = {}) {
-    const server = launchServer({
-        dataDirectory: directory,
-        env: { ...process.env, NODE_ENV: "production", IGLO_MONITOR_LOG_FORMAT: "", ...env },
-        ...options,
-    });
-    return {
-        ...server,
-        async [Symbol.asyncDispose]() {
-            server.child.kill("SIGKILL");
-            await server.child.exited;
-            fs.rmSync(directory, { recursive: true, force: true });
-        },
-    };
+    return withDirectory(launchServer({ dataDirectory: directory, env: environment(env), ...options }), directory);
+}
+
+/** The same with exactly these arguments. */
+export function spawnServer(
+    directory: string,
+    args: Array<string>,
+    { env, cwd }: Partial<Pick<ProcessOptions, "env" | "cwd">> = {}
+) {
+    return withDirectory(launchProcess([...serverCommand, ...args], { env: environment(env), cwd }), directory);
 }
 
 export function listen() {

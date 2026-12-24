@@ -5,6 +5,7 @@ import httpClient from "@/server/http-client";
 import { checkStatusCode, encodeBase64 } from "@/server/http-utils";
 import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credentials";
 import { buildProxyFetchOption, resolveCoreHttpProxy } from "@/server/proxy-validation";
+import type { AppConfigValues } from "@/server/services/app-config";
 import { log } from "@/server/logger";
 import { UP } from "@/constants";
 
@@ -33,6 +34,7 @@ type HttpHeartbeat = {
 type HttpServer = {
     notificationProviderRegistry: unknown;
     settings: unknown;
+    config: Pick<AppConfigValues, "logResponseBodyMonitorID">;
 };
 
 type HttpMonitor = {
@@ -306,7 +308,7 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
     }
 
     // eslint-disable-next-line eqeqeq -- the environment value is a string and monitor.id a number
-    if (process.env.IGLO_MONITOR_LOG_RESPONSE_BODY_MONITOR_ID == monitor.id) {
+    if (server.config.logResponseBodyMonitorID == monitor.id) {
         log.info("monitor", res.data);
     }
 

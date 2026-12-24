@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { describe, test, expect } from "bun:test";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
@@ -11,7 +12,7 @@ import { Settings } from "@/server/settings";
 
 function createServer() {
     const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-    return new IgloMonitorServer(store, new Settings(store));
+    return new IgloMonitorServer(store, new Settings(store), defaultAppConfig, unusedDataPaths);
 }
 
 describe("runtime-owned lazy registries", () => {

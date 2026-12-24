@@ -1,29 +1,20 @@
-// @ts-nocheck
-"use strict";
+export type Arguments = Record<string, string | boolean>;
 
-/**
- * Parse CLI arguments in a runtime-neutral way.
- * Supports --flag=value, --flag value, and boolean flags.
- * @param {string[]} argv process.argv-compatible argument array
- * @returns {Record<string, string|boolean>}
- */
-function parseArgs(argv = []) {
-    const args = {};
+/** Reads `--name=value`, `--name value` and `--name`. The last of repeated options wins. */
+export function parseArgs(argv: ReadonlyArray<string>) {
+    const args: Arguments = {};
     const tokens = argv.slice(2);
 
     for (let i = 0; i < tokens.length; i++) {
         const token = tokens[i];
-
-        if (!token || !token.startsWith("--")) {
+        if (!token?.startsWith("--")) {
             continue;
         }
 
         const arg = token.slice(2);
         const equalsIndex = arg.indexOf("=");
-
         if (equalsIndex !== -1) {
-            const key = arg.slice(0, equalsIndex);
-            args[key] = arg.slice(equalsIndex + 1);
+            args[arg.slice(0, equalsIndex)] = arg.slice(equalsIndex + 1);
             continue;
         }
 
@@ -39,17 +30,8 @@ function parseArgs(argv = []) {
     return args;
 }
 
-const args = typeof process !== "undefined" ? parseArgs(process.argv) : {};
-
-/**
- * The arguments for a log line, without the values of secrets.
- * @param {Record<string, string|boolean>} parsed Parsed arguments
- * @returns {Record<string, string|boolean>}
- */
-function redactArgs(parsed: Record<string, string | boolean>) {
-    return Object.fromEntries(
-        Object.entries(parsed).map(([name, value]) => [name, /pass|secret|token/i.test(name) ? "[redacted]" : value])
+/** The arguments for a log line, without the values of secrets. */
+export const redactArgs = (args: Arguments): Arguments =>
+    Object.fromEntries(
+        Object.entries(args).map(([name, value]) => [name, /pass|secret|token/i.test(name) ? "[redacted]" : value])
     );
-}
-
-export { parseArgs, redactArgs, args };
