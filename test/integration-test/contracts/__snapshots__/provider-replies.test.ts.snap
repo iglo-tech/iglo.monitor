@@ -10820,3 +10820,10 @@ exports[`the reply after a failure that the provider recognizes Splunk/minimal 4
   "ok": false,
 }
 `;
+
+exports[`the reply after a failure that the provider recognizes Kook 42 1`] = `
+{
+  "msg": "Kook did not accept the message: no such bot",
+  "ok": false,
+}
+`;

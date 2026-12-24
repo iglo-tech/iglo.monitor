@@ -189,7 +189,10 @@ const recorded = {
     Keep: { config: { webhookURL: "https://keep.test/", webhookAPIKey: "key" } },
     "Keep/no-slash": { config: { webhookURL: "https://keep.test", webhookAPIKey: "key" } },
     "Keep/path": { config: { webhookURL: "https://keep.test/base/", webhookAPIKey: "key" } },
-    Kook: { config: { kookBotToken: "token", kookGuildID: "guild" } },
+    Kook: {
+        config: { kookBotToken: "token", kookGuildID: "guild" },
+        answer: json({ code: 0, message: "ok", data: {} }),
+    },
     OneBot: {
         config: { httpAddr: "onebot.test", accessToken: "token", msgType: "group", recieverId: "42" },
     },
@@ -1402,4 +1405,5 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     ["gorush", { success: "ok", counts: 1, logs: [] }],
     ["PushByTechulus", { success: true, responses: [] }],
     ["Splunk/minimal", { result: "failure", message: "Missing fields: message_type" }],
+    ["Kook", { code: 40_100, message: "no such bot", data: [] }],
 ];
