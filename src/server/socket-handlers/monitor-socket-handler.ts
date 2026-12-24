@@ -10,6 +10,8 @@ import Monitor from "@/server/model/monitor";
 import { saveMonitor } from "@/server/monitor-tree";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { checkLogin } from "@/server/socket-auth";
+import { applyEdit, describeEdited, findChange } from "@/server/monitor-edit";
+import { checkJsonSettings } from "@/server/monitor-json-settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { Settings } from "@/server/settings";
 import type { StoredModel } from "@/server/sqlite-model";
@@ -27,7 +29,7 @@ type MonitorAck = (result: Record<string, unknown>) => void;
 
 type MonitorPayload = Record<string, unknown> & {
     type: string;
-    parent: number | null;
+    parent?: number | null;
     accepted_statuscodes?: Array<unknown>;
     notificationIDList?: Record<string, unknown>;
 };
@@ -48,6 +50,7 @@ const REQUIRED_FIELDS = namesOf(
     new Set([
         "method",
         "mqtt_check_type",
+        "name",
         "packet_size",
         "ping_count",
         "ping_per_request_timeout",
@@ -56,41 +59,21 @@ const REQUIRED_FIELDS = namesOf(
     ])
 );
 
-/** A group has a list of conditions of its own. */
-function areConditions(value: unknown): boolean {
-    return (
-        Array.isArray(value) &&
-        value.every(
-            (condition: { type?: unknown; children?: unknown } | null) =>
-                typeof condition === "object" &&
-                condition !== null &&
-                !Array.isArray(condition) &&
-                (condition.type !== "group" || areConditions(condition.children))
-        )
-    );
-}
-
 function validateRequiredFields(monitor: MonitorPayload, required: Array<string>): void {
     const missing = required.find((field) => monitor[field] === null);
     if (missing !== undefined) {
         throw new Error(`${missing} must not be null`);
     }
-    const { accepted_statuscodes: codes, conditions } = monitor;
-    if (conditions !== undefined && conditions !== null && !areConditions(conditions)) {
-        throw new Error("conditions must be a list of conditions");
+    // Status codes have one name for clients. An edit would leave out this one without a word.
+    if (monitor.accepted_statuscodes === undefined && monitor.accepted_statuscodes_json !== undefined) {
+        throw new Error("accepted_statuscodes_json is not accepted, send a list as accepted_statuscodes");
     }
-    if (codes === undefined) {
-        // The column name would skip the checks below.
-        if (monitor.accepted_statuscodes_json !== undefined) {
-            throw new Error("accepted_statuscodes_json is not accepted, send a list as accepted_statuscodes");
-        }
-        return;
-    }
-    if (!Array.isArray(codes)) {
-        throw new Error("accepted_statuscodes must be a list");
-    }
-    if (!codes.every((code) => typeof code === "string")) {
-        throw new Error("Accepted status codes are not all strings");
+}
+
+/** Without a type, a monitor cannot be checked, and a group would lose its monitors. */
+function validateType(type: unknown): void {
+    if (typeof type !== "string" || type.trim() === "") {
+        throw new Error("type must not be empty");
     }
 }
 
@@ -142,7 +125,7 @@ async function checkReferences(
     userID: number | null,
     monitorID: number | null
 ) {
-    const { docker_host: dockerHost, parent, remote_browser: remoteBrowser } = monitor;
+    const { docker_host: dockerHost, parent, remote_browser: remoteBrowser, newProxyId } = monitor;
     if (dockerHost !== null && dockerHost !== undefined && !(await canUse(store, "docker_host", dockerHost, userID))) {
         throw new Error("docker host not found");
     }
@@ -153,6 +136,13 @@ async function checkReferences(
         !(await store.getCell("SELECT 1 FROM remote_browser WHERE id = ? AND user_id = ?", [remoteBrowser, userID]))
     ) {
         throw new Error("Remote browser not found");
+    }
+    if (
+        newProxyId !== null &&
+        newProxyId !== undefined &&
+        !(Number.isInteger(newProxyId) && (await canUse(store, "proxy", newProxyId, userID)))
+    ) {
+        throw new Error("Assigned proxy is unavailable for this monitor");
     }
     if (parent !== null && parent !== undefined && !(await canUse(store, "monitor", parent, userID))) {
         throw new Error("Invalid Monitor Group");
@@ -258,7 +248,8 @@ export function monitorSocketHandler(
         try {
             checkLogin(socket);
             validateMonitorUrl(monitor);
-            await checkReferences(store, monitor, userID, null);
+            validateType(monitor.type);
+            await checkReferences(store, { ...monitor, newProxyId: monitor.proxyId }, userID, null);
             await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
             let model = store.createModel("monitor") as StoredModel<Monitor>;
 
@@ -306,11 +297,17 @@ export function monitorSocketHandler(
             }
             model.user_id = userID;
 
+            checkJsonSettings(model.export(), monitor, null);
             model.validate();
 
             await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
                 // Again, because something may be gone since the first check.
-                await checkReferences(transaction, { ...monitor, notificationIDList }, userID, null);
+                await checkReferences(
+                    transaction,
+                    { ...monitor, notificationIDList, newProxyId: monitor.proxyId },
+                    userID,
+                    null
+                );
                 await clearUnusedIgnoreTls(transaction, model);
                 await transaction.saveModel(model);
                 await updateMonitorNotification(transaction, model.id, notificationIDList);
@@ -354,146 +351,38 @@ export function monitorSocketHandler(
             const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
 
             await runMonitorLifecycleOperation(monitorID, async () => {
-                let removeGroupChildren = false;
-                let model = (await store.findOne("monitor", " id = ? ", [monitorID])) as StoredModel<Monitor> | null;
+                const model = (await store.findOne("monitor", " id = ? ", [monitorID])) as StoredModel<Monitor> | null;
 
                 if (model === null || model.user_id !== userID) {
                     throw new Error("You do not own this monitor.");
                 }
-                validateMonitorUrl(monitor);
-                await checkReferences(store, monitor, userID, monitorID);
-                await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
-
-                // Remove children if monitor type has changed (from group to non-group)
-                if (model.type === "group" && monitor.type !== model.type) {
-                    removeGroupChildren = true;
+                if (monitor.type !== undefined) {
+                    validateType(monitor.type);
                 }
-
                 validateRequiredFields(monitor, REQUIRED_FIELDS);
                 validateOnOffFields(monitor, ON_OFF_FIELDS);
 
-                model.name = monitor.name;
-                model.description = monitor.description;
-                model.parent = monitor.parent;
-                model.type = monitor.type;
-                model.subtype = monitor.subtype;
-                model.url = monitor.url;
-                model.wsIgnoreSecWebsocketAcceptHeader = monitor.wsIgnoreSecWebsocketAcceptHeader;
-                model.wsSubprotocol = monitor.wsSubprotocol;
-                model.method = monitor.method ?? model.method;
-                model.body = monitor.body;
-                model.ipFamily = monitor.ipFamily;
-                model.headers = monitor.headers;
-                model.basic_auth_user = monitor.basic_auth_user;
-                model.basic_auth_pass = monitor.basic_auth_pass;
-                model.bearer_token = monitor.bearer_token;
-                model.timeout = monitor.timeout;
-                model.oauth_client_id = monitor.oauth_client_id;
-                model.oauth_client_secret = monitor.oauth_client_secret;
-                model.oauth_auth_method = monitor.oauth_auth_method;
-                model.oauth_token_url = monitor.oauth_token_url;
-                model.oauth_scopes = monitor.oauth_scopes;
-                model.oauth_audience = monitor.oauth_audience;
-                model.tlsCa = monitor.tlsCa;
-                model.tlsCert = monitor.tlsCert;
-                model.tlsKey = monitor.tlsKey;
-                model.interval = monitor.interval;
-                model.retryInterval = monitor.retryInterval;
-                model.hostname = monitor.hostname;
-                model.game = monitor.game;
-                model.maxretries = monitor.maxretries;
-                model.port = monitor.port;
-                model.location = monitor.location;
-                model.protocol = monitor.protocol;
+                const previous = model.export();
+                const columns = applyEdit(model, monitor);
+                const { parent, notificationIDList } = monitor;
+                const edited = { ...describeEdited(model, monitor, previous), parent, notificationIDList };
+                validateMonitorUrl(edited);
+                await checkReferences(store, edited, userID, monitorID);
+                await resolveCoreHttpProxy(store, edited.type, edited.proxyId, userID, edited.ignoreTls);
 
-                model.keyword = monitor.keyword;
-                model.invertKeyword = monitor.invertKeyword;
-                model.ignoreTls = monitor.ignoreTls;
-                model.expiryNotification = monitor.expiryNotification;
-                model.domainExpiryNotification = monitor.domainExpiryNotification;
-                model.upsideDown = monitor.upsideDown;
-                model.packetSize = monitor.packetSize;
-                model.maxredirects = monitor.maxredirects;
-                if (monitor.accepted_statuscodes !== undefined) {
-                    model.accepted_statuscodes_json = JSON.stringify(monitor.accepted_statuscodes);
-                }
-                model.save_response = monitor.saveResponse;
-                model.save_error_response = monitor.saveErrorResponse;
-                if (monitor.responseMaxLength !== undefined) {
-                    model.response_max_length = monitor.responseMaxLength;
-                }
-                model.dns_resolve_type = monitor.dns_resolve_type;
-                model.dns_resolve_server = monitor.dns_resolve_server;
-                model.pushToken = monitor.pushToken;
-                model.docker_container = monitor.docker_container;
-                model.docker_host = monitor.docker_host;
-                model.proxyId = Number.isInteger(monitor.proxyId) ? monitor.proxyId : null;
-                model.mqttUsername = monitor.mqttUsername;
-                model.mqttPassword = monitor.mqttPassword;
-                model.mqttTopic = monitor.mqttTopic;
-                model.mqttSuccessMessage = monitor.mqttSuccessMessage;
-                model.mqttCheckType = monitor.mqttCheckType;
-                model.mqttWebsocketPath = monitor.mqttWebsocketPath;
-                model.databaseConnectionString = monitor.databaseConnectionString;
-                model.databaseQuery = monitor.databaseQuery;
-                model.authMethod = monitor.authMethod;
-                model.authWorkstation = monitor.authWorkstation;
-                model.authDomain = monitor.authDomain;
-                model.grpcUrl = monitor.grpcUrl;
-                model.grpcProtobuf = monitor.grpcProtobuf;
-                model.grpcServiceName = monitor.grpcServiceName;
-                model.grpcMethod = monitor.grpcMethod;
-                model.grpcBody = monitor.grpcBody;
-                model.grpcMetadata = monitor.grpcMetadata;
-                model.grpcEnableTls = monitor.grpcEnableTls;
-                model.radiusUsername = monitor.radiusUsername;
-                model.radiusPassword = monitor.radiusPassword;
-                model.radiusCalledStationId = monitor.radiusCalledStationId;
-                model.radiusCallingStationId = monitor.radiusCallingStationId;
-                model.radiusSecret = monitor.radiusSecret;
-                model.httpBodyEncoding = monitor.httpBodyEncoding;
-                model.expectedValue = monitor.expectedValue;
-                model.jsonPath = monitor.jsonPath;
-                model.kafkaProducerTopic = monitor.kafkaProducerTopic;
-                model.kafkaProducerBrokers = JSON.stringify(monitor.kafkaProducerBrokers);
-                model.kafkaProducerAllowAutoTopicCreation = monitor.kafkaProducerAllowAutoTopicCreation;
-                model.kafkaProducerSaslOptions = JSON.stringify(monitor.kafkaProducerSaslOptions);
-                model.kafkaProducerMessage = monitor.kafkaProducerMessage;
-                model.cacheBust = monitor.cacheBust;
-                model.kafkaProducerSsl = monitor.kafkaProducerSsl;
-                model.kafkaProducerAllowAutoTopicCreation = monitor.kafkaProducerAllowAutoTopicCreation;
-                model.gamedigGivenPortOnly = monitor.gamedigGivenPortOnly;
-                model.gamedigToken = monitor.gamedigToken;
-                model.remote_browser = monitor.remote_browser;
-                model.smtpSecurity = monitor.smtpSecurity;
-                model.snmpVersion = monitor.snmpVersion;
-                model.snmpOid = monitor.snmpOid;
-                model.snmpV3Username = monitor.snmpV3Username;
-                model.jsonPathOperator = monitor.jsonPathOperator;
-                model.retry_only_on_status_code_failure = Boolean(monitor.retryOnlyOnStatusCodeFailure);
-                model.rabbitmqNodes = JSON.stringify(monitor.rabbitmqNodes);
-                model.rabbitmqUsername = monitor.rabbitmqUsername;
-                model.rabbitmqPassword = monitor.rabbitmqPassword;
-                if (monitor.conditions !== undefined) {
-                    model.conditions = JSON.stringify(monitor.conditions ?? []);
-                }
-                model.manual_status = monitor.manual_status;
-                model.system_service_name = monitor.system_service_name;
-                model.expected_tls_alert = monitor.expectedTlsAlert;
-                model.screenshot_delay = monitor.screenshot_delay;
+                // Remove children if monitor type has changed (from group to non-group)
+                const removeGroupChildren = previous.type === "group" && edited.type !== "group";
 
-                // ping advanced options
-                model.ping_numeric = monitor.ping_numeric;
-                model.ping_count = monitor.ping_count;
-                model.ping_per_request_timeout = monitor.ping_per_request_timeout;
-
+                checkJsonSettings(model.export(), monitor, previous);
                 model.validate();
 
-                await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
+                await saveMonitor(store, model.id, parent, async (transaction) => {
                     // Again, because something may be gone since the first check.
-                    await checkReferences(transaction, monitor, userID, monitorID);
+                    await checkReferences(transaction, edited, userID, monitorID);
                     await clearUnusedIgnoreTls(transaction, model);
-                    await transaction.saveModel(model);
+                    const change = transaction.createModel("monitor");
+                    change.import({ id: monitorID, ...findChange(model.export(), previous, columns) });
+                    await transaction.saveModel(change);
                     if (removeGroupChildren) {
                         await Monitor.unlinkAllChildren(transaction, monitorID);
                     }

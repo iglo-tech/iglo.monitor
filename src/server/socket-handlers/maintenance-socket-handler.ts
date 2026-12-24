@@ -1,7 +1,10 @@
 // @ts-nocheck
 
+import { queueMaintenanceOperation, rescheduleMaintenance } from "@/server/maintenance-schedule";
+import type { MaintenanceServer } from "@/server/maintenance-schedule";
 import Maintenance from "@/server/model/maintenance";
 import { checkLogin } from "@/server/socket-auth";
+import type { SQLiteStore } from "@/server/sqlite-store";
 import { log } from "@/server/logger";
 
 function getOwnedMaintenance(server, maintenanceID, userID) {
@@ -82,27 +85,11 @@ async function prepareStart(store, server) {
     };
 }
 
-/**
- * Runs the edits, pauses, resumes and deletes of one maintenance one after the other, in the order of their requests.
- * An operation opens its transaction itself. Waiting here while a transaction is open could block both forever.
- */
-async function runMaintenanceOperation(server, maintenanceID, userID, operation) {
-    const { id } = getOwnedMaintenance(server, maintenanceID, userID);
-    const previous = server.maintenanceOperations.get(id) ?? Promise.resolve();
+/** Queues an edit, pause, resume or delete after the earlier operations of the same maintenance. */
+async function runMaintenanceOperation(server: MaintenanceServer, maintenanceID, userID, operation) {
+    const { id }: { id: number } = getOwnedMaintenance(server, maintenanceID, userID);
     // An earlier operation may have replaced or deleted the maintenance.
-    const pending = previous.then(() => operation(getOwnedMaintenance(server, id, userID)));
-    const settled = pending.then(
-        () => {},
-        () => {}
-    );
-    server.maintenanceOperations.set(id, settled);
-    try {
-        return await pending;
-    } finally {
-        if (server.maintenanceOperations.get(id) === settled) {
-            server.maintenanceOperations.delete(id);
-        }
-    }
+    return await queueMaintenanceOperation(server, id, async () => operation(getOwnedMaintenance(server, id, userID)));
 }
 
 /**
@@ -162,7 +149,7 @@ async function publishMaintenanceList(server, userID) {
  * @param {Socket} socket Socket.io instance
  * @returns {void}
  */
-export const maintenanceSocketHandler = (socket, store, server) => {
+export const maintenanceSocketHandler = (socket, store: SQLiteStore, server: MaintenanceServer) => {
     // Add a new maintenance
     socket.on("addMaintenance", async (maintenance, relations, callback) => {
         if (typeof relations === "function") {
@@ -172,7 +159,7 @@ export const maintenanceSocketHandler = (socket, store, server) => {
         const { userID } = socket;
         let model;
         let transaction;
-        let maintenanceID;
+        let maintenanceID: number;
         try {
             checkLogin(socket);
 
@@ -208,6 +195,8 @@ export const maintenanceSocketHandler = (socket, store, server) => {
             return;
         }
         server.maintenanceList[maintenanceID] = model;
+        // The timezone of the server may have changed after the start read it.
+        await rescheduleMaintenance(store, server, maintenanceID);
         callback({
             ok: true,
             msg: "successAdded",

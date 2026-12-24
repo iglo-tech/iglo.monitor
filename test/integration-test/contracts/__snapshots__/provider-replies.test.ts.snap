@@ -3243,7 +3243,7 @@ exports[`the reply to a test message SMSEagle 1`] = `
 exports[`the reply to a test message SMSEagle/v1 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "an empty body": {
@@ -3255,7 +3255,7 @@ exports[`the reply to a test message SMSEagle/v1 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "an empty text": {
@@ -3263,7 +3263,7 @@ exports[`the reply to a test message SMSEagle/v1 1`] = `
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "delivered": {
@@ -3288,7 +3288,7 @@ exports[`the reply to a test message SMSEagle/v1 1`] = `
 exports[`the reply to a test message SMSEagle/v1-contact 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "an empty body": {
@@ -3300,7 +3300,7 @@ exports[`the reply to a test message SMSEagle/v1-contact 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "an empty text": {
@@ -3308,7 +3308,7 @@ exports[`the reply to a test message SMSEagle/v1-contact 1`] = `
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "delivered": {
@@ -3333,7 +3333,7 @@ exports[`the reply to a test message SMSEagle/v1-contact 1`] = `
 exports[`the reply to a test message SMSEagle/v1-group 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "an empty body": {
@@ -3345,7 +3345,7 @@ exports[`the reply to a test message SMSEagle/v1-group 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "an empty text": {
@@ -3353,7 +3353,7 @@ exports[`the reply to a test message SMSEagle/v1-group 1`] = `
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "delivered": {
@@ -3378,7 +3378,7 @@ exports[`the reply to a test message SMSEagle/v1-group 1`] = `
 exports[`the reply to a test message SMSEagle/v1-ring 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "an empty body": {
@@ -3390,7 +3390,7 @@ exports[`the reply to a test message SMSEagle/v1-ring 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "an empty text": {
@@ -3398,7 +3398,7 @@ exports[`the reply to a test message SMSEagle/v1-ring 1`] = `
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "delivered": {
@@ -3423,7 +3423,7 @@ exports[`the reply to a test message SMSEagle/v1-ring 1`] = `
 exports[`the reply to a test message SMSEagle/v1-voice 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "an empty body": {
@@ -3435,7 +3435,7 @@ exports[`the reply to a test message SMSEagle/v1-voice 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "an empty text": {
@@ -3443,7 +3443,7 @@ exports[`the reply to a test message SMSEagle/v1-voice 1`] = `
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "delivered": {
@@ -3603,7 +3603,7 @@ exports[`the reply to a test message SMSEagle/v2-voice 1`] = `
 exports[`the reply to a test message SMSEagle/v1-plain 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "an empty body": {
@@ -3615,7 +3615,7 @@ exports[`the reply to a test message SMSEagle/v1-plain 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "an empty text": {
@@ -3623,7 +3623,7 @@ exports[`the reply to a test message SMSEagle/v1-plain 1`] = `
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "delivered": {
@@ -3648,7 +3648,7 @@ exports[`the reply to a test message SMSEagle/v1-plain 1`] = `
 exports[`the reply to a test message SMSEagle/v1-plain-minimal 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "an empty body": {
@@ -3660,7 +3660,7 @@ exports[`the reply to a test message SMSEagle/v1-plain-minimal 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "an empty text": {
@@ -3668,7 +3668,7 @@ exports[`the reply to a test message SMSEagle/v1-plain-minimal 1`] = `
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "delivered": {
@@ -3693,7 +3693,7 @@ exports[`the reply to a test message SMSEagle/v1-plain-minimal 1`] = `
 exports[`the reply to a test message SMSEagle/v1-tts 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "an empty body": {
@@ -3705,7 +3705,7 @@ exports[`the reply to a test message SMSEagle/v1-tts 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "an empty text": {
@@ -3713,7 +3713,7 @@ exports[`the reply to a test message SMSEagle/v1-tts 1`] = `
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "delivered": {
@@ -3738,34 +3738,134 @@ exports[`the reply to a test message SMSEagle/v1-tts 1`] = `
 exports[`the reply to a test message SMSEagle/old 1`] = `
 {
   "accepted": {
-    "ok": true,
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
+    "ok": false,
   },
   "an empty body": {
-    "ok": true,
+    "msg": "SMSEagle API returned an error",
+    "ok": false,
   },
   "an empty list": {
-    "ok": true,
+    "msg": "SMSEagle API returned an error",
+    "ok": false,
   },
   "an empty object": {
-    "ok": true,
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
+    "ok": false,
   },
   "an empty text": {
-    "ok": true,
+    "msg": "SMSEagle API returned an error",
+    "ok": false,
   },
   "created": {
-    "ok": true,
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
+    "ok": false,
   },
   "delivered": {
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "no answer": {
-    "ok": true,
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
   },
   "no content": {
-    "ok": true,
+    "msg": "SMSEagle API returned an error",
+    "ok": false,
   },
   "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from smseagle.test): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
+exports[`the reply to a test message SMSEagle/old-group 1`] = `
+{
+  "accepted": {
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
+    "ok": false,
+  },
+  "an empty body": {
+    "msg": "SMSEagle API returned an error",
+    "ok": false,
+  },
+  "an empty list": {
+    "msg": "SMSEagle API returned an error",
+    "ok": false,
+  },
+  "an empty object": {
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
+    "ok": false,
+  },
+  "an empty text": {
+    "msg": "SMSEagle API returned an error",
+    "ok": false,
+  },
+  "created": {
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
+    "ok": false,
+  },
+  "delivered": {
+    "msg": "Sent Successfully.",
     "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "SMSEagle API returned an error",
+    "ok": false,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from smseagle.test): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
+exports[`the reply to a test message SMSEagle/old-contact 1`] = `
+{
+  "accepted": {
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
+    "ok": false,
+  },
+  "an empty body": {
+    "msg": "SMSEagle API returned an error",
+    "ok": false,
+  },
+  "an empty list": {
+    "msg": "SMSEagle API returned an error",
+    "ok": false,
+  },
+  "an empty object": {
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
+    "ok": false,
+  },
+  "an empty text": {
+    "msg": "SMSEagle API returned an error",
+    "ok": false,
+  },
+  "created": {
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
+    "ok": false,
+  },
+  "delivered": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "SMSEagle API returned an error",
+    "ok": false,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from smseagle.test): refused by the service",
+    "ok": false,
   },
 }
 `;
@@ -3773,7 +3873,7 @@ exports[`the reply to a test message SMSEagle/old 1`] = `
 exports[`the reply to a test message SMSEagle/v1-old 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "an empty body": {
@@ -3785,7 +3885,7 @@ exports[`the reply to a test message SMSEagle/v1-old 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "an empty text": {
@@ -3793,7 +3893,7 @@ exports[`the reply to a test message SMSEagle/v1-old 1`] = `
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error: The device's answer is hidden, because it contains a setting or is not a short text",
     "ok": false,
   },
   "delivered": {

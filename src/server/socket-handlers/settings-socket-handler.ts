@@ -3,6 +3,8 @@ import { log } from "@/server/logger";
 import { Notification } from "@/server/notification";
 import { passwordStrength } from "@/server/password-strength";
 import { doubleCheckPassword } from "@/server/server-auth-helpers";
+import { errorMessage } from "@/server/services/error-message";
+import type { StoredValue } from "@/server/services/settings-store";
 import { checkLogin, checkSameLogin } from "@/server/socket-auth";
 import { getWebpushVapidPublicKey } from "@/server/webpush-vapid";
 import TranslatableError from "@/server/translatable-error";
@@ -36,6 +38,15 @@ export function settingsSocketHandler(
     versionChecker: ReturnType<typeof createVersionChecker>,
     notificationProviderRegistry: NotificationProviderRegistry
 ): void {
+    /** For after a change that is stored, so a failure must not make it look refused. */
+    const disconnectOtherClients = (userID: number | null) => {
+        try {
+            server.disconnectAllSocketClients(userID, socket.id);
+        } catch (error) {
+            log.error("settings", `The other clients are still connected: ${errorMessage(error)}`);
+        }
+    };
+
     socket.on(
         "changePassword",
         async (password: { newPassword: string; currentPassword: string }, callback: SettingsAck) => {
@@ -115,7 +126,7 @@ export function settingsSocketHandler(
     socket.on(
         "setSettings",
         async (
-            data: Record<string, unknown> & { serverTimezone?: string },
+            data: Record<string, StoredValue> & { serverTimezone?: string },
             currentPassword: string,
             callback: SettingsAck
         ) => {
@@ -129,8 +140,8 @@ export function settingsSocketHandler(
                 // Disabled Auth + Want to Enable Auth => No Check
                 // Enabled Auth + Want to Disable Auth => Check!!
                 // Enabled Auth + Want to Enable Auth => No Check
-                const currentDisabledAuth = await settings.get("disableAuth");
-                if (!currentDisabledAuth && data.disableAuth) {
+                const needsPassword = !(await settings.get("disableAuth")) && Boolean(data.disableAuth);
+                if (needsPassword) {
                     await doubleCheckPassword(store, userID, currentPassword);
                 }
 
@@ -139,21 +150,35 @@ export function settingsSocketHandler(
                     server.checkTimezone(data.serverTimezone);
                 }
 
-                // Log out all clients if enabling auth
-                // GHSA-23q2-5gf8-gjpp
-                if (currentDisabledAuth && !data.disableAuth) {
-                    server.disconnectAllSocketClients(userID, socket.id);
-                }
-
                 const previousChromeExecutable = await settings.get("chromeExecutable");
                 const previousNSCDStatus = await settings.get("nscd");
 
-                await settings.setSettings("general", data);
+                let currentDisabledAuth = false;
+                await settings.setSettings("general", data, {
+                    check: {
+                        key: "disableAuth",
+                        refuse: (stored) => {
+                            currentDisabledAuth = Boolean(stored);
+                            return data.disableAuth && !currentDisabledAuth && !needsPassword
+                                ? new Error("Incorrect current password")
+                                : null;
+                        },
+                    },
+                    // Log out all clients if enabling auth
+                    // GHSA-23q2-5gf8-gjpp
+                    onStored: () => {
+                        if (currentDisabledAuth && data.disableAuth !== undefined && !data.disableAuth) {
+                            server.automaticLoginChanges += 1;
+                            disconnectOtherClients(userID);
+                        }
+                    },
+                });
 
                 // Also need to apply timezone globally
                 if (data.serverTimezone) {
                     server.timezone = data.serverTimezone;
                 }
+                const informed = await server.rescheduleMaintenances();
 
                 // If Chrome Executable is changed, need to reset the browser
                 if (previousChromeExecutable !== data.chromeExecutable) {
@@ -177,7 +202,9 @@ export function settingsSocketHandler(
                 });
 
                 await sendInfo(server, settings, versionChecker, socket);
-                await server.sendMaintenanceList({ userID });
+                if (userID === null || !informed.has(userID)) {
+                    await server.sendMaintenanceList({ userID });
+                }
             } catch (e) {
                 callback({
                     ok: false,

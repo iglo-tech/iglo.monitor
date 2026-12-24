@@ -385,3 +385,85 @@ exports[`SMTP sends one mail for each message with only a recipient in copy: dom
   ],
 }
 `;
+
+exports[`SMTP sends one mail for each message with addresses that are objects and lists: test 1`] = `
+{
+  "body": [
+    "Contract Testing",
+  ],
+  "headers": [
+    "Cc: Team <cc@mail.test>",
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: Contract Testing",
+    "To: Ops <ops@mail.test>, to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with addresses that are objects and lists: down 1`] = `
+{
+  "body": [
+    "[smtp] [🔴 Down] broken",
+    "Time (UTC): <UTC time>",
+  ],
+  "headers": [
+    "Cc: Team <cc@mail.test>",
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: [smtp] [🔴 Down] broken",
+    "To: Ops <ops@mail.test>, to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with addresses that are objects and lists: up 1`] = `
+{
+  "body": [
+    "[smtp] [✅ Up] fixed",
+    "Time (UTC): <UTC time>",
+  ],
+  "headers": [
+    "Cc: Team <cc@mail.test>",
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: [smtp] [✅ Up] fixed",
+    "To: Ops <ops@mail.test>, to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with addresses that are objects and lists: certificate 1`] = `
+{
+  "body": [
+    "[smtp][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+  ],
+  "headers": [
+    "Cc: Team <cc@mail.test>",
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: [smtp][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+    "To: Ops <ops@mail.test>, to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with addresses that are objects and lists: domain 1`] = `
+{
+  "body": [
+    "Domain name example.com will expire in 5 days",
+  ],
+  "headers": [
+    "Cc: Team <cc@mail.test>",
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: Domain name example.com will expire in 5 days",
+    "To: Ops <ops@mail.test>, to@mail.test",
+  ],
+}
+`;

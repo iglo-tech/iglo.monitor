@@ -201,7 +201,7 @@ describe("each strategy", () => {
     test("invalid values are refused and not stored", async () => {
         const invalid: Array<[Fields, string]> = [
             [{ title: " " }, "Invalid title"],
-            [{ strategy: "sometimes" }, "Invalid maintenance"],
+            [{ strategy: "sometimes" }, "Invalid strategy"],
             [{ timezoneOption: "Mars/Base" }, "Invalid timezone"],
             [{ strategy: "single", dateRange: [null, null] }, "Invalid start date"],
             [{ strategy: "single", dateRange: [range[1], range[0]] }, "End date must be after start date"],

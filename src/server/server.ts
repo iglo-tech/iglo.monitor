@@ -12,6 +12,7 @@ import { getRuntimeInfo, isBunRuntime } from "@/server/runtime";
 import { parseArgs, redactArgs } from "@/server/args";
 import { sleep } from "@/util/sleep";
 import { log } from "@/server/logger";
+import { finishReplies } from "@/server/http-replies";
 import { getRandomInt } from "@/util/random";
 import { nodeEnv, setEnvironmentDefaults } from "@/server/runtime-flags";
 import { createVersionChecker } from "@/server/check-version";
@@ -76,10 +77,10 @@ log.info("server", "iglo.monitor Version:", version);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const settings = new Settings(store);
-// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const heartbeatData = new HeartbeatDataPlane(store);
-const appRuntime = makeAppRuntime(args, { store, settings, heartbeatData });
+const appRuntime = makeAppRuntime(args, { store, heartbeatData });
+// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
+const settings = new Settings(appRuntime);
 const phases = Promise.withResolvers();
 runApp(appRuntime, phases.promise);
 const { config, dataPaths, tls, recordError } = await appRuntime
@@ -109,7 +110,7 @@ log.info("server", "Loading modules");
 log.debug("server", "Importing 2FA Modules");
 
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const server = new IgloMonitorServer(store, settings, config, dataPaths, recordError);
+const server = new IgloMonitorServer(store, settings, config, dataPaths, recordError, appRuntime);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const databaseMaintenance = new DatabaseMaintenanceCoordinator(appRuntime);
 const versionChecker = createVersionChecker(settings, config.pretendUpdateExists);
@@ -216,9 +217,16 @@ async function startServer() {
         // ***************************
 
         log.debug("auth", "check auto login");
-        if (await settings.get("disableAuth")) {
+        let changes;
+        let user;
+        do {
+            changes = server.automaticLoginChanges;
+            user = (await settings.get("disableAuth")) ? await store.findOne("user") : null;
+        } while (changes !== server.automaticLoginChanges);
+        // Nothing may wait between that check and `afterLogin`, which makes the socket part of the account.
+        if (user) {
             log.info("auth", "Disabled Auth: auto login to admin");
-            await afterLogin(await store.findOne("user"));
+            await afterLogin(user);
             socket.emit("autoLogin");
         } else {
             socket.emit("loginRequired");
@@ -499,15 +507,19 @@ async function shutdownFunction() {
     stopBackgroundJobs(backgroundJobs);
     versionChecker.stop();
 
-    // Requests that run still need the listener for their reply, and maintenance needs the services to recover.
-    await databaseMaintenance.finish();
+    // Maintenance needs the services to recover, and a reply may go through the tunnel.
+    const complete = await appRuntime.runPromise(
+        finishReplies(server.bunHttpServer, async () => {
+            await databaseMaintenance.finish();
+            server.io.disconnectAll();
+        })
+    );
+    if (!complete) {
+        log.warn("server", "Some clients did not read their reply in time");
+    }
+    server.bunHttpServer?.stop(true);
 
     await cloudflared.stop();
-    settings.stopCacheCleaner();
-
-    if (server.bunHttpServer) {
-        server.bunHttpServer.stop(true);
-    }
 }
 
 // Catch unexpected errors here

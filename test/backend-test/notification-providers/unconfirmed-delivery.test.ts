@@ -7,10 +7,7 @@ import webpush from "web-push";
 import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
 import { endAppriseAtStop } from "@/server/apprise-program";
 import httpClient, { setDefaults } from "@/server/http-client";
-import { sendNotification } from "@/server/notification-provider-registry";
-import Apprise from "@/server/notification-providers/apprise";
-import Cellsynt from "@/server/notification-providers/cellsynt";
-import Webpush from "@/server/notification-providers/Webpush";
+import { NotificationProviderRegistry, sendNotification } from "@/server/notification-provider-registry";
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "unconfirmed-delivery-"));
 const pids = path.join(directory, "pids");
@@ -23,14 +20,18 @@ afterEach(() => {
 
 afterAll(() => fs.rmSync(directory, { recursive: true, force: true }));
 
-interface Configured {
+type Configured = {
     type: string;
     appriseURL?: string;
     subscription?: { endpoint: string; keys: { p256dh: string; auth: string } };
-}
+};
 
-const send = (provider: Apprise | Cellsynt | Webpush, notification: Configured) =>
-    sendNotification({ get: async () => provider }, notification, "Contract Testing");
+const send = (notification: Configured, settings: Record<string, string> = {}) =>
+    sendNotification(
+        new NotificationProviderRegistry({ get: async (name: string) => settings[name] }),
+        notification,
+        "Contract Testing"
+    );
 
 /** The error of a delivery as the owner sees it. */
 const failureOf = (delivery: Promise<unknown>) => delivery.then(() => "delivered", String);
@@ -41,7 +42,7 @@ function fakeApprise(script: string) {
     process.env.PATH = `${directory}:${originalPath}`;
 }
 
-const apprise = () => send(new Apprise({}), { type: "apprise", appriseURL: "json://user:hunter2secret@target.test" });
+const apprise = () => send({ type: "apprise", appriseURL: "json://user:hunter2secret@target.test" });
 
 /** A program that never finishes and has a helper, which both write down their process. */
 const HANGING = () => `sleep 60 & echo "$$ $!" > '${pids}'; wait`;
@@ -217,9 +218,7 @@ test.each(["", "Unknown request", "<html>Maintenance</html>"])(
             url: "",
             request: null,
         });
-        expect(await failureOf(send(new Cellsynt({}), { type: "Cellsynt" }))).toContain(
-            "Cellsynt did not confirm the message"
-        );
+        expect(await failureOf(send({ type: "Cellsynt" }))).toContain("Cellsynt did not confirm the message");
         expect(post).toHaveBeenCalledTimes(1);
     }
 );
@@ -237,9 +236,7 @@ test("Web push gives up on a push service that does not answer", async () => {
     try {
         setDefaults({ timeout: 500 });
         const keys = webpush.generateVAPIDKeys();
-        const settings = {
-            get: async (name: string) => (name === "webpushPublicVapidKey" ? keys.publicKey : keys.privateKey),
-        };
+        const settings = { webpushPublicVapidKey: keys.publicKey, webpushPrivateVapidKey: keys.privateKey };
         const browser = crypto.createECDH("prime256v1");
         const subscription = {
             endpoint: `https://127.0.0.1:${service.port}/push`,
@@ -248,9 +245,7 @@ test("Web push gives up on a push service that does not answer", async () => {
                 auth: crypto.randomBytes(16).toString("base64url"),
             },
         };
-        expect(await failureOf(send(new Webpush(settings), { type: "Webpush", subscription }))).toContain(
-            "Socket timeout"
-        );
+        expect(await failureOf(send({ type: "Webpush", subscription }, settings))).toContain("Socket timeout");
     } finally {
         process.env.NODE_TLS_REJECT_UNAUTHORIZED = trusted ?? "1";
         await service.stop(true);

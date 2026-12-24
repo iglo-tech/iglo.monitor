@@ -258,6 +258,15 @@ describe("SMTP", () => {
             { smtpFrom: "from@mail.test", smtpBCC: "bcc@mail.test" },
             envelope("bcc@mail.test"),
         ],
+        [
+            "addresses that are objects and lists",
+            {
+                smtpFrom: { name: "Monitor", address: "from@mail.test" },
+                smtpTo: [{ name: "Ops", address: "ops@mail.test" }, "to@mail.test"],
+                smtpCC: { name: "Team", address: "cc@mail.test" },
+            },
+            envelope("ops@mail.test", "to@mail.test", "cc@mail.test"),
+        ],
     ];
 
     for (const [name, config, expected] of cases) {
@@ -312,14 +321,24 @@ describe("SMTP", () => {
         });
         const key = { smtpDkimKeySelector: "selector", smtpDkimPrivateKey: privateKey };
         messages.length = 0;
-        for (const smtpDkimDomain of ["mail.test", ""]) {
-            const config = { ...server(), ...addresses, ...key, smtpDkimDomain };
+        const options = {
+            smtpDkimDomain: "mail.test",
+            smtpDkimHashAlgo: "sha1",
+            smtpDkimheaderFieldNames: "from:to:subject",
+            smtpDkimskipFields: "to",
+        };
+        for (const dkim of [{ smtpDkimDomain: "mail.test" }, { smtpDkimDomain: "" }, options]) {
+            const config = { ...server(), ...addresses, ...key, ...dkim };
             expect(await send("smtp", config)).toMatchObject({ ok: true });
         }
         const signatures = messages.map(
             (message) => message.replaceAll(/\r\n\s+/g, " ").match(/^DKIM-Signature: .*/m)?.[0]
         );
-        expect(signatures).toEqual([expect.stringMatching(/ d=mail\.test;.* s=selector;/), undefined]);
+        expect(signatures).toEqual([
+            expect.stringMatching(/ a=rsa-sha256;.* d=mail\.test;.* s=selector;.* h=.*to/i),
+            undefined,
+            expect.stringMatching(/ a=rsa-sha1;.* h=from:subject;/),
+        ]);
     });
 
     test("does not start TLS if it has to ignore it", async () => {
@@ -351,6 +370,8 @@ describe("SMTP", () => {
         const config = { smtpHost: "127.0.0.1", smtpPort: secureMail.port, smtpSecure: true, ...addresses };
         const answers = {
             strict: await send("smtp", config),
+            // The connection starts with TLS, so that there is no STARTTLS to ignore.
+            "strict without STARTTLS": await send("smtp", { ...config, smtpIgnoreSTARTTLS: true }),
             ignored: await send("smtp", { ...config, smtpIgnoreTLSError: true }),
         };
         secureMail.stop(true);
@@ -361,6 +382,10 @@ describe("SMTP", () => {
               "ok": true,
             },
             "strict": {
+              "msg": "self signed certificate (code=ESOCKET)",
+              "ok": false,
+            },
+            "strict without STARTTLS": {
               "msg": "self signed certificate (code=ESOCKET)",
               "ok": false,
             },

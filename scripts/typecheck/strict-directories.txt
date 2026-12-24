@@ -10,7 +10,9 @@ src/server/app-paths.ts
 src/server/runtime-flags.ts
 src/server/logger.ts
 src/server/time-logger.ts
+src/server/settings.ts
 src/server/notification-error.ts
+src/server/notifications
 src/server/private-text.ts
 src/server/readable-error.ts
 src/server/db-migrations.ts
@@ -24,3 +26,4 @@ src/server/start-failure.ts
 scripts/admin/database.ts
 src/server/connection-error.ts
 src/util/timeslot.ts
+src/server/http-replies.ts
