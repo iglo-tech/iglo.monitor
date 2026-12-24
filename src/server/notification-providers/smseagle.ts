@@ -10,6 +10,26 @@ import httpClient from "@/server/http-client";
  */
 const CONFIRMED = /^\s*OK(?:OK|ID=|[\d\s;,]|<br ?\/?>)*$/;
 
+/**
+ * The answer without the token and the recipients. The owner has to see it, to tell a failure from a confirmation that
+ * we do not know, and an answer with a setting in it is not shown at all.
+ */
+function withoutSettings(answer, { smseagleToken, smseagleRecipient }) {
+    const recipients = String(smseagleRecipient ?? "")
+        .split(",")
+        .map((recipient) => recipient.trim())
+        .filter(Boolean)
+        .sort((a, b) => b.length - a.length);
+    let text = String(answer);
+    if (smseagleToken) {
+        text = text.replaceAll(smseagleToken, "<token>");
+    }
+    for (const recipient of recipients) {
+        text = text.replaceAll(recipient, "<recipient>");
+    }
+    return text;
+}
+
 class SMSEagle extends NotificationProvider {
     name = "SMSEagle";
 
@@ -81,7 +101,7 @@ class SMSEagle extends NotificationProvider {
                 let resp = await httpClient.get(url.toString(), config);
 
                 if (typeof resp.data !== "string" || !CONFIRMED.test(resp.data)) {
-                    throw new DeliveryError("SMSEagle API returned an error", resp.data);
+                    throw new DeliveryError("SMSEagle API returned an error", withoutSettings(resp.data, notification));
                 }
 
                 return okMsg;

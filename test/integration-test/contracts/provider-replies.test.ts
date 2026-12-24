@@ -121,12 +121,38 @@ describe("SMSEagle API v1", () => {
         }
     });
 
-    test.each(names)("%s does not repeat its token after a failure", async (name) => {
-        const config = { ...httpProviders.get(name)?.config, smseagleToken: "private-token-123" };
-        server.outbound.respond = () => new Response("OK; ID=1\nWrong parameters: private-token-123");
-        const reply = await sendTest(name, config);
-        expect(reply.ok).toBe(false);
-        expect(JSON.stringify(reply)).not.toContain("private-token-123");
+    test("shows the answer without the token and the recipients", async () => {
+        const config = {
+            ...httpProviders.get("SMSEagle/v1-contact")?.config,
+            smseagleToken: "private-token-123",
+            smseagleRecipient: "Anna, BROOK",
+        };
+        const messages: Fields = {};
+        for (const text of [
+            "Invalid contact name – BROOK",
+            "OK; ID=1\nInvalid contact name – BROOK",
+            "Wrong parameters: private-token-123",
+            "Wrong parameters: private%2Dtoken%2D123",
+            "OK; ID=297; queued",
+            "Invalid access token",
+            "",
+        ]) {
+            server.outbound.respond = () => new Response(text);
+            const reply = await sendTest("SMSEagle", config);
+            expect(reply.ok).toBe(false);
+            messages[text] = reply.msg;
+        }
+        expect(messages).toEqual({
+            "Invalid contact name – BROOK": "SMSEagle API returned an error: Invalid contact name – <recipient>",
+            "OK; ID=1\nInvalid contact name – BROOK":
+                "SMSEagle API returned an error: OK; ID=1 Invalid contact name – <recipient>",
+            "Wrong parameters: private-token-123": "SMSEagle API returned an error: Wrong parameters: <token>",
+            // The shared check leaves out what it cannot clean.
+            "Wrong parameters: private%2Dtoken%2D123": "SMSEagle API returned an error",
+            "OK; ID=297; queued": "SMSEagle API returned an error: OK; ID=297; queued",
+            "Invalid access token": "SMSEagle API returned an error: Invalid access token",
+            "": "SMSEagle API returned an error",
+        });
     });
 });
 
