@@ -498,7 +498,7 @@ exports[`the reply to a test message CallMeBot 1`] = `
 exports[`the reply to a test message Cellsynt 1`] = `
 {
   "accepted": {
-    "msg": "resp.data.includes is not a function. (In 'resp.data.includes("Error:")', 'resp.data.includes' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
@@ -510,7 +510,7 @@ exports[`the reply to a test message Cellsynt 1`] = `
     "ok": true,
   },
   "an empty object": {
-    "msg": "resp.data.includes is not a function. (In 'resp.data.includes("Error:")', 'resp.data.includes' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
@@ -518,7 +518,7 @@ exports[`the reply to a test message Cellsynt 1`] = `
     "ok": true,
   },
   "created": {
-    "msg": "resp.data.includes is not a function. (In 'resp.data.includes("Error:")', 'resp.data.includes' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -543,7 +543,7 @@ exports[`the reply to a test message Cellsynt 1`] = `
 exports[`the reply to a test message Cellsynt/minimal 1`] = `
 {
   "accepted": {
-    "msg": "resp.data.includes is not a function. (In 'resp.data.includes("Error:")', 'resp.data.includes' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
@@ -555,7 +555,7 @@ exports[`the reply to a test message Cellsynt/minimal 1`] = `
     "ok": true,
   },
   "an empty object": {
-    "msg": "resp.data.includes is not a function. (In 'resp.data.includes("Error:")', 'resp.data.includes' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
@@ -563,7 +563,7 @@ exports[`the reply to a test message Cellsynt/minimal 1`] = `
     "ok": true,
   },
   "created": {
-    "msg": "resp.data.includes is not a function. (In 'resp.data.includes("Error:")', 'resp.data.includes' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -2658,27 +2658,27 @@ exports[`the reply to a test message PushByTechulus/not-urgent 1`] = `
 exports[`the reply to a test message PushDeer 1`] = `
 {
   "accepted": {
-    "msg": "undefined is not an object (evaluating 'res.data.content.result')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
-    "msg": "res.data is not an Object. (evaluating '"error" in res.data')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty list": {
-    "msg": "undefined is not an object (evaluating 'res.data.content.result')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty object": {
-    "msg": "undefined is not an object (evaluating 'res.data.content.result')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
-    "msg": "res.data is not an Object. (evaluating '"error" in res.data')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "created": {
-    "msg": "undefined is not an object (evaluating 'res.data.content.result')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -2690,7 +2690,7 @@ exports[`the reply to a test message PushDeer 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "res.data is not an Object. (evaluating '"error" in res.data')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "refused": {
@@ -2703,27 +2703,27 @@ exports[`the reply to a test message PushDeer 1`] = `
 exports[`the reply to a test message PushDeer/minimal 1`] = `
 {
   "accepted": {
-    "msg": "undefined is not an object (evaluating 'res.data.content.result')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
-    "msg": "res.data is not an Object. (evaluating '"error" in res.data')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty list": {
-    "msg": "undefined is not an object (evaluating 'res.data.content.result')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty object": {
-    "msg": "undefined is not an object (evaluating 'res.data.content.result')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
-    "msg": "res.data is not an Object. (evaluating '"error" in res.data')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "created": {
-    "msg": "undefined is not an object (evaluating 'res.data.content.result')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -2735,7 +2735,7 @@ exports[`the reply to a test message PushDeer/minimal 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "res.data is not an Object. (evaluating '"error" in res.data')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "refused": {
@@ -3198,11 +3198,11 @@ exports[`the reply to a test message SIGNL4 1`] = `
 exports[`the reply to a test message SMSEagle 1`] = `
 {
   "accepted": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty list": {
@@ -3210,15 +3210,15 @@ exports[`the reply to a test message SMSEagle 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "created": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -3230,7 +3230,7 @@ exports[`the reply to a test message SMSEagle 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "refused": {
@@ -3243,7 +3243,7 @@ exports[`the reply to a test message SMSEagle 1`] = `
 exports[`the reply to a test message SMSEagle/v1 1`] = `
 {
   "accepted": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
@@ -3255,7 +3255,7 @@ exports[`the reply to a test message SMSEagle/v1 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
@@ -3263,7 +3263,7 @@ exports[`the reply to a test message SMSEagle/v1 1`] = `
     "ok": false,
   },
   "created": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -3288,7 +3288,7 @@ exports[`the reply to a test message SMSEagle/v1 1`] = `
 exports[`the reply to a test message SMSEagle/v1-contact 1`] = `
 {
   "accepted": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
@@ -3300,7 +3300,7 @@ exports[`the reply to a test message SMSEagle/v1-contact 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
@@ -3308,7 +3308,7 @@ exports[`the reply to a test message SMSEagle/v1-contact 1`] = `
     "ok": false,
   },
   "created": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -3333,7 +3333,7 @@ exports[`the reply to a test message SMSEagle/v1-contact 1`] = `
 exports[`the reply to a test message SMSEagle/v1-group 1`] = `
 {
   "accepted": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
@@ -3345,7 +3345,7 @@ exports[`the reply to a test message SMSEagle/v1-group 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
@@ -3353,7 +3353,7 @@ exports[`the reply to a test message SMSEagle/v1-group 1`] = `
     "ok": false,
   },
   "created": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -3378,7 +3378,7 @@ exports[`the reply to a test message SMSEagle/v1-group 1`] = `
 exports[`the reply to a test message SMSEagle/v1-ring 1`] = `
 {
   "accepted": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
@@ -3390,7 +3390,7 @@ exports[`the reply to a test message SMSEagle/v1-ring 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
@@ -3398,7 +3398,7 @@ exports[`the reply to a test message SMSEagle/v1-ring 1`] = `
     "ok": false,
   },
   "created": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -3423,7 +3423,7 @@ exports[`the reply to a test message SMSEagle/v1-ring 1`] = `
 exports[`the reply to a test message SMSEagle/v1-voice 1`] = `
 {
   "accepted": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
@@ -3435,7 +3435,7 @@ exports[`the reply to a test message SMSEagle/v1-voice 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
@@ -3443,7 +3443,7 @@ exports[`the reply to a test message SMSEagle/v1-voice 1`] = `
     "ok": false,
   },
   "created": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -3468,11 +3468,11 @@ exports[`the reply to a test message SMSEagle/v1-voice 1`] = `
 exports[`the reply to a test message SMSEagle/v2-ring 1`] = `
 {
   "accepted": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty list": {
@@ -3480,15 +3480,15 @@ exports[`the reply to a test message SMSEagle/v2-ring 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "created": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -3500,7 +3500,7 @@ exports[`the reply to a test message SMSEagle/v2-ring 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "refused": {
@@ -3513,11 +3513,11 @@ exports[`the reply to a test message SMSEagle/v2-ring 1`] = `
 exports[`the reply to a test message SMSEagle/v2-tts 1`] = `
 {
   "accepted": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty list": {
@@ -3525,15 +3525,15 @@ exports[`the reply to a test message SMSEagle/v2-tts 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "created": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -3545,7 +3545,7 @@ exports[`the reply to a test message SMSEagle/v2-tts 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "refused": {
@@ -3558,11 +3558,11 @@ exports[`the reply to a test message SMSEagle/v2-tts 1`] = `
 exports[`the reply to a test message SMSEagle/v2-voice 1`] = `
 {
   "accepted": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty list": {
@@ -3570,15 +3570,15 @@ exports[`the reply to a test message SMSEagle/v2-voice 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "created": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -3590,7 +3590,7 @@ exports[`the reply to a test message SMSEagle/v2-voice 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "refused": {
@@ -3603,7 +3603,7 @@ exports[`the reply to a test message SMSEagle/v2-voice 1`] = `
 exports[`the reply to a test message SMSEagle/v1-plain 1`] = `
 {
   "accepted": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
@@ -3615,7 +3615,7 @@ exports[`the reply to a test message SMSEagle/v1-plain 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
@@ -3623,7 +3623,7 @@ exports[`the reply to a test message SMSEagle/v1-plain 1`] = `
     "ok": false,
   },
   "created": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -3648,7 +3648,7 @@ exports[`the reply to a test message SMSEagle/v1-plain 1`] = `
 exports[`the reply to a test message SMSEagle/v1-plain-minimal 1`] = `
 {
   "accepted": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
@@ -3660,7 +3660,7 @@ exports[`the reply to a test message SMSEagle/v1-plain-minimal 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
@@ -3668,7 +3668,7 @@ exports[`the reply to a test message SMSEagle/v1-plain-minimal 1`] = `
     "ok": false,
   },
   "created": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -3693,7 +3693,7 @@ exports[`the reply to a test message SMSEagle/v1-plain-minimal 1`] = `
 exports[`the reply to a test message SMSEagle/v1-tts 1`] = `
 {
   "accepted": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
@@ -3705,7 +3705,7 @@ exports[`the reply to a test message SMSEagle/v1-tts 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
@@ -3713,7 +3713,7 @@ exports[`the reply to a test message SMSEagle/v1-tts 1`] = `
     "ok": false,
   },
   "created": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -3773,7 +3773,7 @@ exports[`the reply to a test message SMSEagle/old 1`] = `
 exports[`the reply to a test message SMSEagle/v1-old 1`] = `
 {
   "accepted": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
@@ -3785,7 +3785,7 @@ exports[`the reply to a test message SMSEagle/v1-old 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
@@ -3793,7 +3793,7 @@ exports[`the reply to a test message SMSEagle/v1-old 1`] = `
     "ok": false,
   },
   "created": {
-    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -3818,11 +3818,11 @@ exports[`the reply to a test message SMSEagle/v1-old 1`] = `
 exports[`the reply to a test message SMSEagle/v2-old 1`] = `
 {
   "accepted": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty list": {
@@ -3830,15 +3830,15 @@ exports[`the reply to a test message SMSEagle/v2-old 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "created": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -3850,7 +3850,7 @@ exports[`the reply to a test message SMSEagle/v2-old 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "refused": {
@@ -3863,11 +3863,11 @@ exports[`the reply to a test message SMSEagle/v2-old 1`] = `
 exports[`the reply to a test message SMSEagle/v2-contact 1`] = `
 {
   "accepted": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty list": {
@@ -3875,15 +3875,15 @@ exports[`the reply to a test message SMSEagle/v2-contact 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "created": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -3895,7 +3895,7 @@ exports[`the reply to a test message SMSEagle/v2-contact 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "refused": {
@@ -3908,11 +3908,11 @@ exports[`the reply to a test message SMSEagle/v2-contact 1`] = `
 exports[`the reply to a test message SMSEagle/v2-voice-minimal 1`] = `
 {
   "accepted": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty list": {
@@ -3920,15 +3920,15 @@ exports[`the reply to a test message SMSEagle/v2-voice-minimal 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "created": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -3940,7 +3940,7 @@ exports[`the reply to a test message SMSEagle/v2-voice-minimal 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "refused": {
@@ -5393,27 +5393,27 @@ exports[`the reply to a test message bale 1`] = `
 exports[`the reply to a test message clicksendsms 1`] = `
 {
   "accepted": {
-    "msg": "undefined is not an object (evaluating 'resp.data.data.messages')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
-    "msg": "undefined is not an object (evaluating 'resp.data.data.messages')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty list": {
-    "msg": "undefined is not an object (evaluating 'resp.data.data.messages')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty object": {
-    "msg": "undefined is not an object (evaluating 'resp.data.data.messages')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
-    "msg": "undefined is not an object (evaluating 'resp.data.data.messages')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "created": {
-    "msg": "undefined is not an object (evaluating 'resp.data.data.messages')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -5425,7 +5425,7 @@ exports[`the reply to a test message clicksendsms 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "undefined is not an object (evaluating 'resp.data.data.messages')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "refused": {
@@ -8011,7 +8011,7 @@ exports[`the reply to a test message octopush/v1 1`] = `
     "ok": true,
   },
   "an empty body": {
-    "msg": "response.data is not an Object. (evaluating '"error_code" in response.data')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty list": {
@@ -8023,7 +8023,7 @@ exports[`the reply to a test message octopush/v1 1`] = `
     "ok": true,
   },
   "an empty text": {
-    "msg": "response.data is not an Object. (evaluating '"error_code" in response.data')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "created": {
@@ -8039,7 +8039,7 @@ exports[`the reply to a test message octopush/v1 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "response.data is not an Object. (evaluating '"error_code" in response.data')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "refused": {
@@ -8056,7 +8056,7 @@ exports[`the reply to a test message octopush/v1-low-cost 1`] = `
     "ok": true,
   },
   "an empty body": {
-    "msg": "response.data is not an Object. (evaluating '"error_code" in response.data')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty list": {
@@ -8068,7 +8068,7 @@ exports[`the reply to a test message octopush/v1-low-cost 1`] = `
     "ok": true,
   },
   "an empty text": {
-    "msg": "response.data is not an Object. (evaluating '"error_code" in response.data')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "created": {
@@ -8084,7 +8084,7 @@ exports[`the reply to a test message octopush/v1-low-cost 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "response.data is not an Object. (evaluating '"error_code" in response.data')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "refused": {
@@ -8097,27 +8097,27 @@ exports[`the reply to a test message octopush/v1-low-cost 1`] = `
 exports[`the reply to a test message promosms 1`] = `
 {
   "accepted": {
-    "msg": "undefined is not an object (evaluating 'resp.data.response.status')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
-    "msg": "undefined is not an object (evaluating 'resp.data.response.status')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty list": {
-    "msg": "undefined is not an object (evaluating 'resp.data.response.status')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty object": {
-    "msg": "undefined is not an object (evaluating 'resp.data.response.status')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
-    "msg": "undefined is not an object (evaluating 'resp.data.response.status')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "created": {
-    "msg": "undefined is not an object (evaluating 'resp.data.response.status')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -8129,7 +8129,7 @@ exports[`the reply to a test message promosms 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "undefined is not an object (evaluating 'resp.data.response.status')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "refused": {
@@ -8142,27 +8142,27 @@ exports[`the reply to a test message promosms 1`] = `
 exports[`the reply to a test message promosms/long 1`] = `
 {
   "accepted": {
-    "msg": "undefined is not an object (evaluating 'resp.data.response.status')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty body": {
-    "msg": "undefined is not an object (evaluating 'resp.data.response.status')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty list": {
-    "msg": "undefined is not an object (evaluating 'resp.data.response.status')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty object": {
-    "msg": "undefined is not an object (evaluating 'resp.data.response.status')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "an empty text": {
-    "msg": "undefined is not an object (evaluating 'resp.data.response.status')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "created": {
-    "msg": "undefined is not an object (evaluating 'resp.data.response.status')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "delivered": {
@@ -8174,7 +8174,7 @@ exports[`the reply to a test message promosms/long 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "undefined is not an object (evaluating 'resp.data.response.status')",
+    "msg": "<unclear error of the engine>",
     "ok": false,
   },
   "refused": {

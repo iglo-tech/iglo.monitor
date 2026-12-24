@@ -190,31 +190,70 @@ export const domainAnswers = new Map<string, () => Response | Promise<Response>>
 ]);
 
 /**
+ * Replaces the text of an engine error: a provider read a reply in a form that it did not expect. It is a bug that the
+ * user sees this text instead of a clear message; fix it with the rewrite of each provider. The text names variables,
+ * and the compiled binary has other names than the source.
+ */
+export const withoutEngineError = (text: string) =>
+    text.replace(
+        /^(?:\S+ is not a function\. \(In '.+', '.+' is undefined\)|undefined is not an object \(evaluating '.+'\)|\S+ is not an Object\. \(evaluating '.+'\))$/,
+        "<unclear error of the engine>"
+    );
+
+/**
  * The recordings of a test file, by the names of its tests. `bun test` would write a missing recording and keep one
  * that no test uses, so that a rewrite could record its own behaviour. Here both fail, unless `IGLO_RECORD=1` is set.
  */
 export function recordings(file: string) {
     const snapshots = path.join(path.dirname(file), "__snapshots__", `${path.basename(file)}.snap`);
     const text = fs.existsSync(snapshots) ? fs.readFileSync(snapshots, "utf8") : "";
-    const recorded = new Set([...text.matchAll(/^exports\[`(.+) 1`\] = /gm)].map(([, name]) => name));
+    const recorded = [...text.matchAll(/^exports\[`(.+) 1`\] = /gm)].map(([, name]) => name);
     const isRecording = process.env.IGLO_RECORD === "1";
+    const command = `bun test ${path.relative(projectRoot, file)} -u`;
+    const onPurpose = `If that is on purpose, run ${command} and review the diff.`;
     const names: Array<string> = [];
+    const partsOf = (name: string) =>
+        recorded.flatMap((other) => (other.startsWith(`${name}: `) ? [other.slice(name.length + 2)] : []));
+    const isUsed = (name: string) => names.some((other) => name === other || name.startsWith(`${other}: `));
+    const requireRecording = (what: string, exists: boolean) => {
+        if (!isRecording && !exists) {
+            throw new Error(`No recording of ${what}. To make one, run IGLO_RECORD=1 ${command}`);
+        }
+    };
     return {
         /** Adds a test to `group`, the name of the `describe` around it. It returns the value to compare. */
         test<T>(group: string, name: string, read: () => Promise<T>) {
             names.push(`${group} ${name}`);
             test(name, async () => {
                 const value = await read();
-                if (!isRecording && !recorded.has(`${group} ${name}`)) {
-                    throw new Error(`No recording. To make one, run IGLO_RECORD=1 bun test ${file} -u`);
+                requireRecording(name, recorded.includes(`${group} ${name}`));
+                expect(value, `${name} differs from its recording. ${onPurpose}`).toMatchSnapshot();
+            });
+        },
+        /** Like `test`, for several messages. Each has its own recording, so that a failure names the message. */
+        testMessages<T>(group: string, name: string, read: () => Promise<Record<string, T>>) {
+            names.push(`${group} ${name}`);
+            test(name, async () => {
+                const messages = Object.entries(await read());
+                const parts = partsOf(`${group} ${name}`);
+                for (const [message] of messages) {
+                    requireRecording(`the message "${message}" of ${name}`, parts.includes(message));
                 }
-                expect(value).toMatchSnapshot();
+                for (const [message, value] of messages) {
+                    const label = `The message "${message}" of ${name} differs from its recording. ${onPurpose}`;
+                    expect(value, label).toMatchSnapshot(message);
+                }
+                if (!isRecording) {
+                    expect(parts.sort(), "messages with a recording").toEqual(
+                        messages.map(([message]) => message).sort()
+                    );
+                }
             });
         },
         /** Call it after all other tests of the file. */
         testNames() {
             test.skipIf(isRecording)("every recording belongs to a test", () => {
-                expect([...recorded].sort()).toEqual([...names].sort());
+                expect(recorded.filter((name) => !isUsed(name))).toEqual([]);
             });
         },
     };

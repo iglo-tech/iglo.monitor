@@ -3,7 +3,7 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import type { Database as BunDatabase } from "bun:sqlite";
 import { applySqlFile } from "@/db/schema/sql-utils";
-import { SCHEMA_VERSION_KEY, getSchemaVersion } from "@/server/db-migrations";
+import { SCHEMA_VERSION_KEY, getSchemaVersion, runPendingUpgrades } from "@/server/db-migrations";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SQLiteStore } from "@/server/sqlite-store";
 
@@ -22,6 +22,12 @@ export const hasColumn = (db: BunDatabase, table: string, column: string) =>
 
 export const storedVersion = (store: SQLiteStore) =>
     Effect.runPromise(Effect.provide(getSchemaVersion, Sqlite.layerFromStore(store)));
+
+/** Opens the database as a start of the server does. After a failed upgrade the store stays open for the test. */
+export async function connectAndUpgrade(store: SQLiteStore, file: string) {
+    await store.connect({ sqlitePath: file, templatePath: null, testMode: true });
+    await Effect.runPromise(Effect.provide(runPendingUpgrades, Sqlite.layerFromStore(store)));
+}
 
 export function setSchemaVersion(db: BunDatabase, version: number) {
     db.run(

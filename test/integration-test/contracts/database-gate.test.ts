@@ -74,3 +74,26 @@ test.each(["clearStatistics", "clearHeartbeats"])(
         });
     }
 );
+
+test("a request that is still running when the server stops gets its reply", async () => {
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        const { promise: held, resolve: release } = Promise.withResolvers<Response>();
+        server.outbound.respond = () => held;
+        const hook = { name: "Hook", type: "webhook", webhookURL: "http://hook.test/hook", webhookContentType: "json" };
+        const slow = client.request("testNotification", hook);
+        await until(() => server.outbound.requests.length === 1, "the notification");
+
+        const restarted = server.restart();
+        await until(() => server.output().includes("Stopping all monitors"), "the stop");
+        // Longer than everything else takes that the server stops.
+        await Bun.sleep(3500);
+        client.send("changePassword", {});
+        release(new Response());
+
+        expect(await slow).toMatchObject({ ok: true });
+        await restarted;
+        expect(server.output()).toContain("Graceful shutdown successful!");
+        expect(server.output()).not.toContain("please report");
+    });
+});

@@ -261,7 +261,7 @@ describe("SMTP", () => {
     ];
 
     for (const [name, config, expected] of cases) {
-        recorded.test("SMTP", `sends one mail for each message with ${name}`, async () => {
+        recorded.testMessages("SMTP", `sends one mail for each message with ${name}`, async () => {
             commands.length = 0;
             messages.length = 0;
             const envelopes: Array<Array<string>> = [];

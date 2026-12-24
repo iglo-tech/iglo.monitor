@@ -3,18 +3,21 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import type { Arguments } from "@/server/args";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { DataRetention } from "@/server/jobs/clear-old-data";
+import { ListenerTls } from "@/server/listener-tls";
 import { Notifications } from "@/server/notifications/notifications";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
+import { DatabaseTemplate } from "@/server/services/database-template";
 import { ErrorLog } from "@/server/services/error-log";
 import { HeartbeatCache } from "@/server/services/heartbeat-cache";
+import { KumaDatabase } from "@/server/services/kuma-database";
 import { layerLogging } from "@/server/services/logging";
 import { SettingsStore } from "@/server/services/settings-store";
-import { Sqlite } from "@/server/services/sqlite";
+import { recordStartFailure } from "@/server/start-failure";
 
 interface LegacyInstances {
-    store: Parameters<typeof Sqlite.layerFromStore>[0];
+    store: Parameters<typeof KumaDatabase.layerFromStore>[0];
     settings: Parameters<typeof SettingsStore.layerFromSettings>[0];
     heartbeatData: Parameters<typeof HeartbeatCache.layerFromDataPlane>[0];
 }
@@ -26,17 +29,26 @@ interface LegacyInstances {
  */
 export function makeAppRuntime(args: Arguments, { store, settings, heartbeatData }: LegacyInstances) {
     const interop = Layer.mergeAll(
-        Sqlite.layerFromStore(store),
         SettingsStore.layerFromSettings(settings),
         HeartbeatCache.layerFromDataPlane(heartbeatData)
     );
+    const foundation = Layer.mergeAll(ErrorLog.layer, DatabaseMaintenance.layer, DatabaseTemplate.layer).pipe(
+        Layer.provideMerge(DataDirectory.layer),
+        Layer.provideMerge(AppConfig.layerFromArgs(args)),
+        Layer.provideMerge(layerLogging)
+    );
+    // Each one is built after the one below it: a wrong certificate stops the start before the database is upgraded.
+    const database = KumaDatabase.layerFromStore(store).pipe(
+        Layer.provideMerge(ListenerTls.layer),
+        Layer.provideMerge(Layer.effectDiscard(DataDirectory.use(({ create }) => create))),
+        recordStartFailure
+    );
     return ManagedRuntime.make(
-        Layer.mergeAll(
-            DataRetention.layer.pipe(Layer.provide(interop)),
-            ErrorLog.layer.pipe(Layer.provideMerge(DataDirectory.layer)),
-            DatabaseMaintenance.layer,
-            Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer), Layer.provide(interop))
-        ).pipe(Layer.provideMerge(AppConfig.layerFromArgs(args)), Layer.provideMerge(layerLogging))
+        Layer.mergeAll(DataRetention.layer, Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer))).pipe(
+            Layer.provide(interop),
+            Layer.provideMerge(database),
+            Layer.provideMerge(foundation)
+        )
     );
 }
 

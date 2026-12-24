@@ -76,7 +76,7 @@ const messages = "the requests for a test message, a down alert and an up alert"
 
 describe(messages, () => {
     for (const [name, { config, answer, isParallel }] of httpProviders) {
-        recorded.test(messages, name, async () => {
+        recorded.testMessages(messages, name, async () => {
             server.outbound.respond = answer ?? defaultAnswer;
             const since = Date.now();
             const { test, down, up } = await deliver(name, config);

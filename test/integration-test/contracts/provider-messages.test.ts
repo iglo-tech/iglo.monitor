@@ -135,7 +135,7 @@ function describeRequests(
             if (name.endsWith("/form") || !isIncluded(name)) {
                 continue;
             }
-            recorded.test(title, name, async () => {
+            recorded.testMessages(title, name, async () => {
                 useAnswer(answer ?? defaultAnswer);
                 const since = Date.now();
                 await configure(name, config);

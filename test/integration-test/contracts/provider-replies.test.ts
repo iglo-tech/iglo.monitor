@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { ContractServer } from "./harness";
+import { ContractServer, record } from "./harness";
 import type { Client, Fields } from "./harness";
-import { defaultAnswer, notificationOf, recordings } from "./provider-recording";
+import { defaultAnswer, notificationOf, recordings, withoutEngineError } from "./provider-recording";
 import { failureAnswers, httpProviders } from "./providers";
 
 setDefaultTimeout(60_000);
@@ -15,7 +15,10 @@ beforeAll(async () => {
 
 afterAll(() => server?.dispose());
 
-const sendTest = (name: string, config: Fields) => client.request("testNotification", notificationOf(name, config));
+async function sendTest(name: string, config: Fields) {
+    const reply = record(await client.request("testNotification", notificationOf(name, config)));
+    return typeof reply.msg === "string" ? { ...reply, msg: withoutEngineError(reply.msg) } : reply;
+}
 const json = (body: string) => () => new Response(body, { headers: { "Content-Type": "application/json" } });
 
 const recorded = recordings(import.meta.path);

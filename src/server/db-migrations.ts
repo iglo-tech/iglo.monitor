@@ -102,6 +102,8 @@ const runUpgrade = Effect.fn("runUpgrade")(function* ({ version, name, schema, l
             )
         );
     yield* Effect.logInfo(`Schema upgrade ${name} completed`);
+    // SQLite never gives up the thread, so without a pause a signal would wait until the server listens.
+    yield* Effect.yieldNow;
 });
 
 /** Brings the database to the latest schema version, one upgrade after another. */
