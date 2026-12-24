@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { CheckError } from "@/server/connection-error";
 import { normalizeRowForStore } from "@/server/sqlite-model-hydration";
 import type { ModelRow } from "@/server/sqlite-model-hydration";
@@ -25,11 +26,9 @@ const isRecord = (value: unknown): value is { [name: string]: JsonValue } =>
 const isTextList = (value: unknown): value is Array<string | number> =>
     Array.isArray(value) && value.every((item) => typeof item === "string" || typeof item === "number");
 
+/** Only a group has a list of conditions of its own. A check ignores entries of an unknown type. */
 const isCondition = (value: unknown): value is JsonValue =>
-    typeof value === "object" &&
-    value !== null &&
-    "type" in value &&
-    (value.type === "expression" || (value.type === "group" && "children" in value && isConditionList(value.children)));
+    isRecord(value) && (value.type !== "group" || isConditionList(value.children));
 
 const isConditionList = (value: unknown): value is Array<JsonValue> => Array.isArray(value) && value.every(isCondition);
 
@@ -166,12 +165,13 @@ export function checkJsonSettings(monitor: ModelRow, sent: SentSettings, previou
     const row = normalizeRowForStore("monitor", monitor);
     for (const setting of settings) {
         const { name, property, column, label } = setting;
-        const before = previous?.[property];
-        if (previous && read(before, setting) === undefined && (sent[name] ?? null) === null) {
+        const before = previous ? read(previous[property], setting) : undefined;
+        if (previous && before === undefined && (sent[name] ?? null) === null) {
             throw new Error(`The stored ${label} cannot be read. Edit the monitor and set them again.`);
         }
-        const isChanged = row[column] !== undefined && (!previous || row[column] !== before);
-        const problem = isChanged ? findProblem(row[column], setting) : null;
+        // A readable value stays allowed as it is, also if new ones must not look like that.
+        const isKept = before !== undefined && isDeepStrictEqual(read(row[column], setting), before);
+        const problem = row[column] === undefined || isKept ? null : findProblem(row[column], setting);
         if (problem !== null) {
             throw new Error(problem);
         }

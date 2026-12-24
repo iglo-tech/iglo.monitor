@@ -117,6 +117,25 @@ test.concurrent("a setting that nobody could read is refused under every name", 
             }
         }
         expect(server.query("SELECT * FROM monitor")).toEqual(stored);
+
+        for (const [name, column] of [
+            ["accepted_statuscodes", "accepted_statuscodes_json"],
+            ["conditions", "conditions"],
+            ["kafkaProducerBrokers", "kafka_producer_brokers"],
+            ["kafkaProducerSaslOptions", "kafka_producer_sasl_options"],
+            ["rabbitmqNodes", "rabbitmq_nodes"],
+        ] as const) {
+            write(server, `UPDATE monitor SET ${column} = '"text"'`);
+            const edit = { ...record(monitor), name: "Renamed", [name]: "text" };
+            expect(await client.request("editMonitor", edit)).toEqual(refused(name));
+            expect(await client.request("editMonitor", record(monitor))).toMatchObject({ ok: true });
+        }
+        write(server, "UPDATE monitor SET kafka_producer_brokers = '[ 200 ]', rabbitmq_nodes = '[ 200 ]'");
+        const { monitor: old } = record(await client.request("getMonitor", id));
+        expect(await client.request("editMonitor", { ...record(old), name: "Renamed" })).toMatchObject({ ok: true });
+        expect(server.query("SELECT name, kafka_producer_brokers, rabbitmq_nodes FROM monitor")).toEqual([
+            { name: "Renamed", kafka_producer_brokers: "[200]", rabbitmq_nodes: "[200]" },
+        ]);
     });
 });
 

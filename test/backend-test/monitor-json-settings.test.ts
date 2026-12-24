@@ -77,6 +77,44 @@ describe.each(names)("%s", (name) => {
     });
 });
 
+test.each(names)("%s is checked if the same unreadable value is sent again", (name) => {
+    const monitor = { ...usable, [columns[name]]: '"text"' };
+    expect(() => checkJsonSettings(monitor, { [name]: "text" }, monitor)).toThrow(problems[name]);
+});
+
+test.each(["accepted_statuscodes", "kafkaProducerBrokers", "rabbitmqNodes"] as const)(
+    "old numbers in %s stay allowed until the list changes, however they are written",
+    (name) => {
+        const saved = { ...usable, [columns[name]]: "[200]" };
+        for (const text of ["[200]", "[ 200 ]", "[\n200]"]) {
+            const previous = { ...usable, [columns[name]]: text };
+            expect(() => checkJsonSettings(saved, { [name]: [200] }, previous)).not.toThrow();
+            const changed = { ...usable, [columns[name]]: "[200,201]" };
+            expect(() => checkJsonSettings(changed, { [name]: [200, 201] }, previous)).toThrow(problems[name]);
+        }
+    }
+);
+
+const conditionGroup = (children?: unknown) => ({ type: "group", andOr: "or", children });
+const { type: _type, ...untyped } = condition;
+
+test.each([
+    [[], undefined],
+    [[untyped], undefined],
+    [[{ ...condition, type: "other" }], undefined],
+    [[conditionGroup([])], undefined],
+    [[conditionGroup([untyped])], undefined],
+    [[null], ["conditions"]],
+    [["a"], ["conditions"]],
+    [[[]], ["conditions"]],
+    [[conditionGroup()], ["conditions"]],
+    [[conditionGroup([null])], ["conditions"]],
+    [[conditionGroup({})], ["conditions"]],
+])("the conditions %j have the unreadable settings %p", (conditions, expected) => {
+    const monitor = { ...usable, conditions: JSON.stringify(conditions) };
+    expect(describeJsonSettings(monitor).unreadableSettings).toEqual(expected);
+});
+
 test("numbers in the status codes stay readable, but new ones are refused", () => {
     const changed = { ...usable, accepted_statuscodes_json: "[404]" };
     expect(() => checkJsonSettings(changed, {}, usable)).toThrow("Accepted status codes are not all strings");
