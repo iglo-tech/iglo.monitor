@@ -42,6 +42,10 @@ export const useAppStore = defineStore("app", {
         tlsInfoList: {},
         domainInfoList: {},
         notificationList: [],
+        // Whether the list came over the current connection
+        notificationListIsCurrent: false,
+        // Every notification that a list had since the page was opened
+        seenNotificationIDs: new Set(),
         dockerHostList: [],
         remoteBrowserList: [],
         proxyList: [],
@@ -284,6 +288,7 @@ export const useAppStore = defineStore("app", {
             this.loggedIn = false;
             this.username = null;
             this.monitorListReceived = false;
+            this.notificationListIsCurrent = false;
             this.clearData();
         },
 
