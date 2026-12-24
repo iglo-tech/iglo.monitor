@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import fs from "node:fs";
 import os from "node:os";
@@ -11,6 +11,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import { log } from "@/server/logger";
 import { Sqlite, SqliteError } from "@/server/services/sqlite";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
@@ -159,6 +160,67 @@ describe("commit and rollback", () => {
         expect(messageOf(exit)).toContain("forced COMMIT failure");
         expect(await stored()).toEqual([]);
         expect(await run(transaction(add(2)))).toEqual(Exit.void);
+    });
+
+    test("afterCommit runs once the whole transaction is stored, and only for writes that stay", async () => {
+        const calls: Array<string> = [];
+        const note = (name: string) =>
+            Sqlite.use((sqlite) =>
+                sqlite.afterCommit(() => {
+                    calls.push(name);
+                })
+            );
+        const inTransaction = Sqlite.use((sqlite) => sqlite.inTransaction);
+
+        const exit = await run(
+            transaction(
+                Effect.gen(function* () {
+                    yield* note("outer");
+                    yield* transaction(note("nested"));
+                    yield* Effect.ignore(transaction(Effect.andThen(note("undone"), Effect.fail("refused"))));
+                    expect(calls).toEqual([]);
+                    return yield* inTransaction;
+                })
+            )
+        );
+        expect(exit).toEqual(Exit.succeed(true));
+        expect(calls).toEqual(["outer", "nested"]);
+
+        await run(transaction(Effect.andThen(transaction(note("undone")), Effect.fail("refused"))));
+        faults.commit = true;
+        await run(transaction(Effect.andThen(add(1), note("not committed"))));
+        faults.commit = false;
+        expect(calls).toEqual(["outer", "nested"]);
+
+        await run(note("outside"));
+        expect(calls).toEqual(["outer", "nested", "outside"]);
+        expect(await run(inTransaction)).toEqual(Exit.succeed(false));
+    });
+
+    test("a failure after the commit changes neither the result nor the work after it", async () => {
+        const logged = spyOn(log, "error").mockImplementation(() => {});
+        const last = jest.fn();
+        const fail = jest.fn(() => {
+            throw new Error("no more work");
+        });
+        const exit = await run(
+            transaction(
+                Effect.gen(function* () {
+                    const { afterCommit } = yield* Sqlite;
+                    yield* add(1);
+                    yield* afterCommit(fail);
+                    yield* afterCommit(last);
+                    return "stored";
+                })
+            )
+        );
+        const messages = logged.mock.calls;
+        logged.mockRestore();
+
+        expect(exit).toEqual(Exit.succeed("stored"));
+        expect(await stored()).toEqual([1]);
+        expect(last).toHaveBeenCalledTimes(1);
+        expect(messages).toEqual([["sqlite", "The work after a commit failed: no more work"]]);
     });
 
     test("a failed commit that cannot be undone closes the connection for good", async () => {
