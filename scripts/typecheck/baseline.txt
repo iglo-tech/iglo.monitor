@@ -131,7 +131,7 @@ src/pages/Dashboard.vue	1
 src/pages/DashboardHome.vue	31
 src/pages/Details.vue	79
 src/pages/EditMaintenance.vue	79
-src/pages/EditMonitor.vue	558
+src/pages/EditMonitor.vue	553
 src/pages/ManageMaintenance.vue	18
 src/pages/Settings.vue	33
 src/pages/Setup.vue	8

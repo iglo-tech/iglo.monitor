@@ -35,17 +35,30 @@ async function removeStatusCode(page: Page, code: string) {
     await statusCodes(page).filter({ hasText: code }).locator(".multiselect__tag-icon").click();
 }
 
-/** Holds back the requests for a saved monitor until the returned function is called. */
-async function holdSavedMonitor(page: Page) {
+/**
+ * Holds back the requests for a saved monitor until the returned function is called.
+ * @param values Values that the answers carry instead of the saved ones
+ */
+async function holdSavedMonitor(page: Page, values: Record<string, string | number> = {}) {
     const held: Array<() => void> = [];
+    const requested = new Set<string>();
     await page.routeWebSocket(/\/ws$/, (socket) => {
         const server = socket.connectToServer();
         socket.onMessage((message) => {
-            if (JSON.parse(String(message)).event === "getMonitor") {
+            const frame = JSON.parse(String(message));
+            if (frame.event === "getMonitor") {
+                requested.add(frame.id);
                 held.push(() => server.send(message));
             } else {
                 server.send(message);
             }
+        });
+        server.onMessage((message) => {
+            const frame = JSON.parse(String(message));
+            if (frame.type === "reply" && requested.has(frame.id)) {
+                Object.assign(frame.args[0].monitor, values);
+            }
+            socket.send(JSON.stringify(frame));
         });
     });
     return async () => {
@@ -263,6 +276,88 @@ test.describe("Add form defaults", () => {
             await expect(value).toHaveValue("ns1.fixture.test");
             await page.goBack();
         }
+    });
+
+    // The monitor is saved as an HTTP one, and answered as a Globalping one: a saved Globalping monitor would check
+    // through the real Globalping API.
+    for (const { subtype, values, protocol } of [
+        { subtype: "dns", values: { protocol: "TCP", port: 5353, hostname: "fixture.test" }, protocol: "TCP" },
+        { subtype: "http", values: { protocol: "HTTP2" }, protocol: "HTTP2" },
+    ]) {
+        test(`keeps a saved Globalping ${subtype} protocol when the user chose the type before it arrived`, async ({
+            page,
+        }) => {
+            const answer = await holdSavedMonitor(page, { ...values, type: "globalping", subtype, location: "world" });
+            await page.goto("./add");
+            await addInApp(page, "http");
+            await page.locator("#url").fill("http://127.0.0.1:9");
+            await page.getByTestId("save-button").click();
+            await page.waitForURL("**/dashboard/*");
+
+            for (const form of ["Clone", "Edit"]) {
+                await page.getByRole("link", { name: form, exact: true }).click();
+                await page.getByTestId("monitor-type-select").selectOption("globalping");
+                await answer();
+                await expect(page.getByTestId("monitor-subtype-select")).toHaveValue(subtype);
+                await expect(page.locator("#protocol")).toHaveValue(protocol);
+                if (subtype === "dns") {
+                    await expect(page.locator("#port")).toHaveValue("5353");
+                }
+                await page.goBack();
+            }
+        });
+    }
+
+    test("sets the Globalping protocol and port of the subtype that the user chose", async ({ page }) => {
+        const subtype = page.getByTestId("monitor-subtype-select");
+        const protocol = page.locator("#protocol");
+
+        await addInApp(page, "globalping");
+        await expect(protocol).toHaveValue("ICMP");
+        await subtype.selectOption("dns");
+        await expect(protocol).toHaveValue("UDP");
+        await expect(page.locator("#port")).toHaveValue("53");
+        await protocol.selectOption("TCP");
+        await subtype.selectOption("ping");
+        await expect(protocol).toHaveValue("ICMP");
+        await protocol.selectOption("TCP");
+        await expect(page.locator("#port")).toHaveValue("80");
+    });
+
+    test("keeps a saved keyword when the user chose Globalping before it arrived", async ({ page }) => {
+        const answer = await holdSavedMonitor(page);
+        await page.goto("./add");
+        await addInApp(page, "keyword");
+        await page.locator("#url").fill("http://127.0.0.1:9");
+        await page.locator("#keyword").fill("needle");
+        await page.getByTestId("save-button").click();
+        await page.waitForURL("**/dashboard/*");
+
+        for (const form of ["Clone", "Edit"]) {
+            await page.getByRole("link", { name: form, exact: true }).click();
+            await page.getByTestId("monitor-type-select").selectOption("globalping");
+            await page.getByTestId("monitor-subtype-select").selectOption("http");
+            await answer();
+            await expect(page.locator("#keyword")).toHaveValue("needle");
+            await page.goBack();
+        }
+    });
+
+    test("gives a cloned push monitor a token when the user chose Push before it arrived", async ({ page }) => {
+        const url = page.locator("#push-url");
+        const answer = await holdSavedMonitor(page);
+        await page.goto("./add");
+        await addInApp(page, "push");
+        await page.getByTestId("save-button").click();
+        await page.waitForURL("**/dashboard/*");
+
+        await page.getByRole("link", { name: "Clone" }).click();
+        await page.getByTestId("monitor-type-select").selectOption("push");
+        const chosenEarly = await url.inputValue();
+        await answer();
+        await expect(page.getByTestId("friendly-name-input")).not.toHaveValue("");
+        await expect(url).toHaveValue(/\/api\/push\/[A-Za-z0-9]{32}\?/);
+        await expect(url).not.toHaveValue(chosenEarly);
     });
 
     test("sets the new type's timeout and drops conditions when the user changes the type", async ({ page }) => {

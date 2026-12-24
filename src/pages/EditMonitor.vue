@@ -142,6 +142,7 @@
                                     v-model="monitor.subtype"
                                     class="form-select"
                                     data-testid="monitor-subtype-select"
+                                    @change="changeSubtype(monitor)"
                                 >
                                     <option value="ping">Ping</option>
                                     <option value="http">HTTP(s)</option>
@@ -2440,18 +2441,6 @@ message HealthCheckResponse {
                 }
             }
 
-            if (oldSubtype && newSubtype !== oldSubtype) {
-                if (newSubtype === "ping") {
-                    this.monitor.protocol = "ICMP";
-                    this.monitor.port = "80";
-                } else if (newSubtype === "dns") {
-                    this.monitor.protocol = "UDP";
-                    this.monitor.port = "53";
-                } else if (newSubtype === "http") {
-                    this.monitor.protocol = null;
-                }
-            }
-
             if (newSubtype === "http") {
                 if (this.monitor.keyword) {
                     this.monitor.responsecheck = "keyword";
@@ -2464,6 +2453,10 @@ message HealthCheckResponse {
         },
 
         "monitor.responsecheck"(newSubtype) {
+            // No choice sets undefined: a saved monitor without a response check has replaced the form.
+            if (newSubtype === undefined) {
+                return;
+            }
             if (newSubtype !== "keyword") {
                 this.monitor.keyword = null;
             }
@@ -2562,6 +2555,24 @@ message HealthCheckResponse {
         },
 
         /**
+         * Set the protocol and port of the Globalping subtype that the user chose. See `changeType`.
+         * @param {{ notificationIDList: object, subtype?: string, protocol?: ?string, port?: string }} monitor Monitor
+         * of the form, which `v-model` has already given the subtype
+         * @returns {void}
+         */
+        changeSubtype(monitor) {
+            if (monitor.subtype === "ping") {
+                monitor.protocol = "ICMP";
+                monitor.port = "80";
+            } else if (monitor.subtype === "dns") {
+                monitor.protocol = "UDP";
+                monitor.port = "53";
+            } else if (monitor.subtype === "http") {
+                monitor.protocol = null;
+            }
+        },
+
+        /**
          * Initialize the edit monitor form
          * @returns {void}
          */
@@ -2594,7 +2605,8 @@ message HealthCheckResponse {
                         if (this.isClone) {
                             // Reset push token for cloned monitors
                             if (res.monitor.type === "push") {
-                                res.monitor.pushToken = undefined;
+                                // Not left to the type watcher, which does not run when Push was already chosen.
+                                res.monitor.pushToken = genSecret(pushTokenLength);
                             }
                         }
 
