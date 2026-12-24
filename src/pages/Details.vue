@@ -115,7 +115,7 @@
                 </span>
             </p>
 
-            <div v-if="monitor.unreadableSettings" class="alert alert-danger" role="alert">
+            <div v-if="monitor.unreadableSettings" class="alert alert-danger rounded-3" role="alert">
                 {{ $t("unreadableSettings", [unreadableSettingNames]) }}
             </div>
 

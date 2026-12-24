@@ -4,7 +4,7 @@
             <h1 class="mb-3">{{ pageName }}</h1>
             <form @submit.prevent="submit">
                 <div class="shadow-box shadow-box-with-fixed-bottom-bar">
-                    <div v-if="unreadableSettings.length > 0" class="alert alert-danger" role="alert">
+                    <div v-if="unreadableSettings.length > 0" class="alert alert-danger rounded-3" role="alert">
                         <p>{{ $t("unreadableSettings", [unreadableSettingNames]) }}</p>
                         <p>{{ $t("unreadableSettingsHint") }}</p>
                         <button
