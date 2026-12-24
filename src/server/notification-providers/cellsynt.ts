@@ -27,12 +27,14 @@ class Cellsynt extends NotificationProvider {
         try {
             let config = this.getAxiosConfigWithProxy(data);
             const resp = await httpClient.post("https://se-1.cellsynt.net/sms.php", null, config);
-            if (resp.data == null) {
-                throw new DeliveryError("Could not connect to Cellsynt, please try again.");
-            } else if (resp.data.includes("Error:")) {
-                throw new DeliveryError("Cellsynt reported an error", resp.data);
+            const answer = String(resp.data ?? "");
+            if (answer.startsWith("OK:")) {
+                return okMsg;
             }
-            return okMsg;
+            throw new DeliveryError(
+                answer.includes("Error:") ? "Cellsynt reported an error" : "Cellsynt did not confirm the message",
+                answer
+            );
         } catch (error) {
             this.throwGeneralAxiosError(error);
         }

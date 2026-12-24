@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { defaultTimeout } from "@/server/http-client";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import webpush from "web-push";
 
@@ -23,7 +24,7 @@ class Webpush extends NotificationProvider {
                 body: msg,
             });
 
-            await webpush.sendNotification(notification.subscription, data);
+            await webpush.sendNotification(notification.subscription, data, { timeout: defaultTimeout() });
 
             return okMsg;
         } catch (error) {

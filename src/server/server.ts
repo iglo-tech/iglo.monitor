@@ -26,6 +26,7 @@ import { ListenerTls } from "@/server/listener-tls";
 import { initJWTSecret } from "@/server/server-auth-helpers";
 import { readMonitorTree } from "@/server/monitor-tree";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
+import { endAppriseAtStop } from "@/server/apprise-program";
 import { initBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { loginRateLimiter, twoFaRateLimiter } from "@/server/rate-limiter";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
@@ -484,6 +485,7 @@ async function startMonitors() {
 async function shutdownFunction() {
     log.info("server", "Shutdown requested");
     server.isShuttingDown = true;
+    endAppriseAtStop();
 
     await server.stop();
 
