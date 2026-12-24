@@ -1,5 +1,6 @@
 import http from "node:http";
 import https from "node:https";
+import { isIP } from "node:net";
 import type { Socket } from "node:net";
 import { CheckError } from "@/server/connection-error";
 import { HttpClientError } from "@/server/http-client";
@@ -47,6 +48,8 @@ export function openProxyTunnel(proxy: HttpProxy, target: string, timeoutMs: num
         path: target,
         headers,
         agent: false,
+        // Otherwise the certificate of the proxy is checked for the name in the `Host` header, which is the target.
+        servername: isIP(proxy.host) ? "" : proxy.host,
     });
     const refuse = (status = 0) => {
         reject(new CheckError(`The proxy refused the connection (HTTP ${status})`));
@@ -59,10 +62,11 @@ export function openProxyTunnel(proxy: HttpProxy, target: string, timeoutMs: num
     request.once("connect", (response, socket: Socket) => {
         // Whoever uses the tunnel notices when it closes.
         socket.on("error", () => socket.destroy());
-        if (response.statusCode === 200) {
+        const status = response.statusCode ?? 0;
+        if (status >= 200 && status < 300) {
             resolve(socket);
         } else {
-            refuse(response.statusCode);
+            refuse(status);
             socket.destroy();
         }
     });

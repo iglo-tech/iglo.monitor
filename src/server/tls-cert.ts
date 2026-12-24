@@ -117,11 +117,11 @@ export function checkCertificate(socket) {
  * Used by the Bun fetch HTTP path, which cannot attach cert data to the request.
  * @param {string} hostname Target host
  * @param {number} [port=443] Target port
- * @param {number} [timeoutMs=10000] Socket timeout
+ * @param {number} [timeoutMs=10000] Limit for the whole inspection
  * @param {object} [tunnel] Connection to the target through a proxy, used instead of a direct one
  * @returns {Promise<{valid: boolean, certInfo: object}|null>}
  */
-export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000, tunnel) {
+export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000, tunnel?) {
     return new Promise((resolve) => {
         if (!hostname) {
             resolve(null);
@@ -137,13 +137,14 @@ export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000
             resolve(value);
         };
 
+        const address = hostname.replace(/^\[|\]$/g, "");
         let socket;
         try {
             socket = tls.connect(
                 {
-                    // An address must not be sent as the server name.
+                    // An address must not be sent as the server name. The certificate is then checked for the host.
                     ...(tunnel
-                        ? { socket: tunnel, servername: isIP(hostname.replace(/^\[|\]$/g, "")) ? "" : hostname }
+                        ? { socket: tunnel, host: address, servername: isIP(address) ? "" : hostname }
                         : { host: hostname, port, servername: hostname }),
                     rejectUnauthorized: false,
                 },
@@ -165,15 +166,19 @@ export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000
             return;
         }
 
-        socket.setTimeout(timeoutMs, () => {
+        // Not `socket.setTimeout`, which starts again with every byte. It also ends a socket that the site keeps open.
+        const timer = setTimeout(() => {
             socket.destroy();
             finish(null);
-        });
+        }, timeoutMs);
         socket.on("error", (error) => {
             log.debug("cert", `Certificate socket error for ${hostname}:${port}: ${error.message}`);
             finish(null);
         });
-        socket.on("close", () => finish(null));
+        socket.on("close", () => {
+            clearTimeout(timer);
+            finish(null);
+        });
     });
 }
 

@@ -3,7 +3,7 @@ import https from "node:https";
 import net from "node:net";
 import { stubCertificate } from "./outbound-stub";
 
-type Answer = "open" | "refuse" | "silent" | "mute";
+type Answer = "open" | "created" | "refuse" | "silent" | "mute";
 
 /** An HTTP or HTTPS proxy that leads every tunnel to one site and every plain request to another. */
 export class RecordingProxy {
@@ -16,9 +16,10 @@ export class RecordingProxy {
 
     constructor(
         protocol: "http" | "https",
-        readonly sites: { secure: Bun.Server<undefined>; plain: Bun.Server<undefined> }
+        readonly sites: { secure: Bun.Server<undefined>; plain: Bun.Server<undefined> },
+        certificate = stubCertificate
     ) {
-        this.#server = protocol === "https" ? https.createServer(stubCertificate) : http.createServer();
+        this.#server = protocol === "https" ? https.createServer(certificate) : http.createServer();
         this.#server.on("connection", (socket: net.Socket) => {
             this.open.add(socket);
             socket.on("close", () => this.open.delete(socket));
@@ -67,9 +68,9 @@ export class RecordingProxy {
         const answer = this.answers.shift() ?? "open";
         if (answer === "refuse") {
             client.end("HTTP/1.1 407 Wrong proxy-password\r\n\r\n");
-        } else if (answer === "open") {
+        } else if (answer === "open" || answer === "created") {
             const upstream = net.connect(Number(this.sites.secure.port), "127.0.0.1", () => {
-                client.write("HTTP/1.1 200 OK\r\n\r\n");
+                client.write(`HTTP/1.1 ${answer === "open" ? "200 OK" : "201 Created"}\r\n\r\n`);
                 upstream.pipe(client);
                 client.pipe(upstream);
             });

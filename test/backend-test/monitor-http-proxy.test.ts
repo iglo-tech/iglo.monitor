@@ -1,4 +1,5 @@
 import { defaultAppConfig } from "@/../test/app-config";
+import { until } from "@/../test/integration-test/contracts/harness";
 import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
 import { RecordingProxy } from "@/../test/integration-test/contracts/recording-proxy";
 import { afterAll, beforeEach, expect, test } from "bun:test";
@@ -134,16 +135,28 @@ test("the certificate is read through the proxy of the monitor", async () => {
     }
 });
 
-test.each(["refuse", "silent", "mute"] as const)("a proxy that answers the second connection with %s", async (plan) => {
-    httpProxy.answers = ["open", plan];
-    const url = `https://${direct}/page`;
-    const { message, certificates } = await check({ ...withCertificate, url, timeout: 0.5 });
-    expect(message).toBe("200 - OK, but its certificate cannot be read through the proxy");
-    expect(certificates).toEqual([]);
-    expect(directConnections).toBe(0);
-    await Bun.sleep(50);
-    expect(httpProxy.open.size).toBe(0);
+test("the certificate is read if the proxy opens the tunnel with another 2xx answer", async () => {
+    httpProxy.answers = ["open", "created"];
+    const { message, certificates } = await check(withCertificate);
+    expect([message, certificates.length]).toEqual(["200 - OK", 1]);
 });
+
+test("a proxy that refuses the second connection or never answers it leaves the monitor up", async () => {
+    // At once, because two of them use up the time of the monitor. That time also has to be enough for the page.
+    await Promise.all(
+        (["refuse", "silent", "mute"] as const).map(async (answer) => {
+            const proxy = new RecordingProxy("http", sites);
+            proxy.answers = ["open", answer];
+            const values = { ...withCertificate, url: `https://${direct}/page`, timeout: 5 };
+            const { message, certificates } = await check(values, { port: await proxy.listen() });
+            expect(message).toBe("200 - OK, but its certificate cannot be read through the proxy");
+            expect(certificates).toEqual([]);
+            await until(() => proxy.open.size === 0, "a connection to the proxy stays open");
+            proxy.stop();
+        })
+    );
+    expect(directConnections).toBe(0);
+}, 30_000);
 
 test("the token request takes the proxy, also when the page refuses an old token", async () => {
     expect((await check(withToken)).message).toBe("200 - OK");
