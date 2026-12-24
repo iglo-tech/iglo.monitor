@@ -5,7 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as TestClock from "effect/testing/TestClock";
-import { generateSecretKey, getPublicKey, nip19 } from "nostr-tools";
+import { generateSecretKey, getPublicKey, nip19, Relay } from "nostr-tools";
 import webpush from "web-push";
 import httpClient from "@/server/http-client";
 import { NotificationProviderRegistry, sendNotification } from "@/server/notification-provider-registry";
@@ -173,7 +173,7 @@ test("Web push sends nothing if its keys are read only after the limit", async (
 const publicKey = () => nip19.npubEncode(getPublicKey(generateSecretKey()));
 
 /** A relay that lets connections in after `whenOpen`, and answers when the test says so. */
-function makeRelay(whenOpen: Promise<unknown> = Promise.resolve()) {
+function makeRelay({ whenOpen = Promise.resolve(), asksForLogin = true } = {}) {
     const reached = Promise.withResolvers<void>();
     const closed = Promise.withResolvers<void>();
     const messages: Array<string> = [];
@@ -189,7 +189,11 @@ function makeRelay(whenOpen: Promise<unknown> = Promise.resolve()) {
             return bun.upgrade(request) ? undefined : new Response("", { status: 400 });
         },
         websocket: {
-            open: (socket) => void socket.send(JSON.stringify(["AUTH", "challenge"])),
+            open: (socket) => {
+                if (asksForLogin) {
+                    socket.send(JSON.stringify(["AUTH", "challenge"]));
+                }
+            },
             close: () => closed.resolve(),
             message(socket, text) {
                 const [kind, event]: [string, { id: string }] = JSON.parse(String(text));
@@ -223,20 +227,37 @@ const configOf = (relays: Array<{ address: string }>) => ({
     relays: relays.map(({ address }) => address).join("\n"),
 });
 
+/** Counts what the provider starts at a relay, also on a connection that is closed already. */
+function countSteps() {
+    const spies = [
+        spyOn(Relay.prototype, "connect"),
+        spyOn(Relay.prototype, "publish"),
+        spyOn(Relay.prototype, "auth"),
+    ];
+    cleanups.push(() => {
+        for (const spy of spies) {
+            spy.mockRestore();
+        }
+    });
+    return () => spies.map(({ mock }) => mock.calls.length);
+}
+
 describe("Nostr", () => {
     test.each([true, false])(
-        "goes on to no message, login or relay after the limit (accepted: %p)",
-        async (isAccepted) => {
-            const first = makeRelay();
+        "ends at the limit while a relay is busy (it asks for a login: %p)",
+        async (asksForLogin) => {
+            const first = makeRelay({ asksForLogin });
             const second = makeRelay();
+            const steps = countSteps();
             const { send, reachLimit } = makeNotifications();
             const failure = send("nostr", configOf([first, second]));
             await untilMessages(first, 1);
             await reachLimit();
             expect(await failure).toBe(FAILED);
-            first.answers[0](isAccepted);
+            // The connection ends with the limit, and not only with an answer.
             await first.closed;
             await settle();
+            expect(steps()).toEqual([1, 1, 0]);
             expect(first.messages).toEqual(["EVENT"]);
             expect(second.connections()).toBe(0);
         }
@@ -244,8 +265,9 @@ describe("Nostr", () => {
 
     test("publishes nothing to a relay that lets it in only after the limit", async () => {
         const open = Promise.withResolvers<void>();
-        const first = makeRelay(open.promise);
+        const first = makeRelay({ whenOpen: open.promise });
         const second = makeRelay();
+        const steps = countSteps();
         const { send, reachLimit } = makeNotifications();
         const failure = send("nostr", configOf([first, second]));
         await first.reached;
@@ -253,6 +275,7 @@ describe("Nostr", () => {
         expect(await failure).toBe(FAILED);
         open.resolve();
         await settle();
+        expect(steps()).toEqual([1, 0, 0]);
         expect(first.messages).toEqual([]);
         expect(second.connections()).toBe(0);
     });
