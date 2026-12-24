@@ -52,7 +52,7 @@ export default {
     },
     emits: ["yes", "no"],
     data: () => ({
-        modal: /** @type {import("bootstrap").Modal | null} */ (null),
+        modal: null,
         modalShowing: false,
     }),
     mounted() {
@@ -73,13 +73,6 @@ export default {
          */
         show() {
             this.modal.show();
-        },
-        /**
-         * Close the dialog without an answer
-         * @returns {void}
-         */
-        hide() {
-            this.modal?.hide();
         },
         /**
          * @fires string "yes" Notify the parent when Yes is pressed

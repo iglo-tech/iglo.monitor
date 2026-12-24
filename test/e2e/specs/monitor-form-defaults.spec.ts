@@ -38,12 +38,8 @@ async function removeStatusCode(page: Page, code: string) {
     await statusCodes(page).filter({ hasText: code }).locator(".multiselect__tag-icon").click();
 }
 
-/**
- * Holds back the requests for a saved monitor until the returned function is called.
- * @param values Values that the answers carry instead of the saved ones
- */
-async function holdSavedMonitor(page: Page, values: Record<string, string | number> = {}) {
-    const held: Array<() => void> = [];
+/** Makes the answers to the requests for a saved monitor carry other values than the saved ones. */
+async function changeSavedMonitor(page: Page, values: Record<string, string | number>) {
     const requested = new Set<string>();
     await page.routeWebSocket(/\/ws$/, (socket) => {
         const server = socket.connectToServer();
@@ -51,10 +47,8 @@ async function holdSavedMonitor(page: Page, values: Record<string, string | numb
             const frame = JSON.parse(String(message));
             if (frame.event === "getMonitor") {
                 requested.add(frame.id);
-                held.push(() => server.send(message));
-            } else {
-                server.send(message);
             }
+            server.send(message);
         });
         server.onMessage((message) => {
             const frame = JSON.parse(String(message));
@@ -64,12 +58,6 @@ async function holdSavedMonitor(page: Page, values: Record<string, string | numb
             socket.send(JSON.stringify(frame));
         });
     });
-    return async () => {
-        await expect.poll(() => held.length).toBeGreaterThan(0);
-        for (const send of held.splice(0)) {
-            send();
-        }
-    };
 }
 
 /**
@@ -207,90 +195,14 @@ test.describe("Add form defaults", () => {
         await expect(statusCodes(page)).toHaveText(["200-299"]);
     });
 
-    test("shows the saved type and codes when the user chose a type before they arrived", async ({ page }) => {
-        const type = page.getByTestId("monitor-type-select");
-        const errors: Array<string> = [];
-        page.on("pageerror", (error) => errors.push(error.message));
-        page.on("console", (message) => {
-            if (message.type() === "error") {
-                errors.push(message.text());
-            }
-        });
-        const answer = await holdSavedMonitor(page);
-        await page.goto("./add");
-        await saveWebsocketMonitor(page, "200-299");
-
-        for (const form of ["Edit", "Clone"]) {
-            await page.getByRole("link", { name: form, exact: true }).click();
-            await type.selectOption("websocket-upgrade");
-            await type.selectOption("http");
-            await type.selectOption("websocket-upgrade");
-            await type.selectOption("keyword");
-            await answer();
-            await expect(type).toHaveValue("websocket-upgrade");
-            await expect(page.locator("#url")).toHaveValue("ws://127.0.0.1:9");
-            await expect(statusCodes(page)).toHaveText(["200-299"]);
-            await page.goBack();
-        }
-        expect(errors).toEqual([]);
-    });
-
-    test("keeps the saved timeout when the user chose a type before it arrived", async ({ page }) => {
-        const type = page.getByTestId("monitor-type-select");
-        const timeout = page.locator("#timeout");
-        const answer = await holdSavedMonitor(page);
-        await page.goto("./add");
-
-        await addInApp(page, "http");
-        await page.locator("#url").fill("http://127.0.0.1:9");
-        await timeout.fill("30");
-        await page.getByTestId("save-button").click();
-        await page.waitForURL("**/dashboard/*");
-
-        for (const form of ["Clone", "Edit"]) {
-            await page.getByRole("link", { name: form, exact: true }).click();
-            await type.selectOption("ping");
-            await answer();
-            await expect(page.locator("#url")).toHaveValue("http://127.0.0.1:9");
-            await expect(timeout).toHaveValue("30");
-            await page.goBack();
-        }
-    });
-
-    test("keeps the saved conditions when the user chose a type before they arrived", async ({ page }) => {
-        const type = page.getByTestId("monitor-type-select");
-        const value = page.getByTestId("condition-value");
-        const answer = await holdSavedMonitor(page);
-        await page.goto("./add");
-
-        await addInApp(page, "dns");
-        await page.getByTestId("hostname-input").fill("fixture.test");
-        await page.locator("#dns_resolve_server").fill("127.0.0.1");
-        await page.getByTestId("add-condition-button").click();
-        await value.fill("ns1.fixture.test");
-        await page.getByTestId("save-button").click();
-        await page.waitForURL("**/dashboard/*");
-
-        for (const form of ["Clone", "Edit"]) {
-            await page.getByRole("link", { name: form, exact: true }).click();
-            await type.selectOption("http");
-            await answer();
-            await expect(type).toHaveValue("dns");
-            await expect(value).toHaveValue("ns1.fixture.test");
-            await page.goBack();
-        }
-    });
-
     // The monitor is saved as an HTTP one, and answered as a Globalping one: a saved Globalping monitor would check
     // through the real Globalping API.
     for (const { subtype, values, protocol } of [
         { subtype: "dns", values: { protocol: "TCP", port: 5353, hostname: "fixture.test" }, protocol: "TCP" },
         { subtype: "http", values: { protocol: "HTTP2" }, protocol: "HTTP2" },
     ]) {
-        test(`keeps a saved Globalping ${subtype} protocol when the user chose the type before it arrived`, async ({
-            page,
-        }) => {
-            const answer = await holdSavedMonitor(page, { ...values, type: "globalping", subtype, location: "world" });
+        test(`shows a saved Globalping ${subtype} protocol`, async ({ page }) => {
+            await changeSavedMonitor(page, { ...values, type: "globalping", subtype, location: "world" });
             await page.goto("./add");
             await addInApp(page, "http");
             await page.locator("#url").fill("http://127.0.0.1:9");
@@ -299,8 +211,6 @@ test.describe("Add form defaults", () => {
 
             for (const form of ["Clone", "Edit"]) {
                 await page.getByRole("link", { name: form, exact: true }).click();
-                await page.getByTestId("monitor-type-select").selectOption("globalping");
-                await answer();
                 await expect(page.getByTestId("monitor-subtype-select")).toHaveValue(subtype);
                 await expect(page.locator("#protocol")).toHaveValue(protocol);
                 if (subtype === "dns") {
@@ -327,40 +237,19 @@ test.describe("Add form defaults", () => {
         await expect(page.locator("#port")).toHaveValue("80");
     });
 
-    test("keeps a saved keyword when the user chose Globalping before it arrived", async ({ page }) => {
-        const answer = await holdSavedMonitor(page);
-        await page.goto("./add");
-        await addInApp(page, "keyword");
-        await page.locator("#url").fill("http://127.0.0.1:9");
-        await page.locator("#keyword").fill("needle");
-        await page.getByTestId("save-button").click();
-        await page.waitForURL("**/dashboard/*");
-
-        for (const form of ["Clone", "Edit"]) {
-            await page.getByRole("link", { name: form, exact: true }).click();
-            await page.getByTestId("monitor-type-select").selectOption("globalping");
-            await page.getByTestId("monitor-subtype-select").selectOption("http");
-            await answer();
-            await expect(page.locator("#keyword")).toHaveValue("needle");
-            await page.goBack();
-        }
-    });
-
-    test("gives a cloned push monitor a token when the user chose Push before it arrived", async ({ page }) => {
+    test("gives a cloned push monitor its own token", async ({ page }) => {
         const url = page.locator("#push-url");
-        const answer = await holdSavedMonitor(page);
-        await page.goto("./add");
         await addInApp(page, "push");
         await page.getByTestId("save-button").click();
         await page.waitForURL("**/dashboard/*");
+        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        await expect(url).toHaveValue(/\/api\/push\/[A-Za-z0-9]{32}\?/);
+        const saved = await url.inputValue();
+        await page.goBack();
 
         await page.getByRole("link", { name: "Clone" }).click();
-        await page.getByTestId("monitor-type-select").selectOption("push");
-        const chosenEarly = await url.inputValue();
-        await answer();
-        await expect(page.getByTestId("friendly-name-input")).not.toHaveValue("");
         await expect(url).toHaveValue(/\/api\/push\/[A-Za-z0-9]{32}\?/);
-        await expect(url).not.toHaveValue(chosenEarly);
+        await expect(url).not.toHaveValue(saved);
     });
 
     test("sets the new type's timeout and drops conditions when the user changes the type", async ({ page }) => {

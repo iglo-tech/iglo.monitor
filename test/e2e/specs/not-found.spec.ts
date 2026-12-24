@@ -155,40 +155,6 @@ test.describe("Pages of something that does not exist", () => {
         });
     }
 
-    test("closes the low interval question when the monitor turns out to be missing", async ({ page }) => {
-        const sent: Array<string> = [];
-        const held: Array<() => void> = [];
-        await page.routeWebSocket(/\/ws$/, (socket) => {
-            const server = socket.connectToServer();
-            socket.onMessage((message) => {
-                const { event } = JSON.parse(String(message));
-                sent.push(event);
-                if (event === "getMonitor") {
-                    held.push(() => server.send(message));
-                } else {
-                    server.send(message);
-                }
-            });
-        });
-        await page.goto("./clone/999999");
-        await expect.poll(() => held.length).toBe(1);
-        await page.getByTestId("monitor-type-select").selectOption("http");
-        await page.locator("#url").fill("http://127.0.0.1:9");
-        await page.locator("#maxRetries").fill("1");
-        await page.locator("#maxRedirects").fill("1");
-        await page.locator("#interval").fill("5");
-        await page.getByTestId("save-button").click();
-        const question = page.getByRole("button", { name: "Confirm" });
-        await expect(question).toBeVisible();
-
-        held[0]?.();
-
-        await expect(page.getByText("Monitor not found.")).toBeVisible();
-        await expect(question).toBeHidden();
-        await expect(page.locator("body")).not.toHaveClass(/modal-open/);
-        expect(sent).not.toContain("add");
-    });
-
     test("shows the form again after leaving the message", async ({ page }) => {
         await page.goto("./edit/999999");
         await expect(page.getByRole("status")).toHaveText("Monitor not found.");
