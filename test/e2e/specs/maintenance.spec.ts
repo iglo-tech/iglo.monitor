@@ -140,9 +140,9 @@ test.describe("Maintenance", () => {
         await createManualMonitor(page, monitorName);
         await page.goto("./add-maintenance");
         await page.locator("#name").fill("Refused pattern");
-        await page.locator("#strategy").selectOption("cron");
-        // Always running, unlike the default window from 03:30 to 04:30, so that the row looks the same at any time.
-        await page.locator("#cron").fill("* * * * *");
+        // Without a schedule the row looks the same at any time, and no start or end sends a new list, which would
+        // replace the reason that this test puts into the page.
+        await page.locator("#strategy").selectOption("manual");
         await selectAffectedMonitor(page, monitorName);
         await page.locator("#monitor-submit-btn").click();
         await page.waitForURL("/maintenance");
