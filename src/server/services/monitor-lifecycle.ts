@@ -136,7 +136,6 @@ export class MonitorLifecycle extends Context.Service<
                 if (isShuttingDown) {
                     return;
                 }
-                // Bug #455: a deleted monitor has no row, so this throws.
                 monitors.set(monitor.id, monitor);
                 yield* startLoaded(monitor, firstDelay);
             });
@@ -176,6 +175,12 @@ export class MonitorLifecycle extends Context.Service<
                         () => new MonitorNotOwned({ message: "You do not own this monitor." })
                     )
                 );
+
+            /** Asks again when the turn comes, because the change before may have deleted the monitor. */
+            const inOwnTurn = <E>(userID: UserID, monitorID: number, change: Effect.Effect<void, E>) => {
+                const ownership = requireOwner(userID, monitorID);
+                return Effect.andThen(ownership, inTurn(monitorID, Effect.andThen(ownership, change)));
+            };
 
             const remove = Effect.fn("MonitorLifecycle.remove")(function* (userID: UserID, monitorID: number) {
                 const monitor = monitors.get(monitorID);
@@ -315,14 +320,12 @@ export class MonitorLifecycle extends Context.Service<
 
             return MonitorLifecycle.of({
                 loaded: Effect.sync(byID),
-                start: Effect.fn("MonitorLifecycle.start")(function* (userID, monitorID, announce = Effect.void) {
-                    yield* requireOwner(userID, monitorID);
-                    yield* inTurn(monitorID, Effect.andThen(activate(userID, monitorID), announce));
-                }),
-                pause: Effect.fn("MonitorLifecycle.pause")(function* (userID, monitorID, announce = Effect.void) {
-                    yield* requireOwner(userID, monitorID);
-                    yield* inTurn(monitorID, Effect.andThen(deactivate(userID, monitorID), announce));
-                }),
+                start: Effect.fn("MonitorLifecycle.start")((userID, monitorID, announce = Effect.void) =>
+                    inOwnTurn(userID, monitorID, Effect.andThen(activate(userID, monitorID), announce))
+                ),
+                pause: Effect.fn("MonitorLifecycle.pause")((userID, monitorID, announce = Effect.void) =>
+                    inOwnTurn(userID, monitorID, Effect.andThen(deactivate(userID, monitorID), announce))
+                ),
                 change: (userID, monitorID, work) =>
                     inTurn(
                         monitorID,
