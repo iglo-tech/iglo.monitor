@@ -141,6 +141,8 @@ test.describe("Maintenance", () => {
         await page.goto("./add-maintenance");
         await page.locator("#name").fill("Refused pattern");
         await page.locator("#strategy").selectOption("cron");
+        // Always running, unlike the default window from 03:30 to 04:30, so that the row looks the same at any time.
+        await page.locator("#cron").fill("* * * * *");
         await selectAffectedMonitor(page, monitorName);
         await page.locator("#monitor-submit-btn").click();
         await page.waitForURL("/maintenance");

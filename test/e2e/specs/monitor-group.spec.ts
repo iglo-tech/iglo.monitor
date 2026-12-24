@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import path from "node:path";
 
-import { login, openAddFormInApp, restoreSqliteSnapshot, stopSmoothScrolling } from "../util-test";
+import { login, openAddFormInApp, restoreSqliteSnapshot, stopSmoothScrolling, openFromDetails } from "../util-test";
 import { dataDir } from "../../../config/playwright.config";
 import { addTag, formTags } from "../tag-helpers";
 
@@ -159,7 +159,7 @@ async function addPausedGroupWithChild(page: Page, childUrl: string) {
     await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
 
     await page.goto(childPage);
-    await page.getByRole("link", { name: "Edit", exact: true }).click();
+    await openFromDetails(page, "Edit");
     await expect(page.getByTestId("friendly-name-input")).toHaveValue("child");
 }
 
@@ -206,7 +206,7 @@ test.describe("Group created from the monitor form", () => {
         await page.getByTestId("save-button").click();
         await page.waitForURL("**/dashboard/*");
 
-        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        await openFromDetails(page, "Edit");
         await expect(page.getByTestId("friendly-name-input")).toHaveValue("child");
         await chooseNewGroup(page);
         await page.getByTestId("save-button").click();
@@ -259,7 +259,7 @@ test.describe("Group created from the monitor form", () => {
             await save(page);
             await expect.poll(() => target.paths).toContain("/old");
 
-            await page.getByRole("link", { name: "Edit", exact: true }).click();
+            await openFromDetails(page, "Edit");
             await expect(page.getByTestId("friendly-name-input")).toHaveValue("child");
             await page.getByTestId("url-input").fill(`${target.url}/new`);
             await chooseNewGroup(page);
@@ -376,7 +376,7 @@ async function replaceTagOfNewMonitor(page: Page) {
     await fillMonitor(page, "child");
     await addTag(page, "removeme");
     await save(page);
-    await page.getByRole("link", { name: "Edit", exact: true }).click();
+    await openFromDetails(page, "Edit");
     await expect(formTags(page)).toHaveText(["removeme"]);
     await formTags(page).locator(".btn-remove").click();
     await addTag(page, "addme");
@@ -483,7 +483,7 @@ test.describe("Tags of a saved monitor", () => {
         await addTag(page, "copied");
         await save(page);
 
-        await page.getByRole("link", { name: "Clone" }).click();
+        await openFromDetails(page, "Clone");
         await expect(formTags(page)).toHaveText(["copied"]);
         await page.getByTestId("friendly-name-input").fill("clone");
         await save(page);

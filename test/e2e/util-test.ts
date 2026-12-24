@@ -63,6 +63,19 @@ export async function openAddFormInApp(page) {
     await page.getByRole("link", { name: "Add New Monitor" }).click();
 }
 
+/**
+ * Clicks a link of the details page once that page has slid in. Until then the link moves, and a click can miss it.
+ * @param {Page} page Page
+ * @param {string} name Name of the link, such as Edit or Clone
+ * @returns {Promise<void>}
+ */
+export async function openFromDetails(page, name) {
+    const link = page.getByRole("link", { name, exact: true });
+    await expect(link).toBeVisible();
+    await expect(page.locator(".slide-fade-enter-active")).toHaveCount(0);
+    await link.click();
+}
+
 export async function createManualMonitor(page, name) {
     await page.goto("./add");
     await page.getByTestId("monitor-type-select").selectOption("manual");
