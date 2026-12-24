@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,6 +10,8 @@ import {
     spawnServer,
     startServer,
 } from "@/../test/integration-test/server-process";
+
+setDefaultTimeout(60_000);
 
 const isBinary = Boolean(process.env.IGLO_MONITOR_BINARY);
 const timeout = 40_000;

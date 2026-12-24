@@ -2,7 +2,7 @@
 
 import { expect, test } from "@playwright/test";
 import { createHmac } from "node:crypto";
-import { login, restoreSqliteSnapshot } from "../util-test";
+import { expectAfterPassword, login, restoreSqliteSnapshot } from "../util-test";
 
 function totp(uri, offset = 0) {
     const encoded = new URL(uri).searchParams.get("secret");
@@ -38,7 +38,7 @@ test.describe("Auth security UI", () => {
         await page.getByPlaceholder("Password", { exact: true }).fill("admin123");
         await page.getByLabel("Remember me").uncheck();
         await page.getByRole("button", { name: "Log in" }).click();
-        await expect(page.getByText("Add New Monitor")).toBeVisible();
+        await expectAfterPassword(page.getByText("Add New Monitor"));
 
         const stored = await page.evaluate(() => ({
             local: localStorage.getItem("token"),
@@ -112,10 +112,10 @@ test.describe("Auth security UI", () => {
         await page.getByPlaceholder("Username").fill("admin");
         await page.getByPlaceholder("Password", { exact: true }).fill("admin123");
         await page.getByRole("button", { name: "Log in" }).click();
-        await expect(page.getByLabel("Token")).toBeVisible();
+        await expectAfterPassword(page.getByLabel("Token"));
         await page.getByLabel("Token").fill(totp(uri, 1));
         await page.getByRole("button", { name: "Log in" }).click();
-        await expect(page.getByText("Add New Monitor")).toBeVisible();
+        await expectAfterPassword(page.getByText("Add New Monitor"));
 
         await page.goto("./settings/security");
         await page.getByRole("button", { name: "2FA Settings" }).click();

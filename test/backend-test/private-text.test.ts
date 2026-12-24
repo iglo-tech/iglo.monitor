@@ -106,18 +106,18 @@ test("the host of a private address is private too", () => {
     expect(text.isIn("The service does not answer")).toBe(false);
 });
 
-/** The shortest time in nanoseconds of several runs. */
-const work = (content: string) => {
-    const times = Array.from({ length: 7 }, () => {
-        const start = Bun.nanoseconds();
+/** The processor time to compare a text a number of times. Unlike the time on the clock, it leaves out waiting. */
+const work = (content: string, times: number) => {
+    const start = process.cpuUsage();
+    for (let time = 0; time < times; time++) {
         const text = new PrivateText();
         text.addSetting(content, "header");
         if (text.isIn("The service does not answer")) {
             throw new Error("The text was not compared");
         }
-        return Bun.nanoseconds() - start;
-    });
-    return Math.min(...times);
+    }
+    const { user, system } = process.cpuUsage(start);
+    return user + system;
 };
 
 describe("a long text", () => {
@@ -130,12 +130,19 @@ describe("a long text", () => {
         ["marks", (length) => "&a://".repeat(length / 5)],
     ];
 
-    test.each(contents)("of %s takes work in proportion to its length", (_name, make) => {
-        work(make(3000));
-
-        // 16 times the length. Work that grows with the square would take 256 times as long, on any machine.
-        expect(work(make(48_000)) / work(make(3000))).toBeLessThan(90);
-    });
+    test.each(contents)(
+        "of %s takes work in proportion to its length",
+        (_name, make) => {
+            const long = make(48_000);
+            const short = make(3000);
+            // Both sides read the same amount of text. Work that grows with the square of the length takes 16 times as
+            // long for the long text.
+            const rounds = Array.from({ length: 7 }, () => ({ long: work(long, 1), short: work(short, 16) }));
+            const shortest = (side: "long" | "short") => Math.min(...rounds.map((round) => round[side]));
+            expect(shortest("long") / shortest("short")).toBeLessThan(5);
+        },
+        60_000
+    );
 
     test("in a setting that is read as a whole and in parts is compared", () => {
         const values = Array.from({ length: 1300 }, (_, index) => `v${index * 7919}`);

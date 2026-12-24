@@ -142,6 +142,7 @@
                                     v-model="monitor.subtype"
                                     class="form-select"
                                     data-testid="monitor-subtype-select"
+                                    @change="changeSubtype(monitor)"
                                 >
                                     <option value="ping">Ping</option>
                                     <option value="http">HTTP(s)</option>
@@ -1838,6 +1839,13 @@ const defaultValueList = {
     },
 };
 
+/** Timeouts in seconds that differ from `monitorDefaults.timeout`. SNMP is not expected to cross the internet. */
+const defaultTimeouts = {
+    snmp: 5,
+    ping: 10,
+    "kafka-producer": 1,
+};
+
 const monitorDefaults = {
     type: "http",
     name: "",
@@ -1849,6 +1857,7 @@ const monitorDefaults = {
     location: "world",
     ipFamily: null,
     interval: 60,
+    timeout: 48,
     humanReadableInterval: formatDuration(60),
     retryInterval: 60,
     maxretries: 0,
@@ -2306,7 +2315,7 @@ message HealthCheckResponse {
             this.checkDomain();
         },
 
-        "monitor.type"(newType, oldType) {
+        "monitor.type"(newType) {
             this.checkDomain();
 
             if (newType === "globalping" && !this.monitor.subtype) {
@@ -2355,20 +2364,6 @@ message HealthCheckResponse {
                 }
             }
 
-            // Set a default timeout if the monitor type has changed or if it's a new monitor
-            if (oldType || this.isAdd) {
-                if (this.monitor.type === "snmp") {
-                    // snmp is not expected to be executed via the internet => we can choose a lower default timeout
-                    this.monitor.timeout = 5;
-                } else if (this.monitor.type === "ping") {
-                    this.monitor.timeout = 10;
-                } else if (this.monitor.type === "kafka-producer") {
-                    this.monitor.timeout = 1;
-                } else {
-                    this.monitor.timeout = 48;
-                }
-            }
-
             // Set default SNMP version
             if (!this.monitor.snmpVersion) {
                 this.monitor.snmpVersion = "2c";
@@ -2411,11 +2406,6 @@ message HealthCheckResponse {
                     break;
                 }
             }
-
-            // Reset conditions since condition variables likely change:
-            if (oldType && newType !== oldType) {
-                this.monitor.conditions = [];
-            }
         },
 
         "monitor.subtype"(newSubtype, oldSubtype) {
@@ -2435,18 +2425,6 @@ message HealthCheckResponse {
                 }
             }
 
-            if (oldSubtype && newSubtype !== oldSubtype) {
-                if (newSubtype === "ping") {
-                    this.monitor.protocol = "ICMP";
-                    this.monitor.port = "80";
-                } else if (newSubtype === "dns") {
-                    this.monitor.protocol = "UDP";
-                    this.monitor.port = "53";
-                } else if (newSubtype === "http") {
-                    this.monitor.protocol = null;
-                }
-            }
-
             if (newSubtype === "http") {
                 if (this.monitor.keyword) {
                     this.monitor.responsecheck = "keyword";
@@ -2459,6 +2437,10 @@ message HealthCheckResponse {
         },
 
         "monitor.responsecheck"(newSubtype) {
+            // No choice sets undefined: a saved monitor without a response check has replaced the form.
+            if (newSubtype === undefined) {
+                return;
+            }
             if (newSubtype !== "keyword") {
                 this.monitor.keyword = null;
             }
@@ -2531,8 +2513,9 @@ message HealthCheckResponse {
     },
     methods: {
         /**
-         * Set the type that the user chose. Default status codes follow it, to and from WebSocket Upgrade. A watcher
-         * would also run when a saved monitor loads, and change its codes.
+         * Set the type that the user chose, with its default timeout and without conditions, whose variables differ.
+         * Default status codes follow it, to and from WebSocket Upgrade. A watcher would also run when a saved monitor
+         * loads, and replace its values.
          * @param {string} type Chosen monitor type
          * @returns {void}
          */
@@ -2540,6 +2523,8 @@ message HealthCheckResponse {
             const wasWebsocket = this.monitor.type === "websocket-upgrade";
             const isWebsocket = type === "websocket-upgrade";
             this.monitor.type = type;
+            this.monitor.timeout = defaultTimeouts[type] ?? monitorDefaults.timeout;
+            this.monitor.conditions = [];
 
             if (wasWebsocket !== isWebsocket) {
                 const before = defaultValueList[wasWebsocket ? "websocket-upgrade" : "http"].accepted_statuscodes;
@@ -2550,6 +2535,24 @@ message HealthCheckResponse {
                 if (codes?.length === 1 && codes[0] === before[0]) {
                     this.monitor.accepted_statuscodes = [...after];
                 }
+            }
+        },
+
+        /**
+         * Set the protocol and port of the Globalping subtype that the user chose. See `changeType`.
+         * @param {{ notificationIDList: object, subtype?: string, protocol?: ?string, port?: string }} monitor Monitor
+         * of the form, which `v-model` has already given the subtype
+         * @returns {void}
+         */
+        changeSubtype(monitor) {
+            if (monitor.subtype === "ping") {
+                monitor.protocol = "ICMP";
+                monitor.port = "80";
+            } else if (monitor.subtype === "dns") {
+                monitor.protocol = "UDP";
+                monitor.port = "53";
+            } else if (monitor.subtype === "http") {
+                monitor.protocol = null;
             }
         },
 
@@ -2586,7 +2589,8 @@ message HealthCheckResponse {
                         if (this.isClone) {
                             // Reset push token for cloned monitors
                             if (res.monitor.type === "push") {
-                                res.monitor.pushToken = undefined;
+                                // Not left to the type watcher, which does not run when Push was already chosen.
+                                res.monitor.pushToken = genSecret(pushTokenLength);
                             }
                         }
 

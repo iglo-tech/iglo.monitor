@@ -1,6 +1,6 @@
 // @ts-nocheck
-import { expect, test } from "@playwright/test";
-import { login, screenshot, takeSqliteSnapshot } from "../util-test";
+import { test } from "@playwright/test";
+import { expectAfterPassword, login, screenshot, takeSqliteSnapshot } from "../util-test";
 
 test.describe("iglo.monitor Setup", () => {
     test.afterEach(async ({ page }, testInfo) => {
@@ -31,10 +31,9 @@ test.describe("iglo.monitor Setup", () => {
         await page.getByPlaceholder("Password", { exact: true }).press("Tab");
         await page.getByPlaceholder("Repeat Password").fill("admin123");
         await page.getByRole("button", { name: "Create" }).click();
-        // Setup hashes the password before it finishes, which is slow on a busy host.
         // The form logs in and opens the dashboard only after the server confirms setup,
         // so wait for that before the next test expects a login form instead of /setup.
-        await expect(page.getByRole("link", { name: "Add New Monitor" })).toBeVisible();
+        await expectAfterPassword(page.getByRole("link", { name: "Add New Monitor" }));
     });
 
     /*
