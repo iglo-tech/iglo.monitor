@@ -52,7 +52,7 @@ export default {
     },
     emits: ["yes", "no"],
     data: () => ({
-        modal: null,
+        modal: /** @type {import("bootstrap").Modal | null} */ (null),
         modalShowing: false,
     }),
     mounted() {

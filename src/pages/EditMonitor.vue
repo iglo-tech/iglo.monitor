@@ -2098,9 +2098,9 @@ export default {
             /** Why the saved monitor could not be loaded. There is nothing to edit then. */
             loadError: null,
             /** The route whose saved monitor is on the form. */
-            loadedPath: null,
+            loadedPath: /** @type {string | null} */ (null),
             loadingSlowly: false,
-            loadingTimer: null,
+            loadingTimer: /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined),
             monitor: {
                 notificationIDList: {},
                 // Do not add default value here, please check init() method
@@ -2158,6 +2158,15 @@ export default {
 
         showDomainExpiryNotification() {
             return this.monitor.type in TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD;
+        },
+
+        /**
+         * Whether the list of this login has arrived. A request before the login is refused.
+         * @this {{ appStore: { monitorListReceived: boolean } }}
+         * @returns {boolean} Whether it has arrived
+         */
+        monitorListReceived() {
+            return this.appStore.monitorListReceived;
         },
 
         /** Whether Edit or Clone still waits for the saved monitor, which would replace anything entered before. */
@@ -2445,7 +2454,7 @@ message HealthCheckResponse {
         },
 
         // The list follows a login, also the one after a lost connection, which loses what was asked for.
-        "appStore.monitorListReceived"(/** @type {boolean} */ received) {
+        monitorListReceived(/** @type {boolean} */ received) {
             if (received && this.isLoading) {
                 this.init();
             }
@@ -2765,8 +2774,8 @@ message HealthCheckResponse {
                 }
 
                 Object.assign(this.monitor.notificationIDList, this.defaultNotificationIDList());
-            } else if ((this.isEdit || this.isClone) && this.appStore.monitorListReceived) {
-                // Before the login the request would be refused. The watcher of the list asks then.
+            } else if ((this.isEdit || this.isClone) && this.monitorListReceived) {
+                // Before the list, its watcher asks.
                 this.$root.getSocket().emit("getMonitor", this.$route.params.id, (res) => {
                     if (generation !== this.requestGeneration) {
                         return;

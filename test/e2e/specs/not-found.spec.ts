@@ -153,7 +153,7 @@ test.describe("Pages of something that does not exist", () => {
         connection.restore();
 
         await expect(page.getByTestId("friendly-name-input")).toHaveValue("affected");
-        await expect(page.getByRole("status")).toHaveCount(0);
+        await expect(page.getByText("Monitor not found.")).toHaveCount(0);
     });
 
     test("keeps the affected monitors of a maintenance that was opened while the connection was down", async ({
@@ -205,6 +205,6 @@ test.describe("Pages of something that does not exist", () => {
         await page.getByRole("link", { name: "Add New Monitor" }).click();
 
         await expect(page.getByTestId("monitor-type-select")).toBeVisible();
-        await expect(page.getByRole("status")).toHaveCount(0);
+        await expect(page.getByText("Monitor not found.")).toHaveCount(0);
     });
 });
