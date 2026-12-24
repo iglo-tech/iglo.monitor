@@ -255,6 +255,11 @@ The handlers of unexpected errors use `makeRecordError`: it never fails and also
 - Limit work across callers with a `Semaphore` owned by a service. Queues are bounded, and the code states what happens
   when one is full (P1, D4).
 - Give every network call an `Effect.timeout`, and every `Schedule` for retries an end.
+- Maintenance that must have the database for itself, such as clearing history, goes through
+  [`DatabaseMaintenance`](../src/server/database-maintenance.ts): `maintain` waits for the work that has started and holds
+  back new work, and `run` wraps ordinary work such as a request or a heartbeat write. Do not call either inside the
+  other or inside itself: `maintain` would wait for the work around it forever. Keep `run` interruptible while it waits.
+  Promise code uses the same gate through `DatabaseMaintenanceCoordinator`, until #112, #114 and #116.
 
 ## Modules we do not use
 
