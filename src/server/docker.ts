@@ -16,55 +16,6 @@ class DockerHost {
     static readonly CertificateFileNameKey = "key.pem";
 
     /**
-     * Save a docker host
-     * @param {object} dockerHost Docker host to save
-     * @param {?number} dockerHostID ID of the docker host to update
-     * @param {number} userID ID of the user who adds the docker host
-     * @returns {Promise<Model>} Updated docker host
-     */
-    static async save(store, dockerHost, dockerHostID, userID) {
-        let model;
-
-        if (dockerHostID) {
-            model = await store.findOne("docker_host", " id = ? AND user_id = ? ", [dockerHostID, userID]);
-
-            if (!model) {
-                throw new CheckError("docker host not found");
-            }
-        } else {
-            model = store.createModel("docker_host");
-        }
-
-        model.user_id = userID;
-        model.docker_daemon = dockerHost.dockerDaemon;
-        model.docker_type = dockerHost.dockerType;
-        model.name = dockerHost.name;
-
-        await store.saveModel(model);
-
-        return model;
-    }
-
-    /**
-     * Delete a Docker host
-     * @param {number} dockerHostID ID of the Docker host to delete
-     * @param {number} userID ID of the user who created the Docker host
-     * @returns {Promise<void>}
-     */
-    static async delete(store, dockerHostID, userID) {
-        let model = await store.findOne("docker_host", " id = ? AND user_id = ? ", [dockerHostID, userID]);
-
-        if (!model) {
-            throw new CheckError("docker host not found");
-        }
-
-        // Delete removed proxy from monitors if exists
-        await store.exec("UPDATE monitor SET docker_host = null WHERE docker_host = ?", [dockerHostID]);
-
-        await store.deleteModel(model);
-    }
-
-    /**
      * Fetches the amount of containers on the Docker host
      * @param {object} dockerHost Docker host to check for
      * @param {string} dockerTlsDir Directory with one directory of certificates per host

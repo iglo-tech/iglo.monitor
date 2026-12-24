@@ -28,21 +28,23 @@ function serve() {
     };
 }
 
-async function request(port: number | undefined) {
+async function connect(port: number | undefined, sent: string) {
     const socket = net.connect(Number(port), "127.0.0.1");
     await once(socket, "connect");
-    socket.write("GET / HTTP/1.1\r\nHost: test\r\n\r\n");
+    socket.write(sent);
     return socket;
 }
+
+const request = (port: number | undefined) => connect(port, "GET / HTTP/1.1\r\nHost: test\r\n\r\n");
 
 test(
     "a slow client gets the whole reply",
     async () => {
         await using http = serve();
         const socket = await request(http.server.port);
-        let received = 0;
+        const received: Array<Buffer> = [];
         socket.on("data", (data) => {
-            received += data.length;
+            received.push(data);
             socket.pause();
             setTimeout(() => socket.resume(), 1);
         });
@@ -53,7 +55,8 @@ test(
         await http.server.stop(true);
         await closed;
 
-        expect(received).toBeGreaterThan(SIZE);
+        const reply = Buffer.concat(received);
+        expect(reply.length - reply.indexOf("\r\n\r\n") - 4).toBe(SIZE);
     },
     LONG
 );
@@ -73,6 +76,16 @@ test("a connection that waits for its next request does not count", async () => 
     using server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("ok") });
     const socket = await request(server.port);
     await once(socket, "data");
+
+    expect(await Effect.runPromise(finishReplies(server, () => Promise.resolve(), LONG))).toBe(true);
+    socket.destroy();
+});
+
+test("a connection that has sent half of its headers does not count", async () => {
+    using server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("ok") });
+    const socket = await connect(server.port, "GET / HTTP/1.1\r\nHost: test\r\n");
+    // The server takes connections in order, so it has the first one when it answers this.
+    await (await fetch(server.url)).text();
 
     expect(await Effect.runPromise(finishReplies(server, () => Promise.resolve(), LONG))).toBe(true);
     socket.destroy();

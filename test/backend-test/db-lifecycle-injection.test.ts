@@ -154,6 +154,24 @@ describe("database lifecycle wiring", () => {
         expect(scheduledJobs).toHaveLength(0);
     });
 
+    test("a job that was registered stops if the next one cannot be", () => {
+        const events = [];
+        class LimitedCron {
+            constructor(_interval, { name }) {
+                if (events.length === 1) {
+                    throw new Error("no second job");
+                }
+                events.push(`start ${name}`);
+            }
+
+            stop() {
+                events.push("stop");
+            }
+        }
+        expect(() => scheduleBackgroundJobs(null, null, "UTC", null, LimitedCron)).toThrow("no second job");
+        expect(events).toEqual(["start clear-old-data", "stop"]);
+    });
+
     test("wires the database socket handler to its injected store", async () => {
         const handlers = {};
         const socket = {
