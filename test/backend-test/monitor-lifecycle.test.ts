@@ -106,15 +106,24 @@ async function createHangingUdpServer() {
     });
     const server = dgram.createSocket("udp4");
     const requests = [];
-    server.on("message", (message) => {
+    server.on("message", (message, sender) => {
         requests.push(message.toString("hex"));
-        requestArrived();
+        requestArrived({ message, sender });
     });
     await new Promise((resolve) => server.bind(0, "127.0.0.1", resolve));
     return {
         port: server.address().port,
         requestArrived: arrived,
         requests,
+        /** Turns the SNMP request into its own answer, with an empty value. */
+        async answerSnmp() {
+            const { message, sender } = await arrived;
+            const answer = Buffer.from(message);
+            const type = answer.indexOf("public") + "public".length;
+            expect(answer[type]).toBe(0xa0);
+            answer[type] = 0xa2;
+            server.send(answer, sender.port, sender.address);
+        },
         close: () => new Promise((resolve) => server.close(resolve)),
     };
 }
@@ -873,6 +882,62 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 await startApp();
                 await login();
             }
+            if (monitorID) {
+                await realtime.request("deleteMonitor", monitorID, false).catch(() => {});
+            }
+            await fixture.close();
+        }
+    }, 60_000);
+
+    test("pause stops the monitor at once, waits for the running check and drops its result", async () => {
+        const fixture = await createHangingUdpServer();
+        const eventMark = realtime.mark();
+        let monitorID;
+        try {
+            const created = await realtime.request(
+                "add",
+                monitorPayload({
+                    type: "snmp",
+                    hostname: "127.0.0.1",
+                    port: fixture.port,
+                    interval: 60,
+                    timeout: 40,
+                    radiusPassword: "public",
+                    snmpVersion: "2c",
+                    snmpOid: "1.3.6.1.2.1.1.1.0",
+                    jsonPath: "$",
+                    jsonPathOperator: "!=",
+                    expectedValue: "",
+                })
+            );
+            expect(created.ok).toBe(true);
+            monitorID = created.monitorID;
+            await withTimeout(fixture.requestArrived, 15_000, "SNMP monitor did not send a request");
+
+            const order = [];
+            const pause = realtime.request("pauseMonitor", monitorID).then((reply) => {
+                order.push("paused");
+                return reply;
+            });
+            // The server stops the monitor in the same step that makes it inactive.
+            let active = true;
+            while (active) {
+                ({ active } = (await realtime.request("getMonitor", monitorID)).monitor);
+            }
+            for (let i = 0; i < 5; i++) {
+                await realtime.request("getMonitor", monitorID);
+            }
+            order.push("answered");
+            await fixture.answerSnmp();
+            expect((await pause).ok).toBe(true);
+            expect(order).toEqual(["answered", "paused"]);
+
+            await realtime.request("getMonitor", monitorID);
+            const heartbeats = realtime.events
+                .slice(eventMark)
+                .filter(({ event, args }) => event === "heartbeat" && args[0].monitorID === monitorID);
+            expect(heartbeats).toEqual([]);
+        } finally {
             if (monitorID) {
                 await realtime.request("deleteMonitor", monitorID, false).catch(() => {});
             }
