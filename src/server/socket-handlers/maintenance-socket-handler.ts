@@ -92,8 +92,8 @@ async function runMaintenanceOperation<Result>(
 }
 
 /**
- * Starts and stores a new maintenance. One that cannot start is refused before anything is stored. Its jobs do nothing
- * until it is in the list, and from then on an error belongs to its schedule and no longer to this request.
+ * Starts and stores a new maintenance. One that cannot start is refused before anything is stored. The
+ * caller holds it, so its jobs do nothing until it is in the list, and from then on an error belongs to its schedule and no longer to this request.
  */
 async function addMaintenance(
     runtime: RepositoryRuntime,
@@ -102,7 +102,6 @@ async function addMaintenance(
     monitorIDs: ReadonlyArray<number>
 ) {
     const values: MaintenanceValues = maintenance.export();
-    maintenance.hold();
     let id: number;
     try {
         const isWindowOpen = await maintenance.run(runtime, server, true, true);
@@ -180,6 +179,7 @@ export const maintenanceSocketHandler = (socket: MaintenanceSocket, runtime: Rep
 
             const monitorIDs = await getChosenMonitorIDs(runtime, relations, userID);
             const model = new Maintenance();
+            model.hold();
             await Maintenance.jsonToModel(model, maintenance);
             model.import({ user_id: userID });
             maintenanceID = await addMaintenance(runtime, server, model, monitorIDs ?? []);

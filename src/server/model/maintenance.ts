@@ -28,6 +28,7 @@ class Maintenance extends SQLiteModel {
         startError?: string;
         isHeld?: boolean;
         hasMissedTick?: boolean;
+        hasNewPattern?: boolean;
     };
 
     constructor() {
@@ -476,12 +477,29 @@ class Maintenance extends SQLiteModel {
     }
 
     /**
-     * Let the jobs work. If one was due meanwhile, the maintenance has to be started again to make up for it.
+     * Let the jobs work, and log what the start did. If a job was due meanwhile, the maintenance has to be started again
+     * to make up for it.
      * @returns {boolean} True if a job was due
      */
     release() {
+        const { hasMissedTick, hasNewPattern, status } = this.modelMeta;
         this.modelMeta.isHeld = false;
-        return Boolean(this.modelMeta.hasMissedTick);
+        if (hasNewPattern) {
+            this.logNewPattern();
+        }
+        // The second start logs the window itself, if it is still open.
+        if (status === "under-maintenance" && !hasMissedTick) {
+            this.logOpening();
+        }
+        return Boolean(hasMissedTick);
+    }
+
+    logNewPattern() {
+        log.info("maintenance", "Generate cron for maintenance id: " + this.id);
+    }
+
+    logOpening() {
+        log.info("maintenance", "Maintenance id: " + this.id + " is under maintenance now");
     }
 
     /**
@@ -516,7 +534,7 @@ class Maintenance extends SQLiteModel {
         const scheduleError = this.getScheduleError();
         if (scheduleError) {
             this.modelMeta.startError = scheduleError;
-            log.error("maintenance", `Maintenance id: ${this.id} does not run: ${scheduleError}`);
+            log.error("maintenance", `Maintenance id: ${this.id ?? "new"} does not run: ${scheduleError}`);
             if (throwError) {
                 throw new Error(scheduleError);
             }
@@ -527,7 +545,7 @@ class Maintenance extends SQLiteModel {
             return false;
         }
 
-        log.debug("maintenance", "Run maintenance id: " + this.id);
+        log.debug("maintenance", "Run maintenance id: " + (this.id ?? "new"));
 
         // 1.21.2 migration
         if (!this.cron) {
@@ -558,7 +576,7 @@ class Maintenance extends SQLiteModel {
                         return;
                     }
                     delete this.modelMeta.job;
-                    log.info("maintenance", "Maintenance id: " + this.id + " is under maintenance now");
+                    this.logOpening();
                     await notify();
                 });
                 this.modelMeta.job = new Cron(start.toISOString(), { timezone: "UTC" }, begin);
@@ -589,7 +607,9 @@ class Maintenance extends SQLiteModel {
                         return;
                     }
 
-                    log.info("maintenance", "Maintenance id: " + this.id + " is under maintenance now");
+                    if (!this.modelMeta.isHeld) {
+                        this.logOpening();
+                    }
 
                     let duration = await this.inferDuration(server, customDuration);
                     if (!this.active || this.modelMeta.generation !== generation) {
@@ -673,13 +693,13 @@ class Maintenance extends SQLiteModel {
                     if (duration <= 0) {
                         return false;
                     }
-                    log.debug("maintenance", "Maintenance id: " + this.id + " Remaining duration: " + duration + "ms");
+                    log.debug("maintenance", `Maintenance id: ${this.id ?? "new"} Remaining duration: ${duration}ms`);
                     return Boolean(await startEvent(duration, !recovery, !recovery, runningTimeslot.startDate));
                 }
             } catch (e) {
                 this.stop();
                 this.modelMeta.startError = e.message;
-                log.error("maintenance", "Error in maintenance id: " + this.id);
+                log.error("maintenance", "Error in maintenance id: " + (this.id ?? "new"));
                 log.error("maintenance", "Cron: " + this.cron);
                 log.error("maintenance", e);
 
@@ -688,7 +708,7 @@ class Maintenance extends SQLiteModel {
                 }
             }
         } else {
-            log.error("maintenance", "Maintenance id: " + this.id + " has no cron");
+            log.error("maintenance", `Maintenance id: ${this.id ?? "new"} has no cron`);
         }
         return false;
     }
@@ -862,7 +882,11 @@ class Maintenance extends SQLiteModel {
      * @returns {Promise<void>}
      */
     async generateCron() {
-        log.info("maintenance", "Generate cron for maintenance id: " + this.id);
+        if (this.modelMeta.isHeld) {
+            this.modelMeta.hasNewPattern = true;
+        } else {
+            this.logNewPattern();
+        }
 
         if (this.strategy === "cron") {
             // Do nothing for cron

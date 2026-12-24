@@ -9,6 +9,7 @@ import path from "node:path";
 import { defaultAppConfig } from "@/../test/app-config";
 import Maintenance from "@/server/model/maintenance";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import { log } from "@/server/logger";
 import { dataPathsIn } from "@/server/services/data-directory";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
@@ -555,6 +556,67 @@ test(
     TIME_LIMIT
 );
 
+const refuse = (change: "INSERT" | "UPDATE") =>
+    store.exec(`CREATE TRIGGER refuse BEFORE ${change} ON maintenance BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+
+describe("the log", () => {
+    const daily = { ...maintenance, strategy: "recurring-interval" };
+    const pattern = "Generate cron for maintenance id: 1";
+    const opening = "Maintenance id: 1 is under maintenance now";
+    let info: ReturnType<typeof spyOn<typeof log, "info">>;
+    let debug: ReturnType<typeof spyOn<typeof log, "debug">>;
+    let error: ReturnType<typeof spyOn<typeof log, "error">>;
+    const lines = () => info.mock.calls.map(([, text]) => text);
+
+    beforeEach(() => {
+        info = spyOn(log, "info");
+        debug = spyOn(log, "debug");
+        error = spyOn(log, "error");
+    });
+    afterEach(() => {
+        const all = [info, debug, error].flatMap(({ mock }) => mock.calls.map(([, text]) => String(text)));
+        for (const spy of [info, debug, error]) {
+            spy.mockRestore();
+        }
+        expect(all.filter((text) => text.includes("undefined"))).toEqual([]);
+    });
+
+    test("names a new maintenance once it is stored", async () => {
+        expect(await request("addMaintenance", daily)).toMatchObject({ ok: true, maintenanceID: 1 });
+        expect(lines()).toEqual([pattern, opening]);
+    });
+
+    test("names a new single maintenance", async () => {
+        expect(await request("addMaintenance", { ...daily, strategy: "single" })).toMatchObject({ ok: true });
+        expect(lines()).toEqual([pattern]);
+    });
+
+    test("does not mention the window of a refused new maintenance", async () => {
+        await refuse("INSERT");
+        expect(await request("addMaintenance", daily)).toMatchObject({ ok: false });
+        expect(debug).toHaveBeenCalledWith("maintenance", expect.stringMatching(/^Maintenance id: new /));
+        expect(lines()).toEqual([]);
+    });
+
+    test("mentions the window of an edit and a resume only if they are stored", async () => {
+        await request("addMaintenance", daily);
+        await act("pauseMaintenance");
+        info.mockClear();
+        await refuse("UPDATE");
+        expect(await request("editMaintenance", { ...daily, id: 1 })).toMatchObject({ ok: false });
+        expect(await act("resumeMaintenance")).toMatchObject({ ok: false });
+        expect(lines()).toEqual([]);
+
+        await store.exec("DROP TRIGGER refuse");
+        expect(await request("editMaintenance", { ...daily, id: 1 })).toMatchObject({ ok: true });
+        expect(lines()).toEqual([pattern, opening]);
+        await act("pauseMaintenance");
+        info.mockClear();
+        expect(await act("resumeMaintenance")).toMatchObject({ ok: true });
+        expect(lines()).toEqual([opening]);
+    });
+});
+
 /** Waits until the jobs that are due within the next moments have run. */
 const passMoment = async () => {
     setSystemTime(new Date(Date.now() + 200));
@@ -591,7 +653,11 @@ describe("a job that is due before its maintenance is stored", () => {
         setSystemTime(new Date(beforeStart));
         const write = await passDuring("add");
         const published = spyOn(server, "sendMaintenanceListByUserID");
+        using info = spyOn(log, "info");
         expect(await request("addMaintenance", evening)).toMatchObject({ ok: true, maintenanceID: 1 });
+        expect(info.mock.calls.filter(([, text]) => String(text).includes("under maintenance"))).toEqual([
+            ["maintenance", "Maintenance id: 1 is under maintenance now"],
+        ]);
         expect(write).toHaveBeenCalled();
         expect(published).not.toHaveBeenCalled();
         expect(await status()).toBe("under-maintenance");
