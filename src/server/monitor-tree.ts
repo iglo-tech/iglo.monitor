@@ -56,19 +56,22 @@ export async function areGroupsActive(store: Pick<SQLiteStore, "getAll">, monito
     return new MonitorTree(rows).isRunnable(monitorID);
 }
 
+/** What a `MonitorTree` needs to know about every monitor. */
+export const MONITOR_TREE_SQL = "SELECT id, name, parent, active FROM monitor ORDER BY id";
+
 /** Reads the groups and children of all monitors with one query. */
 export async function readMonitorTree(store: Pick<SQLiteStore, "getAll">) {
-    return new MonitorTree(await store.getAll("SELECT id, name, parent, active FROM monitor ORDER BY id"));
+    return new MonitorTree(await store.getAll(MONITOR_TREE_SQL));
 }
 
 type Row = Awaited<ReturnType<SQLiteStore["getAll"]>>[number];
 
 /** Old versions could store a loop of parents. Its monitors count as having no parent. */
-class MonitorTree {
+export class MonitorTree {
     readonly #monitors: Map<number, Row>;
     readonly #children = new Map<number, Array<Row>>();
 
-    constructor(rows: Array<Row>) {
+    constructor(rows: ReadonlyArray<Row>) {
         this.#monitors = new Map(rows.map((row) => [Number(row.id), row]));
         for (const row of rows) {
             const parent = Number(row.parent);

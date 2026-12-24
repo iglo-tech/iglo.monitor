@@ -27,11 +27,11 @@ type ClearableMonitor = {
     stop: () => Promise<void>;
 };
 
-type ClearableServer = {
-    monitorList: Record<number, ClearableMonitor>;
+/** The clearing stops monitors outside their turns, so a pause during it is undone by the restart (#112). */
+type ClearableMonitors = {
+    loaded: () => Promise<ReadonlyArray<ClearableMonitor>>;
+    start: (userID: ClearUserID, monitorID: number) => Promise<void>;
 };
-
-type ClearRestart = (userID: ClearUserID, monitorID: number) => Promise<void>;
 
 /**
  * Returns the `message` of a thrown value. `null` and `undefined` are rethrown, so no acknowledgement is sent for them.
@@ -52,15 +52,13 @@ function errorMessage(error: unknown): unknown {
  * @param socket Socket.io-compatible socket
  * @param heartbeatData Runtime heartbeat data plane
  * @param io Runtime socket adapter
- * @param server Runtime server owning monitor state
- * @param restartMonitor Existing monitor restart capability
+ * @param monitors The loaded monitors and their restart
  */
 export function clearSocketHandler(
     socket: ClearSocket,
     heartbeatData: HeartbeatDataPlane,
     io: BunRealtimeAdapter,
-    server: ClearableServer,
-    restartMonitor: ClearRestart
+    monitors: ClearableMonitors
 ): void {
     socket.on("clearEvents", async (monitorID, callback) => {
         try {
@@ -89,12 +87,13 @@ export function clearSocketHandler(
 
             log.info("manage", `Clear Heartbeats Monitor: ${monitorID} User ID: ${userID}`);
 
-            const monitor = server.monitorList[monitorID];
-            const ownedMonitors = monitor?.user_id === userID ? [monitor] : [];
+            const ownedMonitors = (await monitors.loaded()).filter(
+                (monitor) => monitor.id === Number(monitorID) && monitor.user_id === userID
+            );
             await clearWithStoppedMonitors(
                 ownedMonitors,
                 () => heartbeatData.clearMonitor(userID, monitorID),
-                (runningMonitor: ClearableMonitor) => restartMonitor(userID, runningMonitor.id)
+                (runningMonitor: ClearableMonitor) => monitors.start(userID, runningMonitor.id)
             );
 
             await sendHeartbeatList(heartbeatData, io, { userID }, monitorID, true, true);
@@ -118,11 +117,11 @@ export function clearSocketHandler(
 
             log.info("manage", `Clear Statistics User ID: ${userID}`);
 
-            const ownedMonitors = Object.values(server.monitorList).filter((monitor) => monitor.user_id === userID);
+            const ownedMonitors = (await monitors.loaded()).filter((monitor) => monitor.user_id === userID);
             await clearWithStoppedMonitors(
                 ownedMonitors,
                 () => heartbeatData.clearAll(userID),
-                (monitor: ClearableMonitor) => restartMonitor(userID, monitor.id)
+                (monitor: ClearableMonitor) => monitors.start(userID, monitor.id)
             );
 
             callback({

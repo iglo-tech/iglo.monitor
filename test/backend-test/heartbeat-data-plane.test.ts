@@ -31,6 +31,7 @@ import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-ha
 import { DockerHost } from "@/server/docker";
 import httpClient from "@/server/http-client";
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
+import { fakeMonitorLifecycle } from "@/../test/backend-test/socket-handler-harness";
 
 const resources = [];
 const originalSendNotification = Monitor.sendNotification;
@@ -600,7 +601,7 @@ describe("heartbeat data plane", () => {
     });
 
     test("clear socket acknowledgements follow stop, clear, restart and the list emission", async () => {
-        const { data, server, store } = await createRuntime("clear-socket");
+        const { data, store } = await createRuntime("clear-socket");
         const handlers = {};
         const emitted = [];
         const trace = [];
@@ -619,7 +620,7 @@ describe("heartbeat data plane", () => {
                 return result;
             };
         }
-        server.monitorList[1] = {
+        const monitor = {
             id: 1,
             user_id: 1,
             active: 1,
@@ -635,8 +636,11 @@ describe("heartbeat data plane", () => {
                 },
             }),
         };
-        clearSocketHandler(socket, data, io, server, async (userID, monitorID) => {
-            trace.push(`restart:${userID}:${monitorID}`);
+        clearSocketHandler(socket, data, io, {
+            loaded: async () => [monitor],
+            start: async (userID, monitorID) => {
+                trace.push(`restart:${userID}:${monitorID}`);
+            },
         });
         const ack = (event) => (result) => trace.push(`ack:${event}:${JSON.stringify(result)}`);
 
@@ -682,11 +686,7 @@ describe("heartbeat data plane", () => {
             settings,
             data,
             directory,
-            (_monitorID, operation) => operation(),
-            async () => {},
-            async () => {},
-            async () => {},
-            async () => {}
+            fakeMonitorLifecycle(store, async () => {})
         );
 
         await data.write(heartbeat(store, { msg: "important-event", time: store.isoDateTimeMillis(dayjs.utc()) }));

@@ -11,6 +11,7 @@ import { saveMonitor } from "@/server/monitor-tree";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { checkLogin } from "@/server/socket-auth";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import type { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
 import type { Settings } from "@/server/settings";
 import type { StoredModel } from "@/server/sqlite-model";
 import type { SQLiteStore, StoreTransaction } from "@/server/sqlite-store";
@@ -30,8 +31,6 @@ type MonitorPayload = Record<string, unknown> & {
     accepted_statuscodes?: Array<unknown>;
     notificationIDList?: Record<string, unknown>;
 };
-
-type MonitorAction = (userID: number | null, monitorID: number) => Promise<void>;
 
 /** The store or a transaction. */
 type Reader = Pick<SQLiteStore, "getCell">;
@@ -232,12 +231,16 @@ export function monitorSocketHandler(
     settings: Settings,
     heartbeatData: HeartbeatDataPlane,
     screenshotDir: string,
-    runMonitorLifecycleOperation: (monitorID: number, operation: () => Promise<void>) => Promise<void>,
-    startMonitor: MonitorAction,
-    startMonitorInternal: MonitorAction,
-    pauseMonitor: MonitorAction,
-    refreshMonitors: (userID: number | null, monitorIDs: Array<number>) => Promise<void>
+    monitors: Pick<MonitorLifecycleClient, "change" | "pause" | "refresh" | "remove" | "removeTree" | "start">
 ): void {
+    /** Tells the clients and the scheduler that a group above these monitors was paused, resumed, edited or removed. */
+    async function refreshMonitors(userID: number | null, monitorIDs: Array<number>) {
+        if (monitorIDs.length > 0) {
+            await server.sendUpdateMonitorIntoList({ userID }, ...monitorIDs);
+            await monitors.refresh(monitorIDs);
+        }
+    }
+
     // Add a new monitor
     socket.on("add", async (monitor: MonitorPayload, callback: MonitorAck) => {
         const { userID } = socket;
@@ -304,7 +307,7 @@ export function monitorSocketHandler(
             await server.sendUpdateMonitorIntoList({ userID }, model.id);
 
             if (monitor.active ?? true) {
-                await startMonitor(userID, model.id);
+                await monitors.start(userID, model.id);
             }
 
             log.info("monitor", `Added Monitor: ${model.id} User ID: ${userID}`);
@@ -338,7 +341,7 @@ export function monitorSocketHandler(
             // An edit can unlink them, so they are read before it.
             const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
 
-            await runMonitorLifecycleOperation(monitorID, async () => {
+            await monitors.change(userID, monitorID, async (restart) => {
                 let removeGroupChildren = false;
                 let model = (await store.findOne("monitor", " id = ? ", [monitorID])) as StoredModel<Monitor> | null;
 
@@ -487,7 +490,7 @@ export function monitorSocketHandler(
                 });
 
                 if (model.active) {
-                    await startMonitorInternal(userID, model.id);
+                    await restart();
                 }
 
                 await server.sendUpdateMonitorIntoList({ userID }, model.id);
@@ -621,7 +624,7 @@ export function monitorSocketHandler(
         try {
             checkLogin(socket);
             const { userID } = socket;
-            await startMonitor(userID, monitorID);
+            await monitors.start(userID, monitorID);
             await server.sendUpdateMonitorIntoList({ userID }, monitorID);
             await refreshMonitors(userID, await Monitor.getAllChildrenIDs(monitorID, store));
 
@@ -642,7 +645,7 @@ export function monitorSocketHandler(
         try {
             checkLogin(socket);
             const { userID } = socket;
-            await pauseMonitor(userID, monitorID);
+            await monitors.pause(userID, monitorID);
             await server.sendUpdateMonitorIntoList({ userID }, monitorID);
             await refreshMonitors(userID, await Monitor.getAllChildrenIDs(monitorID, store));
 
@@ -695,13 +698,13 @@ export function monitorSocketHandler(
 
                 if (monitor.type === "group") {
                     // Get all children before processing
-                    const children = await Monitor.getChildren(monitorID, store);
+                    const children: Array<{ id: number }> = await Monitor.getChildren(monitorID, store);
 
                     if (deleteChildren) {
                         // Delete all child monitors recursively
                         if (children && children.length > 0) {
                             for (const child of children) {
-                                await Monitor.deleteMonitorRecursively(store, server, child.id, userID);
+                                await monitors.removeTree(userID, child.id);
                                 await server.sendDeleteMonitorFromList({ userID }, child.id);
                             }
                         }
@@ -714,7 +717,7 @@ export function monitorSocketHandler(
                 }
 
                 // Delete the monitor itself
-                await Monitor.deleteMonitor(store, server, monitorID, userID);
+                await monitors.remove(userID, monitorID);
 
                 const endTime = Date.now();
 

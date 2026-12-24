@@ -3,7 +3,12 @@ import os from "node:os";
 import { maintenanceSocketHandler } from "@/server/socket-handlers/maintenance-socket-handler";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { accounts, createSocketHandlers, interruptions } from "@/../test/backend-test/socket-handler-harness";
+import {
+    accounts,
+    createSocketHandlers,
+    fakeMonitorLifecycle,
+    interruptions,
+} from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
 
 const { admin, other } = accounts;
@@ -144,22 +149,14 @@ beforeEach(async () => {
         started.push([userID, monitorID]);
         await onRun();
     };
-    monitorSocketHandler(
-        client.socket,
-        store,
-        server,
-        settings,
-        heartbeatData,
-        os.tmpdir(),
-        async (_monitorID, operation) => {
+    const monitors = fakeMonitorLifecycle(store, start);
+    monitorSocketHandler(client.socket, store, server, settings, heartbeatData, os.tmpdir(), {
+        ...monitors,
+        change: async (userID, monitorID, work) => {
             await onQueued();
-            await operation();
+            return await monitors.change(userID, monitorID, work);
         },
-        start,
-        start,
-        start,
-        async () => {}
-    );
+    });
     maintenanceSocketHandler(client.socket, store, server);
 });
 

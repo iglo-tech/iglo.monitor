@@ -35,12 +35,12 @@ describe("clearing the history", () => {
     let onRestart: () => Promise<void>;
 
     beforeEach(async () => {
-        const { store, server, realtime, heartbeatData } = handlers;
+        const { store, realtime, heartbeatData } = handlers;
         running = new Set([adminMonitor, otherMonitor]);
         onStop = async () => {};
         onRestart = async () => {};
 
-        const monitorList: Parameters<typeof clearSocketHandler>[3]["monitorList"] = {};
+        const loaded: Array<Awaited<ReturnType<Parameters<typeof clearSocketHandler>[3]["loaded"]>>[number]> = [];
         for (const [id, owner] of [
             [adminMonitor, admin],
             [otherMonitor, other],
@@ -54,7 +54,7 @@ describe("clearing the history", () => {
                 "INSERT INTO heartbeat (monitor_id, status, msg, time) VALUES (?, 1, 'up', '2026-01-01 00:00:00')",
                 [id]
             );
-            monitorList[id] = {
+            loaded.push({
                 id,
                 user_id: owner.id,
                 active: 1,
@@ -62,17 +62,19 @@ describe("clearing the history", () => {
                     running.delete(id);
                     await onStop();
                 },
-            };
+            });
         }
-        Object.assign(server, { monitorList });
 
-        clearSocketHandler(client.socket, heartbeatData, realtime, { monitorList }, async (userID, monitorID) => {
-            // The same check as in the restart of the server.
-            if (!(await store.getCell("SELECT 1 FROM monitor WHERE id = ? AND user_id = ?", [monitorID, userID]))) {
-                throw new Error("You do not own this monitor.");
-            }
-            running.add(monitorID);
-            await onRestart();
+        clearSocketHandler(client.socket, heartbeatData, realtime, {
+            loaded: async () => loaded,
+            start: async (userID, monitorID) => {
+                // The same check as in the restart of the server.
+                if (!(await store.getCell("SELECT 1 FROM monitor WHERE id = ? AND user_id = ?", [monitorID, userID]))) {
+                    throw new Error("You do not own this monitor.");
+                }
+                running.add(monitorID);
+                await onRestart();
+            },
         });
     });
 

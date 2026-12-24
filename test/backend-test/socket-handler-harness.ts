@@ -60,6 +60,24 @@ export const accounts = {
     other: { id: 2, username: "other", password: `${password} other` },
 };
 
+type Start = (userID: number | null, monitorID: number) => Promise<void>;
+
+/** Stands in for the service that runs the monitors. It changes the database as the service does, but runs no check. */
+export function fakeMonitorLifecycle(store: SQLiteStore, start: Start) {
+    const remove: Start = async (userID, monitorID) => {
+        await store.exec("DELETE FROM monitor WHERE id = ? AND user_id = ? ", [monitorID, userID]);
+    };
+    return {
+        start,
+        pause: start,
+        change: <A>(userID: number | null, monitorID: number, work: (restart: () => Promise<void>) => Promise<A>) =>
+            work(() => start(userID, monitorID)),
+        remove,
+        removeTree: remove,
+        refresh: async () => {},
+    };
+}
+
 /** The login and settings handlers with a real store and real sockets, but without a network. */
 export async function createSocketHandlers() {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-socket-handlers-"));

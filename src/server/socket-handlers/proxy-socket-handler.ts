@@ -9,7 +9,7 @@ import { sendProxyList } from "@/server/client";
  * @param {Socket} socket Socket.io instance
  * @returns {void}
  */
-export const proxySocketHandler = (socket, store, io, server) => {
+export const proxySocketHandler = (socket, store, io, server, monitors) => {
     socket.on("addProxy", async (proxy, proxyID, callback) => {
         try {
             checkLogin(socket);
@@ -19,7 +19,7 @@ export const proxySocketHandler = (socket, store, io, server) => {
             await sendProxyList(store, io, { userID });
 
             if (proxy.applyExisting) {
-                await Proxy.reloadProxy(store, server.monitorList);
+                await Proxy.reloadProxy(store, await monitors.loaded());
                 await server.sendMonitorList({ userID });
             }
 
@@ -44,7 +44,7 @@ export const proxySocketHandler = (socket, store, io, server) => {
 
             await Proxy.delete(store, proxyID, userID);
             await sendProxyList(store, io, { userID });
-            await Proxy.reloadProxy(store, server.monitorList);
+            await Proxy.reloadProxy(store, await monitors.loaded());
 
             callback({
                 ok: true,

@@ -90,7 +90,7 @@ beforeEach(async () => {
     ] as const) {
         expect(await tab.loginAs(account)).toEqual({ ok: true });
     }
-    proxySocketHandler(client.socket, store, realtime, server);
+    proxySocketHandler(client.socket, store, realtime, server, { loaded: async () => [] });
     dockerSocketHandler(client.socket, store, realtime, unusedDataPaths.dockerTlsDir);
     remoteBrowserSocketHandler(client.socket, store, realtime, server);
     apiKeySocketHandler(client.socket, store, realtime);
