@@ -11,7 +11,7 @@ const DomainRow = Schema.Struct({ expiry: Schema.Unknown, last_check: Schema.Unk
 
 export interface DomainLookup {
     readonly domain: string;
-    readonly expiry: string | null;
+    readonly expiry: string | number | null;
     readonly checkedAt: string;
 }
 

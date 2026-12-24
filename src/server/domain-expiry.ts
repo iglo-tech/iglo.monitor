@@ -28,9 +28,12 @@ interface DomainNotification {
     config: string;
 }
 
+/** As this server stores a date, or the milliseconds that another program stored. */
+type StoredDate = string | number;
+
 interface DomainAlert {
     domain: string;
-    expiry: string;
+    expiry: StoredDate;
     monitorID: number;
     targetDays: number;
     message: string;
@@ -42,7 +45,7 @@ interface DomainExpiryServer {
     settings: DomainSettings;
     notificationProviderRegistry: Pick<NotificationProviderRegistry, "get">;
     domainExpiryRuns: {
-        lookups: Map<string, Promise<string | null>>;
+        lookups: Map<string, Promise<StoredDate | null>>;
         /** When each alert may be tried again. */
         nextAttempts: Map<string, number>;
     };
@@ -184,7 +187,7 @@ const isMonitorType = (type: string): type is keyof typeof TYPES_WITH_DOMAIN_EXP
 /** RDAP servers correct a date by up to a time zone, while a renewal normally adds a year. */
 const LARGEST_CORRECTION_DAYS = 1;
 /** Any later date is a renewal. */
-const latestCorrection = (expiry: string) => dayjs.utc(expiry).add(LARGEST_CORRECTION_DAYS, "day");
+const latestCorrection = (expiry: StoredDate) => dayjs.utc(expiry).add(LARGEST_CORRECTION_DAYS, "day");
 const RETRY_ALERT_MS = 60 * 60 * 1000;
 
 /** As the database stores a date. */
@@ -193,8 +196,8 @@ const storedDate = (date: dayjs.ConfigType) => dayjs(date).utc().format("YYYY-MM
 const daysUntil = (expiry: dayjs.ConfigType) => dayjs.utc(expiry).diff(dayjs.utc(), "day");
 
 /** The stored date, if it is one. Earlier versions stored the text "Invalid Date" after a failed lookup. */
-const readableDate = (stored: unknown) =>
-    typeof stored === "string" && stored !== "" && dayjs.utc(stored).isValid() ? stored : null;
+const readableDate = (stored: unknown): StoredDate | null =>
+    (typeof stored === "string" || typeof stored === "number") && stored && dayjs.utc(stored).isValid() ? stored : null;
 
 class DomainExpiry {
     /**
@@ -253,7 +256,7 @@ class DomainExpiry {
     /**
      * Looks the domain up at most once a day. A failed lookup counts too, and keeps the stored date.
      * @param {string} domainName Domain name
-     * @returns {Promise<string|null>} Stored expiry date, null if it is unknown
+     * @returns {Promise<string|number|null>} Stored expiry date, null if it is unknown
      */
     static async checkExpiry(domainName: string, server: DomainExpiryServer) {
         // Monitors of the same domain share one row, so they share a running lookup as well.
@@ -292,7 +295,7 @@ class DomainExpiry {
      * After a renewal, every alert is due again. Without a stored date, a renewal cannot be ruled out.
      * An alert for clearly fewer days than remain is from before a renewal as well.
      */
-    static #outdatedAlerts(expiryDate: Date, storedExpiry: string | null) {
+    static #outdatedAlerts(expiryDate: Date, storedExpiry: StoredDate | null) {
         const isRenewed = storedExpiry === null || dayjs.utc(expiryDate).isAfter(latestCorrection(storedExpiry));
         return isRenewed ? "all" : daysUntil(expiryDate) - LARGEST_CORRECTION_DAYS;
     }
@@ -318,7 +321,8 @@ class DomainExpiry {
         }
         const domain = await DomainExpiry.findExpiry(domainName, runtime);
         // Should not happen and likely indicates a bug in the code.
-        if (domain === null) {
+        // Day.js moves a date that does not exist, such as month 13, to one that does. No alert may use that.
+        if (domain === null || Number.isNaN(new Date(domain.expiry).getTime())) {
             log.warn("domain_expiry", `No valid expiry date is stored for ${domainName}, skipping notification`);
             return;
         }
