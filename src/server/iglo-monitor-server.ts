@@ -30,7 +30,7 @@ class IgloMonitorServer {
     maintenanceList = {};
 
     /** For each list of monitors that is being read, its account and the monitors of it deleted since it began. */
-    #listsBeingRead = new Set<{ userID: number; deleted: Set<number> }>();
+    #listsBeingRead = new Set<{ userID: number | null; deleted: Set<number> }>();
 
     maintenanceOperations = new Map<number, Promise<void>>();
 
@@ -155,7 +155,7 @@ class IgloMonitorServer {
      * Sends monitors to an account, without those whose deletion it has heard of while they were read. A client would
      * otherwise show them again.
      */
-    async #emitMonitors(event: string, userID: number, monitorIDs: Array<number> | null) {
+    async #emitMonitors(event: string, userID: number | null, monitorIDs: Array<number> | null) {
         const reading = { userID, deleted: new Set<number>() };
         this.#listsBeingRead.add(reading);
         try {
@@ -183,7 +183,7 @@ class IgloMonitorServer {
     }
 
     /** Tells an account that its monitor was deleted, and keeps it out of the lists that are still being read. */
-    async sendDeletedMonitor(userID: number, monitorID: number) {
+    async sendDeletedMonitor(userID: number | null, monitorID: number) {
         for (const reading of this.#listsBeingRead) {
             if (reading.userID === userID) {
                 reading.deleted.add(monitorID);
