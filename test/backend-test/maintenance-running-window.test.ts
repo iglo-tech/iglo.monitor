@@ -88,6 +88,14 @@ const weekday: Schedule = {
     end_time: "11:00",
 };
 
+/** London is one hour ahead of UTC from 2027-03-28T01:00Z to 2027-10-31T01:00Z. */
+const clockChanges: Array<[string, string, number, Schedule]> = [
+    ["cron", "2027-03-28", 9, daily],
+    ["cron", "2027-10-31", 10, daily],
+    ["recurring-weekday", "2027-03-28", 9, weekday],
+    ["recurring-weekday", "2027-10-31", 10, weekday],
+];
+
 describe.each(ways)("a window that is open at %s", (_, open) => {
     test("lasts until the last of the overlapping windows ends", async () => {
         await open("2026-12-24T10:30:00Z", { strategy: "cron", cron: "0 9,10 * * *", duration: hours(2) });
@@ -130,27 +138,26 @@ describe.each(ways)("a window that is open at %s", (_, open) => {
         expect(await isOpenAt("2026-12-24T11:00:00Z")).toBe(false);
     });
 
-    // London is one hour ahead of UTC from 2027-03-28T01:00Z to 2027-10-31T01:00Z.
-    test.each([
-        ["cron", daily, "2027-03-28", 9],
-        ["cron", daily, "2027-10-31", 10],
-        ["recurring-weekday", weekday, "2027-03-28", 9],
-        ["recurring-weekday", weekday, "2027-10-31", 10],
-    ])("follows a clock change ($0, $2)", async (_strategy, values, day, startHour) => {
-        const at = (minutes: number) => new Date(Date.parse(`${day}T00:00:00Z`) + minutes * 60_000).toISOString();
-        const opens = startHour * 60;
-        // Opened on the day before, and during the first window after the change.
-        for (const moment of [at(-12 * 60), at(opens + 30)]) {
-            await open(moment, values);
-            expect(await isOpenAt(at(opens + 59))).toBe(true);
-            expect(await isOpenAt(at(opens + 60))).toBe(false);
-            maintenanceList[1].stop();
-            jest.useRealTimers();
-        }
-        await open(at(-12 * 60), values);
-        expect(await isOpenAt(at(opens - 1))).toBe(false);
-        expect(await isOpenAt(at(opens))).toBe(true);
+    test.each(clockChanges)("follows a clock change (%s, %s)", async (_strategy, day, startHour, values) => {
+        const opens = Date.parse(`${day}T00:00:00Z`) + hours(startHour) * 1000;
+        const at = (minutes: number) => new Date(opens + minutes * 60_000).toISOString();
+
+        await open(at(-20 * 60), values);
+        expect(await isOpenAt(at(-1))).toBe(false);
+        expect(await isOpenAt(at(0))).toBe(true);
+        expect(await isOpenAt(at(59))).toBe(true);
+        expect(await isOpenAt(at(60))).toBe(false);
     });
+
+    test.each(clockChanges)(
+        "keeps its end on the day of a clock change (%s, %s)",
+        async (_strategy, day, startHour, values) => {
+            await open(`${day}T${String(startHour).padStart(2, "0")}:30:00Z`, values);
+            const ends = Date.parse(`${day}T00:00:00Z`) + hours(startHour + 1) * 1000;
+            expect(await isOpenAt(new Date(ends - 1).toISOString())).toBe(true);
+            expect(await isOpenAt(new Date(ends).toISOString())).toBe(false);
+        }
+    );
 
     test.each([
         ["cron", daily],
