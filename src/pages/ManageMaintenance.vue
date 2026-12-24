@@ -313,6 +313,10 @@ export default {
             .status {
                 font-size: 14px;
             }
+
+            .start-error {
+                overflow-wrap: anywhere;
+            }
         }
     }
 

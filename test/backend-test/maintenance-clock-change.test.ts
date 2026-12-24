@@ -113,6 +113,7 @@ const singleWindows = [
     ["ends in the skipped hour", "2027-03-28 01:30", "2027-03-28 02:30", "2027-03-28T00:30Z", "2027-03-28T01:30Z"],
     ["starts in the repeated hour", "2027-10-31 02:30", "2027-10-31 03:30", "2027-10-31T00:30Z", "2027-10-31T02:30Z"],
     ["ends in the repeated hour", "2027-10-30 23:30", "2027-10-31 02:30", "2027-10-30T21:30Z", "2027-10-31T00:30Z"],
+    ["is stored with a Z", "2027-01-20T10:00:00Z", "2027-01-20T10:30:00Z", "2027-01-20T09:00Z", "2027-01-20T09:30Z"],
 ] as const;
 
 describe.each(["UTC", "Europe/London", "Europe/Lisbon", "Europe/Warsaw"])("on a host in %s", (host) => {

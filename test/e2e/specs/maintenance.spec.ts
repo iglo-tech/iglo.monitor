@@ -154,6 +154,18 @@ test.describe("Maintenance", () => {
             Object.values(appStore.maintenanceList)[0].startError = "CronPattern: refused";
         });
         await expect(row.locator(".start-error")).toHaveText("This maintenance does not run: CronPattern: refused");
+
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.evaluate(() => {
+            const { appStore } = window.app._vnode.component.proxy;
+            Object.values(appStore.maintenanceList)[0].startError = `CronPattern: ${"1,".repeat(100)}5L`;
+        });
+        await expect(row.locator(".start-error")).toContainText("1,5L");
+        const [scrollWidth, clientWidth] = await page.evaluate(() => {
+            const { scrollWidth: content, clientWidth: visible } = document.documentElement;
+            return [content, visible];
+        });
+        expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
     });
 
     test.describe("in a browser in another timezone than the maintenance", () => {
