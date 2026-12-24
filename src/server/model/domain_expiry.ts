@@ -6,7 +6,7 @@ import { parseJsonSetting } from "@/server/json-setting";
 import { errorMessage } from "@/server/services/error-message";
 import { sendNotification } from "@/server/notification-provider-registry";
 import TranslatableError from "@/server/translatable-error";
-import type { NotificationProviderRegistry } from "@/server/notification-provider-registry";
+import type { NotificationProviderRegistry, StoredNotification } from "@/server/notification-provider-registry";
 import type { SQLiteTransaction } from "@/server/sqlite-store";
 import type { SQLiteStore } from "@/server/sqlite-store";
 import dayjs from "dayjs";
@@ -440,7 +440,8 @@ class DomainExpiry extends SQLiteModel {
                 targetDays,
             ]);
             if (!sent) {
-                await sendNotification(notificationProviderRegistry, parseJsonSetting(notification.config), message);
+                const settings: StoredNotification = Object(parseJsonSetting(notification.config));
+                await sendNotification(notificationProviderRegistry, settings, message);
                 // The domain can be renewed during a slow delivery, and then the alert is due again.
                 // A delivery that takes over an hour can also end after the next attempt.
                 await store.exec(
