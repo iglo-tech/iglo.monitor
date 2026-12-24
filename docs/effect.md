@@ -55,7 +55,8 @@ Importing `{ Effect } from "effect"` loads every module, which costs memory and 
 - **Promise code calling Effect:** pass it the `AppRuntime` and call
   `runtime.runPromise(DataRetention.use((retention) => retention.clearOldData))`. Do this only at the edge that is not
   rewritten yet. `Effect.runPromise`, `runSync` and `runFork` appear only in tests,
-  except for the transaction in `services/sqlite.ts`.
+  except for the transaction in `services/sqlite.ts`. A service that many old modules use may keep its class as a thin
+  Promise wrapper, as [`settings.ts`](../src/server/settings.ts) does, until they are rewritten.
 - **Effect calling Promise code:** wrap the old instance in a service with a `layerFrom...` constructor that turns
   rejections into a tagged error, as [`services/sqlite.ts`](../src/server/services/sqlite.ts) does. Expose only the
   methods you need. The rewrite of that module replaces the layer; its users do not change.
@@ -155,8 +156,11 @@ const rename = Effect.fn("Things.rename")(function* (id: number, name: string) {
 - **Nested:** a transaction inside another one is a savepoint. If it fails and the outer one handles that, only the
   nested writes are undone.
 - **Interruption** while it waits for its turn cancels it: nothing runs. Once it has started it finishes and commits, and
-  the interruption takes effect afterwards. The caller then does not learn that it committed. If memory must
-  follow the database, wrap both steps in `Effect.uninterruptible`.
+  the interruption takes effect afterwards. The caller then does not learn that it committed.
+- **Memory that follows the database** changes in `sqlite.afterCommit(callback)`, called inside the transaction. The
+  callback runs in one step with the commit of the outermost transaction, and not at all if the writes are undone. Read
+  past the memory when `sqlite.inTransaction` is true, and let no read that began before the change fill the memory again.
+  [`SettingsStore`](../src/server/services/settings-store.ts) does all three.
 - **After the end**, a fiber forked inside or a finalizer of an outer scope gets a `SqliteError`. That also holds for a
   nested transaction, even while the outer one goes on.
 - `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` and `RELEASE` are refused inside.
@@ -212,10 +216,11 @@ The same rules hold from the moment the services are built. `server.ts` calls `r
 `Graceful shutdown successful!` is the last line, after the database is closed, and appears only with exit code 0. A
 signal before the server exists ends the build of the services and closes what they have opened.
 
-A stop first ends the monitors. Then `DatabaseMaintenance.finish` lets nothing new in and waits for the requests that run
-and for maintenance, including its recovery from a failure. Only then the listener is closed and the services are
-disposed. The wait has no limit of its own: it lasts as long as the slowest request, and an outgoing HTTP call gives up
-after 5 minutes by default. A second signal ends it at once.
+A stop first ends the monitors and then takes no new connections. `DatabaseMaintenance.finish` lets nothing new in and
+waits for the requests that run and for maintenance, including its recovery from a failure. This wait has no limit of its
+own: it lasts as long as the slowest request, and an outgoing HTTP call gives up after 5 minutes by default. Then the
+WebSockets are closed, and clients have up to 5 s to read the replies that are left (`http-replies.ts`). Only after that
+the services are disposed. A second signal ends the stop at once.
 
 A configuration error is a `ListenerTlsError` or a `DataDirectoryError`. It prints one line at once,
 `The server did not start: <reason>`, which `IGLO_MONITOR_HIDE_LOG` does not hide. The details with the full cause go
