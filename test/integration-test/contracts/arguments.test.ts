@@ -17,6 +17,8 @@ const engineError: unknown = expect.stringMatching(/is not an object|Cannot dest
 
 const notLoaded = { ok: false, msg: "maintenanceNotFound", msgi18n: true };
 const noMonitor = refused("You do not own this monitor.");
+const noMonitorID = refused("Invalid monitor ID.");
+const noForm = refused("The form must be an object");
 const noMaintenance = refused("Maintenance not found");
 const noKey = refused("You do not own this API key.");
 const wrongType = refused("Wrong data type?");
@@ -32,24 +34,24 @@ interface Answer {
 /** The answer to an event if each of its arguments is `null`. */
 const answersToNull = {
     addAPIKey: refused(engineError),
-    addDockerHost: refused(engineError),
+    addDockerHost: noForm,
     addMaintenance: refused("Invalid maintenance"),
     addMonitorMaintenance: noMaintenance,
     addMonitorTag: noMonitor,
-    addNotification: refused(engineError),
+    addNotification: noForm,
     addProxy: refused(
         'Unsupported proxy protocol "undefined". Supported protocols are http, https, socks, socks5, socks5h, socks4.'
     ),
-    addRemoteBrowser: refused(engineError),
+    addRemoteBrowser: noForm,
     addTag: refused(engineError),
     changePassword: { ...refused(engineError), msgi18n: false },
     checkDomain: { ...refused(engineError), msgi18n: false, meta: {} },
     clearEvents: noMonitor,
-    clearHeartbeats: noMonitor,
+    clearHeartbeats: noMonitorID,
     deleteAPIKey: noKey,
     deleteDockerHost: refused("docker host not found"),
     deleteMaintenance: noMaintenance,
-    deleteMonitor: noMonitor,
+    deleteMonitor: noMonitorID,
     deleteMonitorTag: noMonitor,
     deleteNotification: refused("notification not found"),
     deleteProxy: refused("proxy not found"),
@@ -58,7 +60,7 @@ const answersToNull = {
     disable2FA: wrongType,
     disableAPIKey: noKey,
     editMaintenance: noMaintenance,
-    editMonitor: refused("Invalid monitor ID."),
+    editMonitor: noMonitorID,
     editMonitorTag: noMonitor,
     editTag: refused(engineError),
     enableAPIKey: noKey,
@@ -72,10 +74,10 @@ const answersToNull = {
     monitorImportantHeartbeatListCount: { ok: true, count: 0 },
     monitorImportantHeartbeatListPaged: refused(engineError),
     pauseMaintenance: noMaintenance,
-    pauseMonitor: noMonitor,
+    pauseMonitor: noMonitorID,
     prepare2FA: wrongType,
     resumeMaintenance: noMaintenance,
-    resumeMonitor: noMonitor,
+    resumeMonitor: noMonitorID,
     save2FA: wrongType,
     setSettings: refused(engineError),
     verifyToken: wrongType,
@@ -151,10 +153,13 @@ test("null or no arguments neither log in nor create an account", async () => {
 test("clearing a monitor that does not exist is refused", async () => {
     const { server, client } = await ContractServer.startWithAdmin();
     await server.during(async () => {
-        for (const event of ["clearEvents", "clearHeartbeats"]) {
-            for (const id of [1, "1", 0, -1, 1.5, "none", ""]) {
-                expect<unknown>([event, id, await client.request(event, id)]).toEqual([event, id, noMonitor]);
-            }
+        for (const id of [1, "1", 0, -1, 1.5, "none", ""]) {
+            const isMonitorID = id === 1 || id === "1";
+            expect<unknown>([id, await client.request("clearEvents", id)]).toEqual([id, noMonitor]);
+            expect<unknown>([id, await client.request("clearHeartbeats", id)]).toEqual([
+                id,
+                isMonitorID ? noMonitor : noMonitorID,
+            ]);
         }
         await client.settle();
         expect(client.since(0, "heartbeatList")).toEqual([]);
