@@ -310,7 +310,7 @@ try {
 
     for (const [proxy, baseURL] of [
         [undefined, "https://monitor.test"],
-        ["http://user:pass@proxy.test:3128/", ""],
+        ["http://proxyUser8:proxyPass9@proxy.test:3128/", ""],
     ] as const) {
         // The old code reads the variable for every message.
         process.env.notification_proxy = proxy ?? "";
