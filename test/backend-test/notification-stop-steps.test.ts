@@ -35,8 +35,9 @@ const stored = new Map([
 ]);
 
 /** The notifications with a clock that only the test moves. Every setting is read after `whenReadable`. */
-function makeNotifications(whenReadable: Promise<unknown> = Promise.resolve()) {
+function makeNotifications(whenReadable: Promise<unknown> = Promise.resolve(), onRead = () => {}) {
     const read = async (key: string) => {
+        onRead();
         await whenReadable;
         return stored.get(key) ?? null;
     };
@@ -63,25 +64,24 @@ function makeNotifications(whenReadable: Promise<unknown> = Promise.resolve()) {
     };
 }
 
-/** Long enough for a provider to take its next step. */
+/** Time for a provider to take a step that it must not take. */
 const settle = () => Bun.sleep(100);
 
 describe("the shared HTTP client", () => {
     test("starts no further request of any provider after the limit", async () => {
         const answer = Promise.withResolvers<void>();
+        const secondStep = Promise.withResolvers<void>();
+        let begun = Promise.withResolvers<void>();
         let hasEnded = false;
-        const started = new Set<string>();
-        const late: Array<{ name: string; isEnded: boolean | undefined }> = [];
+        const late: Array<{ url: string; isEnded: boolean | undefined }> = [];
         const fetched = spyOn(globalThis, "fetch");
         cleanups.push(() => fetched.mockRestore());
-
-        let current = "";
         // A service that answers although the request has ended.
-        const respond = async (_url: unknown, init?: RequestInit) => {
-            const name = current;
-            started.add(name);
+        const respond = async (url: unknown, init?: RequestInit) => {
+            begun.resolve();
             if (hasEnded) {
-                late.push({ name, isEnded: init?.signal?.aborted });
+                late.push({ url: String(url), isEnded: init?.signal?.aborted });
+                secondStep.resolve();
             }
             await answer.promise;
             return Response.json({ ok: true, success: true, code: 200, data: { token: "token" } });
@@ -90,23 +90,22 @@ describe("the shared HTTP client", () => {
 
         const running: Array<{ name: string; reachLimit: () => Promise<void>; failure: Promise<string> }> = [];
         for (const [name, { config }] of httpProviders) {
-            const { send, reachLimit } = makeNotifications(answer.promise);
-            // One after the other, so that each request belongs to a provider.
-            current = name;
-            running.push({ name, reachLimit, failure: send(name.split("/")[0], config) });
-            await Bun.sleep(1);
+            begun = Promise.withResolvers<void>();
+            const { send, reachLimit } = makeNotifications(answer.promise, begun.resolve);
+            const failure = send(name.split("/")[0], config);
+            running.push({ name, reachLimit, failure });
+            // It waits for a setting or for an answer now. One that fails before that fails the test below.
+            await Promise.race([begun.promise, failure]);
         }
-        await settle();
         await Promise.all(running.map(({ reachLimit }) => reachLimit()));
         hasEnded = true;
         for (const { name, failure } of running) {
             expect([name, await failure]).toEqual([name, FAILED]);
         }
         answer.resolve();
+        // At least one old provider takes a second step. Without it, the test would see nothing.
+        await secondStep.promise;
         await settle();
-        // Otherwise the test would not see a second step.
-        expect(started.size).toBeGreaterThan(50);
-        expect(late.length).toBeGreaterThan(0);
         expect(late.filter(({ isEnded }) => !isEnded)).toEqual([]);
     });
 
@@ -160,9 +159,10 @@ test("Web push sends nothing if its keys are read only after the limit", async (
     expect(connections).toBe(1);
 
     const keys = Promise.withResolvers<void>();
-    const { send, reachLimit } = makeNotifications(keys.promise);
+    const reading = Promise.withResolvers<void>();
+    const { send, reachLimit } = makeNotifications(keys.promise, reading.resolve);
     const failure = send("Webpush", { subscription });
-    await settle();
+    await reading.promise;
     await reachLimit();
     expect(await failure).toBe(FAILED);
     keys.resolve();
