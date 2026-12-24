@@ -93,7 +93,7 @@ export async function until<T>(read: () => T | Promise<T>, message: string, time
     const deadline = Date.now() + timeout;
     let value = await read();
     while (!value && Date.now() < deadline) {
-        await Bun.sleep(25);
+        await Bun.sleep(5);
         value = await read();
     }
     if (!value) {
@@ -410,6 +410,16 @@ export class ContractServer {
         const database = new Database(this.databasePath, { readonly: true, strict: true });
         try {
             return database.query<Fields, Array<string | number | null>>(sql).all(...params);
+        } finally {
+            database.close();
+        }
+    }
+
+    /** Changes the database, for a state that would take hours to reach. */
+    execute(sql: string, ...params: Array<string | number | null>) {
+        const database = new Database(this.databasePath, { strict: true });
+        try {
+            database.query(sql).run(...params);
         } finally {
             database.close();
         }

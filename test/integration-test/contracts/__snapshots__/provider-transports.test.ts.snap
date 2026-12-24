@@ -1,0 +1,387 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`SMTP sends one mail for each message with an HTML template: test 1`] = `
+{
+  "body": [
+    "<b>Contract Testing</b>",
+  ],
+  "headers": [
+    "Cc: cc@mail.test",
+    "Content-Type: text/html; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: Monitor Name not available: ⚠️ Test",
+    "To: to@mail.test",
+    "X-Contract: yes",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with an HTML template: down 1`] = `
+{
+  "body": [
+    "<b>[smtp] [🔴 Down] broken</b>",
+  ],
+  "headers": [
+    "Cc: cc@mail.test",
+    "Content-Type: text/html; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: smtp: 🔴 Down",
+    "To: to@mail.test",
+    "X-Contract: yes",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with an HTML template: up 1`] = `
+{
+  "body": [
+    "<b>[smtp] [✅ Up] fixed</b>",
+  ],
+  "headers": [
+    "Cc: cc@mail.test",
+    "Content-Type: text/html; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: smtp: ✅ Up",
+    "To: to@mail.test",
+    "X-Contract: yes",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with an HTML template: certificate 1`] = `
+{
+  "body": [
+    "[smtp][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+  ],
+  "headers": [
+    "Cc: cc@mail.test",
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: [smtp][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+    "To: to@mail.test",
+    "X-Contract: yes",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with an HTML template: domain 1`] = `
+{
+  "body": [
+    "Domain name example.com will expire in 5 days",
+  ],
+  "headers": [
+    "Cc: cc@mail.test",
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: Domain name example.com will expire in 5 days",
+    "To: to@mail.test",
+    "X-Contract: yes",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with a text template: test 1`] = `
+{
+  "body": [
+    "testing.hostname: Contract Testing",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: Contract Testing",
+    "To: to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with a text template: down 1`] = `
+{
+  "body": [
+    "Heartbeat: [smtp] [🔴 Down] broken",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: [smtp] [🔴 Down] broken",
+    "To: to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with a text template: up 1`] = `
+{
+  "body": [
+    "Heartbeat: [smtp] [✅ Up] fixed",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: [smtp] [✅ Up] fixed",
+    "To: to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with a text template: certificate 1`] = `
+{
+  "body": [
+    "[smtp][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: [smtp][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+    "To: to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with a text template: domain 1`] = `
+{
+  "body": [
+    "Domain name example.com will expire in 5 days",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: Domain name example.com will expire in 5 days",
+    "To: to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with no template: test 1`] = `
+{
+  "body": [
+    "Contract Testing",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: Contract Testing",
+    "To: to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with no template: down 1`] = `
+{
+  "body": [
+    "[smtp] [🔴 Down] broken",
+    "Time (UTC): <UTC time>",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: [smtp] [🔴 Down] broken",
+    "To: to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with no template: up 1`] = `
+{
+  "body": [
+    "[smtp] [✅ Up] fixed",
+    "Time (UTC): <UTC time>",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: [smtp] [✅ Up] fixed",
+    "To: to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with no template: certificate 1`] = `
+{
+  "body": [
+    "[smtp][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: [smtp][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+    "To: to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with no template: domain 1`] = `
+{
+  "body": [
+    "Domain name example.com will expire in 5 days",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: Domain name example.com will expire in 5 days",
+    "To: to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with the settings of the form: test 1`] = `
+{
+  "body": [
+    "Contract Testing",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: Contract Testing",
+    "To: to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with the settings of the form: down 1`] = `
+{
+  "body": [
+    "[smtp] [🔴 Down] broken",
+    "Time (UTC): <UTC time>",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: [smtp] [🔴 Down] broken",
+    "To: to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with the settings of the form: up 1`] = `
+{
+  "body": [
+    "[smtp] [✅ Up] fixed",
+    "Time (UTC): <UTC time>",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: [smtp] [✅ Up] fixed",
+    "To: to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with the settings of the form: certificate 1`] = `
+{
+  "body": [
+    "[smtp][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: [smtp][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+    "To: to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with the settings of the form: domain 1`] = `
+{
+  "body": [
+    "Domain name example.com will expire in 5 days",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: Monitor <from@mail.test>",
+    "MIME-Version: 1.0",
+    "Subject: Domain name example.com will expire in 5 days",
+    "To: to@mail.test",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with only a recipient in copy: test 1`] = `
+{
+  "body": [
+    "Contract Testing",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: from@mail.test",
+    "MIME-Version: 1.0",
+    "Subject: Contract Testing",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with only a recipient in copy: down 1`] = `
+{
+  "body": [
+    "[smtp] [🔴 Down] broken",
+    "Time (UTC): <UTC time>",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: from@mail.test",
+    "MIME-Version: 1.0",
+    "Subject: [smtp] [🔴 Down] broken",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with only a recipient in copy: up 1`] = `
+{
+  "body": [
+    "[smtp] [✅ Up] fixed",
+    "Time (UTC): <UTC time>",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: from@mail.test",
+    "MIME-Version: 1.0",
+    "Subject: [smtp] [✅ Up] fixed",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with only a recipient in copy: certificate 1`] = `
+{
+  "body": [
+    "[smtp][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: from@mail.test",
+    "MIME-Version: 1.0",
+    "Subject: [smtp][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+  ],
+}
+`;
+
+exports[`SMTP sends one mail for each message with only a recipient in copy: domain 1`] = `
+{
+  "body": [
+    "Domain name example.com will expire in 5 days",
+  ],
+  "headers": [
+    "Content-Type: text/plain; charset=utf-8",
+    "From: from@mail.test",
+    "MIME-Version: 1.0",
+    "Subject: Domain name example.com will expire in 5 days",
+  ],
+}
+`;
