@@ -36,23 +36,35 @@ type MonitorAction = (userID: number | null, monitorID: number) => Promise<void>
 /** The store or a transaction. */
 type Reader = Pick<SQLiteStore, "getCell">;
 
+/** Every name of the columns: the store accepts a column name and its name in camel case. */
+function namesOf(columns: Set<string>): Array<string> {
+    const pairs = Object.entries<string>(monitorPropertyColumns).filter(([, column]) => columns.has(column));
+    return [...new Set([...columns, ...pairs.flat()])];
+}
+
 /** Fields that must have a value and that no other check refuses. Left out, they keep the default or stored value. */
-const REQUIRED_FIELDS = [
-    "method",
-    "packetSize",
-    "mqttCheckType",
-    "wsSubprotocol",
-    "ping_count",
-    "ping_per_request_timeout",
-    "screenshot_delay",
-];
+const REQUIRED_FIELDS = namesOf(
+    new Set([
+        "accepted_statuscodes_json",
+        "method",
+        "mqtt_check_type",
+        "packet_size",
+        "ping_count",
+        "ping_per_request_timeout",
+        "screenshot_delay",
+        "ws_subprotocol",
+    ])
+);
 
 function validateRequiredFields(monitor: MonitorPayload, required: Array<string>): void {
     const missing = required.find((field) => monitor[field] === null);
     if (missing !== undefined) {
         throw new Error(`${missing} must not be null`);
     }
-    const { accepted_statuscodes: codes } = monitor;
+    const { accepted_statuscodes: codes, conditions } = monitor;
+    if (conditions !== undefined && conditions !== null && !Array.isArray(conditions)) {
+        throw new Error("conditions must be a list");
+    }
     if (codes === undefined) {
         return;
     }
@@ -64,10 +76,7 @@ function validateRequiredFields(monitor: MonitorPayload, required: Array<string>
     }
 }
 
-/** Both names of every on/off column: the store accepts either one. */
-const ON_OFF_FIELDS = Object.entries<string>(monitorPropertyColumns)
-    .filter(([, column]) => monitorBooleanColumns.has(column))
-    .flat();
+const ON_OFF_FIELDS = namesOf(monitorBooleanColumns);
 
 /** Values of an on/off field. Any other, such as the text "false", would be stored as on. */
 const ON_OFF_VALUES = new Set<unknown>([true, false, 1, 0, null, undefined]);

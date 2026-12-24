@@ -21,8 +21,8 @@ const fields = new Map([
     ["screenshot_delay", "screenshot_delay"],
 ]);
 
-const fieldOf = (column: string) =>
-    fields.get(column) ?? column.replaceAll(/_(\w)/g, (_match, letter: string) => letter.toUpperCase());
+const camelCase = (column: string) => column.replaceAll(/_(\w)/g, (_match, letter: string) => letter.toUpperCase());
+const fieldOf = (column: string) => fields.get(column) ?? camelCase(column);
 
 const push = (values: Fields = {}) => monitorPayload({ type: "push", interval: 3600, ...values });
 const stored = () => server.query("SELECT * FROM monitor ORDER BY id");
@@ -58,14 +58,17 @@ test("no required column of a monitor leads to a raw error when its field is nul
 
     for (const column of columns) {
         const field = fieldOf(column);
+        const nulls = [...new Set([field, column, camelCase(column)])].map((name) => ({ [name]: null }));
         for (const [event, monitor] of [
             ["add", push()],
             ["editMonitor", loaded],
         ] as const) {
-            for (const values of [{ ...monitor, [field]: null }, without(monitor, field)]) {
+            const changed = nulls.map((value) => ({ ...without(monitor, field), ...value }));
+            for (const values of [...changed, without(monitor, field)]) {
                 const before = stored();
                 const reply = record(await admin.request(event, values));
-                const label = `${event} ${field} ${field in values ? "null" : "left out"}: ${String(reply.msg)}`;
+                const sent = Object.keys(values).filter((name) => !(name in monitor) || name === field);
+                const label = `${event} ${column}, sent as ${sent.join()}: ${String(reply.msg)}`;
                 expect(label).not.toMatch(/constraint failed|is not an object|is not a function/);
                 if (reply.ok !== true) {
                     expect(stored(), label).toEqual(before);
@@ -76,14 +79,19 @@ test("no required column of a monitor leads to a raw error when its field is nul
     }
 });
 
-test("null is refused with the name of the field", async () => {
+test("a wrong value is refused with the name of the field", async () => {
     const id = await add(push());
     const loaded = await load(id);
     for (const field of [
         "method",
         "packetSize",
+        "packet_size",
         "mqttCheckType",
+        "mqtt_check_type",
         "wsSubprotocol",
+        "ws_subprotocol",
+        "accepted_statuscodes_json",
+        "pingCount",
         "ping_count",
         "ping_per_request_timeout",
         "screenshot_delay",
@@ -101,6 +109,13 @@ test("null is refused with the name of the field", async () => {
         expect(await admin.request("add", push({ accepted_statuscodes: codes }))).toEqual(answer);
         expect(await admin.request("editMonitor", { ...loaded, accepted_statuscodes: codes })).toEqual(answer);
     }
+    const before = stored();
+    for (const conditions of ["[]", "", {}, 0, false]) {
+        const answer = refused("conditions must be a list");
+        expect(await admin.request("add", push({ conditions }))).toEqual(answer);
+        expect(await admin.request("editMonitor", { ...loaded, conditions })).toEqual(answer);
+    }
+    expect(stored()).toEqual(before);
 });
 
 test("an on/off field takes only true, false, 1, 0 or null", async () => {
