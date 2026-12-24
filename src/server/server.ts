@@ -12,6 +12,7 @@ import { getRuntimeInfo, isBunRuntime } from "@/server/runtime";
 import { parseArgs, redactArgs } from "@/server/args";
 import { sleep } from "@/util/sleep";
 import { log } from "@/server/logger";
+import { finishReplies } from "@/server/http-replies";
 import { nodeEnv, setEnvironmentDefaults } from "@/server/runtime-flags";
 import { createVersionChecker } from "@/server/check-version";
 import { version } from "@/package-meta";
@@ -309,14 +310,19 @@ async function shutdownFunction() {
     stopBackgroundJobs(backgroundJobs);
     versionChecker.stop();
 
-    // Requests that run still need the listener for their reply, and maintenance needs the services to recover.
-    await databaseMaintenance.finish();
+    // Maintenance needs the services to recover, and a reply may go through the tunnel.
+    const complete = await appRuntime.runPromise(
+        finishReplies(server.bunHttpServer, async () => {
+            await databaseMaintenance.finish();
+            server.io.disconnectAll();
+        })
+    );
+    if (!complete) {
+        log.warn("server", "Some clients did not read their reply in time");
+    }
+    server.bunHttpServer?.stop(true);
 
     await cloudflared.stop();
-
-    if (server.bunHttpServer) {
-        server.bunHttpServer.stop(true);
-    }
 }
 
 // Catch unexpected errors here
