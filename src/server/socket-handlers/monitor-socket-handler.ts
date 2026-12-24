@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import * as Effect from "effect/Effect";
 import { monitorBooleanColumns, monitorPropertyColumns } from "@/db/schema/column-metadata";
 import { belongsToOtherAccount } from "@/server/account-ownership";
 import type { OwnedTable } from "@/server/account-ownership";
@@ -9,12 +10,16 @@ import { log } from "@/server/logger";
 import Monitor from "@/server/model/monitor";
 import { readMonitorID } from "@/server/monitor-id";
 import { checkDescendantIDs, saveMonitor } from "@/server/monitor-tree";
+import { TagRepository } from "@/server/repositories/tags";
+import type { MonitorTagNotFound, TagInput } from "@/server/repositories/tags";
+import type { RepositoryRuntime } from "@/server/app-runtime";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { checkLogin } from "@/server/socket-auth";
 import { applyEdit, describeEdited, findChange } from "@/server/monitor-edit";
 import { checkJsonSettings } from "@/server/monitor-json-settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
+import type { SqliteError } from "@/server/services/sqlite";
 import type { Settings } from "@/server/settings";
 import type { StoredModel } from "@/server/sqlite-model";
 import type { SQLiteStore, StoreTransaction } from "@/server/sqlite-store";
@@ -232,6 +237,7 @@ async function updateMonitorNotification(
 export function monitorSocketHandler(
     socket: MonitorSocket,
     store: SQLiteStore,
+    runtime: RepositoryRuntime,
     server: IgloMonitorServer,
     settings: Settings,
     heartbeatData: HeartbeatDataPlane,
@@ -664,11 +670,11 @@ export function monitorSocketHandler(
         try {
             checkLogin(socket);
 
-            const list = await store.findAll("tag");
+            const tags = await runtime.runPromise(TagRepository.use(({ list }) => list));
 
             callback({
                 ok: true,
-                tags: list.map((model: { toJSON(): unknown }) => model.toJSON()),
+                tags,
             });
         } catch (e) {
             callback({
@@ -678,18 +684,15 @@ export function monitorSocketHandler(
         }
     });
 
-    socket.on("addTag", async (tag: { id?: number; name: string; color: string }, callback: MonitorAck) => {
+    socket.on("addTag", async (input: TagInput, callback: MonitorAck) => {
         try {
             checkLogin(socket);
 
-            let model = store.createModel("tag");
-            model.name = tag.name;
-            model.color = tag.color;
-            await store.saveModel(model);
+            const tag = await runtime.runPromise(TagRepository.use((tags) => tags.add(input)));
 
             callback({
                 ok: true,
-                tag: await model.toJSON(),
+                tag,
             });
         } catch (e) {
             callback({
@@ -699,12 +702,16 @@ export function monitorSocketHandler(
         }
     });
 
-    socket.on("editTag", async (tag: { id?: number; name: string; color: string }, callback: MonitorAck) => {
+    socket.on("editTag", async (input: TagInput & { id?: number }, callback: MonitorAck) => {
         try {
             checkLogin(socket);
 
-            let model = await store.findOne("tag", " id = ? ", [tag.id]);
-            if (model == null) {
+            const tag = await runtime.runPromise(
+                TagRepository.use((tags) => tags.change(input.id, input)).pipe(
+                    Effect.catchTag("TagNotFound", () => Effect.succeed(null))
+                )
+            );
+            if (tag === null) {
                 callback({
                     ok: false,
                     msg: "tagNotFound",
@@ -712,15 +719,12 @@ export function monitorSocketHandler(
                 });
                 return;
             }
-            model.name = tag.name;
-            model.color = tag.color;
-            await store.saveModel(model);
 
             callback({
                 ok: true,
                 msg: "Saved.",
                 msgi18n: true,
-                tag: await model.toJSON(),
+                tag,
             });
         } catch (e) {
             callback({
@@ -734,8 +738,13 @@ export function monitorSocketHandler(
         try {
             checkLogin(socket);
 
-            const deleted = await store.getAll("DELETE FROM tag WHERE id = ? RETURNING id", [tagID]);
-            if (deleted.length === 0) {
+            const deleted = await runtime.runPromise(
+                TagRepository.use((tags) => tags.delete(tagID)).pipe(
+                    Effect.as(true),
+                    Effect.catchTag("TagNotFound", () => Effect.succeed(false))
+                )
+            );
+            if (!deleted) {
                 callback({
                     ok: false,
                     msg: "tagNotFound",
@@ -763,11 +772,7 @@ export function monitorSocketHandler(
             const { userID } = socket;
             await checkMonitorOwner(store, monitorID, userID);
 
-            await store.exec("INSERT INTO monitor_tag (tag_id, monitor_id, value) VALUES (?, ?, ?)", [
-                tagID,
-                monitorID,
-                value,
-            ]);
+            await runtime.runPromise(TagRepository.use((tags) => tags.addToMonitor({ tagID, monitorID, value })));
 
             await server.sendUpdateMonitorIntoList({ userID }, monitorID);
 
@@ -784,22 +789,28 @@ export function monitorSocketHandler(
         }
     });
 
+    /** Changes a tag of a monitor and sends the monitor, also after a refusal: the client still shows the tag. */
+    async function changeTagUse(
+        userID: number | null,
+        monitorID: number,
+        change: (tags: TagRepository["Service"]) => Effect.Effect<void, MonitorTagNotFound | SqliteError>
+    ) {
+        const send = Effect.promise(() => server.sendUpdateMonitorIntoList({ userID }, monitorID));
+        await runtime.runPromise(
+            TagRepository.use(change).pipe(
+                Effect.tapErrorTag("MonitorTagNotFound", () => send),
+                Effect.andThen(send)
+            )
+        );
+    }
+
     socket.on("editMonitorTag", async (tagID: number, monitorID: number, value: string, callback: MonitorAck) => {
         try {
             checkLogin(socket);
             const { userID } = socket;
             await checkMonitorOwner(store, monitorID, userID);
 
-            const changed = await store.getAll(
-                "UPDATE monitor_tag SET value = ? WHERE tag_id = ? AND monitor_id = ? RETURNING id",
-                [value, tagID, monitorID]
-            );
-
-            // Also after a refusal, because the client that asked still shows the tag.
-            await server.sendUpdateMonitorIntoList({ userID }, monitorID);
-            if (changed.length === 0) {
-                throw new Error("The monitor does not have this tag.");
-            }
+            await changeTagUse(userID, monitorID, (tags) => tags.changeOnMonitor({ tagID, monitorID, value }));
 
             callback({
                 ok: true,
@@ -820,16 +831,7 @@ export function monitorSocketHandler(
             const { userID } = socket;
             await checkMonitorOwner(store, monitorID, userID);
 
-            const deleted = await store.getAll(
-                "DELETE FROM monitor_tag WHERE tag_id = ? AND monitor_id = ? AND value IS ? RETURNING id",
-                [tagID, monitorID, value]
-            );
-
-            // Also after a refusal, because the client that asked still shows the tag.
-            await server.sendUpdateMonitorIntoList({ userID }, monitorID);
-            if (deleted.length === 0) {
-                throw new Error("The monitor does not have this tag.");
-            }
+            await changeTagUse(userID, monitorID, (tags) => tags.deleteFromMonitor({ tagID, monitorID, value }));
 
             callback({
                 ok: true,

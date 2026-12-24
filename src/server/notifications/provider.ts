@@ -1,5 +1,7 @@
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import type { HttpClientResponse } from "@/server/http-client";
 import { CurrentDelivery, failWith } from "@/server/notifications/delivery-failed";
 import type { DeliveryFailed } from "@/server/notifications/delivery-failed";
 import type { Message } from "@/server/notifications/message";
@@ -24,6 +26,14 @@ export const textSetting = Schema.optional(Schema.NullOr(Schema.String));
 /** Fails because of a stored value that can never work. The text does not repeat the value. */
 export const failWrongType = () => failWith("A setting of the notification has the wrong type");
 
+/** A template of the owner, without the whitespace around it. It is empty if there is none. */
+export const templateSetting = (value: unknown) => {
+    if (typeof value === "string") {
+        return Effect.succeed(value.trim());
+    }
+    return value === undefined || value === null ? Effect.succeed("") : failWrongType();
+};
+
 /** `settings` has to accept every stored value that can be delivered, also those of old versions. */
 export function defineProvider<A, I>(
     type: string,
@@ -43,6 +53,11 @@ export function defineProvider<A, I>(
         ),
     };
 }
+
+const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+
+/** The answer of a service. The HTTP client leaves JSON as text if it has another content type. */
+export const answerOf = ({ data }: HttpClientResponse) => Option.getOrElse(parseJson(data), () => data);
 
 /** Reads the JSON object that an owner can enter as additional headers. */
 export const parseHeaders = (text: unknown) =>

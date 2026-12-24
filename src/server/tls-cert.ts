@@ -2,6 +2,7 @@
 
 import { log, logSettings } from "@/server/logger";
 import tls from "tls";
+import { isIP } from "node:net";
 import dayjs from "dayjs";
 import crypto, { X509Certificate } from "node:crypto";
 import dayjsPlugin_19 from "dayjs/plugin/utc";
@@ -116,10 +117,11 @@ export function checkCertificate(socket) {
  * Used by the Bun fetch HTTP path, which cannot attach cert data to the request.
  * @param {string} hostname Target host
  * @param {number} [port=443] Target port
- * @param {number} [timeoutMs=10000] Socket timeout
+ * @param {number} [timeoutMs=10000] Limit for the whole inspection
+ * @param {object} [tunnel] Connection to the target through a proxy, used instead of a direct one
  * @returns {Promise<{valid: boolean, certInfo: object}|null>}
  */
-export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000) {
+export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000, tunnel?) {
     return new Promise((resolve) => {
         if (!hostname) {
             resolve(null);
@@ -135,13 +137,15 @@ export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000
             resolve(value);
         };
 
+        const address = hostname.replace(/^\[|\]$/g, "");
         let socket;
         try {
             socket = tls.connect(
                 {
-                    host: hostname,
-                    port,
-                    servername: hostname,
+                    ...(tunnel ? { socket: tunnel } : { port }),
+                    host: address,
+                    // An address must not be sent as the server name. The certificate is then checked for the host.
+                    servername: isIP(address) ? "" : hostname,
                     rejectUnauthorized: false,
                 },
                 () => {
@@ -157,16 +161,22 @@ export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000
             );
         } catch (error) {
             log.debug("cert", `Certificate connect failed for ${hostname}:${port}: ${error.message}`);
+            tunnel?.destroy();
             finish(null);
             return;
         }
 
-        socket.setTimeout(timeoutMs, () => {
+        // Not `socket.setTimeout`: a site that keeps sending would keep the connection open after the inspection.
+        const timer = setTimeout(() => {
             socket.destroy();
             finish(null);
-        });
+        }, timeoutMs);
         socket.on("error", (error) => {
             log.debug("cert", `Certificate socket error for ${hostname}:${port}: ${error.message}`);
+            finish(null);
+        });
+        socket.on("close", () => {
+            clearTimeout(timer);
             finish(null);
         });
     });

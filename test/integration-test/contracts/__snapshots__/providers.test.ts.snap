@@ -333,6 +333,42 @@ exports[`the requests for a test message, a down alert and an up alert Bark/mini
 ]
 `;
 
+exports[`the requests for a test message, a down alert and an up alert Bark/no-version: test 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://bark.test/key/iglo.monitor%20Message/Contract%20Testing?icon=https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png&group=iglo.monitor&sound=telegraph",
+  },
+]
+`;
+
+exports[`the requests for a test message, a down alert and an up alert Bark/no-version: down 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://bark.test/key/iglo.monitor%20Monitor%20Down/%5BContract%5D%20%5B%F0%9F%94%B4%20Down%5D%20broken?icon=https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png&group=iglo.monitor&sound=telegraph",
+  },
+]
+`;
+
+exports[`the requests for a test message, a down alert and an up alert Bark/no-version: up 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://bark.test/key/iglo.monitor%20Monitor%20Up/%5BContract%5D%20%5B%E2%9C%85%20Up%5D%20fixed?icon=https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png&group=iglo.monitor&sound=telegraph",
+  },
+]
+`;
+
 exports[`the requests for a test message, a down alert and an up alert Bitrix24: test 1`] = `
 [
   {

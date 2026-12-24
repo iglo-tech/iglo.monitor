@@ -339,9 +339,10 @@ export class MonitorLifecycle extends Context.Service<
                     Effect.forEach(
                         active,
                         ({ id }) =>
-                            Effect.andThen(
-                                startUnchanged(id),
-                                Effect.suspend(() => Effect.sleep(startDelay()))
+                            Effect.suspend(() =>
+                                isShuttingDown
+                                    ? Effect.void
+                                    : Effect.andThen(startUnchanged(id), Effect.sleep(startDelay()))
                             ),
                         { discard: true }
                     )

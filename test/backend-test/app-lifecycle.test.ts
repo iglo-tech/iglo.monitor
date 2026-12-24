@@ -19,7 +19,7 @@ async function run(phase: string, disposal: string, signals: Array<[string, Node
     return { code: await child.exited, text };
 }
 
-describe.each(["starting", "listening"])("a signal while %s", (phase) => {
+describe.each(["starting", "opening", "working", "listening"])("a signal while %s", (phase) => {
     test.concurrent.each([
         ["SIGTERM", "quick"],
         ["SIGINT", "quick"],
@@ -61,6 +61,20 @@ describe.each(["starting", "listening"])("a signal while %s", (phase) => {
     );
 });
 
+test.concurrent.each([
+    ["opening", ["stopping"]],
+    ["working", ["working", "no more work", "stopping"]],
+    ["listening", ["working", "stopping"]],
+])(
+    "a signal while %s ends the work after the start before the server stops",
+    async (phase, steps) => {
+        const { text } = await run(phase, "slow", [["ready", "SIGTERM"]]);
+
+        expect([...(text.match(/^(working|no more work|stopping)$/gm) ?? [])]).toEqual(steps);
+    },
+    20_000
+);
+
 describe("a signal while a failed start is cleaned up", () => {
     test.concurrent.each([
         ["SIGTERM", "stopping"],
@@ -75,6 +89,7 @@ describe("a signal while a failed start is cleaned up", () => {
             expect(code).toBe(1);
             expect(text).toContain(`Called signal: ${signal}`);
             expect(text).toContain("disposed");
+            expect(text).not.toContain("working");
             expect(text).not.toContain("Graceful shutdown successful");
         },
         20_000

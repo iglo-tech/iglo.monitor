@@ -370,6 +370,23 @@ test("a server start starts the active monitors one after the other, and leaves 
         })
     ));
 
+test("a shutdown ends the start of the server after the monitor that it is at", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            for (const id of [1, 2, 3]) {
+                yield* add(id);
+            }
+            const starting = yield* fork(lifecycle.startAll);
+            yield* settle;
+            expect(calls).toEqual(["stop 1", "start 1"]);
+            yield* lifecycle.beginShutdown;
+            // The pause after the first monitor, but none for the others.
+            yield* TestClock.adjust(1000);
+            yield* Fiber.join(starting);
+            expect(calls).toEqual(["stop 1", "start 1"]);
+        })
+    ));
+
 test("a shutdown starts nothing more and stops the monitors by ID", () =>
     run(
         Effect.fnUntraced(function* (lifecycle) {
