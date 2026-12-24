@@ -42,6 +42,13 @@ interface LaunchOptions extends ProcessOptions {
     args?: Array<string>;
 }
 
+/** Where to keep the output of a new server, if scripts/test/run-backend.ts asks for it to show it after a failure. */
+function newLogFile() {
+    const directory = process.env.IGLO_TEST_SERVER_LOGS;
+    const testFile = path.relative(projectRoot, Bun.main).replaceAll(path.sep, "%");
+    return directory ? path.join(directory, `${testFile}@${process.hrtime.bigint()}`) : null;
+}
+
 function launchProcess(command: Array<string>, { env, hideLog = "", cwd = projectRoot, onOutput }: ProcessOptions) {
     const child = Bun.spawn(command, {
         cwd,
@@ -51,6 +58,7 @@ function launchProcess(command: Array<string>, { env, hideLog = "", cwd = projec
         stderr: "pipe",
     });
     const output = { text: "" };
+    const logFile = newLogFile();
     let stdout = "";
     // Only whole lines: a chunk can end in the middle of one, and the other stream can come next.
     const collect = async (stream: ReadableStream<Uint8Array>, onLines: (lines: string) => void) => {
@@ -58,6 +66,9 @@ function launchProcess(command: Array<string>, { env, hideLog = "", cwd = projec
         const add = (lines: string) => {
             output.text += lines;
             onLines(lines);
+            if (logFile) {
+                fs.appendFileSync(logFile, lines);
+            }
             onOutput?.(lines);
             if (process.env.IGLO_TEST_SERVER_OUTPUT) {
                 process.stderr.write(lines);
