@@ -12,23 +12,14 @@ import httpClient from "@/server/http-client";
 const CONFIRMED = /^(?:(?:[\s;,]|<br ?\/?>)*OK(?:; ?ID=\d+(?:, ?\d+)*)?)+(?:\s|<br ?\/?>)*$/;
 
 /**
- * The answer without the token and the recipients. The owner has to see it, to tell a failure from a confirmation that
- * we do not know, and an answer with a setting in it is not shown at all.
+ * Hides the recipient in the documented "Invalid contact name – [name]", if it is exactly a stored one. Otherwise
+ * `notification-error.ts` would leave out the whole answer for a long name. It still decides about everything else.
  */
-function withoutSettings(answer, { smseagleToken, smseagleRecipient }) {
-    const recipients = String(smseagleRecipient ?? "")
-        .split(",")
-        .map((recipient) => recipient.trim())
-        .filter(Boolean)
-        .sort((a, b) => b.length - a.length);
-    let text = String(answer);
-    if (smseagleToken) {
-        text = text.replaceAll(smseagleToken, "<token>");
-    }
-    for (const recipient of recipients) {
-        text = text.replaceAll(recipient, "<recipient>");
-    }
-    return text;
+function withoutRecipient(answer: string, recipients: string) {
+    const names = new Set([recipients, ...recipients.split(",")].map((name) => name.trim()));
+    return answer.replaceAll(/(Invalid contact name\s*\p{Pd}\s*)([^\r\n<]+)/gu, (all, text: string, name: string) =>
+        names.has(name.trim()) ? `${text}<recipient>` : all
+    );
 }
 
 class SMSEagle extends NotificationProvider {
@@ -102,7 +93,10 @@ class SMSEagle extends NotificationProvider {
                 let resp = await httpClient.get(url.toString(), config);
 
                 if (typeof resp.data !== "string" || !CONFIRMED.test(resp.data)) {
-                    throw new DeliveryError("SMSEagle API returned an error", withoutSettings(resp.data, notification));
+                    throw new DeliveryError(
+                        "SMSEagle API returned an error",
+                        withoutRecipient(String(resp.data), String(notification.smseagleRecipient))
+                    );
                 }
 
                 return okMsg;

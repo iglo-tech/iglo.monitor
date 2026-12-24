@@ -127,38 +127,38 @@ describe("SMSEagle API v1", () => {
         }
     });
 
-    test("shows the answer without the token and the recipients", async () => {
+    test("shows the answer, without the recipient, and not at all with another setting in it", async () => {
+        const token = "abc1007/xyz-secret";
         const config = {
             ...httpProviders.get("SMSEagle/v1-contact")?.config,
-            smseagleToken: "private-token-123",
-            smseagleRecipient: "Anna, BROOK",
+            smseagleToken: token,
+            smseagleRecipient: "Operations Team, BROOK, 1",
         };
-        const messages: Fields = {};
-        for (const text of [
-            "Invalid contact name – BROOK",
-            "OK; ID=1\nInvalid contact name – BROOK",
-            "Wrong parameters: private-token-123",
-            "Wrong parameters: private%2Dtoken%2D123",
-            "OK; ID=297; queued",
-            "Invalid access token",
-            "",
-        ]) {
-            server.outbound.respond = () => new Response(text);
-            const reply = await sendTest("SMSEagle", config);
-            expect(reply.ok).toBe(false);
-            messages[text] = reply.msg;
+        const failed = "SMSEagle API returned an error";
+        const answers = [
+            ["Invalid contact name – BROOK", `${failed}: Invalid contact name – <recipient>`],
+            ["Invalid contact name - Operations Team", `${failed}: Invalid contact name - <recipient>`],
+            ["Invalid contact name – 1", `${failed}: Invalid contact name – <recipient>`],
+            ["Invalid contact name – Operations Team, BROOK, 1", `${failed}: Invalid contact name – <recipient>`],
+            ["OK; ID=1\nInvalid contact name – BROOK", `${failed}: OK; ID=1 Invalid contact name – <recipient>`],
+            ["OK; ID=1; queued", `${failed}: OK; ID=1; queued`],
+            ["Invalid access token", `${failed}: Invalid access token`],
+            ["", failed],
+            // More than the name, a part of it, or the name in another place.
+            ["Invalid contact name – Operations Teams", failed],
+            ["Invalid contact name – Operations", failed],
+            ["No contact Operations Team", failed],
+            // The token as it is, encoded, and in part.
+            [`Wrong parameters: ${token}`, failed],
+            [`Wrong parameters: ${encodeURIComponent(token)}`, failed],
+            [`Wrong parameters: ${encodeURIComponent(encodeURIComponent(token))}`, failed],
+            [`Wrong parameters: ${token.slice(0, 12)}`, failed],
+            [`Invalid contact name – ${token}`, failed],
+        ];
+        for (const [answer, message] of answers) {
+            server.outbound.respond = () => new Response(answer);
+            expect([answer, await sendTest("SMSEagle", config)]).toEqual([answer, { ok: false, msg: message }]);
         }
-        expect(messages).toEqual({
-            "Invalid contact name – BROOK": "SMSEagle API returned an error: Invalid contact name – <recipient>",
-            "OK; ID=1\nInvalid contact name – BROOK":
-                "SMSEagle API returned an error: OK; ID=1 Invalid contact name – <recipient>",
-            "Wrong parameters: private-token-123": "SMSEagle API returned an error: Wrong parameters: <token>",
-            // The shared check leaves out what it cannot clean.
-            "Wrong parameters: private%2Dtoken%2D123": "SMSEagle API returned an error",
-            "OK; ID=297; queued": "SMSEagle API returned an error: OK; ID=297; queued",
-            "Invalid access token": "SMSEagle API returned an error: Invalid access token",
-            "": "SMSEagle API returned an error",
-        });
     });
 });
 
