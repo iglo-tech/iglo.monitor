@@ -4,6 +4,19 @@
             <h1 class="mb-3">{{ pageName }}</h1>
             <form @submit.prevent="submit">
                 <div class="shadow-box shadow-box-with-fixed-bottom-bar">
+                    <div v-if="unreadableSettings.length > 0" class="alert alert-danger" role="alert">
+                        <p>{{ $t("unreadableSettings", [unreadableSettingNames]) }}</p>
+                        <p>{{ $t("unreadableSettingsHint") }}</p>
+                        <button
+                            v-for="name in unreadableSettings"
+                            :key="name"
+                            type="button"
+                            class="btn btn-normal me-2"
+                            @click="useDefaultSetting(name)"
+                        >
+                            {{ $t("useDefaultFor", [$t(labelOfSetting(name))]) }}
+                        </button>
+                    </div>
                     <div class="row">
                         <div class="col-md-6">
                             <h2 class="mb-2">{{ $t("General") }}</h2>
@@ -1764,6 +1777,7 @@ import { withoutHiddenFields } from "@/util/monitor-payload";
 import { MAX_INTERVAL_SECOND, MIN_INTERVAL_SECOND, TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD } from "@/constants";
 import { genSecret } from "@/util/random";
 import { formatDuration } from "@/util-frontend";
+import { describeSettings, emptySetting, initialSetting, labelOfSetting } from "@/util/unreadable-settings";
 import HiddenInput from "@/components/HiddenInput.vue";
 import EditMonitorConditions from "@/components/EditMonitorConditions.vue";
 import EditMonitorNotifications from "@/components/edit-monitor/EditMonitorNotifications.vue";
@@ -1965,6 +1979,8 @@ export default {
                 mongodb: "mongodb://username:password@host:port/database",
             },
             draftGroupName: null,
+            // Names of settings that the server could not read, until the user replaces them.
+            unreadableSettings: [],
             remoteBrowsersEnabled: false,
             lowIntervalConfirmation: {
                 confirmed: false,
@@ -1974,6 +1990,10 @@ export default {
     },
 
     computed: {
+        unreadableSettingNames() {
+            return describeSettings(this.unreadableSettings, (key) => this.$t(key));
+        },
+
         defaultFriendlyName() {
             if (this.monitor.hostname) {
                 return this.monitor.hostname;
@@ -2562,6 +2582,7 @@ message HealthCheckResponse {
          */
         init() {
             const generation = ++this.requestGeneration;
+            this.unreadableSettings = [];
             if (this.isAdd) {
                 this.monitor = {
                     ...structuredClone(monitorDefaults),
@@ -2594,7 +2615,12 @@ message HealthCheckResponse {
                             }
                         }
 
-                        this.monitor = res.monitor;
+                        const { unreadableSettings = [], ...monitor } = res.monitor;
+                        for (const name of unreadableSettings) {
+                            monitor[name] = emptySetting(name);
+                        }
+                        this.unreadableSettings = unreadableSettings;
+                        this.monitor = monitor;
 
                         if (this.isClone) {
                             /*
@@ -2666,6 +2692,18 @@ message HealthCheckResponse {
             );
         },
 
+        labelOfSetting,
+
+        /**
+         * Replace a setting that the server could not read with the value of a new monitor
+         * @param {string} name Name of the setting
+         * @returns {void}
+         */
+        useDefaultSetting(name) {
+            Object.assign(this.monitor, { [name]: initialSetting(name, this.monitor) });
+            this.unreadableSettings = this.unreadableSettings.filter((other) => other !== name);
+        },
+
         addKafkaProducerBroker(newBroker) {
             this.monitor.kafkaProducerBrokers.push(newBroker);
         },
@@ -2679,6 +2717,10 @@ message HealthCheckResponse {
          * @returns {boolean} Is the form input valid?
          */
         isInputValid() {
+            if (this.unreadableSettings.length > 0) {
+                toast.error(this.$t("unreadableSettings", [this.unreadableSettingNames]));
+                return false;
+            }
             if (this.monitor.body && (!this.monitor.httpBodyEncoding || this.monitor.httpBodyEncoding === "json")) {
                 try {
                     JSON.parse(this.monitor.body);

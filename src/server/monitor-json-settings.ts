@@ -1,0 +1,151 @@
+import { CheckError } from "@/server/connection-error";
+
+/**
+ * The settings of a monitor that are stored as JSON text. The application writes them as they should be, but a row can
+ * also be imported or changed by hand. Such a setting is named instead of being replaced with a default.
+ */
+
+type JsonValue = string | number | boolean | null | Array<JsonValue> | { [name: string]: JsonValue };
+
+/** The columns of a monitor with JSON text. */
+interface StoredSettings {
+    id?: unknown;
+    accepted_statuscodes_json?: unknown;
+    conditions?: unknown;
+    kafkaProducerBrokers?: unknown;
+    kafkaProducerSaslOptions?: unknown;
+    rabbitmqNodes?: unknown;
+}
+
+const isRecord = (value: unknown): value is { [name: string]: JsonValue } =>
+    typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isTextList = (value: unknown): value is Array<string | number> =>
+    Array.isArray(value) && value.every((item) => typeof item === "string" || typeof item === "number");
+
+const isCondition = (value: unknown): value is JsonValue =>
+    typeof value === "object" &&
+    value !== null &&
+    "type" in value &&
+    (value.type === "expression" || (value.type === "group" && "children" in value && isConditionList(value.children)));
+
+const isConditionList = (value: unknown): value is Array<JsonValue> => Array.isArray(value) && value.every(isCondition);
+
+export type JsonSettingName =
+    | "accepted_statuscodes"
+    | "conditions"
+    | "kafkaProducerBrokers"
+    | "kafkaProducerSaslOptions"
+    | "rabbitmqNodes";
+
+interface Setting {
+    name: JsonSettingName;
+    column: Exclude<keyof StoredSettings, "id">;
+    label: string;
+    isValid: (value: unknown) => value is JsonValue;
+    /** What no value means. Without it, a missing value is as useless as an unreadable one. */
+    empty?: JsonValue;
+}
+
+const settings: ReadonlyArray<Setting> = [
+    {
+        name: "accepted_statuscodes",
+        column: "accepted_statuscodes_json",
+        label: "accepted status codes",
+        isValid: isTextList,
+    },
+    { name: "conditions", column: "conditions", label: "conditions", isValid: isConditionList, empty: [] },
+    {
+        name: "kafkaProducerBrokers",
+        column: "kafkaProducerBrokers",
+        label: "Kafka brokers",
+        isValid: isTextList,
+        empty: [],
+    },
+    {
+        name: "kafkaProducerSaslOptions",
+        column: "kafkaProducerSaslOptions",
+        label: "Kafka SASL options",
+        isValid: isRecord,
+        empty: { mechanism: "None" },
+    },
+    { name: "rabbitmqNodes", column: "rabbitmqNodes", label: "RabbitMQ nodes", isValid: isTextList, empty: [] },
+];
+
+/** The value of a setting, or `undefined` if nobody can read it. */
+function read(monitor: StoredSettings, { column, isValid, empty }: Setting) {
+    const stored = monitor[column];
+    if (stored === null || stored === undefined || stored === "") {
+        return empty;
+    }
+    try {
+        const value: unknown = JSON.parse(String(stored));
+        return value === null ? empty : isValid(value) ? value : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+const unreadable = (monitor: StoredSettings) => settings.filter((setting) => read(monitor, setting) === undefined);
+
+/** What clients get. An unreadable setting is `null`, and `unreadableSettings` names it. */
+export function describeJsonSettings(monitor: StoredSettings) {
+    const names = unreadable(monitor).map(({ name }) => name);
+    return {
+        value: (name: JsonSettingName) => {
+            const setting = settings.find((candidate) => candidate.name === name);
+            return (setting && read(monitor, setting)) ?? null;
+        },
+        // Left out of the message to clients if every setting can be read.
+        unreadableSettings: names.length > 0 ? names : undefined,
+    };
+}
+
+interface SentSettings {
+    accepted_statuscodes?: unknown;
+    conditions?: unknown;
+    kafkaProducerBrokers?: unknown;
+    kafkaProducerSaslOptions?: unknown;
+    rabbitmqNodes?: unknown;
+}
+
+/** Refuses values that nobody could read later, and an edit that does not replace a setting that is unreadable now. */
+export function checkJsonSettings(payload: SentSettings, stored: StoredSettings | null) {
+    const broken = new Set<string>(stored === null ? [] : unreadable(stored).map(({ name }) => name));
+    for (const { name, label, isValid } of settings) {
+        const value = payload[name];
+        if (value === null || value === undefined ? broken.has(name) : !isValid(value)) {
+            throw new Error(
+                broken.has(name)
+                    ? `The stored ${label} cannot be read. Edit the monitor and set them again.`
+                    : `Invalid ${label}`
+            );
+        }
+    }
+}
+
+const usedByType = new Map<string, ReadonlyArray<JsonSettingName>>([
+    ["http", ["accepted_statuscodes"]],
+    ["keyword", ["accepted_statuscodes"]],
+    ["json-query", ["accepted_statuscodes"]],
+    ["steam", ["accepted_statuscodes"]],
+    ["websocket-upgrade", ["accepted_statuscodes"]],
+    ["kafka-producer", ["kafkaProducerBrokers", "kafkaProducerSaslOptions"]],
+    ["rabbitmq", ["rabbitmqNodes"]],
+]);
+
+/** Why this monitor cannot be checked: its check would need a setting that nobody can read. */
+export function findSettingsError(
+    monitor: StoredSettings & { type?: unknown; subtype?: unknown },
+    supportsConditions: boolean
+) {
+    const type = monitor.type === "globalping" ? monitor.subtype : monitor.type;
+    const used = new Set<string>(usedByType.get(String(type)) ?? []);
+    if (supportsConditions) {
+        used.add("conditions");
+    }
+    const labels = unreadable(monitor).flatMap(({ name, label }) => (used.has(name) ? [label] : []));
+    return labels.length === 0
+        ? null
+        : new CheckError(`Not checked: the stored ${labels.join(" and ")} cannot be read. Edit the monitor.`);
+}

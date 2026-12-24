@@ -9,6 +9,7 @@ import Monitor from "@/server/model/monitor";
 import { saveMonitor } from "@/server/monitor-tree";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { checkLogin } from "@/server/socket-auth";
+import { checkJsonSettings } from "@/server/monitor-json-settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { Settings } from "@/server/settings";
 import type { StoredModel } from "@/server/sqlite-model";
@@ -170,6 +171,7 @@ export function monitorSocketHandler(
         try {
             checkLogin(socket);
             validateMonitorUrl(monitor);
+            checkJsonSettings(monitor, null);
             await checkReferences(store, monitor, userID, null);
             await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
             let model = store.createModel("monitor") as StoredModel<Monitor>;
@@ -265,6 +267,7 @@ export function monitorSocketHandler(
                     throw new Error("You do not own this monitor.");
                 }
                 validateMonitorUrl(monitor);
+                checkJsonSettings(monitor, model);
                 await checkReferences(store, monitor, userID, monitorID);
                 await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
 

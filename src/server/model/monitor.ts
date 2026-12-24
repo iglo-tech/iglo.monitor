@@ -1,6 +1,7 @@
 // @ts-nocheck
 
 import { parseJsonSetting } from "@/server/json-setting";
+import { describeJsonSettings, findSettingsError } from "@/server/monitor-json-settings";
 import utc from "dayjs/plugin/utc";
 import httpClient from "@/server/http-client";
 import { getMonitorsInLoop, lineage } from "@/server/monitor-tree";
@@ -58,9 +59,6 @@ const brotliCompress = promisify(zlib.brotliCompress);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy cache, until #115 rewrites the models.
 let rootCertificates;
 
-function parseJSONColumn(value, fallback) {
-    return (value ? JSON.parse(value) : null) ?? fallback;
-}
 dayjs.extend(utc);
 
 function normalizeNumber(value, { error, integer = false, safeInteger = false, min, max }) {
@@ -193,6 +191,7 @@ class Monitor extends SQLiteModel {
     toJSON(preloadData = {}, includeSensitiveData = true) {
         const path = preloadData.paths.get(this.id) || [];
         const pathName = path.join(" / ");
+        const { value: jsonSetting, ...unreadable } = describeJsonSettings(this);
 
         let data = {
             id: this.id,
@@ -228,7 +227,7 @@ class Monitor extends SQLiteModel {
             upsideDown: this.isUpsideDown(),
             packetSize: this.packetSize,
             maxredirects: this.maxredirects,
-            accepted_statuscodes: this.getAcceptedStatuscodes(),
+            accepted_statuscodes: jsonSetting("accepted_statuscodes"),
             dns_resolve_type: this.dns_resolve_type,
             dns_resolve_server: this.dns_resolve_server,
             dns_last_result: this.dns_last_result,
@@ -257,7 +256,7 @@ class Monitor extends SQLiteModel {
             expectedValue: this.expectedValue,
             system_service_name: this.system_service_name,
             kafkaProducerTopic: this.kafkaProducerTopic,
-            kafkaProducerBrokers: parseJSONColumn(this.kafkaProducerBrokers, []),
+            kafkaProducerBrokers: jsonSetting("kafkaProducerBrokers"),
             kafkaProducerSsl: this.getKafkaProducerSsl(),
             kafkaProducerAllowAutoTopicCreation: this.getKafkaProducerAllowAutoTopicCreation(),
             kafkaProducerMessage: this.kafkaProducerMessage,
@@ -268,8 +267,9 @@ class Monitor extends SQLiteModel {
             jsonPathOperator: this.jsonPathOperator,
             snmpVersion: this.snmpVersion,
             smtpSecurity: this.smtpSecurity,
-            rabbitmqNodes: parseJSONColumn(this.rabbitmqNodes, []),
-            conditions: parseJSONColumn(this.conditions, []),
+            rabbitmqNodes: jsonSetting("rabbitmqNodes"),
+            conditions: jsonSetting("conditions"),
+            ...unreadable,
             ipFamily: this.ipFamily,
             expectedTlsAlert: this.expected_tls_alert,
 
@@ -288,7 +288,7 @@ class Monitor extends SQLiteModel {
             data = {
                 ...data,
                 ...Object.fromEntries(Object.keys(SENSITIVE_SETTINGS).map((name) => [name, this[name]])),
-                kafkaProducerSaslOptions: parseJSONColumn(this.kafkaProducerSaslOptions, { mechanism: "None" }),
+                kafkaProducerSaslOptions: jsonSetting("kafkaProducerSaslOptions"),
             };
         }
 
@@ -473,10 +473,19 @@ class Monitor extends SQLiteModel {
                 model.status = flipStatus(model.status);
             }
 
+            const settingsError = findSettingsError(
+                this,
+                Boolean(server.monitorTypeList?.[this.type]?.supportsConditions)
+            );
+
             try {
                 if (await Monitor.isUnderMaintenance(heartbeatData.store, this.id, server)) {
                     model.msg = "Monitor under maintenance";
                     model.status = MAINTENANCE;
+                } else if (settingsError) {
+                    // Also upside down: that nobody checked is no good news.
+                    model.status = DOWN;
+                    throw settingsError;
                 } else if (this.type === "http" || this.type === "keyword" || this.type === "json-query") {
                     const { checkHttpMonitor } = await import("@/server/monitor-http");
                     await checkHttpMonitor(this, model, store, server);

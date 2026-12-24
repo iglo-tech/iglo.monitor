@@ -1,7 +1,7 @@
 // @ts-nocheck
 
 import { SQLiteModel } from "@/server/sqlite-model";
-import { parseTimeObject, parseTimeFromTimeObject } from "@/util/time";
+import { isTimeOfDay, parseTimeObject, parseTimeFromTimeObject } from "@/util/time";
 import { log } from "@/server/logger";
 import { SQL_DATETIME_FORMAT } from "@/constants";
 import dayjs from "dayjs";
@@ -29,11 +29,11 @@ class Maintenance extends SQLiteModel {
             dateRange.push(this.end_date);
         }
 
-        let timeRange = [];
-        let startTime = parseTimeObject(this.start_time);
-        timeRange.push(startTime);
-        let endTime = parseTimeObject(this.end_time);
-        timeRange.push(endTime);
+        // Only a recurring maintenance uses its times. It must not get others when it is saved again.
+        const isRecurring = String(this.strategy).startsWith("recurring-");
+        const timeRange = [this.start_time, this.end_time].map((time) =>
+            isTimeOfDay(time) ? parseTimeObject(time) : isRecurring ? null : parseTimeObject("")
+        );
 
         let obj = {
             id: this.id,
@@ -63,7 +63,7 @@ class Maintenance extends SQLiteModel {
         if (this.strategy === "manual") {
             // Do nothing, no timeslots
         } else if (this.strategy === "single") {
-            if (!this.getDateError()) {
+            if (!this.getScheduleError()) {
                 obj.timeslotList.push({
                     startDate: this.start_date,
                     endDate: this.end_date,
@@ -163,11 +163,11 @@ class Maintenance extends SQLiteModel {
     }
 
     /**
-     * Find a date that this maintenance needs and nobody can read. New dates are checked before they are stored, but a
-     * row can also be imported or changed by hand.
+     * Find a date or time that this maintenance needs and nobody can read. New ones are checked before they are stored,
+     * but a row can also be imported or changed by hand.
      * @returns {string|null} What is wrong, or null
      */
-    getDateError() {
+    getScheduleError() {
         const isReadable = (value) => (value ? dayjs.utc(value).isValid() : this.strategy !== "single");
         if (this.strategy === "manual") {
             return null;
@@ -175,7 +175,14 @@ class Maintenance extends SQLiteModel {
         if (!isReadable(this.start_date)) {
             return "Invalid start date";
         }
-        return isReadable(this.end_date) ? null : "Invalid end date";
+        if (!isReadable(this.end_date)) {
+            return "Invalid end date";
+        }
+        if (typeof this.strategy !== "string") {
+            return "Invalid strategy";
+        }
+        const isTimed = !this.strategy.startsWith("recurring-") || [this.start_time, this.end_time].every(isTimeOfDay);
+        return isTimed ? null : "Invalid maintenance time";
     }
 
     /**
@@ -455,12 +462,12 @@ class Maintenance extends SQLiteModel {
         }
         const generation = this.modelMeta.generation;
 
-        const dateError = this.getDateError();
-        if (dateError) {
-            this.modelMeta.startError = dateError;
-            log.error("maintenance", `Maintenance id: ${this.id} does not run: ${dateError}`);
+        const scheduleError = this.getScheduleError();
+        if (scheduleError) {
+            this.modelMeta.startError = scheduleError;
+            log.error("maintenance", `Maintenance id: ${this.id} does not run: ${scheduleError}`);
             if (throwError) {
-                throw new Error(dateError);
+                throw new Error(scheduleError);
             }
             return false;
         }
@@ -761,7 +768,7 @@ class Maintenance extends SQLiteModel {
         }
 
         // It must not silence alerts at a time that nobody chose.
-        if (this.getDateError()) {
+        if (this.getScheduleError()) {
             return "unknown";
         }
 

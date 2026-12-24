@@ -672,6 +672,10 @@ export default {
                         return;
                     }
                     if (res.ok) {
+                        if (res.maintenance.timeRange.includes(null)) {
+                            // The stored times cannot be read. The picker stays empty, and the server asks for them.
+                            res.maintenance.timeRange = null;
+                        }
                         this.maintenance = res.maintenance;
 
                         if (this.isClone) {

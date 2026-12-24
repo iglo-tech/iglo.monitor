@@ -1,0 +1,155 @@
+import { expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { ContractServer, number, record, until } from "./harness";
+import type { Fields } from "./harness";
+import { manualMaintenance, monitorPayload } from "./payloads";
+
+/** Values that nobody can read, left in `kuma.db` by an import or another program. */
+
+setDefaultTimeout(60_000);
+
+function write(server: ContractServer, ...statements: Array<string>) {
+    const database = new Database(server.databasePath, { strict: true });
+    for (const statement of statements) {
+        database.run(statement);
+    }
+    database.close();
+}
+
+test.concurrent("an unreadable setting stops only its own monitor, until it is replaced", async () => {
+    const { server, client } = await ContractServer.startWithAdmin();
+    const add = async (values: Fields) =>
+        number(record(await client.request("add", monitorPayload({ interval: 3600, ...values }))).monitorID);
+    await server.during(async () => {
+        const manual = { type: "manual", manual_status: 1 };
+        const values: Array<[string, string, Fields]> = [
+            ["accepted_statuscodes_json", "accepted_statuscodes", { type: "http", upsideDown: true }],
+            ["conditions", "conditions", { type: "dns", hostname: "monitored.test", dns_resolve_type: "A" }],
+            ["kafka_producer_brokers", "kafkaProducerBrokers", { type: "kafka-producer" }],
+            ["kafka_producer_sasl_options", "kafkaProducerSaslOptions", { type: "kafka-producer" }],
+            ["rabbitmq_nodes", "rabbitmqNodes", { type: "rabbitmq" }],
+            ["conditions", "conditions", manual],
+        ];
+        const ids: Array<number> = [];
+        for (const [, , fields] of values) {
+            ids.push(await add({ ...fields, active: false }));
+        }
+        const usual = await add(manual);
+        await server.restart(() => {
+            write(server, "DELETE FROM heartbeat", "UPDATE monitor SET active = 1");
+            for (const [index, [column]] of values.entries()) {
+                write(server, `UPDATE monitor SET ${column} = 'not json' WHERE id = ${ids[index]}`);
+            }
+        });
+        server.outbound.requests.length = 0;
+
+        const reader = await server.connect();
+        await reader.login();
+        const [list] = await reader.next(0, "monitorList");
+        for (const [index, [, name]] of values.entries()) {
+            const listed = record(record(list)[ids[index] ?? 0]);
+            expect([name, listed[name], listed.unreadableSettings]).toEqual([name, null, [name]]);
+        }
+        expect(record(record(list)[usual])).not.toHaveProperty("unreadableSettings");
+
+        // A manual monitor has no use for conditions, so it is checked as usual.
+        const beats = () => server.query("SELECT monitor_id, status, msg FROM heartbeat ORDER BY monitor_id");
+        await until(() => beats().length === ids.length + 1, "a monitor has no heartbeat");
+        const down = (index: number, setting: string) => ({
+            monitor_id: ids[index],
+            status: 0,
+            msg: `Not checked: the stored ${setting} cannot be read. Edit the monitor.`,
+        });
+        expect(beats()).toMatchObject([
+            down(0, "accepted status codes"),
+            down(1, "conditions"),
+            down(2, "Kafka brokers"),
+            down(3, "Kafka SASL options"),
+            down(4, "RabbitMQ nodes"),
+            { status: 1 },
+            { status: 1 },
+        ]);
+        expect(server.outbound.requests.filter(({ url }) => url.includes("monitored.test"))).toEqual([]);
+
+        const [first] = ids;
+        const stored = () => server.query("SELECT * FROM monitor WHERE id = ?", number(first));
+        const before = stored();
+        const { monitor } = record(await reader.request("getMonitor", first));
+        const refusal = {
+            ok: false,
+            msg: "The stored accepted status codes cannot be read. Edit the monitor and set them again.",
+        };
+        expect(await reader.request("editMonitor", { ...record(monitor), name: "Moved" })).toEqual(refusal);
+        expect(stored()).toEqual(before);
+        const repaired = { ...record(monitor), accepted_statuscodes: ["200-299"], active: false };
+        expect(await reader.request("editMonitor", repaired)).toMatchObject({ ok: true });
+        expect(record(await reader.request("getMonitor", first)).monitor).not.toHaveProperty("unreadableSettings");
+        expect(await reader.request("deleteMonitor", ids[1], false)).toMatchObject({ ok: true });
+        expect(await reader.request("add", monitorPayload({ conditions: "text" }))).toEqual({
+            ok: false,
+            msg: "Invalid conditions",
+        });
+    });
+});
+
+test.concurrent("unreadable additional statistics do not stop the login", async () => {
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        const reply = await client.request("add", monitorPayload({ type: "push", pushToken: "token", interval: 3600 }));
+        const id = number(record(reply).monitorID);
+        await fetch(`${server.url}/api/push/token?ping=25`);
+        await server.restart(() =>
+            write(
+                server,
+                ...["minutely", "hourly", "daily"].map((name) => `UPDATE stat_${name} SET extras = 'not json'`)
+            )
+        );
+        const reader = await server.connect();
+        await reader.login();
+        expect(await reader.next(0, "avgPing")).toEqual([String(id), 25]);
+        expect(await reader.next(0, "uptime", ([, period]) => period === 24)).toEqual([String(id), 24, 1]);
+    });
+});
+
+test.concurrent("a recurring maintenance without readable times does not run, until it is edited", async () => {
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        const strategies: Array<Fields> = [
+            { strategy: "recurring-interval" },
+            { strategy: "recurring-weekday", weekdays: [1] },
+            { strategy: "recurring-day-of-month", daysOfMonth: [1] },
+        ];
+        const ids: Array<number> = [];
+        for (const values of [...strategies, ...strategies, { strategy: "manual" }]) {
+            const maintenance = { ...manualMaintenance, ...values };
+            const reply = await client.request("addMaintenance", maintenance, { monitors: [] });
+            ids.push(number(record(reply).maintenanceID));
+        }
+        await server.restart(() =>
+            write(
+                server,
+                `UPDATE maintenance SET start_time = NULL, end_time = NULL, cron = NULL WHERE id <= ${ids[2]}`,
+                `UPDATE maintenance SET end_time = 'not a time' WHERE id > ${ids[2]}`
+            )
+        );
+        const reader = await server.connect();
+        await reader.login();
+        const [list] = await reader.next(0, "maintenanceList");
+        const listed = ids.map((id) => record(record(list)[id]));
+        const broken = { status: "unknown", startError: "Invalid maintenance time", timeslotList: [] };
+        const none = { ...broken, timeRange: [null, null] };
+        const half = { ...broken, timeRange: [{ hours: 10, minutes: 0 }, null] };
+        const running = { status: "under-maintenance", timeRange: [expect.any(Object), { hours: 0, minutes: 0 }] };
+        expect(listed).toMatchObject([none, none, none, half, half, half, running]);
+
+        const [first] = listed;
+        const relations = { monitors: [] };
+        const refused = { ok: false, msg: "Invalid maintenance time" };
+        expect(await reader.request("editMaintenance", first, relations)).toEqual(refused);
+        const repaired = { ...first, timeRange: manualMaintenance.timeRange };
+        expect(await reader.request("editMaintenance", repaired, relations)).toMatchObject({ ok: true });
+        const { maintenance } = record(await reader.request("getMaintenance", ids[0]));
+        expect(maintenance).toMatchObject({ status: "scheduled" });
+        expect(await reader.request("deleteMaintenance", ids[1])).toMatchObject({ ok: true });
+    });
+});
