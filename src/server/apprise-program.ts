@@ -91,7 +91,8 @@ export async function runApprise(args: Array<string>) {
         }
         // A helper that left the group can keep the output open.
         for (const reader of readers) {
-            void reader.cancel();
+            // A stream that has failed refuses, and then there is nothing to give up.
+            reader.cancel().catch(() => {});
         }
     };
     signal.addEventListener("abort", end, { once: true });
@@ -100,7 +101,10 @@ export async function runApprise(args: Array<string>) {
         const exited = program.exited.then((code) => {
             hasExited = true;
             // Now, while the number is still its own: a helper that stays would keep the output open.
-            killGroup(program.pid);
+            // An end has killed the group already, and no process of it can start another after that.
+            if (!wasEnded) {
+                killGroup(program.pid);
+            }
             return code;
         });
         const [code] = await Promise.all([exited, ...readers.map((reader) => readReport(reader, report))]);

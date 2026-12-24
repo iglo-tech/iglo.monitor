@@ -55,11 +55,19 @@ const isRunning = (pid: number) => {
     }
 };
 
+/** A killed process is gone a moment later, or a few on a busy machine. */
+async function expectGone(started: Array<number>) {
+    const deadline = Date.now() + 10_000;
+    while (started.some(isRunning) && Date.now() < deadline) {
+        await Bun.sleep(50);
+    }
+    expect(started.filter(isRunning)).toEqual([]);
+}
+
 async function expectNothingLeft() {
     const started = fs.readFileSync(pids, "utf8").trim().split(" ").map(Number);
     expect(started).toHaveLength(2);
-    await Bun.sleep(100);
-    expect(started.filter(isRunning)).toEqual([]);
+    await expectGone(started);
 }
 
 describe("Apprise", () => {
@@ -107,6 +115,26 @@ describe("Apprise", () => {
         fakeApprise(`sleep 60 >/dev/null 2>&1 & echo "$$ $!" > '${pids}'`);
         expect(await apprise()).toBe("Sent Successfully.");
         await expectNothingLeft();
+    });
+
+    test("helpers that are still being started at the time limit are ended too", async () => {
+        fs.rmSync(pids, { force: true });
+        fakeApprise(`i=0; while [ $i -lt 2000 ]; do sleep 60 & echo $! >> '${pids}'; i=$((i + 1)); done; wait`);
+        setDefaults({ timeout: 2000 });
+        expect(await failureOf(apprise())).toContain("Apprise did not finish in time");
+        const started = fs.readFileSync(pids, "utf8").trim().split("\n").map(Number);
+        expect(started.length).toBeGreaterThan(1);
+        await expectGone(started);
+    });
+
+    test("an output that cannot be given up does not reach the server as an unhandled rejection", async () => {
+        fakeApprise("exit 0");
+        using cancel = spyOn(ReadableStreamDefaultReader.prototype, "cancel").mockImplementation(async () => {
+            throw new TypeError("The stream has failed");
+        });
+        expect(await apprise()).toBe("Sent Successfully.");
+        await Bun.sleep(50);
+        expect(cancel).toHaveBeenCalled();
     });
 
     test("a helper in its own session cannot hold the delivery past the time limit", async () => {
@@ -157,7 +185,9 @@ describe("Apprise", () => {
         fakeApprise(HANGING());
         // Enough for the program to start and write its processes down, also on a busy machine.
         setDefaults({ timeout: 4000 });
+        using kill = spyOn(process, "kill");
         expect(await failureOf(apprise())).toContain("Apprise did not finish in time");
+        expect(kill).toHaveBeenCalledTimes(1);
         await expectNothingLeft();
     });
 
