@@ -109,7 +109,7 @@ log.info("server", "Loading modules");
 log.debug("server", "Importing 2FA Modules");
 
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const server = new IgloMonitorServer(store, settings, config, dataPaths, recordError);
+const server = new IgloMonitorServer(store, settings, config, dataPaths, recordError, appRuntime);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const databaseMaintenance = new DatabaseMaintenanceCoordinator(appRuntime);
 const versionChecker = createVersionChecker(settings, config.pretendUpdateExists);

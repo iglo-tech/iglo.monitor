@@ -13,6 +13,7 @@ src/server/logger.ts
 src/server/time-logger.ts
 src/server/settings.ts
 src/server/notification-error.ts
+src/server/notifications
 src/server/private-text.ts
 src/server/readable-error.ts
 src/server/db-migrations.ts
