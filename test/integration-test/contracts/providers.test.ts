@@ -4,9 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { ContractServer, projectRoot, record, string } from "./harness";
 import type { Client, Fields } from "./harness";
-import type { OutboundRequest } from "./outbound-stub";
 import { monitorPayload } from "./payloads";
-import { httpProviders, otherProviders } from "./providers";
+import { defaultAnswer, notificationOf, shape } from "./provider-recording";
+import { failureAnswers, httpProviders, otherProviders } from "./providers";
 
 setDefaultTimeout(60_000);
 
@@ -32,60 +32,6 @@ const monitor = monitorPayload({
     pushToken,
     interval: 3600,
     notificationIDList: { 1: true },
-});
-
-/** Replaces what is different in every run, but keeps its format visible. */
-function stable(text: string) {
-    return text
-        .replaceAll(/\d{4}-\d\d-\d\dT\d\d(:|%3A)\d\d\1\d\d\.\d{3}Z/g, "<ISO time>")
-        .replaceAll(/\d{4}-\d\d-\d\d( |\+|%20)\d\d(:|%3A)\d\d\2\d\d\.\d{3}/g, "<UTC time>")
-        .replaceAll(/\d{4}-\d\d-\d\d( |\+|%20)\d\d(:|%3A)\d\d\2\d\d/g, "<local time>")
-        .replaceAll(/("duration": ?)\d+(?=, ?"retries")/g, '$1"<duration>"')
-        .replaceAll(/("Downtime Duration", ?"value": ?")\d+s(?=")/g, "$1<duration>")
-        .replace(/(random_id=)\d+/, "$1<random>")
-        .replaceAll(/\b1[789]\d{11}\b/g, "<milliseconds>")
-        .replaceAll(/\b1[789]\d{8}\b/g, (seconds) => {
-            const hours = Math.round((Number(seconds) * 1000 - Date.now()) / 3_600_000);
-            return hours === 0 ? "<seconds>" : `<seconds, ${hours} h off>`;
-        })
-        .replaceAll(/\b20\d{6}\b/g, "<date>")
-        .replace(/(\/send\/m\.room\.message\/).+/, "$1<random>")
-        .replace(/(SignatureNonce=)[\d.e-]+/, "$1<random>")
-        .replace(/("alert_key": ?")(?!1")\w+/, "$1<random>")
-        .replace(/((?:Signature|sign)=)[^&]+/, "$1<signature>")
-        .replaceAll(/iglo\.monitor\/\d+\.\d+\.\d+[\w.-]*/g, "iglo.monitor/<version>");
-}
-
-function readBody({ body, headers }: OutboundRequest) {
-    const boundary = headers["content-type"]?.match(/boundary=(\S+)/)?.[1];
-    if (boundary) {
-        return stable(body.replaceAll(boundary, "<boundary>")).split("\r\n");
-    }
-    const isObject = headers["content-type"]?.includes("json") && /^\s*[[{]/.test(body);
-    const parsed: unknown = isObject ? JSON.parse(stable(body)) : stable(body);
-    return parsed;
-}
-
-function shape(request: OutboundRequest) {
-    const transport = new Set(["accept-encoding", "connection", "host", "proxy-connection", "content-length"]);
-    const random = new Set(["x-nextcloud-talk-bot-random", "x-nextcloud-talk-bot-signature"]);
-    const headers = Object.entries(request.headers)
-        .filter(([name]) => !transport.has(name))
-        .map(([name, value]) => [
-            name,
-            random.has(name) ? "<random>" : stable(value).replace(/boundary=\S+/, "boundary=<boundary>"),
-        ]);
-    return {
-        request: `${request.method} ${stable(request.url)}`,
-        headers: Object.fromEntries(headers),
-        ...(request.body && { body: readBody(request) }),
-    };
-}
-
-const notificationOf = (name: string, config: Fields) => ({
-    name: "Contract",
-    type: name.split("/")[0],
-    ...config,
 });
 
 /** Makes the notification use a provider, and clears the state of the monitor. */
@@ -130,7 +76,7 @@ test("every provider that the frontend offers has a recorded configuration", () 
 describe("the requests for a test message, a down alert and an up alert", () => {
     for (const [name, { config, answer }] of httpProviders) {
         test(name, async () => {
-            server.outbound.respond = answer ?? (() => Response.json({ ok: true, success: true, code: 200 }));
+            server.outbound.respond = answer ?? defaultAnswer;
             const { tested, isDelivered, sent } = await deliver(name, config);
             if (name === "matrix") {
                 // A homeserver drops a message whose transaction ID it has seen.
@@ -148,13 +94,49 @@ describe("the requests for a test message, a down alert and an up alert", () => 
     }
 });
 
-test("a refused request is an error for the test message", async () => {
-    server.outbound.respond = () => new Response("refused by the service", { status: 403 });
-    const replies = await Promise.all(
-        [...httpProviders].map(async ([name, { config }]) => ({ name, reply: await sendTest(name, config) }))
+/** Sends the test message of every provider and returns what the app says about each. */
+const replies = async () =>
+    Object.fromEntries(
+        await Promise.all(
+            [...httpProviders].map(async ([name, { config }]) => [name, record(await sendTest(name, config))] as const)
+        )
     );
-    const refused = { ok: false, msg: expect.stringMatching(/./) };
-    expect(replies).toEqual(replies.map(({ name }) => ({ name, reply: refused })));
+
+describe("the reply to a test message", () => {
+    test("after a delivery", async () => {
+        const messages: Array<[string, unknown]> = [];
+        for (const [name, { config, answer }] of httpProviders) {
+            server.outbound.respond = answer ?? defaultAnswer;
+            messages.push([name, record(await sendTest(name, config)).msg]);
+        }
+        expect(Object.fromEntries(messages)).toMatchSnapshot();
+    });
+
+    test("after a refused request", async () => {
+        server.outbound.respond = () => new Response("refused by the service", { status: 403 });
+        const refused = await replies();
+        expect(Object.keys(refused).filter((name) => refused[name].ok !== false)).toEqual([]);
+        expect(Object.fromEntries(Object.entries(refused).map(([name, { msg }]) => [name, msg]))).toMatchSnapshot();
+    });
+
+    test("after an answer that says nothing", async () => {
+        const failed: Record<string, Array<string>> = {};
+        for (const body of ["", "{}", "[]"]) {
+            server.outbound.respond = () => new Response(body, { headers: { "Content-Type": "application/json" } });
+            const answered = await replies();
+            failed[`body ${JSON.stringify(body)}`] = Object.keys(answered).filter((name) => answered[name].ok !== true);
+        }
+        expect(failed).toMatchSnapshot();
+    });
+
+    test.each(failureAnswers)("after a failure that %s reports with status 200", async (name, body) => {
+        const provider = httpProviders.get(name);
+        if (!provider) {
+            throw new Error(`${name} has no recorded configuration`);
+        }
+        server.outbound.respond = () => (typeof body === "string" ? new Response(body) : Response.json(body));
+        expect(await sendTest(name, provider.config)).toMatchSnapshot();
+    });
 });
 
 /** Encodes the signs that encodeURIComponent keeps as well. */
@@ -200,4 +182,20 @@ describe("signatures", () => {
             createHmac("sha256", "secret").update(`${random}${message}`).digest("hex")
         );
     });
+});
+
+test.each([
+    ["slack", "slackbutton"],
+    ["rocket.chat", "rocketbutton"],
+])("%s moves the address in its old setting %s to the settings of the server", async (name, setting) => {
+    const provider = httpProviders.get(`${name}/minimal`);
+    const primaryBaseURL = async () => record(record(await client.request("getSettings")).data).primaryBaseURL;
+    server.outbound.respond = defaultAnswer;
+    await client.request("setSettings", { primaryBaseURL: "" }, "");
+    await configure(name, { ...provider?.config, [setting]: "https://old.test" });
+    await alert("down");
+    expect(await primaryBaseURL()).toBe("https://old.test");
+    await configure(name, { ...provider?.config, [setting]: "https://other.test" });
+    await alert("down");
+    expect(await primaryBaseURL()).toBe("https://old.test");
 });
