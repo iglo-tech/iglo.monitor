@@ -7,7 +7,7 @@ import { expectedTableColumns } from "@/db/schema/expected-schema";
 import { LATEST_SCHEMA_VERSION } from "@/server/db-migrations";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { setSchemaVersion, startingSchemas, storedVersion } from "./starting-schemas";
+import { connectAndUpgrade, setSchemaVersion, startingSchemas, storedVersion } from "./starting-schemas";
 
 const tables = expectedTableColumns as Record<string, Array<string>>;
 const heartbeatTime = "2025-10-21 12:00:00.000";
@@ -35,7 +35,7 @@ describe.each(Object.entries(startingSchemas))("Starting from %s", (_name, { ver
 
     async function connect() {
         store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-        await store.connect({ sqlitePath: dbPath, templatePath: dbPath, testMode: true });
+        await connectAndUpgrade(store, dbPath);
     }
 
     beforeAll(async () => {

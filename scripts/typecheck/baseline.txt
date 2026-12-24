@@ -140,7 +140,6 @@ src/server/bun-websocket-server.ts	0	nocheck
 src/server/check-version.ts	0	nocheck
 src/server/client-room.ts	2
 src/server/client.ts	0	nocheck
-src/server/database.ts	0	nocheck
 src/server/docker.ts	0	nocheck
 src/server/encoding.ts	0	nocheck
 src/server/hash.ts	2
