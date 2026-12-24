@@ -30,6 +30,11 @@ async function addBrowser(client: Client) {
     return number(record(await client.request("addRemoteBrowser", browser, null)).id);
 }
 
+async function addProxy(client: Client) {
+    const proxy = { protocol: "http", host: "proxy.test", port: 8080, auth: false, active: true };
+    return number(record(await client.request("addProxy", proxy, null)).id);
+}
+
 async function add(client: Client, values: Fields) {
     const reply = record(await client.request("add", values));
     expect(reply).toMatchObject({ ok: true });
@@ -97,6 +102,34 @@ test("a monitor cannot be saved with a remote browser without an owner, which no
         expect(await admin.request("add", values)).toEqual(refused("Remote browser not found"));
         expect(await admin.request("editMonitor", { ...values, id: own })).toEqual(refused("Remote browser not found"));
     }
+    expect(rows()).toEqual(stored);
+});
+
+const noProxy = refused("Assigned proxy is unavailable for this monitor");
+
+test("a monitor cannot be saved with a proxy that is missing or of another account", async () => {
+    const adminProxy = await addProxy(admin);
+    const own = await add(other, push({ proxyId: await addProxy(other) }));
+    const missing = number(server.row("SELECT seq FROM sqlite_sequence WHERE name = 'proxy'")?.seq) + 1;
+    const stored = rows();
+    for (const proxyId of [adminProxy, String(adminProxy), missing]) {
+        for (const values of [push({ proxyId }), monitorPayload({ proxyId })]) {
+            expect(await other.request("add", values)).toEqual(noProxy);
+            expect(await other.request("editMonitor", { ...values, id: own })).toEqual(noProxy);
+        }
+    }
+    expect(rows()).toEqual(stored);
+    expect(await other.request("editMonitor", push({ id: own, proxyId: null }))).toMatchObject({ ok: true });
+});
+
+test("a proxy whose owner is gone can be saved, but not for a monitor that would use it", async () => {
+    const proxyId = await addProxy(admin);
+    write("UPDATE proxy SET user_id = 999 WHERE id = ?", proxyId);
+    const id = await add(admin, push({ proxyId }));
+    expect(server.row("SELECT proxy_id FROM monitor WHERE id = ?", id)).toEqual({ proxy_id: proxyId });
+    const stored = rows();
+    expect(await admin.request("add", monitorPayload({ proxyId }))).toEqual(noProxy);
+    expect(await admin.request("editMonitor", monitorPayload({ id, proxyId }))).toEqual(noProxy);
     expect(rows()).toEqual(stored);
 });
 

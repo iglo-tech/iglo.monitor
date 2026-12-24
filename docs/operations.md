@@ -63,6 +63,10 @@ The following applies to all notification providers that send over HTTP, not onl
 
 Errors from HTTP requests omit credentials, query strings, and fragments from URLs. Notification errors also omit the path, because it often contains a token. Monitor errors keep the path. Messages stored by earlier versions are not changed.
 
+## Proxies of monitors
+
+`NO_PROXY` in the environment of the server also applies to a proxy that is set on a monitor: a host that is listed there is checked directly. Leave the host out of `NO_PROXY` to check it through the proxy of the monitor.
+
 ## Maintenance
 
 Open **Maintenance** from the profile menu to create a maintenance window. Choose the affected monitors, schedule, duration, and timezone. Maintenance windows can be paused, edited, or deleted from the same screen.
