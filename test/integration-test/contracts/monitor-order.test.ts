@@ -280,13 +280,17 @@ test.each(["pauseMonitor", "resumeMonitor", "deleteMonitor", "editMonitor"])(
     }
 );
 
-// JavaScript rounds the first of these IDs to the second, which is the ID of another monitor.
-const unsafeIDs = ["9007199254740993", "9007199254740992"];
-
-const [unsafeID, neighbourID] = unsafeIDs;
+// JavaScript rounds the first ID of each pair to the second, which is the ID of another monitor.
+const tooHigh = ["9007199254740993", "9007199254740992"] as const;
+const tooLow = ["-9007199254740993", "-9007199254740992"] as const;
 
 /** Stores a group with the first unsafe ID, as an import could, and an unrelated monitor with the second. */
-async function withUnsafeMonitors(parent: number | null, work: () => Promise<void>) {
+async function withUnsafeMonitors(
+    unsafeIDs: typeof tooHigh | typeof tooLow,
+    parent: number | null,
+    work: () => Promise<void>
+) {
+    const [unsafeID, neighbourID] = unsafeIDs;
     const [{ seq }] = server.query("SELECT seq FROM sqlite_sequence WHERE name = 'monitor'");
     const columns = "id, name, type, active, user_id, parent";
     try {
@@ -331,24 +335,37 @@ test.each(["pauseMonitor", "resumeMonitor", "deleteMonitor", "editMonitor", "cle
         const text = String(id);
         const odd = [`0${text}`, `${text}abc`, `${text}.0`, ` ${text}`, `+${text}`, "", null, id + 0.5, 1.5];
         const refused = async () => {
-            for (const sent of [...unsafeIDs, Number(neighbourID), ...odd, 0, -id, true, [id]]) {
+            for (const sent of [
+                ...tooHigh,
+                ...tooLow,
+                Number(tooHigh[1]),
+                Number(tooLow[1]),
+                ...odd,
+                0,
+                -id,
+                true,
+                [id],
+            ]) {
                 const change = event === "editMonitor" ? payload("/ok", { id: sent, name: "Changed" }) : sent;
                 const rest = event === "deleteMonitor" ? [true] : [];
                 const reply = await client.request(event, change, ...rest);
                 expect([sent, reply]).toEqual([sent, { ok: false, msg: "Invalid monitor ID." }]);
             }
         };
-        await withUnsafeMonitors(null, () => expectUnchanged(refused));
+        await withUnsafeMonitors(tooHigh, null, () => expectUnchanged(refused));
+        await withUnsafeMonitors(tooLow, null, () => expectUnchanged(refused));
     }
 );
 
 test.each([
-    { depth: 0, hasChild: false },
-    { depth: 1, hasChild: false },
-    { depth: 2, hasChild: false },
-    { depth: 0, hasChild: true },
-    { depth: 1, hasChild: true },
-])("a group is not deleted with a monitor whose ID is not safe: %p", async ({ depth, hasChild }) => {
+    { ids: tooHigh, depth: 0, hasChild: false },
+    { ids: tooHigh, depth: 1, hasChild: false },
+    { ids: tooHigh, depth: 2, hasChild: false },
+    { ids: tooHigh, depth: 0, hasChild: true },
+    { ids: tooHigh, depth: 1, hasChild: true },
+    { ids: tooLow, depth: 0, hasChild: false },
+    { ids: tooLow, depth: 1, hasChild: false },
+])("a group is not deleted with a monitor whose ID is not safe: %p", async ({ ids, depth, hasChild }) => {
     const values = { type: "group", active: false };
     const group = await add("", { ...values, name: "Group" });
     // It has the lowest ID, so it would be the first to go.
@@ -358,23 +375,24 @@ test.each([
         parent = await add("", { ...values, name: `Level ${level}`, parent });
     }
     const child = await add("", { type: "manual", active: false });
-    await withUnsafeMonitors(parent, async () => {
+    await withUnsafeMonitors(ids, parent, async () => {
         if (hasChild) {
-            write(`UPDATE monitor SET parent = ${unsafeID} WHERE id = ${child}`);
+            write(`UPDATE monitor SET parent = ${ids[0]} WHERE id = ${child}`);
         }
         await expectUnchanged(async () => {
             expect(await client.request("deleteMonitor", group, true)).toEqual({
                 ok: false,
-                msg: "A monitor in this group has an ID above 9007199254740991 and cannot be deleted.",
+                msg: "A monitor in this group has an ID outside 1 to 9007199254740991 and cannot be deleted.",
             });
         });
     });
 });
 
-test("a group is deleted without its monitors, also if one has an ID that is not safe", async () => {
+test.each([[tooHigh], [tooLow]])("a group is deleted without its monitors, also if one is %p", async (ids) => {
+    const [unsafeID] = ids;
     const group = await add("", { type: "group", active: false, name: "Group" });
     const child = await add("", { type: "manual", active: false });
-    await withUnsafeMonitors(group, async () => {
+    await withUnsafeMonitors(ids, group, async () => {
         write(`UPDATE monitor SET parent = ${unsafeID} WHERE id = ${child}`);
         const kept = monitorRows()
             .filter(({ id }) => id !== String(group))

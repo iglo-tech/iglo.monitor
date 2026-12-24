@@ -51,8 +51,8 @@ async function checkParent(store: Pick<SQLiteTransaction, "getCell">, monitorID:
 }
 
 /**
- * Refuses to delete a group with its monitors if one of them has an ID that JavaScript would round to that of another
- * monitor. An imported database can hold such an ID, so SQLite has to compare it.
+ * Refuses to delete a group with its monitors if one of them has an ID that `readMonitorID` refuses. An imported
+ * database can hold such an ID, and JavaScript could round it to that of another monitor, so SQLite has to compare it.
  */
 export async function checkDescendantIDs(store: Pick<SQLiteStore, "getCell">, groupID: number) {
     const unsafe = await store.getCell(
@@ -61,11 +61,13 @@ export async function checkDescendantIDs(store: Pick<SQLiteStore, "getCell">, gr
             UNION
             SELECT monitor.id FROM monitor JOIN descendant ON monitor.parent = descendant.id
         )
-        SELECT 1 FROM descendant WHERE id > ${Number.MAX_SAFE_INTEGER}`,
+        SELECT 1 FROM descendant WHERE id NOT BETWEEN 1 AND ${Number.MAX_SAFE_INTEGER}`,
         [groupID]
     );
     if (unsafe) {
-        throw new Error(`A monitor in this group has an ID above ${Number.MAX_SAFE_INTEGER} and cannot be deleted.`);
+        throw new Error(
+            `A monitor in this group has an ID outside 1 to ${Number.MAX_SAFE_INTEGER} and cannot be deleted.`
+        );
     }
 }
 
