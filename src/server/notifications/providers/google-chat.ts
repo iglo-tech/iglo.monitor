@@ -46,17 +46,20 @@ export default defineProvider(
                 ? { text: yield* renderTemplate(String(settings.googleChatTemplate), message) }
                 : yield* cardOf(message);
 
-        let tries = Math.min(Number(settings.googleChatMaxRetries || 1), MAX_TRIES);
-        while (tries > 0) {
+        // The API of the server accepts every value, also a negative number or a text.
+        const configured = Math.ceil(Number(settings.googleChatMaxRetries));
+        let tries = Math.min(Math.max(configured || 1, 1), MAX_TRIES);
+        let isRefused = true;
+        while (isRefused) {
             tries--;
             const { status } = yield* http.post(settings.googleChatWebhookURL, body, {
                 // The last try fails with every other status than 2xx.
-                ...(tries !== 0 && { isAccepted: (code: number) => code === TOO_MANY_REQUESTS }),
+                ...(tries > 0 && { isAccepted: (code: number) => code === TOO_MANY_REQUESTS }),
             });
-            if (status !== TOO_MANY_REQUESTS) {
-                return "Sent Successfully.";
+            isRefused = status === TOO_MANY_REQUESTS;
+            if (isRefused) {
+                yield* Effect.sleep(yield* Random.nextBetween(60_000, 180_000));
             }
-            yield* Effect.sleep(yield* Random.nextBetween(60_000, 180_000));
         }
         return "Sent Successfully.";
     })

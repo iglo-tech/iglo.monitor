@@ -38,3 +38,27 @@ test("a delivery is repeated after status 429 only", async () => {
     expect(requests).toBe(3);
     expect(delays).toHaveLength(2);
 });
+
+test.each([-1, 0.5, "text", {}, 0, null])(
+    "a message is sent once with %p tries, and a refusal is an error",
+    async (tries) => {
+        let requests = 0;
+        using server = Bun.serve({
+            port: 0,
+            fetch: () => {
+                requests++;
+                return new Response("", { status: 429 });
+            },
+        });
+        const notification = {
+            type: "GoogleChat",
+            googleChatWebhookURL: `http://127.0.0.1:${server.port}/`,
+            googleChatMaxRetries: tries,
+        };
+        const failure: unknown = await sendNotification(registry, notification, "text").catch(
+            (error: unknown) => error
+        );
+        expect(String(failure)).toContain("HTTP 429");
+        expect(requests).toBe(1);
+    }
+);
