@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 
@@ -37,7 +38,7 @@ class VKTeams extends NotificationProvider {
             const config = this.getAxiosConfigWithProxy({});
             const response = await httpClient.get(`${baseUrl}/bot/v1/messages/sendText?${params}`, config);
             if (response.data?.ok === false) {
-                throw new Error(`VKTeams API returned error: ${response.data.description}`);
+                throw new DeliveryError("VKTeams API returned an error", response.data);
             }
 
             return okMsg;

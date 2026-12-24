@@ -28,6 +28,18 @@ exports[`HTTP monitors send what the monitor describes 1`] = `
   ],
   [
     {
+      "body": "{"a":1}",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/vnd.api+json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "method": "POST",
+      "url": "http://target.test/page",
+    },
+  ],
+  [
+    {
       "body": "a=1&b=2",
       "headers": {
         "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",

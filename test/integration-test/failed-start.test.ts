@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { createDataDirectory, freePort, startServer } from "@/../test/integration-test/server-process";
+import { createDataDirectory, startServer } from "@/../test/integration-test/server-process";
 
 const reason = "HTTPS needs a file path in both --ssl-key and --ssl-cert (or their environment variables).";
 
@@ -16,9 +16,8 @@ const expectInOrder = (text: string, parts: Array<string>) => {
 
 test.concurrent("a configuration error stops the server and ends with one line that says why", async () => {
     const { directory } = createDataDirectory();
-    await using server = startServer(directory, freePort(), {
+    await using server = startServer(directory, {
         args: ["--ssl-key=key.pem"],
-        env: { IGLO_MONITOR_LOG_FORMAT: undefined, IGLO_MONITOR_HIDE_LOG: undefined },
     });
 
     expect(await server.exit()).toBe(1);
@@ -32,9 +31,9 @@ test.concurrent("a configuration error stops the server and ends with one line t
 
 test.concurrent("in the JSON format that line is JSON as well", async () => {
     const { directory } = createDataDirectory();
-    await using server = startServer(directory, freePort(), {
+    await using server = startServer(directory, {
         args: ["--ssl-key=key.pem"],
-        env: { IGLO_MONITOR_LOG_FORMAT: "json", IGLO_MONITOR_HIDE_LOG: undefined },
+        env: { IGLO_MONITOR_LOG_FORMAT: "json" },
     });
 
     expect(await server.exit()).toBe(1);
@@ -48,9 +47,8 @@ test.concurrent("the details are printed when the data directory is the problem"
     const { directory } = createDataDirectory();
     const file = path.join(directory, "a-file");
     fs.writeFileSync(file, "");
-    await using server = startServer(directory, freePort(), {
+    await using server = startServer(directory, {
         dataDirectory: path.join(file, "data"),
-        env: { IGLO_MONITOR_LOG_FORMAT: undefined, IGLO_MONITOR_HIDE_LOG: undefined },
     });
 
     expect(await server.exit()).toBe(1);

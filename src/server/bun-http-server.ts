@@ -9,7 +9,7 @@ import { log } from "@/server/logger";
 import { printServerUrls } from "@/server/server-urls";
 import Database from "@/server/database";
 import type { DataPaths } from "@/server/services/data-directory";
-import type { SQLiteStoreContract } from "@/server/db-migrations";
+import type { SQLiteStoreContract } from "@/server/sqlite-store";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { initBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { handleApiRequest } from "@/server/routers/api-router";
@@ -91,7 +91,9 @@ async function reloadRuntimeAfterSnapshot(
     const monitors = await store.find("monitor", " active = 1 ");
     for (const monitor of monitors) {
         server.monitorList[monitor.id] = monitor;
-        await monitor.start(server.io, heartbeatData, server, (operation) => databaseMaintenance.run(operation));
+        await monitor.start(server.io, heartbeatData, server, (signal, operation) =>
+            databaseMaintenance.runUnlessAborted(signal, operation)
+        );
     }
     await initBackgroundJobs(store, databaseMaintenance, await server.getTimezone(), appRuntime, backgroundJobs);
 }
@@ -107,7 +109,9 @@ function createSnapshotMonitorRuntime(server, heartbeatData, databaseMaintenance
         async reload() {
             await Promise.all(
                 runningMonitors.map((monitor) =>
-                    monitor.start(server.io, heartbeatData, server, (operation) => databaseMaintenance.run(operation))
+                    monitor.start(server.io, heartbeatData, server, (signal, operation) =>
+                        databaseMaintenance.runUnlessAborted(signal, operation)
+                    )
                 )
             );
             runningMonitors = [];
@@ -637,7 +641,7 @@ function listenWithBunServe({
     });
 
     server.bunHttpServer = bunServer;
-    printServerUrls("server", port, hostname, tls !== undefined);
+    printServerUrls("server", bunServer.port, hostname, tls !== undefined);
     return bunServer;
 }
 

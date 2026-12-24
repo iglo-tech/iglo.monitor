@@ -1,9 +1,24 @@
 // @ts-nocheck
 
+import { CheckError, checkError } from "@/server/connection-error";
+import { parseJsonSetting } from "@/server/json-setting";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import { MongoClient } from "mongodb";
 import { evaluateJsonata } from "@/server/json-query";
+
+/** The driver repeats parts of a connection string that it cannot read, so its error is replaced. */
+function createClient(connectionString, options) {
+    try {
+        return new MongoClient(connectionString, options);
+    } catch {
+        throw new CheckError(
+            "The connection string is not valid. It must have the form mongodb://user:password@host:port/database, " +
+                "or mongodb+srv:// without a port, with supported options only. " +
+                "Special characters in the user name and password must be percent-encoded."
+        );
+    }
+}
 
 class MongodbMonitorType extends MonitorType {
     name = "mongodb";
@@ -14,7 +29,7 @@ class MongodbMonitorType extends MonitorType {
     async check(monitor, heartbeat, _server) {
         let command = { ping: 1 };
         if (monitor.databaseQuery) {
-            command = JSON.parse(monitor.databaseQuery);
+            command = parseJsonSetting(monitor.databaseQuery);
         }
 
         let result = await this.runMongodbCommand(
@@ -24,7 +39,7 @@ class MongodbMonitorType extends MonitorType {
         );
 
         if (result["ok"] !== 1) {
-            throw new Error("MongoDB command failed");
+            throw new CheckError("MongoDB command failed");
         } else {
             heartbeat.msg = "Command executed successfully";
         }
@@ -34,7 +49,7 @@ class MongodbMonitorType extends MonitorType {
             if (result) {
                 heartbeat.msg = "Command executed successfully and the jsonata expression produces a result.";
             } else {
-                throw new Error("Queried value not found.");
+                throw new CheckError("Queried value not found.");
             }
         }
 
@@ -42,11 +57,7 @@ class MongodbMonitorType extends MonitorType {
             if (result.toString() === monitor.expectedValue) {
                 heartbeat.msg = "Command executed successfully and expected value was found";
             } else {
-                throw new Error(
-                    "Query executed, but value is not equal to expected value, value was: [" +
-                        JSON.stringify(result) +
-                        "]"
-                );
+                throw checkError`Query executed, but value is not equal to expected value, value was: [${JSON.stringify(result)}]`;
             }
         }
 
@@ -62,7 +73,7 @@ class MongodbMonitorType extends MonitorType {
      */
     async runMongodbCommand(connectionString, command, timeout) {
         const deadline = Date.now() + timeout;
-        const client = new MongoClient(connectionString, {
+        const client = createClient(connectionString, {
             connectTimeoutMS: timeout,
             serverSelectionTimeoutMS: timeout,
             socketTimeoutMS: timeout,
@@ -71,7 +82,7 @@ class MongodbMonitorType extends MonitorType {
             await client.connect();
             const remaining = deadline - Date.now();
             if (remaining <= 0) {
-                throw new Error("MongoDB monitor timed out");
+                throw new CheckError("MongoDB monitor timed out");
             }
             return await client.db().command(command, {
                 maxTimeMS: remaining,

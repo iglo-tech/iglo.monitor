@@ -48,7 +48,7 @@ class SMSIR extends NotificationProvider {
             }
 
             // Run multiple network requests at once
-            const requestPromises = formattedMobiles.map((mobile) => {
+            const requestPromises = formattedMobiles.map((mobile) =>
                 httpClient.post(
                     url,
                     {
@@ -62,10 +62,14 @@ class SMSIR extends NotificationProvider {
                         ],
                     },
                     config
-                );
-            });
+                )
+            );
 
-            await Promise.all(requestPromises);
+            const results = await Promise.allSettled(requestPromises);
+            const failure = results.find(({ status }) => status === "rejected");
+            if (failure) {
+                throw failure.reason;
+            }
 
             return okMsg;
         } catch (error) {

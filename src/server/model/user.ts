@@ -21,16 +21,32 @@ class User extends SQLiteModel {
     }
 
     /**
-     * Reset this users password
-     * @param {string} newPassword Users new password
-     * @returns {Promise<void>}
+     * Store a new password hash, but only while the expected one is still stored
+     * @param {number} userID ID of user to update
+     * @param {string} currentHash Hash that the caller has checked the password against
+     * @param {string} newHash Hash to store
+     * @returns {Promise<boolean>} Whether the new hash was stored
      */
-    async resetPassword(store, newPassword) {
+    static async replacePassword(store, userID, currentHash, newHash): Promise<boolean> {
+        const replaced = await store.getRow(
+            "UPDATE `user` SET password = ? WHERE id = ? AND password = ? RETURNING id",
+            [newHash, userID, currentHash]
+        );
+        return !!replaced;
+    }
+
+    /**
+     * Change this user's password, unless the stored one changed since this user was read
+     * @param {string} newPassword Users new password
+     * @returns {Promise<boolean>} Whether the new password was stored
+     */
+    async changePassword(store, newPassword): Promise<boolean> {
         const hashedPassword = await passwordHash.generate(newPassword);
-
-        await store.exec("UPDATE `user` SET password = ? WHERE id = ? ", [hashedPassword, this.id]);
-
-        this.password = hashedPassword;
+        const changed = await User.replacePassword(store, this.id, this.password, hashedPassword);
+        if (changed) {
+            this.password = hashedPassword;
+        }
+        return changed;
     }
 
     /**

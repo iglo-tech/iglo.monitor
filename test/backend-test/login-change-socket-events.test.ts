@@ -1,0 +1,206 @@
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { unusedDataPaths } from "@/../test/app-config";
+import { RealBrowserMonitorType } from "@/server/monitor-types/real-browser-monitor-type";
+import passwordHash from "@/server/password-hash";
+import { RemoteBrowser } from "@/server/remote-browser";
+import { apiKeySocketHandler } from "@/server/socket-handlers/api-key-socket-handler";
+import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
+import { remoteBrowserSocketHandler } from "@/server/socket-handlers/remote-browser-socket-handler";
+import { accounts, createSocketHandlers, interruptions } from "@/../test/backend-test/socket-handler-harness";
+import type { Client } from "@/../test/backend-test/socket-handler-harness";
+
+const { admin, other } = accounts;
+const adminMonitor = 1;
+const otherMonitor = 2;
+
+let handlers: Awaited<ReturnType<typeof createSocketHandlers>>;
+let client: Client;
+
+const heartbeatsOf = (monitorID: number) =>
+    handlers.store.getCell("SELECT COUNT(*) FROM heartbeat WHERE monitor_id = ?", [monitorID]);
+const heartbeatLists = ({ received }: Client) =>
+    received.filter((message) => message.includes('"heartbeatList"')).length;
+
+beforeEach(async () => {
+    handlers = await createSocketHandlers();
+    client = await handlers.connect();
+    expect(await client.loginAs(admin)).toEqual({ ok: true });
+});
+
+afterEach(() => handlers.dispose());
+
+describe("clearing the history", () => {
+    let running: Set<number>;
+    let onStop: () => Promise<void>;
+    let onRestart: () => Promise<void>;
+
+    beforeEach(async () => {
+        const { store, server, realtime, heartbeatData } = handlers;
+        running = new Set([adminMonitor, otherMonitor]);
+        onStop = async () => {};
+        onRestart = async () => {};
+
+        const monitorList: Parameters<typeof clearSocketHandler>[3]["monitorList"] = {};
+        for (const [id, owner] of [
+            [adminMonitor, admin],
+            [otherMonitor, other],
+        ] as const) {
+            await store.exec("INSERT INTO monitor (id, name, user_id) VALUES (?, ?, ?)", [
+                id,
+                owner.username,
+                owner.id,
+            ]);
+            await store.exec(
+                "INSERT INTO heartbeat (monitor_id, status, msg, time) VALUES (?, 1, 'up', '2026-01-01 00:00:00')",
+                [id]
+            );
+            monitorList[id] = {
+                id,
+                user_id: owner.id,
+                active: 1,
+                async stop() {
+                    running.delete(id);
+                    await onStop();
+                },
+            };
+        }
+        Object.assign(server, { monitorList });
+
+        clearSocketHandler(client.socket, heartbeatData, realtime, { monitorList }, async (userID, monitorID) => {
+            // The same check as in the restart of the server.
+            if (!(await store.getCell("SELECT 1 FROM monitor WHERE id = ? AND user_id = ?", [monitorID, userID]))) {
+                throw new Error("You do not own this monitor.");
+            }
+            running.add(monitorID);
+            await onRestart();
+        });
+    });
+
+    const events: Array<[string, Array<unknown>]> = [
+        ["clearHeartbeats", [adminMonitor]],
+        ["clearStatistics", []],
+    ];
+
+    describe.each(events)("%s", (event, args) => {
+        test.each(interruptions)(
+            "after %s only clears the first account and restarts its monitor",
+            async (_name, act) => {
+                onStop = async () => {
+                    await act(client);
+                };
+
+                const reply = await client.request(event, ...args);
+                expect({
+                    reply,
+                    running,
+                    heartbeats: [await heartbeatsOf(adminMonitor), await heartbeatsOf(otherMonitor)],
+                }).toEqual({ reply: { ok: true }, running: new Set([adminMonitor, otherMonitor]), heartbeats: [0, 1] });
+            }
+        );
+    });
+
+    test.each(interruptions)("after %s the cleared list only goes to the first account", async (_name, act) => {
+        const adminTab = await handlers.connect();
+        const otherTab = await handlers.connect();
+        await adminTab.loginAs(admin);
+        await otherTab.loginAs(other);
+        adminTab.received.length = 0;
+        otherTab.received.length = 0;
+        onRestart = async () => {
+            await act(client);
+        };
+
+        expect(await client.request("clearHeartbeats", adminMonitor)).toEqual({ ok: true });
+        expect({ admin: heartbeatLists(adminTab), other: heartbeatLists(otherTab) }).toEqual({ admin: 1, other: 0 });
+    });
+});
+
+describe("remote browsers", () => {
+    const remoteBrowser = { name: "browser", url: "ws://127.0.0.1:1" };
+    let connections: Map<string, object>;
+    let id: number;
+
+    beforeEach(async () => {
+        const { store, settings, server, realtime } = handlers;
+        ({ id } = await RemoteBrowser.save(store, remoteBrowser, null, admin.id));
+        const key = `remote:${admin.id}:${id}:${remoteBrowser.url}`;
+        connections = new Map();
+        connections.set(key, {
+            owners: connections,
+            key,
+            abortController: new AbortController(),
+            acquiredProcesses: new Set(),
+            acquisition: Promise.resolve(),
+        });
+        const browsers = Object.assign(
+            new RealBrowserMonitorType(store, settings, {
+                allowAnyExecutable: false,
+                installChromium: false,
+                searchPath: "",
+                screenshotDir: unusedDataPaths.screenshotDir,
+            }),
+            { browserOwners: connections }
+        );
+        spyOn(server, "getLoadedMonitorType").mockReturnValue(browsers);
+        remoteBrowserSocketHandler(client.socket, store, realtime, server);
+    });
+
+    test.each(interruptions)("an edit closes the old connection after %s", async (_name, act) => {
+        const { save } = RemoteBrowser;
+        const saved = spyOn(RemoteBrowser, "save").mockImplementationOnce(async (...args) => {
+            const model: { id: number } = await save(...args);
+            await act(client);
+            return model;
+        });
+        try {
+            const changed = { ...remoteBrowser, url: "ws://127.0.0.1:2" };
+            expect(await client.request("addRemoteBrowser", changed, id)).toMatchObject({ ok: true });
+        } finally {
+            saved.mockRestore();
+        }
+        expect(connections.size).toBe(0);
+    });
+
+    test.each(interruptions)("a deletion closes the connection after %s", async (_name, act) => {
+        const { delete: remove } = RemoteBrowser;
+        const deleted = spyOn(RemoteBrowser, "delete").mockImplementationOnce(async (...args) => {
+            await remove(...args);
+            await act(client);
+        });
+        try {
+            expect(await client.request("deleteRemoteBrowser", id)).toMatchObject({ ok: true });
+        } finally {
+            deleted.mockRestore();
+        }
+        expect(connections.size).toBe(0);
+    });
+});
+
+const endings: typeof interruptions = [
+    ...interruptions,
+    [
+        "a closed connection",
+        async (closing) => {
+            closing.close();
+            return {};
+        },
+    ],
+];
+
+test.each(endings)("no API key is created after %s", async (_name, act) => {
+    const { store, realtime } = handlers;
+    apiKeySocketHandler(client.socket, store, realtime);
+    const { generate } = passwordHash;
+    const hashed = spyOn(passwordHash, "generate").mockImplementationOnce(async (plain) => {
+        const hash = await generate(plain);
+        await act(client);
+        return hash;
+    });
+    try {
+        const reply = await client.request("addAPIKey", { name: "key", active: true, expires: null });
+        expect(await store.getCell("SELECT COUNT(*) FROM api_key")).toBe(0);
+        expect(reply).toEqual({ ok: false, msg: "You are not logged in." });
+    } finally {
+        hashed.mockRestore();
+    }
+});

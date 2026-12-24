@@ -4,7 +4,7 @@ import { defaultAppConfig } from "@/../test/app-config";
 import { dataPathsIn } from "@/server/services/data-directory";
 import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import dayjs from "dayjs";
-import timezone from "dayjs/plugin/timezone";
+import timezone from "@/modules/dayjs/plugin/timezone";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

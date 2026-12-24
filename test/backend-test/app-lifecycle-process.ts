@@ -17,7 +17,7 @@ const service = Layer.effectDiscard(
                 yield* Effect.sleep(1500);
             }
             if (disposal === "failing") {
-                yield* Effect.die(new Error("disposal failed"));
+                return yield* Effect.die(new Error("disposal failed"));
             }
             console.log("disposed");
         })

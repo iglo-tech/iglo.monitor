@@ -1,7 +1,7 @@
 // @ts-nocheck
 
 import fs from "fs";
-import type { SQLiteStoreContract } from "@/server/db-migrations";
+import type { SQLiteStoreContract } from "@/server/sqlite-store";
 import type { DataPaths } from "@/server/services/data-directory";
 
 type DatabasePaths = Pick<DataPaths, "dataDir" | "sqlitePath">;

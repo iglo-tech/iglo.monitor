@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 
@@ -51,8 +52,17 @@ class Webhook extends NotificationProvider {
                         ...JSON.parse(notification.webhookAdditionalHeaders),
                     };
                 } catch (err) {
-                    throw new Error("Additional Headers is not a valid JSON");
+                    throw new DeliveryError("Additional Headers is not a valid JSON");
                 }
+            }
+
+            // The HTTP client serializes an object only for its own content type.
+            const isJson = !["form-data", "custom"].includes(notification.webhookContentType);
+            const hasContentType = Object.entries(config.headers).some(
+                ([name, value]) => name.toLowerCase() === "content-type" && value
+            );
+            if (isJson && hasContentType) {
+                data = JSON.stringify(data);
             }
 
             config = this.getAxiosConfigWithProxy(config);

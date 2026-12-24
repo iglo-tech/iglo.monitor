@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { createHmac } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { ContractServer, projectRoot, record, string, until } from "./harness";
+import { ContractServer, projectRoot, record, string } from "./harness";
 import type { Client, Fields } from "./harness";
 import type { OutboundRequest } from "./outbound-stub";
 import { monitorPayload } from "./payloads";
@@ -107,21 +107,15 @@ async function deliver(name: string, config: Fields) {
     await configure(name, config);
     const { requests } = server.outbound;
     requests.length = 0;
-    // Bug #239: SMSIR replies before it sends. The fix makes this wait unnecessary.
-    const taken = async () => {
-        if (name === "smsir") {
-            await until(() => requests.length > 0, "SMSIR did not send");
-        }
-        return requests.splice(0);
-    };
+    const taken = () => requests.splice(0);
     const tested = await sendTest(name, config);
-    const test = await taken();
+    const test = taken();
     const before = lastDelivery();
     await alert("down");
     const isDelivered = lastDelivery() !== before;
-    const down = await taken();
+    const down = taken();
     await alert("up");
-    const up = await taken();
+    const up = taken();
     return { tested, isDelivered, sent: { test, down, up } };
 }
 
@@ -160,13 +154,7 @@ test("a refused request is an error for the test message", async () => {
         [...httpProviders].map(async ([name, { config }]) => ({ name, reply: await sendTest(name, config) }))
     );
     const refused = { ok: false, msg: expect.stringMatching(/./) };
-    // Bug #239: SMSIR does not wait for the answer. The fix makes its reply the same as the others.
-    expect(replies).toEqual(
-        replies.map(({ name }) => ({
-            name,
-            reply: name === "smsir" ? { ok: true, msg: "Sent Successfully." } : refused,
-        }))
-    );
+    expect(replies).toEqual(replies.map(({ name }) => ({ name, reply: refused })));
 });
 
 /** Encodes the signs that encodeURIComponent keeps as well. */

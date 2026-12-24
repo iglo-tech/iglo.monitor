@@ -1,0 +1,203 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import dayjs from "dayjs";
+import timezone from "dayjs/plugin/timezone";
+import utc from "dayjs/plugin/utc";
+import { getEventListeners } from "node:events";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { defaultAppConfig } from "@/../test/app-config";
+import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
+import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
+import { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import type Monitor from "@/server/model/monitor";
+import { clearWithStoppedMonitors } from "@/server/monitor-clear";
+import { dataPathsIn } from "@/server/services/data-directory";
+import { Settings } from "@/server/settings";
+import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
+import type { SQLiteModel } from "@/server/sqlite-model";
+import { SQLiteStore } from "@/server/sqlite-store";
+
+dayjs.extend(utc);
+dayjs.extend(timezone);
+
+// Bug #308 blocked the server for good, so a regression must fail the test instead of stopping the gate.
+const TIME_LIMIT = 5000;
+
+let directory: string;
+let store: SQLiteStore;
+let settings: Settings;
+let server: IgloMonitorServer;
+let data: HeartbeatDataPlane;
+let gate: DatabaseMaintenanceCoordinator;
+let monitors: Array<Monitor>;
+
+beforeEach(async () => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-gate-"));
+    store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    await store.connect({
+        sqlitePath: path.join(directory, "kuma.db"),
+        templatePath: path.join(process.cwd(), "out/kuma.db"),
+        testMode: true,
+    });
+    await store.exec("INSERT INTO user (id, username, active) VALUES (1, 'first', 1), (2, 'second', 1)");
+    settings = new Settings(store);
+    server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));
+    data = new HeartbeatDataPlane(store);
+    gate = new DatabaseMaintenanceCoordinator();
+    monitors = [];
+});
+
+afterEach(async () => {
+    await Promise.race([Promise.all(monitors.map((monitor) => monitor.stop())), Bun.sleep(500)]);
+    settings.stopCacheCleaner();
+    await store.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+});
+
+const isMonitor = (model: SQLiteModel | null): model is Monitor => model !== null && "start" in model;
+
+/** Starts a monitor, and returns when its first check asks to store its result. */
+async function startUntilGate(id: number) {
+    const monitor = await store.load("monitor", id);
+    if (!isMonitor(monitor)) {
+        throw new Error(`Monitor ${id} is missing`);
+    }
+    monitors.push(monitor);
+    const { promise: reached, resolve } = Promise.withResolvers<void>();
+    await monitor.start(server.io, data, server, <T>(signal: AbortSignal, operation: () => Promise<T>) => {
+        const result = gate.runUnlessAborted(signal, operation);
+        resolve();
+        return result;
+    });
+    await reached;
+    return monitor;
+}
+
+const addMonitor = (id: number, userID: number) =>
+    store.exec(
+        "INSERT INTO monitor (id, name, user_id, active, interval, type, manual_status) VALUES (?, 'Monitor', ?, 1, 3600, 'manual', 1)",
+        [id, userID]
+    );
+const heartbeats = () => store.getCol("SELECT monitor_id FROM heartbeat ORDER BY monitor_id");
+
+async function untilStored(expected: Array<number>) {
+    while (JSON.stringify(await heartbeats()) !== JSON.stringify(expected)) {
+        await Bun.sleep(5);
+    }
+}
+
+test.each([
+    ["succeeds", null],
+    ["fails", new Error("clear failed")],
+])(
+    "a clear that %s ends although finished checks wait, and every monitor goes on",
+    async (_name, failure) => {
+        await addMonitor(1, 1);
+        await addMonitor(2, 1);
+        await addMonitor(3, 2);
+        const closed = Promise.withResolvers<void>();
+        const cleared = gate.maintain(async () => {
+            await closed.promise;
+            await clearWithStoppedMonitors(
+                monitors.filter(({ user_id: userID }) => userID === 1),
+                async () => {
+                    if (failure) {
+                        throw failure;
+                    }
+                    await data.clearAll(1);
+                },
+                ({ id }: { id: number }) => startUntilGate(id)
+            );
+            // Nothing was stored while the gate was closed, neither by a stopped check nor by another one.
+            expect(await heartbeats()).toEqual([]);
+        });
+        for (const id of [1, 2, 3]) {
+            await startUntilGate(id);
+        }
+        const stopped = monitors.slice(0, 2);
+        closed.resolve();
+
+        expect(
+            await cleared.then(
+                () => null,
+                (error: unknown) => error
+            )
+        ).toBe(failure);
+        // One heartbeat each: from the new check of a stopped monitor, and from the first check of the other one.
+        await untilStored([1, 2, 3]);
+        expect(stopped.map(({ isStop }) => isStop)).toEqual([true, true]);
+        await Bun.sleep(20);
+        expect(await heartbeats()).toEqual([1, 2, 3]);
+    },
+    TIME_LIMIT
+);
+
+test(
+    "a running request can stop a monitor while a cleanup waits for that request",
+    async () => {
+        await addMonitor(1, 1);
+        const release = Promise.withResolvers<void>();
+        const paused = gate.run(async () => {
+            await release.promise;
+            await monitors[0].stop();
+        });
+        let cleaned = false;
+        const cleanup = gate.maintain(() => {
+            cleaned = true;
+        });
+        await startUntilGate(1);
+        expect(cleaned).toBe(false);
+
+        release.resolve();
+        await Promise.all([paused, cleanup]);
+        expect(cleaned).toBe(true);
+        expect(await heartbeats()).toEqual([]);
+    },
+    TIME_LIMIT
+);
+
+test(
+    "without a stop, a check waits for every queued cleanup and is stored then",
+    async () => {
+        await addMonitor(1, 1);
+        const first = Promise.withResolvers<void>();
+        const second = Promise.withResolvers<void>();
+        const cleanups = [gate.maintain(() => first.promise), gate.maintain(() => second.promise)];
+        await startUntilGate(1);
+        first.resolve();
+        await cleanups[0];
+        await Bun.sleep(20);
+        expect(await heartbeats()).toEqual([]);
+        second.resolve();
+        await cleanups[1];
+        await untilStored([1]);
+    },
+    TIME_LIMIT
+);
+
+test("an aborted operation does not run, whether the gate is open or closed", async () => {
+    const ran: Array<string> = [];
+    expect(await gate.runUnlessAborted(AbortSignal.abort(), () => ran.push("open"))).toBeNull();
+    const release = Promise.withResolvers<void>();
+    const cleanup = gate.maintain(() => release.promise);
+    const controller = new AbortController();
+    const waiting = gate.runUnlessAborted(controller.signal, () => ran.push("closed"));
+    controller.abort();
+    expect(await waiting).toBeNull();
+    release.resolve();
+    await cleanup;
+    expect(ran).toEqual([]);
+});
+
+test("an operation that ran leaves no listener on its signal", async () => {
+    const { signal } = new AbortController();
+    const release = Promise.withResolvers<void>();
+    const cleanup = gate.maintain(() => release.promise);
+    const waiting = gate.runUnlessAborted(signal, () => "ran");
+    expect(getEventListeners(signal, "abort")).toHaveLength(1);
+    release.resolve();
+    await cleanup;
+    expect(await waiting).toBe("ran");
+    expect(getEventListeners(signal, "abort")).toEqual([]);
+});

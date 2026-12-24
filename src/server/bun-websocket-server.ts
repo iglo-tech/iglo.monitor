@@ -41,6 +41,11 @@ class BunRealtimeSocket extends EventEmitter {
         };
     }
 
+    /** Whether the client can still get a reply. It is false as soon as either side closes the connection. */
+    get connected(): boolean {
+        return this.ws.readyState === WebSocket.OPEN;
+    }
+
     emit(event, ...args) {
         if (event === "disconnect") {
             return super.emit(event, ...args);

@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 
@@ -17,20 +18,23 @@ class SMSPlanet extends NotificationProvider {
             let config = {
                 headers: {
                     Authorization: "Bearer " + notification.smsplanetApiToken,
-                    "content-type": "multipart/form-data",
                 },
             };
             config = this.getAxiosConfigWithProxy(config);
 
-            let data = {
+            const data = new URLSearchParams({
                 from: notification.smsplanetSenderName,
-                to: notification.smsplanetPhoneNumbers,
                 msg: msg.replace(/🔴/, "❌"),
-            };
+            });
+            for (const number of notification.smsplanetPhoneNumbers.split(/[,;\n]/)) {
+                if (number.trim()) {
+                    data.append("to", number.trim());
+                }
+            }
 
             let response = await httpClient.post(url, data, config);
             if (!response.data?.messageId) {
-                throw new Error(response.data?.errorMsg ?? "SMSPlanet server did not respond with the expected result");
+                throw new DeliveryError("SMSPlanet server did not respond with the expected result", response.data);
             }
 
             return okMsg;

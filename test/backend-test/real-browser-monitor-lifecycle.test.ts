@@ -2,6 +2,7 @@
 
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { afterEach, beforeAll, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
+import { describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { RemoteBrowser } from "@/server/remote-browser";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import childProcess from "node:child_process";
@@ -41,6 +42,7 @@ beforeEach(() => {
         screenshotDir: os.tmpdir(),
         allowAnyExecutable: false,
         installChromium: false,
+        searchPath: "",
     });
 });
 
@@ -54,6 +56,7 @@ const testChrome = (...args) => browserRuntime.testChrome(...args);
 const testRemoteBrowser = (...args) => browserRuntime.testRemoteBrowser(...args);
 
 afterEach(async () => {
+    jest.useRealTimers();
     await resetChrome();
     configuredExecutable = "#playwright_chromium";
     chromium.connect.mockReset();
@@ -113,6 +116,20 @@ function monitor(timeout = 30) {
     return monitor;
 }
 
+/**
+ * Moves the fake clock past the deadline of `monitor(0.1)` once the checks have reached the operation that hangs.
+ * On the real clock, a busy machine passes the deadline before the browser has launched.
+ */
+async function passDeadline(checks, reached) {
+    await Promise.race([
+        reached,
+        ...checks.map(async (check) => {
+            throw new Error("The check ended before it reached the operation that hangs", { cause: await check });
+        }),
+    ]);
+    jest.advanceTimersByTime(100);
+}
+
 function successfulPage() {
     return {
         setDefaultTimeout: mock(() => undefined),
@@ -169,6 +186,61 @@ function successfulBrowser(overrides = {}) {
         ...overrides,
     };
 }
+
+describe("Chromium executable", () => {
+    const originalPath = process.env.PATH;
+    let directory;
+    let executable;
+
+    beforeEach(() => {
+        directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-chromium-"));
+        executable = path.join(directory, "chromium");
+        fs.writeFileSync(executable, "#!/bin/sh\n", { mode: 0o755 });
+        browserRuntime.options.searchPath = directory;
+        chromium.launch.mockRejectedValue(new Error("not launched"));
+    });
+
+    afterEach(() => {
+        process.env.PATH = originalPath;
+        fs.rmSync(directory, { recursive: true, force: true });
+    });
+
+    test.skipIf(process.platform !== "linux").each([
+        ["found on PATH", ""],
+        ["named in the settings", "chromium"],
+    ])("launches a browser %s by the path of its file", async (_case, setting) => {
+        await expect(testChrome(setting)).rejects.toThrow("not launched");
+        expect(chromium.launch.mock.calls[0][0].executablePath).toBe(executable);
+    });
+
+    test.skipIf(process.platform !== "linux")("an empty search path does not fall back to PATH", async () => {
+        browserRuntime.options.searchPath = "";
+        process.env.PATH = directory;
+        await expect(testChrome("chromium")).rejects.toThrow("Chromium not found");
+        expect(chromium.launch).not.toHaveBeenCalled();
+    });
+
+    test.skipIf(process.platform !== "linux")("says that Chromium is missing for a name not on PATH", async () => {
+        await expect(testChrome("google-chrome")).rejects.toThrow("Chromium not found");
+        expect(chromium.launch).not.toHaveBeenCalled();
+    });
+
+    test.skipIf(process.platform !== "linux").each([
+        ["of a name", "google-chrome"],
+        ["without a setting", ""],
+    ])("a check %s says that too, whatever the settings contain", async (_case, setting) => {
+        configuredExecutable = setting;
+        // The search without a setting also looks in directories that are not on PATH.
+        using _which = spyOn(Bun, "which").mockReturnValue(null);
+        const checked = Object.assign(monitor(), { basic_auth_pass: "Chromium not found" });
+        const failure = await runtimeType()
+            .check(checked, {}, { jwtSecret: "test" })
+            .catch((error) => error);
+        expect(describeConnectionError(failure, secretsOfMonitor(checked))).toBe(
+            "Chromium not found, please specify Chromium executable path in the settings page."
+        );
+    });
+});
 
 describe("real-browser monitor lifecycle", () => {
     test("two server registries do not share a remote browser owner", async () => {
@@ -869,22 +941,29 @@ describe("real-browser monitor lifecycle", () => {
     test.each(["newPage", "goto", "screenshot"])(
         "the whole-check deadline cancels a hung %s operation",
         async (phase) => {
-            const hung = deferred();
+            jest.useFakeTimers();
+            const reached = deferred();
+            const hang = () => {
+                reached.resolve();
+                return new Promise(() => {});
+            };
             const page = successfulPage();
             const context = successfulContext();
             if (phase === "newPage") {
-                context.newPage.mockReturnValue(hung.promise);
+                context.newPage.mockImplementation(hang);
             } else {
-                page[phase].mockReturnValue(hung.promise);
+                page[phase].mockImplementation(hang);
                 context.newPage.mockResolvedValue(page);
             }
             const browser = successfulBrowser({ newContext: mock(async () => context) });
             useBrowser(browser);
             const heartbeat = {};
 
-            const result = await runtimeType()
+            const check = runtimeType()
                 .check(monitor(0.1), heartbeat, { jwtSecret: "test" })
                 .catch((error) => error);
+            await passDeadline([check], reached.promise);
+            const result = await check;
 
             expect(result).toBeInstanceOf(Error);
             expect(browser.close).toHaveBeenCalledTimes(1);
@@ -953,11 +1032,19 @@ describe("real-browser monitor lifecycle", () => {
     });
 
     test("one shared-browser timeout fails peers once and the next check relaunches", async () => {
+        jest.useFakeTimers();
+        const reached = deferred();
         const firstContext = deferred();
         const secondContext = deferred();
         const contexts = [firstContext, secondContext];
         const firstBrowser = successfulBrowser({
-            newContext: mock(() => contexts.shift().promise),
+            newContext: mock(() => {
+                const { promise } = contexts.shift();
+                if (contexts.length === 0) {
+                    reached.resolve();
+                }
+                return promise;
+            }),
         });
         firstBrowser.close.mockImplementation(async () => {
             for (const pending of [firstContext, secondContext]) {
@@ -970,14 +1057,16 @@ describe("real-browser monitor lifecycle", () => {
         const second = monitor(0.1);
         second.id = 2;
 
-        const results = await Promise.all([
+        const checks = [
             runtimeType()
                 .check(first, {}, { jwtSecret: "test" })
                 .catch((error) => error),
             runtimeType()
                 .check(second, {}, { jwtSecret: "test" })
                 .catch((error) => error),
-        ]);
+        ];
+        await passDeadline(checks, reached.promise);
+        const results = await Promise.all(checks);
         await runtimeType().check(monitor(), {}, { jwtSecret: "test" });
 
         expect(results.every((result) => result instanceof Error)).toBe(true);
@@ -986,9 +1075,19 @@ describe("real-browser monitor lifecycle", () => {
     });
 
     test("two hundred concurrent deadline races invalidate one shared browser without late success", async () => {
+        jest.useFakeTimers();
+        const reached = deferred();
         const pendingContexts = Array.from({ length: 200 }, () => deferred());
         const queue = [...pendingContexts];
-        const browser = successfulBrowser({ newContext: mock(() => queue.shift().promise) });
+        const browser = successfulBrowser({
+            newContext: mock(() => {
+                const { promise } = queue.shift();
+                if (queue.length === 0) {
+                    reached.resolve();
+                }
+                return promise;
+            }),
+        });
         browser.close.mockImplementation(async () => {
             for (const pending of pendingContexts) {
                 pending.reject(new Error("shared browser closed"));
@@ -997,15 +1096,15 @@ describe("real-browser monitor lifecycle", () => {
         useBrowser(browser);
         const heartbeats = Array.from({ length: 200 }, () => ({}));
 
-        const results = await Promise.all(
-            heartbeats.map((heartbeat, index) => {
-                const instance = monitor(0.1);
-                instance.id = index + 1;
-                return runtimeType()
-                    .check(instance, heartbeat, { jwtSecret: "test" })
-                    .catch((error) => error);
-            })
-        );
+        const checks = heartbeats.map((heartbeat, index) => {
+            const instance = monitor(0.1);
+            instance.id = index + 1;
+            return runtimeType()
+                .check(instance, heartbeat, { jwtSecret: "test" })
+                .catch((error) => error);
+        });
+        await passDeadline(checks, reached.promise);
+        const results = await Promise.all(checks);
 
         expect(results.every((result) => result instanceof Error)).toBe(true);
         expect(heartbeats.every((heartbeat) => heartbeat.status === undefined)).toBe(true);
@@ -1014,6 +1113,8 @@ describe("real-browser monitor lifecycle", () => {
     });
 
     test("a late remote connection is disconnected and never cached after the deadline", async () => {
+        jest.useFakeTimers();
+        const reached = deferred();
         const remote = spyOn(RemoteBrowser, "get").mockResolvedValue({
             id: 7,
             name: "test remote",
@@ -1021,14 +1122,19 @@ describe("real-browser monitor lifecycle", () => {
         });
         const connection = deferred();
         const lateBrowser = successfulBrowser();
-        chromium.connect.mockReturnValue(connection.promise);
+        chromium.connect.mockImplementation(() => {
+            reached.resolve();
+            return connection.promise;
+        });
         const instance = monitor(0.1);
         Object.assign(instance, { remote_browser: 7, user_id: 11 });
         try {
             const check = runtimeType()
                 .check(instance, {}, { jwtSecret: "test" })
                 .catch((error) => error);
-            expect(await settleWithin(check, 150)).toBe(false);
+            await passDeadline([check], reached.promise);
+            jest.useRealTimers();
+            expect(await settleWithin(check, 50)).toBe(false);
             connection.resolve(lateBrowser);
             const result = await check;
             expect(result).toBeInstanceOf(Error);

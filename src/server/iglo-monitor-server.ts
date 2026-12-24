@@ -3,7 +3,7 @@
 import fs from "fs";
 import { log } from "@/server/logger";
 import dayjs from "dayjs";
-import timezone from "dayjs/plugin/timezone";
+import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import httpClient from "@/server/http-client";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
@@ -36,6 +36,8 @@ class IgloMonitorServer {
      * @type {{}}
      */
     maintenanceList = {};
+
+    maintenanceOperations = new Map<number, Promise<void>>();
 
     httpServer = undefined;
     bunHttpServer = undefined;
@@ -137,8 +139,9 @@ class IgloMonitorServer {
      * @returns {Promise<object>} List of monitors
      */
     async sendMonitorList(socket) {
-        let list = await this.getMonitorJSONList(socket.userID);
-        this.io.to(socket.userID).emit("monitorList", list);
+        const { userID } = socket;
+        let list = await this.getMonitorJSONList(userID);
+        this.io.to(userID).emit("monitorList", list);
         return list;
     }
 
@@ -149,9 +152,10 @@ class IgloMonitorServer {
      * @returns {Promise<void>}
      */
     async sendUpdateMonitorIntoList(socket, monitorID) {
-        let list = await this.getMonitorJSONList(socket.userID, monitorID);
+        const { userID } = socket;
+        let list = await this.getMonitorJSONList(userID, monitorID);
         if (list && list[monitorID]) {
-            this.io.to(socket.userID).emit("updateMonitorIntoList", list);
+            this.io.to(userID).emit("updateMonitorIntoList", list);
         }
     }
 
@@ -242,8 +246,8 @@ class IgloMonitorServer {
 
         for (let maintenance of maintenanceList) {
             this.maintenanceList[maintenance.id] = maintenance;
-            if (maintenance.active) {
-                await maintenance.run(this.store, this, false, true);
+            if (maintenance.active && (await maintenance.run(this.store, this, false, true))) {
+                await this.store.saveModel(maintenance);
             }
         }
     }

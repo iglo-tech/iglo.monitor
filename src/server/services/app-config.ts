@@ -27,6 +27,8 @@ export interface AppConfigValues {
     readonly cloudflaredToken: Redacted.Redacted<string | true> | undefined;
     readonly bypassWebSocketOriginCheck: boolean;
     readonly allowAnyChromeExecutable: boolean;
+    /** `PATH`, where the server looks for a browser. */
+    readonly searchPath: string;
     /** Only the value 1 is reported to clients as a container. */
     readonly isContainer: boolean;
     /** Any value makes the server manage nscd and install Chromium. */
@@ -44,6 +46,7 @@ const variables = Config.all({
     HOST: variable("HOST"),
     PORT: variable("PORT"),
     TZ: variable("TZ"),
+    PATH: variable("PATH"),
     DATA_DIR: variable("DATA_DIR"),
     SSL_KEY: variable("SSL_KEY"),
     SSL_CERT: variable("SSL_CERT"),
@@ -100,6 +103,7 @@ export class AppConfig extends Context.Service<AppConfig, AppConfigValues>()("ig
                     bypassWebSocketOriginCheck: env.IGLO_MONITOR_WS_ORIGIN_CHECK === "bypass",
                     allowAnyChromeExecutable:
                         Boolean(args["allow-all-chrome-exec"]) || env.IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC === "1",
+                    searchPath: env.PATH ?? "",
                     isContainer: env.IGLO_MONITOR_IS_CONTAINER === "1",
                     hasContainerServices: env.IGLO_MONITOR_IS_CONTAINER !== undefined,
                     warnAboutDebugInspector: env.IGLO_MONITOR_DEBUG_INSPECTOR === "1",

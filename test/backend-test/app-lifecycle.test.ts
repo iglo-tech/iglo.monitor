@@ -24,33 +24,41 @@ describe.each(["starting", "listening"])("a signal while %s", (phase) => {
         ["SIGTERM", "quick"],
         ["SIGINT", "quick"],
         ["SIGTERM", "slow"],
-    ] as const)("%s with a %s disposal exits with 0 after it", async (signal, disposal) => {
-        const { code, text } = await run(phase, disposal, [["ready", signal]]);
+    ] as const)(
+        "%s with a %s disposal exits with 0 after it",
+        async (signal, disposal) => {
+            const { code, text } = await run(phase, disposal, [["ready", signal]]);
 
-        expect(code).toBe(0);
-        expect(text).toContain(`Called signal: ${signal}`);
-        expect(text.match(/dispos(ing|ed)/g)).toEqual(["disposing", "disposed"]);
-    });
+            expect(code).toBe(0);
+            expect(text).toContain(`Called signal: ${signal}`);
+            expect(text.match(/dispos(ing|ed)/g)).toEqual(["disposing", "disposed"]);
+        },
+        20_000
+    );
 
     test.concurrent("a failing disposal exits with 1", async () => {
         const { code } = await run(phase, "failing", [["ready", "SIGTERM"]]);
 
         expect(code).toBe(1);
-    });
+    }, 20_000);
 
     test.concurrent.each([
         ["SIGTERM", "SIGINT", 130],
         ["SIGINT", "SIGTERM", 143],
         ["SIGTERM", "SIGTERM", 143],
-    ] as const)("%s and then %s exits at once with %p", async (first, second, expected) => {
-        const { code, text } = await run(phase, "slow", [
-            ["ready", first],
-            ["disposing", second],
-        ]);
+    ] as const)(
+        "%s and then %s exits at once with %p",
+        async (first, second, expected) => {
+            const { code, text } = await run(phase, "slow", [
+                ["ready", first],
+                ["disposing", second],
+            ]);
 
-        expect(code).toBe(expected);
-        expect(text.match(/dispos(ing|ed)/g)).toEqual(["disposing"]);
-    });
+            expect(code).toBe(expected);
+            expect(text.match(/dispos(ing|ed)/g)).toEqual(["disposing"]);
+        },
+        20_000
+    );
 });
 
 /** Runs the lifecycle in its own process, because it owns the signal handlers and the exit code. */

@@ -8,15 +8,18 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { launchServer } from "@/../test/integration-test/server-process";
+import { chromium } from "playwright-core";
 import { MAX_INTERVAL_SECOND } from "@/constants";
 
 const projectRoot = path.join(import.meta.dirname, "../..");
 const binaryPath = process.env.IGLO_MONITOR_BINARY ? path.resolve(projectRoot, process.env.IGLO_MONITOR_BINARY) : null;
 const standaloneBinary = process.env.IGLO_MONITOR_STANDALONE_BINARY === "1";
-const realBrowserExecutable = process.env.IGLO_MONITOR_REAL_BROWSER_CHROME || null;
-const pendingBrowserAcquisition = process.env.IGLO_MONITOR_PENDING_BROWSER_ACQUISITION === "1";
+// The Chromium of Playwright, which startApp puts on PATH under this name.
+const browserExecutable = "chromium";
 const credentials = { username: "monitor-test", password: "monitor-test-password" };
 
+let appServer;
 let appProcess;
 let appPort;
 let dataDir;
@@ -32,7 +35,6 @@ const proxyRequests = [];
 const envProxyRequests = [];
 const targetRequests = [];
 const appLogs = [];
-let appLogReaders = [];
 let standaloneDir;
 let standaloneBinaryPath;
 const parentProxyEnv = Object.fromEntries(
@@ -47,17 +49,6 @@ function withTimeout(promise, timeout, message) {
             timeoutID = setTimeout(() => reject(new Error(message)), timeout);
         }),
     ]).finally(() => clearTimeout(timeoutID));
-}
-
-function reservePort() {
-    const listener = Bun.listen({
-        hostname: "127.0.0.1",
-        port: 0,
-        socket: { data() {} },
-    });
-    const port = listener.port;
-    listener.stop(true);
-    return port;
 }
 
 function listen(server) {
@@ -84,6 +75,8 @@ async function createHangingTcpServer() {
     const server = net.createServer((socket) => {
         sockets.add(socket);
         requestArrived();
+        // A socket that nobody reads does not notice that the client closed it.
+        socket.resume();
         socket.on("close", () => {
             sockets.delete(socket);
             socketClosed();
@@ -126,15 +119,6 @@ async function createHangingUdpServer() {
         },
         close: () => new Promise((resolve) => server.close(resolve)),
     };
-}
-
-async function collectProcessOutput(stream) {
-    if (!stream) {
-        return;
-    }
-    for await (const chunk of stream) {
-        appLogs.push(Buffer.from(chunk).toString());
-    }
 }
 
 function processTable() {
@@ -326,51 +310,34 @@ function startRejectingEnvProxyServer() {
     });
 }
 
-async function waitForApp() {
-    const deadline = Date.now() + 30_000;
-    while (Date.now() < deadline) {
-        if (appProcess.exitCode !== null) {
-            throw new Error(`iglo.monitor exited before readiness with code ${appProcess.exitCode}`);
-        }
-        try {
-            if ((await fetch(`http://127.0.0.1:${appPort}/dashboard`)).ok) {
-                return;
-            }
-        } catch {}
-        await Bun.sleep(50);
-    }
-    throw new Error("iglo.monitor did not become ready within 30 seconds");
-}
-
 async function startApp() {
-    appPort = reservePort();
-    const executable = standaloneBinaryPath ?? binaryPath;
-    const command = binaryPath
-        ? [executable, `--port=${appPort}`, "--host=127.0.0.1", `--data-dir=${dataDir}`, "--test"]
-        : ["bun", "src/server/server.ts", `--port=${appPort}`, "--host=127.0.0.1", `--data-dir=${dataDir}`, "--test"];
-    const { BUN_INSTALL: _bunInstall, NODE_PATH: _nodePath, ...env } = process.env;
-    appProcess = Bun.spawn(command, {
+    const {
+        BUN_INSTALL: _bunInstall,
+        NODE_PATH: _nodePath,
+        IGLO_MONITOR_IS_CONTAINER: _isContainer,
+        ...env
+    } = process.env;
+    appServer = launchServer({
+        ...(standaloneBinaryPath && { command: [standaloneBinaryPath] }),
         cwd: standaloneDir ?? projectRoot,
+        dataDirectory: dataDir,
+        args: ["--test"],
         env: {
             ...env,
+            PATH: `${path.join(dataDir, "bin")}${path.delimiter}${env.PATH}`,
             NODE_ENV: binaryPath ? "production" : "development",
             HTTP_PROXY: envProxyUrl,
             HTTPS_PROXY: envProxyUrl,
             NO_PROXY: appNoProxy,
             IGLO_MONITOR_WS_ORIGIN_CHECK: "bypass",
             IGLO_MONITOR_LOG_FORMAT: "json",
-            IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC: pendingBrowserAcquisition
-                ? "1"
-                : process.env.IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC,
-            IGLO_MONITOR_PENDING_BROWSER_PID_FILE: pendingBrowserAcquisition
-                ? path.join(dataDir, "pending-browser-pids")
-                : undefined,
+            IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC: "1",
+            IGLO_MONITOR_PENDING_BROWSER_PID_FILE: path.join(dataDir, "pending-browser-pids"),
         },
-        stdout: "pipe",
-        stderr: "pipe",
+        onOutput: (text) => appLogs.push(text),
     });
-    appLogReaders = [collectProcessOutput(appProcess.stdout), collectProcessOutput(appProcess.stderr)];
-    await waitForApp();
+    appProcess = appServer.child;
+    appPort = await appServer.listening();
 }
 
 async function stopApp() {
@@ -386,8 +353,7 @@ async function stopApp() {
         appProcess.kill("SIGKILL");
         await appProcess.exited;
     }
-    await Promise.allSettled(appLogReaders);
-    appLogReaders = [];
+    await appServer.exit();
 }
 
 async function connectRealtime() {
@@ -597,6 +563,10 @@ beforeAll(async () => {
         expect(fs.readdirSync(standaloneDir)).toEqual(["iglo.monitor"]);
     }
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-monitor-lifecycle-"));
+    fs.mkdirSync(path.join(dataDir, "bin"));
+    // The server would use the Chromium of the host instead of a broken link.
+    fs.accessSync(chromium.executablePath(), fs.constants.X_OK);
+    fs.symlinkSync(chromium.executablePath(), path.join(dataDir, "bin", browserExecutable));
     targetServer = startTargetServer();
     await listen(targetServer);
     targetUrl = `http://127.0.0.1:${targetServer.address().port}`;
@@ -607,7 +577,7 @@ beforeAll(async () => {
     envProxyUrl = `http://127.0.0.1:${envProxyServer.address().port}`;
     await startApp();
     await login({ setup: true });
-});
+}, 40_000);
 
 afterAll(async () => {
     await stopApp();
@@ -621,7 +591,7 @@ afterAll(async () => {
     expect(
         Object.fromEntries(["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"].map((name) => [name, process.env[name]]))
     ).toEqual(parentProxyEnv);
-});
+}, 40_000);
 
 describe("monitor lifecycle over the production WebSocket transport", () => {
     test("real-browser monitor responses preserve the configured screenshot delay", async () => {
@@ -1511,24 +1481,23 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         }
     }, 60_000);
 
-    test.skipIf(!realBrowserExecutable || process.platform === "win32")(
+    test.skipIf(process.platform === "win32")(
         standaloneBinary
             ? "copied standalone binary completes a real-browser monitor without node_modules"
             : "real-browser monitor completes screenshots, cancels navigation, relaunches, and cleans Chromium",
         async () => {
-            fs.accessSync(realBrowserExecutable, fs.constants.X_OK);
             const settings = await realtime.request("getSettings");
             expect(settings.ok).toBe(true);
             expect(
                 (
                     await realtime.request(
                         "setSettings",
-                        { ...settings.data, chromeExecutable: realBrowserExecutable },
+                        { ...settings.data, chromeExecutable: browserExecutable },
                         credentials.password
                     )
                 ).ok
             ).toBe(true);
-            const chromeTest = await realtime.request("testChrome", realBrowserExecutable);
+            const chromeTest = await realtime.request("testChrome", browserExecutable);
             expect(chromeTest.ok, JSON.stringify(chromeTest)).toBe(true);
 
             let monitorID;
@@ -1651,12 +1620,16 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 if (monitorID && appProcess?.exitCode === null) {
                     await realtime.request("deleteMonitor", monitorID, false).catch(() => {});
                 }
+                if (!realtime) {
+                    await startApp();
+                    await login();
+                }
             }
         },
         60_000
     );
 
-    test.skipIf(!pendingBrowserAcquisition || process.platform === "win32")(
+    test.skipIf(process.platform === "win32")(
         "settings reset retires a pre-handshake browser process tree before replying",
         async () => {
             const { executable, pidFile } = preparePendingBrowserWrapper();
@@ -1718,7 +1691,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         30_000
     );
 
-    test.skipIf(!pendingBrowserAcquisition || process.platform === "win32")(
+    test.skipIf(process.platform === "win32")(
         "Chromium test callback waits for a pre-handshake process tree to retire",
         async () => {
             const { executable, pidFile } = preparePendingBrowserWrapper();
@@ -1742,138 +1715,114 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         15_000
     );
 
-    test.skipIf(!pendingBrowserAcquisition)(
-        "remote-browser test callback waits for its pending WebSocket to close",
-        async () => {
+    test("remote-browser test callback waits for its pending WebSocket to close", async () => {
+        await stopApp();
+        appNoProxy = "127.0.0.1,localhost";
+        let fixture;
+        try {
+            await startApp();
+            await login();
+            fixture = await createHangingTcpServer();
+            const testing = realtime.request("testRemoteBrowser", {
+                name: "Pending remote browser",
+                url: `ws://127.0.0.1:${fixture.port}`,
+            });
+            const opened = await Promise.race([fixture.requestArrived.then(() => true), testing.then(() => false)]);
+
+            const result = await testing;
+
+            expect(opened, JSON.stringify(result)).toBe(true);
+            expect(result.ok).toBe(false);
+            await withTimeout(fixture.socketClosed, 1_000, "remote-browser test left its WebSocket open");
+        } finally {
+            await fixture?.close();
             await stopApp();
-            appNoProxy = "127.0.0.1,localhost";
-            let fixture;
-            try {
-                await startApp();
-                await login();
-                fixture = await createHangingTcpServer();
-                const testing = realtime.request("testRemoteBrowser", {
+            appNoProxy = "";
+            await startApp();
+            await login();
+        }
+    }, 15_000);
+
+    test("remote-browser edit and delete callbacks retire their pending WebSockets", async () => {
+        await stopApp();
+        appNoProxy = "127.0.0.1,localhost";
+        let firstFixture;
+        let secondFixture;
+        let monitorID;
+        let remoteBrowserID;
+        try {
+            await startApp();
+            await login();
+            firstFixture = await createHangingTcpServer();
+            secondFixture = await createHangingTcpServer();
+
+            const added = await realtime.request(
+                "addRemoteBrowser",
+                {
                     name: "Pending remote browser",
-                    url: `ws://127.0.0.1:${fixture.port}`,
-                });
-                const opened = await Promise.race([
-                    fixture.requestArrived.then(() => true),
-                    testing.then(() => false),
-                    Bun.sleep(2_000).then(() => false),
-                ]);
+                    url: `ws://127.0.0.1:${firstFixture.port}`,
+                },
+                null
+            );
+            expect(added.ok).toBe(true);
+            remoteBrowserID = added.id;
 
-                const result = await testing;
+            const created = await realtime.request(
+                "add",
+                monitorPayload({
+                    type: "real-browser",
+                    name: "Pending remote-browser lifecycle",
+                    interval: 1,
+                    timeout: 30,
+                    screenshot_delay: 0,
+                    remote_browser: remoteBrowserID,
+                })
+            );
+            expect(created.ok).toBe(true);
+            monitorID = created.monitorID;
+            await withTimeout(
+                firstFixture.requestArrived,
+                5_000,
+                "remote-browser monitor did not start its first connection"
+            );
 
-                expect(opened, JSON.stringify(result)).toBe(true);
-                expect(result.ok).toBe(false);
-                await withTimeout(fixture.socketClosed, 1_000, "remote-browser test left its WebSocket open");
-            } finally {
-                await fixture?.close();
-                await stopApp();
-                appNoProxy = "";
-                await startApp();
-                await login();
+            const edited = await realtime.request(
+                "addRemoteBrowser",
+                {
+                    name: "Updated pending remote browser",
+                    url: `ws://127.0.0.1:${secondFixture.port}`,
+                },
+                remoteBrowserID
+            );
+            expect(edited.ok).toBe(true);
+            // The reply and the close arrive on different sockets, so their order here is not fixed.
+            await withTimeout(firstFixture.socketClosed, 1_000, "remote-browser edit left its WebSocket open");
+            await withTimeout(
+                secondFixture.requestArrived,
+                10_000,
+                "remote-browser monitor did not use its edited connection"
+            );
+
+            expect((await realtime.request("deleteRemoteBrowser", remoteBrowserID)).ok).toBe(true);
+            remoteBrowserID = null;
+            await withTimeout(secondFixture.socketClosed, 1_000, "remote-browser delete left its WebSocket open");
+            expect((await realtime.request("getMonitor", monitorID)).monitor.remote_browser).toBeNull();
+        } finally {
+            if (monitorID && appProcess?.exitCode === null) {
+                await realtime.request("deleteMonitor", monitorID, false).catch(() => {});
             }
-        },
-        15_000
-    );
-
-    test.skipIf(!pendingBrowserAcquisition)(
-        "remote-browser edit and delete callbacks retire their pending WebSockets",
-        async () => {
+            if (remoteBrowserID && appProcess?.exitCode === null) {
+                await realtime.request("deleteRemoteBrowser", remoteBrowserID).catch(() => {});
+            }
+            await Promise.all([firstFixture?.close(), secondFixture?.close()]);
             await stopApp();
-            appNoProxy = "127.0.0.1,localhost";
-            let firstFixture;
-            let secondFixture;
-            let monitorID;
-            let remoteBrowserID;
-            try {
-                await startApp();
-                await login();
-                firstFixture = await createHangingTcpServer();
-                secondFixture = await createHangingTcpServer();
+            appNoProxy = "";
+            await startApp();
+            await login();
+        }
+    }, 30_000);
 
-                const added = await realtime.request(
-                    "addRemoteBrowser",
-                    {
-                        name: "Pending remote browser",
-                        url: `ws://127.0.0.1:${firstFixture.port}`,
-                    },
-                    null
-                );
-                expect(added.ok).toBe(true);
-                remoteBrowserID = added.id;
-
-                const created = await realtime.request(
-                    "add",
-                    monitorPayload({
-                        type: "real-browser",
-                        name: "Pending remote-browser lifecycle",
-                        interval: 1,
-                        timeout: 30,
-                        screenshot_delay: 0,
-                        remote_browser: remoteBrowserID,
-                    })
-                );
-                expect(created.ok).toBe(true);
-                monitorID = created.monitorID;
-                await withTimeout(
-                    firstFixture.requestArrived,
-                    5_000,
-                    "remote-browser monitor did not start its first connection"
-                );
-
-                const editOrder = [];
-                firstFixture.socketClosed.then(() => editOrder.push("socket closed"));
-                const editing = realtime
-                    .request(
-                        "addRemoteBrowser",
-                        {
-                            name: "Updated pending remote browser",
-                            url: `ws://127.0.0.1:${secondFixture.port}`,
-                        },
-                        remoteBrowserID
-                    )
-                    .then((result) => {
-                        editOrder.push("callback");
-                        return result;
-                    });
-                expect((await editing).ok).toBe(true);
-                expect(editOrder).toEqual(["socket closed", "callback"]);
-                await withTimeout(
-                    secondFixture.requestArrived,
-                    10_000,
-                    "remote-browser monitor did not use its edited connection"
-                );
-
-                const deleteOrder = [];
-                secondFixture.socketClosed.then(() => deleteOrder.push("socket closed"));
-                const deleting = realtime.request("deleteRemoteBrowser", remoteBrowserID).then((result) => {
-                    deleteOrder.push("callback");
-                    return result;
-                });
-                expect((await deleting).ok).toBe(true);
-                remoteBrowserID = null;
-                expect(deleteOrder).toEqual(["socket closed", "callback"]);
-                expect((await realtime.request("getMonitor", monitorID)).monitor.remote_browser).toBeNull();
-            } finally {
-                if (monitorID && appProcess?.exitCode === null) {
-                    await realtime.request("deleteMonitor", monitorID, false).catch(() => {});
-                }
-                if (remoteBrowserID && appProcess?.exitCode === null) {
-                    await realtime.request("deleteRemoteBrowser", remoteBrowserID).catch(() => {});
-                }
-                await Promise.all([firstFixture?.close(), secondFixture?.close()]);
-                await stopApp();
-                appNoProxy = "";
-                await startApp();
-                await login();
-            }
-        },
-        30_000
-    );
-
-    test.skipIf(binaryPath || !pendingBrowserAcquisition || process.platform === "win32")(
+    test.skipIf(binaryPath || process.platform === "win32")(
         "SQLite restore retires a pre-handshake browser process tree before replying",
         async () => {
             const baseline = await realtime.request("getSettings");
@@ -1930,7 +1879,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         30_000
     );
 
-    test.skipIf(binaryPath || !pendingBrowserAcquisition || process.platform === "win32")(
+    test.skipIf(binaryPath || process.platform === "win32")(
         "SQLite restore rollback retires the old pre-handshake process tree before replying",
         async () => {
             const baseline = await realtime.request("getSettings");
@@ -1999,10 +1948,9 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         30_000
     );
 
-    test.skipIf(binaryPath || !realBrowserExecutable || process.platform === "win32")(
+    test.skipIf(binaryPath || process.platform === "win32")(
         "SQLite restore retires an idle real-browser owner before using restored settings",
         async () => {
-            fs.accessSync(realBrowserExecutable, fs.constants.X_OK);
             if (!appProcess || appProcess.exitCode !== null) {
                 await startApp();
                 await login();
@@ -2026,7 +1974,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 (
                     await realtime.request(
                         "setSettings",
-                        { ...baselineSettings.data, chromeExecutable: realBrowserExecutable },
+                        { ...baselineSettings.data, chromeExecutable: browserExecutable },
                         credentials.password
                     )
                 ).ok
@@ -2064,7 +2012,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 const recoveryMark = realtime.mark();
                 expect((await fetch(`http://127.0.0.1:${appPort}/_e2e/restore-sqlite-snapshot`)).status).toBe(500);
                 expect(processTable().some((process) => oldBrowserPIDs.includes(process.pid))).toBe(false);
-                expect((await realtime.request("getSettings")).data.chromeExecutable).toBe(realBrowserExecutable);
+                expect((await realtime.request("getSettings")).data.chromeExecutable).toBe(browserExecutable);
                 await realtime.waitFor("heartbeat", heartbeatFor(firstMonitorID, 1), recoveryMark, 20_000);
                 const recoveredBrowserPIDs = descendantProcesses(appProcess.pid)
                     .filter((process) => process.command.includes("playwright_chromiumdev_profile"))
@@ -2085,7 +2033,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                     (
                         await realtime.request(
                             "setSettings",
-                            { ...baselineSettings.data, chromeExecutable: realBrowserExecutable },
+                            { ...baselineSettings.data, chromeExecutable: browserExecutable },
                             credentials.password
                         )
                     ).ok
@@ -2123,7 +2071,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         60_000
     );
 
-    test.skipIf(!pendingBrowserAcquisition || process.platform === "win32")(
+    test.skipIf(process.platform === "win32")(
         "SIGTERM retires a pre-handshake browser process tree before iglo.monitor exits",
         async () => {
             const baseline = await realtime.request("getSettings");

@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 
@@ -27,10 +28,9 @@ class Cellsynt extends NotificationProvider {
             let config = this.getAxiosConfigWithProxy(data);
             const resp = await httpClient.post("https://se-1.cellsynt.net/sms.php", null, config);
             if (resp.data == null) {
-                throw new Error("Could not connect to Cellsynt, please try again.");
+                throw new DeliveryError("Could not connect to Cellsynt, please try again.");
             } else if (resp.data.includes("Error:")) {
-                resp.data = resp.data.replaceAll("Error:", "");
-                throw new Error(resp.data);
+                throw new DeliveryError("Cellsynt reported an error", resp.data);
             }
             return okMsg;
         } catch (error) {

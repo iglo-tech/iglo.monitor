@@ -2,7 +2,7 @@
 
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
-import { UP } from "@/constants";
+import { DOWN } from "@/constants";
 
 class Bitrix24 extends NotificationProvider {
     name = "Bitrix24";
@@ -17,7 +17,7 @@ class Bitrix24 extends NotificationProvider {
             const params = {
                 user_id: notification.bitrix24UserID,
                 message: "[B]iglo.monitor[/B]",
-                "ATTACH[COLOR]": (heartbeatJSON ?? {})["status"] === UP ? "#b73419" : "#67b518",
+                "ATTACH[COLOR]": (heartbeatJSON ?? {})["status"] === DOWN ? "#b73419" : "#67b518",
                 "ATTACH[BLOCKS][0][MESSAGE]": msg,
             };
 

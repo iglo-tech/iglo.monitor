@@ -5,10 +5,10 @@ exports[`the requests for a test message, a down alert and an up alert AlertNow 
   "down": [
     {
       "body": {
-        "event_id": "<date>",
+        "event_id": "iglo.monitor-1",
         "event_type": "ERROR",
         "status": "open",
-        "summary": "[undefined] 🔴 Application went down - [Contract] [🔴 Down] broken >> https://monitor.test/dashboard/1",
+        "summary": "[Contract] 🔴 Application went down - [Contract] [🔴 Down] broken >> https://monitor.test/dashboard/1",
       },
       "headers": {
         "accept": "*/*",
@@ -34,7 +34,22 @@ exports[`the requests for a test message, a down alert and an up alert AlertNow 
       "request": "POST https://alertnow.test/hook",
     },
   ],
-  "up": [],
+  "up": [
+    {
+      "body": {
+        "event_id": "iglo.monitor-1",
+        "event_type": "INFO",
+        "status": "close",
+        "summary": "[Contract] ✅ Application is back online - [Contract] [✅ Up] fixed >> https://monitor.test/dashboard/1",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://alertnow.test/hook",
+    },
+  ],
 }
 `;
 
@@ -172,7 +187,7 @@ exports[`the requests for a test message, a down alert and an up alert Bitrix24 
         "accept": "*/*",
         "user-agent": "iglo.monitor/<version>",
       },
-      "request": "GET https://bitrix.test/rest/im.notify.system.add.json?user_id=7&message=%5BB%5Diglo.monitor%5B%2FB%5D&ATTACH%5BCOLOR%5D=%2367b518&ATTACH%5BBLOCKS%5D%5B0%5D%5BMESSAGE%5D=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
+      "request": "GET https://bitrix.test/rest/im.notify.system.add.json?user_id=7&message=%5BB%5Diglo.monitor%5B%2FB%5D&ATTACH%5BCOLOR%5D=%23b73419&ATTACH%5BBLOCKS%5D%5B0%5D%5BMESSAGE%5D=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
     },
   ],
   "test": [
@@ -190,7 +205,7 @@ exports[`the requests for a test message, a down alert and an up alert Bitrix24 
         "accept": "*/*",
         "user-agent": "iglo.monitor/<version>",
       },
-      "request": "GET https://bitrix.test/rest/im.notify.system.add.json?user_id=7&message=%5BB%5Diglo.monitor%5B%2FB%5D&ATTACH%5BCOLOR%5D=%23b73419&ATTACH%5BBLOCKS%5D%5B0%5D%5BMESSAGE%5D=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
+      "request": "GET https://bitrix.test/rest/im.notify.system.add.json?user_id=7&message=%5BB%5Diglo.monitor%5B%2FB%5D&ATTACH%5BCOLOR%5D=%2367b518&ATTACH%5BBLOCKS%5D%5B0%5D%5BMESSAGE%5D=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
     },
   ],
 }
@@ -393,7 +408,7 @@ exports[`the requests for a test message, a down alert and an up alert DingDing 
 "## [DOWN] Contract 
 > broken
 > Time (Asia/Tokyo): <local time>
-"
+@10000"
 ,
           "title": "[DOWN] Contract",
         },
@@ -421,7 +436,7 @@ exports[`the requests for a test message, a down alert and an up alert DingDing 
         "text": {
           "content": 
 "Contract Testing
-"
+@10000"
 ,
         },
       },
@@ -448,7 +463,7 @@ exports[`the requests for a test message, a down alert and an up alert DingDing 
 "## [UP] Contract 
 > fixed
 > Time (Asia/Tokyo): <local time>
-"
+@10000"
 ,
           "title": "[UP] Contract",
         },
@@ -721,10 +736,10 @@ exports[`the requests for a test message, a down alert and an up alert GoAlert 1
 {
   "down": [
     {
-      "body": "[object Object]",
+      "body": "summary=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken&dedup=iglo.monitor-1",
       "headers": {
         "accept": "*/*",
-        "content-type": "multipart/form-data",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
         "user-agent": "iglo.monitor/<version>",
       },
       "request": "POST https://goalert.test/api/v2/generic/incoming?token=token",
@@ -732,10 +747,10 @@ exports[`the requests for a test message, a down alert and an up alert GoAlert 1
   ],
   "test": [
     {
-      "body": "[object Object]",
+      "body": "summary=Contract+Testing",
       "headers": {
         "accept": "*/*",
-        "content-type": "multipart/form-data",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
         "user-agent": "iglo.monitor/<version>",
       },
       "request": "POST https://goalert.test/api/v2/generic/incoming?token=token",
@@ -743,10 +758,10 @@ exports[`the requests for a test message, a down alert and an up alert GoAlert 1
   ],
   "up": [
     {
-      "body": "[object Object]",
+      "body": "summary=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed&dedup=iglo.monitor-1&action=close",
       "headers": {
         "accept": "*/*",
-        "content-type": "multipart/form-data",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
         "user-agent": "iglo.monitor/<version>",
       },
       "request": "POST https://goalert.test/api/v2/generic/incoming?token=token",
@@ -2757,7 +2772,7 @@ exports[`the requests for a test message, a down alert and an up alert SIGNL4 1`
   "down": [
     {
       "body": {
-        "X-S4-ExternalID": "iglo.monitor-undefined",
+        "X-S4-ExternalID": "iglo.monitor-1",
         "X-S4-SourceSystem": "iglo.monitor",
         "X-S4-Status": "new",
         "heartbeat": {
@@ -2879,7 +2894,7 @@ exports[`the requests for a test message, a down alert and an up alert SIGNL4 1`
   "up": [
     {
       "body": {
-        "X-S4-ExternalID": "iglo.monitor-undefined",
+        "X-S4-ExternalID": "iglo.monitor-1",
         "X-S4-SourceSystem": "iglo.monitor",
         "X-S4-Status": "resolved",
         "heartbeat": {
@@ -3110,7 +3125,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSManage
         "accept": "*/*",
         "user-agent": "iglo.monitor/<version>",
       },
-      "request": "GET https://http-api.smsmanager.cz/Send?apikey=key&message=[Contract]%20[%20Down]%20broken&number=100&gateway=undefined",
+      "request": "GET https://http-api.smsmanager.cz/Send?apikey=key&message=%5BContract%5D+%5B+Down%5D+broken&number=%2B100%3B200&gateway=economy",
     },
   ],
   "test": [
@@ -3119,7 +3134,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSManage
         "accept": "*/*",
         "user-agent": "iglo.monitor/<version>",
       },
-      "request": "GET https://http-api.smsmanager.cz/Send?apikey=key&message=Contract%20Testing&number=100&gateway=undefined",
+      "request": "GET https://http-api.smsmanager.cz/Send?apikey=key&message=Contract+Testing&number=%2B100%3B200&gateway=economy",
     },
   ],
   "up": [
@@ -3128,7 +3143,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSManage
         "accept": "*/*",
         "user-agent": "iglo.monitor/<version>",
       },
-      "request": "GET https://http-api.smsmanager.cz/Send?apikey=key&message=[Contract]%20[%20Up]%20fixed&number=100&gateway=undefined",
+      "request": "GET https://http-api.smsmanager.cz/Send?apikey=key&message=%5BContract%5D+%5B+Up%5D+fixed&number=%2B100%3B200&gateway=economy",
     },
   ],
 }
@@ -3194,11 +3209,11 @@ exports[`the requests for a test message, a down alert and an up alert SMSPlanet
 {
   "down": [
     {
-      "body": "[object Object]",
+      "body": "from=sender&msg=%5BContract%5D+%5B%E2%9D%8C+Down%5D+broken&to=%2B48100&to=200",
       "headers": {
         "accept": "*/*",
         "authorization": "Bearer token",
-        "content-type": "multipart/form-data",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
         "user-agent": "iglo.monitor/<version>",
       },
       "request": "POST https://api2.smsplanet.pl/sms",
@@ -3206,11 +3221,11 @@ exports[`the requests for a test message, a down alert and an up alert SMSPlanet
   ],
   "test": [
     {
-      "body": "[object Object]",
+      "body": "from=sender&msg=Contract+Testing&to=%2B48100&to=200",
       "headers": {
         "accept": "*/*",
         "authorization": "Bearer token",
-        "content-type": "multipart/form-data",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
         "user-agent": "iglo.monitor/<version>",
       },
       "request": "POST https://api2.smsplanet.pl/sms",
@@ -3218,11 +3233,11 @@ exports[`the requests for a test message, a down alert and an up alert SMSPlanet
   ],
   "up": [
     {
-      "body": "[object Object]",
+      "body": "from=sender&msg=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed&to=%2B48100&to=200",
       "headers": {
         "accept": "*/*",
         "authorization": "Bearer token",
-        "content-type": "multipart/form-data",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
         "user-agent": "iglo.monitor/<version>",
       },
       "request": "POST https://api2.smsplanet.pl/sms",
@@ -4357,7 +4372,7 @@ exports[`the requests for a test message, a down alert and an up alert fluxer 1`
               },
               {
                 "name": "Went Offline",
-                "value": "<t:<seconds, -9 h off>:F>",
+                "value": "<t:<seconds>:F>",
               },
               {
                 "name": "Time (Asia/Tokyo)",
@@ -4428,7 +4443,7 @@ exports[`the requests for a test message, a down alert and an up alert fluxer 1`
               },
               {
                 "name": "Went Offline",
-                "value": "<t:<seconds, -9 h off>:F>",
+                "value": "<t:<seconds>:F>",
               },
               {
                 "name": "Downtime Duration",
