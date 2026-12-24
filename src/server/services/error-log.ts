@@ -46,3 +46,16 @@ export class ErrorLog extends Context.Service<
         })
     );
 }
+
+/**
+ * `record` for the handlers of unexpected errors, which are not Effect code. It never fails, because the handler
+ * would get that failure as the next unexpected error, and it does not need the runtime, so it also works while the
+ * process ends. The handler prints the error itself, so nothing is lost when the file and the logger both fail.
+ */
+export const makeRecordError = Effect.gen(function* () {
+    const { record } = yield* ErrorLog;
+    const run = Effect.runSyncExitWith(yield* Effect.context<never>());
+    return (error: unknown) => {
+        run(record(error));
+    };
+});

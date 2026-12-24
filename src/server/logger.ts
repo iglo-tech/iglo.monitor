@@ -18,6 +18,8 @@ export interface LogSettings {
     readonly isJson: boolean;
     /** The modules, in lower case, that each level leaves out. */
     readonly hidden: Record<LogLevel, Array<string>>;
+    /** Also true when the list hides nothing. */
+    readonly hasHideList: boolean;
     readonly printTimings: boolean;
 }
 
@@ -38,6 +40,7 @@ export const readLogSettings = (env: Record<string, string | undefined>): LogSet
     showDebug: isDev,
     isJson: env.IGLO_MONITOR_LOG_FORMAT === "json",
     hidden: readHidden(env.IGLO_MONITOR_HIDE_LOG ?? ""),
+    hasHideList: Boolean(env.IGLO_MONITOR_HIDE_LOG),
     printTimings: isDev && env.TIMELOGGER === "1",
 });
 
@@ -77,6 +80,8 @@ export function makeWriteLog({ showDebug, isJson, hidden }: LogSettings): WriteL
 // oxlint-disable-next-line iglo/no-process-env -- The first lines are printed before the services exist.
 export const logSettings = readLogSettings(process.env);
 export const writeLog = makeWriteLog(logSettings);
+/** For a line that `IGLO_MONITOR_HIDE_LOG` must not hide, such as the reason why the server did not start. */
+export const writeAlways = makeWriteLog({ ...logSettings, hidden: readHidden("") });
 
 /** The logger of the modules that are not rewritten yet. Effect code uses `Effect.log*`. */
 export const log = {
@@ -86,7 +91,7 @@ export const log = {
     debug: (module: string, ...parts: Array<unknown>) => writeLog(module, "debug", ...parts),
 };
 
-if (Object.values(logSettings.hidden).some((modules) => modules.length > 0)) {
+if (logSettings.hasHideList) {
     log.debug("server", "IGLO_MONITOR_HIDE_LOG is set");
     log.debug("server", logSettings.hidden);
 }

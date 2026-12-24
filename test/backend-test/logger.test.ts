@@ -17,7 +17,13 @@ function createDirectory() {
     return directory;
 }
 
-const unset = { IGLO_MONITOR_HIDE_LOG: undefined, IGLO_MONITOR_LOG_FORMAT: undefined, TIMELOGGER: undefined };
+const unset = {
+    IGLO_MONITOR_HIDE_LOG: undefined,
+    IGLO_MONITOR_LOG_FORMAT: undefined,
+    TIMELOGGER: undefined,
+    FORCE_COLOR: undefined,
+    NO_COLOR: undefined,
+};
 
 async function run(scenario: string, env: Record<string, string> = {}, directory = "") {
     const child = Bun.spawn(
@@ -129,6 +135,20 @@ describe("IGLO_MONITOR_HIDE_LOG", () => {
             "debug Monitor",
             "warn db",
         ]);
+    });
+
+    test.each(["db", "info_db", ","])("prints the list at the start in development for %p", async (hideLog) => {
+        const env = { IGLO_MONITOR_HIDE_LOG: hideLog };
+        const development = await run("none", { ...env, NODE_ENV: "development" });
+
+        expect(messages(development.stdout)).toEqual(["IGLO_MONITOR_HIDE_LOG is set", "{"]);
+        expect((await run("none", env)).stdout).toBe("");
+    });
+
+    test("prints nothing at the start when it is empty", async () => {
+        const { stdout } = await run("none", { IGLO_MONITOR_HIDE_LOG: "", NODE_ENV: "development" });
+
+        expect(stdout).toBe("");
     });
 
     // Bug #305

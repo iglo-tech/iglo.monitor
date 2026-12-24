@@ -6,9 +6,10 @@ import * as Schema from "effect/Schema";
 import type * as ManagedRuntime from "effect/ManagedRuntime";
 import type { Teardown } from "effect/Runtime";
 import { ListenerTlsError } from "@/server/listener-tls";
-import { log } from "@/server/logger";
+import { log, writeAlways } from "@/server/logger";
 import { DataDirectoryError } from "@/server/services/data-directory";
 import { ErrorLog } from "@/server/services/error-log";
+import { logModule } from "@/server/services/logging";
 
 class ServerStartError extends Schema.TaggedError<ServerStartError>()("ServerStartError", {
     message: Schema.String,
@@ -37,6 +38,11 @@ function onSignal(listener: (signal: string, exitCode: number) => void) {
     }
 }
 
+// Effect turns a failure into a defect when a finalizer fails after it.
+const isConfigurationFailure = <E>(reason: Cause.Reason<E>) =>
+    (Cause.isFailReason(reason) && reason.error instanceof ConfigurationError) ||
+    (Cause.isDieReason(reason) && reason.defect instanceof ConfigurationError);
+
 // The only place that sees every failure, also one that follows an interruption or comes from a
 // finalizer. A stop requested by a signal is a success, not exit code 130.
 const teardown: Teardown = (exit, onExit) => {
@@ -44,11 +50,10 @@ const teardown: Teardown = (exit, onExit) => {
         onExit(0);
         return;
     }
-    const [reason, ...others] = exit.cause.reasons;
-    if (others.length === 0 && Cause.isFailReason(reason) && reason.error instanceof ConfigurationError) {
-        log.error("server", `The server did not start: ${reason.error.message}`);
-    } else {
-        log.error("server", `Stopped by a failure\n${Cause.pretty(exit.cause)}`);
+    // `failConfiguration` has printed the other ones.
+    const reasons = exit.cause.reasons.filter((reason) => !isConfigurationFailure(reason));
+    if (reasons.length > 0) {
+        log.error("server", `Stopped by a failure\n${Cause.pretty(Cause.fromReasons(reasons))}`);
     }
     onExit(1);
 };
@@ -58,7 +63,12 @@ const exitOnNextSignal = Effect.sync(() => onSignal((_signal, exitCode) => proce
 const isConfigurationProblem = <E>(error: E): error is E & (ListenerTlsError | DataDirectoryError) =>
     error instanceof ListenerTlsError || error instanceof DataDirectoryError;
 
-const configurationError = ({ message }: Error) => Effect.fail(new ConfigurationError({ message }));
+/** Prints the reason at once, because stopping takes a while and a signal can cut it short. */
+const failConfiguration = ({ message }: Error) =>
+    Effect.andThen(
+        Effect.sync(() => writeAlways("server", "error", `The server did not start: ${message}`)),
+        Effect.fail(new ConfigurationError({ message }))
+    );
 
 const printDetails = (error: Error) =>
     // oxlint-disable-next-line no-console -- The JSON format prints an error as {}, see #306.
@@ -68,12 +78,13 @@ const printDetails = (error: Error) =>
 const recordConfigurationError = (error: ListenerTlsError | DataDirectoryError) =>
     ErrorLog.use(({ append }) => append(error)).pipe(
         Effect.catchTag("ErrorLogError", ({ message }) => Effect.andThen(Effect.logInfo(message), printDetails(error))),
-        Effect.andThen(configurationError(error))
+        Effect.annotateLogs(logModule("")),
+        Effect.andThen(failConfiguration(error))
     );
 
 /** Without the services there is no `error.log`. */
 const failWithoutServices = <E>(error: E): Effect.Effect<never, ConfigurationError | E> =>
-    isConfigurationProblem(error) ? Effect.andThen(printDetails(error), configurationError(error)) : Effect.fail(error);
+    isConfigurationProblem(error) ? Effect.andThen(printDetails(error), failConfiguration(error)) : Effect.fail(error);
 
 const runServer = ({ start, afterStart, stop, reportError }: ServerPhases) => {
     const run = (phase: () => Promise<void>, message: string) =>

@@ -190,16 +190,18 @@ Reconsider it when the Promise store is gone (#112, #114, #115).
 
 The same rules hold from the moment the services are built. `server.ts` calls `runApp` before it uses a service.
 
-| Event                                                      | Result                                                |
-| ---------------------------------------------------------- | ----------------------------------------------------- |
-| SIGINT or SIGTERM                                          | Stops the server, disposes the services, exits with 0 |
-| Another signal while stopping, the same or a different one | Exits at once: 130 for SIGINT, 143 for SIGTERM        |
-| The server cannot start listening                          | Logs the cause, stops what had started, exits with 1  |
-| Later start work fails (monitors, jobs, tunnel)            | Logs the cause and keeps running                      |
-| Building a service, stopping or a finalizer fails          | Logs the cause, exits with 1                          |
+| Event                                                                         | Result                                                  |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------- |
+| SIGINT or SIGTERM                                                             | Stops the server, disposes the services, exits with 0   |
+| Another signal while stopping, the same or a different one                    | Exits at once: 130 for SIGINT, 143 for SIGTERM          |
+| A configuration error                                                         | Prints the reason, stops what had started, exits with 1 |
+| The server cannot start listening for another reason                          | Logs the cause, stops what had started, exits with 1    |
+| Later start work fails (monitors, jobs, tunnel)                               | Logs the cause and keeps running                        |
+| Building a service fails for another reason, or stopping or a finalizer fails | Logs the cause, exits with 1                            |
 
-A configuration error, which is a `ListenerTlsError` or a `DataDirectoryError`, also exits with 1, but its last line is
-`The server did not start: <reason>`. The details go to `error.log`, or to the console if that file cannot be written.
+A configuration error is a `ListenerTlsError` or a `DataDirectoryError`. It prints one line at once,
+`The server did not start: <reason>`, which `IGLO_MONITOR_HIDE_LOG` does not hide. The details with the full cause go
+to `error.log`, or to the console if that file cannot be written.
 
 ## Config
 
@@ -232,6 +234,7 @@ secrets.
 
 [`ErrorLog`](../src/server/services/error-log.ts) writes unexpected errors to `error.log` in the data directory. Use
 `record` for an error that is printed as well. `append` fails with `ErrorLogError` if the file cannot be written.
+The handlers of unexpected errors use `makeRecordError`: it never fails and also works after the runtime is disposed.
 
 ## Time and tests
 

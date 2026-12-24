@@ -210,6 +210,8 @@ test.concurrent(
         });
 
         expect(await server.exit()).toBe(1);
+        // Without a data directory there is no error.log, so the console gets the details as well.
+        expect(server.output.text).toMatch(/_tag: "DataDirectoryError",\s+message: "--data-dir needs a value\."/);
         expect(server.output.text).toMatch(/The server did not start: --data-dir needs a value\.\s*$/);
         expect(fs.readdirSync(directory).sort()).toEqual(["dist", "true"]);
         expect(fs.readdirSync(path.join(directory, "true"))).toEqual([]);

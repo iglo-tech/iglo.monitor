@@ -5,7 +5,7 @@ import { createDataDirectory, startServer } from "@/../test/integration-test/ser
 
 const reason = "HTTPS needs a file path in both --ssl-key and --ssl-cert (or their environment variables).";
 
-const lastLine = /The server did not start: HTTPS needs a file path in both .*\.$/;
+const reasonLine = /The server did not start: HTTPS needs a file path in both .*\.$/;
 
 // The order inside one stream is fixed, but not between stdout and stderr.
 const expectInOrder = (text: string, parts: Array<string>) => {
@@ -14,7 +14,7 @@ const expectInOrder = (text: string, parts: Array<string>) => {
     expect(positions).toEqual(Array.from(positions).sort((a, b) => a - b));
 };
 
-test.concurrent("a configuration error stops the server and ends with one line that says why", async () => {
+test.concurrent("a configuration error stops the server and prints one line that says why", async () => {
     const { directory } = createDataDirectory();
     await using server = startServer(directory, {
         args: ["--ssl-key=key.pem"],
@@ -22,12 +22,32 @@ test.concurrent("a configuration error stops the server and ends with one line t
 
     expect(await server.exit()).toBe(1);
     expectInOrder(server.output.text, ["Data Dir:", "Shutdown requested", "Graceful shutdown successful!"]);
-    expect(server.output.text.match(/ERROR.*/g)).toEqual([expect.stringMatching(lastLine)]);
+    expect(server.output.text.match(/ERROR.*/g)).toEqual([expect.stringMatching(reasonLine)]);
     expect(server.output.text).not.toContain("    at ");
     expect(fs.readFileSync(path.join(directory, "error.log"), "utf8")).toMatch(
         /^\[[\d :-]{19}\] \{\n {2}_tag: 'ListenerTlsError',\n {2}message: 'HTTPS needs a file path in both .*'\n\}\n$/
     );
 }, 40_000);
+
+test.concurrent.each(["", "json"])(
+    "the reason ignores the list of hidden log lines, format %p",
+    async (format) => {
+        const { directory } = createDataDirectory();
+        await using server = startServer(directory, {
+            args: ["--ssl-key=key.pem"],
+            env: { IGLO_MONITOR_LOG_FORMAT: format },
+            hideLog: "error_server",
+        });
+
+        expect(await server.exit()).toBe(1);
+        expect(server.output.text.match(/The server did not start: .*/g)).toEqual([expect.stringContaining(reason)]);
+        if (format === "json") {
+            // All on stdout, so the order is fixed: a forced exit while the server stops must not lose the reason.
+            expectInOrder(server.output.text, ["The server did not start", "Shutdown requested"]);
+        }
+    },
+    40_000
+);
 
 test.concurrent("in the JSON format that line is JSON as well", async () => {
     const { directory } = createDataDirectory();
@@ -43,6 +63,18 @@ test.concurrent("in the JSON format that line is JSON as well", async () => {
     ]);
 }, 40_000);
 
+test.concurrent("error.log gets the cause of a file that cannot be read", async () => {
+    const { directory } = createDataDirectory();
+    const missing = path.join(directory, "missing.pem");
+    await using server = startServer(directory, { args: [`--ssl-key=${missing}`, `--ssl-cert=${missing}`] });
+
+    expect(await server.exit()).toBe(1);
+    expect(server.output.text).toContain("The server did not start: Cannot read the --ssl-key file: ENOENT");
+    const errorLog = fs.readFileSync(path.join(directory, "error.log"), "utf8");
+    expect(errorLog).toContain("_tag: 'ListenerTlsError'");
+    expect(errorLog).toMatch(/cause: Error: ENOENT: no such file or directory[^]*syscall: 'open'/);
+}, 40_000);
+
 test.concurrent("the details are printed when the data directory is the problem", async () => {
     const { directory } = createDataDirectory();
     const file = path.join(directory, "a-file");
@@ -52,7 +84,8 @@ test.concurrent("the details are printed when the data directory is the problem"
     });
 
     expect(await server.exit()).toBe(1);
-    expect(server.output.text).toContain("Cannot write to error.log");
+    // Without a module, as for every error that cannot be written.
+    expect(server.output.text).toMatch(/\[\S*36m\S*\] \S*INFO:\S* Cannot write to error\.log/);
     expect(server.output.text).toContain("DataDirectoryError");
     expect(server.output.text).toMatch(/The server did not start: Cannot create the data directory: .*ENOTDIR/);
 }, 40_000);

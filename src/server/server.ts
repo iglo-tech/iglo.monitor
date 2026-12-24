@@ -45,7 +45,7 @@ import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-
 import { makeAppRuntime } from "@/server/app-runtime";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
-import { ErrorLog } from "@/server/services/error-log";
+import { makeRecordError } from "@/server/services/error-log";
 import { errorMessage } from "@/server/services/error-message";
 import { runApp } from "@/server/app-lifecycle";
 
@@ -78,12 +78,16 @@ const heartbeatData = new HeartbeatDataPlane(store);
 const appRuntime = makeAppRuntime(args, { store, settings, heartbeatData });
 const phases = Promise.withResolvers();
 runApp(appRuntime, phases.promise);
-const { config, dataPaths } = await appRuntime
-    .runPromise(Effect.all({ config: AppConfig, dataPaths: DataDirectory.useSync(({ paths }) => paths) }))
+const { config, dataPaths, recordError } = await appRuntime
+    .runPromise(
+        Effect.all({
+            config: AppConfig,
+            dataPaths: DataDirectory.useSync(({ paths }) => paths),
+            recordError: makeRecordError,
+        })
+    )
     // `runApp` reports the failure and ends the process.
     .catch(() => new Promise(() => {}));
-
-const recordError = (error) => void appRuntime.runPromise(ErrorLog.use(({ record }) => record(error)));
 
 log.info("server", "Env: " + nodeEnv);
 log.debug("server", "Inside Container: " + config.isContainer);
