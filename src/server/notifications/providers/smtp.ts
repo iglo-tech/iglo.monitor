@@ -33,8 +33,8 @@ const Settings = Schema.Struct({
     htmlBody: anySetting,
 });
 
-const textOf = (value: string | number | null | undefined) =>
-    typeof value === "number" ? String(value) : (value ?? undefined);
+/** The number 0 means no value. */
+const textOf = (value: string | number | null | undefined) => (value ? String(value) : undefined);
 const addressesOf = (value: string | ReadonlyArray<string> | null | undefined) =>
     typeof value === "string" ? value : value && [...value];
 
