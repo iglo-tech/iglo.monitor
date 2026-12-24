@@ -182,9 +182,9 @@ test.describe("A form that waits for the saved monitor", () => {
         expect(requests.sent.filter((event) => event === "editMonitor")).toHaveLength(saves);
     });
 
-    test("locks again when Edit is visited a second time", async ({ page }) => {
+    test("locks again when Clone is visited a second time", async ({ page }) => {
         const editor = page.locator("[aria-busy] > div");
-        await openFromDetails(page, "Edit");
+        await openFromDetails(page, "Clone");
         await requests.answer();
         await expect(page.locator("#interval")).toHaveValue("60");
 
