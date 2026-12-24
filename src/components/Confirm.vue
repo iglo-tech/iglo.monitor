@@ -53,18 +53,9 @@ export default {
     emits: ["yes", "no"],
     data: () => ({
         modal: null,
-        modalShowing: false,
     }),
     mounted() {
         this.modal = createModalPreservingFocus(this.$refs.modal);
-        this.$refs.modal.addEventListener("show.bs.modal", () => (this.modalShowing = true));
-        this.$refs.modal.addEventListener("shown.bs.modal", () => (this.modalShowing = false));
-    },
-    beforeUnmount() {
-        if (this.modal) {
-            this.modal.hide();
-            this.modal.dispose();
-        }
     },
     methods: {
         /**
@@ -79,39 +70,26 @@ export default {
          * @returns {void}
          */
         yes() {
-            this.emitAfterHide("yes");
+            this.answer("yes");
         },
         /**
          * @fires string "no" Notify the parent when No is pressed
          * @returns {void}
          */
         no() {
-            this.emitAfterHide("no");
+            this.answer("no");
         },
         /**
-         * Emit the action only after Bootstrap has removed the modal and backdrop.
+         * The first answer counts, and at once: the page may change before the dialog has faded out.
          * @param {"yes"|"no"} eventName Event to emit
          * @returns {void}
          */
-        emitAfterHide(eventName) {
-            const hide = () => {
-                this.$refs.modal.removeEventListener("shown.bs.modal", hide);
-                this.modal.hide();
-            };
-
-            this.$refs.modal.addEventListener(
-                "hidden.bs.modal",
-                () => {
-                    this.$emit(eventName);
-                },
-                { once: true }
-            );
-
-            if (this.modalShowing) {
-                this.$refs.modal.addEventListener("shown.bs.modal", hide, { once: true });
-            } else {
-                hide();
+        answer(eventName) {
+            if (!this.modal.isWanted) {
+                return;
             }
+            this.modal.hide();
+            this.$emit(eventName);
         },
     },
 };

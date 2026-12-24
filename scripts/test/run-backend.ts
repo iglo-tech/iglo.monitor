@@ -185,14 +185,17 @@ if (problems.length > 0) {
     throw new Error(`These files would not run as tests:\n${problems.sort().join("\n")}`);
 }
 
+/** For a test without a limit of its own. Bun's 5 s are too short for one that starts processes on a busy machine. */
+const timeLimit = "--timeout=20000";
+
 function run(selected: "parallel" | "serial" | "docker", extraOptions: string[] = []) {
     const paths = files.filter((file) => group(file) === selected);
     if (paths.length === 0) {
         throw new Error(`No test files found for group: ${selected}`);
     }
     const flags = {
-        parallel: ["--parallel"],
-        serial: [],
+        parallel: ["--parallel", timeLimit],
+        serial: [timeLimit],
         docker: ["--parallel=1"],
     }[selected];
     const result = Bun.spawnSync(

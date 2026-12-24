@@ -128,8 +128,6 @@ test.describe("Notification dialog", () => {
     });
 
     test("renders legacy and generic provider fields without page errors", async ({ page }) => {
-        // Many short steps. Each of them has its own limit.
-        test.setTimeout(120_000);
         const pageErrors = [];
         page.on("pageerror", (error) => pageErrors.push(error.message));
 

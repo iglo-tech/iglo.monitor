@@ -61,7 +61,9 @@ async function moveIntoGroup() {
         throw new Error("The monitor is missing");
     }
     Object.assign(model, { parent: 2 });
-    await saveMonitor(store, model, 2);
+    await saveMonitor(store, model.id, 2, async (transaction) => {
+        await transaction.saveModel(model);
+    });
 }
 
 const rename = () => other.run("UPDATE monitor SET name = 'renamed' WHERE id = 2");

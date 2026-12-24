@@ -55,13 +55,21 @@ class IgloMonitorServer {
      */
     jwtSecret = null;
 
-    constructor(store, settings, config: AppConfigValues, dataPaths: DataPaths) {
+    timezone: string | null = null;
+
+    constructor(
+        store,
+        settings,
+        config: AppConfigValues,
+        dataPaths: DataPaths,
+        recordError: (error: unknown) => void = () => {}
+    ) {
+        this.recordError = recordError;
         this.store = store;
         this.settings = settings;
         this.config = config;
         this.dataPaths = dataPaths;
         this.environmentTimezone = config.timezone;
-        this.timezone = null;
 
         httpClient.setDefaults({
             headers: {
