@@ -1,6 +1,8 @@
 // @ts-nocheck
 
-import { CheckError, checkError, describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
+import { CheckError, checkError, describeConnectionError, hostOf, secretsOfMonitor } from "@/server/connection-error";
+import { log } from "@/server/logger";
+import { MYSQL_OPTIONS } from "@/server/monitor-types/mysql-options";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import dayjs from "dayjs";
@@ -50,6 +52,25 @@ function assertAddressOptions(connectionString: string) {
                 "Login details, host, port and database belong in the address itself: mysql://user:password@host:port/database"
         );
     }
+}
+
+/**
+ * The address without the options that the client does not know. The client prints their names.
+ * @param {string} connectionString The database connection string
+ * @returns {string} The connection string for the client
+ */
+function withoutUnknownOptions(connectionString: string) {
+    if (hostOf(connectionString) !== undefined || !URL.canParse(connectionString)) {
+        return connectionString;
+    }
+    const address = new URL(connectionString);
+    const unknown = Array.from(address.searchParams.keys()).filter((name) => !MYSQL_OPTIONS.has(name));
+    if (unknown.length === 0) {
+        return connectionString;
+    }
+    unknown.forEach((name) => address.searchParams.delete(name));
+    log.warn("mysql", `The connection string has ${unknown.length} options that the MySQL client does not know.`);
+    return address.href;
 }
 
 class MysqlMonitorType extends MonitorType {
@@ -135,7 +156,7 @@ class MysqlMonitorType extends MonitorType {
     mysqlQuery(connectionString, query, password = undefined, timeout = 20_000) {
         return new Promise((resolve, reject) => {
             const connection = mysql.createConnection({
-                uri: connectionString,
+                uri: withoutUnknownOptions(String(connectionString ?? "")),
                 password,
                 connectTimeout: timeout,
             });
@@ -185,7 +206,7 @@ class MysqlMonitorType extends MonitorType {
     mysqlQuerySingleValue(connectionString, query, password = undefined, timeout = 20_000) {
         return new Promise((resolve, reject) => {
             const connection = mysql.createConnection({
-                uri: connectionString,
+                uri: withoutUnknownOptions(String(connectionString ?? "")),
                 password,
                 connectTimeout: timeout,
             });

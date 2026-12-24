@@ -241,9 +241,8 @@ test.each([
 });
 
 const split = ["#", "/", "?"].flatMap((sign) => [
-    `://shop:Walrus@Quokka99${sign}x4@127.0.0.1:1/0`,
-    `://shop:Walrus@Quokka99:7${sign}x4@127.0.0.1:1/0`,
-    `://shop:Walrus@Qk9${sign}x4@127.0.0.1:1/0`,
+    `://shop:Walrus@Quokka99.invalid${sign}x4@127.0.0.1:1/0`,
+    `://shop:Walrus@Quokka99.invalid:7${sign}x4@127.0.0.1:1/0`,
 ]);
 
 test.each([
@@ -261,7 +260,7 @@ test.each([
     });
     for (const [host, reason] of await Promise.all(outcomes)) {
         expect(host).toBeUndefined();
-        expect(reason).not.toMatch(/Walrus|Quokka|Qk9|x4/i);
+        expect(reason).not.toMatch(/Walrus|Quokka|x4/i);
         expect(reason).not.toBe("");
     }
 });
@@ -287,6 +286,10 @@ test.each([
     ["postgres://me:p%40w@db.test:5432/x", "db.test:5432"],
     ["https://me:Walrus@Quokka99/x4@pages.test/", undefined],
     ["wss://me:Walrus@Quokka99?x4@pages.test/", undefined],
+    ["https://me:Walrus@Quokka99/x?y4@pages.test/", undefined],
+    ["https://me:Walrus@Quokka99/x?y=4@pages.test/", undefined],
+    [String.raw`https://me:Walrus@Quokka99\x4@pages.test/`, undefined],
+    ["https://me:p@localhost:8443/x?mail=a@b&c=d", "localhost:8443"],
 ])("the host of %s is %s", (address, host) => {
     expect(hostOf(address)).toBe(host);
 });
@@ -417,6 +420,35 @@ describe("the reason", () => {
         expect(address.isIn("host.test refused")).toBe(false);
         expect(address.isIn("no abcdef123")).toBe(true);
         expect(address.isIn("no short7")).toBe(true);
+    });
+
+    test.each([
+        ["a short host", "postgres://shop:Walrus@Qk9#x4@127.0.0.1:1/0", "getaddrinfo ENOTFOUND qk9"],
+        [
+            "a number as the host",
+            "postgres://shop:Walrus@4711#x4@127.0.0.1:1/0",
+            "connect ECONNREFUSED 0.0.18.103:5432",
+        ],
+        ["a password after a backslash", String.raw`https://me:Walrus@Quokka99\Otter77@h.test/`, "no Otter77 here"],
+        ["a short password", "postgres://shop:a7@db.test/0", "a7 is refused"],
+        ["a password in an option of JSON", 'mysql://me@db.test/x?ssl={"passphrase":"tiger"}', "no tiger here"],
+        ["an encoded option of JSON", "mysql://me@db.test/x?ssl=%7B%22key%22%3A%22tiger%22%7D", "no tiger here"],
+        ["the rest of a password in an option", "postgres://db.test/x?password=wal&rus7a&a=b", "no rus7a here"],
+        ["an option after a question mark in the password", "mysql://me:p?w=1@db.test/x?token=tiger", "no tiger here"],
+    ])("hides %s", (_name, databaseConnectionString, text) => {
+        expect(secretsOfMonitor({ databaseConnectionString }).isIn(text)).toBe(true);
+    });
+
+    test.each([
+        [
+            "a switch before other options",
+            "mysql://me:tiger@db.test/x?allowPublicKeyRetrieval=true&charset=utf8mb4_bin",
+        ],
+        ["an ordinary option", 'mysql://me:tiger@db.test/x?ssl={"minVersion":"TLSv1.2"}&charset=utf8mb4_bin'],
+    ])("shows %s", (_name, databaseConnectionString) => {
+        const shown = secretsOfMonitor({ databaseConnectionString });
+        expect(shown.isIn("Unknown charset utf8mb4_bin, TLSv1.2 on db.test")).toBe(false);
+        expect(shown.isIn("no tiger here")).toBe(true);
     });
 
     test("anything can be thrown", () => {

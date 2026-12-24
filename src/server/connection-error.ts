@@ -20,7 +20,11 @@ const PUBLIC_HEADER = /^(accept|content|cache|user-agent|host$|origin$|referer$|
 const HIDDEN = "[hidden]";
 // The value of an option such as TrustServerCertificate.
 const SWITCH = /^[\s"'{}]*(true|false|yes|no)[\s"'{}]*$/i;
+const PASSWORD_OPTION = /pass|pwd|secret/i;
+// A switch in the query of an address, with the options after it.
+const SWITCH_IN_QUERY = /^\s*(true|false|yes|no)&/i;
 const WEB = /^(https?|wss?)$/i;
+const WEB_HOST = /^(?:localhost|[^:]*\.[^:]*|\[[\da-f:.]+\])(?::\d*)?$/i;
 // Enough to recognize a secret that starts before the cut of an excerpt.
 const AFTER_CUT = 100;
 
@@ -146,7 +150,12 @@ const field = (value: unknown, name: string): unknown =>
     // oxlint-disable-next-line quality/no-reflect-get -- A model has its settings behind accessors.
     typeof value === "object" && value !== null ? Reflect.get(value, name) : undefined;
 
-const addCredential = (secrets: PrivateText, value: unknown) => secrets.addSetting(value, "", true);
+function addCredential(secrets: PrivateText, value: unknown) {
+    secrets.addSetting(value, "", true);
+    if (typeof value === "string" || typeof value === "number") {
+        secrets.addShortValue(String(value));
+    }
+}
 
 const isPrivateOption = (name: string, value: string) => PRIVATE_OPTION.test(name) && !SWITCH.test(value);
 
@@ -165,11 +174,43 @@ function readOptions(text: string) {
  * or an option, so it is not refused.
  */
 function doubtfulHost(address: string) {
-    const [, scheme = "", authority = "", rest = ""] =
-        /^([a-z][\w+.-]*):\/\/([^/?#]*)([^]*)$/i.exec(address.trim()) ?? [];
+    const [, scheme = "", written = ""] = /^([a-z][\w+.-]*):\/\/([^]*)$/i.exec(address.trim()) ?? [];
+    const isWeb = WEB.test(scheme);
+    // The driver of a web address reads a backslash as a slash.
+    const [, authority = "", rest = ""] =
+        /^([^/?#]*)([^]*)$/.exec(isWeb ? written.replaceAll("\\", "/") : written) ?? [];
+    const host = authority.slice(authority.lastIndexOf("@") + 1);
     // The path and the query of a page often have an "@" in them.
-    const isPage = WEB.test(scheme) && (!authority.includes("@") || /^\/[^?#@]*\?/.test(rest));
-    return rest.includes("@") && !isPage ? authority.slice(authority.lastIndexOf("@") + 1) : undefined;
+    const isPage = isWeb && (!authority.includes("@") || (WEB_HOST.test(host) && hasOnlyInOptions(rest)));
+    return rest.includes("@") && !isPage ? host : undefined;
+}
+
+/** Whether each "@" after the host is in the value of an option of the query. */
+const hasOnlyInOptions = (rest: string) => {
+    const [, query = ""] = /^\/[^?#@]*\?([^]*)$/.exec(rest) ?? [];
+    return query !== "" && query.split(/[&#]/).every((pair) => !pair.includes("@") || /^[^=@]+=/.test(pair));
+};
+
+/** The options after the "?" of an address. */
+function addQuery(secrets: PrivateText, query: string) {
+    let isAfterSecret = false;
+    let position = 0;
+    for (const pair of query.split("&")) {
+        const equals = pair.indexOf("=");
+        const value = pair.slice(equals + 1);
+        const isPrivate = equals !== -1 && isPrivateOption(pair.slice(0, equals), value);
+        if (isPrivate || (isAfterSecret && equals === -1)) {
+            addCredential(secrets, value);
+        } else if (equals !== -1) {
+            addFields(secrets, new URLSearchParams(`value=${value}`).get("value"));
+        }
+        if (isPrivate && !isAfterSecret) {
+            isAfterSecret = true;
+            // The value can have an "&" in it that is not encoded.
+            addCredential(secrets, query.slice(position + equals + 1));
+        }
+        position += pair.length + 1;
+    }
 }
 
 /** Adds what authorizes in a connection string: the password, options that name a secret, or all of it if it has no host. */
@@ -179,7 +220,9 @@ function addConnection(secrets: PrivateText, text: string) {
     const [authority = ""] = rest.split("/", 1);
     const mark = authority.indexOf("?");
     const isInPassword = authority.slice(0, mark).includes(":") && authority.indexOf("@") > mark && mark !== -1;
-    const [address = "", query = ""] = isInPassword ? [rest] : rest.split(/\?([^]*)/);
+    const [address = "", query = ""] = isInPassword
+        ? [rest, rest.slice(rest.lastIndexOf("@")).split(/\?([^]*)/)[1]]
+        : rest.split(/\?([^]*)/);
     const at = address.lastIndexOf("@");
     if (at !== -1) {
         const login = address.slice(0, at);
@@ -195,7 +238,7 @@ function addConnection(secrets: PrivateText, text: string) {
     if (host !== undefined) {
         secrets.addHost(host);
         const login = rest.slice(0, rest.lastIndexOf("@"));
-        for (const piece of login.slice(login.indexOf(":") + 1).split(/[@:/?#&]/)) {
+        for (const piece of login.slice(login.indexOf(":") + 1).split(/[@:/?#&\\]/)) {
             addCredential(secrets, piece);
         }
     }
@@ -206,10 +249,14 @@ function addConnection(secrets: PrivateText, text: string) {
     }
     // Also after the parser, which gives up on a malformed text and keeps only the last of several equal names.
     const isPairs = scheme === "" && rest.includes(";") && rest.includes("=");
-    for (const pair of [...query.split("&"), ...rest.split(";")]) {
+    addQuery(secrets, query);
+    for (const pair of rest.split(";")) {
         const equals = pair.indexOf("=");
-        if (equals !== -1 && isPrivateOption(pair.slice(0, equals), pair.slice(equals + 1))) {
-            addCredential(secrets, pair.slice(equals + 1));
+        const name = pair.slice(pair.lastIndexOf("?", equals) + 1, equals);
+        const value = pair.slice(equals + 1);
+        const isSwitch = SWITCH_IN_QUERY.test(value) && !PASSWORD_OPTION.test(name);
+        if (equals !== -1 && isPrivateOption(pair.slice(0, equals), value) && !isSwitch) {
+            addCredential(secrets, value);
         } else if (equals === -1 && isPairs) {
             // The rest of a value that has the separator in it.
             addCredential(secrets, pair);
