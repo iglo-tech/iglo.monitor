@@ -11,6 +11,7 @@ import path from "node:path";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import DomainExpiry from "@/server/model/domain_expiry";
+import { log } from "@/server/logger";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
@@ -140,6 +141,38 @@ describe("runtime registry production call sites", () => {
         expect(firstInstances[0]).not.toBe(secondInstances[0]);
         expect(first.notificationProviderRegistry.getLoadedProviders()).toEqual(["domain"]);
         expect(second.notificationProviderRegistry.getLoadedProviders()).toEqual(["domain"]);
+    });
+
+    test("a domain alert that cannot be sent is logged, and the check is stored", async () => {
+        const { heartbeatData, settings, store } = await createRuntime("alert");
+        const server = createServer("alert", store, settings);
+        await store.exec("UPDATE monitor SET domain_expiry_notification = 1 WHERE id = 1");
+        const failure = new Error("the setting cannot be stored");
+        const logged = spyOn(log, "error").mockImplementation(() => {});
+        mocks.push(
+            logged,
+            spyOn(DomainExpiry, "checkSupport").mockResolvedValue({ domain: "example.com" }),
+            spyOn(DomainExpiry, "checkExpiry").mockResolvedValue(new Date("2030-01-01T00:00:00Z")),
+            spyOn(DomainExpiry, "sendNotifications").mockRejectedValue(failure)
+        );
+        const unhandled = [];
+        const onUnhandled = (error) => unhandled.push(error);
+        process.on("unhandledRejection", onUnhandled);
+        try {
+            const monitor = await store.load("monitor", 1);
+            monitor.scheduleHeartbeat = () => {};
+            await monitor.start(server.io, heartbeatData, server);
+            await monitor.activeHeartbeat;
+            await Bun.sleep(0);
+        } finally {
+            process.off("unhandledRejection", onUnhandled);
+        }
+
+        expect(logged.mock.calls).toEqual([
+            ["domain_expiry", "Cannot send the domain alerts of alert-monitor:", failure],
+        ]);
+        expect(unhandled).toEqual([]);
+        expect(await store.getCol("SELECT status FROM heartbeat")).toEqual([UP]);
     });
 
     test("API push and certificate notifications resolve providers from the passed runtime", async () => {

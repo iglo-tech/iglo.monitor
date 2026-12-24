@@ -58,6 +58,8 @@ class IgloMonitorServer {
      */
     jwtSecret = null;
 
+    timezone: string | null = null;
+
     constructor(
         store,
         settings,
@@ -71,7 +73,6 @@ class IgloMonitorServer {
         this.config = config;
         this.dataPaths = dataPaths;
         this.environmentTimezone = config.timezone;
-        this.timezone = null;
 
         httpClient.setDefaults({
             headers: {
