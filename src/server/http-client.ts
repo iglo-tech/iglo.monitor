@@ -54,6 +54,9 @@ function setDefaults(options: Partial<ClientDefaults> = {}) {
     }
 }
 
+/** The time limit of a request that sets none, also for deliveries that do not go through this client. */
+const defaultTimeout = () => defaultOptions.timeout;
+
 const HEADER_NAME = /^[\w!#$%&'*+.^`|~-]+$/;
 
 class HttpClientError extends Error {
@@ -95,6 +98,21 @@ const RESERVED_SCHEMES = new Set([
 function addDefaultScheme(input: string): string {
     const name = HOST_AND_PORT.exec(input)?.[1].toLowerCase();
     return name && !RESERVED_SCHEMES.has(name) ? `http://${input.trim()}` : input;
+}
+
+/** The address of the notification proxy. Without a scheme it is an HTTP proxy. */
+function parseProxy(proxy: string) {
+    const hasScheme = proxy.includes("://") || URL.parse(proxy)?.host;
+    const url = URL.parse(hasScheme ? proxy : `http://${proxy.trim()}`);
+    // With an "@" behind the host, the host is a part of a login that is not encoded.
+    if (!url?.host || (url.pathname + url.search + url.hash).includes("@")) {
+        throw new HttpClientError(
+            "The notification proxy must be a URL, for example http://proxy.example:3128, with an encoded login",
+            null,
+            "ERR_INVALID_PROXY_URL"
+        );
+    }
+    return url;
 }
 
 function resolveRequestUrl(options: HttpClientOptions): URL {
@@ -352,6 +370,9 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
     const { interruption } = options;
     const signal = interruption && limit ? AbortSignal.any([interruption, limit]) : (interruption ?? limit);
     const transport = buildFetchTransportOptions(options);
+    if (isNotification && typeof transport.proxy === "string") {
+        transport.proxy = parseProxy(transport.proxy).href;
+    }
     const body = method === "GET" || method === "HEAD" ? undefined : normalizedBody;
     const maxRedirects = Number.isInteger(options.maxRedirects) ? options.maxRedirects : undefined;
 
@@ -390,12 +411,26 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
         request: null,
     };
 
+    // This is the answer of the proxy and not of the service, and it can repeat the login.
+    if (isNotification && response.status === 407) {
+        throw new HttpClientError("The proxy refused the request (HTTP 407)", null, "ERR_PROXY_REFUSED");
+    }
     const validateStatus = options.validateStatus || ((status) => status >= 200 && status < 300);
     if (!validateStatus(response.status)) {
         throw new HttpClientError(`Request failed with status code ${response.status}`, result);
     }
 
     return result;
+}
+
+const variable = (name: string) => process.env[name] || process.env[name.toUpperCase()];
+
+/** The proxies that the request of a notification can go through. */
+function proxyAddresses() {
+    const proxy = variable("notification_proxy");
+    return (proxy ? [proxy] : [variable("http_proxy"), variable("https_proxy")]).filter(
+        (address) => address !== undefined
+    );
 }
 
 const request = (options: HttpClientOptions) => send(options, false);
@@ -423,5 +458,5 @@ function isCancel(error: unknown) {
     return ("name" in error && error.name === "AbortError") || ("code" in error && error.code === "ECONNABORTED");
 }
 
-export { HttpClientError, request, get, post, put, isCancel, setDefaults };
+export { HttpClientError, defaultTimeout, parseProxy, proxyAddresses, request, get, post, put, isCancel, setDefaults };
 export default { request, get, post, put, isCancel, HttpClientError, setDefaults };

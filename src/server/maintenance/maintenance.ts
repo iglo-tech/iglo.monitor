@@ -50,6 +50,8 @@ interface Schedule {
     generation?: number;
     isHeld?: boolean;
     hasMissedTick?: boolean;
+    /** The draft has a pattern that is not logged yet. */
+    hasNewPattern?: boolean;
 }
 
 /** One maintenance: its stored values, its windows, and the jobs that open and close them. */
@@ -80,6 +82,12 @@ export class Maintenance {
 
     import(values: Partial<MaintenanceRow>) {
         return Object.assign(this, values);
+    }
+
+    /** Takes what a client sent, with the pattern that was made from it. */
+    importInput(values: MaintenanceValues) {
+        this.import(values);
+        this.modelMeta.hasNewPattern = this.isRepeatingByTime;
     }
 
     export(): MaintenanceValues {
@@ -269,12 +277,28 @@ export class Maintenance {
     }
 
     /**
-     * Lets the jobs work.
+     * Lets the jobs work, and logs what the start did.
      * @returns True if one was due meanwhile. Then the maintenance has to be started again to make up for it.
      */
     release() {
+        const { hasMissedTick, hasNewPattern, status } = this.modelMeta;
         this.modelMeta.isHeld = false;
-        return Boolean(this.modelMeta.hasMissedTick);
+        if (hasNewPattern) {
+            this.#logNewPattern();
+        }
+        // The second start logs the window itself, if it is still open.
+        if (status === "under-maintenance" && !hasMissedTick) {
+            this.#logOpening();
+        }
+        return Boolean(hasMissedTick);
+    }
+
+    #logNewPattern() {
+        log.info("maintenance", `Generate cron for maintenance id: ${this.id}`);
+    }
+
+    #logOpening() {
+        log.info("maintenance", `Maintenance id: ${this.id} is under maintenance now`);
     }
 
     /** Wraps the work of a job or timer of this start. It does nothing once the maintenance is stopped. */
@@ -311,7 +335,7 @@ export class Maintenance {
         const scheduleError = this.getScheduleError();
         if (scheduleError) {
             this.modelMeta.startError = scheduleError;
-            log.error("maintenance", `Maintenance id: ${this.id} does not run: ${scheduleError}`);
+            log.error("maintenance", `Maintenance id: ${this.id ?? "new"} does not run: ${scheduleError}`);
             if (isRefusedOnError) {
                 throw new Error(scheduleError);
             }
@@ -322,7 +346,7 @@ export class Maintenance {
             return false;
         }
 
-        log.debug("maintenance", `Run maintenance id: ${this.id}`);
+        log.debug("maintenance", `Run maintenance id: ${this.id ?? "new"}`);
 
         // Rows from before 1.21.2 have no pattern.
         if (!this.cron) {
@@ -342,7 +366,7 @@ export class Maintenance {
             return false;
         }
         if (this.cron === null || this.cron === undefined) {
-            log.error("maintenance", `Maintenance id: ${this.id} has no cron`);
+            log.error("maintenance", `Maintenance id: ${this.id ?? "new"} has no cron`);
             return false;
         }
         try {
@@ -350,7 +374,7 @@ export class Maintenance {
         } catch (error) {
             this.stop();
             this.modelMeta.startError = errorMessage(error);
-            log.error("maintenance", `Error in maintenance id: ${this.id}`);
+            log.error("maintenance", `Error in maintenance id: ${this.id ?? "new"}`);
             log.error("maintenance", `Cron: ${this.cron}`);
             log.error("maintenance", error);
             if (isRefusedOnError) {
@@ -366,7 +390,7 @@ export class Maintenance {
         if (dayjs().isBefore(start)) {
             const begin = this.#whileCurrent(async () => {
                 delete this.modelMeta.job;
-                log.info("maintenance", `Maintenance id: ${this.id} is under maintenance now`);
+                this.#logOpening();
                 await host.sendMaintenanceListByUserID(this.user_id);
             });
             this.modelMeta.job = new Cron(start.toISOString(), { timezone: "UTC" }, begin);
@@ -432,7 +456,7 @@ export class Maintenance {
         if (!running) {
             return false;
         }
-        log.debug("maintenance", `Maintenance id: ${this.id} is in a window that ends at ${running.endDate}`);
+        log.debug("maintenance", `Maintenance id: ${this.id ?? "new"} is in a window that ends at ${running.endDate}`);
         if (!isRecovery) {
             await openAndStore(running);
             return false;
@@ -460,7 +484,9 @@ export class Maintenance {
             return false;
         }
 
-        log.info("maintenance", `Maintenance id: ${this.id} is under maintenance now`);
+        if (!this.modelMeta.isHeld) {
+            this.#logOpening();
+        }
         this.modelMeta.status = "under-maintenance";
         clearTimeout(this.modelMeta.durationTimeout);
         const close = this.#whileCurrent(() => {
@@ -574,7 +600,11 @@ export class Maintenance {
     }
 
     generateCron() {
-        log.info("maintenance", `Generate cron for maintenance id: ${this.id}`);
+        if (this.modelMeta.isHeld) {
+            this.modelMeta.hasNewPattern = true;
+        } else {
+            this.#logNewPattern();
+        }
         if (this.isRepeatingByTime) {
             Object.assign(this, repeatingWindow(this));
         } else if (this.strategy !== "cron") {

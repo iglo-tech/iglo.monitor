@@ -15,16 +15,19 @@ type ProxySocket = {
 
 type Ack = (reply: { ok: boolean; msg?: string; msgi18n?: boolean; id?: number }) => void;
 
-type ProxyServer = Pick<IgloMonitorServer, "sendMonitorList"> & {
-    monitorList: Record<number, { proxy_id: unknown } | undefined>;
-};
+interface LoadedMonitors {
+    loaded(): Promise<ReadonlyArray<{ id: number; proxy_id?: unknown }>>;
+}
 
 /** Gives the running monitors the proxies that are stored for them. */
-async function reloadProxies(runtime: RepositoryRuntime, { monitorList }: ProxyServer) {
-    for (const { id, proxy_id } of await runtime.runPromise(ProxyRepository.use(({ ofMonitors }) => ofMonitors))) {
-        const monitor = monitorList[id];
-        if (monitor) {
-            monitor.proxy_id = proxy_id;
+async function reloadProxies(runtime: RepositoryRuntime, monitors: LoadedMonitors) {
+    // Before the proxies are read, because a monitor that is loaded later has the stored one.
+    const loaded = await monitors.loaded();
+    const stored = await runtime.runPromise(ProxyRepository.use(({ ofMonitors }) => ofMonitors));
+    const proxyIDs = new Map(stored.map(({ id, proxy_id }) => [id, proxy_id]));
+    for (const monitor of loaded) {
+        if (proxyIDs.has(monitor.id)) {
+            monitor.proxy_id = proxyIDs.get(monitor.id);
         }
     }
 }
@@ -33,7 +36,8 @@ export const proxySocketHandler = (
     socket: ProxySocket,
     runtime: RepositoryRuntime,
     io: Pick<BunRealtimeAdapter, "to">,
-    server: ProxyServer
+    server: Pick<IgloMonitorServer, "sendMonitorList">,
+    monitors: LoadedMonitors
 ) => {
     socket.on(
         "addProxy",
@@ -53,7 +57,7 @@ export const proxySocketHandler = (
                 );
                 // First, so that no monitor goes on without the stored proxy if a list cannot be sent.
                 if (applyExisting) {
-                    await reloadProxies(runtime, server);
+                    await reloadProxies(runtime, monitors);
                 }
                 await sendProxyList(runtime, io, { userID });
                 if (applyExisting) {
@@ -81,7 +85,7 @@ export const proxySocketHandler = (
             const { userID } = socket;
 
             await runtime.runPromise(ProxyRepository.use((proxies) => proxies.delete(proxyID, userID)));
-            await reloadProxies(runtime, server);
+            await reloadProxies(runtime, monitors);
             await sendProxyList(runtime, io, { userID });
             await server.sendMonitorList({ userID });
 

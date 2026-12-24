@@ -20,11 +20,11 @@ class Bale extends NotificationProvider {
                     chat_id: notification.baleChatID,
                     text: msg,
                 },
-                {
+                this.getAxiosConfigWithProxy({
                     headers: {
                         "content-type": "application/json",
                     },
-                }
+                })
             );
             return okMsg;
         } catch (error) {
