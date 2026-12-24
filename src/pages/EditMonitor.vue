@@ -2269,8 +2269,37 @@ message HealthCheckResponse {
         conditionVariables() {
             return this.$root.monitorTypeList[this.monitor.type]?.conditionVariables || [];
         },
+
+        /**
+         * The notifications that the server has for the monitor of an edit form
+         * @this {{ isEdit: boolean, monitor: { id: number }, $root: { monitorList: Record<number, { notificationIDList: Record<string, boolean> }> } }}
+         * @returns {Record<string, boolean> | undefined} Selected notifications by ID
+         */
+        storedNotificationIDList() {
+            return this.isEdit ? this.$root.monitorList[this.monitor.id]?.notificationIDList : undefined;
+        },
     },
     watch: {
+        /**
+         * Selects notifications that were added elsewhere while the form is open. One that the user already switched
+         * in the form has a value, which stays.
+         * @this {{ monitor: { notificationIDList: Record<string, boolean> } }}
+         * @param {Record<string, boolean> | undefined} stored Notifications of the monitor now
+         * @param {Record<string, boolean> | undefined} previous Notifications of the monitor before
+         * @returns {void}
+         */
+        storedNotificationIDList(stored, previous) {
+            if (!stored || !previous) {
+                return;
+            }
+            const { notificationIDList } = this.monitor;
+            for (const id of Object.keys(stored)) {
+                if (!(id in previous) && !(id in notificationIDList)) {
+                    notificationIDList[id] = true;
+                }
+            }
+        },
+
         "$root.proxyList"() {
             if (this.isAdd) {
                 if (this.$root.proxyList && !this.monitor.proxyId) {
