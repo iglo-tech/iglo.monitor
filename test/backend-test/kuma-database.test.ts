@@ -83,6 +83,33 @@ test("an existing database needs no template, and an old db-config.json goes awa
     expect(fs.readdirSync(directory)).toEqual(["kuma.db"]);
 });
 
+test("it does not open when db-config.json cannot be removed", async () => {
+    fs.mkdirSync(path.join(directory, "db-config.json"));
+    const { runtime, store } = makeRuntime();
+
+    const error = await runtime.runPromise(Effect.void).catch(String);
+    expect(error).toContain("Failed to prepare your database: ");
+    await runtime.dispose();
+
+    expect(store.isOpen()).toBe(false);
+    expect(fs.readdirSync(directory)).toEqual(["db-config.json"]);
+});
+
+test("a source run says that the template could not be generated", async () => {
+    const { execPath } = process;
+    process.execPath = path.join(directory, "missing-bun");
+    try {
+        const prepared = Effect.gen(function* () {
+            const { prepare } = yield* DatabaseTemplate;
+            return yield* prepare;
+        }).pipe(Effect.provide(DatabaseTemplate.layer));
+        const error = await Effect.runPromise(Effect.flip(prepared));
+        expect(error.message).toStartWith("Failed to generate the database template: ");
+    } finally {
+        process.execPath = execPath;
+    }
+});
+
 test.each(["run", "maintain"] as const)(
     "it stays open until work that %p has started is stored",
     async (method) => {
