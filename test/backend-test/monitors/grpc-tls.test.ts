@@ -84,6 +84,31 @@ test("a server is checked by its IPv4 address, IPv6 address and name", async () 
     expect(await check(`localhost:${ports["127.0.0.1"]}`)).toBe(UP);
 });
 
+test("the name of a server is sent in the TLS handshake, and its address is not", async () => {
+    const greetings: Array<string> = [];
+    // Closes the connection after the first message, which has the server name in plain text.
+    const listener = Bun.listen({
+        hostname: "127.0.0.1",
+        port: 0,
+        socket: {
+            data(socket, message) {
+                greetings.push(message.toString("latin1"));
+                socket.end();
+            },
+        },
+    });
+    for (const [host, isSent] of [
+        ["localhost", true],
+        ["127.0.0.1", false],
+    ] as const) {
+        greetings.length = 0;
+        expect(await refusal(`${host}:${listener.port}`)).toContain("UNAVAILABLE");
+        expect(greetings.length).toBeGreaterThan(0);
+        expect(greetings.map((greeting) => greeting.includes(host))).toEqual(greetings.map(() => isSent));
+    }
+    listener.stop(true);
+});
+
 test("a certificate for another address is refused", async () => {
     expect(await refusal(`127.0.0.2:${ports["127.0.0.2"]}`)).toContain("IP: 127.0.0.2 is not in the cert's list");
 });
