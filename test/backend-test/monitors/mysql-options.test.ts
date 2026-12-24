@@ -28,12 +28,19 @@ async function printedBy(databaseConnectionString: string) {
     return printed.join("\n");
 }
 
-test("the client does not print the names of unknown options of a doubtful address", async () => {
-    const printed = await printedBy("mysql://me:Walrus@127.0.0.1:1/x?Quokka99=1&charset=utf8mb4&y=a@b");
-    expect(printed).toContain("has 2 options that the MySQL client does not know");
-    expect(printed).not.toMatch(/Quokka99|Walrus|Ignoring/i);
+test.each([
+    ["mysql://me:Walrus@127.0.0.1:1/x?Quokka99=1&charset=utf8mb4&y=a@b", 2],
+    ["mysql://me@127.0.0.1:1/x?password1=Walrus&Quokka99", 1],
+    ["mysql://me@127.0.0.1:1/x?note=Walrus&Quokka99=1", 2],
+    ["mysql://me@127.0.0.1:1/x?charset=utf8mb4&unknownOption=1", 1],
+])("only the number of unknown options is printed %#", async (address, count) => {
+    const printed = await printedBy(address);
+    expect(printed).toContain(`that the MySQL client does not know: ${count}.`);
+    expect(printed).not.toMatch(/Quokka99|Walrus|unknownOption|Ignoring|Capital/i);
 });
 
-test("the client names an unknown option of any other address", async () => {
-    expect(await printedBy("mysql://me:Walrus@127.0.0.1:1/x?unknownOption=1")).toContain("unknownOption");
+test("a known option in other capitals is named", async () => {
+    const printed = await printedBy("mysql://me@127.0.0.1:1/x?SSL=Walrus&Quokka99&connecttimeout=1");
+    expect(printed).toContain("does not know: 3. Capital letters matter in: connectTimeout, ssl.");
+    expect(printed).not.toMatch(/Quokka99|Walrus|Ignoring/i);
 });

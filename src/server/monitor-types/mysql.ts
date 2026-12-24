@@ -1,6 +1,6 @@
 // @ts-nocheck
 
-import { CheckError, checkError, describeConnectionError, hostOf, secretsOfMonitor } from "@/server/connection-error";
+import { CheckError, checkError, describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { log } from "@/server/logger";
 import { MYSQL_OPTIONS } from "@/server/monitor-types/mysql-options";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
@@ -23,13 +23,22 @@ const refusedOption = /^(?:The `(?:allowPublicKeyRetrieval|enableCleartextPlugin
 
 const addressOptions = ["user", "password", "host", "port", "database"];
 
+function isJson(text: string) {
+    try {
+        JSON.parse(text);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 /**
  * Rejects a connection string whose query part sets what belongs in its address, or is itself a part of the address.
- * The MySQL client prints the names of options that it does not know and ignores them, so the check would fail later
- * with a misleading error, or check another server or database.
+ * The MySQL client ignores these options, so the check would fail later with a misleading error, or check another
+ * server or database. It also rejects TLS settings that are cut or malformed, which the client repeats in its error.
  * @param {string} connectionString The database connection string
  * @returns {void}
- * @throws {Error} If the query part has such an option. The message names address options, never their values.
+ * @throws {Error} If the query part has such an option. The message names options, never their values.
  */
 function assertAddressOptions(connectionString: string) {
     if (!URL.canParse(connectionString)) {
@@ -45,6 +54,12 @@ function assertAddressOptions(connectionString: string) {
                 'An "@" in the value of an option must be written as %40.'
         );
     }
+    if (searchParams.getAll("ssl").some((value) => /^\s*[{["]/.test(value) && !isJson(value))) {
+        throw new CheckError(
+            'The "ssl" option of the connection string is not valid JSON. ' +
+                "Special characters in it must be percent-encoded, such as %26 for & and %23 for #."
+        );
+    }
     const misplaced = addressOptions.filter((name) => searchParams.has(name));
     if (misplaced.length > 0) {
         throw new CheckError(
@@ -55,12 +70,13 @@ function assertAddressOptions(connectionString: string) {
 }
 
 /**
- * The address without the options that the client does not know. The client prints their names.
+ * The address without the options that the client does not know. The client prints their names, and a name can be a
+ * part of a value with an "&" that is not encoded.
  * @param {string} connectionString The database connection string
  * @returns {string} The connection string for the client
  */
 function withoutUnknownOptions(connectionString: string) {
-    if (hostOf(connectionString) !== undefined || !URL.canParse(connectionString)) {
+    if (!URL.canParse(connectionString)) {
         return connectionString;
     }
     const address = new URL(connectionString);
@@ -69,7 +85,14 @@ function withoutUnknownOptions(connectionString: string) {
         return connectionString;
     }
     unknown.forEach((name) => address.searchParams.delete(name));
-    log.warn("mysql", `The connection string has ${unknown.length} options that the MySQL client does not know.`);
+    const misspelled = Array.from(MYSQL_OPTIONS).filter((option) =>
+        unknown.some((name) => name.toLowerCase() === option.toLowerCase())
+    );
+    const hint = misspelled.length > 0 ? ` Capital letters matter in: ${misspelled.join(", ")}.` : "";
+    log.warn(
+        "mysql",
+        `Options in the connection string that the MySQL client does not know: ${unknown.length}.${hint}`
+    );
     return address.href;
 }
 
