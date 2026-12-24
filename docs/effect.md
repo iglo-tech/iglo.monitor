@@ -302,8 +302,8 @@ The handlers of unexpected errors use `makeRecordError`: it never fails and also
 Never put a setting or an answer of a service into a text or a log line yourself, and never make a `DeliveryFailed`
 yourself. `failWith`, `failDelivery` and `tryDelivery` clean the text with `notification-error.ts` before they make the
 error. It has only that text, and not the error of the library as its cause. `failWith` shows its first argument as it
-is, so a `string` or a template with a value does not compile, and lint keeps `DeliveryError` and `DeliveryFailed` out
-of a provider.
+is, so a `string` or a template with a value does not compile. A template with a boolean does, because both of its texts
+are known. Lint keeps `DeliveryError` and `DeliveryFailed` out of a provider.
 
 **A batch changes the structure, not the behaviour.** Per provider:
 
@@ -315,7 +315,10 @@ of a provider.
    commit) and the new code and compares the requests, their bytes and headers, and the errors. The result must be
    `0 different`. It also lists the values that only the new code refuses: each has to be one that could never work, for
    any message. A library may have a default for a wrong type, or make text of it. If you are not sure, use `anySetting`
-   and pass the value on unchanged.
+   and pass the value on unchanged. It fails for a provider without a configuration. The configurations of providers
+   that use the shared HTTP client are those of `contracts/providers.ts`. For another provider (Nostr, Apprise, Web
+   push), add one to `otherConfigurations` in the script, and replace what its library uses to connect, as the script
+   does with `createTransport` for SMTP: record in `sent` everything that would leave the process, and answer from there.
 4. Run `bun scripts/notifications/change-conditions.ts <type>`. It changes every condition and lists the changes that no
    recording notices. If a stored setting can reach such a line, record that setting in `contracts/providers.ts`, and
    check the new recording against the old code first.
@@ -323,7 +326,7 @@ of a provider.
    `<unclear error of the engine>`, the provider misread an answer. Give it a clear text and update the recording.
 
 6. Compare with the documentation of the service when a message counts as delivered. If the service can answer 2xx and
-   still refuse it, file an issue.
+   still refuse it, fix it in a commit of its own, with its recording.
 
 Any other wrong behaviour stays, with an issue of its own. A comment `Bug #...` next to the recording marks it.
 

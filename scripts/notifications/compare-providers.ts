@@ -292,6 +292,11 @@ try {
         return names.length === 0 || names.includes(type) ? [{ ...configuration, type }] : [];
     });
 
+    const missing = names.filter((name) => !configurations.some(({ type }) => type === name));
+    if (missing.length > 0) {
+        throw new Error(`No configuration for ${missing.join(", ")}. See docs/effect.md.`);
+    }
+
     for (const [proxy, baseURL] of [
         [undefined, "https://monitor.test"],
         ["http://user:pass@proxy.test:3128", ""],
