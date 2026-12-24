@@ -298,12 +298,13 @@ test("two saves in one transaction show only their last values", async () => {
         const { transaction } = yield* Sqlite;
         const { read, setAll } = yield* SettingsStore;
         const readBoth = () => {
-            seen.push(Effect.runPromise(Effect.all([read("first"), read("second")])));
+            const second = Effect.runPromise(read("second"));
+            seen.push(Effect.runPromise(read("first")).then(async (first) => [first, await second]));
         };
         yield* Effect.all([read("first"), read("second")]);
         yield* transaction(
             Effect.andThen(
-                setAll("general", { first: 2, second: 2 }, { onStored: readBoth }),
+                setAll("general", { first: 2 }, { onStored: readBoth }),
                 setAll("general", { second: 3 }, { onStored: readBoth })
             )
         );

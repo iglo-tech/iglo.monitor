@@ -70,6 +70,10 @@ export class Sqlite extends Context.Service<
          * Runs the callback in one step with the commit of the whole transaction, so no other code sees the new rows
          * before it. It does not run if the writes are undone, and runs at once outside a transaction. Its failure is
          * only logged, because the writes stay.
+         *
+         * Two limits, for the next service that uses it: callbacks run in the order they were added, so one added before
+         * a nested save still reads what that save has yet to drop from its cache; and a thrown value that cannot be
+         * turned into text breaks the logging of the failure.
          */
         afterCommit(callback: () => void): Effect.Effect<void>;
         readonly inTransaction: Effect.Effect<boolean>;
