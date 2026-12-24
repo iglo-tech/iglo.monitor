@@ -1,7 +1,7 @@
 // @ts-nocheck
 
 // Define closing error codes https://www.iana.org/assignments/websocket/websocket.xml#close-code-number
-import { CheckError, checkError, hostOf } from "@/server/connection-error";
+import { CheckError, checkError } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import { checkStatusCode } from "@/server/http-utils";
@@ -118,7 +118,7 @@ class WebSocketMonitorType extends MonitorType {
      * @returns {Promise<[ string, int ]>} Array containing a status message and response code
      */
     async attemptUpgrade(monitor) {
-        if (!hostOf(monitor.url)) {
+        if (!URL.parse(monitor.url)?.host) {
             throw new CheckError("Invalid WebSocket URL");
         }
         const authOptions = await this.buildWsOptions(monitor);

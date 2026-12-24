@@ -122,6 +122,8 @@ export class PrivateText {
         const value = withoutSpaces(decode(text));
         if (value.length >= MIN_LENGTH && value.length < RUN) {
             (looksRandom(value) ? this.#anywhere : this.#words).add(value.toLowerCase());
+            // Without its spaces, a value has no word boundaries in an ordinary sentence.
+            this.#words.add(decode(text).trim().toLowerCase());
         }
     }
 
@@ -140,6 +142,14 @@ export class PrivateText {
             .filter((segment) => segment.length >= 8 || looksRandom(segment))
             .forEach((segment) => this.#addValue(segment));
         query.split(/[&#]/).forEach((pair) => this.#addValue(pair.slice(pair.indexOf("=") + 1)));
+    }
+
+    /** A host and its port, each of them also when it is short, because an error names it as a word of its own. */
+    addHost(host: string) {
+        this.addSetting(host, "", true);
+        for (const [part] of host.startsWith("[") ? [] : decode(host).matchAll(/[^\s,:]+/g)) {
+            this.#words.add(part.toLowerCase());
+        }
     }
 
     /** Text of which no longer piece may appear. */

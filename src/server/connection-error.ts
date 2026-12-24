@@ -1,3 +1,4 @@
+import { parse as parseOptions } from "@tediousjs/connection-string";
 import { HttpClientError } from "@/server/http-client";
 import { PrivateText } from "@/server/private-text";
 
@@ -17,6 +18,9 @@ const ELEMENT = /<(?:[\w.-]{1,100}:)?([\w.-]{1,100})(?:\s[^<>]*)?>([^<>]*)/g;
 const PUBLIC_HEADER = /^(accept|content|cache|user-agent|host$|origin$|referer$|connection$|pragma$)/i;
 
 const HIDDEN = "[hidden]";
+// The value of an option such as TrustServerCertificate.
+const SWITCH = /^[\s"'{}]*(true|false|yes|no)[\s"'{}]*$/i;
+const WEB = /^(https?|wss?)$/i;
 // Enough to recognize a secret that starts before the cut of an excerpt.
 const AFTER_CUT = 100;
 
@@ -143,6 +147,30 @@ const field = (value: unknown, name: string): unknown =>
 
 const addCredential = (secrets: PrivateText, value: unknown) => secrets.addSetting(value, "", true);
 
+const isPrivateOption = (name: string, value: string) => PRIVATE_OPTION.test(name) && !SWITCH.test(value);
+
+/** The options of a SQL Server connection string as its driver reads them, without the quotes around a value. */
+function readOptions(text: string) {
+    try {
+        return Array.from(parseOptions(text));
+    } catch {
+        return [];
+    }
+}
+
+/**
+ * The part of an address that its driver takes for the host, if there is an "@" after it. Then it can be a piece of a
+ * password with special characters that are not encoded. The address can also be right, with the "@" in a database name
+ * or an option, so it is not refused.
+ */
+function doubtfulHost(address: string) {
+    const [, scheme = "", authority = "", rest = ""] =
+        /^([a-z][\w+.-]*):\/\/([^/?#]*)([^]*)$/i.exec(address.trim()) ?? [];
+    // The path and the query of a page often have an "@" in them.
+    const isPage = WEB.test(scheme) && (!authority.includes("@") || /^\/[^?#@]*\?/.test(rest));
+    return rest.includes("@") && !isPage ? authority.slice(authority.lastIndexOf("@") + 1) : undefined;
+}
+
 /** Adds what authorizes in a connection string: the password, options that name a secret, or all of it if it has no host. */
 function addConnection(secrets: PrivateText, text: string) {
     const [, scheme = "", rest = ""] = /^(?:([a-z][\w+.-]*):\/\/)?([^]*)$/i.exec(text.trim()) ?? [];
@@ -162,10 +190,24 @@ function addConnection(secrets: PrivateText, text: string) {
     } else if (scheme !== "" && !URL.canParse(text.trim()) && !rest.includes("=")) {
         addCredential(secrets, rest);
     }
+    const host = doubtfulHost(text);
+    if (host !== undefined) {
+        secrets.addHost(host);
+        const login = rest.slice(0, rest.lastIndexOf("@"));
+        for (const piece of login.slice(login.indexOf(":") + 1).split(/[@:/?#&]/)) {
+            addCredential(secrets, piece);
+        }
+    }
+    for (const [name, value] of scheme === "" && rest.includes("=") ? readOptions(text) : []) {
+        if (isPrivateOption(name, value)) {
+            addCredential(secrets, value);
+        }
+    }
+    // Also after the parser, which gives up on a malformed text and keeps only the last of several equal names.
     const isPairs = scheme === "" && rest.includes(";") && rest.includes("=");
     for (const pair of [...query.split("&"), ...rest.split(";")]) {
         const equals = pair.indexOf("=");
-        if (equals !== -1 && PRIVATE_OPTION.test(pair.slice(0, equals))) {
+        if (equals !== -1 && isPrivateOption(pair.slice(0, equals), pair.slice(equals + 1))) {
             addCredential(secrets, pair.slice(equals + 1));
         } else if (equals === -1 && isPairs) {
             // The rest of a value that has the separator in it.
@@ -300,9 +342,12 @@ export function secretsOfMonitor(monitor: unknown) {
     return secrets;
 }
 
-/** The host and port of an address, or nothing if it cannot be read. */
+/** The host and port of an address, or nothing if it cannot be read or can be a part of a password. */
 export function hostOf(address: unknown) {
-    const host = typeof address === "string" ? URL.parse(address)?.host : undefined;
+    if (typeof address !== "string" || doubtfulHost(address) !== undefined) {
+        return undefined;
+    }
+    const host = URL.parse(address)?.host;
     return host === "" ? undefined : host;
 }
 

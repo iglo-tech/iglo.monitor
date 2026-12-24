@@ -11,6 +11,9 @@ import { defaultStringOperators } from "@/server/monitor-conditions/operators";
 import { ConditionExpressionGroup } from "@/server/monitor-conditions/expression";
 import { evaluateExpressionGroup } from "@/server/monitor-conditions/evaluator";
 
+// The driver repeats the whole connection string in this error.
+const INVALID_ADDRESS = "NJS-515";
+
 class OracleDbMonitorType extends MonitorType {
     name = "oracledb";
 
@@ -66,7 +69,10 @@ class OracleDbMonitorType extends MonitorType {
             if (error.message.includes("did not meet the specified conditions")) {
                 throw error;
             }
-            const reason = describeConnectionError(error, secretsOfMonitor(monitor));
+            const reason =
+                error.code === INVALID_ADDRESS
+                    ? `The connection string must have the form host:port/service, without a user name and password (${INVALID_ADDRESS})`
+                    : describeConnectionError(error, secretsOfMonitor(monitor));
             throw new CheckError(`Database connection/query failed: ${reason}`);
         }
     }
