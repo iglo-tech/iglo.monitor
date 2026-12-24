@@ -228,6 +228,22 @@ describe("the log of an event that fails", () => {
     });
 });
 
+test("unexpected failures of socket events are logged", async () => {
+    const realtime = await start();
+    const { ws } = connection();
+    await realtime.open(ws);
+    ws.send = () => {
+        throw new Error("synthetic-Secret-1");
+    };
+    await realtime.receive(ws, "{");
+    expect(realtime.logs).toEqual([
+        expect.stringMatching(
+            /^socket error A message failed unexpectedly\. The text of the error is hidden\.\n\s+at /
+        ),
+    ]);
+    expect(realtime.logs[0]).not.toContain("synthetic-Secret-1");
+});
+
 describe("the database gate", () => {
     test.each(["clearEvents", "clearHeartbeats", "clearStatistics"])(
         "%s has the database for itself",

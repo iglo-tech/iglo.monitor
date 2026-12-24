@@ -83,6 +83,30 @@ test("the server no longer listens when it closes the database", async () => {
     expect(await server.exit()).toBe(0);
 }, 40_000);
 
+test("a stop tells each client that the server goes away", async () => {
+    const { directory } = createDataDirectory();
+    await using server = startServer(directory);
+    const port = await server.listening();
+    const closes = await Promise.all(
+        [1, 2].map(async () => {
+            const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+            const closed = Promise.withResolvers<{ code: number; reason: string }>();
+            socket.addEventListener("close", ({ code, reason }) => closed.resolve({ code, reason }));
+            const greeted = Promise.withResolvers<unknown>();
+            socket.addEventListener("message", greeted.resolve, { once: true });
+            await greeted.promise;
+            return closed;
+        })
+    );
+
+    server.child.kill("SIGTERM");
+
+    // Bun closes the connections that are left with the same code, but with the reason "Server closed".
+    const goingAway = { code: 1001, reason: "" };
+    expect(await Promise.all(closes.map(({ promise }) => promise))).toEqual([goingAway, goingAway]);
+    expect(await server.exit()).toBe(0);
+}, 40_000);
+
 test("a server started with port 0 logs the port that it listens on", async () => {
     const { directory } = createDataDirectory();
     await using server = startServer(directory, { port: 0 });

@@ -7,6 +7,7 @@ import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import type { BunRealtimeSocket, Connection, ConnectionData } from "@/server/bun-websocket-server";
 import { clientAddress } from "@/server/client-address";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
+import { describeUnexpectedFailure } from "@/server/listener-failure";
 import { AppConfig } from "@/server/services/app-config";
 import { logModule } from "@/server/services/logging";
 import { SettingsStore } from "@/server/services/settings-store";
@@ -137,6 +138,9 @@ export class Realtime extends Context.Service<
                             })
                         );
                     },
+                    Effect.catchDefect((defect) =>
+                        Effect.logError(`A message failed unexpectedly. ${describeUnexpectedFailure(defect)}`)
+                    ),
                     Effect.annotateLogs(logModule("socket"))
                 ),
             });
