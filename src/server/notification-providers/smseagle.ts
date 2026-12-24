@@ -6,9 +6,10 @@ import httpClient from "@/server/http-client";
 
 /**
  * What API v1 answers to a text message ("OK; ID=297") or a call ("OK"). The documentation does not show the answer for
- * several recipients, so there can be several of these with any separator, but nothing else, such as one that failed.
+ * several recipients, so there can be several of these with any separator, but nothing else, such as one that failed or
+ * is not complete.
  */
-const CONFIRMED = /^\s*OK(?:OK|ID=|[\d\s;,]|<br ?\/?>)*$/;
+const CONFIRMED = /^(?:(?:[\s;,]|<br ?\/?>)*OK(?:; ?ID=\d+(?:, ?\d+)*)?)+(?:\s|<br ?\/?>)*$/;
 
 /**
  * The answer without the token and the recipients. The owner has to see it, to tell a failure from a confirmation that
