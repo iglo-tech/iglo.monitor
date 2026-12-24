@@ -38,10 +38,11 @@ class Maintenance extends SQLiteModel {
             dateRange.push(this.end_date);
         }
 
-        // Only a recurring maintenance uses its times. It must not get others when it is saved again.
-        const isRecurring = String(this.strategy).startsWith("recurring-");
+        // Only a recurring maintenance uses its times. It must not get others when it is saved again, and neither must
+        // one with an unknown strategy, because the user can make it a recurring one.
+        const needsTimes = String(this.strategy).startsWith("recurring-") || !STRATEGIES.has(this.strategy);
         const timeRange = [this.start_time, this.end_time].map((time) =>
-            isTimeOfDay(time) ? parseTimeObject(time) : isRecurring ? null : parseTimeObject("")
+            isTimeOfDay(time) ? parseTimeObject(time) : needsTimes ? null : parseTimeObject("")
         );
 
         let obj = {
@@ -299,8 +300,11 @@ class Maintenance extends SQLiteModel {
         if (typeof obj.title !== "string" || !obj.title.trim() || obj.title.length > 150) {
             throw new Error("Invalid title");
         }
-        if (typeof obj.description !== "string" || !STRATEGIES.has(obj.strategy) || !Array.isArray(obj.dateRange)) {
+        if (typeof obj.description !== "string" || !Array.isArray(obj.dateRange)) {
             throw new Error("Invalid maintenance");
+        }
+        if (!STRATEGIES.has(obj.strategy)) {
+            throw new Error("Invalid strategy");
         }
         if (![true, false, 0, 1].includes(obj.active)) {
             throw new Error("Invalid active state");

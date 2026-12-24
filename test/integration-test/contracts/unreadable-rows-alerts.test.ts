@@ -1,7 +1,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { ContractServer, number, record, until } from "./harness";
-import { monitorPayload } from "./payloads";
+import { manualMaintenance, monitorPayload } from "./payloads";
 
 setDefaultTimeout(60_000);
 
@@ -66,5 +66,37 @@ test.each([
         expect(requestsTo("monitored.test").length).toBeGreaterThan(0);
         const sent = requestsTo("hook.test").map(({ body }) => record(record(JSON.parse(body)).heartbeat).status);
         expect(sent).toEqual([0, 1]);
+    });
+});
+
+test("a monitor under maintenance stays so if it cannot be checked, without an alert", async () => {
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        const hook = { name: "Hook", type: "webhook", webhookURL: "http://hook.test/", webhookContentType: "json" };
+        const notification = number(record(await client.request("addNotification", hook, null)).id);
+        const monitor = { type: "http", url: "http://monitored.test/", interval: 1 };
+        const reply = await client.request(
+            "add",
+            monitorPayload({ ...monitor, notificationIDList: { [notification]: true } })
+        );
+        const id = number(record(reply).monitorID);
+        const relations = { monitors: [{ id }] };
+        expect(await client.request("addMaintenance", manualMaintenance, relations)).toMatchObject({ ok: true });
+        const statuses = () =>
+            server
+                .query("SELECT status FROM heartbeat WHERE monitor_id = ? ORDER BY id", id)
+                .map(({ status }) => status);
+        await until(() => statuses().at(-1) === 3, "the monitor is not under maintenance");
+
+        await server.restart(() => {
+            const database = new Database(server.databasePath, { strict: true });
+            database.run("UPDATE monitor SET accepted_statuscodes_json = 'not json'");
+            database.close();
+        });
+        server.outbound.requests.length = 0;
+        const count = statuses().length;
+        await until(() => statuses().length >= count + 3, "the damaged monitor has too few heartbeats");
+        expect(new Set(statuses().slice(count))).toEqual(new Set([3]));
+        expect(server.outbound.requests).toEqual([]);
     });
 });

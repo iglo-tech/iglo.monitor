@@ -7,15 +7,17 @@
                     <div v-if="unreadableSettings.length > 0" class="alert alert-danger rounded-3" role="alert">
                         <p>{{ $t("unreadableSettings", [unreadableSettingNames]) }}</p>
                         <p>{{ $t("unreadableSettingsHint") }}</p>
-                        <button
-                            v-for="name in unreadableSettings"
-                            :key="name"
-                            type="button"
-                            class="btn btn-normal me-2"
-                            @click="useDefaultSetting(name)"
-                        >
-                            {{ $t("useDefaultFor", [$t(labelOfSetting(name))]) }}
-                        </button>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button
+                                v-for="name in unreadableSettings"
+                                :key="name"
+                                type="button"
+                                class="btn btn-normal"
+                                @click="useDefaultSetting(name)"
+                            >
+                                {{ $t("useDefaultFor", [$t(labelOfSetting(name))]) }}
+                            </button>
+                        </div>
                     </div>
                     <div class="row">
                         <div class="col-md-6">
@@ -1777,7 +1779,13 @@ import { withoutDeletedNotifications, withoutHiddenFields } from "@/util/monitor
 import { MAX_INTERVAL_SECOND, MIN_INTERVAL_SECOND, TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD } from "@/constants";
 import { genSecret } from "@/util/random";
 import { formatDuration } from "@/util-frontend";
-import { describeSettings, emptySetting, initialSetting, labelOfSetting } from "@/util/unreadable-settings";
+import {
+    describeSettings,
+    emptySetting,
+    findMissingList,
+    initialSetting,
+    labelOfSetting,
+} from "@/util/unreadable-settings";
 import HiddenInput from "@/components/HiddenInput.vue";
 import EditMonitorConditions from "@/components/EditMonitorConditions.vue";
 import EditMonitorNotifications from "@/components/edit-monitor/EditMonitorNotifications.vue";
@@ -2744,11 +2752,13 @@ message HealthCheckResponse {
                 }
             }
 
+            const missingList = findMissingList(this.monitor);
+            if (missingList) {
+                toast.error(this.$t(missingList));
+                return false;
+            }
+
             if (this.monitor.type === "rabbitmq") {
-                if (this.monitor.rabbitmqNodes.length === 0) {
-                    toast.error(this.$t("rabbitmqNodesRequired"));
-                    return false;
-                }
                 if (
                     !this.monitor.rabbitmqNodes.every(
                         (node) => node.startsWith("http://") || node.startsWith("https://")

@@ -27,23 +27,67 @@ export function initialSetting(name: string, { type }: { type?: string; notifica
     return emptySetting(name);
 }
 
-interface MaintenanceDates {
-    dateRange?: Array<unknown>;
-    strategy?: string;
+interface MonitorLists {
+    type?: string;
+    kafkaProducerBrokers: Array<unknown>;
+    rabbitmqNodes: Array<unknown>;
 }
 
-/** The stored dates of a maintenance that nobody can read, with a message for each. A single window needs both, so there `remove` is null. */
-export function findUnreadableDates(
-    { dateRange = [], strategy }: MaintenanceDates,
+/** The message for a list that this type of monitor needs and that is empty, or null. */
+export function findMissingList({ type, kafkaProducerBrokers, rabbitmqNodes }: MonitorLists) {
+    if (type === "kafka-producer" && kafkaProducerBrokers.length === 0) {
+        return "kafkaProducerBrokersRequired";
+    }
+    return type === "rabbitmq" && rabbitmqNodes.length === 0 ? "rabbitmqNodesRequired" : null;
+}
+
+const strategies = new Set([
+    "manual",
+    "single",
+    "cron",
+    "recurring-interval",
+    "recurring-weekday",
+    "recurring-day-of-month",
+]);
+
+interface MaintenanceSchedule {
+    dateRange?: Array<unknown>;
+    strategy?: string;
+    timeRange?: Array<unknown> | null;
+}
+
+/**
+ * What nobody can read in the stored schedule of a maintenance, with a message for each. Only a date can be removed,
+ * and only if the strategy works without it. Else `remove` is null, and the user has to set a new value.
+ */
+export function findUnreadableSchedule(
+    { dateRange = [], strategy, timeRange }: MaintenanceSchedule,
+    hasUnreadableTimes: boolean,
     translate: (key: string, values: Array<string>) => string
 ) {
-    return ["startDateTime", "endDateTime"].flatMap((label, index) => {
-        const stored = dateRange[index];
-        const isReadable = stored === null || stored === undefined || stored === "" || dayjs(String(stored)).isValid();
-        const remove = () => {
-            dateRange[index] = null;
-        };
-        const message = isReadable ? "" : translate("unreadableDate", [translate(label, []), String(stored)]);
-        return isReadable ? [] : [{ label, message, remove: strategy === "single" ? null : remove }];
-    });
+    const problems: Array<{ label: string; message: string; remove: (() => void) | null }> = [];
+    if (strategy !== undefined && !strategies.has(strategy)) {
+        problems.push({ label: "Strategy", message: translate("unreadableStrategy", [strategy]), remove: null });
+    }
+    if (hasUnreadableTimes && !timeRange && strategy?.startsWith("recurring-")) {
+        problems.push({
+            label: "Maintenance Time Window of a Day",
+            message: translate("unreadableTimes", []),
+            remove: null,
+        });
+    }
+    for (const [index, label] of ["startDateTime", "endDateTime"].entries()) {
+        const stored = dateRange[index] ?? "";
+        if (stored !== "" && !dayjs(String(stored)).isValid()) {
+            const remove = () => {
+                dateRange[index] = null;
+            };
+            problems.push({
+                label,
+                message: translate("unreadableDate", [translate(label, []), String(stored)]),
+                remove: strategy === "single" ? null : remove,
+            });
+        }
+    }
+    return problems;
 }

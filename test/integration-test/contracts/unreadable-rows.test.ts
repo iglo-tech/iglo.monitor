@@ -145,12 +145,22 @@ test.concurrent("a maintenance with an unknown strategy does not run, even with 
         const maintenance = { ...manualMaintenance, strategy: "cron", cron: "* * * * *", durationMinutes: 60 };
         const reply = record(await client.request("addMaintenance", maintenance, { monitors: [] }));
         const id = number(reply.maintenanceID);
-        await server.restart(() => write(server, "UPDATE maintenance SET strategy = 'someday'"));
+        await server.restart(() =>
+            write(server, "UPDATE maintenance SET strategy = 'someday', start_time = '10:00', end_time = 'later'")
+        );
         const reader = await server.connect();
         await reader.login();
         const [list] = await reader.next(0, "maintenanceList");
         const broken = { status: "unknown", startError: "Invalid strategy", timeslotList: [] };
         expect(list).toMatchObject({ [id]: { strategy: "someday", ...broken } });
+
+        const { maintenance: stored } = record(await reader.request("getMaintenance", id));
+        expect(stored).toMatchObject({ timeRange: [{ hours: 10, minutes: 0 }, null] });
+        const edit = { ...record(stored), title: "Renamed" };
+        expect(await reader.request("editMaintenance", edit, { monitors: [] })).toEqual({
+            ok: false,
+            msg: "Invalid strategy",
+        });
     });
 });
 

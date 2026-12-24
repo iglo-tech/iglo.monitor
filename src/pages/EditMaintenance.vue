@@ -5,14 +5,14 @@
             <form @submit.prevent="submit">
                 <div class="shadow-box shadow-box-with-fixed-bottom-bar">
                     <div
-                        v-for="date in unreadableDates"
-                        :key="date.label"
+                        v-for="part in unreadableSchedule"
+                        :key="part.label"
                         class="alert alert-danger rounded-3"
                         role="alert"
                     >
-                        <p :class="{ 'mb-0': !date.remove }">{{ date.message }}</p>
-                        <button v-if="date.remove" type="button" class="btn btn-normal" @click="date.remove()">
-                            {{ $t("removeDate", [$t(date.label)]) }}
+                        <p :class="{ 'mb-0': !part.remove }">{{ part.message }}</p>
+                        <button v-if="part.remove" type="button" class="btn btn-normal" @click="part.remove()">
+                            {{ $t("removeDate", [$t(part.label)]) }}
                         </button>
                     </div>
                     <div class="row">
@@ -417,7 +417,7 @@ import VueMultiselect from "vue-multiselect";
 import Datepicker from "@vuepic/vue-datepicker";
 import { timezoneList } from "@/util-frontend";
 import cronstrue from "cronstrue/i18n";
-import { findUnreadableDates } from "@/util/unreadable-settings";
+import { findUnreadableSchedule } from "@/util/unreadable-settings";
 import { useLang } from "@/composables/useLang";
 import { useTheme } from "@/composables/useTheme";
 
@@ -441,6 +441,7 @@ export default {
             maintenance: {},
             affectedMonitors: [],
             affectedMonitorsOptions: [],
+            hasUnreadableTimes: false,
             neverEnd: false,
             lastDays: [
                 {
@@ -490,11 +491,13 @@ export default {
 
     computed: {
         /**
-         * Stored dates that the date fields cannot show. They look empty there, but an empty date has another meaning.
-         * @returns {{label: string, message: string, remove: (() => void)|null}[]} One entry for each such date
+         * Stored values that the fields cannot show. They look empty there, but an empty date has another meaning.
+         * @returns {{label: string, message: string, remove: (() => void)|null}[]} One entry for each such value
          */
-        unreadableDates() {
-            return findUnreadableDates(this.maintenance, (key, values) => this.$t(key, values));
+        unreadableSchedule() {
+            return findUnreadableSchedule(this.maintenance, this.hasUnreadableTimes, (key, values) =>
+                this.$t(key, values)
+            );
         },
 
         cronDescription() {
@@ -647,6 +650,7 @@ export default {
             const generation = ++this.requestGeneration;
             this.processing = false;
             this.affectedMonitors = [];
+            this.hasUnreadableTimes = false;
 
             if (this.isAdd) {
                 // Get current date/time in local timezone
@@ -692,8 +696,9 @@ export default {
                         return;
                     }
                     if (res.ok) {
-                        if (res.maintenance.timeRange.includes(null)) {
-                            // The stored times cannot be read. The picker stays empty, and the server asks for them.
+                        this.hasUnreadableTimes = res.maintenance.timeRange.includes(null);
+                        if (this.hasUnreadableTimes) {
+                            // The picker cannot show one time alone, so it stays empty.
                             res.maintenance.timeRange = null;
                         }
                         this.maintenance = res.maintenance;
@@ -775,8 +780,8 @@ export default {
             const generation = this.requestGeneration;
             const route = this.$route.fullPath;
 
-            const [unreadableDate] = this.unreadableDates;
-            const problem = this.hasMonitors ? unreadableDate?.message : this.$t("Pick Affected Monitors...");
+            const [unreadable] = this.unreadableSchedule;
+            const problem = this.hasMonitors ? unreadable?.message : this.$t("Pick Affected Monitors...");
             if (problem) {
                 this.appStore.toastError(problem);
                 this.processing = false;
