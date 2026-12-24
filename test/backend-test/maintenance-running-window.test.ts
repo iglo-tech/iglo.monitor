@@ -130,6 +130,28 @@ describe.each(ways)("a window that is open at %s", (_, open) => {
         expect(await isOpenAt("2026-12-24T11:00:00Z")).toBe(false);
     });
 
+    // London is one hour ahead of UTC from 2027-03-28T01:00Z to 2027-10-31T01:00Z.
+    test.each([
+        ["cron", daily, "2027-03-28", 9],
+        ["cron", daily, "2027-10-31", 10],
+        ["recurring-weekday", weekday, "2027-03-28", 9],
+        ["recurring-weekday", weekday, "2027-10-31", 10],
+    ])("follows a clock change ($0, $2)", async (_strategy, values, day, startHour) => {
+        const at = (minutes: number) => new Date(Date.parse(`${day}T00:00:00Z`) + minutes * 60_000).toISOString();
+        const opens = startHour * 60;
+        // Opened on the day before, and during the first window after the change.
+        for (const moment of [at(-12 * 60), at(opens + 30)]) {
+            await open(moment, values);
+            expect(await isOpenAt(at(opens + 59))).toBe(true);
+            expect(await isOpenAt(at(opens + 60))).toBe(false);
+            maintenanceList[1].stop();
+            jest.useRealTimers();
+        }
+        await open(at(-12 * 60), values);
+        expect(await isOpenAt(at(opens - 1))).toBe(false);
+        expect(await isOpenAt(at(opens))).toBe(true);
+    });
+
     test.each([
         ["cron", daily],
         ["recurring-weekday", weekday],
