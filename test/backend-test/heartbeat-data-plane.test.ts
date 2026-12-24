@@ -12,7 +12,11 @@ import { makeMaintenanceGate } from "../maintenance-gate";
 import { sendHeartbeatList } from "@/server/client";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { clearWithStoppedMonitors } from "@/server/monitor-clear";
-import { makeAppRuntime } from "@/server/app-runtime";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
+import { HeartbeatCache } from "@/server/services/heartbeat-cache";
+import { SettingsStore } from "@/server/services/settings-store";
+import { Sqlite } from "@/server/services/sqlite";
 import { DataRetention } from "@/server/jobs/clear-old-data";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
@@ -1502,7 +1506,13 @@ describe("heartbeat data plane", () => {
             },
         };
 
-        await using runtime = makeAppRuntime({}, { store, settings, heartbeatData: data });
+        await using runtime = ManagedRuntime.make(
+            DataRetention.layer.pipe(
+                Layer.provide(Sqlite.layerFromStore(store)),
+                Layer.provide(SettingsStore.layerFromSettings(settings)),
+                Layer.provide(HeartbeatCache.layerFromDataPlane(data))
+            )
+        );
 
         await Promise.all([
             coordinator.run(() => data.write(heartbeat(store, { time: store.isoDateTimeMillis(now) }))),

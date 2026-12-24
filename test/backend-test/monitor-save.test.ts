@@ -1,0 +1,161 @@
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import os from "node:os";
+import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
+import { accounts, createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
+import type { Client } from "@/../test/backend-test/socket-handler-harness";
+
+const { admin } = accounts;
+const group = 1;
+const child = 2;
+const [linked, chosen] = [1, 2];
+
+const payload = {
+    type: "manual",
+    name: "changed",
+    interval: 60,
+    retryInterval: 60,
+    maxretries: 0,
+    timeout: 48,
+    maxredirects: 10,
+    responseMaxLength: 1024,
+    method: "GET",
+    conditions: [],
+    active: true,
+    parent: null,
+    accepted_statuscodes: ["200-299"],
+    notificationIDList: { [chosen]: true },
+};
+
+let handlers: Awaited<ReturnType<typeof createSocketHandlers>>;
+let client: Client;
+/** Every start, restart or pause of a monitor. */
+let runs: Array<number>;
+
+async function stored() {
+    return [
+        await handlers.store.getAll("SELECT * FROM monitor ORDER BY id"),
+        await handlers.store.getAll("SELECT * FROM monitor_notification ORDER BY id"),
+    ];
+}
+
+const links = (monitorID: number) =>
+    handlers.store.getCol("SELECT notification_id FROM monitor_notification WHERE monitor_id = ?", [monitorID]);
+
+type Payload = Omit<typeof payload, "type"> & { type: string; id?: number };
+
+const requests: Array<[string, Payload]> = [
+    ["add", payload],
+    // The group becomes another type, which releases its children.
+    ["editMonitor", { ...payload, id: group }],
+];
+
+beforeEach(async () => {
+    handlers = await createSocketHandlers();
+    const { store, server, settings, heartbeatData } = handlers;
+    await store.exec(
+        `INSERT INTO monitor (id, name, type, user_id, parent)
+         VALUES (${group}, 'group', 'group', ${admin.id}, NULL), (${child}, 'child', 'manual', ${admin.id}, ${group})`
+    );
+    await store.exec(
+        `INSERT INTO notification (id, name, user_id, config)
+         VALUES (${linked}, 'linked', ${admin.id}, '{}'), (${chosen}, 'chosen', ${admin.id}, '{}')`
+    );
+    await store.exec(`INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (${group}, ${linked})`);
+    client = await handlers.connect();
+    expect(await client.loginAs(admin)).toEqual({ ok: true });
+    client.received.length = 0;
+    runs = [];
+    const run = async (_userID: number | null, monitorID: number) => {
+        runs.push(monitorID);
+    };
+    monitorSocketHandler(
+        client.socket,
+        store,
+        server,
+        settings,
+        heartbeatData,
+        os.tmpdir(),
+        async (_monitorID, operation) => {
+            await operation();
+        },
+        run,
+        run,
+        run
+    );
+});
+
+afterEach(() => handlers.dispose());
+
+async function expectNothingChanged(event: string, monitor: Payload, msg: string) {
+    const before = await stored();
+    expect(await client.request(event, structuredClone(monitor))).toEqual({ ok: false, msg });
+    expect(await stored()).toEqual(before);
+    expect(runs).toEqual([]);
+    expect(client.received.filter((message) => message.includes("updateMonitorIntoList"))).toEqual([]);
+}
+
+test.each(requests)("%s stores the monitor and its notifications together", async (event, monitor) => {
+    expect(await client.request(event, structuredClone(monitor))).toMatchObject({ ok: true });
+    const monitorID = event === "add" ? child + 1 : group;
+    expect(await links(monitorID)).toEqual([chosen]);
+    expect(runs).toEqual([monitorID]);
+    expect(await handlers.store.getCell("SELECT parent FROM monitor WHERE id = ?", [child])).toBe(
+        event === "add" ? group : null
+    );
+});
+
+test.each(requests)("%s stores nothing if a notification cannot be linked", async (event, monitor) => {
+    await handlers.store.exec(
+        `CREATE TRIGGER refuse_link BEFORE INSERT ON monitor_notification
+         BEGIN SELECT RAISE(ABORT, 'link refused'); END`
+    );
+    await expectNothingChanged(event, monitor, "link refused");
+});
+
+test.each(requests)("%s stores nothing if a notification is deleted after the check", async (event, monitor) => {
+    const { store } = handlers;
+    const begin = spyOn(store, "begin").mockImplementationOnce(async () => {
+        await store.exec("DELETE FROM notification WHERE id = ?", [chosen]);
+        return await store.begin();
+    });
+    await expectNothingChanged(event, monitor, "notification not found");
+    begin.mockRestore();
+});
+
+test.each(requests)("%s stores nothing while another program uses the database", async (event, monitor) => {
+    const { store } = handlers;
+    const file = String((await store.getRow("PRAGMA database_list"))?.file);
+    const other = new Database(file);
+    await store.exec("PRAGMA busy_timeout = 20");
+    other.run("BEGIN IMMEDIATE");
+    await expectNothingChanged(event, monitor, "Another program is using the database. Try again.");
+    other.run("ROLLBACK");
+    other.close();
+    expect(await client.request(event, structuredClone(monitor))).toMatchObject({ ok: true });
+});
+
+test("an edit without a selection keeps the notifications, and an empty selection removes them", async () => {
+    const { notificationIDList: _selection, ...unchanged } = payload;
+    expect(await client.request("editMonitor", { ...unchanged, id: group })).toMatchObject({ ok: true });
+    expect(await links(group)).toEqual([linked]);
+    expect(await client.request("editMonitor", { ...unchanged, id: group, notificationIDList: {} })).toMatchObject({
+        ok: true,
+    });
+    expect(await links(group)).toEqual([]);
+});
+
+test("a notification that is applied to all monitors is sent to every page with the monitors", async () => {
+    const otherPage = await handlers.connect();
+    expect(await otherPage.loginAs(admin)).toEqual({ ok: true });
+    for (const applyExisting of [false, true]) {
+        otherPage.received.length = 0;
+        const notification = { name: "applied", type: "webhook", applyExisting };
+        expect(await client.request("addNotification", notification, null)).toMatchObject({ ok: true });
+        const lists = otherPage.received.filter((message) => message.includes('"monitorList"'));
+        expect(lists).toHaveLength(applyExisting ? 1 : 0);
+    }
+    const { args } = JSON.parse(otherPage.received.find((message) => message.includes('"monitorList"')) ?? "{}");
+    const applied = await handlers.store.getCell("SELECT MAX(id) FROM notification");
+    expect(args[0][child].notificationIDList).toEqual({ [Number(applied)]: true });
+});

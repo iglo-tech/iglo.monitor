@@ -128,4 +128,6 @@ test('the text "undefined" is not taken for the zone of the host', () => {
 test("invalid input is refused or stays invalid", () => {
     expect(() => dayjs().tz("Mars/Base")).toThrow(RangeError);
     expect(dayjs("nonsense").tz("Asia/Tokyo").isValid()).toBe(false);
+    expect(dayjs.tz("nonsense", "Asia/Tokyo").isValid()).toBe(false);
+    expect(dayjs.tz("nonsense", "YYYY-MM-DD", "Asia/Tokyo").isValid()).toBe(false);
 });

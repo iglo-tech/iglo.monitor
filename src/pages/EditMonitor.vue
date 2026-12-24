@@ -1760,7 +1760,7 @@ import DockerHostDialog from "@/components/DockerHostDialog.vue";
 import RemoteBrowserDialog from "@/components/RemoteBrowserDialog.vue";
 import ProxyDialog from "@/components/ProxyDialog.vue";
 import TagsManager from "@/components/TagsManager.vue";
-import { withoutHiddenFields } from "@/util/monitor-payload";
+import { withoutDeletedNotifications, withoutHiddenFields } from "@/util/monitor-payload";
 import { MAX_INTERVAL_SECOND, MIN_INTERVAL_SECOND, TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD } from "@/constants";
 import { genSecret } from "@/util/random";
 import { formatDuration } from "@/util-frontend";
@@ -2249,8 +2249,37 @@ message HealthCheckResponse {
         conditionVariables() {
             return this.$root.monitorTypeList[this.monitor.type]?.conditionVariables || [];
         },
+
+        /**
+         * The notifications that the server has for the monitor of an edit form
+         * @this {{ isEdit: boolean, monitor: { id: number }, $root: { monitorList: Record<number, { notificationIDList: Record<string, boolean> }> } }}
+         * @returns {Record<string, boolean> | undefined} Selected notifications by ID
+         */
+        storedNotificationIDList() {
+            return this.isEdit ? this.$root.monitorList[this.monitor.id]?.notificationIDList : undefined;
+        },
     },
     watch: {
+        /**
+         * Selects notifications that were added elsewhere while the form is open. One that the user already switched
+         * in the form has a value, which stays.
+         * @this {{ monitor: { notificationIDList: Record<string, boolean> } }}
+         * @param {Record<string, boolean> | undefined} stored Notifications of the monitor now
+         * @param {Record<string, boolean> | undefined} previous Notifications of the monitor before
+         * @returns {void}
+         */
+        storedNotificationIDList(stored, previous) {
+            if (!stored || !previous) {
+                return;
+            }
+            const { notificationIDList } = this.monitor;
+            for (const id of Object.keys(stored)) {
+                if (!(id in previous) && !(id in notificationIDList)) {
+                    notificationIDList[id] = true;
+                }
+            }
+        },
+
         "$root.proxyList"() {
             if (this.isAdd) {
                 if (this.$root.proxyList && !this.monitor.proxyId) {
@@ -2926,8 +2955,11 @@ message HealthCheckResponse {
                 }
             }
 
+            const { appStore } = this;
+            const monitorToSave = withoutDeletedNotifications(withoutHiddenFields(this.monitor), appStore);
+
             if (this.isAdd || this.isClone) {
-                this.$root.add(withoutHiddenFields(this.monitor), async (res) => {
+                this.$root.add(monitorToSave, async (res) => {
                     if (generation !== this.requestGeneration) {
                         this.$root.toastRes(res);
                         return;
@@ -2950,7 +2982,7 @@ message HealthCheckResponse {
                 const tagsManager = this.$refs.tagsManager;
                 const monitorID = this.monitor.id;
 
-                this.$root.getSocket().emit("editMonitor", withoutHiddenFields(this.monitor), async (res) => {
+                appStore.getSocket().emit("editMonitor", monitorToSave, async (res) => {
                     // Tags go after the monitor, so that a rejected edit stores nothing
                     if (res.ok) {
                         await tagsManager.submit(monitorID);

@@ -63,10 +63,12 @@ class Maintenance extends SQLiteModel {
         if (this.strategy === "manual") {
             // Do nothing, no timeslots
         } else if (this.strategy === "single") {
-            obj.timeslotList.push({
-                startDate: this.start_date,
-                endDate: this.end_date,
-            });
+            if (!this.getDateError()) {
+                obj.timeslotList.push({
+                    startDate: this.start_date,
+                    endDate: this.end_date,
+                });
+            }
         } else {
             // Should be cron or recurring here
             if (this.modelMeta.job) {
@@ -158,6 +160,22 @@ class Maintenance extends SQLiteModel {
             startDate: start.toISOString(),
             endDate: end.toISOString(),
         };
+    }
+
+    /**
+     * Find a date that this maintenance needs and nobody can read. New dates are checked before they are stored, but a
+     * row can also be imported or changed by hand.
+     * @returns {string|null} What is wrong, or null
+     */
+    getDateError() {
+        const isReadable = (value) => (value ? dayjs.utc(value).isValid() : this.strategy !== "single");
+        if (this.strategy === "manual") {
+            return null;
+        }
+        if (!isReadable(this.start_date)) {
+            return "Invalid start date";
+        }
+        return isReadable(this.end_date) ? null : "Invalid end date";
     }
 
     /**
@@ -436,6 +454,16 @@ class Maintenance extends SQLiteModel {
             return false;
         }
         const generation = this.modelMeta.generation;
+
+        const dateError = this.getDateError();
+        if (dateError) {
+            this.modelMeta.startError = dateError;
+            log.error("maintenance", `Maintenance id: ${this.id} does not run: ${dateError}`);
+            if (throwError) {
+                throw new Error(dateError);
+            }
+            return false;
+        }
 
         if (this.end_date && dayjs().isAfter(dayjs.tz(this.end_date, await this.getTimezone(server)))) {
             return false;
@@ -730,6 +758,11 @@ class Maintenance extends SQLiteModel {
 
         if (this.strategy === "manual") {
             return "under-maintenance";
+        }
+
+        // It must not silence alerts at a time that nobody chose.
+        if (this.getDateError()) {
+            return "unknown";
         }
 
         // Check if the maintenance is started

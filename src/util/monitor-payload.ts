@@ -19,3 +19,27 @@ export function withoutHiddenFields<Fields extends MonitorReferences>(monitor: F
     }
     return copy;
 }
+
+interface NotificationLists {
+    notificationList: Array<{ id: number }>;
+    notificationListIsCurrent: boolean;
+    seenNotificationIDs: Set<number>;
+}
+
+/**
+ * A copy of the monitor to send, without notifications that were deleted since the page was opened. One that no list
+ * ever had may still send alerts, because the server does not list notifications without an owner.
+ */
+export function withoutDeletedNotifications<Fields extends MonitorReferences>(
+    monitor: Fields,
+    { notificationList, notificationListIsCurrent, seenNotificationIDs }: NotificationLists
+): Fields {
+    if (!notificationListIsCurrent) {
+        return monitor;
+    }
+    const existing = new Set(notificationList.map(({ id }) => id));
+    const kept = Object.entries(monitor.notificationIDList ?? {}).filter(
+        ([id]) => existing.has(Number(id)) || !seenNotificationIDs.has(Number(id))
+    );
+    return { ...monitor, notificationIDList: Object.fromEntries(kept) };
+}
