@@ -509,6 +509,8 @@
     "unreadableSettings": "Some stored settings of this monitor cannot be read: {0}",
     "unreadableSettingsHint": "To save this monitor, replace them with the default values. You can change those below.",
     "useDefaultFor": "Use the default: {0}",
+    "unreadableDate": "The stored date cannot be read: {0}, {1}",
+    "removeDate": "Remove: {0}",
     "Display Timezone": "Display Timezone",
     "Server Timezone": "Server Timezone",
     "IconUrl": "Icon URL",

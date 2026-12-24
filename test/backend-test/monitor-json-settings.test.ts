@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { checkJsonSettings, describeJsonSettings, findSettingsError } from "@/server/monitor-json-settings";
 import type { JsonSettingName } from "@/server/monitor-json-settings";
 import { isTimeOfDay } from "@/util/time";
+import { findUnreadableDates } from "@/util/unreadable-settings";
 
 const columns = {
     accepted_statuscodes: "accepted_statuscodes_json",
@@ -17,10 +18,24 @@ const names = [
     "kafkaProducerSaslOptions",
     "rabbitmqNodes",
 ] satisfies Array<JsonSettingName>;
+const storedColumns = {
+    accepted_statuscodes: "accepted_statuscodes_json",
+    conditions: "conditions",
+    kafkaProducerBrokers: "kafka_producer_brokers",
+    kafkaProducerSaslOptions: "kafka_producer_sasl_options",
+    rabbitmqNodes: "rabbitmq_nodes",
+};
+const problems = {
+    accepted_statuscodes: /^accepted_statuscodes must be a list|^Accepted status codes are not all strings/,
+    conditions: /^conditions must /,
+    kafkaProducerBrokers: /^kafkaProducerBrokers (must be a list|are not all strings)/,
+    kafkaProducerSaslOptions: /^kafkaProducerSaslOptions must be an object/,
+    rabbitmqNodes: /^rabbitmqNodes (must be a list|are not all strings)/,
+};
 const condition = { type: "expression", variable: "record", operator: "equals", value: "x", andOr: "and" };
 const usable = {
     type: "http",
-    accepted_statuscodes_json: '["200-299",404]',
+    accepted_statuscodes_json: '["200-299","404"]',
     conditions: JSON.stringify([condition, { type: "group", children: [condition] }]),
     kafkaProducerBrokers: '["broker:9092"]',
     kafkaProducerSaslOptions: '{"mechanism":"plain"}',
@@ -42,19 +57,55 @@ describe.each(names)("%s", (name) => {
         expect([value(name), unreadableSettings]).toEqual([null, [name]]);
 
         for (const untouched of [{}, { [name]: null }]) {
-            expect(() => checkJsonSettings(untouched, monitor)).toThrow("cannot be read");
+            expect(() => checkJsonSettings(monitor, untouched, monitor)).toThrow("cannot be read");
         }
         const replaced = { [name]: JSON.parse(usable[columns[name]]) };
-        expect(() => checkJsonSettings(replaced, monitor)).not.toThrow();
+        expect(() => checkJsonSettings({ ...usable }, replaced, monitor)).not.toThrow();
     });
 
-    test("is refused with a value that nobody could read later", () => {
-        for (const value of ["text", 5, [null], [["nested"]]]) {
-            expect(() => checkJsonSettings({ [name]: value }, usable)).toThrow("Invalid");
-            expect(() => checkJsonSettings({ [name]: value }, null)).toThrow("Invalid");
+    test("is refused with a value that nobody could read later, whichever name it has", () => {
+        const { [columns[name]]: _, ...others } = usable;
+        for (const text of ['"text"', "5", "[null]", '[["nested"]]', "not json", "true"]) {
+            for (const key of [columns[name], storedColumns[name]]) {
+                const row = { ...others, [key]: text };
+                expect(() => checkJsonSettings(row, { [name]: "sent" }, usable)).toThrow(problems[name]);
+                expect(() => checkJsonSettings(row, {}, null)).toThrow(problems[name]);
+            }
         }
-        expect(() => checkJsonSettings({}, usable)).not.toThrow();
+        expect(() => checkJsonSettings(others, {}, null)).not.toThrow();
+        expect(() => checkJsonSettings(usable, {}, usable)).not.toThrow();
     });
+});
+
+test("numbers in the status codes stay readable, but new ones are refused", () => {
+    const changed = { ...usable, accepted_statuscodes_json: "[404]" };
+    expect(() => checkJsonSettings(changed, {}, usable)).toThrow("Accepted status codes are not all strings");
+    expect(describeJsonSettings(changed).unreadableSettings).toBeUndefined();
+});
+
+test.each([
+    [[null, "", undefined], []],
+    [["2027-01-31 10:00:00", "2027-01-31T10:00"], []],
+    [["31.01.2027", null], ["startDateTime"]],
+    [["2027-01-31 10:00:00", "not a date"], ["endDateTime"]],
+    [
+        ["x", "y"],
+        ["startDateTime", "endDateTime"],
+    ],
+    [undefined, []],
+])("the unreadable dates of %p are %p, until they are removed", (dateRange, labels) => {
+    const find = (strategy: string) =>
+        findUnreadableDates({ dateRange, strategy }, (key, values) => [key, ...values].join("|"));
+    expect(find("single").map(({ label, remove }) => [label, remove])).toEqual(labels.map((label) => [label, null]));
+    const found = find("cron");
+    expect(found.map(({ label }) => label)).toEqual(labels);
+    for (const { label, message, remove } of found) {
+        const index = label === "startDateTime" ? 0 : 1;
+        expect(message).toBe(`unreadableDate|${label}|${dateRange?.[index]}`);
+        remove?.();
+        expect(dateRange?.[index]).toBeNull();
+    }
+    expect(find("cron")).toEqual([]);
 });
 
 test("a setting that was never stored has its usual value, except the status codes", () => {

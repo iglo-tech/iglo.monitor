@@ -7,6 +7,15 @@ import { SQL_DATETIME_FORMAT } from "@/constants";
 import dayjs from "dayjs";
 import { Cron } from "croner";
 
+const STRATEGIES = new Set([
+    "manual",
+    "single",
+    "cron",
+    "recurring-interval",
+    "recurring-weekday",
+    "recurring-day-of-month",
+]);
+
 class Maintenance extends SQLiteModel {
     constructor() {
         super();
@@ -169,6 +178,9 @@ class Maintenance extends SQLiteModel {
      */
     getScheduleError() {
         const isReadable = (value) => (value ? dayjs.utc(value).isValid() : this.strategy !== "single");
+        if (!STRATEGIES.has(this.strategy)) {
+            return "Invalid strategy";
+        }
         if (this.strategy === "manual") {
             return null;
         }
@@ -177,9 +189,6 @@ class Maintenance extends SQLiteModel {
         }
         if (!isReadable(this.end_date)) {
             return "Invalid end date";
-        }
-        if (typeof this.strategy !== "string") {
-            return "Invalid strategy";
         }
         const isTimed = !this.strategy.startsWith("recurring-") || [this.start_time, this.end_time].every(isTimeOfDay);
         return isTimed ? null : "Invalid maintenance time";
@@ -287,18 +296,10 @@ class Maintenance extends SQLiteModel {
             throw new Error("Invalid maintenance");
         }
 
-        const strategies = new Set([
-            "manual",
-            "single",
-            "cron",
-            "recurring-interval",
-            "recurring-weekday",
-            "recurring-day-of-month",
-        ]);
         if (typeof obj.title !== "string" || !obj.title.trim() || obj.title.length > 150) {
             throw new Error("Invalid title");
         }
-        if (typeof obj.description !== "string" || !strategies.has(obj.strategy) || !Array.isArray(obj.dateRange)) {
+        if (typeof obj.description !== "string" || !STRATEGIES.has(obj.strategy) || !Array.isArray(obj.dateRange)) {
             throw new Error("Invalid maintenance");
         }
         if (![true, false, 0, 1].includes(obj.active)) {

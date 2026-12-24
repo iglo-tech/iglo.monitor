@@ -62,19 +62,6 @@ function validateRequiredFields(monitor: MonitorPayload, required: Array<string>
     if (missing !== undefined) {
         throw new Error(`${missing} must not be null`);
     }
-    const { accepted_statuscodes: codes, conditions } = monitor;
-    if (conditions !== undefined && conditions !== null && !Array.isArray(conditions)) {
-        throw new Error("conditions must be a list");
-    }
-    if (codes === undefined) {
-        return;
-    }
-    if (!Array.isArray(codes)) {
-        throw new Error("accepted_statuscodes must be a list");
-    }
-    if (!codes.every((code) => typeof code === "string")) {
-        throw new Error("Accepted status codes are not all strings");
-    }
 }
 
 const ON_OFF_FIELDS = namesOf(monitorBooleanColumns);
@@ -227,7 +214,6 @@ export function monitorSocketHandler(
         try {
             checkLogin(socket);
             validateMonitorUrl(monitor);
-            checkJsonSettings(monitor, null);
             await checkReferences(store, monitor, userID, null);
             await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
             let model = store.createModel("monitor") as StoredModel<Monitor>;
@@ -276,6 +262,7 @@ export function monitorSocketHandler(
             }
             model.user_id = userID;
 
+            checkJsonSettings(model.export(), monitor, null);
             model.validate();
 
             await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
@@ -327,7 +314,7 @@ export function monitorSocketHandler(
                     throw new Error("You do not own this monitor.");
                 }
                 validateMonitorUrl(monitor);
-                checkJsonSettings(monitor, model);
+                const previous = model.export();
                 await checkReferences(store, monitor, userID, monitorID);
                 await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
 
@@ -454,6 +441,7 @@ export function monitorSocketHandler(
                 model.ping_count = monitor.ping_count;
                 model.ping_per_request_timeout = monitor.ping_per_request_timeout;
 
+                checkJsonSettings(model.export(), monitor, previous);
                 model.validate();
 
                 await saveMonitor(store, model.id, monitor.parent, async (transaction) => {

@@ -85,10 +85,53 @@ test.concurrent("an unreadable setting stops only its own monitor, until it is r
         expect(await reader.request("editMonitor", repaired)).toMatchObject({ ok: true });
         expect(record(await reader.request("getMonitor", first)).monitor).not.toHaveProperty("unreadableSettings");
         expect(await reader.request("deleteMonitor", ids[1], false)).toMatchObject({ ok: true });
-        expect(await reader.request("add", monitorPayload({ conditions: "text" }))).toEqual({
-            ok: false,
-            msg: "Invalid conditions",
-        });
+    });
+});
+
+const refused = (name: string) => ({
+    ok: false,
+    msg: `${name} must be ${name === "kafkaProducerSaslOptions" ? "an object" : "a list"}`,
+});
+
+test.concurrent("a setting that nobody could read is refused under every name", async () => {
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        const id = number(record(await client.request("add", monitorPayload({ active: false }))).monitorID);
+        const { monitor } = record(await client.request("getMonitor", id));
+        const lists = ["accepted_statuscodes", "conditions", "kafkaProducerBrokers", "rabbitmqNodes"];
+        const stored = server.query("SELECT * FROM monitor");
+        for (const name of [...lists, "kafkaProducerSaslOptions"]) {
+            const values = { [name]: "text" };
+            expect(await client.request("add", monitorPayload(values))).toEqual(refused(name));
+            expect(await client.request("editMonitor", { ...record(monitor), ...values })).toEqual(refused(name));
+        }
+        for (const [name, column] of [
+            ["accepted_statuscodes", "accepted_statuscodes_json"],
+            ["kafkaProducerBrokers", "kafka_producer_brokers"],
+            ["kafkaProducerSaslOptions", "kafka_producer_sasl_options"],
+            ["rabbitmqNodes", "rabbitmq_nodes"],
+        ] as const) {
+            const { [name]: _, ...others } = monitorPayload();
+            for (const text of ['"text"', "not json"]) {
+                expect(await client.request("add", { ...others, [column]: text })).toEqual(refused(name));
+            }
+        }
+        expect(server.query("SELECT * FROM monitor")).toEqual(stored);
+    });
+});
+
+test.concurrent("a maintenance with an unknown strategy does not run, even with a usable pattern", async () => {
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        const maintenance = { ...manualMaintenance, strategy: "cron", cron: "* * * * *", durationMinutes: 60 };
+        const reply = record(await client.request("addMaintenance", maintenance, { monitors: [] }));
+        const id = number(reply.maintenanceID);
+        await server.restart(() => write(server, "UPDATE maintenance SET strategy = 'someday'"));
+        const reader = await server.connect();
+        await reader.login();
+        const [list] = await reader.next(0, "maintenanceList");
+        const broken = { status: "unknown", startError: "Invalid strategy", timeslotList: [] };
+        expect(list).toMatchObject({ [id]: { strategy: "someday", ...broken } });
     });
 });
 
@@ -146,7 +189,9 @@ test.concurrent("a recurring maintenance without readable times does not run, un
         const relations = { monitors: [] };
         const refused = { ok: false, msg: "Invalid maintenance time" };
         expect(await reader.request("editMaintenance", first, relations)).toEqual(refused);
-        const repaired = { ...first, timeRange: manualMaintenance.timeRange };
+        // A start in the future, because the window is open at some hours of the day.
+        const dateRange = ["2999-01-01 00:00:00", null];
+        const repaired = { ...first, timeRange: manualMaintenance.timeRange, dateRange };
         expect(await reader.request("editMaintenance", repaired, relations)).toMatchObject({ ok: true });
         const { maintenance } = record(await reader.request("getMaintenance", ids[0]));
         expect(maintenance).toMatchObject({ status: "scheduled" });

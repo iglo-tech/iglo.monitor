@@ -4,6 +4,17 @@
             <h1 class="mb-3">{{ pageName }}</h1>
             <form @submit.prevent="submit">
                 <div class="shadow-box shadow-box-with-fixed-bottom-bar">
+                    <div
+                        v-for="date in unreadableDates"
+                        :key="date.label"
+                        class="alert alert-danger rounded-3"
+                        role="alert"
+                    >
+                        <p :class="{ 'mb-0': !date.remove }">{{ date.message }}</p>
+                        <button v-if="date.remove" type="button" class="btn btn-normal" @click="date.remove()">
+                            {{ $t("removeDate", [$t(date.label)]) }}
+                        </button>
+                    </div>
                     <div class="row">
                         <div class="col-xl-10">
                             <!-- Title -->
@@ -406,6 +417,7 @@ import VueMultiselect from "vue-multiselect";
 import Datepicker from "@vuepic/vue-datepicker";
 import { timezoneList } from "@/util-frontend";
 import cronstrue from "cronstrue/i18n";
+import { findUnreadableDates } from "@/util/unreadable-settings";
 import { useLang } from "@/composables/useLang";
 import { useTheme } from "@/composables/useTheme";
 
@@ -477,6 +489,14 @@ export default {
     },
 
     computed: {
+        /**
+         * Stored dates that the date fields cannot show. They look empty there, but an empty date has another meaning.
+         * @returns {{label: string, message: string, remove: (() => void)|null}[]} One entry for each such date
+         */
+        unreadableDates() {
+            return findUnreadableDates(this.maintenance, (key, values) => this.$t(key, values));
+        },
+
         cronDescription() {
             if (!this.maintenance.cron) {
                 return "";
@@ -755,8 +775,10 @@ export default {
             const generation = this.requestGeneration;
             const route = this.$route.fullPath;
 
-            if (!this.hasMonitors) {
-                this.appStore.toastError(this.$t("Pick Affected Monitors..."));
+            const [unreadableDate] = this.unreadableDates;
+            const problem = this.hasMonitors ? unreadableDate?.message : this.$t("Pick Affected Monitors...");
+            if (problem) {
+                this.appStore.toastError(problem);
                 this.processing = false;
                 return;
             }

@@ -1,4 +1,6 @@
 import { CheckError } from "@/server/connection-error";
+import { normalizeRowForStore } from "@/server/sqlite-model-hydration";
+import type { ModelRow } from "@/server/sqlite-model-hydration";
 
 /**
  * The settings of a monitor that are stored as JSON text. The application writes them as they should be, but a row can
@@ -40,9 +42,13 @@ export type JsonSettingName =
 
 interface Setting {
     name: JsonSettingName;
-    column: Exclude<keyof StoredSettings, "id">;
+    /** Its name in a loaded monitor. */
+    property: Exclude<keyof StoredSettings, "id">;
+    column: string;
     label: string;
     isValid: (value: unknown) => value is JsonValue;
+    /** What is wrong with a list that has other entries. */
+    entries?: string;
     /** What no value means. Without it, a missing value is as useless as an unreadable one. */
     empty?: JsonValue;
 }
@@ -50,43 +56,73 @@ interface Setting {
 const settings: ReadonlyArray<Setting> = [
     {
         name: "accepted_statuscodes",
+        property: "accepted_statuscodes_json",
         column: "accepted_statuscodes_json",
         label: "accepted status codes",
         isValid: isTextList,
+        entries: "Accepted status codes are not all strings",
     },
-    { name: "conditions", column: "conditions", label: "conditions", isValid: isConditionList, empty: [] },
+    {
+        name: "conditions",
+        property: "conditions",
+        column: "conditions",
+        label: "conditions",
+        isValid: isConditionList,
+        entries: "conditions must only have conditions and groups",
+        empty: [],
+    },
     {
         name: "kafkaProducerBrokers",
-        column: "kafkaProducerBrokers",
+        property: "kafkaProducerBrokers",
+        column: "kafka_producer_brokers",
         label: "Kafka brokers",
         isValid: isTextList,
+        entries: "kafkaProducerBrokers are not all strings",
         empty: [],
     },
     {
         name: "kafkaProducerSaslOptions",
-        column: "kafkaProducerSaslOptions",
+        property: "kafkaProducerSaslOptions",
+        column: "kafka_producer_sasl_options",
         label: "Kafka SASL options",
         isValid: isRecord,
         empty: { mechanism: "None" },
     },
-    { name: "rabbitmqNodes", column: "rabbitmqNodes", label: "RabbitMQ nodes", isValid: isTextList, empty: [] },
+    {
+        name: "rabbitmqNodes",
+        property: "rabbitmqNodes",
+        column: "rabbitmq_nodes",
+        label: "RabbitMQ nodes",
+        isValid: isTextList,
+        entries: "rabbitmqNodes are not all strings",
+        empty: [],
+    },
 ];
 
-/** The value of a setting, or `undefined` if nobody can read it. */
-function read(monitor: StoredSettings, { column, isValid, empty }: Setting) {
-    const stored = monitor[column];
+/** The value of stored text: `null` for none, and `undefined` if it is not JSON. */
+function parse(stored: unknown) {
     if (stored === null || stored === undefined || stored === "") {
-        return empty;
+        return { value: null };
     }
     try {
         const value: unknown = JSON.parse(String(stored));
-        return value === null ? empty : isValid(value) ? value : undefined;
+        return { value };
     } catch {
-        return undefined;
+        return { value: undefined };
     }
 }
 
-const unreadable = (monitor: StoredSettings) => settings.filter((setting) => read(monitor, setting) === undefined);
+/** The value of a setting, or `undefined` if nobody can read it. */
+function read(stored: unknown, { isValid, empty }: Setting) {
+    const { value } = parse(stored);
+    if (value === null) {
+        return empty;
+    }
+    return isValid(value) ? value : undefined;
+}
+
+const unreadable = (monitor: StoredSettings) =>
+    settings.filter((setting) => read(monitor[setting.property], setting) === undefined);
 
 /** What clients get. An unreadable setting is `null`, and `unreadableSettings` names it. */
 export function describeJsonSettings(monitor: StoredSettings) {
@@ -94,7 +130,7 @@ export function describeJsonSettings(monitor: StoredSettings) {
     return {
         value: (name: JsonSettingName) => {
             const setting = settings.find((candidate) => candidate.name === name);
-            return (setting && read(monitor, setting)) ?? null;
+            return (setting && read(monitor[setting.property], setting)) ?? null;
         },
         // Left out of the message to clients if every setting can be read.
         unreadableSettings: names.length > 0 ? names : undefined,
@@ -109,17 +145,35 @@ interface SentSettings {
     rabbitmqNodes?: unknown;
 }
 
-/** Refuses values that nobody could read later, and an edit that does not replace a setting that is unreadable now. */
-export function checkJsonSettings(payload: SentSettings, stored: StoredSettings | null) {
-    const broken = new Set<string>(stored === null ? [] : unreadable(stored).map(({ name }) => name));
-    for (const { name, label, isValid } of settings) {
-        const value = payload[name];
-        if (value === null || value === undefined ? broken.has(name) : !isValid(value)) {
-            throw new Error(
-                broken.has(name)
-                    ? `The stored ${label} cannot be read. Edit the monitor and set them again.`
-                    : `Invalid ${label}`
-            );
+/** What is wrong with text that is about to be stored, or null. */
+function findProblem(stored: unknown, { name, isValid, entries, empty }: Setting) {
+    const { value } = parse(stored);
+    if (value === null && empty !== undefined) {
+        return null;
+    }
+    if (!Array.isArray(value) || entries === undefined) {
+        return isValid(value) ? null : `${name} must be ${entries === undefined ? "an object" : "a list"}`;
+    }
+    // Lists of old versions may have numbers, but new ones must not.
+    return isValid(value) && !value.some((item) => typeof item === "number") ? null : entries;
+}
+
+/**
+ * Checks a monitor before it is saved, by what the store will write, whichever names the client used. An edit also has
+ * to replace every setting that is unreadable now. `previous` is the stored monitor, or null for a new one.
+ */
+export function checkJsonSettings(monitor: ModelRow, sent: SentSettings, previous: StoredSettings | null) {
+    const row = normalizeRowForStore("monitor", monitor);
+    for (const setting of settings) {
+        const { name, property, column, label } = setting;
+        const before = previous?.[property];
+        if (previous && read(before, setting) === undefined && (sent[name] ?? null) === null) {
+            throw new Error(`The stored ${label} cannot be read. Edit the monitor and set them again.`);
+        }
+        const isChanged = row[column] !== undefined && (!previous || row[column] !== before);
+        const problem = isChanged ? findProblem(row[column], setting) : null;
+        if (problem !== null) {
+            throw new Error(problem);
         }
     }
 }

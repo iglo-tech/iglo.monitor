@@ -6,6 +6,7 @@ interface Item {
     conditions?: null;
     unreadableSettings?: Array<string>;
     timeRange?: Array<null>;
+    dateRange?: Array<string | null>;
 }
 
 interface Payload {
@@ -120,4 +121,41 @@ test.describe("Unreadable settings", () => {
         await page.getByRole("button", { name: "Save" }).click();
         await expect(page.getByText("Invalid maintenance time")).toBeVisible();
     });
+
+    for (const choice of ["removed", "replaced"]) {
+        test(`an unreadable end date is shown until it is ${choice}`, async ({ page }) => {
+            const sent = await changeServerFrames(page, (payload, event) => {
+                if (event === "getMaintenance" && payload.maintenance) {
+                    payload.maintenance.dateRange = [null, "31.01.2027"];
+                }
+            });
+            await createManualMonitor(page, "affected");
+            await page.goto("./add-maintenance");
+            await selectAffectedMonitor(page, "affected");
+            await page.locator("#name").fill("damaged");
+            await page.locator("#strategy").selectOption("recurring-interval");
+            await page.getByRole("button", { name: "Save" }).click();
+            await page.waitForURL("**/maintenance");
+            await page.getByRole("link", { name: "Edit this maintenance schedule" }).click();
+
+            const text = "The stored date cannot be read: End Date/Time, 31.01.2027";
+            const alert = page.locator("form .alert-danger").filter({ hasText: text });
+            await expect(alert).toBeVisible();
+            await page.getByRole("button", { name: "Save" }).click();
+            await expect(page.locator(".Vue-Toastification__toast").filter({ hasText: text })).toBeVisible();
+            expect(sent("editMaintenance")).toEqual([]);
+
+            const date = choice === "removed" ? null : "2099-01-01T10:00";
+            if (date === null) {
+                await alert.getByRole("button", { name: "Remove: End Date/Time" }).click();
+            } else {
+                await page.locator("input[type='datetime-local']").last().fill(date);
+            }
+            await expect(alert).toBeHidden();
+            await page.getByRole("button", { name: "Save" }).click();
+            await page.waitForURL("**/maintenance");
+            const [{ args }] = sent("editMaintenance");
+            expect(args[0]).toMatchObject({ title: "damaged", dateRange: [null, date] });
+        });
+    }
 });

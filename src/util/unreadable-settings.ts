@@ -1,3 +1,5 @@
+import dayjs from "dayjs";
+
 /** What the monitor form shows for the settings that the server can report as unreadable. */
 const labels = new Map([
     ["accepted_statuscodes", "Accepted Status Codes"],
@@ -23,4 +25,25 @@ export function initialSetting(name: string, { type }: { type?: string; notifica
         return [type === "websocket-upgrade" ? "1000" : "200-299"];
     }
     return emptySetting(name);
+}
+
+interface MaintenanceDates {
+    dateRange?: Array<unknown>;
+    strategy?: string;
+}
+
+/** The stored dates of a maintenance that nobody can read, with a message for each. A single window needs both, so there `remove` is null. */
+export function findUnreadableDates(
+    { dateRange = [], strategy }: MaintenanceDates,
+    translate: (key: string, values: Array<string>) => string
+) {
+    return ["startDateTime", "endDateTime"].flatMap((label, index) => {
+        const stored = dateRange[index];
+        const isReadable = stored === null || stored === undefined || stored === "" || dayjs(String(stored)).isValid();
+        const remove = () => {
+            dateRange[index] = null;
+        };
+        const message = isReadable ? "" : translate("unreadableDate", [translate(label, []), String(stored)]);
+        return isReadable ? [] : [{ label, message, remove: strategy === "single" ? null : remove }];
+    });
 }
