@@ -23,7 +23,7 @@ export default defineProvider(
         }
         const title = heartbeat ? `iglo.monitor Monitor ${isUp ? "✅ Up" : "🔴 Down"}` : "iglo.monitor Alert";
         const name = monitor?.name ? ` [${monitor.name}]` : "";
-        const { statusText } = yield* http.post(
+        yield* http.post(
             settings.pagerdutyIntegrationUrl,
             {
                 payload: {
@@ -37,6 +37,6 @@ export default defineProvider(
             },
             { headers: { "Content-Type": "application/json" } }
         );
-        return `PagerDuty notification succeed: ${statusText}`;
+        return "Sent Successfully.";
     })
 );

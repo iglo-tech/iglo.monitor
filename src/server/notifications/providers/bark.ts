@@ -48,6 +48,6 @@ export default defineProvider(
         if (isRefusal(answer)) {
             return yield* failWith("Bark did not accept the message", answer);
         }
-        return `Bark notification succeed: ${response.statusText}`;
+        return "Sent Successfully.";
     })
 );

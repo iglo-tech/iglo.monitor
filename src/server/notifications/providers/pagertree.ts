@@ -20,7 +20,7 @@ export default defineProvider(
             return "No action required";
         }
         const alertTitle = heartbeat?.status === DOWN ? `iglo.monitor Monitor "${monitor?.name}" is DOWN` : text;
-        const { statusText } = yield* http.post(
+        yield* http.post(
             settings.pagertreeIntegrationUrl,
             {
                 event_type: isUp ? "resolve" : "create",
@@ -32,6 +32,6 @@ export default defineProvider(
             },
             { headers: { "Content-Type": "application/json" } }
         );
-        return `PagerTree notification succeed: ${statusText}`;
+        return "Sent Successfully.";
     })
 );

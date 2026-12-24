@@ -41,6 +41,6 @@ export default defineProvider(
         if (isRefused(answer)) {
             return yield* failWith("Splunk On-Call did not accept the message", answer);
         }
-        return `Splunk notification succeed: ${response.statusText}`;
+        return "Sent Successfully.";
     })
 );

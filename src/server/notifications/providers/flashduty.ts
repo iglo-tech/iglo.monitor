@@ -17,7 +17,7 @@ export default defineProvider(
         const title = heartbeat ? `iglo.monitor Monitor ${isUp ? "✅ Up" : "🔴 Down"}` : "iglo.monitor Alert";
         const check = monitor ? monitor.name : "https://flashcat.cloud";
         const status = isUp ? "Ok" : heartbeat && severity;
-        const { statusText } = yield* http.post(
+        yield* http.post(
             key.startsWith("http")
                 ? key
                 : `https://api.flashcat.cloud/event/push/alert/standard?integration_key=${key}`,
@@ -34,6 +34,6 @@ export default defineProvider(
             },
             { headers: { "Content-Type": "application/json" } }
         );
-        return `FlashDuty notification succeed: ${statusText}`;
+        return "Sent Successfully.";
     })
 );
