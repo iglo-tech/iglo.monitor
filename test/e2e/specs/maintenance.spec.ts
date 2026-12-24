@@ -156,6 +156,8 @@ test.describe("Maintenance", () => {
         await expect(row.locator(".start-error")).toHaveText("This maintenance does not run: CronPattern: refused");
 
         await page.setViewportSize({ width: 390, height: 844 });
+        // The page switches to the phone layout only after it has handled the resize.
+        await expect(page.locator(".bottom-nav")).toBeVisible();
         await page.evaluate(() => {
             const { appStore } = window.app._vnode.component.proxy;
             Object.values(appStore.maintenanceList)[0].startError = `CronPattern: ${"1,".repeat(100)}5L`;
