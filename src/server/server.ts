@@ -25,6 +25,7 @@ import { listenWithBunServe } from "@/server/bun-http-server";
 import { ListenerTls } from "@/server/listener-tls";
 import { initJWTSecret } from "@/server/server-auth-helpers";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
+import { endAppriseAtStop } from "@/server/apprise-program";
 import { BackgroundJobs, scheduleBackgroundJobs } from "@/server/jobs";
 import { loginRateLimiter, twoFaRateLimiter } from "@/server/rate-limiter";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
@@ -326,8 +327,9 @@ async function initDatabase() {
 const stopSteps = [
     async () => {
         log.info("server", "Shutdown requested");
-        await monitors.beginShutdown();
+        endAppriseAtStop();
     },
+    () => monitors.beginShutdown(),
     () => server.stop(),
     async () => {
         log.info("server", "Stopping all monitors");
