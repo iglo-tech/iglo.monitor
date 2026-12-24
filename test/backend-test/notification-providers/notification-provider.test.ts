@@ -49,3 +49,30 @@ describe("NotificationProvider.renderTemplate()", () => {
         }
     });
 });
+
+describe("NotificationProvider.extractAddress()", () => {
+    const provider = new NotificationProvider();
+    const monitor = { url: "https://shop.test/", hostname: "host.test", port: 8080 };
+
+    test.each([
+        [null, ""],
+        [{ ...monitor, type: "push" }, "Heartbeat"],
+        [{ ...monitor, type: "ping" }, "host.test"],
+        [{ ...monitor, type: "dns" }, "host.test"],
+        [{ ...monitor, type: "port" }, "host.test:8080"],
+        [{ ...monitor, type: "gamedig" }, "host.test:8080"],
+        [{ ...monitor, type: "steam" }, "host.test:8080"],
+        [{ ...monitor, type: "port", port: null }, "host.test"],
+        [{ ...monitor, type: "globalping", subtype: "ping" }, "host.test"],
+        [{ ...monitor, type: "globalping", subtype: "dns" }, "host.test"],
+        [{ ...monitor, type: "globalping", subtype: "http" }, "https://shop.test/"],
+        [{ ...monitor, type: "globalping" }, ""],
+        [{ ...monitor, type: "http" }, "https://shop.test/"],
+        [{ ...monitor, type: "docker", url: "https://" }, ""],
+        [{ ...monitor, type: "docker", url: "http://" }, ""],
+        [{ ...monitor, type: "docker", url: "" }, ""],
+        [{ ...monitor, type: "docker", url: null }, null],
+    ])("of %j is %j", (monitorJSON, address) => {
+        expect(provider.extractAddress(monitorJSON)).toBe(address);
+    });
+});

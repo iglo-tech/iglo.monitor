@@ -281,8 +281,8 @@ test.each([
 });
 
 test.each([
-    { sent: ["resumeMonitor", "pauseMonitor", "resumeMonitor"], refused: 0, checks: 2 },
-    { sent: ["pauseMonitor", "resumeMonitor", "pauseMonitor"], refused: 1, checks: 1 },
+    { sent: ["pauseMonitor", "pauseMonitor", "resumeMonitor"], refused: 0, checks: 2 },
+    { sent: ["resumeMonitor", "resumeMonitor", "pauseMonitor"], refused: 1, checks: 1 },
 ])("a change that fails does not hold up the one after it: $sent", async ({ sent, refused, checks }) => {
     statuses["/failing"] = 500;
     const release = hold("/hook");

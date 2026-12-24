@@ -29,6 +29,9 @@ export class OutboundStub {
     readonly requests: Array<OutboundRequest> = [];
     respond: (request: OutboundRequest) => Response | Promise<Response> = () => new Response("", { status: 503 });
 
+    /** Without it, the stub closes every connection before it answers. */
+    isReachable = true;
+
     readonly #https = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,
@@ -74,6 +77,10 @@ export class OutboundStub {
     }
 
     async #forward(client: Socket<Tunnel>, chunk: Buffer) {
+        if (!this.isReachable) {
+            client.end();
+            return;
+        }
         if (client.data.upstream !== null) {
             (await client.data.upstream).write(chunk);
             return;
