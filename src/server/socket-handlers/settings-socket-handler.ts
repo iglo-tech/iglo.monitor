@@ -234,8 +234,8 @@ export function settingsSocketHandler(
                 checkLogin(socket);
                 const { userID } = socket;
 
-                const applyExisting = Boolean(notification.applyExisting);
                 const input = toNotificationInput(notification);
+                const applyExisting = Boolean(notification.applyExisting);
                 const id = await runtime.runPromise(
                     NotificationRepository.use((notifications) =>
                         notificationID

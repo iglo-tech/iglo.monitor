@@ -1,3 +1,4 @@
+import { checkForm } from "@/server/client-form";
 import { sendDockerHostList } from "@/server/client";
 import { checkLogin } from "@/server/socket-auth";
 import { DockerHost } from "@/server/docker";
@@ -26,6 +27,7 @@ export const dockerSocketHandler = (
             checkLogin(socket);
             const { userID } = socket;
 
+            checkForm(dockerHost);
             const id = await runtime.runPromise(
                 DockerHostRepository.use((hosts) =>
                     dockerHostID ? hosts.change(dockerHostID, dockerHost, userID) : hosts.add(dockerHost, userID)
