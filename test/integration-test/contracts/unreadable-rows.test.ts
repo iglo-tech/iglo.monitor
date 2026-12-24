@@ -40,8 +40,8 @@ test.concurrent("an unreadable setting stops only its own monitor, until it is r
             for (const [index, [column]] of values.entries()) {
                 write(server, `UPDATE monitor SET ${column} = 'not json' WHERE id = ${ids[index]}`);
             }
+            server.outbound.requests.length = 0;
         });
-        server.outbound.requests.length = 0;
 
         const reader = await server.connect();
         await reader.login();
