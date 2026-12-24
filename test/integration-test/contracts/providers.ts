@@ -1398,4 +1398,7 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     ["SpugPush", { code: 404, msg: "no such template" }],
     ["gorush", { success: "ok", counts: 0, logs: [] }],
     ["gorush", { success: "ok", counts: 1, logs: [{ type: "failed-push", error: "Unregistered" }] }],
+    // Delivered: an empty list has no failure.
+    ["gorush", { success: "ok", counts: 1, logs: [] }],
+    ["PushByTechulus", { success: true, responses: [] }],
 ];
