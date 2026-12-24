@@ -87,12 +87,13 @@ const maintenances = (): Array<Maintenance> => Object.values(server.maintenanceL
 
 const answer = (promise: Promise<unknown>) => Promise.race([promise, Bun.sleep(REPLY_LIMIT).then(() => "no answer")]);
 
-const request = (event: string, input: Input) =>
+const send = (event: string, input: Input, ...relations: Array<{ monitors: Array<{ id: number }> }>) =>
     answer(
         new Promise((resolve, reject) => {
-            dispatch(event, input, { monitors: [] }, resolve).catch(reject);
+            dispatch(event, input, ...relations, resolve).catch(reject);
         })
     );
+const request = (event: string, input: Input) => send(event, input, { monitors: [] });
 
 const stored = () => answer(store.getAll("SELECT * FROM maintenance"));
 
@@ -217,6 +218,37 @@ const restart = async () => {
     server.maintenanceList = {};
     await server.loadMaintenanceList();
 };
+
+test("an edit keeps the monitors unless it names them", async () => {
+    await store.exec("INSERT INTO monitor (id, name, user_id, type) VALUES (1, 'Monitor', 1, 'manual')");
+    const monitors = () => answer(store.getAll("SELECT maintenance_id, monitor_id FROM monitor_maintenance"));
+    const window = { ...maintenance, strategy: "manual" };
+    const edited = { ...window, id: 1, title: "Edited" };
+
+    expect(await send("addMaintenance", window, { monitors: [{ id: 1 }] })).toMatchObject({ ok: true });
+    expect(await send("editMaintenance", edited)).toMatchObject({ ok: true });
+    expect(await stored()).toMatchObject([{ title: "Edited" }]);
+    expect(await monitors()).toEqual([{ maintenance_id: 1, monitor_id: 1 }]);
+    expect(await send("editMaintenance", edited, { monitors: [] })).toMatchObject({ ok: true });
+    expect(await monitors()).toEqual([]);
+});
+
+test("a server start completes the row of an old version whose window is open", async () => {
+    setSystemTime(new Date("2027-01-19T22:30:00Z"));
+    const evening = {
+        ...maintenance,
+        strategy: "recurring-interval",
+        timezoneOption: "UTC",
+        timeRange: [time(22), time(23)],
+    };
+    await request("addMaintenance", evening);
+    await store.exec("UPDATE maintenance SET cron = NULL, timezone = NULL, duration = NULL, last_start_date = NULL");
+    await settings.set("serverTimezone", "UTC", "general");
+    await restart();
+    expect(await stored()).toMatchObject([
+        { cron: "0 22  * * *", timezone: "UTC", duration: 3600, last_start_date: "2027-01-19 22:00:00" },
+    ]);
+});
 
 const setLast = async (last: string) => {
     maintenances()[0].last_start_date = last;
