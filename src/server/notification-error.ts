@@ -1,5 +1,5 @@
 import { STATUS_CODES } from "node:http";
-import { HttpClientError } from "@/server/http-client";
+import { HttpClientError, proxyAddresses } from "@/server/http-client";
 import { PrivateText } from "@/server/private-text";
 
 const MAX_MESSAGE_LENGTH = 500;
@@ -88,8 +88,21 @@ interface Delivery {
     heartbeat: unknown;
 }
 
+/** The logins for the proxies, which can repeat them in an answer. */
+function addProxyLogins(text: PrivateText) {
+    for (const proxy of proxyAddresses()) {
+        const url = URL.parse(proxy);
+        // Without a host it is not an address, so all of it can be private.
+        for (const value of url?.host ? [url.username, url.password] : [proxy]) {
+            text.addSetting(value, "", true);
+            text.addShortValue(value);
+        }
+    }
+}
+
 function privateTextOf({ notification, message, monitor, heartbeat }: Delivery) {
     const text = new PrivateText();
+    addProxyLogins(text);
     if (typeof notification === "object" && notification !== null) {
         for (const [name, value] of Object.entries(notification)) {
             // The type is the name of the service.

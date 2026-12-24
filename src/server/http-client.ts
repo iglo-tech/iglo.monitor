@@ -390,6 +390,10 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
         request: null,
     };
 
+    // This is the answer of the proxy and not of the service, and it can repeat the login.
+    if (isNotification && response.status === 407) {
+        throw new HttpClientError("The proxy refused the request (HTTP 407)", null, "ERR_PROXY_REFUSED");
+    }
     const validateStatus = options.validateStatus || ((status) => status >= 200 && status < 300);
     if (!validateStatus(response.status)) {
         throw new HttpClientError(`Request failed with status code ${response.status}`, result);
@@ -397,6 +401,12 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
 
     return result;
 }
+
+/** The proxies that the request of a notification can go through. */
+const proxyAddresses = () =>
+    ["notification_proxy", "http_proxy", "https_proxy"]
+        .flatMap((name) => [process.env[name], process.env[name.toUpperCase()]])
+        .filter((address) => address !== undefined);
 
 const request = (options: HttpClientOptions) => send(options, false);
 
@@ -423,5 +433,5 @@ function isCancel(error: unknown) {
     return ("name" in error && error.name === "AbortError") || ("code" in error && error.code === "ECONNABORTED");
 }
 
-export { HttpClientError, request, get, post, put, isCancel, setDefaults };
+export { HttpClientError, proxyAddresses, request, get, post, put, isCancel, setDefaults };
 export default { request, get, post, put, isCancel, HttpClientError, setDefaults };

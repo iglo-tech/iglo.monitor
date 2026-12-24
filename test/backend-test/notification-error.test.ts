@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import net from "node:net";
 import util from "node:util";
 import dayjs from "dayjs";
@@ -40,11 +40,11 @@ const heartbeat = {
     timezone: "UTC",
 };
 
-async function failureOf(notification: Fields) {
+async function failureOf(notification: Fields, providers = registry) {
     let failure: unknown;
     try {
         await sendNotification(
-            registry,
+            providers,
             { name: "Alerts", ...notification },
             `[Shop] ${MESSAGE} is down`,
             structuredClone(monitor),
@@ -192,6 +192,89 @@ describe("a failed delivery over a real connection", () => {
 
         expectNothingPrivate(new Error("wrapper", { cause: error }));
         expect(error).toMatchObject({ response: { status: 404 } });
+    });
+});
+
+describe("a proxy that repeats the login", () => {
+    const USER = "proxyUser8";
+    // The address has it percent-encoded.
+    const PASSWORD = "proxy pa/ss@9";
+    const login = Buffer.from(`${USER}:${PASSWORD}`).toString("base64");
+    const repeated = `denied for ${USER} with ${PASSWORD}`;
+    let proxy: net.Server;
+    let status = 407;
+    let reply = repeated;
+
+    beforeAll(async () => {
+        proxy = net.createServer((socket) => {
+            socket.on("error", () => {});
+            socket.once("data", (chunk) => {
+                expect(chunk.toString()).toContain(login);
+                const type = "Content-Type: text/plain\r\nConnection: close";
+                socket.end(`HTTP/1.1 ${status} Refused\r\n${type}\r\nContent-Length: ${reply.length}\r\n\r\n${reply}`);
+            });
+        });
+        await new Promise<void>((resolve) => {
+            proxy.listen(0, "127.0.0.1", resolve);
+        });
+    });
+
+    afterEach(() => {
+        delete process.env.notification_proxy;
+    });
+
+    afterAll(() => {
+        proxy.close();
+    });
+
+    /** PagerTree has the old code, Webhook the new one. */
+    const providers: Array<[string, (origin: string) => Fields]> = [
+        ["PagerTree", (origin) => ({ type: "PagerTree", pagertreeIntegrationUrl: origin })],
+        ["webhook", (origin) => ({ type: "webhook", webhookURL: origin, webhookContentType: "json" })],
+    ];
+
+    async function refusalOf(notification: Fields) {
+        const address = `http://${USER}:${encodeURIComponent(PASSWORD)}@127.0.0.1:${portOf(proxy)}`;
+        process.env.notification_proxy = address;
+        const error = await failureOf(notification, testRegistry("https://monitor.test", address));
+        expect(printed(error)).not.toContain(USER);
+        expect(printed(error)).not.toContain(PASSWORD);
+        expect(printed(error)).not.toContain(encodeURIComponent(PASSWORD));
+        expect(printed(error)).not.toContain(login);
+        return String(error);
+    }
+
+    describe.each(providers)("%s", (_name, configure) => {
+        test("refuses a request without encryption", async () => {
+            [status, reply] = [407, "no such account"];
+            expect(await refusalOf(configure("http://service.test/hook"))).toBe(
+                "Error: The proxy refused the request (HTTP 407) (code=ERR_PROXY_REFUSED)"
+            );
+        });
+
+        test("refuses a connection", async () => {
+            [status, reply] = [407, repeated];
+            expect(await refusalOf(configure("https://service.test/hook"))).toBe(
+                "Error: The proxy refused the connection (HTTP 407) (code=ERR_PROXY_TUNNEL)"
+            );
+        });
+
+        test.each([
+            ["the user name", `denied for ${USER}`],
+            ["the password", `denied with ${PASSWORD}`],
+            ["the encoded password", `denied with ${encodeURIComponent(PASSWORD)}`],
+            ["the header", `denied: ${login}`],
+        ])("answers with %s", async (_part, text) => {
+            [status, reply] = [502, text];
+            const message = await refusalOf(configure("http://service.test/hook"));
+            expect(message).toContain("(HTTP 502 Bad Gateway from service.test)");
+            expect(message).not.toContain("denied");
+        });
+
+        test("answers without the login", async () => {
+            [status, reply] = [502, "no route"];
+            expect(await refusalOf(configure("http://service.test/hook"))).toContain("no route");
+        });
     });
 });
 
