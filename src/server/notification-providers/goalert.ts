@@ -14,19 +14,14 @@ class GoAlert extends NotificationProvider {
         const okMsg = "Sent Successfully.";
 
         try {
-            let data = {
-                summary: msg,
-            };
-            if (heartbeatJSON != null && heartbeatJSON["status"] === UP) {
-                data["action"] = "close";
+            const data = new URLSearchParams({ summary: msg });
+            if (heartbeatJSON != null) {
+                data.set("dedup", `iglo.monitor-${monitorJSON.id}`);
             }
-            let headers = {
-                "Content-Type": "multipart/form-data",
-            };
-            let config = {
-                headers: headers,
-            };
-            config = this.getAxiosConfigWithProxy(config);
+            if (heartbeatJSON != null && heartbeatJSON["status"] === UP) {
+                data.set("action", "close");
+            }
+            const config = this.getAxiosConfigWithProxy({});
             await httpClient.post(
                 `${notification.goAlertBaseURL}/api/v2/generic/incoming?token=${notification.goAlertToken}`,
                 data,
