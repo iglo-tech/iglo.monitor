@@ -6,12 +6,14 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
 import { makeRepositories } from "@/../test/repositories";
+import { CheckError } from "@/server/connection-error";
 import { ApiKeyRepository } from "@/server/repositories/api-keys";
 import { DockerHostRepository } from "@/server/repositories/docker-hosts";
 import { NotificationRepository } from "@/server/repositories/notifications";
 import { ProxyRepository } from "@/server/repositories/proxies";
 import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
 import { TagRepository } from "@/server/repositories/tags";
+import { RemoteBrowser } from "@/server/remote-browser";
 import { Sqlite } from "@/server/services/sqlite";
 import { SQLiteStore } from "@/server/sqlite-store";
 
@@ -115,6 +117,19 @@ test("remote browsers are listed, changed and deleted only for their account", a
     await run(RemoteBrowserRepository.use((service) => service.delete(id, owner)));
     expect(await run(RemoteBrowserRepository.use(({ list }) => list(owner)))).toEqual([]);
     expect(await store.getCell("SELECT remote_browser FROM monitor WHERE id = 1")).toBeNull();
+});
+
+test("a check reads the remote browser only for the account of its monitor", async () => {
+    const id = await run(RemoteBrowserRepository.use(({ add }) => add(browser, owner)));
+    expect(await RemoteBrowser.get(store, id, owner)).toEqual({ ...browser, id });
+    const requests = [
+        [id, other],
+        [id, null],
+        [id + 1, owner],
+    ].map(([requested, account]) => RemoteBrowser.get(store, requested, account));
+    expect(await Promise.allSettled(requests)).toEqual(
+        requests.map(() => ({ status: "rejected", reason: new CheckError("Remote browser not found") }))
+    );
 });
 
 const storedProxy = { ...proxy, auth: 1, active: 1, default: 0, user_id: owner };

@@ -74,14 +74,20 @@ export class RemoteBrowserRepository extends Context.Service<
                     }
                     return browser.id;
                 }),
-                delete: Effect.fn("RemoteBrowserRepository.delete")(function* (id: number, userID: number | null) {
-                    const own = "SELECT 1 AS found FROM remote_browser WHERE id = ? AND user_id = ?";
-                    if (!(yield* findsRow(sqlite, own, [id, userID]))) {
-                        return yield* new RemoteBrowserNotFound({ message: "Remote Browser not found" });
-                    }
-                    yield* sqlite.exec("UPDATE monitor SET remote_browser = NULL WHERE remote_browser = ?", [id]);
-                    yield* sqlite.exec("DELETE FROM remote_browser WHERE id = ?", [id]);
-                }),
+                delete: Effect.fn("RemoteBrowserRepository.delete")((id: number, userID: number | null) =>
+                    sqlite.transaction(
+                        Effect.gen(function* () {
+                            const own = "SELECT 1 AS found FROM remote_browser WHERE id = ? AND user_id = ?";
+                            if (!(yield* findsRow(sqlite, own, [id, userID]))) {
+                                return yield* new RemoteBrowserNotFound({ message: "Remote Browser not found" });
+                            }
+                            yield* sqlite.exec("UPDATE monitor SET remote_browser = NULL WHERE remote_browser = ?", [
+                                id,
+                            ]);
+                            yield* sqlite.exec("DELETE FROM remote_browser WHERE id = ?", [id]);
+                        })
+                    )
+                ),
             });
         })
     );
