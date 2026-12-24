@@ -152,7 +152,7 @@ export function settingsSocketHandler(
 
                 // Also need to apply timezone globally
                 if (data.serverTimezone) {
-                    await server.setTimezone(data.serverTimezone);
+                    server.timezone = data.serverTimezone;
                 }
 
                 // If Chrome Executable is changed, need to reset the browser

@@ -755,7 +755,9 @@ class Monitor extends SQLiteModel {
                             supportInfo.domain,
                             (await Monitor.getNotificationList(this, store)) || [],
                             this.id
-                        );
+                        ).catch((error: unknown) => {
+                            log.error("domain_expiry", `Cannot send the domain alerts of ${this.name}:`, error);
+                        });
                     } else {
                         log.debug("monitor", `Failed getting expiration date for domain ${supportInfo.domain}`);
                     }
