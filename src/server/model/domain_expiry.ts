@@ -10,16 +10,15 @@ import type { SQLiteTransaction } from "@/server/sqlite-store";
 import type { SQLiteStore } from "@/server/sqlite-store";
 import dayjs from "dayjs";
 import { domainToASCII, domainToUnicode } from "node:url";
+import type { StoredValue } from "@/server/services/settings-store";
 
 interface RdapDnsData {
     services: Array<Array<Array<string>>>;
 }
 
-type SettingValue = RdapDnsData | Array<number> | null;
-
 interface DomainSettings {
-    get(key: string): Promise<SettingValue>;
-    set(key: string, value: SettingValue, type?: string): Promise<void>;
+    get(key: string): Promise<StoredValue>;
+    set(key: string, value: unknown, type?: string): Promise<void>;
     rdapDnsCache?: { data: RdapDnsData | null; nextChecking: number; running: boolean };
 }
 
@@ -397,10 +396,9 @@ class DomainExpiry extends SQLiteModel {
         const { daysRemaining, expiry } = domain;
         log.debug("domain_expiry", `${domainName} expires in ${daysRemaining} days`);
 
-        let notifyDays = await settings.get("domainExpiryNotifyDays");
-        if (!Array.isArray(notifyDays)) {
-            // Reset Default
-            notifyDays = [7, 14, 21];
+        const stored = await settings.get("domainExpiryNotifyDays");
+        const notifyDays: Array<number> = Array.isArray(stored) ? stored : [7, 14, 21];
+        if (notifyDays !== stored) {
             await settings.set("domainExpiryNotifyDays", notifyDays, "general");
         }
         const reachedDays = notifyDays.filter((days) => daysRemaining <= days);

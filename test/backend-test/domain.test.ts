@@ -4,7 +4,7 @@ import DomainExpiry from "@/server/model/domain_expiry";
 import { log } from "@/server/logger";
 import startMockWebhook from "./notification-providers/mock-webhook";
 import TestDB from "../mock-testdb";
-import { Settings } from "@/server/settings";
+import { makeSettings } from "@/../test/settings";
 import dayjs from "dayjs";
 import dayjsPlugin_10 from "dayjs/plugin/utc";
 import rdapDnsFixture from "@/server/assets/rdap-dns.json" with { type: "json" };
@@ -14,7 +14,7 @@ process.env.IGLO_MONITOR_HIDE_LOG = ["info_db", "info_server"].join(",");
 dayjs.extend(dayjsPlugin_10);
 
 const testDb = new TestDB();
-const settings = new Settings(testDb.store);
+const settings = makeSettings(testDb.store);
 const domainExpiryRuns = { lookups: new Map(), nextAttempts: new Map() };
 const providerRegistry = {
     get: async () => new (await import("@/server/notification-providers/webhook")).default(settings),
@@ -92,7 +92,7 @@ describe("Domain Expiry", () => {
     });
 
     afterAll(async () => {
-        settings.stopCacheCleaner();
+        await settings.dispose();
         await testDb.destroy();
         fetchSpy.mockRestore();
     });

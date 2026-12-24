@@ -8,11 +8,11 @@ import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { sendMonitorTypeList } from "@/server/client";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
-import { Settings } from "@/server/settings";
+import { makeSettings } from "@/../test/settings";
 
 function createServer() {
     const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-    return new IgloMonitorServer(store, new Settings(store), defaultAppConfig, unusedDataPaths);
+    return new IgloMonitorServer(store, makeSettings(store), defaultAppConfig, unusedDataPaths);
 }
 
 describe("runtime-owned lazy registries", () => {
