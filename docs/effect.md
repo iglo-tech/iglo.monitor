@@ -279,20 +279,59 @@ The handlers of unexpected errors use `makeRecordError`: it never fails and also
   other or inside itself: `maintain` would wait for the work around it forever. Keep `run` interruptible while it waits.
   Promise code uses the same gate through `DatabaseMaintenanceCoordinator`, until #112, #114 and #116.
 
+## Notification providers
+
+#117 rewrites them in batches. The new ones are in `src/server/notifications/providers/`, the old ones in
+`src/server/notification-providers/`. Start from
+[`pushover.ts`](../src/server/notifications/providers/pushover.ts), and from
+[`webhook.ts`](../src/server/notifications/providers/webhook.ts) if the provider has templates or headers.
+
+| Need                                            | Use                                                                                   |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------- |
+| A provider                                      | `export default defineProvider(type, Settings, Effect.fnUntraced(function* ...))`     |
+| A request                                       | `OutgoingHttp`: it has the proxy, the timeout, the redirect rule and the interruption |
+| A failure with our own text                     | `DeliveryFailed.because(text, reply)`: what the service answered goes into `reply`    |
+| A failure of a library                          | `Effect.tryPromise({ try: (signal) => ..., catch: DeliveryFailed.from })`             |
+| The address of a monitor, a template, our links | `addressOf`, `renderTemplate` and `linkTo` in `message.ts`                            |
+
+Never put a setting or an answer of a service into a text yourself. `notification-error.ts` makes the text for the owner
+and removes what is private.
+
+**A batch changes the structure, not the behaviour.** Per provider:
+
+1. Read the old class. Every stored value that it can deliver today must pass the new `Schema`, also values of old
+   versions and of imported databases: `null`, numbers as text, missing settings. Use `anySetting` for a value that is
+   only passed on or checked for being set, and `textSetting` for one that is read as text.
+2. Write the new provider, delete the old class and change its line in `notification-provider-registry.ts`.
+3. Run `bun scripts/notifications/compare-providers.ts <type>`. It sends messages with the old code (from a fixed
+   commit) and the new code and compares the requests, their bytes and headers, and the errors. The result must be
+   `0 different`. It also lists the values that only the new code refuses: each has to be one that could never work.
+4. Run `bun scripts/notifications/change-conditions.ts <type>`. It changes every condition and lists the changes that no
+   recording notices. If a stored setting can reach such a line, record that setting in `contracts/providers.ts`, and
+   check the new recording against the old code first.
+5. Run `bun run test:contracts`. The recordings stay as they are, with one exception: where they say
+   `<unclear error of the engine>`, the provider misread an answer. Give it a clear text and update the recording.
+
+Any other wrong behaviour stays, with an issue of its own. A comment `Bug #...` next to the recording marks it.
+
+A stop waits for the alerts of running checks. The runtime interrupts what is still on its way when it is disposed, and
+the sender learns that the message was not delivered. A wait between attempts, such as the one of Google Chat, uses
+`Effect.sleep`, so that it ends with the interruption.
+
 ## Modules we do not use
 
 These need a decision in a PR that changes this list:
 
-| Module                                                                   | Reason                                                     |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| Package roots (`effect`, `@effect/platform-bun`)                         | Load everything, see Imports                               |
-| `effect/ui`, `effect/reactivity`                                         | The frontend is Vue                                        |
-| `effect/cluster`, `effect/workflow`, `effect/workers`, `effect/eventlog` | One process, one SQLite database                           |
-| `effect/rpc`, `effect/http-api`, `effect/graphql`                        | MCP is the machine interface, and wire formats are fixed   |
-| `effect/ai`, `effect/chat`, `effect/cli`, `effect/devtools`              | No use in the product                                      |
-| `effect/persistence`                                                     | Durable state lives in our own tables                      |
-| `effect/sql`                                                             | [Our own service](#why-not-effectsql) owns the connection  |
-| `effect/http`                                                            | Undecided: #116 owns routes, #117 owns the outgoing client |
+| Module                                                                   | Reason                                                                                                         |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| Package roots (`effect`, `@effect/platform-bun`)                         | Load everything, see Imports                                                                                   |
+| `effect/ui`, `effect/reactivity`                                         | The frontend is Vue                                                                                            |
+| `effect/cluster`, `effect/workflow`, `effect/workers`, `effect/eventlog` | One process, one SQLite database                                                                               |
+| `effect/rpc`, `effect/http-api`, `effect/graphql`                        | MCP is the machine interface, and wire formats are fixed                                                       |
+| `effect/ai`, `effect/chat`, `effect/cli`, `effect/devtools`              | No use in the product                                                                                          |
+| `effect/persistence`                                                     | Durable state lives in our own tables                                                                          |
+| `effect/sql`                                                             | [Our own service](#why-not-effectsql) owns the connection                                                      |
+| `effect/http`                                                            | #116 decides about routes. Notifications use `OutgoingHttp`, a thin service on the HTTP client of the monitors |
 
 ## Checks
 
