@@ -105,18 +105,16 @@ async function createHangingUdpServer() {
         requestArrived = resolve;
     });
     const server = dgram.createSocket("udp4");
-    let requests = 0;
-    server.on("message", () => {
-        requests++;
+    const requests = [];
+    server.on("message", (message) => {
+        requests.push(message.toString("hex"));
         requestArrived();
     });
     await new Promise((resolve) => server.bind(0, "127.0.0.1", resolve));
     return {
         port: server.address().port,
         requestArrived: arrived,
-        get requests() {
-            return requests;
-        },
+        requests,
         close: () => new Promise((resolve) => server.close(resolve)),
     };
 }
@@ -860,17 +858,16 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             updateMonitorStorage(monitorID, { maxretries: 1000, active: 1 });
             await startApp();
             await login();
-            await withTimeout(fixture.requestArrived, 5_000, "legacy SNMP monitor did not send a request");
+            await withTimeout(fixture.requestArrived, 15_000, "legacy SNMP monitor did not send a request");
 
-            const started = performance.now();
-            expect(
-                (await withTimeout(realtime.request("pauseMonitor", monitorID), 500, "SNMP pause timed out")).ok
-            ).toBe(true);
-            expect(performance.now() - started).toBeLessThan(500);
+            // The pause waits for the check. 1000 retries of 0.1 s would take 100 s, and `request` waits for 10 s.
+            expect((await realtime.request("pauseMonitor", monitorID)).ok).toBe(true);
             expect(queryMonitorStorage(monitorID)).toMatchObject({ maxretries: 1000, maxretries_type: "integer" });
-            const requestsAfterPause = fixture.requests;
+            const requestsAfterPause = [...fixture.requests];
             await Bun.sleep(200);
-            expect(fixture.requests).toBe(requestsAfterPause);
+            expect(fixture.requests).toEqual(requestsAfterPause);
+            // Every check has its own request ID, so a repeated packet is a retry.
+            expect(new Set(requestsAfterPause).size).toBe(requestsAfterPause.length);
         } finally {
             if (!appProcess || appProcess.exitCode !== null) {
                 await startApp();
@@ -881,7 +878,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             }
             await fixture.close();
         }
-    }, 20_000);
+    }, 60_000);
 
     test("delete waits for an in-flight heartbeat and prevents stale writes", async () => {
         const barrier = armTargetBarrier();

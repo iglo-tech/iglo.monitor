@@ -50,6 +50,9 @@ const listen = (answer: (socket: net.Socket) => void) =>
         });
     });
 
+// The first check with a browser loads this large library, which must not count against the limit of that test.
+beforeAll(() => import("playwright-core"), 60_000);
+
 beforeAll(async () => {
     // Each server refuses in its own protocol.
     ports.redis = await listen((socket) =>

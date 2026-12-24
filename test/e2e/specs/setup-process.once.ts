@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { expect, test } from "@playwright/test";
-import { login, screenshot, takeSqliteSnapshot } from "../util-test";
+import { expectAfterPassword, login, screenshot, takeSqliteSnapshot } from "../util-test";
 
 test.describe("iglo.monitor Setup", () => {
     test.afterEach(async ({ page }, testInfo) => {
@@ -22,19 +22,28 @@ test.describe("iglo.monitor Setup", () => {
         await page.waitForURL("/setup"); // ensures the server is ready to continue to the next test
     });
 
-    test("setup admin", async ({ page }) => {
+    test("setup admin", async ({ page }, testInfo) => {
         await page.goto("./");
+        const createButton = page.getByRole("button", { name: "Create" });
+        if (testInfo.retry > 0) {
+            // The first attempt can have created the admin after it gave up. This password works only if it did.
+            const loginButton = page.getByRole("button", { name: "Log in" });
+            await expect(createButton.or(loginButton)).toBeVisible();
+            if (await loginButton.isVisible()) {
+                await login(page);
+                return;
+            }
+        }
         await page.getByPlaceholder("Username").click();
         await page.getByPlaceholder("Username").fill("admin");
         await page.getByPlaceholder("Username").press("Tab");
         await page.getByPlaceholder("Password", { exact: true }).fill("admin123");
         await page.getByPlaceholder("Password", { exact: true }).press("Tab");
         await page.getByPlaceholder("Repeat Password").fill("admin123");
-        await page.getByRole("button", { name: "Create" }).click();
-        // Setup hashes the password before it finishes, which is slow on a busy host.
+        await createButton.click();
         // The form logs in and opens the dashboard only after the server confirms setup,
         // so wait for that before the next test expects a login form instead of /setup.
-        await expect(page.getByRole("link", { name: "Add New Monitor" })).toBeVisible();
+        await expectAfterPassword(page.getByRole("link", { name: "Add New Monitor" }));
     });
 
     /*
