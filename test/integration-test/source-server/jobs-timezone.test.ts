@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { expect, onTestFinished, setDefaultTimeout, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -56,6 +57,26 @@ test.each([
         await until(() => lines().length >= restarted.length, "the jobs did not start again");
         expect(lines()).toEqual(restarted);
     });
+});
+
+test.each([
+    ["+02:00", "Etc/GMT-2"],
+    ["+05:30", "UTC"],
+])("a server with the stored timezone %s starts its jobs in %s and then the rest", async (stored, used) => {
+    const { directory, databasePath } = createDataDirectory();
+    {
+        using db = new Database(databasePath);
+        db.run("INSERT INTO setting (key, value) VALUES ('serverTimezone', ?)", [JSON.stringify(stored)]);
+    }
+    const file = path.join(directory, "jobs");
+    fs.writeFileSync(file, "");
+    // The tunnel is the last thing that starts. Its program is not found, so nothing connects anywhere.
+    await using server = startServer(directory, {
+        env: { ...environmentFor(file), TZ: "", PATH: directory, IGLO_MONITOR_CLOUDFLARED_TOKEN: "test" },
+    });
+    await server.waitFor("Start cloudflared");
+    expect(fs.readFileSync(file, "utf8").trim().split("\n")).toEqual(each("start", used));
+    expect(server.output.text.includes(`because they cannot use the timezone ${stored}`)).toBe(used === "UTC");
 });
 
 test("no background job starts once the server stops, also while the monitors are still starting", async () => {

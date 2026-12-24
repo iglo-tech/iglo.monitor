@@ -21,10 +21,17 @@
                 </label>
                 <select id="timezone" v-model="settings.serverTimezone" class="form-select">
                     <option value="UTC">UTC</option>
+                    <option v-if="unlistedServerTimezone" :value="unlistedServerTimezone">
+                        {{ unlistedServerTimezone }}
+                    </option>
                     <option v-for="(timezone, index) in timezoneList" :key="index" :value="timezone.value">
                         {{ timezone.name }}
                     </option>
                 </select>
+            </div>
+
+            <div v-if="timezoneWithoutJobs" class="alert alert-warning" role="alert">
+                {{ $t("timezoneWithoutJobs", [timezoneWithoutJobs]) }}
             </div>
 
             <!-- Primary Base URL -->
@@ -153,6 +160,7 @@
 <script>
 import HiddenInput from "@/components/HiddenInput.vue";
 import dayjs from "dayjs";
+import { cronTimezone } from "@/util/cron-timezone";
 import { timezoneList } from "@/util-frontend";
 import { useDatetime } from "@/composables/useDatetime";
 
@@ -181,6 +189,18 @@ export default {
         settingsLoaded() {
             return this.$parent.$parent.$parent.settingsLoaded;
         },
+        /** A stored timezone that the list does not have, such as an offset. */
+        unlistedServerTimezone() {
+            const { serverTimezone } = this.settings;
+            const isListed =
+                serverTimezone === "UTC" || this.timezoneList.some(({ value }) => value === serverTimezone);
+            return isListed ? null : serverTimezone;
+        },
+        /** The timezone in use, if the background jobs of the server cannot run in it. */
+        timezoneWithoutJobs() {
+            const { serverTimezone } = this.appStore.info;
+            return serverTimezone && cronTimezone(serverTimezone) === null ? serverTimezone : null;
+        },
         guessTimezone() {
             return dayjs.tz.guess();
         },
@@ -207,8 +227,9 @@ export default {
          * @returns {void}
          */
         testChrome() {
-            this.appStore.getSocket().emit("testChrome", this.settings.chromeExecutable, (res) => {
-                this.appStore.toastRes(res);
+            const { appStore } = this;
+            appStore.getSocket().emit("testChrome", this.settings.chromeExecutable, (res) => {
+                appStore.toastRes(res);
             });
         },
     },

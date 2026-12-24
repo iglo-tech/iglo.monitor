@@ -3,6 +3,7 @@ import { DataRetention } from "@/server/jobs/clear-old-data";
 import { incrementalVacuum } from "@/server/jobs/incremental-vacuum";
 import { log } from "@/server/logger";
 import { readableError } from "@/server/readable-error";
+import { cronTimezone } from "@/util/cron-timezone";
 import type { SQLiteStoreContract } from "@/server/sqlite-store";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 
@@ -114,7 +115,7 @@ class BackgroundJobs {
         return this.#update();
     }
 
-    /** Call this after every change of the server timezone. If it fails, the jobs keep the old one. */
+    /** Call this after every change of the server timezone. If that cannot be read, the jobs keep the old one. */
     async changeTimezone() {
         try {
             await this.#update();
@@ -130,6 +131,25 @@ class BackgroundJobs {
         stopBackgroundJobs(this.#jobs);
     }
 
+    /** In UTC if the timezone cannot be used, because a cleanup at another time is better than none. */
+    #scheduleIn(timezone: string) {
+        const zone = cronTimezone(timezone);
+        if (zone === null) {
+            log.error("jobs", `The background jobs run in UTC, because they cannot use the timezone ${timezone}`);
+            return this.#schedule("UTC");
+        }
+        try {
+            return this.#schedule(zone);
+        } catch (error) {
+            const { message } = readableError(error);
+            log.error(
+                "jobs",
+                `The background jobs run in UTC, because they cannot use the timezone ${zone}: ${message}`
+            );
+            return this.#schedule("UTC");
+        }
+    }
+
     /** One after the other, so that the last one, which reads the newest timezone, wins. */
     #update() {
         const update = this.#lastUpdate.then(async () => {
@@ -137,7 +157,7 @@ class BackgroundJobs {
             if (!this.#running || timezone === this.#timezone) {
                 return;
             }
-            const jobs = this.#schedule(timezone);
+            const jobs = this.#scheduleIn(timezone);
             stopBackgroundJobs(this.#jobs);
             this.#jobs = jobs;
             this.#timezone = timezone;

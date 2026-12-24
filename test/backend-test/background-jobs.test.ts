@@ -9,7 +9,7 @@ let jobs: BackgroundJobs;
 let errors: ReturnType<typeof spyOn<typeof log, "error">>;
 
 const schedule = (zone: string) => {
-    if (zone === "+02:00") {
+    if (zone === "Unknown/Zone") {
         throw new Error("unknown time zone");
     }
     scheduled.push(zone);
@@ -79,16 +79,45 @@ test("the last of several changes wins, also if an earlier one is read later", a
     expect(running).toEqual(["America/New_York"]);
 });
 
-test("jobs keep their timezone if they cannot have the new one, and the next change works", async () => {
+test("jobs keep their timezone if the new one cannot be read, and the next change works", async () => {
+    let isReadable = true;
+    jobs = new BackgroundJobs(
+        () => (isReadable ? Promise.resolve(timezone) : Promise.reject(new Error("disk error"))),
+        schedule
+    );
     await jobs.start();
-    await change("+02:00");
+    isReadable = false;
+    await change("Asia/Tokyo");
     expect(running).toEqual(["UTC"]);
-    expect(errors).toHaveBeenCalledWith("jobs", "Could not change the timezone of the jobs: unknown time zone");
+    expect(errors).toHaveBeenCalledWith("jobs", "Could not change the timezone of the jobs: disk error");
+    isReadable = true;
     await change("Asia/Tokyo");
     expect(running).toEqual(["Asia/Tokyo"]);
 });
 
-test("a start that fails says so", async () => {
-    timezone = "+02:00";
-    expect(await jobs.start().then(() => null, String)).toBe("Error: unknown time zone");
+test.each([
+    ["+05:30", "+05:30"],
+    ["Unknown/Zone", "Unknown/Zone: unknown time zone"],
+])("jobs run in UTC if they cannot use %s, at the start and after a change", async (unusable, reason) => {
+    timezone = unusable;
+    await jobs.start();
+    expect(running).toEqual(["UTC"]);
+    await change("Asia/Tokyo");
+    await change(unusable);
+    expect(running).toEqual(["UTC"]);
+    const text = `The background jobs run in UTC, because they cannot use the timezone ${reason}`;
+    expect(errors.mock.calls).toEqual([
+        ["jobs", text],
+        ["jobs", text],
+    ]);
+});
+
+test("a start that fails also in UTC says so", async () => {
+    jobs = new BackgroundJobs(
+        () => Promise.resolve("UTC"),
+        () => {
+            throw new Error("no jobs");
+        }
+    );
+    expect(await jobs.start().then(() => null, String)).toBe("Error: no jobs");
 });
