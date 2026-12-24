@@ -100,7 +100,9 @@ function createSnapshotMonitorRuntime(monitors) {
             resume = await monitors.suspend();
         },
         async reload() {
-            await resume?.();
+            const startAgain = resume;
+            resume = null;
+            await startAgain?.();
         },
     };
 }

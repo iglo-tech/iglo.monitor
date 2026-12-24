@@ -67,9 +67,13 @@ export function fakeMonitorLifecycle(store: SQLiteStore, start: Start) {
     const remove: Start = async (userID, monitorID) => {
         await store.exec("DELETE FROM monitor WHERE id = ? AND user_id = ? ", [monitorID, userID]);
     };
+    const startAndAnnounce = async (userID: number | null, monitorID: number, announce?: () => Promise<void>) => {
+        await start(userID, monitorID);
+        await announce?.();
+    };
     return {
-        start,
-        pause: start,
+        start: startAndAnnounce,
+        pause: startAndAnnounce,
         change: <A>(
             userID: number | null,
             monitorID: number,

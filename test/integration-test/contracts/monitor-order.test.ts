@@ -309,6 +309,38 @@ test("a delete waits for every edit before it, and a resume behind it finds no m
     expect(client.since(mark, "deleteMonitorFromList").map(({ args }) => args)).toEqual([[id]]);
 });
 
+test("a deleted monitor does not come back into the list with a change before the delete", async () => {
+    statuses["/failing"] = 500;
+    const release = hold("/hook");
+    const mark = client.mark();
+    const ids: Array<number> = [];
+    for (let index = 0; index < 20; index++) {
+        ids.push(await add("/failing"));
+    }
+    await isRequested("/hook", ids.length);
+    const replies = ids.flatMap((id, index) => [
+        client.track(index % 2 === 0 ? "pauseMonitor" : "resumeMonitor", id),
+        client.track("deleteMonitor", id, false),
+    ]);
+    await client.settle();
+    expect(replies.every(({ length }) => length === 0)).toBe(true);
+    release();
+    await until(() => replies.every(({ length }) => length > 0), "every reply");
+    await client.settle();
+    const lastEvents = ids.map(
+        (id) =>
+            client
+                .since(mark)
+                .filter(
+                    ({ event, args: [value] }) =>
+                        (event === "deleteMonitorFromList" && value === id) ||
+                        (event === "updateMonitorIntoList" && String(id) in record(value))
+                )
+                .at(-1)?.event
+    );
+    expect(lastEvents).toEqual(ids.map(() => "deleteMonitorFromList"));
+});
+
 test("a delete of a group with its monitors spares those that an edit before it has moved out", async () => {
     statuses["/failing"] = 500;
     const group = await add("", { type: "group", name: "Group" });

@@ -29,6 +29,9 @@ class IgloMonitorServer {
      */
     maintenanceList = {};
 
+    /** For each list of monitors that is being read, the monitors deleted since it began. */
+    #listsBeingRead = new Set<Set<number>>();
+
     maintenanceOperations = new Map<number, Promise<void>>();
 
     httpServer = undefined;
@@ -132,10 +135,7 @@ class IgloMonitorServer {
      * @returns {Promise<object>} List of monitors
      */
     async sendMonitorList(socket) {
-        const { userID } = socket;
-        let list = await this.getMonitorJSONList(userID);
-        this.io.to(userID).emit("monitorList", list);
-        return list;
+        return await this.#emitMonitors("monitorList", socket.userID, null);
     }
 
     /**
@@ -145,10 +145,27 @@ class IgloMonitorServer {
      * @returns {Promise<void>}
      */
     async sendUpdateMonitorIntoList(socket, ...monitorIDs) {
-        const { userID } = socket;
-        const list = await this.getMonitorJSONList(userID, monitorIDs);
-        if (Object.keys(list).length > 0) {
-            this.io.to(userID).emit("updateMonitorIntoList", list);
+        await this.#emitMonitors("updateMonitorIntoList", socket.userID, monitorIDs);
+    }
+
+    /**
+     * Sends monitors to an account, without those whose deletion it has heard of while they were read. A client would
+     * otherwise show them again.
+     */
+    async #emitMonitors(event: string, userID: number, monitorIDs: Array<number> | null) {
+        const deletedMeanwhile = new Set<number>();
+        this.#listsBeingRead.add(deletedMeanwhile);
+        try {
+            const list = await this.getMonitorJSONList(userID, monitorIDs);
+            for (const monitorID of deletedMeanwhile) {
+                delete list[monitorID];
+            }
+            if (monitorIDs === null || Object.keys(list).length > 0) {
+                this.io.to(userID).emit(event, list);
+            }
+            return list;
+        } finally {
+            this.#listsBeingRead.delete(deletedMeanwhile);
         }
     }
 
@@ -159,6 +176,9 @@ class IgloMonitorServer {
      * @returns {Promise<void>}
      */
     async sendDeleteMonitorFromList(socket, monitorID) {
+        for (const deletedMeanwhile of this.#listsBeingRead) {
+            deletedMeanwhile.add(monitorID);
+        }
         this.io.to(socket.userID).emit("deleteMonitorFromList", monitorID);
     }
 

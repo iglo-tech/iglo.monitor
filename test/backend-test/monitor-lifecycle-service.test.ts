@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
@@ -28,6 +29,7 @@ let logged: Array<string>;
 /** The stop of these monitors waits, as it does for a check whose alert is slow. */
 let slowStops: Map<number, Deferred.Deferred<void>>;
 let failingLoads: Set<number>;
+let failingStops: Set<number>;
 let isShuttingDown: () => boolean;
 
 beforeEach(async () => {
@@ -49,6 +51,7 @@ beforeEach(async () => {
     logged = [];
     slowStops = new Map();
     failingLoads = new Set();
+    failingStops = new Set();
 });
 
 afterEach(async () => {
@@ -89,6 +92,9 @@ class FakeMonitor implements LoadedMonitor {
     async stop() {
         calls.push(`stop ${this.id}`);
         this.isStop = true;
+        if (failingStops.has(this.id)) {
+            throw new Error("not stopped");
+        }
         const slow = slowStops.get(this.id);
         if (slow) {
             await Effect.runPromise(Deferred.await(slow));
@@ -306,6 +312,8 @@ test("a paused group puts its monitors to sleep, and a resumed one wakes them af
             calls = [];
             delays = [];
             yield* lifecycle.refresh([2, 3, 4]);
+            // Again before they are awake, which must not start them twice.
+            yield* lifecycle.refresh([2, 3, 4]);
             const pausing = yield* fork(lifecycle.pause(user, 3));
             yield* settle;
             expect(calls).toEqual(["stop 2", "stop 3", "start 3", "stop 3"]);
@@ -399,12 +407,46 @@ test("a suspended server starts the same monitors again, but no paused one", () 
             }
             yield* lifecycle.pause(user, 2);
             const before = yield* lifecycle.loaded;
+            expect(before.map(({ active }) => active)).toEqual([1, 0]);
             calls = [];
             const resume = yield* lifecycle.suspend;
             expect(calls).toEqual(["stop 1"]);
             yield* resume;
             expect(calls).toEqual(["stop 1", "start 1"]);
             expect(yield* lifecycle.loaded).toEqual(before);
+        })
+    ));
+
+test("a server that cannot be suspended starts again what it has stopped", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            for (const id of [1, 2]) {
+                yield* add(id);
+                yield* lifecycle.start(user, id);
+            }
+            failingStops.add(2);
+            calls = [];
+            expect(Exit.isFailure(yield* Effect.exit(lifecycle.suspend))).toBe(true);
+            expect([...calls].sort()).toEqual(["start 1", "start 2", "stop 1", "stop 2"]);
+        })
+    ));
+
+test("a change is announced before the next one of the monitor begins", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            for (const change of [lifecycle.start, lifecycle.pause]) {
+                calls = [];
+                const announce = Effect.andThen(
+                    settle,
+                    Effect.sync(() => calls.push("announced"))
+                );
+                const changing = yield* fork(change(user, 1, Effect.asVoid(announce)));
+                const next = yield* fork(lifecycle.change(user, 1, () => Effect.sync(() => calls.push("next change"))));
+                yield* Fiber.join(changing);
+                yield* Fiber.join(next);
+                expect(calls.slice(-2)).toEqual(["announced", "next change"]);
+            }
         })
     ));
 

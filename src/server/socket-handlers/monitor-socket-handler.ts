@@ -645,8 +645,7 @@ export function monitorSocketHandler(
         try {
             checkLogin(socket);
             const { userID } = socket;
-            await monitors.start(userID, monitorID);
-            await server.sendUpdateMonitorIntoList({ userID }, monitorID);
+            await monitors.start(userID, monitorID, () => server.sendUpdateMonitorIntoList({ userID }, monitorID));
             await refreshMonitors(userID, await Monitor.getAllChildrenIDs(monitorID, store));
 
             callback({
@@ -666,8 +665,7 @@ export function monitorSocketHandler(
         try {
             checkLogin(socket);
             const { userID } = socket;
-            await monitors.pause(userID, monitorID);
-            await server.sendUpdateMonitorIntoList({ userID }, monitorID);
+            await monitors.pause(userID, monitorID, () => server.sendUpdateMonitorIntoList({ userID }, monitorID));
             await refreshMonitors(userID, await Monitor.getAllChildrenIDs(monitorID, store));
 
             callback({

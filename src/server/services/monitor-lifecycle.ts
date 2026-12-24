@@ -35,10 +35,21 @@ export class MonitorLifecycle extends Context.Service<
     {
         /** Every monitor that was started and not removed, also a paused one. */
         readonly loaded: Effect.Effect<ReadonlyArray<LoadedMonitor>>;
-        /** Marks a monitor as active and starts it in place of the one that runs. */
-        start(userID: UserID, monitorID: number): Effect.Effect<void, MonitorNotOwned | RunFailure>;
-        /** Marks a monitor as paused and waits until its check has ended. */
-        pause(userID: UserID, monitorID: number): Effect.Effect<void, MonitorNotOwned | RunFailure>;
+        /**
+         * Marks a monitor as active and starts it in place of the one that runs. `announce` runs in the same turn, so
+         * that clients hear of this change before the next one, which may delete the monitor.
+         */
+        start(
+            userID: UserID,
+            monitorID: number,
+            announce?: Effect.Effect<void>
+        ): Effect.Effect<void, MonitorNotOwned | RunFailure>;
+        /** Marks a monitor as paused and waits until its check has ended. `announce` is the same as for a start. */
+        pause(
+            userID: UserID,
+            monitorID: number,
+            announce?: Effect.Effect<void>
+        ): Effect.Effect<void, MonitorNotOwned | RunFailure>;
         /**
          * Runs `work` in the turn of a monitor. It must not wait for another turn: `start` and `remove` of the same
          * monitor would never come, and two changes could wait for each other. It gets `inTurn` instead.
@@ -300,13 +311,13 @@ export class MonitorLifecycle extends Context.Service<
 
             return MonitorLifecycle.of({
                 loaded: Effect.sync(byID),
-                start: Effect.fn("MonitorLifecycle.start")(function* (userID, monitorID) {
+                start: Effect.fn("MonitorLifecycle.start")(function* (userID, monitorID, announce = Effect.void) {
                     yield* requireOwner(userID, monitorID);
-                    yield* inTurn(monitorID, activate(userID, monitorID));
+                    yield* inTurn(monitorID, Effect.andThen(activate(userID, monitorID), announce));
                 }),
-                pause: Effect.fn("MonitorLifecycle.pause")(function* (userID, monitorID) {
+                pause: Effect.fn("MonitorLifecycle.pause")(function* (userID, monitorID, announce = Effect.void) {
                     yield* requireOwner(userID, monitorID);
-                    yield* inTurn(monitorID, deactivate(userID, monitorID));
+                    yield* inTurn(monitorID, Effect.andThen(deactivate(userID, monitorID), announce));
                 }),
                 change: (userID, monitorID, work) =>
                     inTurn(
@@ -343,9 +354,11 @@ export class MonitorLifecycle extends Context.Service<
                         stopped.add(monitor);
                         return runner.stop(monitor);
                     });
+                    const resume = Effect.suspend(() => startAgain(stopped, "unbounded"));
+                    // Without a result nobody else could start them again.
                     return Effect.as(
-                        stopRunning,
-                        Effect.suspend(() => startAgain(stopped, "unbounded"))
+                        Effect.onError(stopRunning, () => Effect.ignore(resume)),
+                        resume
                     );
                 }),
                 // Forgotten in the same turn, so that nothing wakes it up afterwards.
@@ -377,12 +390,16 @@ export class MonitorLifecycleClient {
         return this.#run(({ loaded }) => loaded);
     }
 
-    start(userID: UserID, monitorID: number) {
-        return this.#run((lifecycle) => lifecycle.start(userID, Number(monitorID)));
+    start(userID: UserID, monitorID: number, announce?: () => Promise<void>) {
+        return this.#run((lifecycle) =>
+            lifecycle.start(userID, Number(monitorID), announce && Effect.promise(announce))
+        );
     }
 
-    pause(userID: UserID, monitorID: number) {
-        return this.#run((lifecycle) => lifecycle.pause(userID, Number(monitorID)));
+    pause(userID: UserID, monitorID: number, announce?: () => Promise<void>) {
+        return this.#run((lifecycle) =>
+            lifecycle.pause(userID, Number(monitorID), announce && Effect.promise(announce))
+        );
     }
 
     /** `work` must use what it gets instead of `start` and `remove`, which would wait for `work` itself. */
