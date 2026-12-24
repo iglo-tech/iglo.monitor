@@ -2,6 +2,7 @@
 
 import { log, logSettings } from "@/server/logger";
 import tls from "tls";
+import { isIP } from "node:net";
 import dayjs from "dayjs";
 import crypto, { X509Certificate } from "node:crypto";
 import dayjsPlugin_19 from "dayjs/plugin/utc";
@@ -117,9 +118,10 @@ export function checkCertificate(socket) {
  * @param {string} hostname Target host
  * @param {number} [port=443] Target port
  * @param {number} [timeoutMs=10000] Socket timeout
+ * @param {object} [tunnel] Connection to the target through a proxy, used instead of a direct one
  * @returns {Promise<{valid: boolean, certInfo: object}|null>}
  */
-export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000) {
+export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000, tunnel) {
     return new Promise((resolve) => {
         if (!hostname) {
             resolve(null);
@@ -139,9 +141,10 @@ export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000
         try {
             socket = tls.connect(
                 {
-                    host: hostname,
-                    port,
-                    servername: hostname,
+                    // An address must not be sent as the server name.
+                    ...(tunnel
+                        ? { socket: tunnel, servername: isIP(hostname.replace(/^\[|\]$/g, "")) ? "" : hostname }
+                        : { host: hostname, port, servername: hostname }),
                     rejectUnauthorized: false,
                 },
                 () => {
@@ -157,6 +160,7 @@ export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000
             );
         } catch (error) {
             log.debug("cert", `Certificate connect failed for ${hostname}:${port}: ${error.message}`);
+            tunnel?.destroy();
             finish(null);
             return;
         }
@@ -169,6 +173,7 @@ export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000
             log.debug("cert", `Certificate socket error for ${hostname}:${port}: ${error.message}`);
             finish(null);
         });
+        socket.on("close", () => finish(null));
     });
 }
 
