@@ -55,7 +55,8 @@ beforeAll(async () => {
     useAnswer(defaultAnswer);
     await client.request("addNotification", { name: "Contract", type: "webhook" }, null);
     const common = { interval: 3600, active: false, notificationIDList: { 1: true } };
-    const parent = await add({ type: "group", name: "Group", active: false });
+    // Nothing below a paused group is checked.
+    const parent = await add({ type: "group", name: "Group", interval: 3600 });
     monitors.certificate = await add({
         ...common,
         name: "Certificate",
@@ -202,8 +203,13 @@ describeRequests(
 
 /** Lets the only monitor in the group get this status, and returns the requests of the alert for the group. */
 async function deliverGroup(status: "down" | "up") {
+    // The monitor reports only while the group runs. The group has checked its old status before that.
+    const checks = () => server.query("SELECT id FROM heartbeat WHERE monitor_id = ?", monitors.group).length;
+    const before = checks();
+    await check(monitors.group, () => checks() > before);
     const response = await fetch(`${server.url}/api/push/${pushToken}?status=${status}&msg=${status}`);
     expect(await response.json()).toEqual({ ok: true });
+    await client.request("pauseMonitor", monitors.group);
     return deliver(monitors.group);
 }
 
