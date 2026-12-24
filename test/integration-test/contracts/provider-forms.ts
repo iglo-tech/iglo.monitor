@@ -43,7 +43,7 @@ const providers = {
     },
     Cellsynt: {
         cellsyntOriginatortype: "alpha",
-        cellsyntOriginator: "iglo-monitor",
+        cellsyntOriginator: "iglo",
         cellsyntLogin: "login",
         cellsyntPassword: "password",
         cellsyntDestination: "004600000",
@@ -177,7 +177,7 @@ const providers = {
     SevenIO: {
         sevenioSender: "iglo.monitor",
         sevenioApiKey: "key",
-        sevenioReceiver: "100",
+        sevenioReceiver: 100,
     },
     SIGNL4: {
         webhookURL: "https://signl4.test/hook",
@@ -216,7 +216,7 @@ const providers = {
         teltonikaUsername: "user",
         teltonikaPassword: "pass",
         teltonikaModem: "1-1",
-        teltonikaPhoneNumber: "+100",
+        teltonikaPhoneNumber: "+1000000000",
     },
     VK: {
         vkApiVersion: "5.199",
@@ -232,6 +232,7 @@ const providers = {
     },
     WPush: {
         wpushAPIkey: "key",
+        wpushChannel: "wechat",
     },
     WeCom: {
         weComBotKey: "key",
@@ -310,7 +311,7 @@ const providers = {
     gtxmessaging: {
         gtxMessagingApiKey: "key",
         gtxMessagingFrom: "sender",
-        gtxMessagingTo: "100",
+        gtxMessagingTo: "+100",
     },
     line: {
         lineChannelAccessToken: "token",
@@ -414,7 +415,7 @@ const providers = {
     smsc: {
         smscLogin: "login",
         smscPassword: "password",
-        smscToNumber: "100",
+        smscToNumber: "10000000000",
         smscSenderName: "",
     },
     smsir: {

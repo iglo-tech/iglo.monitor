@@ -54,6 +54,7 @@ const recorded = {
     Bark: {
         config: { apiVersion: "v2", barkEndpoint: "https://bark.test/key", barkGroup: "group", barkSound: "bell" },
     },
+    "Bark/v2-minimal": { config: { apiVersion: "v2", barkEndpoint: "https://bark.test/key" } },
     "Bark/v1": { config: { apiVersion: "v1", barkEndpoint: "https://bark.test/key", barkGroup: "group" } },
     "Bark/minimal": { config: { barkEndpoint: "https://bark.test/key/" } },
     Bitrix24: { config: { bitrix24WebhookURL: "https://bitrix.test/rest", bitrix24UserID: "7" } },
@@ -250,6 +251,7 @@ const recorded = {
         },
     },
     "PushByTechulus/minimal": { config: { pushAPIKey: "key" } },
+    "PushByTechulus/cleared": { config: { pushAPIKey: "key", pushTitle: "", pushChannel: "", pushSound: "" } },
     "PushByTechulus/not-urgent": { config: { pushAPIKey: "key", pushTimeSensitive: false } },
     PushDeer: {
         config: { pushdeerKey: "key", pushdeerServer: "https://pushdeer.test/" },
@@ -428,6 +430,34 @@ const recorded = {
         },
         answer: () => new Response("OK"),
     },
+    // From a version that knew only one API. Nothing is sent, but the message counts as delivered: Bug #436.
+    "SMSEagle/old": {
+        config: {
+            smseagleUrl: "https://smseagle.test",
+            smseagleToken: "token",
+            smseagleRecipientType: "smseagle-to",
+            smseagleRecipient: "100",
+        },
+    },
+    "SMSEagle/v1-old": {
+        config: {
+            smseagleUrl: "https://smseagle.test",
+            smseagleToken: "token",
+            smseagleApiType: "smseagle-apiv1",
+            smseagleRecipientType: "smseagle-to",
+            smseagleRecipient: "100",
+        },
+        answer: () => new Response("OK"),
+    },
+    "SMSEagle/v2-old": {
+        config: {
+            smseagleUrl: "https://smseagle.test",
+            smseagleToken: "token",
+            smseagleApiType: "smseagle-apiv2",
+            smseagleRecipientTo: "100",
+        },
+        answer: json([{ status: "queued" }]),
+    },
     "SMSEagle/v2-contact": {
         config: {
             smseagleUrl: "https://smseagle.test",
@@ -454,6 +484,10 @@ const recorded = {
     },
     SMSPlanet: {
         config: { smsplanetApiToken: "token", smsplanetPhoneNumbers: "+48100, 200", smsplanetSenderName: "sender" },
+        answer: json({ messageId: 1 }),
+    },
+    "SMSPlanet/lines": {
+        config: { smsplanetApiToken: "token", smsplanetPhoneNumbers: "+48100\n200 ;, 300;\n\n" },
         answer: json({ messageId: 1 }),
     },
     Splunk: {
@@ -563,6 +597,14 @@ const recorded = {
         },
         isParallel: true,
     },
+    "Whatsapp360messenger/unconditional-template": {
+        config: {
+            Whatsapp360messengerAuthToken: "token",
+            Whatsapp360messengerRecipient: "100",
+            Whatsapp360messengerUseTemplate: true,
+            Whatsapp360messengerTemplate: "{{ monitorJSON['name'] }} at {{ monitorJSON['url'] }}: {{ msg }}!",
+        },
+    },
     "Whatsapp360messenger/group": {
         config: {
             Whatsapp360messengerAuthToken: "token",
@@ -647,6 +689,38 @@ const recorded = {
             discordChannelType: "createNewForumPost",
             postName: "Post",
             discordSuppressNotifications: true,
+        },
+    },
+    // The form keeps the settings of a choice that the owner has changed.
+    "discord/minimalist-leftovers": {
+        config: {
+            discordWebhookUrl: "https://discord.test/hook",
+            discordMessageFormat: "minimalist",
+            discordChannelType: "channel",
+            postName: "Post",
+            threadId: "42",
+        },
+        answer: json({ avatar: "avatar" }),
+    },
+    "discord/template-leftovers": {
+        config: {
+            discordWebhookUrl: "https://discord.test/hook",
+            discordMessageFormat: "custom",
+            discordMessageTemplate: template,
+            discordChannelType: "channel",
+            postName: "Post",
+            threadId: "42",
+        },
+        answer: json({ avatar: "avatar" }),
+    },
+    "discord/old-unused-template": {
+        config: {
+            discordWebhookUrl: "https://discord.test/hook",
+            discordUseMessageTemplate: false,
+            discordMessageTemplate: template,
+            discordChannelType: "channel",
+            postName: "Post",
+            threadId: "42",
         },
     },
     "discord/empty-template": {
@@ -740,6 +814,25 @@ const recorded = {
     },
     "fluxer/minimalist": {
         config: { fluxerWebhookUrl: "https://fluxer.test/hook", fluxerMessageFormat: "minimalist" },
+    },
+    "fluxer/minimalist-avatar": {
+        config: { fluxerWebhookUrl: "https://fluxer.test/hook", fluxerMessageFormat: "minimalist" },
+        answer: json({ avatar: "avatar" }),
+    },
+    "fluxer/template-avatar": {
+        config: {
+            fluxerWebhookUrl: "https://fluxer.test/hook",
+            fluxerMessageFormat: "custom",
+            fluxerMessageTemplate: template,
+        },
+        answer: json({ avatar: "avatar" }),
+    },
+    "fluxer/old-unused-template": {
+        config: {
+            fluxerWebhookUrl: "https://fluxer.test/hook",
+            fluxerUseMessageTemplate: false,
+            fluxerMessageTemplate: template,
+        },
     },
     "fluxer/empty-template": {
         config: {
@@ -974,6 +1067,9 @@ const recorded = {
         },
     },
     "pushover/minimal": { config: { pushoveruserkey: "user", pushoverapptoken: "token" } },
+    "pushover/down-sound": {
+        config: { pushoveruserkey: "user", pushoverapptoken: "token", pushoversounds: "siren", pushoversounds_up: "" },
+    },
     pushy: { config: { pushyAPIKey: "key", pushyToken: "token" } },
     "rocket.chat": {
         config: {
@@ -1093,7 +1189,7 @@ const recorded = {
             telegramUseTemplate: true,
             telegramTemplateParseMode: "MarkdownV2",
             telegramTemplate:
-                "{{ heartbeatJSON.timezoneOffset }} {{ monitorJSON.tags | map: 'color' | join: ' ' }} {{ msg }}",
+                "{{ heartbeatJSON.timezoneOffset }} [{{ monitorJSON.hostname }}] {{ monitorJSON.tags | map: 'color' | join: ' ' }} {{ msg }}",
         },
     },
     "telegram/html-template": {
@@ -1265,4 +1361,7 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     ["smsir", { status: 10, message: "no such key" }],
     ["threema", () => new Response("", { status: 402 })],
     ["telegram", { ok: false, description: "no such chat" }],
+    ["SMSEagle", () => Response.json([{ status: "queued" }], { status: 201 })],
+    // Without a retry it does not wait.
+    ["GoogleChat", () => new Response("", { status: 429 })],
 ];

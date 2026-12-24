@@ -76,7 +76,7 @@ const messages = "the requests for a test message, a down alert and an up alert"
 
 describe(messages, () => {
     for (const [name, { config, answer, isParallel }] of httpProviders) {
-        recorded.test(messages, name, async () => {
+        recorded.testMessages(messages, name, async () => {
             server.outbound.respond = answer ?? defaultAnswer;
             const since = Date.now();
             const { test, down, up } = await deliver(name, config);
@@ -108,6 +108,9 @@ test.each([
     const primaryBaseURL = async () => record(record(await client.request("getSettings")).data).primaryBaseURL;
     server.outbound.respond = defaultAnswer;
     await client.request("setSettings", { primaryBaseURL: "" }, "");
+    await configure(name, record(provider?.config));
+    await alert("down");
+    expect(await primaryBaseURL()).toBe("");
     await configure(name, { ...provider?.config, [setting]: "https://old.test" });
     await alert("down");
     expect(await primaryBaseURL()).toBe("https://old.test");
@@ -132,6 +135,25 @@ test.each(["discord", "fluxer"])("%s says how long the monitor was down", async 
     expect(await durationOf(2 * 3600 + 3 * 60 + 5)).toBe("2h 3m");
     expect(await durationOf(3 * 3600 + 10)).toBe("3h");
     expect(await durationOf(4 * 60 + 5)).toMatch(/^4m [5-9]s$/);
+    expect(await durationOf(5 * 60)).toMatch(/^5m( [1-9]s)?$/);
+});
+
+const recovery = "the requests for a recovery without a response time after the events were cleared";
+
+describe(recovery, () => {
+    for (const name of ["discord", "fluxer"]) {
+        recorded.test(recovery, name, async () => {
+            server.outbound.respond = defaultAnswer;
+            const since = Date.now();
+            await configure(name, record(httpProviders.get(name)?.config));
+            await alert("down");
+            expect(await client.request("clearEvents", 1)).toEqual({ ok: true });
+            server.outbound.requests.length = 0;
+            const response = await fetch(`${server.url}/api/push/${pushToken}?status=up&msg=fixed`);
+            expect(await response.json()).toEqual({ ok: true });
+            return shapes(server.outbound.requests.splice(0), since);
+        });
+    }
 });
 
 test.each([
