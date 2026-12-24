@@ -52,7 +52,7 @@ export default {
     },
     emits: ["yes", "no"],
     data: () => ({
-        modal: null,
+        modal: /** @type {ReturnType<typeof createModalPreservingFocus> | null} */ (null),
     }),
     mounted() {
         this.modal = createModalPreservingFocus(this.$refs.modal);
@@ -64,6 +64,13 @@ export default {
          */
         show() {
             this.modal.show();
+        },
+        /**
+         * Close the dialog without an answer
+         * @returns {void}
+         */
+        hide() {
+            this.modal?.hide();
         },
         /**
          * @fires string "yes" Notify the parent when Yes is pressed

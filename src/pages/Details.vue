@@ -1,6 +1,14 @@
 <template>
     <transition name="slide-fade" appear>
-        <div v-if="monitor">
+        <div v-if="!monitor && appStore.monitorListReceived">
+            <NotFoundState
+                :title="$t('Monitor')"
+                :message="$t('monitorNotFound')"
+                back-to="/dashboard"
+                :back-label="$t('Dashboard')"
+            />
+        </div>
+        <div v-else-if="monitor">
             <router-link v-if="group !== ''" :to="monitorURL(monitor.parent)">
                 {{ group }}
             </router-link>
@@ -114,6 +122,10 @@
                     Steam Game Server: {{ monitor.hostname }}:{{ monitor.port }}
                 </span>
             </p>
+
+            <div v-if="monitor.unreadableSettings" class="alert alert-danger rounded-3" role="alert">
+                {{ $t("unreadableSettings", [unreadableSettingNames]) }}
+            </div>
 
             <div class="functions">
                 <div class="btn-group" role="group">
@@ -448,6 +460,7 @@ import Uptime from "@/components/Uptime.vue";
 import Pagination from "v-pagination-3";
 const PingChart = defineAsyncComponent(() => import("@/components/PingChart.vue"));
 import Tag from "@/components/Tag.vue";
+import NotFoundState from "@/components/NotFoundState.vue";
 import CertificateInfo from "@/components/CertificateInfo.vue";
 import { getMonitorRelativeURL } from "@/util/monitor-url";
 
@@ -461,6 +474,7 @@ import "prismjs/components/prism-css";
 import { PrismEditor } from "vue-prism-editor";
 import "vue-prism-editor/dist/prismeditor.min.css";
 import ScreenshotDialog from "@/components/ScreenshotDialog.vue";
+import { describeSettings } from "@/util/unreadable-settings";
 
 export default {
     components: {
@@ -473,6 +487,7 @@ export default {
         Pagination,
         PingChart,
         Tag,
+        NotFoundState,
         CertificateInfo,
         PrismEditor,
         ScreenshotDialog,
@@ -501,6 +516,10 @@ export default {
         };
     },
     computed: {
+        unreadableSettingNames() {
+            return describeSettings(this.monitor.unreadableSettings, (key) => this.$t(key));
+        },
+
         monitor() {
             let id = this.$route.params.id;
             return this.$root.monitorList[id];
@@ -861,15 +880,21 @@ export default {
             const { interval } = this.monitor;
             const { pushURL } = this;
             this.pushMonitor.code = "";
-            this.appStore.getSocket().emit("getPushExample", this.pushMonitor.currentExample, (res) => {
-                if (!res.ok) {
-                    this.appStore.toastRes(res);
-                    return;
-                }
-                this.pushMonitor.code = res.content
-                    .replace("60", interval)
-                    .replace("https://example.com/api/push/key?status=up&msg=OK&ping=", () => pushURL);
-            });
+            this.appStore
+                .getSocket()
+                .emit(
+                    "getPushExample",
+                    this.pushMonitor.currentExample,
+                    (/** @type {{ ok: boolean, content: string }} */ res) => {
+                        if (!res.ok) {
+                            this.appStore.toastRes(res);
+                            return;
+                        }
+                        this.pushMonitor.code = res.content
+                            .replace("60", interval)
+                            .replace("https://example.com/api/push/key?status=up&msg=OK&ping=", () => pushURL);
+                    }
+                );
         },
 
         secondsToHumanReadableFormat(seconds) {

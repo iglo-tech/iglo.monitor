@@ -141,13 +141,14 @@ async function createRemoteBrowser(owner, remoteBrowser, deadline) {
     log.debug("chromium", `Using remote browser: ${remoteBrowser.name} (${remoteBrowser.id})`);
     const chromium = await getChromium();
     assertOwnerActive(owner, deadline);
-    const connectedBrowser = await connectRemoteBrowser(chromium, remoteBrowser.url, deadline);
+    const connectedBrowser = await connectRemoteBrowser(owner, chromium, remoteBrowser.url, deadline);
     await attachBrowser(owner, connectedBrowser, null, deadline);
     return connectedBrowser;
 }
 
 /** Every part of the address but the host can be a key, so only the host may be in an error. */
-async function connectRemoteBrowser(chromium, url, deadline) {
+async function connectRemoteBrowser(owner, chromium, url, deadline) {
+    owner.remote = true;
     const timeout = acquisitionTimeout(deadline);
     try {
         return await chromium.connect(url, { timeout });
@@ -261,8 +262,8 @@ function forceDisconnect(browser, reason) {
 
 function ownedBrowserProcess(browser) {
     try {
-        // Bun cannot pass Playwright's required headers through BrowserType.connect(), so launchServer() is unusable.
-        // This is the single version-pinned Playwright 1.61 adapter that exposes the locally owned process for SIGKILL.
+        // `launch()` does not expose the process that it started, and we need it for SIGKILL. This is the only place that
+        // reads it from the internals of Playwright 1.61, whose version is pinned.
         return browser?._connection?.toImpl?.(browser)?.options?.browserProcess ?? null;
     } catch {
         return null;
@@ -441,7 +442,8 @@ async function disposeBrowser(browser, browserProcess, reason, owner) {
             }
         }
     }
-    if (!closed) {
+    // Browsers that were launched here share one connection. Closing it would break every later check.
+    if (!closed && owner.remote) {
         forceDisconnect(browser, reason.message);
     }
 }
@@ -452,6 +454,7 @@ function newBrowserOwner(owners, key, create) {
         key,
         browser: null,
         browserProcess: null,
+        remote: false,
         closePromise: null,
         invalidated: false,
         reason: null,
@@ -686,7 +689,7 @@ async function testRemoteBrowser(browserOwners, remoteBrowserURL) {
     const owner = newBrowserOwner(browserOwners, `test-remote:${crypto.randomUUID()}`, async (candidate) => {
         const chromium = await getChromium();
         assertOwnerActive(candidate, deadline);
-        const connectedBrowser = await connectRemoteBrowser(chromium, remoteBrowserURL, deadline);
+        const connectedBrowser = await connectRemoteBrowser(candidate, chromium, remoteBrowserURL, deadline);
         await attachBrowser(candidate, connectedBrowser, null, deadline);
         return connectedBrowser;
     });

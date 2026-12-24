@@ -1,164 +1,39 @@
-// @ts-nocheck
+import * as Effect from "effect/Effect";
+import type { ManagedRuntime } from "effect/ManagedRuntime";
+import { SettingsStore } from "@/server/services/settings-store";
+import type { SettingsError, StoredValue, StoreSteps } from "@/server/services/settings-store";
 
-import { log } from "@/server/logger";
+/** `SettingsStore` for Promise code that is not rewritten yet. It fails with the error of the store. */
+export class Settings {
+    readonly #runtime: ManagedRuntime<SettingsStore, unknown>;
 
-class Settings {
-    /**
-     *  Example:
-     *      {
-     *         key1: {
-     *             value: "value2",
-     *             timestamp: 12345678
-     *         },
-     *         key2: {
-     *             value: 2,
-     *             timestamp: 12345678
-     *         },
-     *     }
-     * @type {{}}
-     */
-    cacheList = {};
-
-    cacheCleaner = null;
-
-    constructor(store) {
-        this.store = store;
+    constructor(runtime: ManagedRuntime<SettingsStore, unknown>) {
+        this.#runtime = runtime;
     }
 
-    /**
-     * Retrieve value of setting based on key
-     * @param {string} key Key of setting to retrieve
-     * @returns {Promise<any>} Value
-     */
-    async get(key) {
-        // Start cache clear if not started yet
-        if (!this.cacheCleaner) {
-            this.cacheCleaner = setInterval(() => {
-                log.debug("settings", "Cache Cleaner is just started.");
-                for (key in this.cacheList) {
-                    if (Date.now() - this.cacheList[key].timestamp > 60 * 1000) {
-                        log.debug("settings", "Cache Cleaner deleted: " + key);
-                        delete this.cacheList[key];
-                    }
-                }
-            }, 60 * 1000);
-        }
-
-        // Query from cache
-        if (key in this.cacheList) {
-            const v = this.cacheList[key].value;
-            return v;
-        }
-
-        let value = await this.store.getCell("SELECT `value` FROM setting WHERE `key` = ? ", [key]);
-
-        try {
-            const v = JSON.parse(value);
-
-            this.cacheList[key] = {
-                value: v,
-                timestamp: Date.now(),
-            };
-
-            return v;
-        } catch (e) {
-            return value;
-        }
+    #run<A>(use: (settings: SettingsStore["Service"]) => Effect.Effect<A, SettingsError>): Promise<A> {
+        return this.#runtime.runPromise(SettingsStore.use(use).pipe(Effect.mapError(({ cause }) => cause)));
     }
 
-    /**
-     * Sets the specified setting to specified value
-     * @param {string} key Key of setting to set
-     * @param {any} value Value to set to
-     * @param {?string} type Type of setting
-     * @returns {Promise<void>}
-     */
-    async set(key, value, type: string | null = null) {
-        let model = await this.store.findOne("setting", " `key` = ? ", [key]);
-        if (!model) {
-            model = this.store.createModel("setting");
-            model.key = key;
-        }
-        model.type = type;
-        model.value = JSON.stringify(value);
-        await this.store.saveModel(model);
-
-        this.deleteCache([key]);
+    get(key: string): Promise<StoredValue> {
+        return this.#run((settings) => settings.read(key));
     }
 
-    /**
-     * Get settings based on type
-     * @param {string} type The type of setting
-     * @returns {Promise<Model>} Settings
-     */
-    async getSettings(type) {
-        let list = await this.store.getAll("SELECT `key`, `value` FROM setting WHERE `type` = ? ", [type]);
-
-        let result: Record<string, unknown> = {};
-
-        for (let row of list) {
-            try {
-                result[row.key] = JSON.parse(row.value);
-            } catch (e) {
-                result[row.key] = row.value;
-            }
-        }
-
-        return result;
+    set(key: string, value: unknown, type: string | null = null): Promise<void> {
+        return this.#run((settings) => settings.set(key, value, type));
     }
 
-    /**
-     * Set settings based on type
-     * @param {string} type Type of settings to set
-     * @param {object} data Values of settings
-     * @returns {Promise<void>}
-     */
-    async setSettings(type, data) {
-        let keyList = Object.keys(data);
-
-        let promiseList = [];
-
-        for (let key of keyList) {
-            let model = await this.store.findOne("setting", " `key` = ? ", [key]);
-
-            if (model == null) {
-                model = this.store.createModel("setting");
-                model.type = type;
-                model.key = key;
-            }
-
-            if (model.type === type) {
-                model.value = JSON.stringify(data[key]);
-                promiseList.push(this.store.saveModel(model));
-            }
-        }
-
-        await Promise.all(promiseList);
-
-        this.deleteCache(keyList);
+    getSettings(type: string): Promise<Record<string, StoredValue>> {
+        return this.#run((settings) => settings.readAll(type));
     }
 
-    /**
-     * Delete selected keys from settings cache
-     * @param {string[]} keyList Keys to remove
-     * @returns {void}
-     */
-    deleteCache(keyList) {
-        for (let key of keyList) {
-            delete this.cacheList[key];
-        }
+    /** See `SettingsStore.setAll`. */
+    setSettings(type: string, values: Readonly<Record<string, StoredValue>>, steps?: StoreSteps): Promise<void> {
+        return this.#run((settings) => settings.setAll(type, values, steps));
     }
 
-    /**
-     * Stop the cache cleaner if running
-     * @returns {void}
-     */
-    stopCacheCleaner() {
-        if (this.cacheCleaner) {
-            clearInterval(this.cacheCleaner);
-            this.cacheCleaner = null;
-        }
+    /** For a database that was replaced. */
+    clearCache(): Promise<void> {
+        return this.#run((settings) => settings.forget);
     }
 }
-
-export { Settings };

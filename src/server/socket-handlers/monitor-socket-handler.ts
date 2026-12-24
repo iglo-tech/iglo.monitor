@@ -10,10 +10,12 @@ import Monitor from "@/server/model/monitor";
 import { saveMonitor } from "@/server/monitor-tree";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { checkLogin } from "@/server/socket-auth";
+import { checkJsonSettings } from "@/server/monitor-json-settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { Settings } from "@/server/settings";
 import type { StoredModel } from "@/server/sqlite-model";
 import type { SQLiteStore, StoreTransaction } from "@/server/sqlite-store";
+import { usesDockerTls } from "@/util/docker-url";
 
 type MonitorSocket = {
     userID: number | null;
@@ -55,41 +57,14 @@ const REQUIRED_FIELDS = namesOf(
     ])
 );
 
-/** A group has a list of conditions of its own. */
-function areConditions(value: unknown): boolean {
-    return (
-        Array.isArray(value) &&
-        value.every(
-            (condition: { type?: unknown; children?: unknown } | null) =>
-                typeof condition === "object" &&
-                condition !== null &&
-                !Array.isArray(condition) &&
-                (condition.type !== "group" || areConditions(condition.children))
-        )
-    );
-}
-
 function validateRequiredFields(monitor: MonitorPayload, required: Array<string>): void {
     const missing = required.find((field) => monitor[field] === null);
     if (missing !== undefined) {
         throw new Error(`${missing} must not be null`);
     }
-    const { accepted_statuscodes: codes, conditions } = monitor;
-    if (conditions !== undefined && conditions !== null && !areConditions(conditions)) {
-        throw new Error("conditions must be a list of conditions");
-    }
-    if (codes === undefined) {
-        // The column name would skip the checks below.
-        if (monitor.accepted_statuscodes_json !== undefined) {
-            throw new Error("accepted_statuscodes_json is not accepted, send a list as accepted_statuscodes");
-        }
-        return;
-    }
-    if (!Array.isArray(codes)) {
-        throw new Error("accepted_statuscodes must be a list");
-    }
-    if (!codes.every((code) => typeof code === "string")) {
-        throw new Error("Accepted status codes are not all strings");
+    // Status codes have one name for clients. An edit would leave out this one without a word.
+    if (monitor.accepted_statuscodes === undefined && monitor.accepted_statuscodes_json !== undefined) {
+        throw new Error("accepted_statuscodes_json is not accepted, send a list as accepted_statuscodes");
     }
 }
 
@@ -166,6 +141,19 @@ async function checkReferences(
     }
 }
 
+/** A choice that the form hides, because the Docker host has no TLS, must not count once the host gets TLS. */
+async function clearUnusedIgnoreTls(transaction: StoreTransaction, model: StoredModel<Monitor>) {
+    if (model.type !== "docker") {
+        return;
+    }
+    const host = await transaction.getRow("SELECT docker_type, docker_daemon FROM docker_host WHERE id = ?", [
+        model.docker_host ?? null,
+    ]);
+    if (host === null || !usesDockerTls(String(host.docker_type), String(host.docker_daemon))) {
+        model.ignoreTls = false;
+    }
+}
+
 /** Old databases may link a monitor to a deleted notification. Such a monitor can still be saved. */
 async function hasDeadLink(store: Reader, monitorID: number | null, notificationID: number) {
     const link = await store.getCell(
@@ -235,7 +223,8 @@ export function monitorSocketHandler(
     runMonitorLifecycleOperation: (monitorID: number, operation: () => Promise<void>) => Promise<void>,
     startMonitor: MonitorAction,
     startMonitorInternal: MonitorAction,
-    pauseMonitor: MonitorAction
+    pauseMonitor: MonitorAction,
+    refreshMonitors: (userID: number | null, monitorIDs: Array<number>) => Promise<void>
 ): void {
     // Add a new monitor
     socket.on("add", async (monitor: MonitorPayload, callback: MonitorAck) => {
@@ -291,11 +280,13 @@ export function monitorSocketHandler(
             }
             model.user_id = userID;
 
+            checkJsonSettings(model.export(), monitor, null);
             model.validate();
 
             await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
                 // Again, because something may be gone since the first check.
                 await checkReferences(transaction, { ...monitor, notificationIDList }, userID, null);
+                await clearUnusedIgnoreTls(transaction, model);
                 await transaction.saveModel(model);
                 await updateMonitorNotification(transaction, model.id, notificationIDList);
             });
@@ -334,6 +325,9 @@ export function monitorSocketHandler(
                 throw new Error("Invalid monitor ID.");
             }
 
+            // An edit can unlink them, so they are read before it.
+            const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
+
             await runMonitorLifecycleOperation(monitorID, async () => {
                 let removeGroupChildren = false;
                 let model = (await store.findOne("monitor", " id = ? ", [monitorID])) as StoredModel<Monitor> | null;
@@ -342,6 +336,7 @@ export function monitorSocketHandler(
                     throw new Error("You do not own this monitor.");
                 }
                 validateMonitorUrl(monitor);
+                const previous = model.export();
                 await checkReferences(store, monitor, userID, monitorID);
                 await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
 
@@ -468,11 +463,13 @@ export function monitorSocketHandler(
                 model.ping_count = monitor.ping_count;
                 model.ping_per_request_timeout = monitor.ping_per_request_timeout;
 
+                checkJsonSettings(model.export(), monitor, previous);
                 model.validate();
 
                 await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
                     // Again, because something may be gone since the first check.
                     await checkReferences(transaction, monitor, userID, monitorID);
+                    await clearUnusedIgnoreTls(transaction, model);
                     await transaction.saveModel(model);
                     if (removeGroupChildren) {
                         await Monitor.unlinkAllChildren(transaction, monitorID);
@@ -482,18 +479,19 @@ export function monitorSocketHandler(
                     }
                 });
 
-                if (await Monitor.isActive(model.id, model.active, store)) {
+                if (model.active) {
                     await startMonitorInternal(userID, model.id);
                 }
 
                 await server.sendUpdateMonitorIntoList({ userID }, model.id);
+            });
+            await refreshMonitors(userID, descendantIDs);
 
-                callback({
-                    ok: true,
-                    msg: "Saved.",
-                    msgi18n: true,
-                    monitorID: model.id,
-                });
+            callback({
+                ok: true,
+                msg: "Saved.",
+                msgi18n: true,
+                monitorID,
             });
         } catch (e) {
             log.error("monitor", e);
@@ -529,7 +527,12 @@ export function monitorSocketHandler(
             let monitor = (await store.findOne("monitor", " id = ? AND user_id = ? ", [
                 monitorID,
                 socket.userID,
-            ])) as StoredModel<Monitor>;
+            ])) as StoredModel<Monitor> | null;
+            // The same answer for a monitor of another account, which the account must not learn about.
+            if (!monitor) {
+                callback({ ok: false, msg: "monitorNotFound", msgi18n: true });
+                return;
+            }
             const monitorData = [{ id: monitor.id, active: monitor.active, name: monitor.name }];
             const preloadData = await Monitor.preparePreloadData(store, monitorData, server);
             callback({
@@ -618,6 +621,7 @@ export function monitorSocketHandler(
             const { userID } = socket;
             await startMonitor(userID, monitorID);
             await server.sendUpdateMonitorIntoList({ userID }, monitorID);
+            await refreshMonitors(userID, await Monitor.getAllChildrenIDs(monitorID, store));
 
             callback({
                 ok: true,
@@ -638,6 +642,7 @@ export function monitorSocketHandler(
             const { userID } = socket;
             await pauseMonitor(userID, monitorID);
             await server.sendUpdateMonitorIntoList({ userID }, monitorID);
+            await refreshMonitors(userID, await Monitor.getAllChildrenIDs(monitorID, store));
 
             callback({
                 ok: true,
@@ -700,14 +705,9 @@ export function monitorSocketHandler(
                         }
                     } else {
                         // Unlink all children from the group (set parent to null)
+                        const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
                         await Monitor.unlinkAllChildren(store, monitorID);
-
-                        // Notify frontend to update each child monitor's parent to null
-                        if (children && children.length > 0) {
-                            for (const child of children) {
-                                await server.sendUpdateMonitorIntoList({ userID }, child.id);
-                            }
-                        }
+                        await refreshMonitors(userID, descendantIDs);
                     }
                 }
 

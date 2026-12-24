@@ -9,7 +9,7 @@ import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
-import { Settings } from "@/server/settings";
+import { makeSettings } from "@/../test/settings";
 
 async function upgrade({ peer, headers = {}, trustProxy = false }) {
     const settings = { get: async () => trustProxy };
@@ -65,7 +65,7 @@ describe("Bun WebSocket client source", () => {
     test("shares trustProxy invalidation and snapshot cache clears with injected settings", async () => {
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-settings-ws-"));
         const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-        const settings = new Settings(store);
+        const settings = makeSettings(store);
         await store.connect({
             sqlitePath: path.join(directory, "kuma.db"),
             templatePath: path.join(process.cwd(), "out/kuma.db"),
@@ -97,7 +97,7 @@ describe("Bun WebSocket client source", () => {
             await settings.set("trustProxy", true);
             expect(await server.getClientIPwithProxy("127.0.0.1", forwardedHeaders)).toBe("203.0.113.9");
             await store.exec("UPDATE setting SET value = ? WHERE `key` = ?", [JSON.stringify(false), "trustProxy"]);
-            settings.cacheList = {};
+            await settings.clearCache();
             expect(await server.getClientIPwithProxy("127.0.0.1", forwardedHeaders)).toBe("127.0.0.1");
             remoteAddress = null;
             await adapter.canUpgrade(new Request("http://iglo-monitor.test/ws", { headers: forwardedHeaders }), {
@@ -109,7 +109,7 @@ describe("Bun WebSocket client source", () => {
             });
             expect(remoteAddress).toBe("127.0.0.1");
         } finally {
-            settings.stopCacheCleaner();
+            await settings.dispose();
             await store.close();
             fs.rmSync(directory, { recursive: true, force: true });
         }

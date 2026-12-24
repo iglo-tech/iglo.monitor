@@ -157,7 +157,8 @@ beforeEach(async () => {
         },
         start,
         start,
-        start
+        start,
+        async () => {}
     );
     maintenanceSocketHandler(client.socket, store, server);
 });

@@ -1,8 +1,8 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { ContractServer, credentials, record } from "./harness";
+import { ContractServer, record } from "./harness";
 
-/** Rows that the application would not write, but that an import or another program can leave in `kuma.db`. */
+/** Rows that the application would not write, but that an import or another program can leave in `kuma.db`. `unreadable-rows.test.ts` has those that nobody can read. */
 
 setDefaultTimeout(60_000);
 
@@ -129,7 +129,7 @@ test.concurrent("a maintenance that cannot start says why, and the others run", 
         const [list] = await client.next(0, "maintenanceList");
         expect(list).toMatchObject({
             1: badPattern("not a pattern"),
-            2: badPattern(""),
+            2: { status: "unknown", startError: "Invalid strategy", timeslotList: [] },
             // The zone of the server stands in for an unknown one.
             3: { status: "under-maintenance", ...unknownZone },
             4: {
@@ -150,48 +150,5 @@ test.concurrent("a maintenance that cannot start says why, and the others run", 
             ok: true,
             maintenance: badPattern("not a pattern"),
         });
-    });
-});
-
-test.concurrent("a recurring maintenance without times and pattern", async () => {
-    const { server, restart } = await startWith(
-        "INSERT INTO maintenance (title, description, user_id, strategy) VALUES ('t', '', 1, 'recurring-interval')"
-    );
-    await server.during(async () => {
-        // Bug #426: the server does not start.
-        expect(await restart().catch(String)).toContain("The server exited with 1");
-        expect(server.output()).toMatch(/\[cause\]: TypeError:[^\n]*start_time/);
-    });
-});
-
-test.concurrent("a monitor with text that is not JSON", async () => {
-    const columns = [
-        "accepted_statuscodes_json",
-        "conditions",
-        "kafka_producer_brokers",
-        "kafka_producer_sasl_options",
-        "rabbitmq_nodes",
-    ];
-    const { server, restart } = await startWith(
-        "INSERT INTO monitor (id, name, user_id, active) VALUES (1, 'odd', 1, 0)"
-    );
-    await server.during(async () => {
-        await restart();
-        const client = await server.connect();
-        await client.login();
-        const refused = { ok: false, msg: expect.stringContaining("JSON Parse error") };
-        for (const column of columns) {
-            const database = new Database(server.databasePath, { strict: true });
-            database.run(`UPDATE monitor SET ${columns.map((name) => `${name} = '[]'`).join()}`);
-            const valid = await client.request("getMonitorList");
-            database.run(`UPDATE monitor SET ${column} = 'not json'`);
-            database.close();
-            // Bug #425: no monitor can be listed, and nobody can log in.
-            expect([column, valid, await client.request("getMonitorList")]).toEqual([column, { ok: true }, refused]);
-            expect(await client.request("getMonitor", 1)).toEqual(refused);
-            const visitor = await server.connect();
-            const login = await visitor.request("login", credentials).catch(String);
-            expect(login).toContain("JSON Parse error");
-        }
     });
 });
