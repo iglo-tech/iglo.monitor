@@ -53,13 +53,13 @@ const teardown: Teardown = (exit, onExit) => {
     onExit(1);
 };
 
-const exitOnNextSignal = Effect.sync(() => onSignal((_signal, exitCode) => process.exit(exitCode)));
+const exitOnSignal = () => onSignal((_signal, exitCode) => process.exit(exitCode));
 
 /** Without a data directory there is no `error.log`. Every other failure of a service has been recorded. */
 const reportMissingServices = <E>(error: E): Effect.Effect<never, ConfigurationError | E> =>
     error instanceof DataDirectoryError ? failWithoutErrorLog(error) : Effect.fail(error);
 
-const runServer = ({ start, afterStart, stop, reportError }: ServerPhases) => {
+const runServer = ({ start, afterStart, stop, reportError }: ServerPhases, exitOnNextSignal: Effect.Effect<void>) => {
     const run = (phase: () => Promise<void>, message: string) =>
         Effect.tryPromise({
             try: phase,
@@ -85,13 +85,33 @@ const runServer = ({ start, afterStart, stop, reportError }: ServerPhases) => {
  * `phases` resolves once the parts of the server that are not services exist.
  */
 export function runApp<R, E>(runtime: ManagedRuntime.ManagedRuntime<R, E>, phases: Promise<ServerPhases>) {
+    let stopRequested = false;
     // Before `runMain` adds its own listeners, because its stop can end the process at once.
-    onSignal((signal) => log.info("server", `Called signal: ${signal}`));
+    onSignal((signal) => {
+        stopRequested = true;
+        log.info("server", `Called signal: ${signal}`);
+    });
+    let isCleaningUp = false;
+    const exitOnNextSignal = Effect.sync(() => {
+        if (isCleaningUp) {
+            return;
+        }
+        isCleaningUp = true;
+        // A failed start stops the server without a signal. The first one must not cut that short.
+        if (stopRequested) {
+            exitOnSignal();
+        } else {
+            onSignal(exitOnSignal);
+        }
+    });
     BunRuntime.runMain(
         runtime.contextEffect.pipe(
             Effect.catch(reportMissingServices),
             Effect.flatMap((context) =>
-                Effect.promise(() => phases).pipe(Effect.flatMap(runServer), Effect.provideContext(context))
+                Effect.promise(() => phases).pipe(
+                    Effect.flatMap((serverPhases) => runServer(serverPhases, exitOnNextSignal)),
+                    Effect.provideContext(context)
+                )
             ),
             Effect.ensuring(Effect.andThen(exitOnNextSignal, runtime.disposeEffect))
         ),
