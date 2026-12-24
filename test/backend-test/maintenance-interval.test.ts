@@ -2,14 +2,17 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 import dayjs from "dayjs";
 import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
-import Maintenance from "@/server/model/maintenance";
+import { Maintenance } from "@/server/maintenance/maintenance";
+import { SQLiteStore } from "@/server/sqlite-store";
+import { makeRepositories } from "@/../test/repositories";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
 const { TZ: originalHost } = process.env;
-const runtime = { runPromise: async () => {} };
-const server = { getTimezone: async () => "UTC", sendMaintenanceListByUserID: async () => {} };
+// These tests look at the windows, and not at the stored rows.
+const runtime = Object.assign(makeRepositories(new SQLiteStore({ modelMapping: {} })), { runPromise: async () => {} });
+const server = { getTimezone: async () => "UTC", sendMaintenanceListByUserID: async () => ({}) };
 let current: Maintenance | undefined;
 
 function setHost(zone: string | undefined) {
@@ -51,7 +54,7 @@ async function startServer(now: string, values: Schedule = {}) {
         end_time: "23:00",
         ...values,
     });
-    await maintenance.generateCron();
+    maintenance.generateCron();
     await maintenance.run(runtime, server, true, true);
     return maintenance;
 }

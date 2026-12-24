@@ -3,7 +3,7 @@ import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import timezone from "@/modules/dayjs/plugin/timezone";
 import { rescheduleMaintenances } from "@/server/maintenance-schedule";
-import Maintenance from "@/server/model/maintenance";
+import { Maintenance } from "@/server/maintenance/maintenance";
 import { makeRepositories } from "@/../test/repositories";
 import { SQLiteStore } from "@/server/sqlite-store";
 
@@ -45,7 +45,7 @@ const create = (values: Schedule) =>
 
 async function start(values: Schedule) {
     const maintenance = create(values);
-    await maintenance.generateCron();
+    maintenance.generateCron();
     await maintenance.run(runtime, server, true, true);
     maintenanceList[1] = maintenance;
 }
