@@ -177,7 +177,9 @@ describe("the gate for Effect code", () => {
             const steps = await withGate((gate, step) =>
                 Effect.gen(function* () {
                     const work = yield* start(
-                        gate.run(Effect.onInterrupt(Effect.never, () => Effect.andThen(Effect.sleep(5), step("undone"))))
+                        gate.run(
+                            Effect.onInterrupt(Effect.never, () => Effect.andThen(Effect.sleep(5), step("undone")))
+                        )
                     );
                     const maintenance = yield* start(gate.maintain(step("cleanup")));
                     yield* Fiber.interrupt(work);

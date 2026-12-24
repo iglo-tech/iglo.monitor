@@ -69,10 +69,7 @@ export class DatabaseMaintenance extends Context.Service<
                     Effect.uninterruptibleMask((restore) =>
                         Effect.andThen(
                             close,
-                            Effect.ensuring(
-                                restore(turn.withPermit(Effect.andThen(idle.await, maintenance))),
-                                reopen
-                            )
+                            Effect.ensuring(restore(turn.withPermit(Effect.andThen(idle.await, maintenance))), reopen)
                         )
                     ),
             };
@@ -83,14 +80,13 @@ export class DatabaseMaintenance extends Context.Service<
 type Operation<T> = () => Promise<T> | T;
 
 /** A rejection is a defect here, so that it reaches the Promise caller unchanged, whatever it is. */
-const fromOperation = <T>(operation: Operation<T>) =>
-    Effect.promise(async () => operation());
+const fromOperation = <T>(operation: Operation<T>) => Effect.promise(async () => operation());
 
 /** The same gate for Promise code that is not rewritten yet (#112, #114, #116). */
 export class DatabaseMaintenanceCoordinator {
-    readonly #runtime: ManagedRuntime<DatabaseMaintenance, never>;
+    readonly #runtime: ManagedRuntime<DatabaseMaintenance, unknown>;
 
-    constructor(runtime: ManagedRuntime<DatabaseMaintenance, never>) {
+    constructor(runtime: ManagedRuntime<DatabaseMaintenance, unknown>) {
         this.#runtime = runtime;
     }
 
