@@ -1,16 +1,14 @@
-// @ts-nocheck
-
 /**
  * Split SQL into statements, respecting single-quoted string literals.
  * Semicolons inside '...' literals do not terminate a statement.
  */
-export function parseSqlStatements(sql) {
+export function parseSqlStatements(sql: string) {
     const lines = sql
         .split("\n")
         .filter((line) => !line.trim().startsWith("--"))
         .join("\n");
 
-    const statements = [];
+    const statements: Array<string> = [];
     let current = "";
     let inSingleQuote = false;
 
@@ -48,7 +46,7 @@ export function parseSqlStatements(sql) {
     return statements;
 }
 
-export function applySqlFile(db, sql) {
+export function applySqlFile(db: { run: (sql: string) => void }, sql: string) {
     for (const statement of parseSqlStatements(sql)) {
         db.run(statement);
     }
