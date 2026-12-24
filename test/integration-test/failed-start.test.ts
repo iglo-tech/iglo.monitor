@@ -21,7 +21,9 @@ test.concurrent("a configuration error stops the server and prints one line that
     });
 
     expect(await server.exit()).toBe(1);
-    expectInOrder(server.output.text, ["Data Dir:", "Shutdown requested", "Graceful shutdown successful!"]);
+    expectInOrder(server.output.text, ["iglo.monitor Version:", "Data Dir:"]);
+    // The database stays as it is until the owner has corrected the option.
+    expect(server.output.text).not.toMatch(/Database Type|Shutdown requested|Graceful shutdown/);
     expect(server.output.text.match(/ERROR.*/g)).toEqual([expect.stringMatching(reasonLine)]);
     expect(server.output.text).not.toContain("    at ");
     expect(fs.readFileSync(path.join(directory, "error.log"), "utf8")).toMatch(
@@ -41,10 +43,22 @@ test.concurrent.each(["", "json"])(
 
         expect(await server.exit()).toBe(1);
         expect(server.output.text.match(/The server did not start: .*/g)).toEqual([expect.stringContaining(reason)]);
-        if (format === "json") {
-            // All on stdout, so the order is fixed: a forced exit while the server stops must not lose the reason.
-            expectInOrder(server.output.text, ["The server did not start", "Shutdown requested"]);
-        }
+    },
+    40_000
+);
+
+test.concurrent.each(["", "json"])(
+    "the reason of a damaged database ignores that list as well, format %p",
+    async (format) => {
+        const { directory, databasePath } = createDataDirectory();
+        fs.writeFileSync(databasePath, "not a database".repeat(1000));
+        await using server = startServer(directory, {
+            env: { IGLO_MONITOR_LOG_FORMAT: format },
+            hideLog: "error_server",
+        });
+
+        expect(await server.exit()).toBe(1);
+        expect(server.output.text).toContain("Failed to prepare your database: file is not a database");
     },
     40_000
 );

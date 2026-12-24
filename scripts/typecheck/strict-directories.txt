@@ -20,5 +20,7 @@ src/db/schema/migration-helpers.ts
 src/db/schema/sql-utils.ts
 src/db/schema/upgrades
 src/server/database-maintenance.ts
+src/server/start-failure.ts
+scripts/admin/database.ts
 src/server/connection-error.ts
 src/util/timeslot.ts

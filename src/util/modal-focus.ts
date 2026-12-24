@@ -1,18 +1,23 @@
 import { Modal } from "bootstrap";
 import { onBeforeUnmount } from "vue";
 
+/** Sent to the dialog that is on top once another one closes. */
+const TRAP_FOCUS = "trapfocus";
+
 /**
  * Bootstrap ignores a request to open or close a dialog that is still fading. This one remembers the last request and
  * follows it after the fade. The fields are not `#private`, because components call it through a Vue proxy.
  */
 class PatientModal extends Modal {
+    /** Whether the last request was to open it: false from the first request to close it, also while it is fading. */
+    isWanted = false;
     private isFading = false;
-    private isWanted = false;
     private isDisposing = false;
     private readonly listeners = new AbortController();
     // Fields of Bootstrap that its types leave out.
     declare private readonly _dialog: HTMLElement;
     declare private readonly _backdrop: { _element: HTMLElement | null };
+    declare private readonly _focustrap: { activate: () => void; deactivate: () => void };
 
     constructor(private readonly element: HTMLElement) {
         super(element);
@@ -40,8 +45,11 @@ class PatientModal extends Modal {
         });
         on("shown.bs.modal", () => {
             this.isFading = false;
-            if (!this.isWanted) {
-                super.hide();
+            if (this.isWanted) {
+                // Bootstrap tried it while the trap of a dialog below was active, which took the focus back.
+                this.trapFocus();
+            } else {
+                this.close();
             }
         });
         on("hidden.bs.modal", () => {
@@ -50,6 +58,12 @@ class PatientModal extends Modal {
             document.body.classList.toggle("modal-open", document.querySelector(".modal-backdrop") !== null);
             if (this.isWanted) {
                 super.show();
+            }
+        });
+        on(TRAP_FOCUS, () => {
+            // Bootstrap does it itself at the end of the fade.
+            if (!this.isFading) {
+                this.trapFocus();
             }
         });
         // The second click of a double click lands beside the dialog that the first one opens.
@@ -78,8 +92,26 @@ class PatientModal extends Modal {
     override hide() {
         this.isWanted = false;
         if (!this.isFading) {
-            super.hide();
+            this.close();
         }
+    }
+
+    private close() {
+        super.hide();
+        // Bootstrap has just removed the focus trap of every dialog, not only of this one.
+        const open = Array.from(document.querySelectorAll(".modal.show"));
+        open.at(-1)?.dispatchEvent(new Event(TRAP_FOCUS));
+    }
+
+    /** Takes the focus into this dialog, unless a part of it has the focus already. */
+    private trapFocus() {
+        const { element } = this;
+        if (element.contains(document.activeElement)) {
+            element.removeAttribute("tabindex");
+        }
+        this._focustrap.deactivate();
+        this._focustrap.activate();
+        element.tabIndex = -1;
     }
 
     override toggle(relatedTarget?: HTMLElement) {
@@ -143,7 +175,7 @@ class PatientModal extends Modal {
 }
 
 /** Call it while a component is mounting: the dialog closes when that component unmounts. */
-export function createModalPreservingFocus(element: HTMLElement): Modal {
+export function createModalPreservingFocus(element: HTMLElement): PatientModal {
     const modal = new PatientModal(element);
     onBeforeUnmount(() => modal.dispose());
     return modal;
