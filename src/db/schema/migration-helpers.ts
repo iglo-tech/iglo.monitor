@@ -27,9 +27,7 @@ export const addColumnIfMissing = Effect.fnUntraced(function* (table: string, co
         return;
     }
     const problem = findColumnTypeProblem(type);
-    if (problem !== null) {
-        return yield* Effect.die(new Error(problem));
-    }
+    yield* problem === null ? Effect.void : Effect.die(new Error(problem));
     const sqlite = yield* Sqlite;
     yield* sqlite.exec(`ALTER TABLE "${table}" ADD COLUMN "${column}" ${type}`);
 });

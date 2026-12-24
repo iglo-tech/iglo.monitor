@@ -55,80 +55,78 @@ afterEach(async () => {
 });
 
 test("Docker hosts are listed, changed and deleted only for their account", async () => {
-    const hosts = DockerHosts.use;
-    const id = await run(hosts(({ add }) => add(host, owner)));
+    const id = await run(DockerHosts.use(({ add }) => add(host, owner)));
     await store.exec("UPDATE monitor SET docker_host = ? WHERE id = 1", [id]);
-    expect(await run(hosts(({ list }) => list(other)))).toEqual([]);
+    expect(await run(DockerHosts.use(({ list }) => list(other)))).toEqual([]);
     const missing = ["DockerHostNotFound", "docker host not found"];
-    expect(await failure(hosts(({ change }) => change(id, host, other)))).toEqual(missing);
-    expect(await failure(hosts((service) => service.delete(id, other)))).toEqual(missing);
+    expect(await failure(DockerHosts.use(({ change }) => change(id, host, other)))).toEqual(missing);
+    expect(await failure(DockerHosts.use((service) => service.delete(id, other)))).toEqual(missing);
     expect(await store.getCell("SELECT docker_host FROM monitor WHERE id = 1")).toBe(id);
 
-    expect(await run(hosts(({ change }) => change(id, { ...host, name: "New" }, owner)))).toBe(id);
-    expect(await run(hosts(({ list }) => list(owner)))).toEqual([{ ...host, id, userID: owner, name: "New" }]);
-    await run(hosts((service) => service.delete(id, owner)));
-    expect(await run(hosts(({ list }) => list(owner)))).toEqual([]);
+    expect(await run(DockerHosts.use(({ change }) => change(id, { ...host, name: "New" }, owner)))).toBe(id);
+    expect(await run(DockerHosts.use(({ list }) => list(owner)))).toEqual([
+        { ...host, id, userID: owner, name: "New" },
+    ]);
+    await run(DockerHosts.use((service) => service.delete(id, owner)));
+    expect(await run(DockerHosts.use(({ list }) => list(owner)))).toEqual([]);
     expect(await store.getCell("SELECT docker_host FROM monitor WHERE id = 1")).toBeNull();
 });
 
 test("remote browsers are listed, changed and deleted only for their account", async () => {
-    const browsers = RemoteBrowsers.use;
-    const id = await run(browsers(({ add }) => add(browser, owner)));
+    const id = await run(RemoteBrowsers.use(({ add }) => add(browser, owner)));
     await store.exec("UPDATE monitor SET remote_browser = ? WHERE id = 1", [id]);
-    expect(await run(browsers(({ list }) => list(other)))).toEqual([]);
-    expect(await failure(browsers(({ change }) => change(id, browser, other)))).toEqual([
+    expect(await run(RemoteBrowsers.use(({ list }) => list(other)))).toEqual([]);
+    expect(await failure(RemoteBrowsers.use(({ change }) => change(id, browser, other)))).toEqual([
         "RemoteBrowserNotFound",
         "Remote browser not found",
     ]);
-    expect(await failure(browsers((service) => service.delete(id, other)))).toEqual([
+    expect(await failure(RemoteBrowsers.use((service) => service.delete(id, other)))).toEqual([
         "RemoteBrowserNotFound",
         "Remote Browser not found",
     ]);
     expect(await store.getCell("SELECT remote_browser FROM monitor WHERE id = 1")).toBe(id);
 
-    expect(await run(browsers(({ change }) => change(id, { ...browser, name: "New" }, owner)))).toBe(id);
-    expect(await run(browsers(({ list }) => list(owner)))).toEqual([{ ...browser, id, name: "New" }]);
-    await run(browsers((service) => service.delete(id, owner)));
-    expect(await run(browsers(({ list }) => list(owner)))).toEqual([]);
+    expect(await run(RemoteBrowsers.use(({ change }) => change(id, { ...browser, name: "New" }, owner)))).toBe(id);
+    expect(await run(RemoteBrowsers.use(({ list }) => list(owner)))).toEqual([{ ...browser, id, name: "New" }]);
+    await run(RemoteBrowsers.use((service) => service.delete(id, owner)));
+    expect(await run(RemoteBrowsers.use(({ list }) => list(owner)))).toEqual([]);
     expect(await store.getCell("SELECT remote_browser FROM monitor WHERE id = 1")).toBeNull();
 });
-
-const keys = ApiKeys.use;
 
 const statusesAt = (time: string) =>
     run(
         Effect.gen(function* () {
             yield* TestClock.setTime(Date.parse(time));
-            const list = yield* keys((service) => service.list(owner));
+            const list = yield* ApiKeys.use((service) => service.list(owner));
             return list.map(({ status }) => status);
         }).pipe(Effect.provide(TestClock.layer()))
     );
 
 describe("API keys", () => {
     test("are listed without their hash, and changed and deleted only for their account", async () => {
-        const id = await run(keys(({ add }) => add(key, "hash", owner)));
-        const [listed] = await run(keys(({ list }) => list(owner)));
+        const id = await run(ApiKeys.use(({ add }) => add(key, "hash", owner)));
+        const [listed] = await run(ApiKeys.use(({ list }) => list(owner)));
         expect(Object.keys(listed).sort()).toEqual(
             ["active", "createdDate", "expires", "id", "name", "status", "userID"].sort()
         );
         expect(await store.getCell("SELECT key FROM api_key")).toBe("hash");
         const missing = ["ApiKeyNotFound", "You do not own this API key."];
-        expect(await failure(keys(({ setActive }) => setActive(id, false, other)))).toEqual(missing);
-        expect(await failure(keys((service) => service.delete(id, other)))).toEqual(missing);
-        expect(await run(keys(({ list }) => list(owner)))).toMatchObject([{ id, active: 1, status: "active" }]);
+        expect(await failure(ApiKeys.use(({ setActive }) => setActive(id, false, other)))).toEqual(missing);
+        expect(await failure(ApiKeys.use((service) => service.delete(id, other)))).toEqual(missing);
+        expect(await run(ApiKeys.use(({ list }) => list(owner)))).toMatchObject([{ id, active: 1, status: "active" }]);
 
-        await run(keys(({ setActive }) => setActive(id, false, owner)));
-        expect(await run(keys(({ list }) => list(owner)))).toMatchObject([{ active: 0, status: "inactive" }]);
-        await run(keys(({ setActive }) => setActive(id, true, owner)));
-        expect(await run(keys(({ list }) => list(owner)))).toMatchObject([{ active: 1, status: "active" }]);
-        await run(keys((service) => service.delete(id, owner)));
-        expect(await run(keys(({ list }) => list(owner)))).toEqual([]);
+        await run(ApiKeys.use(({ setActive }) => setActive(id, false, owner)));
+        expect(await run(ApiKeys.use(({ list }) => list(owner)))).toMatchObject([{ active: 0, status: "inactive" }]);
+        await run(ApiKeys.use(({ setActive }) => setActive(id, true, owner)));
+        expect(await run(ApiKeys.use(({ list }) => list(owner)))).toMatchObject([{ active: 1, status: "active" }]);
+        await run(ApiKeys.use((service) => service.delete(id, owner)));
+        expect(await run(ApiKeys.use(({ list }) => list(owner)))).toEqual([]);
     });
 
     test("expire at their date, and never if nobody can read it", async () => {
-        const expiries = ["2026-06-01T12:00:00Z", null, "not a date", new Uint8Array([1, 2]), 5];
+        const expiries = ["2026-06-01T12:00:00Z", null, "not a date", new Uint8Array([110, 111]), 5];
         for (const expires of expiries) {
-            await run(keys(({ add }) => add({ ...key, expires }, "hash", owner)));
+            await run(ApiKeys.use(({ add }) => add({ ...key, expires }, "hash", owner)));
         }
         expect(await statusesAt("2026-06-01T12:00:00Z")).toEqual(["active", "active", "active", "active", "expired"]);
         expect(await statusesAt("2026-06-01T12:00:01Z")).toEqual(["expired", "active", "active", "active", "expired"]);
@@ -138,35 +136,34 @@ describe("API keys", () => {
 const uses = () => store.getAll("SELECT tag_id, monitor_id, value FROM monitor_tag ORDER BY id");
 
 test("tags are changed for all accounts, and their use by a monitor by value", async () => {
-    const tags = Tags.use;
-    const added = await run(tags(({ add }) => add(tag)));
+    const added = await run(Tags.use(({ add }) => add(tag)));
     const { id: tagID } = added;
     expect(added).toEqual({ ...tag, id: tagID });
-    expect(await run(tags(({ change }) => change(tagID, { ...tag, name: "New" })))).toEqual({
+    expect(await run(Tags.use(({ change }) => change(tagID, { ...tag, name: "New" })))).toEqual({
         ...tag,
         id: tagID,
         name: "New",
     });
-    expect(await run(tags(({ list }) => list))).toEqual([{ ...tag, id: tagID, name: "New" }]);
+    expect(await run(Tags.use(({ list }) => list))).toEqual([{ ...tag, id: tagID, name: "New" }]);
 
     for (const value of ["one", null]) {
-        await run(tags(({ addToMonitor }) => addToMonitor({ tagID, monitorID: 1, value })));
+        await run(Tags.use(({ addToMonitor }) => addToMonitor({ tagID, monitorID: 1, value })));
     }
     const unused = ["MonitorTagNotFound", "The monitor does not have this tag."];
     const elsewhere = { tagID, monitorID: 2, value: "one" };
-    expect(await failure(tags(({ changeOnMonitor }) => changeOnMonitor(elsewhere)))).toEqual(unused);
-    expect(await failure(tags(({ deleteFromMonitor }) => deleteFromMonitor(elsewhere)))).toEqual(unused);
-    await run(tags(({ deleteFromMonitor }) => deleteFromMonitor({ tagID, monitorID: 1, value: null })));
+    expect(await failure(Tags.use(({ changeOnMonitor }) => changeOnMonitor(elsewhere)))).toEqual(unused);
+    expect(await failure(Tags.use(({ deleteFromMonitor }) => deleteFromMonitor(elsewhere)))).toEqual(unused);
+    await run(Tags.use(({ deleteFromMonitor }) => deleteFromMonitor({ tagID, monitorID: 1, value: null })));
     expect(await uses()).toEqual([{ tag_id: tagID, monitor_id: 1, value: "one" }]);
-    await run(tags(({ changeOnMonitor }) => changeOnMonitor({ tagID, monitorID: 1, value: "two" })));
+    await run(Tags.use(({ changeOnMonitor }) => changeOnMonitor({ tagID, monitorID: 1, value: "two" })));
     expect(await uses()).toEqual([{ tag_id: tagID, monitor_id: 1, value: "two" }]);
 
-    await run(tags((service) => service.delete(tagID)));
+    await run(Tags.use((service) => service.delete(tagID)));
     expect(await uses()).toEqual([]);
     for (const refused of [
-        await failure(tags((service) => service.delete(tagID))),
-        await failure(tags(({ change }) => change(tagID, tag))),
-        await failure(tags(({ change }) => change(undefined, tag))),
+        await failure(Tags.use((service) => service.delete(tagID))),
+        await failure(Tags.use(({ change }) => change(tagID, tag))),
+        await failure(Tags.use(({ change }) => change(undefined, tag))),
     ]) {
         expect(refused).toEqual(["TagNotFound", "tagNotFound"]);
     }
