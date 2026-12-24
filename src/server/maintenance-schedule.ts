@@ -52,7 +52,7 @@ export async function queueMaintenanceOperation<Result>(
 }
 
 /** Starts a stored maintenance, and stores the start of a window that is already open. */
-export async function startMaintenance(
+async function startMaintenance(
     runtime: RepositoryRuntime,
     server: MaintenanceServer,
     id: number,
@@ -63,6 +63,28 @@ export async function startMaintenance(
         await runtime.runPromise(
             MaintenanceRepository.use((maintenances) => maintenances.saveStart(id, { last_start_date }))
         );
+    }
+}
+
+/**
+ * Lets the jobs of a maintenance work, once it is stored and in the list. A failure to make up for a job that was due
+ * before is logged, because the change itself is stored.
+ */
+export async function releaseMaintenance(
+    runtime: RepositoryRuntime,
+    server: MaintenanceServer,
+    id: number,
+    maintenance: Pick<ScheduledMaintenance, "getTimezone" | "run" | "last_start_date"> & { release(): boolean }
+) {
+    if (!maintenance.release()) {
+        return;
+    }
+    try {
+        // A start stops the jobs first, so the timezone has to be readable before that.
+        await maintenance.getTimezone(server);
+        await startMaintenance(runtime, server, id, maintenance);
+    } catch (error) {
+        log.error("maintenance", `Could not start maintenance ${id} again: ${readableError(error).message}`);
     }
 }
 

@@ -512,11 +512,13 @@ test(
     TIME_LIMIT
 );
 
-test(
-    "a start that the job stores while an edit is about to be written survives the edit",
-    async () => {
+test.each([
+    ["has no open window", time(10), time(11)],
+    ["finds a window that opened before that start", { hours: 22, minutes: 15 }, time(23)],
+])(
+    "a start that the job stores while an edit is about to be written survives if the edit %s",
+    async (_name, from, to) => {
         setSystemTime(new Date("2027-01-19T22:30:00Z"));
-        // Its window opened at 22:00, and the edited one opened before that.
         const evening = { ...maintenance, strategy: "recurring-interval", timezoneOption: "UTC" };
         await request("addMaintenance", { ...evening, timeRange: [time(22), time(23)] });
         const newer = "2027-01-19 22:29:59";
@@ -528,7 +530,7 @@ test(
                 repository.change(id, values, monitorIDs)
             );
         });
-        const edited = { ...evening, id: 1, title: "Edited", timeRange: [time(10), time(11)] };
+        const edited = { ...evening, id: 1, title: "Edited", timeRange: [from, to] };
         expect(await request("editMaintenance", edited)).toMatchObject({ ok: true });
         expect(write).toHaveBeenCalled();
         expect(await stored()).toMatchObject([{ title: "Edited", last_start_date: newer }]);
@@ -552,6 +554,178 @@ test(
     },
     TIME_LIMIT
 );
+
+/** Waits until the jobs that are due within the next moments have run. */
+const passMoment = async () => {
+    setSystemTime(new Date(Date.now() + 200));
+    await Bun.sleep(250);
+};
+/** Lets a moment pass after the start of the draft, and before it is stored. */
+const passDuring = async (method: "add" | "change", next = () => {}) => {
+    const pass = Effect.andThen(Effect.promise(passMoment), Effect.sync(next));
+    const repository = await repositories.runPromise(MaintenanceRepository);
+    return method === "add"
+        ? spyOn(repository, "add").mockImplementationOnce((...args) => Effect.andThen(pass, repository.add(...args)))
+        : spyOn(repository, "change").mockImplementationOnce((...args) =>
+              Effect.andThen(pass, repository.change(...args))
+          );
+};
+const refuseStart = () =>
+    store.exec(`CREATE TRIGGER refuse_start BEFORE UPDATE OF last_start_date ON maintenance
+        BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+const status = () => maintenances()[0].getStatus(server);
+
+describe("a job that is due before its maintenance is stored", () => {
+    const evening = {
+        ...maintenance,
+        strategy: "recurring-interval",
+        timezoneOption: "UTC",
+        timeRange: [time(22), time(23)],
+    };
+    const beforeStart = "2027-01-19T21:59:59.900Z";
+    const beforeEnd = "2027-01-19T22:59:59.900Z";
+
+    test("opens the window of a new maintenance, and stores its start", async () => {
+        setSystemTime(new Date(beforeStart));
+        const write = await passDuring("add");
+        const published = spyOn(server, "sendMaintenanceListByUserID");
+        expect(await request("addMaintenance", evening)).toMatchObject({ ok: true, maintenanceID: 1 });
+        expect(write).toHaveBeenCalled();
+        expect(published).not.toHaveBeenCalled();
+        expect(await status()).toBe("under-maintenance");
+        expect(await starts()).toEqual(["2027-01-19 22:00:00"]);
+    });
+
+    test("leaves a new maintenance in the list if its start cannot be stored", async () => {
+        setSystemTime(new Date(beforeStart));
+        await refuseStart();
+        const write = await passDuring("add");
+        expect(await request("addMaintenance", evening)).toMatchObject({ ok: true, maintenanceID: 1 });
+        expect(write).toHaveBeenCalled();
+        expect(await stored()).toMatchObject([{ id: 1, last_start_date: null }]);
+        expect(await status()).toBe("under-maintenance");
+        expect(await act("deleteMaintenance")).toMatchObject({ ok: true });
+        expect(await stored()).toEqual([]);
+        expect(maintenances()).toEqual([]);
+    });
+
+    test("leaves the schedule of a new maintenance in place if the timezone cannot be read", async () => {
+        setSystemTime(new Date(beforeStart));
+        const readTimezone = spyOn(Maintenance.prototype, "getTimezone");
+        const write = await passDuring("add", () => {
+            readTimezone.mockRejectedValue(new Error("unreadable"));
+        });
+        const reply = await request("addMaintenance", evening);
+        readTimezone.mockRestore();
+        expect(write).toHaveBeenCalled();
+        expect(reply).toMatchObject({ ok: true, maintenanceID: 1 });
+        expect(maintenances()).toHaveLength(1);
+        expect(await nextSlots()).toHaveLength(1);
+    });
+
+    describe.each([
+        ["the start of an interval", beforeStart, "under-maintenance", evening],
+        ["the end of an interval", beforeEnd, "scheduled", evening],
+        [
+            "the start of a cron window",
+            beforeStart,
+            "under-maintenance",
+            { ...evening, strategy: "cron", cron: "0 22 * * *", durationMinutes: 60 },
+        ],
+        [
+            "the start of a single window",
+            beforeStart,
+            "under-maintenance",
+            { ...evening, strategy: "single", dateRange: ["2027-01-19 22:00:00", "2027-01-19 23:00:00"] },
+        ],
+        [
+            "the end of a single window",
+            beforeEnd,
+            "ended",
+            { ...evening, strategy: "single", dateRange: ["2027-01-19 22:00:00", "2027-01-19 23:00:00"] },
+        ],
+    ])("at %s", (_name, now, after, values) => {
+        test("takes effect after a resume", async () => {
+            setSystemTime(new Date(now));
+            await request("addMaintenance", { ...values, active: false });
+            const write = await passDuring("change");
+            const published = spyOn(server, "sendMaintenanceListByUserID");
+            expect(await resume()).toMatchObject({ ok: true });
+            expect(write).toHaveBeenCalled();
+            expect(published).not.toHaveBeenCalled();
+            expect(await status()).toBe(after);
+        });
+
+        test("does nothing if the resume is refused", async () => {
+            setSystemTime(new Date(now));
+            await request("addMaintenance", { ...values, active: false, title: "Refused" });
+            const [running] = maintenances();
+            const before = await stored();
+            await refuseCommit();
+            const write = await passDuring("change");
+            const published = spyOn(server, "sendMaintenanceListByUserID");
+            expect(await resume()).toMatchObject({ ok: false });
+            expect(write).toHaveBeenCalled();
+            await passMoment();
+            expect(published).not.toHaveBeenCalled();
+            expect(await stored()).toEqual(before);
+            expect(maintenances()).toEqual([running]);
+        });
+    });
+});
+
+test("a new maintenance is refused if the timezone cannot be read", async () => {
+    server.getTimezone = async () => {
+        throw new Error("unreadable");
+    };
+    expect(await request("addMaintenance", { ...maintenance, strategy: "cron" })).toEqual({
+        ok: false,
+        msg: "unreadable",
+    });
+    expect(await stored()).toEqual([]);
+    expect(maintenances()).toEqual([]);
+});
+
+test("a new maintenance stays if the timezone cannot be read after it is stored", async () => {
+    let isStored = false;
+    server.getTimezone = async () => {
+        if (isStored) {
+            throw new Error("unreadable");
+        }
+        return "Asia/Tokyo";
+    };
+    const repository = await repositories.runPromise(MaintenanceRepository);
+    spyOn(repository, "add").mockImplementationOnce((...args) =>
+        Effect.map(repository.add(...args), (id) => {
+            isStored = true;
+            return id;
+        })
+    );
+    expect(await request("addMaintenance", { ...maintenance, strategy: "cron" })).toMatchObject({ ok: true });
+    expect(isStored).toBe(true);
+    isStored = false;
+    expect(maintenances()).toHaveLength(1);
+    expect(await maintenances()[0].getStatus(server)).toBe("under-maintenance");
+    expect(await act("deleteMaintenance")).toMatchObject({ ok: true });
+});
+
+test("a start stored as a number does not hide the window that a resume finds", async () => {
+    setSystemTime(new Date("2027-01-19T22:30:00Z"));
+    const everyOtherDay = {
+        ...maintenance,
+        strategy: "recurring-interval",
+        intervalDay: 2,
+        timezoneOption: "UTC",
+        timeRange: [time(22), time(23)],
+    };
+    await request("addMaintenance", { ...everyOtherDay, active: false });
+    await store.exec("UPDATE maintenance SET last_start_date = 946684800000");
+    await restart();
+    expect(await resume()).toMatchObject({ ok: true });
+    expect(await starts()).toEqual(["2027-01-19 22:00:00"]);
+    expect(maintenances()[0].last_start_date).toBe("2027-01-19 22:00:00");
+    expect(await nextSlots()).toEqual(["2027-01-19T22:00:00.000Z", "2027-01-21T22:00:00.000Z"]);
+});
 
 test("a stored pattern that is refused names its reason in the list, and the other maintenances start", async () => {
     for (const [id, title, cron] of [
@@ -641,22 +815,11 @@ describe("a new timezone of the server", () => {
         expect(await nextStarts()).toEqual(["05:00", "05:00", "05:00"]);
     });
 
-    // An add starts the maintenance twice: once to check it, and once with its ID.
-    test.each([1, 2])("does not miss a maintenance whose start %i came before the change", async (start) => {
-        let starts = 0;
-        const { stop } = Maintenance.prototype;
-        // Every start stops the earlier jobs first, and the check also stops its own.
-        using _stops = spyOn(Maintenance.prototype, "stop").mockImplementation(function count(this: Maintenance) {
-            starts++;
-            stop.call(this);
-        });
+    test("does not miss a maintenance that started before the change and is listed after it", async () => {
         let change: Promise<void> | undefined;
         server.getTimezone = async () => {
             if (change !== undefined) {
                 return "Asia/Kolkata";
-            }
-            if (starts < 2 * start - 1) {
-                return "Asia/Tokyo";
             }
             change = server.setTimezone("Asia/Kolkata");
             await change;

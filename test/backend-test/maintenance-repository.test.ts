@@ -59,6 +59,27 @@ test("a change writes the named columns, and the monitors only if they are given
     expect(await links()).toEqual([{ maintenance_id: second, monitor_id: 2 }]);
 });
 
+describe("a change keeps the newer start of a window", () => {
+    const older = "2027-01-19 22:15:00";
+    const newer = "2027-01-19 22:29:59";
+    const [oldNumber, newNumber] = [Date.UTC(2000, 0, 1), Date.UTC(2030, 0, 1)];
+    test.each([
+        [older, newer, newer],
+        [newer, older, newer],
+        [oldNumber, older, older],
+        [newNumber, older, newNumber],
+        ["not a date", older, older],
+        [null, older, older],
+        [newer, undefined, newer],
+        ["not a date", undefined, "not a date"],
+    ])("of %p and %p", async (before, last_start_date, after) => {
+        const id = await runtime.runPromise(repository().add({ ...window, last_start_date: before }, []));
+        const values = last_start_date === undefined ? {} : { last_start_date };
+        await runtime.runPromise(repository().change(id, { title: "Changed", ...values }, null));
+        expect(await rows()).toMatchObject([{ title: "Changed", last_start_date: after }]);
+    });
+});
+
 describe("a refused write changes nothing", () => {
     test("when it is new", async () => {
         await refuse("INSERT ON monitor_maintenance");

@@ -1,9 +1,9 @@
 import type { RepositoryRuntime } from "@/server/app-runtime";
 import { log } from "@/server/logger";
-import { queueMaintenanceOperation, rescheduleMaintenance, startMaintenance } from "@/server/maintenance-schedule";
+import { queueMaintenanceOperation, releaseMaintenance, rescheduleMaintenance } from "@/server/maintenance-schedule";
 import type { MaintenanceServer } from "@/server/maintenance-schedule";
 import Maintenance from "@/server/model/maintenance";
-import { MaintenanceRepository } from "@/server/repositories/maintenances";
+import { MaintenanceRepository, newerStart } from "@/server/repositories/maintenances";
 import type { MaintenanceValues } from "@/server/repositories/maintenances";
 import { errorMessage } from "@/server/services/error-message";
 import { checkLogin } from "@/server/socket-auth";
@@ -92,8 +92,8 @@ async function runMaintenanceOperation<Result>(
 }
 
 /**
- * Stores a new maintenance and starts it. One that cannot start is refused before anything is stored. The jobs of that
- * trial are stopped, because they need the ID of the stored row.
+ * Starts and stores a new maintenance. One that cannot start is refused before anything is stored. Its jobs do nothing
+ * until it is in the list, and from then on an error belongs to its schedule and no longer to this request.
  */
 async function addMaintenance(
     runtime: RepositoryRuntime,
@@ -102,21 +102,23 @@ async function addMaintenance(
     monitorIDs: ReadonlyArray<number>
 ) {
     const values: MaintenanceValues = maintenance.export();
-    let isWindowOpen: boolean;
+    maintenance.hold();
+    let id: number;
     try {
-        isWindowOpen = await maintenance.run(runtime, server, true, true);
-    } finally {
+        const isWindowOpen = await maintenance.run(runtime, server, true, true);
+        const { last_start_date } = maintenance;
+        id = await runtime.runPromise(
+            MaintenanceRepository.use((maintenances) =>
+                maintenances.add(isWindowOpen ? { ...values, last_start_date } : values, monitorIDs)
+            )
+        );
+    } catch (error) {
         maintenance.stop();
+        throw error;
     }
-    const { last_start_date } = maintenance;
-    const id = await runtime.runPromise(
-        MaintenanceRepository.use((maintenances) =>
-            maintenances.add(isWindowOpen ? { ...values, last_start_date } : values, monitorIDs)
-        )
-    );
     maintenance.id = id;
-    await startMaintenance(runtime, server, id, maintenance);
     server.maintenanceList[id] = maintenance;
+    await releaseMaintenance(runtime, server, id, maintenance);
     // The timezone of the server may have changed after the start read it.
     await rescheduleMaintenance(runtime, server, id);
     return id;
@@ -138,11 +140,11 @@ async function replaceMaintenance(
     // Clients see fields that were never set differently from NULL, so those stay as the running maintenance has them.
     const stored = Object.entries(row).filter(([, value]) => value !== null);
     const draft = new Maintenance().import(running.export()).import(Object.fromEntries(stored));
+    draft.hold();
     try {
         await change(draft);
         const isWindowOpen = await draft.run(runtime, server, true, true);
         const { last_start_date, ...values }: MaintenanceValues = draft.export();
-        // The job of the running maintenance may have stored a newer start since the row was read.
         const changed = isWindowOpen ? { ...values, last_start_date } : values;
         await runtime.runPromise(
             MaintenanceRepository.use((maintenances) => maintenances.change(id, changed, monitorIDs))
@@ -151,11 +153,10 @@ async function replaceMaintenance(
         draft.stop();
         throw error;
     }
-    if (String(running.last_start_date ?? "") > String(draft.last_start_date ?? "")) {
-        draft.last_start_date = running.last_start_date;
-    }
+    draft.last_start_date = newerStart(draft.last_start_date, running.last_start_date);
     running.stop();
     server.maintenanceList[id] = draft;
+    await releaseMaintenance(runtime, server, id, draft);
 }
 
 async function publishMaintenanceList(server: Server, userID: UserID) {

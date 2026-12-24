@@ -2,6 +2,8 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import dayjs from "dayjs";
+import utc from "dayjs/plugin/utc";
 import { findsRow, IdRow, storedTable } from "@/server/repositories/stored-table";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
@@ -9,6 +11,8 @@ import type { SqliteError } from "@/server/services/sqlite";
 export class MaintenanceNotFound extends Schema.TaggedError<MaintenanceNotFound>()("MaintenanceNotFound", {
     message: Schema.String,
 }) {}
+
+dayjs.extend(utc);
 
 const columns = [
     "title",
@@ -58,6 +62,13 @@ const maintenances = storedTable("maintenance", columns);
 /** A linked monitor. The number is not checked further, so that one odd ID does not hide the others. */
 const LinkedMonitor = Schema.Struct({ id: Schema.Number });
 
+const instantOf = (start: unknown) =>
+    typeof start === "string" || typeof start === "number" ? dayjs.utc(start).valueOf() : Number.NaN;
+
+/** The later of two starts of a window. One that nobody can read loses, and the second one wins a tie. */
+export const newerStart = <Start>(first: Start, second: Start) =>
+    instantOf(first) > instantOf(second) || Number.isNaN(instantOf(second)) ? first : second;
+
 const namedColumns = (values: MaintenanceValues) => columns.filter((column) => Object.hasOwn(values, column));
 const boundValues = (values: MaintenanceValues) => namedColumns(values).map((column) => values[column] ?? null);
 
@@ -69,7 +80,7 @@ export class MaintenanceRepository extends Context.Service<
         readonly list: Effect.Effect<ReadonlyArray<MaintenanceRow>, SqliteError>;
         find(id: number): Effect.Effect<MaintenanceRow, MaintenanceNotFound | SqliteError>;
         add(values: MaintenanceValues, monitorIDs: ReadonlyArray<number>): Effect.Effect<number, SqliteError>;
-        /** With `null`, it keeps its monitors. */
+        /** With `null`, it keeps its monitors. A newer start of a window, which a job stored meanwhile, stays. */
         change(
             id: number,
             values: MaintenanceValues,
@@ -144,9 +155,10 @@ export class MaintenanceRepository extends Context.Service<
                     (id: number, values: MaintenanceValues, monitorIDs: ReadonlyArray<number> | null) =>
                         sqlite.transaction(
                             Effect.gen(function* () {
-                                if (!(yield* update(id, values))) {
-                                    return yield* notFound;
-                                }
+                                const row =
+                                    (yield* maintenances.findFirst(sqlite, "id = ?", [id])) ?? (yield* notFound);
+                                const start = newerStart(row.last_start_date, values.last_start_date);
+                                yield* update(id, { ...values, last_start_date: start });
                                 if (monitorIDs !== null) {
                                     yield* writeMonitors(id, monitorIDs);
                                 }
