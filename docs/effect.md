@@ -155,7 +155,8 @@ const rename = Effect.fn("Things.rename")(function* (id: number, name: string) {
 - **Large writes:** timers, heartbeats and sockets stall until a transaction ends, and transactions one after another give
   them no turn either. Split the work into batches of bounded size, with `yield* Effect.yieldNow` between them.
 - **Models:** SQL written by hand skips `normalizeRowForStore` and `filterStoreRow`, which `saveModel` applies. A
-  conversion has to keep that mapping of names and values.
+  conversion has to keep that mapping of names and values. `saveModel` also leaves out a column that the table has but
+  the application does not know, so write only the columns you change.
 
 Modules that still use `store.begin()` keep their own rules: every call that does not go through that transaction object
 waits until it ends, so code between `begin()` and `commit()` must not call an Effect service, nor anything else that uses
