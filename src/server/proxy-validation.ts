@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { CheckError, checkError } from "@/server/connection-error";
 import { isIP } from "node:net";
 
 const SUPPORTED_PROXY_PROTOCOLS = ["http", "https", "socks", "socks5", "socks5h", "socks4"];
@@ -7,12 +8,12 @@ const CORE_HTTP_MONITOR_TYPES = new Set(["http", "keyword", "json-query"]);
 
 function normalizeProxyHost(value) {
     if (typeof value !== "string" || !value || value !== value.trim() || /\s/.test(value)) {
-        throw new Error("Invalid proxy host");
+        throw new CheckError("Invalid proxy host");
     }
 
     if (value.startsWith("[") || value.endsWith("]")) {
         if (!(value.startsWith("[") && value.endsWith("]")) || isIP(value.slice(1, -1)) !== 6) {
-            throw new Error("Invalid proxy host");
+            throw new CheckError("Invalid proxy host");
         }
         return value.slice(1, -1);
     }
@@ -25,7 +26,7 @@ function normalizeProxyHost(value) {
     try {
         parsed = new URL(`http://${value}`);
     } catch {
-        throw new Error("Invalid proxy host");
+        throw new CheckError("Invalid proxy host");
     }
     if (
         parsed.username ||
@@ -36,7 +37,7 @@ function normalizeProxyHost(value) {
         parsed.hash ||
         parsed.hostname !== value
     ) {
-        throw new Error("Invalid proxy host");
+        throw new CheckError("Invalid proxy host");
     }
 
     const dnsName = value.endsWith(".") ? value.slice(0, -1) : value;
@@ -45,19 +46,17 @@ function normalizeProxyHost(value) {
         /^[\d.]+$/.test(dnsName) ||
         !dnsName.split(".").every((label) => /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label))
     ) {
-        throw new Error("Invalid proxy host");
+        throw new CheckError("Invalid proxy host");
     }
     return value;
 }
 
 function validateProxyDefinition(proxy) {
     if (!proxy || !SUPPORTED_PROXY_PROTOCOLS.includes(proxy.protocol)) {
-        throw new Error(
-            `Unsupported proxy protocol "${proxy?.protocol}". Supported protocols are ${SUPPORTED_PROXY_PROTOCOLS.join(", ")}.`
-        );
+        throw checkError`Unsupported proxy protocol "${proxy?.protocol}". Supported protocols are ${SUPPORTED_PROXY_PROTOCOLS.join(", ")}.`;
     }
     if (typeof proxy.port !== "number" || !Number.isInteger(proxy.port) || proxy.port < 1 || proxy.port > 65535) {
-        throw new Error("Proxy port must be an integer between 1 and 65535");
+        throw new CheckError("Proxy port must be an integer between 1 and 65535");
     }
 
     const auth = proxy.auth === true || proxy.auth === 1;
@@ -65,7 +64,7 @@ function validateProxyDefinition(proxy) {
         auth &&
         (typeof proxy.username !== "string" || !proxy.username || typeof proxy.password !== "string" || !proxy.password)
     ) {
-        throw new Error("Proxy username and password are required when authentication is enabled");
+        throw new CheckError("Proxy username and password are required when authentication is enabled");
     }
 
     return {
@@ -85,23 +84,23 @@ async function resolveCoreHttpProxy(store, type, proxyID, userID, ignoreTls) {
         return null;
     }
     if (!Number.isInteger(proxyID) || proxyID < 1) {
-        throw new Error("Assigned proxy is unavailable for this monitor");
+        throw new CheckError("Assigned proxy is unavailable for this monitor");
     }
 
     const proxy = await store.findOne("proxy", " id = ? AND user_id = ? ", [proxyID, userID]);
     if (!proxy) {
-        throw new Error("Assigned proxy is unavailable for this monitor");
+        throw new CheckError("Assigned proxy is unavailable for this monitor");
     }
 
     const validated = validateProxyDefinition(proxy);
     if (!validated.active) {
-        throw new Error("Assigned proxy is inactive");
+        throw new CheckError("Assigned proxy is inactive");
     }
     if (!["http", "https"].includes(validated.protocol)) {
-        throw new Error(`SOCKS proxy protocol "${validated.protocol}" is not supported by the Bun fetch HTTP client`);
+        throw checkError`SOCKS proxy protocol "${validated.protocol}" is not supported by the Bun fetch HTTP client`;
     }
     if (ignoreTls && validated.protocol === "https") {
-        throw new Error("Ignore TLS with an HTTPS proxy is not supported by the Bun fetch HTTP client");
+        throw new CheckError("Ignore TLS with an HTTPS proxy is not supported by the Bun fetch HTTP client");
     }
     return validated;
 }

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {
     createDataDirectory,
-    freePort,
+    listen,
     projectRoot,
     spawnServer,
     startServer,
@@ -43,6 +43,11 @@ function withPrograms(directory: string, programs: Record<string, string>) {
         fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
     }
     return `${bin}:${process.env.PATH}`;
+}
+
+function freePort() {
+    using listener = listen();
+    return listener.port;
 }
 
 async function waitForFile(file: string) {
@@ -135,7 +140,7 @@ describe("data directory", () => {
             const { directory } = createDataDirectory();
             const chosen = path.join(directory, "nested/chosen");
             const ignored = path.join(directory, "ignored");
-            await using server = startServer(directory, freePort(), {
+            await using server = startServer(directory, {
                 dataDirectory: ignored,
                 env: { ...unset, DATA_DIR: chosen },
             });
@@ -153,7 +158,7 @@ describe("data directory", () => {
         async () => {
             const { directory } = createDataDirectory();
             const relative = path.relative(projectRoot, directory);
-            await using server = startServer(directory, freePort(), { dataDirectory: relative, env: unset });
+            await using server = startServer(directory, { dataDirectory: relative, env: unset });
             await server.waitFor("Listening on");
 
             expect(server.output.text).toContain(`Data Dir: ${relative}\n`);
@@ -182,7 +187,7 @@ describe("data directory", () => {
             if (branch === null) {
                 git("checkout", "--detach");
             }
-            await using server = spawnServer(directory, ["--host=127.0.0.1", `--port=${freePort()}`], {
+            await using server = spawnServer(directory, ["--host=127.0.0.1", "--port=0"], {
                 cwd: directory,
                 env: { ...unset, NODE_ENV: mode },
             });
@@ -201,7 +206,7 @@ test.concurrent(
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-no-value-"));
         fs.symlinkSync(path.join(projectRoot, "dist"), path.join(directory, "dist"));
         fs.mkdirSync(path.join(directory, "true"));
-        await using server = spawnServer(directory, [`--port=${freePort()}`, "--data-dir"], {
+        await using server = spawnServer(directory, ["--port=0", "--data-dir"], {
             cwd: directory,
             env: unset,
         });
@@ -222,7 +227,7 @@ test.concurrent.skipIf(isBinary).each(["SIGTERM", "SIGINT"] as const)(
         fs.symlinkSync(path.join(projectRoot, "dist"), path.join(directory, "dist"));
         const started = path.join(directory, "git-started");
         const PATH = withPrograms(directory, { git: `touch "${started}"; sleep 1; echo main` });
-        await using server = spawnServer(directory, [`--port=${freePort()}`], {
+        await using server = spawnServer(directory, ["--port=0"], {
             cwd: directory,
             env: { ...unset, NODE_ENV: "development", PATH },
         });
@@ -241,7 +246,7 @@ describe("demo mode", () => {
         async () => {
             const { directory, databasePath } = createDataDirectory();
             addMonitor(databasePath, { type: "manual", manual_status: 1, interval: 1 });
-            await using server = startServer(directory, freePort(), { args: ["--demo"], env: unset });
+            await using server = startServer(directory, { args: ["--demo"], env: unset });
             await server.waitFor("beat interval too low, reset to 20s");
             await Bun.sleep(3000);
 
@@ -255,7 +260,7 @@ describe("demo mode", () => {
         async () => {
             const { directory, databasePath } = createDataDirectory();
             addMonitor(databasePath, { type: "manual", manual_status: 1, interval: 1 });
-            await using server = startServer(directory, freePort(), { env: unset });
+            await using server = startServer(directory, { env: unset });
             await server.waitFor("Listening on");
             const deadline = Date.now() + 30_000;
             while (countHeartbeats(databasePath) < 2 && Date.now() < deadline) {
@@ -293,11 +298,10 @@ describe("WebSocket origin check", () => {
         "IGLO_MONITOR_WS_ORIGIN_CHECK=%p answers a foreign origin with %d",
         async (value, status) => {
             const { directory } = createDataDirectory();
-            const port = freePort();
-            await using server = startServer(directory, port, {
+            await using server = startServer(directory, {
                 env: { ...unset, IGLO_MONITOR_WS_ORIGIN_CHECK: value },
             });
-            await server.waitFor("Listening on");
+            const port = await server.listening();
 
             expect(await upgradeStatus(port, "http://other.example")).toBe(status);
             expect(await upgradeStatus(port, `http://127.0.0.1:${port}`)).toBe(101);
@@ -316,9 +320,8 @@ describe("frame protection", () => {
         "%s",
         async (_name, args, env, header) => {
             const { directory } = createDataDirectory();
-            const port = freePort();
-            await using server = startServer(directory, port, { args: [...args], env: { ...unset, ...env } });
-            await server.waitFor("Listening on");
+            await using server = startServer(directory, { args: [...args], env: { ...unset, ...env } });
+            const port = await server.listening();
 
             const response = await fetch(`http://127.0.0.1:${port}/dashboard`);
             expect(response.headers.get("X-Frame-Options")).toBe(header);
@@ -335,7 +338,7 @@ describe("environment", () => {
             const file = path.join(directory, "ping-environment");
             addMonitor(databasePath, { type: "ping", hostname: "127.0.0.1" });
             const PATH = withPrograms(directory, { ping: `env > "${file}.tmp" && mv "${file}.tmp" "${file}"` });
-            await using _server = startServer(directory, freePort(), {
+            await using _server = startServer(directory, {
                 env: { ...unset, PATH, NODE_ENV: undefined, CONFIGURATION_TEST: "from the parent" },
             });
 
@@ -354,7 +357,7 @@ describe("environment", () => {
             const { directory } = createDataDirectory();
             const file = path.join(directory, "sudo-arguments");
             const PATH = withPrograms(directory, { sudo: `echo "$@" > "${file}.tmp" && mv "${file}.tmp" "${file}"` });
-            await using _server = startServer(directory, freePort(), {
+            await using _server = startServer(directory, {
                 env: { ...unset, PATH, IGLO_MONITOR_IS_CONTAINER: "0" },
             });
 
@@ -374,7 +377,7 @@ describe("environment", () => {
             const PATH = withPrograms(directory, {
                 cloudflared: `echo "$@" > "${file}.tmp" && mv "${file}.tmp" "${file}"`,
             });
-            await using _server = startServer(directory, freePort(), {
+            await using _server = startServer(directory, {
                 args: [...args],
                 env: { ...unset, PATH, IGLO_MONITOR_CLOUDFLARED_TOKEN: "from-variable" },
             });
@@ -389,7 +392,7 @@ describe("environment", () => {
         async () => {
             const { directory, databasePath } = createDataDirectory();
             const PATH = withPrograms(directory, { cloudflared: "exit 0" });
-            await using server = startServer(directory, freePort(), {
+            await using server = startServer(directory, {
                 args: ["--cloudflared-token"],
                 env: { ...unset, PATH },
             });
@@ -421,7 +424,7 @@ describe("environment", () => {
                     accepted_statuscodes_json: '["200-299"]',
                 });
             }
-            await using server = startServer(directory, freePort(), {
+            await using server = startServer(directory, {
                 env: { ...unset, IGLO_MONITOR_LOG_RESPONSE_BODY_MONITOR_ID: "2" },
             });
             await server.waitFor("body of /2");
@@ -435,9 +438,8 @@ describe("environment", () => {
         "NODE_ENV cannot switch the executable to development mode",
         async () => {
             const { directory } = createDataDirectory();
-            const port = freePort();
-            await using server = startServer(directory, port, { env: { ...unset, NODE_ENV: "development" } });
-            await server.waitFor("Listening on");
+            await using server = startServer(directory, { env: { ...unset, NODE_ENV: "development" } });
+            const port = await server.listening();
 
             expect(server.output.text).toContain("Env: production");
             expect((await fetch(`http://127.0.0.1:${port}/_e2e/sqlite-snapshot-state`)).status).toBe(404);

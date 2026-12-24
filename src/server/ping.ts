@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { CheckError, checkError } from "@/server/connection-error";
 import { runCommand } from "@/server/process-helper";
 import { log } from "@/server/logger";
 import {
@@ -96,12 +97,12 @@ async function pingByProcess(destAddr, ipv6, count, sourceAddr, numeric, size, d
 
     if (result.code !== 0) {
         const message = isWindows ? convertToUTF8(output) : output;
-        throw new Error(message || `ping ${destAddr} failed with exit code ${result.code}`);
+        throw message ? new Error(message) : checkError`ping ${destAddr} failed with exit code ${result.code}`;
     }
 
     const time = parsePingTime(result.stdout);
     if (time === null) {
-        throw new Error(output || "Unable to parse ping response");
+        throw output ? new Error(output) : new CheckError("Unable to parse ping response");
     }
     return time;
 }

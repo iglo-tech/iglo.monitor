@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { ContractServer, credentials, number, projectRoot, record, string } from "./harness";
+import { ContractServer, credentials, number, projectRoot, record, string, until } from "./harness";
 import type { Client } from "./harness";
 import { monitorPayload } from "./payloads";
 
@@ -117,6 +117,22 @@ describe("settings", () => {
             serverTimezoneOffset: "+00:00",
         });
         expect(await client.request("getSettings")).toMatchObject({ ok: true, data: valid });
+    });
+
+    test("turning authentication on logs out the other sessions, unless the timezone is refused", async () => {
+        expect(await client.request("setSettings", { disableAuth: true }, credentials.password)).toEqual(saved);
+        const mark = secondSession.mark();
+        expect(await client.request("setSettings", { disableAuth: false, serverTimezone: "Mars/Base" }, "")).toEqual({
+            ok: false,
+            msg: "Invalid timezone:Mars/Base",
+        });
+        expect(await secondSession.request("getSettings")).toMatchObject({ ok: true, data: { disableAuth: true } });
+
+        expect(await client.request("setSettings", { disableAuth: false, serverTimezone: "UTC" }, "")).toEqual(saved);
+        await secondSession.next(mark, "refresh");
+        await until(() => secondSession.closed, "the other session was not closed");
+        secondSession = await server.connect();
+        await secondSession.login();
     });
 });
 

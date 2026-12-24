@@ -6,6 +6,36 @@ import { UP, PENDING } from "@/constants";
 import { GameDig } from "gamedig";
 
 describe("GameDig Monitor", () => {
+    test("check() reads the XML status of a Farming Simulator server", async () => {
+        const requests = [];
+        const status = `<?xml version="1.0" encoding="utf-8" standalone="no" ?>
+<Server game="Farming Simulator 22" version="1.9.0.0" name="Björn &amp; Co &lt;1&gt;" mapName="Erlengrat">
+    <Slots capacity="16" numUsed="1">
+        <Player isUsed="true" isAdmin="false" uptime="12" x="1.5" y="2" z="-3">007</Player>
+        <Player isUsed="false"/>
+    </Slots>
+    <Mods>
+        <Mod name="FS22_a" author="A" version="1.0.0.0" hash="1">First</Mod>
+        <Mod name="FS22_b" author="B" version="1.0.0.0" hash="2">Second</Mod>
+    </Mods>
+</Server>`;
+        using server = Bun.serve({
+            hostname: "127.0.0.1",
+            port: 0,
+            fetch(request) {
+                requests.push(request.url);
+                return new Response(status, { headers: { "Content-Type": "application/xml" } });
+            },
+        });
+        const heartbeat = { msg: "", status: PENDING };
+        const monitor = { hostname: "127.0.0.1", port: server.port, game: "farmingsimulator22", gamedigToken: "code" };
+
+        await new GameDigMonitorType().check(monitor, heartbeat, {});
+
+        expect(heartbeat).toMatchObject({ status: UP, msg: "Björn & Co <1>" });
+        expect(requests).toEqual([expect.stringContaining("/feed/dedicated-server-stats.xml?code=code")]);
+    });
+
     test("check() sets status to UP when Gamedig.query returns valid server response", async () => {
         const gamedigMonitor = new GameDigMonitorType();
 

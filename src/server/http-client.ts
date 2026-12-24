@@ -52,14 +52,20 @@ function setDefaults(options: Partial<ClientDefaults> = {}) {
     }
 }
 
+const HEADER_NAME = /^[\w!#$%&'*+.^`|~-]+$/;
+
 class HttpClientError extends Error {
+    declare readonly response: HttpClientResponse | null;
+
     constructor(
         message: string,
-        readonly response: HttpClientResponse | null = null,
+        response: HttpClientResponse | null = null,
         readonly code: string | null = null
     ) {
         super(message);
         this.name = "HttpClientError";
+        // Not enumerable: only for the caller.
+        Object.defineProperty(this, "response", { value: response, enumerable: false });
     }
 }
 
@@ -323,6 +329,10 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
         ...defaultOptions.headers,
         ...(options.accept ? { Accept: options.accept } : {}),
     };
+    // The error of `Headers` repeats the name.
+    if (Object.keys(options.headers ?? {}).some((name) => !HEADER_NAME.test(name))) {
+        throw new HttpClientError("Invalid header name", null, "ERR_INVALID_HEADER_NAME");
+    }
     const headers = new Headers({ ...defaults, ...options.headers });
     const crossOriginHeaders = new Headers(defaults);
     for (const name of Object.keys(options.headers ?? {})) {
@@ -358,6 +368,11 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
         }
         if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
             throw new HttpClientError(`timeout of ${timeout}ms exceeded`, null, "ECONNABORTED");
+        }
+        // The error repeats what the proxy answered.
+        if (error instanceof Error && "code" in error && error.code === "ERR_PROXY_TUNNEL") {
+            const status = "status" in error && typeof error.status === "number" ? ` (HTTP ${error.status})` : "";
+            throw new HttpClientError(`The proxy refused the connection${status}`, null, "ERR_PROXY_TUNNEL");
         }
         throw error instanceof Error ? redactHttpErrorUrls(error, !isNotification) : error;
     }

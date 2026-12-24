@@ -75,15 +75,8 @@ The production WebSocket lifecycle tests can also target a compiled executable w
 IGLO_MONITOR_BINARY=./iglo.monitor bun test ./test/backend-test/monitor-lifecycle.test.ts
 ```
 
-An opt-in case exercises a real local Chrome/Chromium process, screenshot serving, settings-triggered owner
-replacement, pause during an active navigation, relaunch, and process cleanup on shutdown. Without
-`IGLO_MONITOR_BINARY` it runs against source; with the variable it runs against the compiled executable:
-
-```bash
-IGLO_MONITOR_BINARY=./iglo.monitor \
-IGLO_MONITOR_REAL_BROWSER_CHROME=/usr/bin/chromium \
-bun test ./test/backend-test/monitor-lifecycle.test.ts --test-name-pattern "real-browser monitor completes"
-```
+One case starts the Chromium of Playwright, which it puts on `PATH`. It covers screenshot serving, settings-triggered
+owner replacement, pause during an active navigation, relaunch, and process cleanup on shutdown.
 
 To verify the single-file release contract, the standalone variant copies the executable into a fresh temporary
 directory with no package manifest or `node_modules`, starts it from that directory without Bun module paths, and
@@ -92,30 +85,9 @@ runs the same real Chromium, screenshot, pause, delete, and shutdown checks:
 ```bash
 IGLO_MONITOR_BINARY=./iglo.monitor \
 IGLO_MONITOR_STANDALONE_BINARY=1 \
-IGLO_MONITOR_REAL_BROWSER_CHROME=/usr/bin/chromium \
 bun test ./test/backend-test/monitor-lifecycle.test.ts --test-name-pattern "copied standalone binary"
 ```
 
-Source runs also include a development-only SQLite snapshot scenario. It verifies browser cleanup before restore
-completion, post-swap database recovery, restored settings, and a fresh owner after rehydration:
-
-```bash
-IGLO_MONITOR_REAL_BROWSER_CHROME=/usr/bin/chromium \
-bun test ./test/backend-test/monitor-lifecycle.test.ts --test-name-pattern "SQLite restore retires"
-```
-
-A separate test-only opt-in uses a Chromium wrapper that stalls before the Playwright handshake and a loopback remote
-WebSocket that never answers. It verifies settings and test callbacks, remote-browser edit/delete, SQLite restore,
-and `SIGTERM` cannot return while the matching process tree or socket is still live. The snapshot cases run only
-against source; the other cases exercise source or the compiled executable:
-
-```bash
-IGLO_MONITOR_PENDING_BROWSER_ACQUISITION=1 \
-bun test ./test/backend-test/monitor-lifecycle.test.ts \
-  --test-name-pattern "pre-handshake|remote-browser (test|edit)|SIGTERM"
-
-IGLO_MONITOR_PENDING_BROWSER_ACQUISITION=1 \
-IGLO_MONITOR_BINARY=./iglo.monitor \
-bun test ./test/backend-test/monitor-lifecycle.test.ts \
-  --test-name-pattern "pre-handshake|remote-browser (test|edit)|SIGTERM"
-```
+Another case checks that a SQLite restore retires an idle browser. The rest use an executable that stalls before the
+Playwright handshake, and a loopback remote WebSocket that never answers: settings and test callbacks, remote-browser
+edit and delete, SQLite restore, and `SIGTERM` must not return while the process tree or socket is still live. The SQLite cases run only against source.

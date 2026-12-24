@@ -19,6 +19,21 @@ class DatabaseMaintenanceCoordinator {
         }
     }
 
+    /**
+     * Like `run`, but gives up without running the operation when the signal aborts. The maintenance, or a request that
+     * it waits for, may be waiting for the caller to stop, so a caller that can be stopped must not wait for the gate.
+     */
+    async runUnlessAborted<T>(signal: AbortSignal, operation: () => Promise<T> | T): Promise<T | null> {
+        const { promise: aborted, resolve } = Promise.withResolvers<void>();
+        const abort = () => resolve();
+        signal.addEventListener("abort", abort);
+        while (this.gate && !signal.aborted) {
+            await Promise.race([this.gate, aborted]);
+        }
+        signal.removeEventListener("abort", abort);
+        return signal.aborted ? null : this.run(operation);
+    }
+
     maintain<T>(operation: () => Promise<T> | T): Promise<T> {
         const previous = this.maintenanceQueue;
         this.maintenanceCount++;

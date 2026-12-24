@@ -98,7 +98,7 @@ test("turning authentication on disconnects the account's other clients, even if
     const [self] = sockets;
     const disconnects = sockets.map((socket) => spyOn(socket, "disconnect"));
 
-    // Nothing on this path waits long enough for a real logout to come in between, so do its work here.
+    // Do the work of a logout while the handler waits for the stored setting, so that the order is always the same.
     const read = spyOn(store, "getCell").mockImplementationOnce((sql, params) => {
         self.userID = null;
         return store.getCell(sql, params);

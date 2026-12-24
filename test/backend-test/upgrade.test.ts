@@ -8,7 +8,8 @@ import { Database as BunDatabase } from "bun:sqlite";
 import { applySqlFile } from "@/db/schema/sql-utils";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
-import { LATEST_SCHEMA_VERSION, SCHEMA_VERSION_KEY, getSchemaVersion } from "@/server/db-migrations";
+import { LATEST_SCHEMA_VERSION, SCHEMA_VERSION_KEY } from "@/server/db-migrations";
+import { storedVersion } from "./starting-schemas";
 
 setDefaultTimeout(30_000);
 
@@ -74,7 +75,7 @@ describe("Upstream Kuma upgrade", () => {
     });
 
     test("upgrades upstream Kuma data to the final schema version", async () => {
-        expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
+        expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
 
         const schemaVersion = await store.getCell('SELECT value FROM setting WHERE "key" = ?', [SCHEMA_VERSION_KEY]);
         expect(schemaVersion).toBe(String(LATEST_SCHEMA_VERSION));
@@ -164,7 +165,7 @@ describe("Resend interval migration", () => {
             testMode: true,
         });
 
-        expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
+        expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
         expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 4"))).toMatchObject({
             resendInterval: 11,
         });
@@ -237,7 +238,7 @@ describe("Resend interval migration", () => {
         store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         for (let start = 0; start < 2; start++) {
             await store.connect({ sqlitePath: dbPath, templatePath: dbPath, testMode: true });
-            expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
+            expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
             expect(
                 await store.getAll("SELECT name, sql FROM sqlite_master WHERE type = 'index' ORDER BY name")
             ).toEqual(indexes);
@@ -270,7 +271,7 @@ describe("Resend interval migration", () => {
 
         store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         await store.connect({ sqlitePath: dbPath, templatePath: dbPath, testMode: true });
-        expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
+        expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
         expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 1"))).toEqual({
             type: "smtp",
             resendInterval: 2,
@@ -357,7 +358,7 @@ describe("Upstream Kuma Knex end-state", () => {
     });
 
     test("001-upstream-baseline runs when marker columns exist but the schema-version setting is absent", async () => {
-        expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
+        expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
 
         const gamedigGame = await store.getCell("SELECT game FROM monitor WHERE name = ?", ["GameDig TF2"]);
         expect(gamedigGame).toBe("teamfortress2");
@@ -409,7 +410,7 @@ describe("Fresh iglo.monitor template", () => {
             testMode: true,
         });
 
-        expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
+        expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
         expect(await store.count("user")).toBe(beforeUserCount);
         expect(await store.count("notification")).toBe(0);
     });
@@ -451,7 +452,7 @@ describe("Upgrade transaction recovery", () => {
                     },
                     run(sql, ...params) {
                         const result = db.run(sql, ...params);
-                        if (sql === "BEGIN") {
+                        if (sql === "BEGIN IMMEDIATE") {
                             insideTransaction = true;
                         } else if (sql === "COMMIT" || sql === "ROLLBACK") {
                             insideTransaction = false;
@@ -459,6 +460,9 @@ describe("Upgrade transaction recovery", () => {
                         return result;
                     },
                     close: db.close.bind(db),
+                    get inTransaction() {
+                        return db.inTransaction;
+                    },
                 };
             },
         });
@@ -475,7 +479,7 @@ describe("Upgrade transaction recovery", () => {
             await expect(store.getCell("SELECT 1")).resolves.toBe(1);
             const transaction = await store.begin();
             await expect(transaction.rollback()).resolves.toBeUndefined();
-            expect(await getSchemaVersion(store)).toBeNull();
+            expect(await storedVersion(store)).toBeNull();
         } finally {
             await store.close();
             fs.rmSync(dir, { recursive: true, force: true });

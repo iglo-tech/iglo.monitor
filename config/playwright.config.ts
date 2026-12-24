@@ -47,8 +47,9 @@ export default defineConfig({
         // Base URL to use in actions like `await page.goto('/')`.
         baseURL: url,
 
-        // Collect trace when retrying the failed test.
-        trace: "on-first-retry",
+        // A retry often passes, so only the trace of the first failure shows the cause. Every first attempt is
+        // recorded, and snapshots would make the run about a third slower.
+        trace: { mode: "retain-on-first-failure", screenshots: false, snapshots: false, sources: false },
     },
 
     // Configure projects for major browsers.

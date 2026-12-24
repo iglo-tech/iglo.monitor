@@ -5,7 +5,7 @@
  * @returns {Promise<void>} A promise that resolves when the process is finished.
  */
 
-import type { SQLiteStoreContract } from "@/server/db-migrations";
+import type { SQLiteStoreContract } from "@/server/sqlite-store";
 import { log } from "@/server/logger";
 
 const incrementalVacuum = async (store: SQLiteStoreContract) => {

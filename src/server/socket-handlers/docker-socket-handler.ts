@@ -14,9 +14,10 @@ export const dockerSocketHandler = (socket, store, io, dockerTlsDir: string) => 
     socket.on("addDockerHost", async (dockerHost, dockerHostID, callback) => {
         try {
             checkLogin(socket);
+            const { userID } = socket;
 
-            let dockerHostModel = await DockerHost.save(store, dockerHost, dockerHostID, socket.userID);
-            await sendDockerHostList(store, io, socket);
+            let dockerHostModel = await DockerHost.save(store, dockerHost, dockerHostID, userID);
+            await sendDockerHostList(store, io, { userID });
 
             callback({
                 ok: true,
@@ -35,9 +36,10 @@ export const dockerSocketHandler = (socket, store, io, dockerTlsDir: string) => 
     socket.on("deleteDockerHost", async (dockerHostID, callback) => {
         try {
             checkLogin(socket);
+            const { userID } = socket;
 
-            await DockerHost.delete(store, dockerHostID, socket.userID);
-            await sendDockerHostList(store, io, socket);
+            await DockerHost.delete(store, dockerHostID, userID);
+            await sendDockerHostList(store, io, { userID });
 
             callback({
                 ok: true,

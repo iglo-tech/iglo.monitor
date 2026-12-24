@@ -9,7 +9,7 @@ const serverCommand = process.env.IGLO_MONITOR_BINARY
     : [process.execPath, path.join(projectRoot, "src/server/server.ts")];
 
 export function createDataDirectory(monitors = 0) {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-server-"));
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-shutdown-"));
     const databasePath = path.join(directory, "kuma.db");
     fs.copyFileSync(path.join(projectRoot, "out/kuma.db"), databasePath);
     const db = new Database(databasePath);
@@ -25,81 +25,158 @@ export function createDataDirectory(monitors = 0) {
     return { directory, databasePath };
 }
 
-interface SpawnOptions {
+interface ProcessOptions {
+    /** The whole environment of the server, except that it cannot hide log lines. */
+    env: Record<string, string | undefined>;
     cwd?: string;
-    /** An undefined value removes the variable. */
-    env?: Record<string, string | undefined>;
+    onOutput?: (text: string) => void;
 }
 
-interface ServerOptions extends SpawnOptions {
-    dataDirectory?: string;
+interface LaunchOptions extends ProcessOptions {
+    dataDirectory: string;
+    command?: Array<string>;
+    /** Only for a test about the port itself. By default the system picks one when the server binds it. */
+    port?: number;
     args?: Array<string>;
 }
 
-export function startServer(
-    directory: string,
-    port: number,
-    { dataDirectory = directory, args = [], ...options }: ServerOptions = {}
-) {
-    return spawnServer(
-        directory,
-        ["--host=127.0.0.1", `--port=${port}`, `--data-dir=${dataDirectory}`, ...args],
-        options
-    );
-}
-
-/** Starts a server with exactly these arguments. Disposing it also removes the directory. */
-export function spawnServer(
-    directory: string,
-    args: Array<string>,
-    { cwd = projectRoot, env = {} }: SpawnOptions = {}
-) {
-    const child = Bun.spawn([...serverCommand, ...args], {
+function launchProcess(command: Array<string>, { env, cwd = projectRoot, onOutput }: ProcessOptions) {
+    const child = Bun.spawn(command, {
         cwd,
-        env: { ...process.env, NODE_ENV: "production", ...env },
+        // Empty, not missing: Bun would read a missing variable from an .env file.
+        env: { ...env, IGLO_MONITOR_HIDE_LOG: "" },
         stdout: "pipe",
         stderr: "pipe",
     });
     const output = { text: "" };
-    const collect = async (stream: ReadableStream<Uint8Array>) => {
+    let stdout = "";
+    // Only whole lines: a chunk can end in the middle of one, and the other stream can come next.
+    const collect = async (stream: ReadableStream<Uint8Array>, onLines: (lines: string) => void) => {
         const decoder = new TextDecoder();
+        const add = (lines: string) => {
+            output.text += lines;
+            onLines(lines);
+            onOutput?.(lines);
+            if (process.env.IGLO_TEST_SERVER_OUTPUT) {
+                process.stderr.write(lines);
+            }
+        };
+        let rest = "";
         for await (const chunk of stream) {
-            output.text += decoder.decode(chunk, { stream: true });
+            rest += decoder.decode(chunk, { stream: true });
+            const end = rest.lastIndexOf("\n") + 1;
+            add(rest.slice(0, end));
+            rest = rest.slice(end);
         }
+        add(rest);
     };
-    const streams = Promise.all([collect(child.stdout), collect(child.stderr)]);
+    const streams = Promise.all([
+        collect(child.stdout, (lines) => {
+            stdout += lines;
+        }),
+        collect(child.stderr, () => {}),
+    ]);
+
+    // `child.exitCode` stays null if a signal ended the server.
+    let ended = false;
+    void child.exited.then(() => {
+        ended = true;
+    });
+
+    async function exit() {
+        const code = await child.exited;
+        await streams;
+        return code;
+    }
+
+    async function waitUntil<T>(find: () => T | null | undefined | false, what: string, timeout = 30_000) {
+        const deadline = Date.now() + timeout;
+        let found = find();
+        while (!found && !ended && Date.now() < deadline) {
+            await Bun.sleep(20);
+            found = find();
+        }
+        if (!found && ended) {
+            // A process that the server started can keep the streams open.
+            await Promise.race([streams, Bun.sleep(1000)]);
+            found = find();
+        }
+        if (!found) {
+            const reason = ended ? `exited with ${child.exitCode ?? child.signalCode}` : `did not print ${what}`;
+            throw new Error(`The server ${reason}:\n${output.text}`);
+        }
+        return found;
+    }
+
     return {
         child,
         output,
-        async [Symbol.asyncDispose]() {
-            child.kill("SIGKILL");
-            await child.exited;
-            fs.rmSync(directory, { recursive: true, force: true });
-        },
-        async exit() {
-            const code = await child.exited;
-            await streams;
-            return code;
-        },
+        exit,
         async waitFor(text: string) {
-            const deadline = Date.now() + 30_000;
-            while (!output.text.includes(text)) {
-                if (Date.now() > deadline || child.exitCode !== null) {
-                    throw new Error(`The server did not print "${text}":\n${output.text}`);
-                }
-                await Bun.sleep(20);
-            }
+            await waitUntil(() => output.text.includes(text), `"${text}"`);
+        },
+        /** Waits until the server listens, and returns its port. */
+        async listening(timeout?: number) {
+            const [, listeningPort] = await waitUntil(
+                () => /Listening on: +https?:\/\/127\.0\.0\.1:(\d+)/.exec(stdout),
+                "its port",
+                timeout
+            );
+            return Number(listeningPort);
         },
     };
+}
+
+/**
+ * Starts a server. `listening` returns the port that this server reports. A port that a test reserves for it
+ * can be taken by the server of another test, which then answers in its place.
+ */
+export function launchServer({
+    dataDirectory,
+    command = serverCommand,
+    port = 0,
+    args = [],
+    ...options
+}: LaunchOptions) {
+    return launchProcess(
+        [...command, "--host=127.0.0.1", `--port=${port}`, `--data-dir=${dataDirectory}`, ...args],
+        options
+    );
+}
+
+type ServerOptions = Partial<Pick<LaunchOptions, "dataDirectory" | "env" | "port" | "args">>;
+
+const environment = (env: ProcessOptions["env"] = {}) => ({
+    ...process.env,
+    NODE_ENV: "production",
+    IGLO_MONITOR_LOG_FORMAT: "",
+    ...env,
+});
+
+const withDirectory = (server: ReturnType<typeof launchProcess>, directory: string) => ({
+    ...server,
+    async [Symbol.asyncDispose]() {
+        server.child.kill("SIGKILL");
+        await server.child.exited;
+        fs.rmSync(directory, { recursive: true, force: true });
+    },
+});
+
+/** Starts a server that is disposed of together with its directory. */
+export function startServer(directory: string, { env, ...options }: ServerOptions = {}) {
+    return withDirectory(launchServer({ dataDirectory: directory, env: environment(env), ...options }), directory);
+}
+
+/** The same with exactly these arguments. */
+export function spawnServer(
+    directory: string,
+    args: Array<string>,
+    { env, cwd }: Partial<Pick<ProcessOptions, "env" | "cwd">> = {}
+) {
+    return withDirectory(launchProcess([...serverCommand, ...args], { env: environment(env), cwd }), directory);
 }
 
 export function listen() {
     const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
-    return { port: listener.port, close: () => listener.stop(true) };
-}
-
-export function freePort() {
-    const { port, close } = listen();
-    close();
-    return port;
+    return { port: listener.port, [Symbol.dispose]: () => listener.stop(true) };
 }

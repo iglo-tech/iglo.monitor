@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createPrivateKey, generateKeyPairSync } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { createDataDirectory, freePort, startServer } from "@/../test/integration-test/server-process";
+import { createDataDirectory, startServer } from "@/../test/integration-test/server-process";
 
 const fixtures = path.join(import.meta.dirname, "contracts/fixtures");
 const cert = path.join(fixtures, "stub.crt");
@@ -47,8 +47,8 @@ async function expectHttps(port: number) {
 describe("HTTPS listener", () => {
     test.concurrent("serves HTTPS and WSS with the key and certificate from the arguments", async () => {
         const { directory } = createDataDirectory();
-        const port = freePort();
-        await using server = startServer(directory, port, { args: [`--ssl-key=${key}`, `--ssl-cert=${cert}`] });
+        await using server = startServer(directory, { args: [`--ssl-key=${key}`, `--ssl-cert=${cert}`] });
+        const port = await server.listening();
         await server.waitFor(`https://127.0.0.1:${port}`);
 
         await expectHttps(port);
@@ -56,14 +56,14 @@ describe("HTTPS listener", () => {
 
     test.concurrent("serves HTTPS with an encrypted key and its passphrase from the environment", async () => {
         const { directory } = createDataDirectory();
-        const port = freePort();
-        await using server = startServer(directory, port, {
+        await using server = startServer(directory, {
             env: {
                 IGLO_MONITOR_SSL_KEY: encryptedKey(directory),
                 IGLO_MONITOR_SSL_CERT: cert,
                 IGLO_MONITOR_SSL_KEY_PASSPHRASE: passphrase,
             },
         });
+        const port = await server.listening();
         await server.waitFor(`https://127.0.0.1:${port}`);
 
         await expectHttps(port);
@@ -71,8 +71,7 @@ describe("HTTPS listener", () => {
 
     test.concurrent("serves HTTPS from the generic variables", async () => {
         const { directory } = createDataDirectory();
-        const port = freePort();
-        await using server = startServer(directory, port, {
+        await using server = startServer(directory, {
             env: {
                 IGLO_MONITOR_SSL_KEY: "",
                 IGLO_MONITOR_SSL_CERT: "",
@@ -82,6 +81,7 @@ describe("HTTPS listener", () => {
                 SSL_KEY_PASSPHRASE: passphrase,
             },
         });
+        const port = await server.listening();
         await server.waitFor(`https://127.0.0.1:${port}`);
 
         await expectHttps(port);
@@ -89,10 +89,10 @@ describe("HTTPS listener", () => {
 
     test.concurrent("stays off when the variables are empty", async () => {
         const { directory } = createDataDirectory();
-        const port = freePort();
-        await using server = startServer(directory, port, {
+        await using server = startServer(directory, {
             env: { IGLO_MONITOR_SSL_KEY: "", IGLO_MONITOR_SSL_CERT: "", SSL_KEY: "", SSL_CERT: "" },
         });
+        const port = await server.listening();
         await server.waitFor(`http://127.0.0.1:${port}`);
 
         expect((await fetch(`http://127.0.0.1:${port}/dashboard`)).status).toBe(200);
@@ -103,11 +103,11 @@ describe("HTTPS listener", () => {
         "keeps secrets out of the %s output",
         async (mode) => {
             const { directory } = createDataDirectory();
-            await using server = startServer(directory, freePort(), {
+            await using server = startServer(directory, {
                 args: ["--ssl-key-passphrase=secret-one", "--ssl-key-passphrase", "secret-two"],
                 env: { NODE_ENV: mode, IGLO_MONITOR_SSL_KEY_PASSPHRASE: "secret-three" },
             });
-            await server.waitFor("Listening on");
+            await server.listening();
 
             expect(server.output.text).not.toMatch(/secret-(one|two|three)/);
             if (mode === "development" && !process.env.IGLO_MONITOR_BINARY) {
@@ -119,7 +119,7 @@ describe("HTTPS listener", () => {
 
     test.concurrent("keeps the passphrase out of the output and error.log when it is wrong", async () => {
         const { directory } = createDataDirectory();
-        await using server = startServer(directory, freePort(), {
+        await using server = startServer(directory, {
             args: [`--ssl-key=${encryptedKey(directory)}`, `--ssl-cert=${cert}`, "--ssl-key-passphrase=secret-wrong"],
             env: { NODE_ENV: "development" },
         });
@@ -192,7 +192,7 @@ describe("a server with unusable HTTPS options says why and exits with 1", () =>
         "%s",
         async (_name, createArgs, message) => {
             const { directory } = createDataDirectory();
-            await using server = startServer(directory, freePort(), { args: createArgs(directory) });
+            await using server = startServer(directory, { args: createArgs(directory) });
 
             expect(await server.exit()).toBe(1);
             expect(server.output.text).toContain(message);
