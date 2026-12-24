@@ -47,6 +47,22 @@ test.concurrent.each(["", "json"])(
     40_000
 );
 
+test.concurrent.each(["", "json"])(
+    "the reason of a damaged database ignores that list as well, format %p",
+    async (format) => {
+        const { directory, databasePath } = createDataDirectory();
+        fs.writeFileSync(databasePath, "not a database".repeat(1000));
+        await using server = startServer(directory, {
+            env: { IGLO_MONITOR_LOG_FORMAT: format },
+            hideLog: "error_server",
+        });
+
+        expect(await server.exit()).toBe(1);
+        expect(server.output.text).toContain("Failed to prepare your database: file is not a database");
+    },
+    40_000
+);
+
 test.concurrent("in the JSON format that line is JSON as well", async () => {
     const { directory } = createDataDirectory();
     await using server = startServer(directory, {

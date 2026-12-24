@@ -106,17 +106,16 @@ const main = async () => {
         }
     } catch (e) {
         console.error("Error: " + e.message);
+        process.exitCode = 1;
     }
 
     const opened = store.isOpen();
     await database.dispose();
     rl.close();
 
-    if (!opened) {
-        process.exitCode = 1;
-        return;
+    if (opened) {
+        console.log("Finished.");
     }
-    console.log("Finished.");
 };
 
 /**

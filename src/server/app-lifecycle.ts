@@ -5,7 +5,7 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import type * as ManagedRuntime from "effect/ManagedRuntime";
 import type { Teardown } from "effect/Runtime";
-import { log } from "@/server/logger";
+import { log, writeAlways } from "@/server/logger";
 import { DataDirectoryError } from "@/server/services/data-directory";
 import { ConfigurationError, failWithoutErrorLog } from "@/server/start-failure";
 
@@ -48,7 +48,7 @@ const teardown: Teardown = (exit, onExit) => {
     // The reason of the other ones has been printed.
     const reasons = exit.cause.reasons.filter((reason) => !isConfigurationFailure(reason));
     if (reasons.length > 0) {
-        log.error("server", `Stopped by a failure\n${Cause.pretty(Cause.fromReasons(reasons))}`);
+        writeAlways("server", "error", `Stopped by a failure\n${Cause.pretty(Cause.fromReasons(reasons))}`);
     }
     onExit(1);
 };

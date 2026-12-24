@@ -101,11 +101,13 @@ describe("reset-password", () => {
             expect(output).toContain("Password reset successfully.");
             expect(output).toEndWith("Finished.\n");
             expect(errors).toContain("JWT secret was reset.");
+            // The end of the process would close it too, but without a message if that fails.
+            expect(output).toContain("Database closed");
+            expect(files(directory)).toEqual(["kuma.db"]);
             const { user, jwtSecret } = stored(directory);
             expect(user).toEqual({ ...owner, password: expect.stringMatching(/^\$argon2id\$/) });
             expect(await Bun.password.verify("New-pass1", String(user?.password))).toBe(true);
             expect(jwtSecret).toHaveLength(64);
-            expect(files(directory)).toEqual(["kuma.db"]);
         },
         TIME_LIMIT
     );
@@ -136,16 +138,16 @@ describe("reset-password", () => {
     );
 
     test.concurrent.each([
-        ["a dry run", ["--dry-run", "--new-password=New-pass1"], "Warning: the password might be stored"],
-        ["a weak password in the argument", ["--new-password=weak"], "Error: Password is too weak"],
+        ["a dry run", ["--dry-run", "--new-password=New-pass1"], "Warning: the password might be stored", 0],
+        ["a weak password in the argument", ["--new-password=weak"], "Error: Password is too weak", 1],
     ])(
         "%s changes nothing",
-        async (_name, args, message) => {
+        async (_name, args, message, code) => {
             const directory = createDataDirectory();
 
             const { exitCode, output, errors } = await run("reset-password", directory, args);
 
-            expect(exitCode).toBe(0);
+            expect(exitCode).toBe(code);
             expect(output).toEndWith("Finished.\n");
             expect(errors).toContain(message);
             expect(errors).not.toContain("JWT secret was reset.");
@@ -154,6 +156,27 @@ describe("reset-password", () => {
         TIME_LIMIT
     );
 });
+
+test.concurrent.each([
+    ["reset-password", ["--new-password=New-pass1"], []],
+    ["remove-2fa", [], [["[y/N]", "y"]]],
+] satisfies Array<[string, Array<string>, Array<[string, string]>]>)(
+    "%s ends with 1 and changes nothing while another process holds the write lock",
+    async (script, args, answers) => {
+        const directory = createDataDirectory();
+        using other = new Database(path.join(directory, "kuma.db"));
+        other.run("PRAGMA journal_mode = WAL");
+        other.run("BEGIN IMMEDIATE");
+
+        const { exitCode, errors } = await run(script, directory, args, answers);
+
+        other.run("ROLLBACK");
+        expect(exitCode).toBe(1);
+        expect(errors).toContain("Error: database is locked");
+        expect(stored(directory)).toMatchObject({ user: owner, jwtSecret: "old-secret" });
+    },
+    TIME_LIMIT
+);
 
 describe("remove-2fa", () => {
     test.concurrent.each([
@@ -177,8 +200,9 @@ describe("remove-2fa", () => {
             expect(output).toContain("Found user: admin");
             expect(output.includes("2FA has been removed successfully.")).toBe(user !== owner);
             expect(output).toEndWith("Finished.\n");
-            expect(stored(directory)).toMatchObject({ user, jwtSecret: "old-secret" });
+            expect(output).toContain("Database closed");
             expect(files(directory)).toEqual(["kuma.db"]);
+            expect(stored(directory)).toMatchObject({ user, jwtSecret: "old-secret" });
         },
         TIME_LIMIT
     );
@@ -192,7 +216,7 @@ describe.each(scripts)("%s", (script) => {
             for (const directory of [createDataDirectory({ user: false }), missing]) {
                 const { exitCode, output, errors } = await run(script, directory);
 
-                expect(exitCode).toBe(0);
+                expect(exitCode).toBe(1);
                 expect(errors).toContain("Error: user not found, have you installed?");
                 expect(output).toEndWith("Finished.\n");
                 expect(stored(directory).user).toBeNull();

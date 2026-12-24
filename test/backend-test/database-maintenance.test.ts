@@ -232,6 +232,30 @@ const startDisposable = () => {
 };
 
 describe("while the runtime is being disposed", () => {
+    test(
+        "finishing waits for running work and queued maintenance, and lets nothing else in",
+        async () => {
+            const { gate, steps, operation, dispose, end } = startDisposable();
+            const started = [gate.run(operation), gate.maintain(() => steps.push("queued maintenance"))];
+            await settle();
+            const finished = gate.finish().then(() => steps.push("finished"));
+            const late = Promise.allSettled([
+                gate.run(() => steps.push("late work")),
+                gate.maintain(() => steps.push("late maintenance")),
+            ]);
+            await settle();
+            expect(steps).toEqual(["starts"]);
+
+            end();
+            await finished;
+            await Promise.all(started);
+            await dispose();
+            expect((await late).map(({ status }) => status)).toEqual(["rejected", "rejected"]);
+            expect(steps).toEqual(["starts", "ends", "queued maintenance", "finished", "disposed"]);
+        },
+        TIME_LIMIT
+    );
+
     test.each(["run", "maintain"] as const)(
         "disposal waits for an operation that %p has started",
         async (method) => {

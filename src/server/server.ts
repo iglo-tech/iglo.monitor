@@ -434,6 +434,9 @@ async function shutdownFunction() {
     stopBackgroundJobs(backgroundJobs);
     versionChecker.stop();
 
+    // Requests that run still need the listener for their reply, and maintenance needs the services to recover.
+    await databaseMaintenance.finish();
+
     await cloudflared.stop();
     settings.stopCacheCleaner();
 

@@ -111,8 +111,44 @@ instead, with the variants in alternating order and the baseline twice. The diff
 noise, so the result says itself how far to trust it. An instruction count would be steadier still, but reading it needs
 a permission that our hosts do not give.
 
-Always read the `paced` numbers, with a pause before each call: a server is mostly idle, and an operation then costs
-several times more than in a loop. For the maintenance gate (#403) it was 40 µs instead of 12 µs.
+There are two modes. `dense` calls in a loop. `paced` pauses for 1 ms before each call, as in a server that is mostly
+idle. Read them like this:
+
+- **Compare variants, never single values.** A `paced` value contains the cost of the pause itself: an empty call shows
+  about 14 to 18 µs. Always include an empty call, and subtract it or the baseline.
+- **`paced` also enlarges the difference.** After a pause the caches are cold and other threads of the process run too. A
+  call that takes 1 µs in a loop adds about 4 µs there. So take `dense` as the lower and `paced` as the upper estimate.
+- **A small difference says nothing.** The two baselines differed by 1 to 3 µs in `paced`. Treat a difference of a few
+  µs there as none, and look at `dense`.
+
+For the maintenance gate (#403), the medians were:
+
+| Variant      | `dense` (µs) | `paced` (µs) |
+| ------------ | -----------: | -----------: |
+| Empty call   |          0.2 |           18 |
+| Without gate |          0.9 |           22 |
+| With gate    |         12.9 |           65 |
+| Gate alone   |           12 |     about 40 |
+
+The gate therefore costs between 12 and about 40 µs for each check of a monitor, 0.8% to 2.5% of the about 1,580 µs that a
+check takes.
+
+## The database in a layer (#110)
+
+Compiled binaries, 12 alternating rounds with a database of the current version and no monitors. Before is `ebc36b85`,
+after is the change of #110 shortly before its last corrections. The control is "before" a second time.
+
+| Metric (median)                     | Before    | After     | Paired difference (95% interval) | Control difference |
+| ----------------------------------- | --------- | --------- | -------------------------------- | ------------------ |
+| Executable                          | 217.23 MB | 216.95 MB | −0.28 MB                         | 0                  |
+| Ready                               | 129 ms    | 109 ms    | −23 ms (−68 to −5)               | −25 ms (−62 to −5) |
+| Idle, anonymous memory              | 8.65 MiB  | 8.83 MiB  | +0.13 MiB (+0.10 to +0.19)       | +0.01 MiB          |
+| Idle RSS                            | 59.3 MiB  | 59.4 MiB  | +0.16 MiB (+0.09 to +0.29)       | −0.08 MiB          |
+| Stop, nothing runs (source)         | 2.03 s    | 2.03 s    | none                             | not measured       |
+| Stop, a request runs 4.5 s (source) | 4.51 s    | 4.51 s    | none                             | not measured       |
+
+The host was busy (load about 80), so only the comparison with the control counts: the start takes as long as before. The
+stop was measured in three rounds. Raw data of the start: [startup](database-layer-startup.ndjson).
 
 ## Reproduction
 

@@ -158,7 +158,7 @@ test.concurrent.each(["", "error_server"])(
 
         expect(code).toBe(1);
         expect(errors.match(/no certificate/g)).toHaveLength(1);
-        expect(errors.includes("database is locked")).toBe(hideLog === "");
+        expect(errors).toContain("database is locked");
     },
     20_000
 );

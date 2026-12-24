@@ -21,6 +21,11 @@ export class DatabaseMaintenance extends Context.Service<
          * and before all ordinary work that comes later. Calling it inside `run` or `maintain` waits forever.
          */
         maintain<A, E, R>(maintenance: Effect.Effect<A, E, R>): Effect.Effect<A, E, R>;
+        /**
+         * For the end of the process: lets nothing more in, and ends once everything that has started and all queued
+         * maintenance is done. What comes later waits until the disposal of the services interrupts it.
+         */
+        readonly finish: Effect.Effect<void>;
     }
 >()("iglo.monitor/DatabaseMaintenance") {
     static readonly layer = Layer.effect(
@@ -76,6 +81,7 @@ export class DatabaseMaintenance extends Context.Service<
                             Effect.ensuring(restore(turn.withPermit(Effect.andThen(idle.await, maintenance))), reopen)
                         )
                     ),
+                finish: Effect.andThen(close, Effect.andThen(turn.take(1), idle.await)),
             };
         })
     );
@@ -103,6 +109,10 @@ export class DatabaseMaintenanceCoordinator {
 
     maintain<T>(operation: Operation<T>): Promise<T> {
         return this.#runtime.runPromise(DatabaseMaintenance.use((gate) => gate.maintain(fromOperation(operation))));
+    }
+
+    finish(): Promise<void> {
+        return this.#runtime.runPromise(DatabaseMaintenance.use((gate) => gate.finish));
     }
 
     /** Like `run`, but gives up with null if the signal aborts first. An operation that has started runs to its end. */

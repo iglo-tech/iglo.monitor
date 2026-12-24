@@ -59,6 +59,30 @@ describe("server shutdown", () => {
     );
 });
 
+test("the server no longer listens when it closes the database", async () => {
+    const { directory, databasePath } = createDataDirectory();
+    await using server = startServer(directory);
+    const port = await server.listening();
+    // Holds the end up: the server waits for the write lock to clear the WAL.
+    using other = new Database(databasePath);
+    other.run("BEGIN IMMEDIATE");
+
+    server.child.kill("SIGTERM");
+    await server.waitFor("Closing the database");
+    const connection = await Bun.connect({ hostname: "127.0.0.1", port, socket: { data() {} } }).then(
+        (socket) => {
+            socket.end();
+            return "accepted";
+        },
+        () => "refused"
+    );
+    expect(server.output.text).not.toContain("Database closed");
+    other.run("COMMIT");
+
+    expect(connection).toBe("refused");
+    expect(await server.exit()).toBe(0);
+}, 40_000);
+
 test("a server started with port 0 logs the port that it listens on", async () => {
     const { directory } = createDataDirectory();
     await using server = startServer(directory, { port: 0 });
