@@ -16,8 +16,8 @@ export async function screenshot(testInfo, page) {
 }
 
 /**
- * Waits for what the page shows once the server has checked a password. That is slow on purpose, and much slower on a
- * busy machine, so it does not count against the time limit of the test.
+ * Waits for what the page shows once the server has checked a password, or hashed one or an API key. That is slow on
+ * purpose, and much slower on a busy machine, so it does not count against the time limit of the test.
  * @param {Locator} locator What the page shows then
  * @returns {Promise<void>}
  */
@@ -40,6 +40,40 @@ export async function login(page) {
     await page.getByLabel("Remember me").check();
     await page.getByRole("button", { name: "Log in" }).click();
     await expectAfterPassword(page.getByRole("link", { name: "Add New Monitor" }));
+}
+
+/**
+ * Turns off smooth scrolling. A click can miss its link while the page still moves, and nothing happens then.
+ * @param {Page} page Page
+ * @returns {Promise<void>}
+ */
+export async function stopSmoothScrolling(page) {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+}
+
+/**
+ * Opens the form for a new monitor through the links of the app, without a reload.
+ * @param {Page} page Page
+ * @returns {Promise<void>}
+ */
+export async function openAddFormInApp(page) {
+    await stopSmoothScrolling(page);
+    await page.getByRole("link", { name: "Dashboard" }).first().click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await page.getByRole("link", { name: "Add New Monitor" }).click();
+}
+
+/**
+ * Clicks a link of the details page once that page has slid in. Until then the link moves, and a click can miss it.
+ * @param {Page} page Page
+ * @param {string} name Name of the link, such as Edit or Clone
+ * @returns {Promise<void>}
+ */
+export async function openFromDetails(page, name) {
+    const link = page.getByRole("link", { name, exact: true });
+    await expect(link).toBeVisible();
+    await expect(page.locator(".slide-fade-enter-active")).toHaveCount(0);
+    await link.click();
 }
 
 export async function createManualMonitor(page, name) {
