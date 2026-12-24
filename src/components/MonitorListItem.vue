@@ -81,6 +81,7 @@
 import HeartbeatBar from "@/components/HeartbeatBar.vue";
 import Tag from "@/components/Tag.vue";
 import Uptime from "@/components/Uptime.vue";
+import { withoutHiddenFields } from "@/util/monitor-payload";
 import { getMonitorRelativeURL } from "@/util/monitor-url";
 import { useTheme } from "@/composables/useTheme";
 
@@ -276,7 +277,7 @@ export default {
             const originalParent = draggedMonitor.parent;
 
             // Prepare a full monitor object (clone) and set new parent
-            const monitorToSave = JSON.parse(JSON.stringify(draggedMonitor));
+            const monitorToSave = withoutHiddenFields(JSON.parse(JSON.stringify(draggedMonitor)));
             monitorToSave.parent = this.monitor.id;
 
             // Optimistically update local state so UI updates immediately

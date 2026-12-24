@@ -75,7 +75,8 @@ async function checkReferences(
     if (
         remoteBrowser !== null &&
         remoteBrowser !== undefined &&
-        !(await canUse(store, "remote_browser", remoteBrowser, userID))
+        // A check uses only a browser of the account, so one without an owner is refused here too.
+        !(await store.getCell("SELECT 1 FROM remote_browser WHERE id = ? AND user_id = ?", [remoteBrowser, userID]))
     ) {
         throw new Error("Remote browser not found");
     }
@@ -738,7 +739,15 @@ export function monitorSocketHandler(
         try {
             checkLogin(socket);
 
-            await store.exec("DELETE FROM tag WHERE id = ? ", [tagID]);
+            const deleted = await store.getAll("DELETE FROM tag WHERE id = ? RETURNING id", [tagID]);
+            if (deleted.length === 0) {
+                callback({
+                    ok: false,
+                    msg: "tagNotFound",
+                    msgi18n: true,
+                });
+                return;
+            }
 
             callback({
                 ok: true,
@@ -786,13 +795,16 @@ export function monitorSocketHandler(
             const { userID } = socket;
             await checkMonitorOwner(store, monitorID, userID);
 
-            await store.exec("UPDATE monitor_tag SET value = ? WHERE tag_id = ? AND monitor_id = ?", [
-                value,
-                tagID,
-                monitorID,
-            ]);
+            const changed = await store.getAll(
+                "UPDATE monitor_tag SET value = ? WHERE tag_id = ? AND monitor_id = ? RETURNING id",
+                [value, tagID, monitorID]
+            );
 
+            // Also after a refusal, because the client that asked still shows the tag.
             await server.sendUpdateMonitorIntoList({ userID }, monitorID);
+            if (changed.length === 0) {
+                throw new Error("The monitor does not have this tag.");
+            }
 
             callback({
                 ok: true,
@@ -813,13 +825,16 @@ export function monitorSocketHandler(
             const { userID } = socket;
             await checkMonitorOwner(store, monitorID, userID);
 
-            await store.exec("DELETE FROM monitor_tag WHERE tag_id = ? AND monitor_id = ? AND value = ?", [
-                tagID,
-                monitorID,
-                value,
-            ]);
+            const deleted = await store.getAll(
+                "DELETE FROM monitor_tag WHERE tag_id = ? AND monitor_id = ? AND value IS ? RETURNING id",
+                [tagID, monitorID, value]
+            );
 
+            // Also after a refusal, because the client that asked still shows the tag.
             await server.sendUpdateMonitorIntoList({ userID }, monitorID);
+            if (deleted.length === 0) {
+                throw new Error("The monitor does not have this tag.");
+            }
 
             callback({
                 ok: true,
