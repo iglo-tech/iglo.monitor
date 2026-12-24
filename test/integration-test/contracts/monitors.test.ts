@@ -323,6 +323,18 @@ describe("monitor lifecycle", () => {
         expect(countMonitors()).toEqual(before);
     });
 
+    test("a missing or deleted monitor is not found", async () => {
+        const id = await add({ name: "gone" });
+        expect(await client.request("deleteMonitor", id, false)).toEqual(deleted);
+        for (const missing of [id, 999_999]) {
+            expect(await client.request("getMonitor", missing)).toEqual({
+                ok: false,
+                msg: "monitorNotFound",
+                msgi18n: true,
+            });
+        }
+    });
+
     test("a monitor is not stored if its notification is gone", async () => {
         const name = "Partial";
         expect(

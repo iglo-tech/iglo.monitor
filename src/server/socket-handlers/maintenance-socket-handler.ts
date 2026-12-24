@@ -290,7 +290,12 @@ export const maintenanceSocketHandler = (socket, store, server) => {
 
             log.debug("maintenance", `Get Maintenance: ${maintenanceID} User ID: ${socket.userID}`);
 
-            let model = getOwnedMaintenance(server, maintenanceID, socket.userID);
+            // The page shows this answer in place of its form, so it is translated.
+            const model = server.getMaintenance(maintenanceID);
+            if (!model || model.user_id !== socket.userID) {
+                callback({ ok: false, msg: "maintenanceNotFound", msgi18n: true });
+                return;
+            }
 
             callback({
                 ok: true,
