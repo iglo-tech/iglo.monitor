@@ -32,9 +32,14 @@ export class DatabaseMaintenance extends Context.Service<
             let working = 0;
             let queued = 0;
 
-            const enter = Effect.sync(() => {
+            // One step, because the scheduler may let maintenance close the gate between two.
+            const tryEnter = Effect.sync(() => {
+                if (!gate.isOpen()) {
+                    return false;
+                }
                 working += 1;
                 idle.closeUnsafe();
+                return true;
             });
             const leave = Effect.sync(() => {
                 working -= 1;
@@ -58,10 +63,9 @@ export class DatabaseMaintenance extends Context.Service<
                     Effect.uninterruptibleMask((restore) =>
                         Effect.gen(function* () {
                             // Maintenance may close the gate again before this fiber gets its turn.
-                            while (!gate.isOpen()) {
+                            while (!(yield* tryEnter)) {
                                 yield* restore(gate.await);
                             }
-                            yield* enter;
                             return yield* Effect.ensuring(restore(work), leave);
                         })
                     ),
@@ -101,11 +105,17 @@ export class DatabaseMaintenanceCoordinator {
     /** Like `run`, but gives up with null if the signal aborts first. An operation that has started runs to its end. */
     runUnlessAborted<T>(signal: AbortSignal, operation: Operation<T>): Promise<T | null> {
         let outcome: Exit.Exit<T | null> = Exit.succeed(null);
-        const work = Effect.map(Effect.exit(fromOperation(operation)), (exit) => {
+        // Checked again in the step that starts the operation, because the signal may abort just before it.
+        const start = () => (signal.aborted ? null : operation());
+        const work = Effect.map(Effect.exit(fromOperation(start)), (exit) => {
             outcome = exit;
         });
         const aborted = Effect.callback<void>((resume) => {
             const abort = () => resume(Effect.void);
+            if (signal.aborted) {
+                abort();
+                return Effect.void;
+            }
             signal.addEventListener("abort", abort);
             return Effect.sync(() => signal.removeEventListener("abort", abort));
         });
@@ -115,7 +125,7 @@ export class DatabaseMaintenanceCoordinator {
         );
         return this.#runtime.runPromise(
             Effect.andThen(
-                Effect.suspend(() => (signal.aborted ? Effect.void : run)),
+                run,
                 Effect.suspend(() => outcome)
             )
         );

@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import { DatabaseMaintenance } from "@/server/database-maintenance";
-import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
+import { MaxOpsBeforeYield } from "effect/Scheduler";
+import { DatabaseMaintenance, DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { makeMaintenanceGate } from "../maintenance-gate";
 
 const TIME_LIMIT = 5000;
@@ -88,6 +90,27 @@ describe("the gate for Promise code", () => {
             expect(await failed).toBe(failure);
             await cleanup;
             expect(steps).toEqual(["work starts", "cleanup"]);
+        },
+        TIME_LIMIT
+    );
+
+    test(
+        "work that is let in stops again if the work before it starts new maintenance",
+        async () => {
+            const [first, second] = [held("first cleanup"), held("second cleanup")];
+            const results = [gate.maintain(first.operation)];
+            const starter = gate.run(() => {
+                steps.push("starter");
+                results.push(gate.maintain(second.operation));
+            });
+            results.push(gate.run(() => steps.push("next").toString()));
+            first.end();
+            await starter;
+            await settle();
+            expect(steps).toEqual(["first cleanup starts", "first cleanup ends", "starter", "second cleanup starts"]);
+            second.end();
+            await Promise.all(results);
+            expect(steps.slice(4)).toEqual(["second cleanup ends", "next"]);
         },
         TIME_LIMIT
     );
@@ -190,4 +213,79 @@ describe("the gate for Effect code", () => {
         },
         TIME_LIMIT
     );
+});
+
+const after = (turns: number) => Effect.repeat(Effect.yieldNow, { times: turns });
+
+describe("when the scheduler lets others run after every step", () => {
+    const start = Effect.forkChild({ startImmediately: true });
+    // Every step at which the other caller can come in.
+    const offsets = Array.from({ length: 25 }, (_, index) => index);
+    const stepped = Effect.provideService(MaxOpsBeforeYield, 1);
+
+    test.each([
+        ["ordinary work", true, false],
+        ["maintenance", false, true],
+        ["both", true, true],
+    ])(
+        "of %s, the two never overlap",
+        async (_name, isWorkStepped, isMaintenanceStepped) => {
+            const overlaps = await Effect.runPromise(
+                Effect.gen(function* () {
+                    const gate = yield* DatabaseMaintenance;
+                    const active = new Set<string>();
+                    const found: Array<string> = [];
+                    const visit = (name: string, others: Array<string>) =>
+                        Effect.gen(function* () {
+                            found.push(...others.flatMap((other) => (active.has(other) ? [`${name}, ${other}`] : [])));
+                            active.add(name);
+                            // Long enough for the other side to take its remaining steps.
+                            yield* after(30);
+                            active.delete(name);
+                        });
+                    const work = (name: string) => {
+                        const run = gate.run(visit(name, ["cleanup", "second cleanup"]));
+                        return isWorkStepped ? stepped(run) : run;
+                    };
+                    const maintain = (name: string, other: string) => {
+                        const run = gate.maintain(visit(name, ["work", "later work", other]));
+                        return isMaintenanceStepped ? stepped(run) : run;
+                    };
+                    for (const offset of offsets) {
+                        const fibers = [
+                            yield* start(work("work")),
+                            yield* start(Effect.andThen(after(offset), maintain("cleanup", "second cleanup"))),
+                            yield* start(Effect.andThen(after(offset * 2), maintain("second cleanup", "cleanup"))),
+                            yield* start(Effect.andThen(after(20), work("later work"))),
+                        ];
+                        yield* Effect.forEach(fibers, Fiber.join);
+                    }
+                    return found;
+                }).pipe(Effect.provide(DatabaseMaintenance.layer))
+            );
+            expect(overlaps).toEqual([]);
+        },
+        60_000
+    );
+
+    test("an operation does not start once its signal has aborted", async () => {
+        const runtime = ManagedRuntime.make(
+            Layer.merge(DatabaseMaintenance.layer, Layer.succeed(MaxOpsBeforeYield, 1))
+        );
+        const gate = new DatabaseMaintenanceCoordinator(runtime);
+        const outcomes = new Set<string>();
+        for (const offset of offsets) {
+            const controller = new AbortController();
+            const result = gate.runUnlessAborted(controller.signal, () =>
+                controller.signal.aborted ? "too late" : "in time"
+            );
+            for (let turn = 0; turn < offset; turn++) {
+                await new Promise(setImmediate);
+            }
+            controller.abort();
+            outcomes.add(String(await result));
+        }
+        await runtime.dispose();
+        expect([...outcomes].sort()).toEqual(["in time", "null"]);
+    }, 60_000);
 });
