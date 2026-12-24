@@ -1,5 +1,6 @@
 import { monitorPropertyColumns } from "@/db/schema/column-metadata";
 import { describeJsonSettings } from "@/server/monitor-json-settings";
+import { normalizeRowForStore } from "@/server/sqlite-model-hydration";
 import type { ModelRow } from "@/server/sqlite-model-hydration";
 
 /**
@@ -153,11 +154,25 @@ export function applyEdit(monitor: ModelRow, sent: ModelRow): Array<string> {
 }
 
 /**
+ * The columns to save: those of the sent fields, and those that the server has changed itself, for example because the
+ * new type allows only whole seconds. `previous` is the monitor before the edit.
+ */
+export function findChange(monitor: ModelRow, previous: ModelRow, sentColumns: Array<string>) {
+    const before = normalizeRowForStore("monitor", previous);
+    const after = normalizeRowForStore("monitor", monitor);
+    const sent = new Set(sentColumns);
+    return Object.fromEntries(
+        Object.entries(after).filter(([column, value]) => sent.has(column) || value !== before[column])
+    );
+}
+
+/**
  * The complete monitor as its checks against other rows need it. A Docker host or remote browser that was left out
  * counts only if the type uses it, because the user could not see and correct it otherwise. The group and the
- * notifications count only if they were sent, because they stay as they are.
+ * notifications count only if they were sent, because they stay as they are. So does a proxy that is sent unchanged: the
+ * form sends it for every type, but shows it only for those that use it, which check it again.
  */
-export function describeEdited(monitor: ModelRow, sent: ModelRow) {
+export function describeEdited(monitor: ModelRow, sent: ModelRow, previous: ModelRow) {
     const reference = (field: string, type: string) =>
         sent[field] === undefined && monitor.type !== type ? undefined : monitor[field];
     return {
@@ -166,6 +181,7 @@ export function describeEdited(monitor: ModelRow, sent: ModelRow) {
         ignoreTls: monitor.ignore_tls,
         // Not the value to store, which is null for anything but a number.
         proxyId: sent.proxyId === undefined ? monitor.proxy_id : sent.proxyId,
+        newProxyId: sent.proxyId === previous.proxy_id ? undefined : sent.proxyId,
         rabbitmqNodes: describeJsonSettings(monitor).value("rabbitmqNodes"),
         docker_host: reference("docker_host", "docker"),
         remote_browser: reference("remote_browser", "real-browser"),

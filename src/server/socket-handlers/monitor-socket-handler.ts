@@ -10,7 +10,7 @@ import Monitor from "@/server/model/monitor";
 import { saveMonitor } from "@/server/monitor-tree";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { checkLogin } from "@/server/socket-auth";
-import { applyEdit, describeEdited } from "@/server/monitor-edit";
+import { applyEdit, describeEdited, findChange } from "@/server/monitor-edit";
 import { checkJsonSettings } from "@/server/monitor-json-settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { Settings } from "@/server/settings";
@@ -49,6 +49,7 @@ const REQUIRED_FIELDS = namesOf(
     new Set([
         "method",
         "mqtt_check_type",
+        "name",
         "packet_size",
         "ping_count",
         "ping_per_request_timeout",
@@ -65,6 +66,13 @@ function validateRequiredFields(monitor: MonitorPayload, required: Array<string>
     // Status codes have one name for clients. An edit would leave out this one without a word.
     if (monitor.accepted_statuscodes === undefined && monitor.accepted_statuscodes_json !== undefined) {
         throw new Error("accepted_statuscodes_json is not accepted, send a list as accepted_statuscodes");
+    }
+}
+
+/** Without a type, a monitor cannot be checked, and a group would lose its monitors. */
+function validateType(type: unknown): void {
+    if (typeof type !== "string" || type.trim() === "") {
+        throw new Error("type must not be empty");
     }
 }
 
@@ -116,7 +124,7 @@ async function checkReferences(
     userID: number | null,
     monitorID: number | null
 ) {
-    const { docker_host: dockerHost, parent, remote_browser: remoteBrowser } = monitor;
+    const { docker_host: dockerHost, parent, remote_browser: remoteBrowser, newProxyId } = monitor;
     if (dockerHost !== null && dockerHost !== undefined && !(await canUse(store, "docker_host", dockerHost, userID))) {
         throw new Error("docker host not found");
     }
@@ -127,6 +135,13 @@ async function checkReferences(
         !(await store.getCell("SELECT 1 FROM remote_browser WHERE id = ? AND user_id = ?", [remoteBrowser, userID]))
     ) {
         throw new Error("Remote browser not found");
+    }
+    if (
+        newProxyId !== null &&
+        newProxyId !== undefined &&
+        !(Number.isInteger(newProxyId) && (await canUse(store, "proxy", newProxyId, userID)))
+    ) {
+        throw new Error("Assigned proxy is unavailable for this monitor");
     }
     if (parent !== null && parent !== undefined && !(await canUse(store, "monitor", parent, userID))) {
         throw new Error("Invalid Monitor Group");
@@ -218,7 +233,8 @@ export function monitorSocketHandler(
         try {
             checkLogin(socket);
             validateMonitorUrl(monitor);
-            await checkReferences(store, monitor, userID, null);
+            validateType(monitor.type);
+            await checkReferences(store, { ...monitor, newProxyId: monitor.proxyId }, userID, null);
             await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
             let model = store.createModel("monitor") as StoredModel<Monitor>;
 
@@ -271,7 +287,12 @@ export function monitorSocketHandler(
 
             await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
                 // Again, because something may be gone since the first check.
-                await checkReferences(transaction, { ...monitor, notificationIDList }, userID, null);
+                await checkReferences(
+                    transaction,
+                    { ...monitor, notificationIDList, newProxyId: monitor.proxyId },
+                    userID,
+                    null
+                );
                 await transaction.saveModel(model);
                 await updateMonitorNotification(transaction, model.id, notificationIDList);
             });
@@ -316,13 +337,16 @@ export function monitorSocketHandler(
                 if (model === null || model.user_id !== userID) {
                     throw new Error("You do not own this monitor.");
                 }
+                if (monitor.type !== undefined) {
+                    validateType(monitor.type);
+                }
                 validateRequiredFields(monitor, REQUIRED_FIELDS);
                 validateOnOffFields(monitor, ON_OFF_FIELDS);
 
                 const previous = model.export();
                 const columns = applyEdit(model, monitor);
                 const { parent, notificationIDList } = monitor;
-                const edited = { ...describeEdited(model, monitor), parent, notificationIDList };
+                const edited = { ...describeEdited(model, monitor, previous), parent, notificationIDList };
                 validateMonitorUrl(edited);
                 await checkReferences(store, edited, userID, monitorID);
                 await resolveCoreHttpProxy(store, edited.type, edited.proxyId, userID, edited.ignoreTls);
@@ -337,7 +361,7 @@ export function monitorSocketHandler(
                     // Again, because something may be gone since the first check.
                     await checkReferences(transaction, edited, userID, monitorID);
                     const change = transaction.createModel("monitor");
-                    change.import({ id: monitorID, ...Object.fromEntries(columns.map((name) => [name, model[name]])) });
+                    change.import({ id: monitorID, ...findChange(model.export(), previous, columns) });
                     await transaction.saveModel(change);
                     if (removeGroupChildren) {
                         await Monitor.unlinkAllChildren(transaction, monitorID);

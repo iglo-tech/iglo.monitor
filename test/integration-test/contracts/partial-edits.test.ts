@@ -95,6 +95,7 @@ test("null clears a field or is refused by name, and changes nothing else", asyn
         expect(row(id)).toEqual(before);
     }
     const required = [
+        "name",
         "wsSubprotocol",
         "method",
         "packetSize",
@@ -105,6 +106,7 @@ test("null clears a field or is refused by name, and changes nothing else", asyn
     ];
     expect(refusals).toEqual({
         ...Object.fromEntries(required.map((field) => [field, `${field} must not be null`])),
+        type: "type must not be empty",
         url: "Monitor URL must use HTTP or HTTPS",
         accepted_statuscodes: "accepted_statuscodes must be a list",
         interval: "Interval must be an integer between 1 and 2073600 seconds",
@@ -216,4 +218,55 @@ test("a password that is left out stays, and no reply tells its value", async ()
         expect(JSON.stringify(reply)).not.toContain("secret");
     }
     expect(row(id)).toMatchObject({ name: "Renamed", basic_auth_pass: "secret-basic" });
+});
+
+test("a monitor always has a type", async () => {
+    const group = await add({ type: "group" });
+    const child = await add({ parent: group });
+    const { type: _, ...untyped } = monitorPayload();
+    const count = server.query("SELECT id FROM monitor").length;
+    expect(await client.request("add", untyped)).toEqual(refused("type must not be empty"));
+    for (const type of [null, "", " ", 1]) {
+        expect(await edit(group, { type })).toEqual(refused("type must not be empty"));
+        expect(await client.request("add", { ...untyped, type })).toEqual(refused("type must not be empty"));
+    }
+    expect(server.query("SELECT id FROM monitor")).toHaveLength(count);
+    expect([row(group).type, row(child).parent]).toEqual(["group", group]);
+});
+
+test("a monitor cannot be saved with null as its name", async () => {
+    const id = await add({ name: "Named" });
+    const noName = refused("name must not be null");
+    expect(await edit(id, { name: null })).toEqual(noName);
+    expect(await client.request("add", monitorPayload({ name: null }))).toEqual(noName);
+    expect(row(id).name).toBe("Named");
+});
+
+test("a proxy has to belong to the account, also for a type that does not use it", async () => {
+    const unavailable = refused("Assigned proxy is unavailable for this monitor");
+    write("INSERT INTO user (id, username) VALUES (77, 'other')");
+    write("INSERT INTO proxy (id, user_id, protocol, host, port, auth) VALUES (77, 77, 'http', 'other.test', 80, 0)");
+    const id = await add({ proxyId: 1 });
+    for (const proxyId of [77, 999, "1", "77"]) {
+        expect(await edit(id, { proxyId })).toEqual(unavailable);
+        expect(await client.request("add", monitorPayload({ type: "manual", active: false, proxyId }))).toEqual(
+            unavailable
+        );
+    }
+    expect(row(id).proxy_id).toBe(1);
+
+    // The form sends a stored proxy without showing it. It must not block the edit, but no request may use it.
+    write(`UPDATE monitor SET proxy_id = 77 WHERE id = ${id}`);
+    expect(await edit(id, { name: "Renamed", proxyId: 77 })).toEqual(saved(id));
+    expect(await edit(id, { type: "http", url: "https://monitored.test" })).toEqual(unavailable);
+});
+
+test("a value that the server changes for a new type is saved without being sent", async () => {
+    const id = await add({ timeout: 20.4, retryInterval: 90 });
+    write(
+        "CREATE TRIGGER no_retry BEFORE UPDATE OF retry_interval ON monitor BEGIN SELECT RAISE(ABORT, 'written'); END"
+    );
+    expect(await edit(id, { type: "ping" })).toEqual(saved(id));
+    expect(row(id)).toMatchObject({ type: "ping", timeout: 20, retry_interval: 90 });
+    write("DROP TRIGGER no_retry");
 });
