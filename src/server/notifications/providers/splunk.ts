@@ -1,0 +1,39 @@
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { UP } from "@/constants";
+import { targetOf } from "@/server/notifications/message";
+import { OutgoingHttp } from "@/server/notifications/outgoing-http";
+import { anySetting, defineProvider } from "@/server/notifications/provider";
+
+const Settings = Schema.Struct({
+    splunkRestURL: anySetting,
+    splunkSeverity: anySetting,
+    splunkAutoResolve: anySetting,
+    pagerdutyIntegrationKey: anySetting,
+});
+
+export default defineProvider(
+    "Splunk",
+    Settings,
+    Effect.fnUntraced(function* (settings, { text, monitor, heartbeat }) {
+        const http = yield* OutgoingHttp;
+        const isUp = heartbeat?.status === UP;
+        if (isUp && settings.splunkAutoResolve === "0") {
+            return "No action required";
+        }
+        const title = heartbeat ? `iglo.monitor Monitor ${isUp ? "✅ Up" : "🔴 Down"}` : "iglo.monitor Alert";
+        const target = monitor ? targetOf(monitor) : "iglo.monitor Test Button";
+        const { statusText } = yield* http.post(
+            settings.splunkRestURL,
+            {
+                message_type: isUp ? settings.splunkAutoResolve : settings.splunkSeverity,
+                state_message: `[${title}] [${target}] ${heartbeat ? heartbeat.msg : text}`,
+                entity_display_name: `iglo.monitor Alert: ${monitor?.name}`,
+                routing_key: settings.pagerdutyIntegrationKey,
+                entity_id: `iglo.monitor/${monitor?.id}`,
+            },
+            { headers: { "Content-Type": "application/json" } }
+        );
+        return `Splunk notification succeed: ${statusText}`;
+    })
+);

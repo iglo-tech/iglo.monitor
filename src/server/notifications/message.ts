@@ -19,6 +19,7 @@ export interface MonitorDetails {
 
 /** What `Heartbeat.toJSON` returns, with the time in the time zone of the server. */
 export interface HeartbeatDetails {
+    readonly monitorID?: number | string;
     readonly status: number;
     readonly msg?: string | null;
     readonly ping?: number | null;
@@ -71,6 +72,14 @@ export function addressOf(monitor: MonitorDetails | null) {
                 ? ""
                 : monitor.url;
     }
+}
+
+/** The host that a monitor checks, or its address if it has none. */
+export function targetOf({ type, hostname, port, url }: MonitorDetails) {
+    if (type === "port") {
+        return port ? `${hostname}:${port}` : hostname;
+    }
+    return hostname ?? url;
 }
 
 /** A title for a service that shows the text of the message below it. */
