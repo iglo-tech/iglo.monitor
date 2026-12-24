@@ -490,20 +490,14 @@ test("Teltonika accepts a certificate that is not trusted only if it has to", as
         strict.server.outbound.respond = answer ?? defaultAnswer;
         const sendWith = (teltonikaUnsafeTls: boolean) =>
             strict.client.request("testNotification", notificationOf("Teltonika", { ...config, teltonikaUnsafeTls }));
-        const answers = { strict: await sendWith(false), ignored: await sendWith(true) };
+        const refused = await sendWith(false);
+        const ignored = await sendWith(true);
         expect(strict.server.outbound.requests).toHaveLength(2);
-        expect(answers).toMatchInlineSnapshot(`
-          {
-            "ignored": {
-              "msg": "Sent Successfully.",
-              "ok": true,
-            },
-            "strict": {
-              "msg": "self signed certificate (code=DEPTH_ZERO_SELF_SIGNED_CERT) - cause: self signed certificate",
-              "ok": false,
-            },
-          }
-        `);
+        expect(ignored).toEqual({ ok: true, msg: "Sent Successfully." });
+        // The Bun version in the compiled binary gives the error no cause.
+        const message = "self signed certificate (code=DEPTH_ZERO_SELF_SIGNED_CERT)";
+        expect(refused).toMatchObject({ ok: false });
+        expect([message, `${message} - cause: self signed certificate`]).toContain(string(record(refused).msg));
     });
 });
 
