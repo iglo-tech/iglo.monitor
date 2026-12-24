@@ -166,9 +166,70 @@ const rename = Effect.fn("Things.rename")(function* (id: number, name: string) {
 - `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` and `RELEASE` are refused inside.
 - **Large writes:** timers, heartbeats and sockets stall until a transaction ends, and transactions one after another give
   them no turn either. Split the work into batches of bounded size, with `yield* Effect.yieldNow` between them.
-- **Models:** SQL written by hand skips `normalizeRowForStore` and `filterStoreRow`, which `saveModel` applies. A
+- **Models:** SQL written by hand skips `normalizeRowForStore` and the check of the column names, which `saveModel` applies. A
   conversion has to keep that mapping of names and values. `saveModel` also leaves out a column that the table has but
   the application does not know, so write only the columns you change.
+
+### Repositories
+
+A repository is the service that owns the SQL of one table, or of a table with its links. It lives in
+`src/server/repositories/`. [`proxies.ts`](../src/server/repositories/proxies.ts) is the pattern to copy, with
+[its tests](../test/backend-test/repositories.test.ts).
+
+- **Name:** the thing in one row, then `Repository`: `DockerHostRepository`. Plain names such as `Notifications` are for
+  the services that do something with it.
+- **Shape:** one service per table with methods named after what the user does (`list`, `add`, `change`, `delete`), built
+  on `Sqlite`. Every method that touches the rows of an account takes the account. "Not found" is a tagged error, also for
+  a row of another account. Add the layer to `repositories` in `app-runtime.ts`.
+- **Name the columns,** in every read and write. A table can have columns that the application does not know, because
+  another program added them. They must not get into a list, and a change must leave their values alone. Never use
+  `SELECT *`, and update only the columns that the method changes.
+- **Read with [`storedTable`](../src/server/repositories/stored-table.ts).** It checks only `id` and decodes each row on
+  its own. A row without a readable ID is logged and left out, and never breaks the list. Every other value is `unknown`
+  and stays visible as it is stored, so that the user can find and repair it. Do not write this rule again for a table,
+  and do not turn an odd value into a default there. Code that needs a value checks it where it uses it, and its message
+  names the row and the column.
+- **Write with `sqlite.query`** if the method needs an answer: the ID of a new row, or whether a row was there. `getAll`
+  has no rows if a table does not exist, so a write through it can report "not found" and hide the real error. `query`
+  fails instead. It also undoes the write if the returned rows do not match their schema, so that a method never reports a
+  failure for something that is stored.
+- **Ask for `RETURNING 1 AS found`, not for the ID,** if the method only needs to know that there was a row. `findsRow` in
+  `stored-table.ts` does that. The ID of an imported row can be too large for JavaScript. One statement that checks the
+  account and writes is better than a read before the write.
+- **Input:** the fields of a client are `unknown` until #114 decodes them in the handler. SQLite refuses what it cannot
+  store.
+
+**Taking part in the transaction of a caller** needs no code. A method called inside `sqlite.transaction` uses that
+transaction, because the fiber carries it:
+
+```ts
+yield *
+    sqlite.transaction(
+        Effect.gen(function* () {
+            const id = yield* hosts.add(input, userID);
+            yield* history.add(id, "created");
+        })
+    );
+```
+
+For that to work, a repository keeps these rules:
+
+- **It does not wait** for anything but its own statements: no network, no file, no hash, no `Promise`. The caller does
+  that before the transaction, or passes in the result, as with the hash of an API key.
+- **It does not announce anything.** Sockets, running monitors and logs of success belong to the caller, after the
+  transaction. If memory has to change in one step with the rows, the owner of that memory uses `sqlite.afterCommit`
+  inside. It waits for the commit of the outermost transaction, so a method need not know whether it has a caller with one.
+- **A method with several writes opens its own transaction.** Inside another one that is a savepoint. If the caller
+  handles the error and goes on, only the writes of this method are undone.
+- **It lets errors pass.** A tagged error or a `SqliteError` that leaves the transaction undoes all of it. If the caller
+  catches it inside, the transaction goes on and commits the rest.
+- **A value read before the transaction may be old.** Read again inside what the decision depends on.
+
+Socket handlers that are not rewritten yet get the runtime and call `runtime.runPromise(DockerHostRepository.use(...))`. The error
+that rejects has the message that the client gets. The checks of the monitors cannot reach the services before #113 and
+read these tables with SQL of their own, also with named columns.
+
+### Code that is not rewritten
 
 Modules that still use `store.begin()` keep their own rules: every call that does not go through that transaction object
 waits until it ends, so code between `begin()` and `commit()` must not call an Effect service, nor anything else that uses

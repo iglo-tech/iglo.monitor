@@ -12,6 +12,7 @@ import { NotificationProviderRegistry } from "@/server/notification-provider-reg
 import passwordHash from "@/server/password-hash";
 import { KeyedRateLimiter } from "@/server/rate-limiter";
 import { dataPathsIn } from "@/server/services/data-directory";
+import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { authSocketHandler, clearTwoFAState } from "@/server/socket-handlers/auth-socket-handler";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
@@ -75,6 +76,7 @@ export async function createSocketHandlers() {
     }
 
     const settings = makeSettings(store);
+    const repositories = makeRepositories(store);
     const jwtSecret = "test-secret";
     const dataPaths = dataPathsIn(directory);
     const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPaths);
@@ -93,6 +95,7 @@ export async function createSocketHandlers() {
         authSocketHandler(
             socket,
             store,
+            repositories,
             {
                 jwtSecret,
                 monitorTypeList: {},
@@ -111,6 +114,7 @@ export async function createSocketHandlers() {
         settingsSocketHandler(
             socket,
             store,
+            repositories,
             server,
             realtime,
             settings,
@@ -156,6 +160,7 @@ export async function createSocketHandlers() {
     return {
         store,
         settings,
+        repositories,
         server,
         realtime,
         heartbeatData,
@@ -163,6 +168,7 @@ export async function createSocketHandlers() {
         connect,
         async dispose() {
             await settings.dispose();
+            await repositories.dispose();
             await store.close();
             fs.rmSync(directory, { recursive: true, force: true });
         },
