@@ -288,7 +288,6 @@ const recorded = {
             evolutionRecipient: "100",
         },
     },
-    // Bug #242: the times are off by the offset of the server, which runs in Asia/Tokyo here.
     fluxer: { config: { fluxerWebhookUrl: "https://fluxer.test/hook", fluxerUsername: "Monitor" } },
     gorush: {
         config: {

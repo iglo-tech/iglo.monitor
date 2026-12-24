@@ -1220,7 +1220,7 @@ class Monitor extends SQLiteModel {
             const supportInfo = await DomainExpiry.checkSupport(monitor, settings);
             const domain = await DomainExpiry.findByDomainNameOrCreate(supportInfo.domain, store);
             if (domain?.expiry) {
-                io.to(userID).emit("domainInfo", monitorID, domain.daysRemaining, new Date(domain.expiry));
+                io.to(userID).emit("domainInfo", monitorID, domain.daysRemaining, dayjs.utc(domain.expiry).toDate());
             }
         } catch (e) {}
     }
