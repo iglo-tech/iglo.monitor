@@ -26,7 +26,7 @@ type MonitorAck = (result: Record<string, unknown>) => void;
 type MonitorPayload = Record<string, unknown> & {
     type: string;
     parent: number | null;
-    accepted_statuscodes?: string[];
+    accepted_statuscodes?: Array<unknown>;
     notificationIDList?: Record<string, unknown>;
 };
 
@@ -34,6 +34,34 @@ type MonitorAction = (userID: number | null, monitorID: number) => Promise<void>
 
 /** The store or a transaction. */
 type Reader = Pick<SQLiteStore, "getCell">;
+
+/** Fields that must have a value and that no other check refuses. Left out, they keep the default or stored value. */
+const REQUIRED_FIELDS = [
+    "method",
+    "packetSize",
+    "mqttCheckType",
+    "wsSubprotocol",
+    "ping_count",
+    "ping_per_request_timeout",
+    "screenshot_delay",
+];
+
+function validateRequiredFields(monitor: MonitorPayload, required: Array<string>): void {
+    const missing = required.find((field) => monitor[field] === null);
+    if (missing !== undefined) {
+        throw new Error(`${missing} must not be null`);
+    }
+    const { accepted_statuscodes: codes } = monitor;
+    if (codes === undefined) {
+        return;
+    }
+    if (!Array.isArray(codes)) {
+        throw new Error("accepted_statuscodes must be a list");
+    }
+    if (!codes.every((code) => typeof code === "string")) {
+        throw new Error("Accepted status codes are not all strings");
+    }
+}
 
 const HTTP_URL_MONITOR_TYPES = new Set(["http", "keyword", "json-query"]);
 
@@ -180,12 +208,12 @@ export function monitorSocketHandler(
             let notificationIDList = monitor.notificationIDList;
             delete monitor.notificationIDList;
 
-            // Ensure status code ranges are strings
-            if (!monitor.accepted_statuscodes!.every((code) => typeof code === "string")) {
-                throw new Error("Accepted status codes are not all strings");
+            // An edit ignores the last two.
+            validateRequiredFields(monitor, [...REQUIRED_FIELDS, "active", "created_date"]);
+            if (monitor.accepted_statuscodes !== undefined) {
+                monitor.accepted_statuscodes_json = JSON.stringify(monitor.accepted_statuscodes);
+                delete monitor.accepted_statuscodes;
             }
-            monitor.accepted_statuscodes_json = JSON.stringify(monitor.accepted_statuscodes);
-            delete monitor.accepted_statuscodes;
 
             // A new monitor gets its own ID. Saving it with an ID would overwrite that monitor.
             delete monitor.id;
@@ -193,7 +221,7 @@ export function monitorSocketHandler(
             monitor.kafkaProducerBrokers = JSON.stringify(monitor.kafkaProducerBrokers);
             monitor.kafkaProducerSaslOptions = JSON.stringify(monitor.kafkaProducerSaslOptions);
 
-            monitor.conditions = JSON.stringify(monitor.conditions);
+            monitor.conditions = JSON.stringify(monitor.conditions ?? []);
 
             monitor.rabbitmqNodes = JSON.stringify(monitor.rabbitmqNodes);
 
@@ -279,10 +307,7 @@ export function monitorSocketHandler(
                     removeGroupChildren = true;
                 }
 
-                // Ensure status code ranges are strings
-                if (!monitor.accepted_statuscodes!.every((code) => typeof code === "string")) {
-                    throw new Error("Accepted status codes are not all strings");
-                }
+                validateRequiredFields(monitor, REQUIRED_FIELDS);
 
                 model.name = monitor.name;
                 model.description = monitor.description;
@@ -292,7 +317,7 @@ export function monitorSocketHandler(
                 model.url = monitor.url;
                 model.wsIgnoreSecWebsocketAcceptHeader = monitor.wsIgnoreSecWebsocketAcceptHeader;
                 model.wsSubprotocol = monitor.wsSubprotocol;
-                model.method = monitor.method;
+                model.method = monitor.method ?? model.method;
                 model.body = monitor.body;
                 model.ipFamily = monitor.ipFamily;
                 model.headers = monitor.headers;
@@ -326,7 +351,9 @@ export function monitorSocketHandler(
                 model.upsideDown = monitor.upsideDown;
                 model.packetSize = monitor.packetSize;
                 model.maxredirects = monitor.maxredirects;
-                model.accepted_statuscodes_json = JSON.stringify(monitor.accepted_statuscodes);
+                if (monitor.accepted_statuscodes !== undefined) {
+                    model.accepted_statuscodes_json = JSON.stringify(monitor.accepted_statuscodes);
+                }
                 model.save_response = monitor.saveResponse;
                 model.save_error_response = monitor.saveErrorResponse;
                 if (monitor.responseMaxLength !== undefined) {
@@ -384,7 +411,9 @@ export function monitorSocketHandler(
                 model.rabbitmqNodes = JSON.stringify(monitor.rabbitmqNodes);
                 model.rabbitmqUsername = monitor.rabbitmqUsername;
                 model.rabbitmqPassword = monitor.rabbitmqPassword;
-                model.conditions = JSON.stringify(monitor.conditions);
+                if (monitor.conditions !== undefined) {
+                    model.conditions = JSON.stringify(monitor.conditions ?? []);
+                }
                 model.manual_status = monitor.manual_status;
                 model.system_service_name = monitor.system_service_name;
                 model.expected_tls_alert = monitor.expectedTlsAlert;
