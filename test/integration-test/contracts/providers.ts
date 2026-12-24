@@ -1411,4 +1411,5 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     // Accepted: the result is not known yet.
     ["OneBot", { status: "async", retcode: 1, data: null }],
     ["whapi", { sent: false }],
+    ["Bitrix24", { result: false }],
 ];

@@ -10855,3 +10855,10 @@ exports[`the reply after a failure that the provider recognizes whapi 46 1`] = `
   "ok": false,
 }
 `;
+
+exports[`the reply after a failure that the provider recognizes Bitrix24 47 1`] = `
+{
+  "msg": "Bitrix24 did not create the notification",
+  "ok": false,
+}
+`;
