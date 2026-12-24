@@ -10697,8 +10697,8 @@ exports[`the reply after a failure that the provider recognizes smsc 23 1`] = `
 
 exports[`the reply after a failure that the provider recognizes smsir 24 1`] = `
 {
-  "msg": "Sent Successfully.",
-  "ok": true,
+  "msg": "SMS.ir did not accept the message: no such key",
+  "ok": false,
 }
 `;
 
