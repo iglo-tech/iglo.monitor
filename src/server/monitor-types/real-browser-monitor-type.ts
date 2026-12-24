@@ -4,17 +4,24 @@
  * Cached instance of a browser
  * @type {import ("playwright-core").Browser}
  */
+import { CheckError, checkError, describeConnectionError, hostOf, secretsOfAddress } from "@/server/connection-error";
+import { redactHttpErrorUrls } from "@/server/http-error-url";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import { log } from "@/server/logger";
 import path from "path";
-import Database from "@/server/database";
 import jwt from "@/server/jwt";
-import config from "@/server/config";
 import { RemoteBrowser } from "@/server/remote-browser";
 import { commandExists, runCommand, runCommandChecked } from "@/server/process-helper";
 import childProcess from "node:child_process";
 import { AsyncLocalStorage } from "node:async_hooks";
+
+interface BrowserOptions {
+    screenshotDir: string;
+    allowAnyExecutable: boolean;
+    installChromium: boolean;
+    searchPath: string;
+}
 
 const BROWSER_CLEANUP_GRACE_MS = 100;
 const BROWSER_ACQUISITION_TIMEOUT_MS = 5_000;
@@ -50,7 +57,7 @@ async function getChromium() {
             .then((mod) => mod.chromium)
             .catch((error) => {
                 chromiumPromise = null;
-                throw new Error(`playwright-core is required for real-browser monitors: ${error.message}`);
+                throw checkError`playwright-core is required for real-browser monitors: ${error}`;
             });
     }
     return await chromiumPromise;
@@ -98,18 +105,11 @@ if (process.platform === "win32") {
     ];
 }
 
-/**
- * Is the executable path allowed?
- * @param {string} executablePath Path to executable
- * @returns {Promise<boolean>} The executable is allowed?
- */
-async function isAllowedChromeExecutable(executablePath) {
-    if (config.args["allow-all-chrome-exec"] || process.env.IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC === "1") {
-        return true;
-    }
+const CHROMIUM_NOT_FOUND = "Chromium not found, please specify Chromium executable path in the settings page.";
 
-    // Check if the executablePath is in the list of allowed executables
-    return allowedList.includes(executablePath);
+/** Playwright needs the path of a file: it does not search `PATH` for a name. */
+function executableFile(executable: string, searchPath: string) {
+    return Bun.which(executable, { PATH: searchPath });
 }
 
 /**
@@ -117,8 +117,8 @@ async function isAllowedChromeExecutable(executablePath) {
  * it.
  * @returns {Promise<import ("playwright-core").Browser>} The browser
  */
-async function createLocalBrowser(owner, executablePath, deadline) {
-    executablePath = await prepareChromeExecutable(executablePath, deadline);
+async function createLocalBrowser(owner, executablePath, options, deadline) {
+    executablePath = await prepareChromeExecutable(executablePath, options, deadline);
     assertOwnerActive(owner, deadline);
 
     const chromium = await getChromium();
@@ -141,15 +141,26 @@ async function createRemoteBrowser(owner, remoteBrowser, deadline) {
     log.debug("chromium", `Using remote browser: ${remoteBrowser.name} (${remoteBrowser.id})`);
     const chromium = await getChromium();
     assertOwnerActive(owner, deadline);
-    const connectedBrowser = await chromium.connect(remoteBrowser.url, { timeout: acquisitionTimeout(deadline) });
+    const connectedBrowser = await connectRemoteBrowser(chromium, remoteBrowser.url, deadline);
     await attachBrowser(owner, connectedBrowser, null, deadline);
     return connectedBrowser;
+}
+
+/** Every part of the address but the host can be a key, so only the host may be in an error. */
+async function connectRemoteBrowser(chromium, url, deadline) {
+    const timeout = acquisitionTimeout(deadline);
+    try {
+        return await chromium.connect(url, { timeout });
+    } catch (error) {
+        const [reason] = String(error.message).split("\nCall log:");
+        throw new CheckError(describeConnectionError({ message: reason }, secretsOfAddress(url), hostOf(url)));
+    }
 }
 
 function remaining(deadline) {
     const milliseconds = deadline - Date.now();
     if (milliseconds <= 0) {
-        throw new Error("Browser monitor timed out");
+        throw new CheckError("Browser monitor timed out");
     }
     return milliseconds;
 }
@@ -260,8 +271,13 @@ function ownedBrowserProcess(browser) {
 
 async function attachBrowser(owner, browser, browserProcess, deadline) {
     if (owner.invalidated || deadline <= Date.now()) {
-        await disposeBrowser(browser, browserProcess, owner.reason ?? new Error("Browser monitor timed out"), owner);
-        throw owner.reason ?? new Error("Browser monitor timed out");
+        await disposeBrowser(
+            browser,
+            browserProcess,
+            owner.reason ?? new CheckError("Browser monitor timed out"),
+            owner
+        );
+        throw owner.reason ?? new CheckError("Browser monitor timed out");
     }
     owner.browser = browser;
     owner.browserProcess = browserProcess;
@@ -321,7 +337,7 @@ async function retireCapturedProcess(browserProcess) {
             if (!capturedProcessIsLive(browserProcess)) {
                 return;
             }
-            throw new Error(`Chromium process group ${pid} has no owned control channel`);
+            throw checkError`Chromium process group ${pid} has no owned control channel`;
         }
         if (await waitForCapturedProcess(browserProcess, BROWSER_CLEANUP_GRACE_MS)) {
             return;
@@ -330,10 +346,10 @@ async function retireCapturedProcess(browserProcess) {
             if (!capturedProcessIsLive(browserProcess)) {
                 return;
             }
-            throw new Error(`Chromium process group ${pid} lost its owned control channel`);
+            throw checkError`Chromium process group ${pid} lost its owned control channel`;
         }
         if (!(await waitForCapturedProcess(browserProcess, BROWSER_CLEANUP_GRACE_MS * 5))) {
-            throw new Error(`Chromium process group ${pid} did not exit after SIGKILL`);
+            throw checkError`Chromium process group ${pid} did not exit after SIGKILL`;
         }
     })();
     return await browserProcess.retirePromise;
@@ -356,7 +372,7 @@ async function bounded(promise, timeout = BROWSER_CLEANUP_GRACE_MS) {
     }
 }
 
-async function invalidateBrowser(owner, reason = new Error("Browser monitor cancelled")) {
+async function invalidateBrowser(owner, reason = new CheckError("Browser monitor cancelled")) {
     if (!owner) {
         return;
     }
@@ -387,7 +403,7 @@ async function retireBrowserOwner(owner) {
             BROWSER_RETIRE_TIMEOUT_MS
         ))
     ) {
-        throw new Error("Browser acquisition did not retire within 5.5 seconds");
+        throw new CheckError("Browser acquisition did not retire within 5.5 seconds");
     }
     await Promise.all(Array.from(owner.acquiredProcesses, retireCapturedProcess));
 }
@@ -454,7 +470,7 @@ function newBrowserOwner(owners, key, create) {
 async function getBrowserOwner(owners, key, create, signal) {
     let owner = owners.get(key);
     if (owner?.invalidated || (owner?.browser && !owner.browser.isConnected())) {
-        await invalidateBrowser(owner, new Error("Browser disconnected"));
+        await invalidateBrowser(owner, new CheckError("Browser disconnected"));
         owner = null;
     }
     owner ??= newBrowserOwner(owners, key, create);
@@ -500,26 +516,36 @@ async function cancellable(promise, signal, cancel, lateValue) {
  * @param {string} executablePath Path to chrome executable
  * @returns {Promise<string>} Executable path
  */
-async function prepareChromeExecutable(executablePath, deadline = Date.now() + BROWSER_TEST_TIMEOUT_MS) {
+async function prepareChromeExecutable(
+    executablePath,
+    options: BrowserOptions,
+    deadline = Date.now() + BROWSER_TEST_TIMEOUT_MS
+) {
     // Special code for using the playwright_chromium
     if (typeof executablePath === "string" && executablePath.toLocaleLowerCase() === "#playwright_chromium") {
         // Set to undefined = use playwright_chromium
         executablePath = undefined;
     } else if (!executablePath) {
-        if (process.env.IGLO_MONITOR_IS_CONTAINER) {
+        if (options.installChromium) {
             executablePath = "/usr/bin/chromium";
             await installChromiumViaApt(executablePath, deadline);
         } else {
-            executablePath = await findChrome(allowedList, deadline);
+            executablePath = findChrome(allowedList, options.searchPath);
         }
     } else {
         // User specified a path
         // Check if the executablePath is in the list of allowed
-        if (!(await isAllowedChromeExecutable(executablePath))) {
-            throw new Error(
+        if (!options.allowAnyExecutable && !allowedList.includes(executablePath)) {
+            throw new CheckError(
                 "This Chromium executable path is not allowed by default. If you are sure this is safe, please add an environment variable IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC=1 to allow it."
             );
         }
+        const file = executableFile(executablePath, options.searchPath);
+        // Playwright names a missing path in its own error, which says less about a bare name.
+        if (!file && !/[/\\]/.test(executablePath)) {
+            throw new CheckError(CHROMIUM_NOT_FOUND);
+        }
+        executablePath = file ?? executablePath;
     }
     return executablePath;
 }
@@ -556,33 +582,33 @@ async function installChromiumViaApt(executablePath, deadline) {
         let version = (await runCommandChecked(executablePath, ["--version"], { timeout: remaining(deadline) })).stdout;
         log.info("chromium", "Chromium version: " + version);
     } else if (result.code === 100) {
-        throw new Error("Installing Chromium, please wait...");
+        throw new CheckError("Installing Chromium, please wait...");
     } else {
-        throw new Error("apt install chromium failed with code " + result.code);
+        throw checkError`apt install chromium failed with code ${result.code}`;
     }
 }
 
 /**
  * Find the chrome executable
  * @param {string[]} executables Executables to search through
- * @returns {Promise<string>} Executable
+ * @param {string} searchPath Directories in which a name is looked up, as in PATH
+ * @returns {string} Path of the executable
  * @throws {Error} Could not find executable
  */
-async function findChrome(executables, deadline = Date.now() + BROWSER_TEST_TIMEOUT_MS) {
+function findChrome(executables, searchPath) {
     // Use the last working executable, so we don't have to search for it again
-    if (lastAutoDetectChromeExecutable) {
-        if (await commandExists(lastAutoDetectChromeExecutable, remaining(deadline))) {
-            return lastAutoDetectChromeExecutable;
-        }
+    if (lastAutoDetectChromeExecutable && executableFile(lastAutoDetectChromeExecutable, searchPath)) {
+        return lastAutoDetectChromeExecutable;
     }
 
-    for (let executable of executables) {
-        if (await commandExists(executable, remaining(deadline))) {
-            lastAutoDetectChromeExecutable = executable;
-            return executable;
+    for (const executable of executables) {
+        const file = executableFile(executable, searchPath);
+        if (file) {
+            lastAutoDetectChromeExecutable = file;
+            return file;
         }
     }
-    throw new Error("Chromium not found, please specify Chromium executable path in the settings page.");
+    throw new CheckError(CHROMIUM_NOT_FOUND);
 }
 
 /**
@@ -591,7 +617,9 @@ async function findChrome(executables, deadline = Date.now() + BROWSER_TEST_TIME
  */
 async function resetChrome(browserOwners) {
     await Promise.all(
-        Array.from(browserOwners.values(), (owner) => invalidateBrowser(owner, new Error("Browser reset requested")))
+        Array.from(browserOwners.values(), (owner) =>
+            invalidateBrowser(owner, new CheckError("Browser reset requested"))
+        )
     );
 }
 
@@ -599,7 +627,9 @@ async function resetRemoteBrowser(browserOwners, remoteBrowserID, userID) {
     const prefix = `remote:${userID}:${remoteBrowserID}:`;
     await Promise.all(
         Array.from(browserOwners, ([key, owner]) =>
-            key.startsWith(prefix) ? invalidateBrowser(owner, new Error("Remote browser reset requested")) : undefined
+            key.startsWith(prefix)
+                ? invalidateBrowser(owner, new CheckError("Remote browser reset requested"))
+                : undefined
         )
     );
 }
@@ -609,12 +639,15 @@ async function resetRemoteBrowser(browserOwners, remoteBrowserID, userID) {
  * @param {string} executablePath Path to executable
  * @returns {Promise<string>} Chrome version
  */
-async function testChrome(browserOwners, executablePath) {
+async function testChrome(browserOwners, executablePath, options) {
     const deadline = Date.now() + BROWSER_TEST_TIMEOUT_MS;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(new Error("Chromium test timed out")), BROWSER_TEST_TIMEOUT_MS);
+    const timer = setTimeout(
+        () => controller.abort(new CheckError("Chromium test timed out")),
+        BROWSER_TEST_TIMEOUT_MS
+    );
     const owner = newBrowserOwner(browserOwners, `test-local:${crypto.randomUUID()}`, async (candidate) => {
-        executablePath = await prepareChromeExecutable(executablePath, deadline);
+        executablePath = await prepareChromeExecutable(executablePath, options, deadline);
         const chromium = await getChromium();
         assertOwnerActive(candidate, deadline);
         const launchedBrowser = await launchLocalBrowser(candidate, chromium, {
@@ -635,7 +668,7 @@ async function testChrome(browserOwners, executablePath) {
         throw new Error(e.message);
     } finally {
         clearTimeout(timer);
-        await invalidateBrowser(owner, new Error("Chromium test complete"));
+        await invalidateBrowser(owner, new CheckError("Chromium test complete"));
     }
 }
 // test remote browser
@@ -647,13 +680,13 @@ async function testRemoteBrowser(browserOwners, remoteBrowserURL) {
     const deadline = Date.now() + BROWSER_TEST_TIMEOUT_MS;
     const controller = new AbortController();
     const timer = setTimeout(
-        () => controller.abort(new Error("Remote browser test timed out")),
+        () => controller.abort(new CheckError("Remote browser test timed out")),
         BROWSER_TEST_TIMEOUT_MS
     );
     const owner = newBrowserOwner(browserOwners, `test-remote:${crypto.randomUUID()}`, async (candidate) => {
         const chromium = await getChromium();
         assertOwnerActive(candidate, deadline);
-        const connectedBrowser = await chromium.connect(remoteBrowserURL, { timeout: acquisitionTimeout(deadline) });
+        const connectedBrowser = await connectRemoteBrowser(chromium, remoteBrowserURL, deadline);
         await attachBrowser(candidate, connectedBrowser, null, deadline);
         return connectedBrowser;
     });
@@ -667,14 +700,15 @@ async function testRemoteBrowser(browserOwners, remoteBrowserURL) {
         throw new Error(e.message);
     } finally {
         clearTimeout(timer);
-        await invalidateBrowser(owner, new Error("Remote browser test complete"));
+        await invalidateBrowser(owner, new CheckError("Remote browser test complete"));
     }
 }
 class RealBrowserMonitorType extends MonitorType {
     name = "real-browser";
 
-    constructor(store, settings) {
+    constructor(store, settings, options: BrowserOptions) {
         super();
+        this.options = options;
         this.store = store;
         this.settings = settings;
         this.browserOwners = new Map();
@@ -689,7 +723,7 @@ class RealBrowserMonitorType extends MonitorType {
     }
 
     testChrome(executablePath) {
-        return testChrome(this.browserOwners, executablePath);
+        return testChrome(this.browserOwners, executablePath, this.options);
     }
 
     testRemoteBrowser(remoteBrowserURL) {
@@ -705,11 +739,11 @@ class RealBrowserMonitorType extends MonitorType {
         const deadline = Date.now() + timeout;
         const controller = new AbortController();
         const deadlineTimer = setTimeout(
-            () => controller.abort(new Error("Browser monitor timed out")),
+            () => controller.abort(new CheckError("Browser monitor timed out")),
             Math.max(1, timeout)
         );
         const heartbeatSignal = monitor.activeHeartbeatAbortController?.signal;
-        const stop = () => controller.abort(heartbeatSignal.reason ?? new Error("Browser monitor stopped"));
+        const stop = () => controller.abort(heartbeatSignal.reason ?? new CheckError("Browser monitor stopped"));
         heartbeatSignal?.addEventListener("abort", stop, { once: true });
         let owner;
         let ownerInvalidated;
@@ -721,7 +755,7 @@ class RealBrowserMonitorType extends MonitorType {
             // https://github.com/louislam/uptime-kuma/security/advisories/GHSA-2qgm-m29m-cj2h
             let url = new URL(monitor.url);
             if (url.protocol !== "http:" && url.protocol !== "https:") {
-                throw new Error("Invalid url protocol, only http and https are allowed.");
+                throw new CheckError("Invalid url protocol, only http and https are allowed.");
             }
 
             if (monitor.remote_browser) {
@@ -734,7 +768,7 @@ class RealBrowserMonitorType extends MonitorType {
                 const key = prefix + remoteBrowser.url;
                 for (const [existingKey, existingOwner] of this.browserOwners) {
                     if (existingKey.startsWith(prefix) && existingKey !== key) {
-                        await invalidateBrowser(existingOwner, new Error("Remote browser configuration changed"));
+                        await invalidateBrowser(existingOwner, new CheckError("Remote browser configuration changed"));
                     }
                 }
                 owner = await getBrowserOwner(
@@ -752,13 +786,13 @@ class RealBrowserMonitorType extends MonitorType {
                 const key = `local:${JSON.stringify(executablePath ?? null)}`;
                 for (const [existingKey, existingOwner] of this.browserOwners) {
                     if (existingKey.startsWith("local:") && existingKey !== key) {
-                        await invalidateBrowser(existingOwner, new Error("Chrome executable changed"));
+                        await invalidateBrowser(existingOwner, new CheckError("Chrome executable changed"));
                     }
                 }
                 owner = await getBrowserOwner(
                     this.browserOwners,
                     key,
-                    (candidate) => createLocalBrowser(candidate, executablePath, deadline),
+                    (candidate) => createLocalBrowser(candidate, executablePath, this.options, deadline),
                     controller.signal
                 );
             }
@@ -780,10 +814,14 @@ class RealBrowserMonitorType extends MonitorType {
             page.setDefaultTimeout(remaining(deadline));
 
             const res = await cancellable(
-                page.goto(monitor.url, {
-                    waitUntil: "networkidle",
-                    timeout: remaining(deadline),
-                }),
+                page
+                    .goto(monitor.url, {
+                        waitUntil: "networkidle",
+                        timeout: remaining(deadline),
+                    })
+                    .catch((error) => {
+                        throw redactHttpErrorUrls(error, true);
+                    }),
                 controller.signal,
                 () => invalidateBrowser(owner, controller.signal.reason)
             );
@@ -797,7 +835,7 @@ class RealBrowserMonitorType extends MonitorType {
                     () => invalidateBrowser(owner, controller.signal.reason)
                 );
                 if (monitor.screenshot_delay >= remainingTime) {
-                    throw new Error("Browser monitor timed out before screenshot");
+                    throw new CheckError("Browser monitor timed out before screenshot");
                 }
             }
 
@@ -805,7 +843,7 @@ class RealBrowserMonitorType extends MonitorType {
 
             await cancellable(
                 page.screenshot({
-                    path: path.join(Database.screenshotDir, filename),
+                    path: path.join(this.options.screenshotDir, filename),
                     timeout: remaining(deadline),
                 }),
                 controller.signal,
@@ -820,7 +858,7 @@ class RealBrowserMonitorType extends MonitorType {
                 const timing = res.request().timing();
                 success = { status: UP, msg: res.status(), ping: timing.responseEnd };
             } else {
-                throw new Error(res.status() + "");
+                throw new CheckError(String(res.status()));
             }
         } finally {
             try {

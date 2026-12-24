@@ -41,6 +41,11 @@ class BunRealtimeSocket extends EventEmitter {
         };
     }
 
+    /** Whether the client can still get a reply. It is false as soon as either side closes the connection. */
+    get connected(): boolean {
+        return this.ws.readyState === WebSocket.OPEN;
+    }
+
     emit(event, ...args) {
         if (event === "disconnect") {
             return super.emit(event, ...args);
@@ -145,7 +150,7 @@ class BunRealtimeAdapter {
         const clientIP = await this.server.getClientIPwithProxy(bunServer.requestIP(request)?.address || "", headers);
         log.info("socket", `New websocket connection, IP = ${clientIP}`);
 
-        const bypass = process.env.IGLO_MONITOR_WS_ORIGIN_CHECK === "bypass";
+        const bypass = this.server.config.bypassWebSocketOriginCheck;
         const origin = request.headers.get("origin");
         if (!bypass && origin) {
             try {

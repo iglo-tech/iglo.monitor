@@ -3,7 +3,7 @@
 import fs from "fs";
 import { log } from "@/server/logger";
 import dayjs from "dayjs";
-import timezone from "dayjs/plugin/timezone";
+import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import httpClient from "@/server/http-client";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
@@ -13,6 +13,9 @@ import { NotificationProviderRegistry } from "@/server/notification-provider-reg
 import Monitor from "@/server/model/monitor";
 import { version } from "@/package-meta";
 import { isCompiledBinary } from "@/server/app-paths";
+import { isDev } from "@/server/runtime-flags";
+import type { AppConfigValues } from "@/server/services/app-config";
+import type { DataPaths } from "@/server/services/data-directory";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -34,6 +37,8 @@ class IgloMonitorServer {
      */
     maintenanceList = {};
 
+    maintenanceOperations = new Map<number, Promise<void>>();
+
     httpServer = undefined;
     bunHttpServer = undefined;
     io = undefined;
@@ -50,10 +55,12 @@ class IgloMonitorServer {
      */
     jwtSecret = null;
 
-    constructor(store, settings) {
+    constructor(store, settings, config: AppConfigValues, dataPaths: DataPaths) {
         this.store = store;
         this.settings = settings;
-        this.environmentTimezone = process.env.TZ;
+        this.config = config;
+        this.dataPaths = dataPaths;
+        this.environmentTimezone = config.timezone;
         this.timezone = null;
 
         httpClient.setDefaults({
@@ -86,7 +93,7 @@ class IgloMonitorServer {
             }
         } catch (e) {
             // "dist/index.html" is not necessary for development
-            if (process.env.NODE_ENV !== "development") {
+            if (!isDev) {
                 throw new Error("Cannot find frontend assets. Build the binary with `bun run build`.", {
                     cause: e,
                 });
@@ -125,8 +132,9 @@ class IgloMonitorServer {
      * @returns {Promise<object>} List of monitors
      */
     async sendMonitorList(socket) {
-        let list = await this.getMonitorJSONList(socket.userID);
-        this.io.to(socket.userID).emit("monitorList", list);
+        const { userID } = socket;
+        let list = await this.getMonitorJSONList(userID);
+        this.io.to(userID).emit("monitorList", list);
         return list;
     }
 
@@ -137,9 +145,10 @@ class IgloMonitorServer {
      * @returns {Promise<void>}
      */
     async sendUpdateMonitorIntoList(socket, monitorID) {
-        let list = await this.getMonitorJSONList(socket.userID, monitorID);
+        const { userID } = socket;
+        let list = await this.getMonitorJSONList(userID, monitorID);
         if (list && list[monitorID]) {
-            this.io.to(socket.userID).emit("updateMonitorIntoList", list);
+            this.io.to(userID).emit("updateMonitorIntoList", list);
         }
     }
 
@@ -230,8 +239,8 @@ class IgloMonitorServer {
 
         for (let maintenance of maintenanceList) {
             this.maintenanceList[maintenance.id] = maintenance;
-            if (maintenance.active) {
-                await maintenance.run(this.store, this, false, true);
+            if (maintenance.active && (await maintenance.run(this.store, this, false, true))) {
+                await this.store.saveModel(maintenance);
             }
         }
     }
@@ -401,7 +410,7 @@ class IgloMonitorServer {
      * @returns {void}
      */
     async startNSCDServices() {
-        if (process.env.IGLO_MONITOR_IS_CONTAINER) {
+        if (this.config.hasContainerServices) {
             try {
                 log.info("services", "Starting nscd");
                 await runCommandChecked("sudo", ["service", "nscd", "start"]);
@@ -416,7 +425,7 @@ class IgloMonitorServer {
      * @returns {void}
      */
     async stopNSCDServices() {
-        if (process.env.IGLO_MONITOR_IS_CONTAINER) {
+        if (this.config.hasContainerServices) {
             try {
                 log.info("services", "Stopping nscd");
                 await runCommandChecked("sudo", ["service", "nscd", "stop"]);

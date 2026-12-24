@@ -49,7 +49,7 @@ async function runCommandChecked(command, args = [], options = {}) {
     return result;
 }
 
-function runCommandSync(command, args = [], options = {}) {
+function runCommandSync(command: string, args: Array<string> = [], options = {}) {
     const result = Bun.spawnSync([command, ...args], {
         cwd: options.cwd,
         env: options.env ? { ...process.env, ...options.env } : process.env,

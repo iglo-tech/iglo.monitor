@@ -1,0 +1,43 @@
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
+import { runApp } from "@/server/app-lifecycle";
+import type { ServerPhases } from "@/server/app-lifecycle";
+
+// Runs the lifecycle with a service whose disposal is slow or fails. Arguments: the phase in which it waits for
+// a signal, and how the disposal ends.
+const [phase, disposal] = process.argv.slice(2);
+
+const service = Layer.effectDiscard(
+    Effect.acquireRelease(Effect.void, () =>
+        Effect.gen(function* () {
+            console.log("disposing");
+            if (disposal === "slow") {
+                yield* Effect.sleep(1500);
+            }
+            if (disposal === "failing") {
+                return yield* Effect.die(new Error("disposal failed"));
+            }
+            console.log("disposed");
+        })
+    )
+);
+
+const phases = Promise.withResolvers<ServerPhases>();
+const runtime = ManagedRuntime.make(service);
+runApp(runtime, phases.promise);
+await runtime.runPromise(Effect.void);
+
+if (phase === "listening") {
+    phases.resolve({
+        start: () => Promise.resolve(),
+        afterStart: () => {
+            console.log("ready");
+            return Promise.resolve();
+        },
+        stop: () => Promise.resolve(),
+        reportError: console.error,
+    });
+} else {
+    console.log("ready");
+}

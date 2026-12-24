@@ -1,7 +1,7 @@
 // @ts-nocheck
 
+import { CheckError } from "@/server/connection-error";
 import httpClient from "@/server/http-client";
-import Database from "@/server/database";
 import { axiosAbortSignal } from "@/server/http-utils";
 import { fsExists } from "@/server/shared-helpers";
 import fs from "fs";
@@ -28,7 +28,7 @@ class DockerHost {
             model = await store.findOne("docker_host", " id = ? AND user_id = ? ", [dockerHostID, userID]);
 
             if (!model) {
-                throw new Error("docker host not found");
+                throw new CheckError("docker host not found");
             }
         } else {
             model = store.createModel("docker_host");
@@ -54,7 +54,7 @@ class DockerHost {
         let model = await store.findOne("docker_host", " id = ? AND user_id = ? ", [dockerHostID, userID]);
 
         if (!model) {
-            throw new Error("docker host not found");
+            throw new CheckError("docker host not found");
         }
 
         // Delete removed proxy from monitors if exists
@@ -66,9 +66,10 @@ class DockerHost {
     /**
      * Fetches the amount of containers on the Docker host
      * @param {object} dockerHost Docker host to check for
+     * @param {string} dockerTlsDir Directory with one directory of certificates per host
      * @returns {Promise<number>} Total amount of containers on the host
      */
-    static async testDockerHost(dockerHost) {
+    static async testDockerHost(dockerHost, dockerTlsDir: string) {
         const options = {
             url: "/containers/json?all=true",
             timeout: 5000,
@@ -83,7 +84,7 @@ class DockerHost {
             options.url = "http://localhost" + options.url;
         } else if (dockerHost.dockerType === "tcp") {
             options.baseURL = DockerHost.patchDockerURL(dockerHost.dockerDaemon);
-            options.tls = await DockerHost.getHttpsAgentOptions(dockerHost.dockerType, options.baseURL);
+            options.tls = await DockerHost.getHttpsAgentOptions(dockerHost.dockerType, options.baseURL, dockerTlsDir);
         }
 
         try {
@@ -94,17 +95,17 @@ class DockerHost {
                     if ("ImageID" in res.data[0]) {
                         return res.data.length;
                     } else {
-                        throw new Error("Invalid Docker response, is it Docker really a daemon?");
+                        throw new CheckError("Invalid Docker response, is it Docker really a daemon?");
                     }
                 } else {
                     return res.data.length;
                 }
             } else {
-                throw new Error("Invalid Docker response, is it Docker really a daemon?");
+                throw new CheckError("Invalid Docker response, is it Docker really a daemon?");
             }
         } catch (e) {
             if (httpClient.isCancel(e)) {
-                throw new Error("Connection to Docker daemon timed out.");
+                throw new CheckError("Connection to Docker daemon timed out.");
             } else {
                 throw e;
             }
@@ -139,20 +140,25 @@ class DockerHost {
      * File names can also be overridden via 'DOCKER_TLS_FILE_NAME_(CA|KEY|CERT)'.
      * @param {string} dockerType i.e. "tcp" or "socket"
      * @param {string} url The docker host URL rewritten to https://
+     * @param {string} dockerTlsDir Directory with one directory of certificates per host
      * @returns {Promise<object>} HTTP agent options
      */
-    static async getHttpsAgentOptions(dockerType, url) {
+    static async getHttpsAgentOptions(dockerType, url, dockerTlsDir: string) {
         let baseOptions = {
             maxCachedSessions: 0,
             rejectUnauthorized: true,
         };
         let certOptions = {};
 
-        let dirName = new URL(url).hostname;
+        const address = URL.parse(url);
+        if (!address) {
+            throw new CheckError("The address of the Docker host is not valid");
+        }
+        const dirName = address.hostname;
 
-        let caPath = path.join(Database.dockerTLSDir, dirName, DockerHost.CertificateFileNameCA);
-        let certPath = path.join(Database.dockerTLSDir, dirName, DockerHost.CertificateFileNameCert);
-        let keyPath = path.join(Database.dockerTLSDir, dirName, DockerHost.CertificateFileNameKey);
+        let caPath = path.join(dockerTlsDir, dirName, DockerHost.CertificateFileNameCA);
+        let certPath = path.join(dockerTlsDir, dirName, DockerHost.CertificateFileNameCert);
+        let keyPath = path.join(dockerTlsDir, dirName, DockerHost.CertificateFileNameKey);
 
         if (
             dockerType === "tcp" &&

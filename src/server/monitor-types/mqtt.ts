@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { checkedText, CheckError, checkError, hostOf } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { log } from "@/server/logger";
 import { UP } from "@/constants";
@@ -48,7 +49,7 @@ class MqttMonitorType extends MonitorType {
         } else if (monitor.mqttCheckType === "json-query") {
             await this.checkJsonQuery(monitor, heartbeat, receivedMessage);
         } else {
-            throw new Error("Unknown MQTT Check Type");
+            throw new CheckError("Unknown MQTT Check Type");
         }
     }
 
@@ -63,10 +64,10 @@ class MqttMonitorType extends MonitorType {
      */
     checkKeyword(monitor, heartbeat, messageTopic, receivedMessage) {
         if (receivedMessage != null && receivedMessage.includes(monitor.mqttSuccessMessage)) {
-            heartbeat.msg = `Topic: ${messageTopic}; Message: ${receivedMessage}`;
+            heartbeat.msg = checkedText(monitor)`Topic: ${messageTopic}; Message: ${receivedMessage}`;
             heartbeat.status = UP;
         } else {
-            throw new Error(`Message Mismatch - Topic: ${monitor.mqttTopic}; Message: ${receivedMessage}`);
+            throw checkError`Message Mismatch - Topic: ${monitor.mqttTopic}; Message: ${receivedMessage}`;
         }
     }
 
@@ -85,7 +86,7 @@ class MqttMonitorType extends MonitorType {
             heartbeat.msg = "Message received, expected value is found";
             heartbeat.status = UP;
         } else {
-            throw new Error("Message received but value is not equal to expected value, value was: [" + result + "]");
+            throw checkError`Message received but value is not equal to expected value, value was: [${result}]`;
         }
     }
 
@@ -120,10 +121,10 @@ class MqttMonitorType extends MonitorType {
         const conditionsResult = evaluateExpressionGroup(conditions, conditionData);
 
         if (conditionsResult) {
-            heartbeat.msg = `Topic: ${messageTopic}; Message: ${receivedMessage}`;
+            heartbeat.msg = checkedText(monitor)`Topic: ${messageTopic}; Message: ${receivedMessage}`;
             heartbeat.status = UP;
         } else {
-            throw new Error(`Conditions not met - Topic: ${messageTopic}; Message: ${receivedMessage}`);
+            throw checkError`Conditions not met - Topic: ${messageTopic}; Message: ${receivedMessage}`;
         }
     }
 
@@ -154,7 +155,7 @@ class MqttMonitorType extends MonitorType {
                 }
             }
 
-            log.debug(this.name, `MQTT connecting to ${mqttUrl}`);
+            log.debug(this.name, `MQTT connecting to ${hostOf(mqttUrl)}`);
 
             const client = mqtt.connect(mqttUrl, {
                 username,
@@ -176,7 +177,7 @@ class MqttMonitorType extends MonitorType {
             };
             timeoutID = setTimeout(() => {
                 log.debug(this.name, "MQTT timeout triggered");
-                finish(new Error("Timeout, Message not received"));
+                finish(new CheckError("Timeout, Message not received"));
             }, timeout);
 
             client.on("connect", () => {
@@ -187,7 +188,7 @@ class MqttMonitorType extends MonitorType {
                         log.debug(this.name, "MQTT subscribed to topic");
                     });
                 } catch (e) {
-                    finish(new Error("Cannot subscribe topic"));
+                    finish(new CheckError("Cannot subscribe topic"));
                 }
             });
 

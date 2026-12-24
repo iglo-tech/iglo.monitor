@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Database } from "bun:sqlite";
+import { launchServer } from "@/../test/integration-test/server-process";
 
 const projectRoot = path.join(import.meta.dirname, "../..");
 const binaryPath = process.env.IGLO_MONITOR_BINARY ? path.resolve(projectRoot, process.env.IGLO_MONITOR_BINARY) : null;
@@ -23,19 +24,6 @@ function withTimeout(promise, timeout, message) {
             timeoutID = setTimeout(() => reject(new Error(message)), timeout);
         }),
     ]).finally(() => clearTimeout(timeoutID));
-}
-
-function reservePort() {
-    const listener = Bun.listen({
-        hostname: "127.0.0.1",
-        port: 0,
-        socket: {
-            data() {},
-        },
-    });
-    const port = listener.port;
-    listener.stop(true);
-    return port;
 }
 
 function startSMTPServer() {
@@ -92,52 +80,15 @@ function startSMTPServer() {
     };
 }
 
-async function waitForApp(url) {
-    const deadline = Date.now() + 30_000;
-    while (Date.now() < deadline) {
-        if (appProcess.exitCode !== null) {
-            const stderr = appProcess.stderr ? await new Response(appProcess.stderr).text() : "";
-            throw new Error(
-                `iglo.monitor exited before becoming ready (exit ${appProcess.exitCode})${stderr ? `: ${stderr.trim()}` : ""}`
-            );
-        }
-        try {
-            const response = await fetch(url);
-            if (response.ok) {
-                return;
-            }
-        } catch {}
-        await Bun.sleep(100);
-    }
-    throw new Error("iglo.monitor did not become ready within 30 seconds");
-}
-
 async function startApp({ executable = binaryPath, cwd = projectRoot } = {}) {
-    for (let attempt = 0; attempt < 3; attempt++) {
-        const appPort = reservePort();
-        appProcess = Bun.spawn([executable, `--port=${appPort}`, "--host=127.0.0.1", `--data-dir=${dataDir}`], {
-            cwd,
-            env: {
-                ...process.env,
-                NODE_ENV: "production",
-                IGLO_MONITOR_WS_ORIGIN_CHECK: "bypass",
-            },
-            stdout: "ignore",
-            stderr: "pipe",
-        });
-
-        try {
-            await waitForApp(`http://127.0.0.1:${appPort}`);
-            return appPort;
-        } catch (error) {
-            const retry = appProcess.exitCode !== null && /EADDRINUSE/.test(error.message) && attempt < 2;
-            if (!retry) {
-                throw error;
-            }
-            await appProcess.exited;
-            appProcess = undefined;
-        }
-    }
+    const server = launchServer({
+        command: [executable],
+        cwd,
+        dataDirectory: dataDir,
+        env: { ...process.env, NODE_ENV: "production", IGLO_MONITOR_WS_ORIGIN_CHECK: "bypass" },
+    });
+    appProcess = server.child;
+    return await server.listening();
 }
 
 async function connectRealtime(url) {

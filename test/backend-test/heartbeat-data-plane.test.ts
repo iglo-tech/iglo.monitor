@@ -1,12 +1,13 @@
 // @ts-nocheck
 
+import { defaultAppConfig } from "@/../test/app-config";
+import { dataPathsIn } from "@/server/services/data-directory";
 import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import dayjs from "dayjs";
-import timezone from "dayjs/plugin/timezone";
+import timezone from "@/modules/dayjs/plugin/timezone";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import Database from "@/server/database";
 import { makeMaintenanceGate } from "../maintenance-gate";
 import { sendHeartbeatList } from "@/server/client";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
@@ -31,7 +32,6 @@ const resources = [];
 const originalSendNotification = Monitor.sendNotification;
 const originalIsUnderMaintenance = Monitor.isUnderMaintenance;
 const originalNotificationSend = Notification.send;
-const originalDockerTLSDir = Database.dockerTLSDir;
 
 dayjs.extend(timezone);
 
@@ -58,7 +58,7 @@ async function createRuntime(name, now = dayjs.utc("2026-08-07T12:00:00Z")) {
     );
     const data = new HeartbeatDataPlane(store, { now: () => now });
     const settings = new Settings(store);
-    const server = new IgloMonitorServer(store, settings);
+    const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));
     resources.push({ directory, settings, store });
     return { data, directory, server, settings, store };
 }
@@ -82,7 +82,6 @@ afterEach(async () => {
     Monitor.sendNotification = originalSendNotification;
     Monitor.isUnderMaintenance = originalIsUnderMaintenance;
     Notification.send = originalNotificationSend;
-    Database.dockerTLSDir = originalDockerTLSDir;
     for (const { directory, settings, store } of resources.splice(0)) {
         settings.stopCacheCleaner();
         await store.close();
@@ -121,7 +120,6 @@ describe("heartbeat data plane", () => {
             const { data, directory, server, store } = await createRuntime(`docker-${dockerType}`);
             const requests = [];
             const socketPath = path.join(directory, "docker.sock");
-            Database.dockerTLSDir = path.join(directory, "docker-tls");
             const daemon = Bun.serve({
                 ...(dockerType === "socket" ? { unix: socketPath } : { hostname: "127.0.0.1", port: 0 }),
                 fetch(request) {
@@ -1475,7 +1473,7 @@ describe("heartbeat data plane", () => {
             },
         };
 
-        await using runtime = makeAppRuntime({ store, settings, heartbeatData: data });
+        await using runtime = makeAppRuntime({}, { store, settings, heartbeatData: data });
 
         await Promise.all([
             coordinator.run(() => data.write(heartbeat(store, { time: store.isoDateTimeMillis(now) }))),

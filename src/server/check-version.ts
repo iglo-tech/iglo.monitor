@@ -7,7 +7,7 @@ import { version } from "@/package-meta";
 const UPDATE_CHECKER_INTERVAL_MS = 1000 * 60 * 60 * 48;
 const UPDATE_CHECKER_LATEST_VERSION_URL = "https://api.github.com/repos/iglo-tech/iglo.monitor/releases/latest";
 
-export function createVersionChecker(settings) {
+export function createVersionChecker(settings, pretendUpdateExists = false) {
     let latestVersion = null;
     let interval = null;
 
@@ -19,7 +19,7 @@ export function createVersionChecker(settings) {
         log.debug("update-checker", "Retrieving latest versions");
         try {
             const res = await httpClient.get(UPDATE_CHECKER_LATEST_VERSION_URL);
-            if (process.env.TEST_CHECK_VERSION === "1") {
+            if (pretendUpdateExists) {
                 res.data.tag_name = "v1000.0.0";
             }
             if (typeof res.data?.tag_name === "string") {

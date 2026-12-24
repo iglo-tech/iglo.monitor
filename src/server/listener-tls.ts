@@ -1,16 +1,10 @@
 import fs from "node:fs";
 import { createSecureContext } from "node:tls";
 import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import type { AppConfigValues, OptionValue } from "@/server/services/app-config";
 import { errorMessage } from "@/server/services/error-message";
-
-type OptionValue = string | boolean | undefined;
-
-interface TlsOptions {
-    sslKey: OptionValue;
-    sslCert: OptionValue;
-    sslKeyPassphrase: OptionValue;
-}
 
 class ListenerTlsError extends Schema.TaggedError<ListenerTlsError>()("ListenerTlsError", {
     message: Schema.String,
@@ -46,10 +40,10 @@ const checkUsable = (context: { key?: string; cert?: string; passphrase?: string
  * The TLS settings for `Bun.serve`, or undefined when HTTPS is not configured. Fails instead of
  * letting the server fall back to plain HTTP.
  */
-export const readListenerTls = Effect.fn("readListenerTls")(function* (options: TlsOptions) {
+export const readListenerTls = Effect.fn("readListenerTls")(function* (options: AppConfigValues["tls"]) {
     const sslKey = yield* requireValue("--ssl-key", options.sslKey);
     const sslCert = yield* requireValue("--ssl-cert", options.sslCert);
-    const passphrase = yield* requireValue("--ssl-key-passphrase", options.sslKeyPassphrase);
+    const passphrase = yield* requireValue("--ssl-key-passphrase", Redacted.value(options.sslKeyPassphrase));
 
     if (sslKey === undefined && sslCert === undefined) {
         return undefined;

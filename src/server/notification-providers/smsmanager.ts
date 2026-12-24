@@ -14,17 +14,13 @@ class SMSManager extends NotificationProvider {
         const url = "https://http-api.smsmanager.cz/Send";
 
         try {
-            let data = {
+            const params = {
                 apikey: notification.smsmanagerApiKey,
                 message: msg.replace(/[^\x00-\x7F]/g, ""),
                 number: notification.numbers,
                 gateway: notification.messageType,
             };
-            let config = this.getAxiosConfigWithProxy({});
-            await httpClient.get(
-                `${url}?apikey=${data.apikey}&message=${data.message}&number=${data.number}&gateway=${data.messageType}`,
-                config
-            );
+            await httpClient.get(url, this.getAxiosConfigWithProxy({ params }));
             return okMsg;
         } catch (error) {
             this.throwGeneralAxiosError(error);

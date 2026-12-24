@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 
@@ -36,7 +37,7 @@ class SMSPartner extends NotificationProvider {
             let resp = await httpClient.post(url, data, config);
 
             if (resp.data.success !== true) {
-                throw Error(`Api returned ${resp.data.response.status}.`);
+                throw new DeliveryError("SMSPartner reported an error", resp.data);
             }
 
             return okMsg;

@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { CheckError, checkError } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP, PING_COUNT_DEFAULT, PING_PER_REQUEST_TIMEOUT_DEFAULT } from "@/constants";
 import { ping } from "@/server/ping";
@@ -38,7 +39,7 @@ class SteamMonitorType extends MonitorType {
         const steamAPIKey = await this.getSteamAPIKey();
 
         if (!steamAPIKey) {
-            throw new Error("Steam API Key not found");
+            throw new CheckError("Steam API Key not found");
         }
 
         const filter = await this.withDeadline(
@@ -82,7 +83,7 @@ class SteamMonitorType extends MonitorType {
                 );
             } catch (_) {}
         } else {
-            throw new Error("Server not found on Steam");
+            throw new CheckError("Server not found on Steam");
         }
     }
 
@@ -115,12 +116,12 @@ class SteamMonitorType extends MonitorType {
             const resolvedAddress = ipv4Address?.address || addresses[0]?.address;
 
             if (!resolvedAddress) {
-                throw new Error("DNS lookup returned no addresses");
+                throw new CheckError("DNS lookup returned no addresses");
             }
 
             return resolvedAddress;
         } catch (error) {
-            throw new Error(`Unable to resolve Steam server hostname "${hostname}": ${error.message}`);
+            throw checkError`Unable to resolve Steam server hostname "${hostname}": ${error}`;
         }
     }
 
@@ -132,7 +133,7 @@ class SteamMonitorType extends MonitorType {
     remaining(deadline) {
         const remaining = deadline - Date.now();
         if (remaining <= 0) {
-            throw new Error("Steam monitor timed out");
+            throw new CheckError("Steam monitor timed out");
         }
         return remaining;
     }
@@ -150,7 +151,7 @@ class SteamMonitorType extends MonitorType {
             return await Promise.race([
                 promise,
                 new Promise((_, reject) => {
-                    timeoutID = setTimeout(() => reject(new Error(message)), this.remaining(deadline));
+                    timeoutID = setTimeout(() => reject(new CheckError(message)), this.remaining(deadline));
                 }),
             ]);
         } finally {

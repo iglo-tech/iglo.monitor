@@ -1,7 +1,9 @@
 // @ts-nocheck
 
+import { checkError } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
+import { readableError } from "@/server/readable-error";
 import nodemailer from "nodemailer";
 
 class SMTPMonitorType extends MonitorType {
@@ -19,7 +21,8 @@ class SMTPMonitorType extends MonitorType {
             secure: monitor.smtpSecurity === "secure", // use SMTPS (not STARTTLS)
             ignoreTLS: monitor.smtpSecurity === "nostarttls", // don't use STARTTLS even if it's available
             requireTLS: monitor.smtpSecurity === "starttls", // use STARTTLS or fail
-            connectionTimeout: phaseTimeout,
+            // Covers the DNS lookup, connecting, the greeting and STARTTLS together.
+            connectionTimeout: timeout,
             greetingTimeout: phaseTimeout,
             socketTimeout: phaseTimeout,
         };
@@ -30,7 +33,8 @@ class SMTPMonitorType extends MonitorType {
             heartbeat.status = UP;
             heartbeat.msg = "SMTP connection verifies successfully";
         } catch (e) {
-            throw new Error(`SMTP connection doesn't verify: ${e}`);
+            const reason = readableError(e);
+            throw checkError`SMTP connection doesn't verify: ${reason.name}: ${reason}`;
         } finally {
             transporter.close();
         }

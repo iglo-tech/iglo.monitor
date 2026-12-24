@@ -38,28 +38,6 @@ export function checkStatusCode(status, acceptedCodes) {
 }
 
 /**
- * Allow CORS all origins if development
- * @param {object} res Response object from axios
- * @returns {void}
- */
-export const allowDevAllOrigin = (res) => {
-    if (process.env.NODE_ENV === "development") {
-        allowAllOrigin(res);
-    }
-};
-
-/**
- * Allow CORS all origins
- * @param {object} res Response object from axios
- * @returns {void}
- */
-export const allowAllOrigin = (res) => {
-    res.header("Access-Control-Allow-Origin", "*");
-    res.header("Access-Control-Allow-Methods", "GET, PUT, POST, DELETE, OPTIONS");
-    res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept");
-};
-
-/**
  * Send an Error response
  * @param {object} res HTTP response object
  * @param {string} msg Message to send

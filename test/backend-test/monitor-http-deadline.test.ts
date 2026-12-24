@@ -1,3 +1,4 @@
+import { defaultAppConfig } from "@/../test/app-config";
 import { afterAll, afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { checkHttpMonitor } from "@/server/monitor-http";
 
@@ -65,6 +66,7 @@ function check() {
         handleTlsInfo: () => Promise.resolve(),
     };
     return checkHttpMonitor(monitor, heartbeat, undefined, {
+        config: defaultAppConfig,
         notificationProviderRegistry: undefined,
         settings: undefined,
     }).then(

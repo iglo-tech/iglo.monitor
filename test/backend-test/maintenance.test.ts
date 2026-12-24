@@ -1,10 +1,11 @@
 // @ts-nocheck
 
+import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import Cron from "croner";
 import dayjs from "dayjs";
-import timezone from "dayjs/plugin/timezone";
+import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import fs from "node:fs";
 import os from "node:os";
@@ -29,7 +30,7 @@ describe("maintenance validation and timer lifecycle", () => {
     beforeEach(() => {
         runtimeStore = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         runtimeSettings = new Settings(runtimeStore);
-        runtimeServer = new IgloMonitorServer(runtimeStore, runtimeSettings);
+        runtimeServer = new IgloMonitorServer(runtimeStore, runtimeSettings, defaultAppConfig, unusedDataPaths);
         originals = {
             begin: runtimeStore.begin,
             saveModel: runtimeStore.saveModel,
@@ -638,6 +639,7 @@ describe("maintenance validation and timer lifecycle", () => {
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-maintenance-add-first-error-"));
         const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         const originalBeginForTest = runtimeStore.begin;
+        runtimeServer.getTimezone = async () => "UTC";
         await store.connect({
             sqlitePath: path.join(directory, "kuma.db"),
             templatePath: path.join(process.cwd(), "out/kuma.db"),
@@ -740,6 +742,7 @@ describe("maintenance validation and timer lifecycle", () => {
         const server = runtimeServer;
         const previousMaintenanceList = server.maintenanceList;
         const originalBeginForTest = runtimeStore.begin;
+        runtimeServer.getTimezone = async () => "UTC";
         await store.connect({
             sqlitePath: path.join(directory, "kuma.db"),
             templatePath: path.join(process.cwd(), "out/kuma.db"),
@@ -757,12 +760,15 @@ describe("maintenance validation and timer lifecycle", () => {
             weekdays: "[]",
             days_of_month: "[]",
         });
-        model.stop = () => {
-            throw new Error("forced edit setup failure");
-        };
         server.maintenanceList = { 1: model };
         let transaction;
-        runtimeStore.begin = async () => (transaction = await store.begin());
+        runtimeStore.begin = async () => {
+            transaction = await store.begin();
+            transaction.getRow = async () => {
+                throw new Error("forced edit setup failure");
+            };
+            return transaction;
+        };
 
         try {
             const handlers = new Map();
@@ -829,6 +835,7 @@ describe("maintenance validation and timer lifecycle", () => {
         });
         const runtime = () => ({
             maintenanceList: {},
+            maintenanceOperations: new Map(),
             getMaintenance(id) {
                 return this.maintenanceList[id] || null;
             },

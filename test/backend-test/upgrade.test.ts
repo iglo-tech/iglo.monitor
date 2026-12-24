@@ -509,7 +509,7 @@ describe("Upgrade transaction recovery", () => {
                     },
                     run(sql, ...params) {
                         const result = db.run(sql, ...params);
-                        if (sql === "BEGIN") {
+                        if (sql === "BEGIN IMMEDIATE") {
                             insideTransaction = true;
                         } else if (sql === "COMMIT" || sql === "ROLLBACK") {
                             insideTransaction = false;

@@ -3,7 +3,7 @@ import { log } from "@/server/logger";
 import { Notification } from "@/server/notification";
 import { passwordStrength } from "@/server/password-strength";
 import { doubleCheckPassword } from "@/server/server-auth-helpers";
-import { checkLogin } from "@/server/socket-auth";
+import { checkLogin, checkSameLogin } from "@/server/socket-auth";
 import { getWebpushVapidPublicKey } from "@/server/webpush-vapid";
 import TranslatableError from "@/server/translatable-error";
 import User from "@/server/model/user";
@@ -19,6 +19,7 @@ type SettingsSocket = {
     id: string;
     userID: number | null;
     sessionID: string | null;
+    connected: boolean;
     on(event: string, listener: (...args: never[]) => Promise<void>): void;
 };
 
@@ -40,6 +41,7 @@ export function settingsSocketHandler(
         async (password: { newPassword: string; currentPassword: string }, callback: SettingsAck) => {
             try {
                 checkLogin(socket);
+                const { userID, sessionID } = socket;
 
                 if (!password.newPassword) {
                     throw new Error("Invalid new password");
@@ -49,17 +51,33 @@ export function settingsSocketHandler(
                     throw new TranslatableError("passwordTooWeak");
                 }
 
-                let user = await doubleCheckPassword(store, socket, password.currentPassword);
-                await user.resetPassword(store, password.newPassword);
+                let user;
+                let changed = false;
+                // The stored hash can change meanwhile. Then the current password is checked against the new one.
+                while (!changed) {
+                    user = await doubleCheckPassword(store, userID, password.currentPassword);
+                    // Another tab may have ended the session. A client that was logged in automatically has none.
+                    if (sessionID && !(await User.hasSession(store, sessionID, userID))) {
+                        throw new Error("You are not logged in.");
+                    }
+                    checkSameLogin(socket, userID);
+                    changed = await user.changePassword(store, password.newPassword);
+                }
                 await User.revokeAllSessions(store, user.id);
                 const session = await User.createSession(store, user, server.jwtSecret);
-                socket.sessionID = session.id;
+                // The password is changed, but a client that has left must not get a new login for the account.
+                const stayed = socket.connected && socket.userID === userID;
+                if (stayed) {
+                    socket.sessionID = session.id;
+                } else {
+                    await User.revokeSession(store, session.id, user.id);
+                }
 
                 server.disconnectAllSocketClients(user.id, socket.id);
 
                 callback({
                     ok: true,
-                    token: session.token,
+                    ...(stayed && { token: session.token }),
                     msg: "successAuthChangePassword",
                     msgi18n: true,
                 });
@@ -113,7 +131,7 @@ export function settingsSocketHandler(
                 // Enabled Auth + Want to Enable Auth => No Check
                 const currentDisabledAuth = await settings.get("disableAuth");
                 if (!currentDisabledAuth && data.disableAuth) {
-                    await doubleCheckPassword(store, socket, currentPassword);
+                    await doubleCheckPassword(store, userID, currentPassword);
                 }
 
                 // A refused request must not change anything, so check this before the first effect.
@@ -159,7 +177,7 @@ export function settingsSocketHandler(
                 });
 
                 await sendInfo(server, settings, versionChecker, socket);
-                await server.sendMaintenanceList(socket);
+                await server.sendMaintenanceList({ userID });
             } catch (e) {
                 callback({
                     ok: false,
@@ -179,9 +197,10 @@ export function settingsSocketHandler(
         ) => {
             try {
                 checkLogin(socket);
+                const { userID } = socket;
 
-                let notificationModel = await Notification.save(store, notification, notificationID, socket.userID);
-                await sendNotificationList(store, io, socket);
+                let notificationModel = await Notification.save(store, notification, notificationID, userID);
+                await sendNotificationList(store, io, { userID });
 
                 callback({
                     ok: true,
@@ -201,9 +220,10 @@ export function settingsSocketHandler(
     socket.on("deleteNotification", async (notificationID: number | null, callback: SettingsAck) => {
         try {
             checkLogin(socket);
+            const { userID } = socket;
 
-            await Notification.delete(store, notificationID, socket.userID);
-            await sendNotificationList(store, io, socket);
+            await Notification.delete(store, notificationID, userID);
+            await sendNotificationList(store, io, { userID });
 
             callback({
                 ok: true,

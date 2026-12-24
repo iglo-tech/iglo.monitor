@@ -1,6 +1,8 @@
 // @ts-nocheck
 /*
  * For Client Socket
+ *
+ * The functions read the user ID before they wait, because the client can log out or change its account meanwhile.
  */
 
 /**
@@ -12,10 +14,11 @@ import { TimeLogger } from "@/server/time-logger";
 import { getRuntimeInfo } from "@/server/runtime";
 
 async function sendNotificationList(store, io, socket) {
+    const { userID } = socket;
     const timeLogger = new TimeLogger();
 
     let result = [];
-    let list = await store.find("notification", " user_id = ? ", [socket.userID]);
+    let list = await store.find("notification", " user_id = ? ", [userID]);
 
     for (let model of list) {
         let notificationObject = model.export();
@@ -24,7 +27,7 @@ async function sendNotificationList(store, io, socket) {
         result.push(notificationObject);
     }
 
-    io.to(socket.userID).emit("notificationList", result);
+    io.to(userID).emit("notificationList", result);
 
     timeLogger.print("Send Notification List");
 
@@ -40,11 +43,12 @@ async function sendNotificationList(store, io, socket) {
  * @returns {Promise<void>}
  */
 async function sendHeartbeatList(heartbeatData, io, socket, monitorID, toUser = false, overwrite = false) {
+    const { userID } = socket;
     const result = (await heartbeatData.list(monitorID)).map((model) => model.toJSON());
 
     if (toUser) {
-        io.to(socket.userID).emit("heartbeatList", monitorID, result, overwrite);
-    } else {
+        io.to(userID).emit("heartbeatList", monitorID, result, overwrite);
+    } else if (socket.userID === userID) {
         socket.emit("heartbeatList", monitorID, result, overwrite);
     }
 }
@@ -58,17 +62,18 @@ async function sendHeartbeatList(heartbeatData, io, socket, monitorID, toUser = 
  * @returns {Promise<void>}
  */
 async function sendImportantHeartbeatList(heartbeatData, io, socket, monitorID, toUser = false, overwrite = false) {
+    const { userID } = socket;
     const timeLogger = new TimeLogger();
 
-    const list = await heartbeatData.importantPage(socket.userID, monitorID, 0, 500);
+    const list = await heartbeatData.importantPage(userID, monitorID, 0, 500);
 
     timeLogger.print(`[Monitor: ${monitorID}] sendImportantHeartbeatList`);
 
     const result = list.map((model) => model.toJSON());
 
     if (toUser) {
-        io.to(socket.userID).emit("importantHeartbeatList", monitorID, result, overwrite);
-    } else {
+        io.to(userID).emit("importantHeartbeatList", monitorID, result, overwrite);
+    } else if (socket.userID === userID) {
         socket.emit("importantHeartbeatList", monitorID, result, overwrite);
     }
 }
@@ -79,10 +84,11 @@ async function sendImportantHeartbeatList(heartbeatData, io, socket, monitorID, 
  * @returns {Promise<Model[]>} List of proxies
  */
 async function sendProxyList(store, io, socket) {
+    const { userID } = socket;
     const timeLogger = new TimeLogger();
 
-    const list = await store.find("proxy", " user_id = ? ", [socket.userID]);
-    io.to(socket.userID).emit(
+    const list = await store.find("proxy", " user_id = ? ", [userID]);
+    io.to(userID).emit(
         "proxyList",
         list.map((model) => model.export())
     );
@@ -98,16 +104,17 @@ async function sendProxyList(store, io, socket) {
  * @returns {Promise<void>}
  */
 async function sendAPIKeyList(store, io, socket) {
+    const { userID } = socket;
     const timeLogger = new TimeLogger();
 
     let result = [];
-    const list = await store.find("api_key", "user_id=?", [socket.userID]);
+    const list = await store.find("api_key", "user_id=?", [userID]);
 
     for (let model of list) {
         result.push(model.toPublicJSON());
     }
 
-    io.to(socket.userID).emit("apiKeyList", result);
+    io.to(userID).emit("apiKeyList", result);
     timeLogger.print("Sent API Key List");
 
     return list;
@@ -125,12 +132,14 @@ async function sendInfo(server, settings, versionChecker, socket) {
         serverTimezoneOffset: server.getTimezoneOffset(),
         version: versionChecker.version,
         latestVersion: versionChecker.latestVersion,
-        isContainer: process.env.IGLO_MONITOR_IS_CONTAINER === "1",
+        isContainer: server.config.isContainer,
         dbType: "sqlite",
         runtime: getRuntimeInfo(),
     };
 
-    socket.emit("info", info);
+    if (socket.userID) {
+        socket.emit("info", info);
+    }
 }
 
 /**
@@ -139,16 +148,17 @@ async function sendInfo(server, settings, versionChecker, socket) {
  * @returns {Promise<Model[]>} List of docker hosts
  */
 async function sendDockerHostList(store, io, socket) {
+    const { userID } = socket;
     const timeLogger = new TimeLogger();
 
     let result = [];
-    let list = await store.find("docker_host", " user_id = ? ", [socket.userID]);
+    let list = await store.find("docker_host", " user_id = ? ", [userID]);
 
     for (let model of list) {
         result.push(model.toJSON());
     }
 
-    io.to(socket.userID).emit("dockerHostList", result);
+    io.to(userID).emit("dockerHostList", result);
 
     timeLogger.print("Send Docker Host List");
 
@@ -161,16 +171,17 @@ async function sendDockerHostList(store, io, socket) {
  * @returns {Promise<Model[]>} List of docker hosts
  */
 async function sendRemoteBrowserList(store, io, socket) {
+    const { userID } = socket;
     const timeLogger = new TimeLogger();
 
     let result = [];
-    let list = await store.find("remote_browser", " user_id = ? ", [socket.userID]);
+    let list = await store.find("remote_browser", " user_id = ? ", [userID]);
 
     for (let model of list) {
         result.push(model.toJSON());
     }
 
-    io.to(socket.userID).emit("remoteBrowserList", result);
+    io.to(userID).emit("remoteBrowserList", result);
 
     timeLogger.print("Send Remote Browser List");
 

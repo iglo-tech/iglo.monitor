@@ -1,3 +1,4 @@
+import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { MonitorRuntimeRegistry, OPTIONAL_MONITOR_TYPES } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry, OPTIONAL_NOTIFICATION_PROVIDERS } from "@/server/notification-provider-registry";
 import DomainExpiry from "@/server/model/domain_expiry";
@@ -9,7 +10,13 @@ import { Settings } from "@/server/settings";
 
 const settings = { get: async () => null };
 const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-const server = { store, settings: new Settings(store), getUserAgent: () => "iglo.monitor compiled loader smoke" };
+const server = {
+    store,
+    settings: new Settings(store),
+    config: defaultAppConfig,
+    dataPaths: unusedDataPaths,
+    getUserAgent: () => "iglo.monitor compiled loader smoke",
+};
 const monitorRegistry = new MonitorRuntimeRegistry(server);
 const notificationRegistry = new NotificationProviderRegistry(settings);
 

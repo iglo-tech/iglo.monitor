@@ -58,13 +58,7 @@ Time (${heartbeatJSON["timezone"]}): ${heartbeatJSON["localDateTime"]}`,
 
             return okMsg;
         } catch (error) {
-            // Handle errors and throw a descriptive message
-            if (error.response) {
-                const errorMessage = error.response.data?.message || "Unknown API error occurred.";
-                throw new Error(`OneChat API Error: ${errorMessage}`);
-            } else {
-                this.throwGeneralAxiosError(error);
-            }
+            this.throwGeneralAxiosError(error);
         }
     }
 }

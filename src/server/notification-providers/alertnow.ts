@@ -21,12 +21,13 @@ class AlertNow extends NotificationProvider {
             let eventId = new Date().toISOString().slice(0, 10).replace(/-/g, "");
 
             if (heartbeatJSON && heartbeatJSON.status === UP) {
-                textMsg = `[${heartbeatJSON.name}] ✅ Application is back online`;
+                textMsg = `[${monitorJSON.name}] ✅ Application is back online`;
                 status = "close";
                 eventType = "INFO";
-                eventId += `_${heartbeatJSON.name.replace(/\s/g, "")}`;
+                eventId = `iglo.monitor-${monitorJSON.id}`;
             } else if (heartbeatJSON && heartbeatJSON.status === DOWN) {
-                textMsg = `[${heartbeatJSON.name}] 🔴 Application went down`;
+                textMsg = `[${monitorJSON.name}] 🔴 Application went down`;
+                eventId = `iglo.monitor-${monitorJSON.id}`;
             }
 
             textMsg += ` - ${msg}`;

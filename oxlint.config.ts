@@ -78,6 +78,9 @@ export default defineConfig({
                   },
               ]
             : []),
+        // The one reader of NODE_ENV, which must stay a literal for the build, and the defaults that child processes
+        // inherit. Everything else is in the config service.
+        { files: ["src/server/runtime-flags.ts"], rules: { "iglo/no-process-env": "off" } },
         ...baselineOverrides,
     ],
 });
