@@ -51,8 +51,8 @@ test.concurrent("an alert of a check that is refused during a stop is logged, an
             return client.request("add", monitorPayload({ ...values, interval: 3600, maxretries: 0 }));
         },
         async (server) => {
-            await until(() => server.output().includes("Cannot send notification to Hook"), "the log");
-            expect(server.output()).toContain("no credit");
+            await until(() => server.output().includes("no credit"), "the reason in the log");
+            expect(server.output()).toContain("Cannot send notification to Hook");
             await until(() => server.output().includes("Graceful shutdown successful!"), "the end");
             expect(server.query("SELECT status FROM heartbeat")).toEqual([{ status: 0 }]);
         }
