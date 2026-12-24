@@ -162,7 +162,6 @@ test.describe("Maintenance", () => {
     });
 
     test("saves, reloads, edits, and deletes every supported strategy", async ({ page }) => {
-        test.setTimeout(120_000);
         const monitorName = "Maintenance lifecycle target";
         await page.goto("./dashboard");
         await login(page);

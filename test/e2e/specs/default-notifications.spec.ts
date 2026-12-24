@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 
-import { login, restoreSqliteSnapshot } from "../util-test";
+import { login, openAddFormInApp, restoreSqliteSnapshot } from "../util-test";
 import { dataDir } from "../../../config/playwright.config";
 
 const defaultName = "Default alerts";
@@ -49,13 +49,9 @@ async function save(page: Page) {
 }
 
 const routes: Record<string, (page: Page) => Promise<unknown>> = {
-    "in-app navigation": async (page) => {
-        await page.getByRole("link", { name: "Dashboard" }).first().click();
-        await page.getByRole("link", { name: "Add New Monitor" }).click();
-    },
+    "in-app navigation": openAddFormInApp,
     reload: async (page) => {
-        await page.getByRole("link", { name: "Dashboard" }).first().click();
-        await page.getByRole("link", { name: "Add New Monitor" }).click();
+        await openAddFormInApp(page);
         await page.reload();
     },
     "direct URL": (page) => page.goto("./add"),

@@ -1,17 +1,13 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-import { login, restoreSqliteSnapshot } from "../util-test";
+import { login, openAddFormInApp, restoreSqliteSnapshot } from "../util-test";
 
 const broker = "broker.example.test:9092";
 const node = "http://127.0.0.1:9";
 
 async function addInApp(page: Page, type: string) {
-    // A click can miss its link while smooth scrolling moves the page, and the old form then stays.
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.getByRole("link", { name: "Dashboard" }).first().click();
-    await expect(page).toHaveURL(/\/dashboard$/);
-    await page.getByRole("link", { name: "Add New Monitor" }).click();
+    await openAddFormInApp(page);
     await page.getByTestId("monitor-type-select").selectOption(type);
 }
 

@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import path from "node:path";
 
-import { login, restoreSqliteSnapshot } from "../util-test";
+import { login, openAddFormInApp, restoreSqliteSnapshot, stopSmoothScrolling } from "../util-test";
 import { dataDir } from "../../../config/playwright.config";
 import { addTag, formTags } from "../tag-helpers";
 
@@ -343,8 +343,7 @@ test.describe("Group created from the monitor form", () => {
             await expect.poll(() => release !== undefined).toBe(true);
             await expect(page.locator("#monitorGroupSelector")).toBeDisabled();
 
-            await page.getByRole("link", { name: "Dashboard" }).first().click();
-            await page.getByRole("link", { name: "Add New Monitor" }).click();
+            await openAddFormInApp(page);
             await page.getByTestId("friendly-name-input").fill("another");
             release!();
             await page.waitForTimeout(3000);
@@ -414,6 +413,7 @@ test.describe("Tags of a saved monitor", () => {
         await page.getByTestId("save-button").click();
         await expect(page.getByText(/Interval must be an integer/)).toBeVisible();
 
+        await stopSmoothScrolling(page);
         await page.getByRole("link", { name: "Add New Monitor" }).click();
         await expect(page.getByTestId("friendly-name-input")).toHaveValue("");
         await expect(formTags(page)).toHaveCount(0);
