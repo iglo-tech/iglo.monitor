@@ -1407,4 +1407,7 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     ["Splunk/minimal", { result: "failure", message: "Missing fields: message_type" }],
     ["Kook", { code: 40_100, message: "no such bot", data: [] }],
     ["bale", { ok: false, error_code: 403, description: "no such chat" }],
+    ["OneBot", { status: "failed", retcode: 100, data: null }],
+    // Accepted: the result is not known yet.
+    ["OneBot", { status: "async", retcode: 1, data: null }],
 ];
