@@ -21,8 +21,8 @@ const HIDDEN = "[hidden]";
 // The value of an option such as TrustServerCertificate.
 const SWITCH = /^[\s"'{}]*(true|false|yes|no)[\s"'{}]*$/i;
 const PASSWORD_OPTION = /pass|pwd|secret/i;
-// An option that can have an "&" in its value that is not encoded. Others, such as authSource, end at the "&".
-const OPEN_OPTION = /pass|pwd|secret|token|key(?!\w*file)|sig/i;
+// An option that can have an "&" in its value that is not encoded. Others, such as authSource or sslkey, end at it.
+const OPEN_OPTION = /pass|pwd|secret|token|(?<!ssl)key(?!_?file)|sig(?!nal)|auth(?!source|mechanism)|code/i;
 // A switch in the query of an address, with the options after it.
 const SWITCH_IN_QUERY = /^\s*(true|false|yes|no)&/i;
 const WEB = /^(https?|wss?)$/i;

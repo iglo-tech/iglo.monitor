@@ -54,9 +54,11 @@ function assertAddressOptions(connectionString: string) {
                 'An "@" in the value of an option must be written as %40.'
         );
     }
-    if (searchParams.getAll("ssl").some((value) => /^\s*[{["]/.test(value) && !isJson(value))) {
+    // The client uses the first one of several.
+    const tls = searchParams.get("ssl") ?? "";
+    if (/^\s*[{["]/.test(tls) && !isJson(tls)) {
         throw new CheckError(
-            'The "ssl" option of the connection string is not valid JSON. ' +
+            'The "ssl" option of the connection string is not valid JSON, which needs double quotes. ' +
                 "Special characters in it must be percent-encoded, such as %26 for & and %23 for #."
         );
     }
@@ -162,6 +164,17 @@ class MysqlMonitorType extends MonitorType {
             }
             if (error instanceof TypeError && refusedOption.test(error.message)) {
                 throw new CheckError(`Database connection/query failed: ${error.message}`);
+            }
+            if (error instanceof TypeError && error.message.startsWith("Unknown SSL profile")) {
+                throw new CheckError(
+                    'Database connection/query failed: The "ssl" option of the connection string names an unknown profile. ' +
+                        "TLS settings must be JSON with double quotes."
+                );
+            }
+            if (error instanceof TypeError && error.message.startsWith("Unknown charset")) {
+                throw new CheckError(
+                    'Database connection/query failed: The "charset" option of the connection string names an unknown character set.'
+                );
             }
             const reason = describeConnectionError(error, secretsOfMonitor(monitor));
             throw new CheckError(`Database connection/query failed: ${reason}`);

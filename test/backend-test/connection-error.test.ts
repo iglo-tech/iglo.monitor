@@ -249,6 +249,21 @@ test.each(["&", "#", "&a=", "%"])("TLS settings with an unencoded %s are explain
     expect(reason + printed.join("")).not.toMatch(/Walrus|Quokka/);
 });
 
+test.each([
+    ["ssl={'passphrase':'Walrus'}", "needs double quotes"],
+    [`ssl='{"passphrase":"Walrus"}'`, "names an unknown profile"],
+    ["ssl=Walrus", "names an unknown profile"],
+    ["ssl=-----BEGIN PRIVATE KEY----- Walrus", "names an unknown profile"],
+    ["charset=Walrus", "names an unknown character set"],
+    ['ssl={"passphrase":"Walrus&ssl={}', "is not valid JSON"],
+    ['ssl={}&ssl={"passphrase":"Walrus', "ECONNREFUSED"],
+])("an option that cannot be used is not repeated: %s", async (option, text) => {
+    const settings = { ...defaults, databaseConnectionString: `mysql://me@127.0.0.1:1/x?${option}` };
+    const { reason, printed } = await outcomeOf(() => new MysqlMonitorType().check(settings, {}, {}), settings);
+    expect(reason).toContain(text);
+    expect(reason + printed.join("")).not.toContain("Walrus");
+});
+
 const split = ["#", "/", "?"].flatMap((sign) => [
     `://shop:Walrus@Quokka99.invalid${sign}x4@127.0.0.1:1/0`,
     `://shop:Walrus@Quokka99.invalid:7${sign}x4@127.0.0.1:1/0`,
@@ -459,7 +474,12 @@ describe("the reason", () => {
             "https://h.test/?next=https%3A%2F%2Fme%3Atiger%40b.test%2F",
             "no tiger here",
         ],
-        ["the rest of a token in an option", "https://h.test/?token=wal&rus=tiger7a9&a=b", "no tiger7a9 here"],
+        ...["token", "auth", "code", "keyProfile", "sig"].map((name) => [
+            `the rest of the option ${name}`,
+            `https://h.test/?${name}=wal&rus=tiger7a9&a=b`,
+            "no tiger7a9 here",
+        ]),
+        ["the rest of a later option", "https://h.test/?a=b&token=wal&rus=tiger7a9", "no wal&rus=tiger7a9 here"],
         ["an option after a question mark in the password", "mysql://me:p?w=1@db.test/x?token=tiger", "no tiger here"],
     ])("hides %s", (_name, databaseConnectionString, text) => {
         expect(secretsOfMonitor({ databaseConnectionString }).isIn(text)).toBe(true);
@@ -477,9 +497,15 @@ describe("the reason", () => {
         expect(shown.isIn("no tiger here")).toBe(true);
     });
 
-    test("shows the name of an option after one that is not a password", () => {
+    test.each([
+        "authSource=admin",
+        "authMechanism=PLAIN",
+        "sslkey=/etc/client.pem",
+        "tlsCertificateKeyFile=/etc/client.pem",
+        "signal=9",
+    ])("shows the name of an option after %s", (option) => {
         const shown = secretsOfMonitor({
-            databaseConnectionString: "mongodb://me:tiger@db.test/x?authSource=admin&readPreference=primary",
+            databaseConnectionString: `mongodb://me:tiger@db.test/x?${option}&readPreference=primary`,
         });
         expect(shown.isIn("Invalid readPreference primary")).toBe(false);
         expect(shown.isIn("no tiger here")).toBe(true);
