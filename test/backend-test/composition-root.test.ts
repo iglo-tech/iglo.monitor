@@ -177,8 +177,6 @@ describe("explicit composition root", () => {
         expect(firstDns.store).toBe(first.store);
         expect(secondDns.store).toBe(second.store);
         expect(firstSmtp).not.toBe(secondSmtp);
-        expect(firstSmtp.settings).toBe(first.settings);
-        expect(secondSmtp.settings).toBe(second.settings);
         expect(first.server.monitorRuntimeRegistry.getLoadedTypes()).toEqual(["dns"]);
         expect(second.server.monitorRuntimeRegistry.getLoadedTypes()).toEqual(["dns"]);
         expect(first.server.notificationProviderRegistry.getLoadedProviders()).toEqual(["smtp"]);

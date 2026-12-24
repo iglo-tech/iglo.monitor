@@ -1,12 +1,37 @@
-// @ts-nocheck
+import * as Effect from "effect/Effect";
 import { describeDeliveryError } from "@/server/notification-error";
+import type { HeartbeatDetails, MonitorDetails } from "@/server/notifications/message";
+import { Notifications } from "@/server/notifications/notifications";
+import type { Provider } from "@/server/notifications/provider";
+import type { SettingsStore } from "@/server/services/settings-store";
+
+type Settings = Pick<Parameters<typeof SettingsStore.layerFromSettings>[0], "get">;
+/** The settings of a notification. Each provider reads its own. */
+export interface StoredNotification {
+    readonly type?: unknown;
+    // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Each provider parses its own settings.
+    readonly [setting: string]: unknown;
+}
+type Send = (
+    notification: StoredNotification,
+    message: string,
+    monitor?: MonitorDetails | null,
+    heartbeat?: HeartbeatDetails | null
+    // oxlint-disable-next-line quality/no-unknown-returns -- An old provider can return the reply of its service, until #117 has rewritten it.
+) => Promise<unknown>;
+/** A provider that is not rewritten yet. */
+type LegacyProvider = new (settings: Settings) => { readonly name: string; readonly send: Send };
+type Loader = () => Promise<{ readonly default: LegacyProvider | Provider }>;
+type LoadedProvider = { readonly name: string; readonly send: Send };
+/** The part of the runtime of the server that sends a message. */
+type Runtime = { runPromise<A, E>(effect: Effect.Effect<A, E, Notifications>): Promise<A> };
 
 // IMPORTANT: every provider must use a static import() path.
 // Template-string dynamic imports cannot be resolved by bun build --compile,
 // and fail at runtime with: Cannot find module './notification-providers/....ts' from '/$bunfs/root/server.js'.
 const providerLoaders = {
     apprise: () => import("@/server/notification-providers/apprise"),
-    webhook: () => import("@/server/notification-providers/webhook"),
+    webhook: () => import("@/server/notifications/providers/webhook"),
     bale: () => import("@/server/notification-providers/bale"),
     Bitrix24: () => import("@/server/notification-providers/bitrix24"),
     discord: () => import("@/server/notification-providers/discord"),
@@ -48,7 +73,7 @@ const providerLoaders = {
     ntfy: () => import("@/server/notification-providers/ntfy"),
     pushbullet: () => import("@/server/notification-providers/pushbullet"),
     PushByTechulus: () => import("@/server/notification-providers/techulus-push"),
-    pushover: () => import("@/server/notification-providers/pushover"),
+    pushover: () => import("@/server/notifications/providers/pushover"),
     pushy: () => import("@/server/notification-providers/pushy"),
     Webpush: () => import("@/server/notification-providers/Webpush"),
     clicksendsms: () => import("@/server/notification-providers/clicksendsms"),
@@ -66,7 +91,7 @@ const providerLoaders = {
     Brevo: () => import("@/server/notification-providers/brevo"),
     Resend: () => import("@/server/notification-providers/resend"),
     SendGrid: () => import("@/server/notification-providers/send-grid"),
-    smtp: () => import("@/server/notification-providers/smtp"),
+    smtp: () => import("@/server/notifications/providers/smtp"),
     alerta: () => import("@/server/notification-providers/alerta"),
     AlertNow: () => import("@/server/notification-providers/alertnow"),
     GoAlert: () => import("@/server/notification-providers/goalert"),
@@ -99,66 +124,84 @@ const providerLoaders = {
     SMSPlanet: () => import("@/server/notification-providers/sms-planet"),
     VK: () => import("@/server/notification-providers/vk"),
     VKTeams: () => import("@/server/notification-providers/vkteams"),
-};
+} satisfies Record<string, Loader>;
 
 const OPTIONAL_NOTIFICATION_PROVIDERS = Object.keys(providerLoaders);
 
+/** The Promise edge of the notification providers. It loads a provider when the first message needs it. */
 class NotificationProviderRegistry {
-    constructor(settings, loaders = providerLoaders) {
-        this.settings = settings;
-        this.loaders = loaders;
-        this.loaded = new Map();
-        this.loading = new Map();
-    }
+    readonly #loaded = new Map<string, LoadedProvider>();
+    readonly #loading = new Map<string, Promise<LoadedProvider>>();
 
-    get(name) {
+    constructor(
+        private readonly settings: Settings,
+        private readonly loaders: Record<string, Loader> = providerLoaders,
+        private readonly runtime?: Runtime
+    ) {}
+
+    get(name: string): Promise<LoadedProvider | null> {
         const loader = this.loaders[name];
         if (!loader) {
             return Promise.resolve(null);
         }
-
-        if (this.loaded.has(name)) {
-            return Promise.resolve(this.loaded.get(name));
+        const loaded = this.#loaded.get(name);
+        if (loaded) {
+            return Promise.resolve(loaded);
         }
-
-        if (!this.loading.has(name)) {
-            const loading = Promise.resolve()
-                .then(loader)
-                .then((module) => {
-                    if (typeof module?.default !== "function") {
-                        throw new Error(
-                            `Invalid notification provider factory for "${name}": expected a default constructor`
-                        );
-                    }
-                    const provider = new module.default(this.settings);
-                    if (!provider || typeof provider.send !== "function" || provider.name !== name) {
-                        throw new Error(
-                            `Invalid notification provider factory for "${name}": expected name "${name}" and send()`
-                        );
-                    }
-                    this.loaded.set(name, provider);
-                    return provider;
-                })
-                .finally(() => this.loading.delete(name));
-            this.loading.set(name, loading);
+        const current = this.#loading.get(name);
+        if (current !== undefined) {
+            return current;
         }
+        const loading = Promise.resolve()
+            .then(loader)
+            .then((module) => {
+                const provider = this.#adapt(name, module?.default);
+                this.#loaded.set(name, provider);
+                return provider;
+            })
+            .finally(() => this.#loading.delete(name));
+        this.#loading.set(name, loading);
+        return loading;
+    }
 
-        return this.loading.get(name);
+    #adapt(name: string, provider: LegacyProvider | Provider | undefined): LoadedProvider {
+        const adapted =
+            typeof provider === "function"
+                ? new provider(this.settings)
+                : { name: provider?.type, send: this.#sendWith(provider) };
+        if (adapted.name !== name || typeof adapted.send !== "function") {
+            throw new Error(`Invalid notification provider factory for "${name}": expected name "${name}" and send()`);
+        }
+        return adapted;
+    }
+
+    #sendWith(provider: Provider): Send {
+        return (notification, text, monitor = null, heartbeat = null) => {
+            if (!this.runtime) {
+                return Promise.reject(new Error("The notification provider registry has no runtime"));
+            }
+            return this.runtime.runPromise(
+                Notifications.use((service) => service.send(provider, notification, { text, monitor, heartbeat })).pipe(
+                    // The cause has the details for `describeDeliveryError`.
+                    Effect.mapError(({ cause }) => cause)
+                )
+            );
+        };
     }
 
     getLoadedProviders() {
-        return [...this.loaded.keys()];
+        return [...this.#loaded.keys()];
     }
 }
 
 async function sendNotification(
-    providerRegistry,
-    notification,
-    msg,
-    monitorJSON: unknown = null,
-    heartbeatJSON: unknown = null
+    providerRegistry: Pick<NotificationProviderRegistry, "get">,
+    notification: StoredNotification,
+    msg: string,
+    monitorJSON: MonitorDetails | null = null,
+    heartbeatJSON: HeartbeatDetails | null = null
 ) {
-    const provider = await providerRegistry.get(notification.type);
+    const provider = await providerRegistry.get(String(notification.type));
     if (!provider) {
         throw new Error("Notification type is not supported");
     }

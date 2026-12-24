@@ -29,8 +29,8 @@ class Notification {
      * @returns {Promise<string>} Successful msg
      * @throws Error with fail msg
      */
-    static async send(providerRegistry, notification, msg, monitorJSON = null, heartbeatJSON = null) {
-        return sendNotification(providerRegistry, notification, msg, monitorJSON, heartbeatJSON);
+    static async send(...delivery: Parameters<typeof sendNotification>) {
+        return sendNotification(...delivery);
     }
 
     /**

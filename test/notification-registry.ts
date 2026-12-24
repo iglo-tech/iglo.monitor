@@ -1,0 +1,28 @@
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
+import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
+import type { StoredNotification } from "@/server/notification-provider-registry";
+import { Notifications } from "@/server/notifications/notifications";
+import { OutgoingHttp } from "@/server/notifications/outgoing-http";
+import { AppConfig } from "@/server/services/app-config";
+import { SettingsStore } from "@/server/services/settings-store";
+import { defaultAppConfig } from "@/../test/app-config";
+
+/** The providers with what they need of the server. `primaryBaseURL` is its only setting. */
+export function testRegistry(primaryBaseURL: string | null = null) {
+    const settings = { get: () => Promise.resolve(primaryBaseURL), set: () => Promise.resolve() };
+    const runtime = ManagedRuntime.make(
+        Notifications.layer.pipe(
+            Layer.provide(OutgoingHttp.layer),
+            Layer.provide(SettingsStore.layerFromSettings(settings)),
+            Layer.provide(Layer.succeed(AppConfig, defaultAppConfig))
+        )
+    );
+    return new NotificationProviderRegistry(settings, undefined, runtime);
+}
+
+/** Sends a message without a monitor. It fails with the original error of the provider. */
+export async function sendDirectly(type: string, settings: StoredNotification, message: string) {
+    const provider = await testRegistry().get(type);
+    return provider?.send({ type, ...settings }, message);
+}

@@ -3,6 +3,8 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import type { Arguments } from "@/server/args";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { DataRetention } from "@/server/jobs/clear-old-data";
+import { Notifications } from "@/server/notifications/notifications";
+import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
 import { ErrorLog } from "@/server/services/error-log";
@@ -32,7 +34,8 @@ export function makeAppRuntime(args: Arguments, { store, settings, heartbeatData
         Layer.mergeAll(
             DataRetention.layer.pipe(Layer.provide(interop)),
             ErrorLog.layer.pipe(Layer.provideMerge(DataDirectory.layer)),
-            DatabaseMaintenance.layer
+            DatabaseMaintenance.layer,
+            Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer), Layer.provide(interop))
         ).pipe(Layer.provideMerge(AppConfig.layerFromArgs(args)), Layer.provideMerge(layerLogging))
     );
 }

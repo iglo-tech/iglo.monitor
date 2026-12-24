@@ -8,13 +8,14 @@ import type { Fields, Json } from "@/../test/integration-test/contracts/harness"
 import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
 import { httpProviders } from "@/../test/integration-test/contracts/providers";
 import { request, setDefaults } from "@/server/http-client";
-import { NotificationProviderRegistry, sendNotification } from "@/server/notification-provider-registry";
+import { sendNotification } from "@/server/notification-provider-registry";
+import { testRegistry } from "@/../test/notification-registry";
 import { DeliveryError, describeDeliveryError } from "@/server/notification-error";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
-const registry = new NotificationProviderRegistry({ get: () => Promise.resolve("https://monitor.test") });
+const registry = testRegistry("https://monitor.test");
 const SECRET = "fixtureSecret7";
 // What the owner wrote or watches is private as well, and a service gets it in the request.
 const MESSAGE = "messageMarker4";

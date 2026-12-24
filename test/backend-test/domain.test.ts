@@ -3,6 +3,7 @@ import { describe, test, expect, beforeAll, afterAll, afterEach, beforeEach, set
 import DomainExpiry from "@/server/model/domain_expiry";
 import { log } from "@/server/logger";
 import startMockWebhook from "./notification-providers/mock-webhook";
+import { testRegistry } from "@/../test/notification-registry";
 import TestDB from "../mock-testdb";
 import { Settings } from "@/server/settings";
 import dayjs from "dayjs";
@@ -16,9 +17,7 @@ dayjs.extend(dayjsPlugin_10);
 const testDb = new TestDB();
 const settings = new Settings(testDb.store);
 const domainExpiryRuns = { lookups: new Map(), nextAttempts: new Map() };
-const providerRegistry = {
-    get: async () => new (await import("@/server/notification-providers/webhook")).default(settings),
-};
+const providerRegistry = testRegistry();
 const server = { store: testDb.store, settings, notificationProviderRegistry: providerRegistry, domainExpiryRuns };
 
 /** A restarted server keeps the database, but not the state of its runs. */

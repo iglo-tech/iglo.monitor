@@ -7,8 +7,8 @@ import tls from "node:tls";
 import { UP } from "@/constants";
 import { describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { SMTPMonitorType } from "@/server/monitor-types/smtp";
-import { NotificationProviderRegistry, sendNotification } from "@/server/notification-provider-registry";
-import SMTP from "@/server/notification-providers/smtp";
+import { sendNotification } from "@/server/notification-provider-registry";
+import { sendDirectly, testRegistry } from "@/../test/notification-registry";
 import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
 
 type Behaviour = {
@@ -123,7 +123,7 @@ const settingsFor = (port: number) => ({
 });
 
 const send = (port: number, options: Settings = {}) =>
-    new SMTP({}).send({ ...settingsFor(port), ...options }, "Testing", null, null);
+    sendDirectly("smtp", { ...settingsFor(port), ...options }, "Testing");
 
 async function verify(port: number, options: Settings = {}) {
     const heartbeat = { status: 0, msg: "" };
@@ -212,7 +212,7 @@ describe("Email notification", () => {
     test("gives the reason for each address if none accepts a connection", async () => {
         const { port } = await startServer();
         resolveTo(["127.0.0.2", "127.0.0.3"]);
-        const registry = new NotificationProviderRegistry({ get: () => Promise.resolve("https://monitor.test") });
+        const registry = testRegistry("https://monitor.test");
         const notification = { type: "smtp", ...settingsFor(port), smtpHost: "none.mail.test" };
         const message = await failure(sendNotification(registry, notification, "Testing"));
         expect(message).toContain(`connect ECONNREFUSED 127.0.0.2:${port}`);
