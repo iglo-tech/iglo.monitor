@@ -4,11 +4,13 @@ import type { Arguments } from "@/server/args";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { DataRetention } from "@/server/jobs/clear-old-data";
 import { ListenerTls } from "@/server/listener-tls";
+import { AccountRepository } from "@/server/repositories/accounts";
 import { ApiKeys } from "@/server/repositories/api-keys";
 import { DockerHosts } from "@/server/repositories/docker-hosts";
 import { Notifications } from "@/server/repositories/notifications";
 import { Proxies } from "@/server/repositories/proxies";
 import { RemoteBrowsers } from "@/server/repositories/remote-browsers";
+import { SessionRepository } from "@/server/repositories/sessions";
 import { Tags } from "@/server/repositories/tags";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
@@ -27,11 +29,13 @@ interface LegacyInstances {
 
 /** The tables of `kuma.db` that have left the models. */
 export const repositories = Layer.mergeAll(
+    AccountRepository.layer,
     ApiKeys.layer,
     DockerHosts.layer,
     Notifications.layer,
     Proxies.layer,
     RemoteBrowsers.layer,
+    SessionRepository.layer,
     Tags.layer
 );
 

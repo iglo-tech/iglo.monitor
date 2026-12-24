@@ -40,11 +40,12 @@ export function storedTable<const Column extends string>(table: string, columns:
 /** The ID that an `INSERT` with `RETURNING id` reports. */
 export const IdRow = Schema.Struct({ id: Schema.Int });
 
-const Found = Schema.Struct({ found: Schema.Literal(1) });
+/** A row that only shows that it exists. */
+export const FoundRow = Schema.Struct({ found: Schema.Literal(1) });
 
 /**
  * Whether a statement with `RETURNING 1 AS found`, or a `SELECT 1 AS found`, found a row. It does not read the ID, which
  * can be too large for JavaScript in an imported row.
  */
 export const findsRow = (sqlite: Sqlite["Service"], sql: string, params: Array<unknown>) =>
-    Effect.map(sqlite.query(Found, sql, params), (rows) => rows.length > 0);
+    Effect.map(sqlite.query(FoundRow, sql, params), (rows) => rows.length > 0);

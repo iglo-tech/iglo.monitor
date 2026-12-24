@@ -12,6 +12,7 @@ import type { DataPaths } from "@/server/services/data-directory";
 import type { SQLiteStoreContract } from "@/server/sqlite-store";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { initBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
+import { SessionRepository } from "@/server/repositories/sessions";
 import { handleApiRequest } from "@/server/routers/api-router";
 import { applyCommonHeaders, htmlResponse, jsonResponse, redirectResponse, textResponse } from "@/server/bun-response";
 import { isCompiledBinary } from "@/server/app-paths";
@@ -84,7 +85,7 @@ async function reloadRuntimeAfterSnapshot(
     appRuntime
 ) {
     await settings.clearCache();
-    const jwtSecret = await store.findOne("setting", " `key` = ? ", ["jwtSecret"]);
+    const jwtSecret = await appRuntime.runPromise(SessionRepository.use(({ secret }) => secret));
     server.jwtSecret = jwtSecret?.value || null;
     await server.initAfterDatabaseReady();
 

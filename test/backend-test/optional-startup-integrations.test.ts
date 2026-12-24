@@ -1,4 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
+import { makeRepositories } from "@/../test/repositories";
+import { SQLiteStore } from "@/server/sqlite-store";
 import { createCloudflaredRuntime } from "@/server/socket-handlers/cloudflared-socket-handler";
 import { getWebpushVapidPublicKey } from "@/server/webpush-vapid";
 
@@ -98,7 +100,7 @@ describe("optional startup integrations", () => {
         const loadCloudflared = mock(async () => ({ CloudflaredTunnel }));
         const runtime = createCloudflaredRuntime(io, settings, loadCloudflared);
 
-        runtime.socketHandler(socket, {});
+        runtime.socketHandler(socket, makeRepositories(new SQLiteStore({ modelMapping: {} })));
         await runtime.autoStart(undefined);
         await runtime.stop();
         expect(loadCloudflared).not.toHaveBeenCalled();
@@ -176,7 +178,7 @@ describe("optional startup integrations", () => {
             { get: async () => "", set: async () => {} },
             loadCloudflared
         );
-        runtime.socketHandler(socket, {});
+        runtime.socketHandler(socket, makeRepositories(new SQLiteStore({ modelMapping: {} })));
 
         await handlers.get("cloudflared_join")?.();
         expect(join).not.toHaveBeenCalled();
