@@ -124,6 +124,7 @@ export const SENSITIVE_SETTINGS = {
     radiusUsername: "public",
     radiusPassword: "secret",
     radiusSecret: "secret",
+    snmpV3Username: "public",
     mqttUsername: "public",
     mqttPassword: "secret",
     mqttWebsocketPath: "secret",
