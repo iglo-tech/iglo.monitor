@@ -869,7 +869,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             await login();
             await withTimeout(fixture.requestArrived, 15_000, "legacy SNMP monitor did not send a request");
 
-            // The pause waits for the check. 1000 retries of 0.1 s would take 100 s, and `request` waits for 10 s.
+            // The pause waits for the check, which has one deadline of 0.1 s for all its retries.
             expect((await realtime.request("pauseMonitor", monitorID)).ok).toBe(true);
             expect(queryMonitorStorage(monitorID)).toMatchObject({ maxretries: 1000, maxretries_type: "integer" });
             const requestsAfterPause = [...fixture.requests];
@@ -920,10 +920,12 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 return reply;
             });
             // The server stops the monitor in the same step that makes it inactive.
+            const deadline = performance.now() + 15_000;
             let active = true;
-            while (active) {
+            while (active && performance.now() < deadline) {
                 ({ active } = (await realtime.request("getMonitor", monitorID)).monitor);
             }
+            expect(active).toBe(false);
             for (let i = 0; i < 5; i++) {
                 await realtime.request("getMonitor", monitorID);
             }

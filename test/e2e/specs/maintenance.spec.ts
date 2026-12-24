@@ -140,7 +140,9 @@ test.describe("Maintenance", () => {
         await createManualMonitor(page, monitorName);
         await page.goto("./add-maintenance");
         await page.locator("#name").fill("Refused pattern");
-        await page.locator("#strategy").selectOption("cron");
+        // Without a schedule the row looks the same at any time, and no start or end sends a new list, which would
+        // replace the reason that this test puts into the page.
+        await page.locator("#strategy").selectOption("manual");
         await selectAffectedMonitor(page, monitorName);
         await page.locator("#monitor-submit-btn").click();
         await page.waitForURL("/maintenance");
@@ -199,7 +201,6 @@ test.describe("Maintenance", () => {
     });
 
     test("saves, reloads, edits, and deletes every supported strategy", async ({ page }) => {
-        test.setTimeout(120_000);
         const monitorName = "Maintenance lifecycle target";
         await page.goto("./dashboard");
         await login(page);

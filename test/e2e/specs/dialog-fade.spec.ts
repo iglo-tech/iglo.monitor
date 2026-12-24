@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { createManualMonitor, login, restoreSqliteSnapshot } from "../util-test";
+import { createManualMonitor, login, restoreSqliteSnapshot, openFromDetails } from "../util-test";
 
 let errors: Array<string> = [];
 
@@ -171,7 +171,7 @@ test("the page stays locked while another dialog is open", async ({ page }) => {
     await proxy.getByPlaceholder("Port").fill("8080");
     await proxy.getByRole("button", { name: "Save" }).click();
     await expect(page.locator(".modal-backdrop")).toHaveCount(0);
-    await page.getByRole("link", { name: "Edit" }).click();
+    await openFromDetails(page, "Edit");
     await proxy.getByRole("button", { name: "Delete" }).click();
     const question = page.getByRole("dialog").filter({ hasText: "Are you sure" });
     await expect(question).toBeFocused();
