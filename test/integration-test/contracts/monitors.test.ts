@@ -458,6 +458,7 @@ test("a Docker monitor ignores TLS errors only if its host used TLS when the mon
     for (const [type, address, isKept] of [
         ["tcp", "https://docker.test:2376", true],
         ["tcp", " https://docker.test:2376", true],
+        ["tcp", "HTTPS://docker.test:2376", true],
         ["tcp", "http://docker.test:2375", false],
         ["tcp", "tcp://docker.test:2375", false],
         ["socket", "/var/run/docker.sock", false],

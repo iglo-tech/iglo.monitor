@@ -5,5 +5,5 @@ export function dockerURL(address: string): string {
 
 /** Whether requests to a Docker host use TLS. Only then can a monitor ignore TLS errors. */
 export function usesDockerTls(type: string, address: string): boolean {
-    return type === "tcp" && URL.parse(dockerURL(address))?.protocol === "https:";
+    return type === "tcp" && /^\s*https:/iu.test(address);
 }
