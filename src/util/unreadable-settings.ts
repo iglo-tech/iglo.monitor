@@ -41,7 +41,7 @@ export function findMissingList({ type, kafkaProducerBrokers, rabbitmqNodes }: M
     return type === "rabbitmq" && rabbitmqNodes.length === 0 ? "rabbitmqNodesRequired" : null;
 }
 
-const strategies = new Set([
+const strategies = new Set<unknown>([
     "manual",
     "single",
     "cron",
@@ -52,7 +52,7 @@ const strategies = new Set([
 
 interface MaintenanceSchedule {
     dateRange?: Array<unknown>;
-    strategy?: string;
+    strategy?: unknown;
     timeRange?: Array<unknown> | null;
 }
 
@@ -67,9 +67,13 @@ export function findUnreadableSchedule(
 ) {
     const problems: Array<{ label: string; message: string; remove: (() => void) | null }> = [];
     if (strategy !== undefined && !strategies.has(strategy)) {
-        problems.push({ label: "Strategy", message: translate("unreadableStrategy", [strategy]), remove: null });
+        problems.push({
+            label: "Strategy",
+            message: translate("unreadableStrategy", [String(strategy)]),
+            remove: null,
+        });
     }
-    if (hasUnreadableTimes && !timeRange && strategy?.startsWith("recurring-")) {
+    if (hasUnreadableTimes && !timeRange && String(strategy).startsWith("recurring-")) {
         problems.push({
             label: "Maintenance Time Window of a Day",
             message: translate("unreadableTimes", []),

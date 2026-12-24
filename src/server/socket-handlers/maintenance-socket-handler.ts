@@ -1,202 +1,196 @@
-// @ts-nocheck
-
-import { queueMaintenanceOperation, rescheduleMaintenance } from "@/server/maintenance-schedule";
-import type { MaintenanceServer } from "@/server/maintenance-schedule";
-import Maintenance from "@/server/model/maintenance";
-import { checkLogin } from "@/server/socket-auth";
-import type { SQLiteStore } from "@/server/sqlite-store";
+import type { RepositoryRuntime } from "@/server/app-runtime";
 import { log } from "@/server/logger";
+import { queueMaintenanceOperation, releaseMaintenance, rescheduleMaintenance } from "@/server/maintenance-schedule";
+import type { MaintenanceServer } from "@/server/maintenance-schedule";
+import { readMaintenanceInput } from "@/server/maintenance/input";
+import { Maintenance } from "@/server/maintenance/maintenance";
+import { MaintenanceRepository, newerStart } from "@/server/repositories/maintenances";
+import type { MaintenanceValues } from "@/server/repositories/maintenances";
+import { errorMessage } from "@/server/services/error-message";
+import { checkLogin } from "@/server/socket-auth";
 
-function getOwnedMaintenance(server, maintenanceID, userID) {
-    const maintenance = server.getMaintenance(maintenanceID);
+type UserID = number | null;
+
+type MaintenanceSocket = {
+    userID: UserID;
+    on(event: string, listener: (...args: Array<never>) => Promise<void>): void;
+};
+
+type Ack = (reply: {
+    ok: boolean;
+    msg?: string;
+    msgi18n?: boolean;
+    maintenanceID?: number;
+    maintenance?: unknown;
+    monitors?: ReadonlyArray<{ readonly id: number }>;
+}) => void;
+
+const isAck = (value: unknown): value is Ack => typeof value === "function";
+
+/** A client can leave the relations out, and then the reply function comes in their place. */
+const readRelations = (second: unknown, third: Ack) =>
+    isAck(second) ? { relations: null, callback: second } : { relations: second, callback: third };
+
+type Server = MaintenanceServer & {
+    maintenanceList: Record<number, Maintenance | undefined>;
+    sendMaintenanceList(socket: { userID: UserID }): Promise<object>;
+};
+
+function getOwnedMaintenance({ maintenanceList }: Server, maintenanceID: number, userID: UserID) {
+    const maintenance = maintenanceList[maintenanceID];
     if (!maintenance || maintenance.user_id !== userID) {
         throw new Error("Maintenance not found");
     }
     return maintenance;
 }
 
-async function getUniqueRelationIDs(store, items, userID) {
+async function getUniqueMonitorIDs(runtime: RepositoryRuntime, items: unknown, userID: UserID) {
     if (!Array.isArray(items)) {
         throw new Error("Invalid relation list");
     }
-    const ids = [...new Set(items.map((item) => item?.id))];
-    for (const id of ids) {
-        if (!Number.isInteger(id)) {
+    const list: Array<unknown> = items;
+    const ids = new Set<number>();
+    for (const item of list) {
+        const id = typeof item === "object" && item !== null && "id" in item ? item.id : undefined;
+        if (typeof id !== "number" || !Number.isInteger(id)) {
             throw new Error("Invalid relation id");
         }
-        if (!(await store.findOne("monitor", " id = ? AND user_id = ? ", [id, userID]))) {
+        if (
+            !(await runtime.runPromise(
+                MaintenanceRepository.use((maintenances) => maintenances.ownsMonitor(id, userID))
+            ))
+        ) {
             throw new Error("Relation not found");
         }
+        ids.add(id);
     }
-    return ids;
+    return [...ids];
 }
 
-async function writeRelations(store, maintenanceID, ids, table, foreignKey) {
-    await store.exec(`DELETE FROM ${table} WHERE maintenance_id = ?`, [maintenanceID]);
-    for (const id of ids) {
-        const model = store.createModel(table);
-        model.import({ maintenance_id: maintenanceID, [foreignKey]: id });
-        await store.saveModel(model);
-    }
-}
-
-async function replaceRelations(store, maintenanceID, ids, table, foreignKey) {
-    const transaction = await store.begin();
-    try {
-        await writeRelations(transaction, maintenanceID, ids, table, foreignKey);
-        await transaction.commit();
-    } catch (error) {
-        await transaction.rollback();
-        throw error;
-    }
-}
-
-async function validateRelations(store, relations, userID) {
+/** The monitors that a client chose, or null if it did not send any choice. */
+async function getChosenMonitorIDs(runtime: RepositoryRuntime, relations: unknown, userID: UserID) {
     if (relations === null) {
         return null;
     }
     if (!relations || typeof relations !== "object") {
         throw new Error("Invalid maintenance relations");
     }
-    return {
-        monitorIDs: await getUniqueRelationIDs(store, relations.monitors, userID),
-    };
-}
-
-/**
- * Starting a maintenance reads the timezone of the server from the store. Inside a transaction that read would wait for
- * the transaction, and the transaction for the read. So this reads it now, for the start that follows in the transaction.
- * The start reports whether it changed the model, which then has to be saved through the transaction.
- */
-async function prepareStart(store, server) {
-    const timezone = await server.getTimezone();
-    return async (model) => {
-        let starting = true;
-        // The jobs of the maintenance keep this object, and later runs need the timezone of that time.
-        const startServer = {
-            getTimezone: () => (starting ? timezone : server.getTimezone()),
-            sendMaintenanceListByUserID: (userID) => server.sendMaintenanceListByUserID(userID),
-        };
-        try {
-            return await model.run(store, startServer, true, true);
-        } finally {
-            starting = false;
-        }
-    };
+    return getUniqueMonitorIDs(runtime, "monitors" in relations ? relations.monitors : undefined, userID);
 }
 
 /** Queues an edit, pause, resume or delete after the earlier operations of the same maintenance. */
-async function runMaintenanceOperation(server: MaintenanceServer, maintenanceID, userID, operation) {
-    const { id }: { id: number } = getOwnedMaintenance(server, maintenanceID, userID);
+async function runMaintenanceOperation<Result>(
+    server: Server,
+    maintenanceID: number,
+    userID: UserID,
+    operation: (id: number, maintenance: Maintenance) => Promise<Result>
+) {
+    const { id } = getOwnedMaintenance(server, maintenanceID, userID);
     // An earlier operation may have replaced or deleted the maintenance.
-    return await queueMaintenanceOperation(server, id, async () => operation(getOwnedMaintenance(server, id, userID)));
+    return await queueMaintenanceOperation(server, id, async () =>
+        operation(id, getOwnedMaintenance(server, id, userID))
+    );
 }
 
 /**
- * Changes and starts a copy of the current row in one transaction. The copy replaces the running maintenance only after
- * the commit, so a refused change leaves that one as it is.
+ * Starts and stores a new maintenance. One that cannot start is refused before anything is stored. The caller holds it,
+ * so its jobs do nothing until it is in the list, and from then on an error belongs to its schedule and no longer to
+ * this request.
  */
-async function replaceMaintenance(store, server, model, change) {
-    const start = await prepareStart(store, server);
-    const transaction = await store.begin();
-    let draft;
+async function addMaintenance(
+    runtime: RepositoryRuntime,
+    server: Server,
+    maintenance: Maintenance,
+    monitorIDs: ReadonlyArray<number>
+) {
+    const values: MaintenanceValues = maintenance.export();
+    let id: number;
     try {
-        const row: Record<string, string | number | null> | null = await transaction.getRow(
-            "SELECT * FROM maintenance WHERE id = ?",
-            [model.id]
+        const isWindowOpen = await maintenance.run(runtime, server, true, true);
+        const { last_start_date } = maintenance;
+        id = await runtime.runPromise(
+            MaintenanceRepository.use((maintenances) =>
+                maintenances.add(isWindowOpen ? { ...values, last_start_date } : values, monitorIDs)
+            )
         );
-        if (!row) {
-            throw new Error("Maintenance not found");
-        }
-        // Clients see fields that were never set differently from NULL, so those stay as the running maintenance has them.
-        const stored = Object.entries(row).filter(([, value]) => value !== null);
-        draft = store.createModel("maintenance").import(model.export()).import(Object.fromEntries(stored));
-        await change(draft, transaction);
-        await start(draft);
-        await transaction.saveModel(draft);
-        await transaction.commit();
     } catch (error) {
-        draft?.stop();
-        await transaction.rollback();
+        maintenance.stop();
         throw error;
     }
-    // The job may have opened a window meanwhile. Its write follows after the transaction.
-    if ((model.last_start_date ?? "") > (draft.last_start_date ?? "")) {
-        draft.last_start_date = model.last_start_date;
-    }
-    model.stop();
-    server.maintenanceList[model.id] = draft;
+    maintenance.id = id;
+    server.maintenanceList[id] = maintenance;
+    // From here on, other requests can change it. They have to wait for the release.
+    await queueMaintenanceOperation(server, id, () => releaseMaintenance(runtime, server, id, maintenance));
+    // The timezone of the server may have changed after the start read it.
+    await rescheduleMaintenance(runtime, server, id);
+    return id;
 }
 
-/** Runs a statement that returns the rows it changes, and refuses the request if there are none. */
-async function changeRow(store, sql, params) {
-    const rows = await store.getAll(sql, params);
-    if (rows.length === 0) {
-        throw new Error("Maintenance not found");
+/**
+ * Changes and starts a copy of the current row. The copy replaces the running maintenance only after it is stored, so a
+ * refused change leaves that one as it is.
+ */
+async function replaceMaintenance(
+    runtime: RepositoryRuntime,
+    server: Server,
+    id: number,
+    running: Maintenance,
+    change: (draft: Maintenance) => void,
+    monitorIDs: ReadonlyArray<number> | null = null
+) {
+    const row = await runtime.runPromise(MaintenanceRepository.use((maintenances) => maintenances.find(id)));
+    // Clients see fields that were never set differently from NULL, so those stay as the running maintenance has them.
+    const stored = Object.entries(row).filter(([, value]) => value !== null);
+    const draft = new Maintenance().import(running.export()).import(Object.fromEntries(stored));
+    draft.hold();
+    try {
+        change(draft);
+        const isWindowOpen = await draft.run(runtime, server, true, true);
+        const { last_start_date, ...values }: MaintenanceValues = draft.export();
+        const changed = isWindowOpen ? { ...values, last_start_date } : values;
+        await runtime.runPromise(
+            MaintenanceRepository.use((maintenances) => maintenances.change(id, changed, monitorIDs))
+        );
+    } catch (error) {
+        draft.stop();
+        throw error;
     }
+    draft.last_start_date = newerStart(draft.last_start_date, running.last_start_date);
+    running.stop();
+    server.maintenanceList[id] = draft;
+    await releaseMaintenance(runtime, server, id, draft);
 }
 
-async function publishMaintenanceList(server, userID) {
+async function publishMaintenanceList(server: Server, userID: UserID) {
     try {
         await server.sendMaintenanceList({ userID });
     } catch (error) {
-        log.error("maintenance", `Could not publish maintenance list: ${error.message}`);
+        log.error("maintenance", `Could not publish maintenance list: ${errorMessage(error)}`);
     }
 }
 
-/**
- * Handlers for Maintenance
- * @param {Socket} socket Socket.io instance
- * @returns {void}
- */
-export const maintenanceSocketHandler = (socket, store: SQLiteStore, server: MaintenanceServer) => {
-    // Add a new maintenance
-    socket.on("addMaintenance", async (maintenance, relations, callback) => {
-        if (typeof relations === "function") {
-            callback = relations;
-            relations = null;
-        }
+export const maintenanceSocketHandler = (socket: MaintenanceSocket, runtime: RepositoryRuntime, server: Server) => {
+    socket.on("addMaintenance", async (maintenance: unknown, second: unknown, third: Ack) => {
+        const { relations, callback } = readRelations(second, third);
         const { userID } = socket;
-        let model;
-        let transaction;
         let maintenanceID: number;
         try {
             checkLogin(socket);
 
             log.debug("maintenance", maintenance);
 
-            const relationIDs = await validateRelations(store, relations, userID);
-            model = await Maintenance.jsonToModel(store.createModel("maintenance"), maintenance);
-            model.user_id = userID;
-            const start = await prepareStart(store, server);
-            transaction = await store.begin();
-            maintenanceID = await transaction.saveModel(model);
-            if (relationIDs) {
-                await writeRelations(
-                    transaction,
-                    maintenanceID,
-                    relationIDs.monitorIDs,
-                    "monitor_maintenance",
-                    "monitor_id"
-                );
-            }
-            if (await start(model)) {
-                await transaction.saveModel(model);
-            }
-            await transaction.commit();
-            transaction = null;
+            const monitorIDs = await getChosenMonitorIDs(runtime, relations, userID);
+            const model = new Maintenance();
+            model.hold();
+            model.importInput({ ...readMaintenanceInput(maintenance), user_id: userID });
+            maintenanceID = await addMaintenance(runtime, server, model, monitorIDs ?? []);
         } catch (e) {
-            model?.stop();
-            await transaction?.rollback();
             callback({
                 ok: false,
-                msg: e.message,
+                msg: errorMessage(e),
             });
             return;
         }
-        server.maintenanceList[maintenanceID] = model;
-        // The timezone of the server may have changed after the start read it.
-        await rescheduleMaintenance(store, server, maintenanceID);
         callback({
             ok: true,
             msg: "successAdded",
@@ -206,38 +200,37 @@ export const maintenanceSocketHandler = (socket, store: SQLiteStore, server: Mai
         await publishMaintenanceList(server, userID);
     });
 
-    // Edit a maintenance
-    socket.on("editMaintenance", async (maintenance, relations, callback) => {
-        if (typeof relations === "function") {
-            callback = relations;
-            relations = null;
-        }
+    socket.on("editMaintenance", async (maintenance: { id: number } | null, second: unknown, third: Ack) => {
+        const { relations, callback } = readRelations(second, third);
         const { userID } = socket;
-        let maintenanceID;
+        let maintenanceID: number;
         try {
             checkLogin(socket);
 
-            maintenanceID = await runMaintenanceOperation(server, maintenance?.id, userID, async (model) => {
-                const relationIDs = await validateRelations(store, relations, userID);
-                await replaceMaintenance(store, server, model, async (draft, transaction) => {
-                    await Maintenance.jsonToModel(draft, maintenance);
-                    if (relationIDs) {
-                        await writeRelations(
-                            transaction,
-                            model.id,
-                            relationIDs.monitorIDs,
-                            "monitor_maintenance",
-                            "monitor_id"
-                        );
-                    }
-                });
-                return model.id;
-            });
+            maintenanceID = await runMaintenanceOperation(
+                server,
+                maintenance?.id ?? Number.NaN,
+                userID,
+                async (id, running) => {
+                    const monitorIDs = await getChosenMonitorIDs(runtime, relations, userID);
+                    await replaceMaintenance(
+                        runtime,
+                        server,
+                        id,
+                        running,
+                        (draft) => {
+                            draft.importInput(readMaintenanceInput(maintenance));
+                        },
+                        monitorIDs
+                    );
+                    return id;
+                }
+            );
         } catch (e) {
             log.error("maintenance", e);
             callback({
                 ok: false,
-                msg: e.message,
+                msg: errorMessage(e),
             });
             return;
         }
@@ -250,15 +243,15 @@ export const maintenanceSocketHandler = (socket, store: SQLiteStore, server: Mai
         await publishMaintenanceList(server, userID);
     });
 
-    // Add a new monitor_maintenance
-    socket.on("addMonitorMaintenance", async (maintenanceID, monitors, callback) => {
+    socket.on("addMonitorMaintenance", async (maintenanceID: number, monitors: unknown, callback: Ack) => {
         try {
             checkLogin(socket);
 
             getOwnedMaintenance(server, maintenanceID, socket.userID);
-            const monitorIDs = await getUniqueRelationIDs(store, monitors, socket.userID);
-
-            await replaceRelations(store, maintenanceID, monitorIDs, "monitor_maintenance", "monitor_id");
+            const monitorIDs = await getUniqueMonitorIDs(runtime, monitors, socket.userID);
+            await runtime.runPromise(
+                MaintenanceRepository.use((maintenances) => maintenances.replaceMonitors(maintenanceID, monitorIDs))
+            );
 
             callback({
                 ok: true,
@@ -268,19 +261,19 @@ export const maintenanceSocketHandler = (socket, store: SQLiteStore, server: Mai
         } catch (e) {
             callback({
                 ok: false,
-                msg: e.message,
+                msg: errorMessage(e),
             });
         }
     });
 
-    socket.on("getMaintenance", async (maintenanceID, callback) => {
+    socket.on("getMaintenance", async (maintenanceID: number, callback: Ack) => {
         try {
             checkLogin(socket);
 
             log.debug("maintenance", `Get Maintenance: ${maintenanceID} User ID: ${socket.userID}`);
 
             // The page shows this answer in place of its form, so it is translated.
-            const model = server.getMaintenance(maintenanceID);
+            const model = server.maintenanceList[maintenanceID];
             if (!model || model.user_id !== socket.userID) {
                 callback({ ok: false, msg: "maintenanceNotFound", msgi18n: true });
                 return;
@@ -293,12 +286,12 @@ export const maintenanceSocketHandler = (socket, store: SQLiteStore, server: Mai
         } catch (e) {
             callback({
                 ok: false,
-                msg: e.message,
+                msg: errorMessage(e),
             });
         }
     });
 
-    socket.on("getMaintenanceList", async (callback) => {
+    socket.on("getMaintenanceList", async (callback: Ack) => {
         try {
             checkLogin(socket);
 
@@ -310,12 +303,12 @@ export const maintenanceSocketHandler = (socket, store: SQLiteStore, server: Mai
             log.error("maintenance", e);
             callback({
                 ok: false,
-                msg: e.message,
+                msg: errorMessage(e),
             });
         }
     });
 
-    socket.on("getMonitorMaintenance", async (maintenanceID, callback) => {
+    socket.on("getMonitorMaintenance", async (maintenanceID: number, callback: Ack) => {
         try {
             checkLogin(socket);
 
@@ -323,9 +316,8 @@ export const maintenanceSocketHandler = (socket, store: SQLiteStore, server: Mai
 
             log.debug("maintenance", `Get Monitors for Maintenance: ${maintenanceID} User ID: ${socket.userID}`);
 
-            let monitors = await store.getAll(
-                "SELECT monitor.id FROM monitor_maintenance mm JOIN monitor ON mm.monitor_id = monitor.id WHERE mm.maintenance_id = ? ",
-                [maintenanceID]
+            const monitors = await runtime.runPromise(
+                MaintenanceRepository.use((maintenances) => maintenances.monitorsOf(maintenanceID))
             );
 
             callback({
@@ -336,26 +328,23 @@ export const maintenanceSocketHandler = (socket, store: SQLiteStore, server: Mai
             log.error("maintenance", e);
             callback({
                 ok: false,
-                msg: e.message,
+                msg: errorMessage(e),
             });
         }
     });
 
-    socket.on("deleteMaintenance", async (maintenanceID, callback) => {
+    socket.on("deleteMaintenance", async (maintenanceID: number, callback: Ack) => {
         try {
             checkLogin(socket);
             const { userID } = socket;
 
             log.debug("maintenance", `Delete Maintenance: ${maintenanceID} User ID: ${userID}`);
 
-            await runMaintenanceOperation(server, maintenanceID, userID, async (maintenance) => {
-                await changeRow(store, "DELETE FROM maintenance WHERE id = ? AND user_id = ? RETURNING id", [
-                    maintenance.id,
-                    userID,
-                ]);
+            await runMaintenanceOperation(server, maintenanceID, userID, async (id, maintenance) => {
+                await runtime.runPromise(MaintenanceRepository.use((maintenances) => maintenances.delete(id, userID)));
                 maintenance.active = false;
                 maintenance.stop();
-                delete server.maintenanceList[maintenance.id];
+                delete server.maintenanceList[id];
             });
 
             callback({
@@ -368,23 +357,20 @@ export const maintenanceSocketHandler = (socket, store: SQLiteStore, server: Mai
         } catch (e) {
             callback({
                 ok: false,
-                msg: e.message,
+                msg: errorMessage(e),
             });
         }
     });
 
-    socket.on("pauseMaintenance", async (maintenanceID, callback) => {
+    socket.on("pauseMaintenance", async (maintenanceID: number, callback: Ack) => {
         try {
             checkLogin(socket);
             const { userID } = socket;
 
             log.debug("maintenance", `Pause Maintenance: ${maintenanceID} User ID: ${userID}`);
 
-            await runMaintenanceOperation(server, maintenanceID, userID, async (maintenance) => {
-                await changeRow(store, "UPDATE maintenance SET active = 0 WHERE id = ? AND user_id = ? RETURNING id", [
-                    maintenance.id,
-                    userID,
-                ]);
+            await runMaintenanceOperation(server, maintenanceID, userID, async (id, maintenance) => {
+                await runtime.runPromise(MaintenanceRepository.use((maintenances) => maintenances.pause(id, userID)));
                 maintenance.active = false;
                 maintenance.stop();
             });
@@ -399,20 +385,20 @@ export const maintenanceSocketHandler = (socket, store: SQLiteStore, server: Mai
         } catch (e) {
             callback({
                 ok: false,
-                msg: e.message,
+                msg: errorMessage(e),
             });
         }
     });
 
-    socket.on("resumeMaintenance", async (maintenanceID, callback) => {
+    socket.on("resumeMaintenance", async (maintenanceID: number, callback: Ack) => {
         try {
             checkLogin(socket);
             const { userID } = socket;
 
             log.debug("maintenance", `Resume Maintenance: ${maintenanceID} User ID: ${userID}`);
 
-            await runMaintenanceOperation(server, maintenanceID, userID, (maintenance) =>
-                replaceMaintenance(store, server, maintenance, (draft) => {
+            await runMaintenanceOperation(server, maintenanceID, userID, (id, maintenance) =>
+                replaceMaintenance(runtime, server, id, maintenance, (draft) => {
                     draft.active = true;
                 })
             );
@@ -427,7 +413,7 @@ export const maintenanceSocketHandler = (socket, store: SQLiteStore, server: Mai
         } catch (e) {
             callback({
                 ok: false,
-                msg: e.message,
+                msg: errorMessage(e),
             });
         }
     });

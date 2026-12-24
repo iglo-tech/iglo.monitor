@@ -424,9 +424,17 @@ class Monitor extends SQLiteModel {
      * Start monitor
      * @param {Server} io Socket server instance
      * @param {number} firstDelay Milliseconds before the first check
+     * @param {() => boolean} isShuttingDown Whether no check may start any more
      * @returns {Promise<void>}
      */
-    async start(io, heartbeatData, server, runHeartbeatWrite = (_signal, operation) => operation(), firstDelay = 0) {
+    async start(
+        io,
+        heartbeatData,
+        server,
+        runHeartbeatWrite = (_signal, operation) => operation(),
+        firstDelay = 0,
+        isShuttingDown = () => false
+    ) {
         const store = heartbeatData.store;
         this.normalizeRuntimeConfig();
         this.clearHeartbeatTimer();
@@ -585,7 +593,10 @@ class Monitor extends SQLiteModel {
                         throw new CheckError("Failed to load docker host config");
                     }
 
-                    const dockerHost = await store.load("docker_host", this.docker_host);
+                    const dockerHost = await store.getRow(
+                        "SELECT docker_type, docker_daemon FROM docker_host WHERE id = ?",
+                        [this.docker_host]
+                    );
 
                     if (!dockerHost) {
                         throw new CheckError("Failed to load docker host config");
@@ -775,7 +786,7 @@ class Monitor extends SQLiteModel {
 
             if (model.status !== MAINTENANCE && Boolean(this.domainExpiryNotification)) {
                 try {
-                    const { default: DomainExpiry } = await import("@/server/model/domain_expiry");
+                    const { default: DomainExpiry } = await import("@/server/domain-expiry");
                     const supportInfo = await DomainExpiry.checkSupport(this, server.settings);
                     const domainExpiryDate = await DomainExpiry.checkExpiry(supportInfo.domain, server);
                     if (domainExpiryDate && (await Monitor.isParentActive(this.id, store))) {
@@ -943,7 +954,7 @@ class Monitor extends SQLiteModel {
 
                     log.debug("monitor", `[${this.name}] Send to socket`);
                     io.to(this.user_id).emit("heartbeat", model.toJSON());
-                    await Monitor.sendStats(heartbeatData, io, this.id, this.user_id, server.settings);
+                    await Monitor.sendStats(heartbeatData, io, this.id, this.user_id, server.settings, server.runtime);
 
                     previousBeat = model;
                     return calculator;
@@ -973,7 +984,7 @@ class Monitor extends SQLiteModel {
          */
         const safeBeat = async () => {
             // The shutdown stops the monitors one after the other, so the timer of a later one can still end.
-            if (server.isShuttingDown) {
+            if (isShuttingDown()) {
                 return;
             }
             const heartbeatAbortController = new AbortController();
@@ -1195,7 +1206,7 @@ class Monitor extends SQLiteModel {
      * @param {number} userID ID of user to send to
      * @returns {void}
      */
-    static async sendStats(heartbeatData, io, monitorID, userID, settings) {
+    static async sendStats(heartbeatData, io, monitorID, userID, settings, runtime) {
         const hasClients = io.rooms.has(userID);
 
         if (hasClients) {
@@ -1223,7 +1234,7 @@ class Monitor extends SQLiteModel {
             await Monitor.sendCertInfo(heartbeatData.store, io, monitorID, userID);
 
             // Send domain info
-            await Monitor.sendDomainInfo(heartbeatData.store, settings, io, monitorID, userID);
+            await Monitor.sendDomainInfo(heartbeatData.store, settings, runtime, io, monitorID, userID);
         } else {
             log.debug("monitor", "No clients in the room, no need to send stats");
         }
@@ -1250,14 +1261,14 @@ class Monitor extends SQLiteModel {
      * @param {number} userID ID of user to send to
      * @returns {void}
      */
-    static async sendDomainInfo(store, settings, io, monitorID, userID) {
+    static async sendDomainInfo(store, settings, runtime, io, monitorID, userID) {
         const monitor = await store.findOne("monitor", "id = ?", [monitorID]);
 
         try {
-            const { default: DomainExpiry } = await import("@/server/model/domain_expiry");
+            const { default: DomainExpiry } = await import("@/server/domain-expiry");
             const supportInfo = await DomainExpiry.checkSupport(monitor, settings);
-            const domain = await DomainExpiry.findByDomainNameOrCreate(supportInfo.domain, store);
-            if (domain?.expiry) {
+            const domain = await DomainExpiry.findExpiry(supportInfo.domain, runtime);
+            if (domain) {
                 io.to(userID).emit("domainInfo", monitorID, domain.daysRemaining, dayjs.utc(domain.expiry).toDate());
             }
         } catch (e) {}
@@ -1926,47 +1937,6 @@ class Monitor extends SQLiteModel {
      */
     static async unlinkAllChildren(store, groupID) {
         return await store.exec("UPDATE `monitor` SET parent = ? WHERE parent = ? ", [null, groupID]);
-    }
-
-    /**
-     * Delete a monitor from the system
-     * @param {number} monitorID ID of the monitor to delete
-     * @param {number} userID ID of the user who owns the monitor
-     * @returns {Promise<void>}
-     */
-    static async deleteMonitor(store, server, monitorID, userID) {
-        // Stop the monitor if it's running and belongs to the user
-        if (server.monitorList[monitorID]?.user_id === userID) {
-            await server.monitorList[monitorID].stop();
-            delete server.monitorList[monitorID];
-        }
-
-        // Delete from database
-        await store.exec("DELETE FROM monitor WHERE id = ? AND user_id = ? ", [monitorID, userID]);
-    }
-
-    /**
-     * Recursively delete a monitor and all its descendants
-     * @param {number} monitorID ID of the monitor to delete
-     * @param {number} userID ID of the user who owns the monitor
-     * @returns {Promise<void>}
-     */
-    static async deleteMonitorRecursively(store, server, monitorID, userID) {
-        // Check if this monitor is a group
-        const monitor = await store.findOne("monitor", " id = ? AND user_id = ? ", [monitorID, userID]);
-
-        if (monitor && monitor.type === "group") {
-            // Get all children and delete them recursively
-            const children = await Monitor.getChildren(monitorID, store);
-            if (children && children.length > 0) {
-                for (const child of children) {
-                    await Monitor.deleteMonitorRecursively(store, server, child.id, userID);
-                }
-            }
-        }
-
-        // Delete the monitor itself
-        await Monitor.deleteMonitor(store, server, monitorID, userID);
     }
 
     /**

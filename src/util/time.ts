@@ -20,17 +20,3 @@ export function parseTimeObject(time: string) {
     }
     return result;
 }
-
-export function parseTimeFromTimeObject(
-    obj: { hours: number | string; minutes: number | string; seconds?: number | string } | null | undefined
-) {
-    if (!obj) {
-        return obj;
-    }
-
-    let result = obj.hours.toString().padStart(2, "0") + ":" + obj.minutes.toString().padStart(2, "0");
-    if (obj.seconds) {
-        result += ":" + obj.seconds.toString().padStart(2, "0");
-    }
-    return result;
-}

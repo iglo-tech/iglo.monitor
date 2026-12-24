@@ -10,10 +10,11 @@ import {
 } from "@/server/client";
 import { log } from "@/server/logger";
 import Monitor from "@/server/model/monitor";
-import User from "@/server/model/user";
-import TwoFA from "@/server/2fa";
-import { login } from "@/server/auth";
+import { createSession, login } from "@/server/auth";
 import jwt from "@/server/jwt";
+import { AccountRepository } from "@/server/repositories/accounts";
+import type { Account } from "@/server/repositories/accounts";
+import { SessionRepository } from "@/server/repositories/sessions";
 import { passwordStrength } from "@/server/password-strength";
 import { doubleCheckPassword } from "@/server/server-auth-helpers";
 import { checkLogin, checkSameClient } from "@/server/socket-auth";
@@ -23,11 +24,10 @@ import * as passwordHash from "@/server/password-hash";
 import { SHAKE256_LENGTH, shake256 } from "@/server/hash";
 import { genSecret } from "@/util/random";
 
+import type { RepositoryRuntime } from "@/server/app-runtime";
 import type { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { Settings } from "@/server/settings";
-import type { StoredModel } from "@/server/sqlite-model";
-import type { SQLiteStore } from "@/server/sqlite-store";
 import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import type { createVersionChecker } from "@/server/check-version";
 import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
@@ -52,8 +52,6 @@ type AuthSocket = TwoFAState & {
     on(event: string, listener: (...args: Array<never>) => Promise<void>): void;
 };
 
-type LoginUser = { id: number; password: string; twofa_status: number };
-
 type AuthError = Error & { msgi18n?: boolean };
 
 type AuthAck = (result?: Record<string, unknown>) => void;
@@ -63,18 +61,6 @@ const twoFAVerifyOptions = {
     window: 1,
     time: 30,
 };
-
-async function consumeTwoFAToken(store: SQLiteStore, userID: number, token: string) {
-    return !!(await store.getRow(
-        `
-            UPDATE user
-            SET twofa_last_token = ?
-            WHERE id = ? AND (twofa_last_token IS NULL OR twofa_last_token != ?)
-            RETURNING id
-        `,
-        [token, userID, token]
-    ));
-}
 
 export function clearTwoFAState(socket: TwoFAState) {
     socket.pendingTwoFASecret = null;
@@ -94,7 +80,7 @@ function leaveAccount(socket: AuthSocket) {
 
 export function authSocketHandler(
     socket: AuthSocket,
-    store: SQLiteStore,
+    runtime: RepositoryRuntime,
     server: Pick<IgloMonitorServer, "getClientIP" | "sendMonitorList" | "sendMaintenanceList"> & {
         jwtSecret: string;
         monitorTypeList: MonitorRuntimeRegistry["monitorTypeList"];
@@ -109,6 +95,9 @@ export function authSocketHandler(
     loginRateLimiter: Pick<typeof LoginRateLimiter, "pass" | "reset">,
     twoFaRateLimiter: Pick<typeof TwoFaRateLimiter, "pass" | "reset">
 ) {
+    const consumeToken = (userID: number, token: string) =>
+        runtime.runPromise(AccountRepository.use((accounts) => accounts.consumeToken(userID, token)));
+
     async function afterLogin(user: { id: number }) {
         if (socket.userID !== user.id) {
             leaveAccount(socket);
@@ -120,11 +109,11 @@ export function authSocketHandler(
         await Promise.allSettled([
             sendInfo(server, settings, versionChecker, socket),
             server.sendMaintenanceList(socket),
-            sendNotificationList(store, io, socket),
-            sendProxyList(store, io, socket),
-            sendDockerHostList(store, io, socket),
-            sendAPIKeyList(store, io, socket),
-            sendRemoteBrowserList(store, io, socket),
+            sendNotificationList(runtime, io, socket),
+            sendProxyList(runtime, io, socket),
+            sendDockerHostList(runtime, io, socket),
+            sendAPIKeyList(runtime, io, socket),
+            sendRemoteBrowserList(runtime, io, socket),
             sendMonitorTypeList(server.monitorTypeList, io, socket),
         ]);
 
@@ -138,7 +127,7 @@ export function authSocketHandler(
         const monitorPromises = [];
         for (let monitorID in monitorList) {
             monitorPromises.push(sendHeartbeatList(heartbeatData, io, socket, monitorID));
-            monitorPromises.push(Monitor.sendStats(heartbeatData, io, monitorID, user.id, settings));
+            monitorPromises.push(Monitor.sendStats(heartbeatData, io, monitorID, user.id, settings, runtime));
         }
 
         await Promise.all(monitorPromises);
@@ -152,14 +141,14 @@ export function authSocketHandler(
     }
 
     /** Starts the session of a user whose password was checked, unless the password or 2FA changed since then. */
-    async function finishLogin(user: LoginUser, username: string, clientIP: string, callback: AuthAck) {
-        const session = await User.createSession(store, user, server.jwtSecret);
-        const stored = await store.getRow("SELECT password, twofa_status FROM `user` WHERE id = ?", [user.id]);
+    async function finishLogin(user: Account, username: string, clientIP: string, callback: AuthAck) {
+        const session = await createSession(runtime, user, server.jwtSecret);
+        const stored = await runtime.runPromise(AccountRepository.use((accounts) => accounts.find(user.id)));
 
         // Nothing may wait between this check and `afterLogin`, which makes the socket part of the account:
         // a password change disconnects only the clients of the account.
-        if (stored?.password !== user.password) {
-            await User.revokeSession(store, session.id, user.id);
+        if (!stored || stored.password !== user.password) {
+            await runtime.runPromise(SessionRepository.use((sessions) => sessions.end(session.id, user.id)));
             log.warn("auth", `The password changed during the login of user ${username}. IP=${clientIP}`);
             callback({
                 ok: false,
@@ -169,7 +158,7 @@ export function authSocketHandler(
             return;
         }
         if (user.twofa_status === 0 && stored.twofa_status !== 0) {
-            await User.revokeSession(store, session.id, user.id);
+            await runtime.runPromise(SessionRepository.use((sessions) => sessions.end(session.id, user.id)));
             log.info("auth", `2FA was turned on during the login of user ${username}. IP=${clientIP}`);
             callback({ tokenRequired: true });
             return;
@@ -196,14 +185,18 @@ export function authSocketHandler(
 
             log.info("auth", "Username from JWT: " + decoded.username);
 
-            let user = await store.findOne("user", " username = ? AND active = 1 ", [decoded.username]);
+            let user = await runtime.runPromise(
+                AccountRepository.use((accounts) => accounts.findActiveByName(decoded.username))
+            );
 
             if (user) {
                 // Check if the password changed
                 if (decoded.h !== shake256(user.password, SHAKE256_LENGTH)) {
                     throw new Error("The token is invalid due to password change or old token");
                 }
-                if (!(await User.hasSession(store, decoded.sid, user.id))) {
+                if (
+                    !(await runtime.runPromise(SessionRepository.use((sessions) => sessions.has(decoded.sid, user.id))))
+                ) {
                     throw new Error("The session has been revoked");
                 }
 
@@ -260,7 +253,7 @@ export function authSocketHandler(
             return;
         }
 
-        let user = await login(store, data.username, data.password);
+        let user = await login(runtime, data.username, data.password);
 
         if (user) {
             loginRateLimiter.reset(rateLimitKey);
@@ -283,7 +276,7 @@ export function authSocketHandler(
                 }
                 let verify = verifyTotp(data.token, user.twofa_secret, twoFAVerifyOptions);
 
-                if (verify && (await consumeTwoFAToken(store, user.id, data.token))) {
+                if (verify && (await consumeToken(user.id, data.token))) {
                     twoFaRateLimiter.reset(user.id);
                     await finishLogin(user, data.username, clientIP, callback);
                 } else {
@@ -309,7 +302,7 @@ export function authSocketHandler(
 
     socket.on("logout", async (callback: AuthAck) => {
         const { userID, sessionID } = socket;
-        await User.revokeSession(store, sessionID, userID);
+        await runtime.runPromise(SessionRepository.use((sessions) => sessions.end(sessionID, userID)));
         // Clients that are logged out, or logged in with authentication turned off, have no session.
         if (typeof sessionID === "string") {
             for (const connectedSocket of io.sockets.sockets.values()) {
@@ -334,7 +327,7 @@ export function authSocketHandler(
             if (!(await twoFaRateLimiter.pass(callback, 1, userID))) {
                 return;
             }
-            const user = await doubleCheckPassword(store, userID, currentPassword);
+            const user = await doubleCheckPassword(runtime, userID, currentPassword);
             checkSameClient(socket, userID);
 
             let newSecret = genSecret();
@@ -345,9 +338,8 @@ export function authSocketHandler(
             socket.pendingTwoFASecret = newSecret;
             socket.twoFAVerified = false;
             socket.twoFAVerifiedSecret = null;
-            const prepared = await store.getRow(
-                "UPDATE `user` SET twofa_secret = ?, twofa_last_token = NULL WHERE id = ? AND twofa_status = 0 RETURNING id",
-                [newSecret, userID]
+            const prepared = await runtime.runPromise(
+                AccountRepository.use((accounts) => accounts.prepareTwoFactor(userID, newSecret))
             );
 
             if (prepared) {
@@ -382,7 +374,7 @@ export function authSocketHandler(
             if (!(await twoFaRateLimiter.pass(callback, 1, userID))) {
                 return;
             }
-            await doubleCheckPassword(store, userID, currentPassword);
+            await doubleCheckPassword(runtime, userID, currentPassword);
             checkSameClient(socket, userID);
             const secret = socket.twoFAVerifiedSecret;
             if (!socket.pendingTwoFASecret || !socket.twoFAVerified || secret !== socket.pendingTwoFASecret) {
@@ -390,9 +382,8 @@ export function authSocketHandler(
             }
 
             clearTwoFAState(socket);
-            const saved = await store.getRow(
-                "UPDATE `user` SET twofa_status = 1 WHERE id = ? AND twofa_status = 0 AND twofa_secret = ? RETURNING id",
-                [userID, secret]
+            const saved = await runtime.runPromise(
+                AccountRepository.use((accounts) => accounts.enableTwoFactor(userID, secret))
             );
             if (!saved) {
                 throw new Error("2FA setup changed. Prepare a new token before enabling 2FA");
@@ -426,10 +417,10 @@ export function authSocketHandler(
             if (!(await twoFaRateLimiter.pass(callback, 1, userID))) {
                 return;
             }
-            await doubleCheckPassword(store, userID, currentPassword);
+            await doubleCheckPassword(runtime, userID, currentPassword);
             checkSameClient(socket, userID);
             clearTwoFAState(socket);
-            await TwoFA.disable2FA(store, userID);
+            await runtime.runPromise(AccountRepository.use((accounts) => accounts.disableTwoFactor(userID)));
             twoFaRateLimiter.reset(userID);
 
             log.info("auth", `Disabled 2FA token. IP=${clientIP}`);
@@ -456,7 +447,7 @@ export function authSocketHandler(
             if (!(await twoFaRateLimiter.pass(callback, 1, userID))) {
                 return;
             }
-            const user = await doubleCheckPassword(store, userID, currentPassword);
+            const user = await doubleCheckPassword(runtime, userID, currentPassword);
             checkSameClient(socket, userID);
             const secret = socket.pendingTwoFASecret;
             if (!secret) {
@@ -465,7 +456,7 @@ export function authSocketHandler(
 
             let verify = verifyTotp(token, secret, twoFAVerifyOptions);
 
-            if (verify && (await consumeTwoFAToken(store, user.id, token))) {
+            if (verify && (await consumeToken(user.id, token))) {
                 checkSameClient(socket, userID);
                 twoFaRateLimiter.reset(userID);
                 socket.twoFAVerified = true;
@@ -494,7 +485,12 @@ export function authSocketHandler(
         try {
             checkLogin(socket);
 
-            let user = (await store.findOne("user", " id = ? AND active = 1 ", [socket.userID])) as StoredModel;
+            let user = await runtime.runPromise(
+                AccountRepository.use((accounts) => accounts.findActive(socket.userID))
+            );
+            if (!user) {
+                throw new Error("You are not logged in.");
+            }
 
             if (user.twofa_status === 1) {
                 callback({
@@ -537,21 +533,15 @@ export function authSocketHandler(
 
             authState.setupInProgress = true;
             try {
-                if ((await store.count("user")) !== 0) {
+                if (!(await runtime.runPromise(AccountRepository.use(({ none }) => none)))) {
                     throw new Error(
                         "iglo.monitor has been initialized. If you want to run setup again, please delete the database."
                     );
                 }
 
                 const hashedPassword = await passwordHash.generate(password);
-                const inserted = await store.getRow(
-                    `
-                        INSERT INTO user (username, password)
-                        SELECT ?, ?
-                        WHERE NOT EXISTS (SELECT 1 FROM user)
-                        RETURNING id
-                    `,
-                    [username.trim(), hashedPassword]
+                const inserted = await runtime.runPromise(
+                    AccountRepository.use((accounts) => accounts.addFirst(username.trim(), hashedPassword))
                 );
 
                 if (!inserted) {

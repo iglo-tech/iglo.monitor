@@ -166,6 +166,28 @@ test("closing for a snapshot leaves the connection open if the WAL cannot be wri
     await runtime.dispose();
 });
 
+test("a failure to open is not lost when the runtime is disposed while the connection closes", async () => {
+    const store = createStore();
+    store.connect = async () => {
+        throw new Error("refused");
+    };
+    const closing = Promise.withResolvers<void>();
+    const closed = Promise.withResolvers<void>();
+    store.close = () => {
+        closing.resolve();
+        return closed.promise;
+    };
+    const { runtime } = makeRuntime(store);
+
+    const opened = runtime.context().then(() => "opened", String);
+    await closing.promise;
+    const disposed = runtime.dispose();
+    closed.resolve();
+
+    expect(await opened).toContain("Failed to prepare your database: refused");
+    await disposed;
+});
+
 test(
     "a failed upgrade keeps the data, closes the connection, and the next start finishes it",
     async () => {

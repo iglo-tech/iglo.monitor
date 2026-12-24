@@ -141,6 +141,7 @@ const values = [
     0,
     5,
     "5",
+    "0x02",
     "text",
     true,
     false,
@@ -150,6 +151,7 @@ const values = [
     { name: "Ops", address: "ops@mail.test" },
     [{ name: "Ops", address: "ops@mail.test" }, "two@mail.test"],
     {},
+    { length: 1 },
     "{}",
     '{"a": 1}',
     "null",
@@ -291,6 +293,11 @@ try {
         const [type] = configuration.name.split("/");
         return names.length === 0 || names.includes(type) ? [{ ...configuration, type }] : [];
     });
+
+    const missing = names.filter((name) => !configurations.some(({ type }) => type === name));
+    if (missing.length > 0) {
+        throw new Error(`No configuration for ${missing.join(", ")}. See docs/effect.md.`);
+    }
 
     for (const [proxy, baseURL] of [
         [undefined, "https://monitor.test"],

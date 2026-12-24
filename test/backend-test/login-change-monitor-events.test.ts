@@ -1,9 +1,16 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import os from "node:os";
+import * as Effect from "effect/Effect";
+import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { maintenanceSocketHandler } from "@/server/socket-handlers/maintenance-socket-handler";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { accounts, createSocketHandlers, interruptions } from "@/../test/backend-test/socket-handler-harness";
+import {
+    accounts,
+    createSocketHandlers,
+    fakeMonitorLifecycle,
+    interruptions,
+} from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
 
 const { admin, other } = accounts;
@@ -87,15 +94,6 @@ function afterWrite(method: "exec" | "getAll", action: () => Promise<object>) {
     });
 }
 
-/** Runs `action` once, before a request opens its transaction. An open one would hold back what `action` does. */
-function beforeTransaction(action: () => Promise<object>) {
-    const { store } = handlers;
-    return spyOn(store, "begin").mockImplementationOnce(async () => {
-        await action();
-        return await store.begin();
-    });
-}
-
 /** Runs `action` once, right after the monitor of a request was read. */
 function afterMonitorRead(action: () => Promise<object>) {
     const { store } = handlers;
@@ -104,6 +102,25 @@ function afterMonitorRead(action: () => Promise<object>) {
         await action();
         return row;
     });
+}
+
+/** Runs `action` once, right after a request has used the stored maintenance this way. */
+async function afterMaintenance(method: "ownsMonitor" | "find" | "pause" | "delete", action: () => Promise<object>) {
+    const maintenances = await handlers.repositories.runPromise(MaintenanceRepository);
+    const interrupted = Effect.promise(action);
+    if (method === "find") {
+        return spyOn(maintenances, method).mockImplementationOnce((id) =>
+            Effect.tap(maintenances.find(id), () => interrupted)
+        );
+    }
+    if (method === "ownsMonitor") {
+        return spyOn(maintenances, method).mockImplementationOnce((id, userID) =>
+            Effect.tap(maintenances.ownsMonitor(id, userID), () => interrupted)
+        );
+    }
+    return spyOn(maintenances, method).mockImplementationOnce((id, userID) =>
+        Effect.tap(maintenances[method](id, userID), () => interrupted)
+    );
 }
 
 beforeEach(async () => {
@@ -144,23 +161,15 @@ beforeEach(async () => {
         started.push([userID, monitorID]);
         await onRun();
     };
-    monitorSocketHandler(
-        client.socket,
-        store,
-        server,
-        settings,
-        heartbeatData,
-        os.tmpdir(),
-        async (_monitorID, operation) => {
+    const monitors = fakeMonitorLifecycle(store, start);
+    monitorSocketHandler(client.socket, store, handlers.repositories, server, settings, heartbeatData, os.tmpdir(), {
+        ...monitors,
+        change: async (userID, monitorID, work) => {
             await onQueued();
-            await operation();
+            return await monitors.change(userID, monitorID, work);
         },
-        start,
-        start,
-        start,
-        async () => {}
-    );
-    maintenanceSocketHandler(client.socket, store, server);
+    });
+    maintenanceSocketHandler(client.socket, handlers.repositories, server);
 });
 
 afterEach(() => handlers.dispose());
@@ -200,7 +209,7 @@ describe.each(interruptions)("after %s", (_name, interrupt) => {
     });
 
     test("a new maintenance belongs to the account that added it", async () => {
-        const read = afterMonitorRead(() => interrupt(client));
+        const read = await afterMaintenance("ownsMonitor", () => interrupt(client));
         const relations = { monitors: [{ id: adminMonitor }] };
         const reply = await client.request("addMaintenance", structuredClone(maintenance), relations);
         read.mockRestore();
@@ -215,7 +224,7 @@ describe.each(interruptions)("after %s", (_name, interrupt) => {
     test("an edited maintenance is sent to the account that edited it", async () => {
         const { maintenanceID } = await client.request("addMaintenance", structuredClone(maintenance), null);
         adminTab.received.length = 0;
-        const read = afterMonitorRead(() => interrupt(client));
+        const read = await afterMaintenance("ownsMonitor", () => interrupt(client));
         const edited = { ...structuredClone(maintenance), id: maintenanceID, title: "edited" };
         const reply = await client.request("editMaintenance", edited, { monitors: [{ id: adminMonitor }] });
         read.mockRestore();
@@ -252,27 +261,28 @@ describe.each(interruptions)("after %s", (_name, interrupt) => {
         expect(updates(otherTab, "updateMonitorIntoList")).toEqual([]);
     });
 
-    test.each(["pauseMaintenance", "resumeMaintenance", "deleteMaintenance"])(
-        "%s sends the maintenances to the account that sent it",
-        async (event) => {
-            const { maintenanceID } = await client.request("addMaintenance", structuredClone(maintenance), null);
-            let before = 0;
-            const action = async () => {
-                const reply = await interrupt(client);
-                before = updates(adminTab, "maintenanceList").length;
-                otherTab.received.length = 0;
-                return reply;
-            };
-            // A pause or delete is interrupted only after its write. `maintenance-transaction.test.ts` covers the time before.
-            const hook = event === "resumeMaintenance" ? beforeTransaction(action) : afterWrite("getAll", action);
-            const reply = await client.request(event, maintenanceID);
-            expect(hook).toHaveBeenCalled();
-            hook.mockRestore();
-            expect(reply).toMatchObject({ ok: true });
-            expect(updates(adminTab, "maintenanceList")).toHaveLength(before + 1);
-            expect(updates(otherTab, "maintenanceList")).toEqual([]);
-        }
-    );
+    // A pause or delete is interrupted only after its write. `maintenance-transaction.test.ts` covers the time before.
+    test.each([
+        ["pauseMaintenance", "pause"],
+        ["resumeMaintenance", "find"],
+        ["deleteMaintenance", "delete"],
+    ] as const)("%s sends the maintenances to the account that sent it", async (event, method) => {
+        const { maintenanceID } = await client.request("addMaintenance", structuredClone(maintenance), null);
+        let before = 0;
+        const action = async () => {
+            const reply = await interrupt(client);
+            before = updates(adminTab, "maintenanceList").length;
+            otherTab.received.length = 0;
+            return reply;
+        };
+        const hook = await afterMaintenance(method, action);
+        const reply = await client.request(event, maintenanceID);
+        expect(hook).toHaveBeenCalled();
+        hook.mockRestore();
+        expect(reply).toMatchObject({ ok: true });
+        expect(updates(adminTab, "maintenanceList")).toHaveLength(before + 1);
+        expect(updates(otherTab, "maintenanceList")).toEqual([]);
+    });
 });
 
 test("an edit of a missing monitor gets the same answer as one of another account", async () => {

@@ -2,8 +2,9 @@ import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import readline from "readline";
 
-import { initJWTSecret } from "@/server/server-auth-helpers";
-import User from "@/server/model/user";
+import passwordHash from "@/server/password-hash";
+import { AccountRepository } from "@/server/repositories/accounts";
+import { SessionRepository } from "@/server/repositories/sessions";
 import { parseArgs } from "@/server/args";
 import { makeDatabaseRuntime } from "./database";
 
@@ -55,7 +56,7 @@ const main = async () => {
         await database.context();
         // No need to actually reset the password for testing, just make sure no connection problem. It is ok for now.
         if (!process.env.TEST_BACKEND) {
-            const user = await store.findOne("user");
+            const user = await database.runPromise(AccountRepository.use(({ first }) => first));
             if (!user) {
                 throw new Error("user not found, have you installed?");
             }
@@ -88,10 +89,13 @@ const main = async () => {
 
                 if (password === confirmPassword) {
                     if (!("dry-run" in args)) {
-                        await User.resetPassword(store, user.id, password);
+                        const hash = await passwordHash.generate(password);
+                        await database.runPromise(
+                            AccountRepository.use((accounts) => accounts.resetPassword(user.id, hash))
+                        );
 
                         // Reset all sessions by reset jwt secret
-                        await initJWTSecret(store);
+                        await database.runPromise(SessionRepository.use(({ resetSecret }) => resetSecret));
 
                         console.warn(
                             "JWT secret was reset. Restart the server to disconnect active WebSocket sessions."

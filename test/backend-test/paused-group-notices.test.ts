@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import { DOWN } from "@/constants";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
-import DomainExpiry from "@/server/model/domain_expiry";
+import DomainExpiry from "@/server/domain-expiry";
 import Monitor from "@/server/model/monitor";
 import { areGroupsActive, readMonitorTree } from "@/server/monitor-tree";
 import { Notification } from "@/server/notification";

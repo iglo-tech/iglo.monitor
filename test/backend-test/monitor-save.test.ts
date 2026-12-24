@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import os from "node:os";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
-import { accounts, createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
+import { accounts, createSocketHandlers, fakeMonitorLifecycle } from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
 
 const { admin } = accounts;
@@ -72,17 +72,12 @@ beforeEach(async () => {
     monitorSocketHandler(
         client.socket,
         store,
+        handlers.repositories,
         server,
         settings,
         heartbeatData,
         os.tmpdir(),
-        async (_monitorID, operation) => {
-            await operation();
-        },
-        run,
-        run,
-        run,
-        async () => {}
+        fakeMonitorLifecycle(store, run)
     );
 });
 

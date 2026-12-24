@@ -50,25 +50,49 @@ async function checkParent(store: Pick<SQLiteTransaction, "getCell">, monitorID:
     }
 }
 
+/**
+ * Refuses to delete a group with its monitors if one of them has an ID that `readMonitorID` refuses. An imported
+ * database can hold such an ID, and JavaScript could round it to that of another monitor, so SQLite has to compare it.
+ */
+export async function checkDescendantIDs(store: Pick<SQLiteStore, "getCell">, groupID: number) {
+    const unsafe = await store.getCell(
+        `WITH RECURSIVE descendant(id) AS (
+            SELECT id FROM monitor WHERE parent = ?
+            UNION
+            SELECT monitor.id FROM monitor JOIN descendant ON monitor.parent = descendant.id
+        )
+        SELECT 1 FROM descendant WHERE id NOT BETWEEN 1 AND ${Number.MAX_SAFE_INTEGER}`,
+        [groupID]
+    );
+    if (unsafe) {
+        throw new Error(
+            `A monitor in this group has an ID outside 1 to ${Number.MAX_SAFE_INTEGER} and cannot be deleted.`
+        );
+    }
+}
+
 /** Whether every group above a monitor is active. */
 export async function areGroupsActive(store: Pick<SQLiteStore, "getAll">, monitorID: number) {
     const rows = await store.getAll(`SELECT id, parent, active FROM monitor WHERE id IN ${lineage("?")}`, [monitorID]);
     return new MonitorTree(rows).isRunnable(monitorID);
 }
 
+/** What a `MonitorTree` needs to know about every monitor. */
+export const MONITOR_TREE_SQL = "SELECT id, name, parent, active FROM monitor ORDER BY id";
+
 /** Reads the groups and children of all monitors with one query. */
 export async function readMonitorTree(store: Pick<SQLiteStore, "getAll">) {
-    return new MonitorTree(await store.getAll("SELECT id, name, parent, active FROM monitor ORDER BY id"));
+    return new MonitorTree(await store.getAll(MONITOR_TREE_SQL));
 }
 
 type Row = Awaited<ReturnType<SQLiteStore["getAll"]>>[number];
 
 /** Old versions could store a loop of parents. Its monitors count as having no parent. */
-class MonitorTree {
+export class MonitorTree {
     readonly #monitors: Map<number, Row>;
     readonly #children = new Map<number, Array<Row>>();
 
-    constructor(rows: Array<Row>) {
+    constructor(rows: ReadonlyArray<Row>) {
         this.#monitors = new Map(rows.map((row) => [Number(row.id), row]));
         for (const row of rows) {
             const parent = Number(row.parent);

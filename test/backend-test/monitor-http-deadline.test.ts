@@ -65,11 +65,16 @@ function check() {
         saveResponseData: () => Promise.resolve(),
         handleTlsInfo: () => Promise.resolve(),
     };
-    return checkHttpMonitor(monitor, heartbeat, undefined, {
-        config: defaultAppConfig,
-        notificationProviderRegistry: undefined,
-        settings: undefined,
-    }).then(
+    return checkHttpMonitor(
+        monitor,
+        heartbeat,
+        { getRow: () => Promise.resolve(null) },
+        {
+            config: defaultAppConfig,
+            notificationProviderRegistry: undefined,
+            settings: undefined,
+        }
+    ).then(
         () => heartbeat.msg,
         (error: unknown) => (error instanceof Error ? error.message : error)
     );

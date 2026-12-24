@@ -7,6 +7,16 @@ import { ListenerTls } from "@/server/listener-tls";
 import { Notifications } from "@/server/notifications/notifications";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { Realtime } from "@/server/realtime";
+import { AccountRepository } from "@/server/repositories/accounts";
+import { ApiKeyRepository } from "@/server/repositories/api-keys";
+import { DockerHostRepository } from "@/server/repositories/docker-hosts";
+import { DomainRepository } from "@/server/repositories/domains";
+import { MaintenanceRepository } from "@/server/repositories/maintenances";
+import { NotificationRepository } from "@/server/repositories/notifications";
+import { ProxyRepository } from "@/server/repositories/proxies";
+import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
+import { SessionRepository } from "@/server/repositories/sessions";
+import { TagRepository } from "@/server/repositories/tags";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
 import { DatabaseTemplate } from "@/server/services/database-template";
@@ -14,20 +24,41 @@ import { ErrorLog } from "@/server/services/error-log";
 import { HeartbeatCache } from "@/server/services/heartbeat-cache";
 import { KumaDatabase } from "@/server/services/kuma-database";
 import { layerLogging } from "@/server/services/logging";
+import { MonitorLifecycle } from "@/server/services/monitor-lifecycle";
+import { MonitorRunner } from "@/server/services/monitor-runner";
 import { SettingsStore } from "@/server/services/settings-store";
 import { recordStartFailure } from "@/server/start-failure";
 
 interface LegacyInstances {
     store: Parameters<typeof KumaDatabase.layerFromStore>[0];
     heartbeatData: Parameters<typeof HeartbeatCache.layerFromDataPlane>[0];
+    monitors: Parameters<typeof MonitorRunner.layerFromModels>[0];
 }
+
+/** The tables of `kuma.db` that have left the models. */
+export const repositories = Layer.mergeAll(
+    AccountRepository.layer,
+    ApiKeyRepository.layer,
+    DockerHostRepository.layer,
+    DomainRepository.layer,
+    MaintenanceRepository.layer,
+    NotificationRepository.layer,
+    ProxyRepository.layer,
+    RemoteBrowserRepository.layer,
+    SessionRepository.layer,
+    TagRepository.layer
+);
 
 /**
  * The composition root of the Effect services. The server entry calls it once, with the arguments of the
  * process and the instances that are not rewritten yet; a rewrite replaces its `layerFrom...` line with a
  * real layer.
  */
-export function makeAppRuntime(args: Arguments, { store, heartbeatData }: LegacyInstances) {
+export function makeAppRuntime(args: Arguments, { store, heartbeatData, monitors }: LegacyInstances) {
+    const interop = Layer.merge(
+        HeartbeatCache.layerFromDataPlane(heartbeatData),
+        MonitorRunner.layerFromModels(monitors)
+    );
     const foundation = Layer.mergeAll(ErrorLog.layer, DatabaseMaintenance.layer, DatabaseTemplate.layer).pipe(
         Layer.provideMerge(DataDirectory.layer),
         Layer.provideMerge(AppConfig.layerFromArgs(args)),
@@ -42,16 +73,21 @@ export function makeAppRuntime(args: Arguments, { store, heartbeatData }: Legacy
     return ManagedRuntime.make(
         Layer.mergeAll(
             DataRetention.layer,
+            MonitorLifecycle.layer,
             Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer)),
             Realtime.layer
         ).pipe(
-            Layer.provide(HeartbeatCache.layerFromDataPlane(heartbeatData)),
+            Layer.provide(interop),
             Layer.provideMerge(SettingsStore.layer),
+            Layer.provideMerge(repositories),
             Layer.provideMerge(database),
             Layer.provideMerge(foundation)
         )
     );
 }
+
+/** What a socket handler needs to call a repository. */
+export type RepositoryRuntime = ManagedRuntime.ManagedRuntime<Layer.Success<typeof repositories>, unknown>;
 
 /** What Promise-based code needs to call a service: `runtime.runPromise(DataRetention.use(...))`. */
 export type AppRuntime = ReturnType<typeof makeAppRuntime>;
