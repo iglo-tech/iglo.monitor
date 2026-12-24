@@ -283,53 +283,106 @@ test.each(["pauseMonitor", "resumeMonitor", "deleteMonitor", "editMonitor"])(
 // JavaScript rounds the first of these IDs to the second, which is the ID of another monitor.
 const unsafeIDs = ["9007199254740993", "9007199254740992"];
 
+const [unsafeID, neighbourID] = unsafeIDs;
+
+/** Stores a group with the first unsafe ID, as an import could, and an unrelated monitor with the second. */
+async function withUnsafeMonitors(parent: number | null, work: () => Promise<void>) {
+    const [{ seq }] = server.query("SELECT seq FROM sqlite_sequence WHERE name = 'monitor'");
+    const columns = "id, name, type, active, user_id, parent";
+    try {
+        write(`INSERT INTO monitor (${columns}) VALUES (${unsafeID}, 'Imported', 'group', 0, 1, ${parent})`);
+        write(`INSERT INTO monitor (${columns}) VALUES (${neighbourID}, 'Neighbour', 'manual', 1, 1, NULL)`);
+        for (const id of unsafeIDs) {
+            write(`INSERT INTO heartbeat (monitor_id, status, time, important) VALUES (${id}, 1, '2026-01-01', 0)`);
+        }
+        await work();
+    } finally {
+        write(`UPDATE monitor SET parent = NULL WHERE parent = ${unsafeID}`);
+        write(`DELETE FROM heartbeat WHERE monitor_id IN (${unsafeIDs.join()})`);
+        write(`DELETE FROM monitor WHERE id IN (${unsafeIDs.join()})`);
+        write(`UPDATE sqlite_sequence SET seq = ${number(seq)} WHERE name = 'monitor'`);
+    }
+}
+
+const monitorRows = () =>
+    server.query(
+        "SELECT CAST(id AS TEXT) AS id, name, active, CAST(parent AS TEXT) AS parent FROM monitor ORDER BY monitor.id"
+    );
+
+const rowsOfMonitors = () => [
+    monitorRows(),
+    server.query("SELECT CAST(monitor_id AS TEXT) AS id FROM heartbeat ORDER BY heartbeat.id"),
+];
+
+async function expectUnchanged(work: () => Promise<void>) {
+    const before = rowsOfMonitors();
+    const mark = client.mark();
+    await work();
+    await client.settle();
+    expect(client.since(mark, "deleteMonitorFromList", "updateMonitorIntoList", "heartbeatList")).toEqual([]);
+    expect(rowsOfMonitors()).toEqual(before);
+}
+
 test.each(["pauseMonitor", "resumeMonitor", "deleteMonitor", "editMonitor", "clearHeartbeats"])(
     "%s refuses an ID that is not a plain, safe integer and changes nothing",
     async (event) => {
         const id = await add("/ok");
         await until(() => stored(id).length > 0, "the first check");
-        const [{ seq }] = server.query("SELECT seq FROM sqlite_sequence WHERE name = 'monitor'");
-        try {
-            for (const [index, unsafeID] of unsafeIDs.entries()) {
-                write(
-                    `INSERT INTO monitor (id, name, type, active, user_id) VALUES (${unsafeID}, 'Big', 'manual', ${index}, 1)`
-                );
-                write(
-                    `INSERT INTO heartbeat (monitor_id, status, time, important) VALUES (${unsafeID}, 1, '2026-01-01', 0)`
-                );
-            }
-            const rows = () => [
-                server.query("SELECT CAST(id AS TEXT) AS id, name, active FROM monitor ORDER BY monitor.id"),
-                server.query("SELECT CAST(monitor_id AS TEXT) AS id FROM heartbeat ORDER BY heartbeat.id"),
-            ];
-            const before = rows();
-            const text = String(id);
-            const invalid = [
-                ...unsafeIDs,
-                Number(unsafeIDs[1]),
-                `0${text}`,
-                `${text}abc`,
-                `${text}.0`,
-                ` ${text}`,
-                `+${text}`,
-            ];
-            const mark = client.mark();
-            for (const sent of [...invalid, "", null, id + 0.5, 1.5, 0, -id, true, [id]]) {
+        const text = String(id);
+        const odd = [`0${text}`, `${text}abc`, `${text}.0`, ` ${text}`, `+${text}`, "", null, id + 0.5, 1.5];
+        const refused = async () => {
+            for (const sent of [...unsafeIDs, Number(neighbourID), ...odd, 0, -id, true, [id]]) {
                 const change = event === "editMonitor" ? payload("/ok", { id: sent, name: "Changed" }) : sent;
                 const rest = event === "deleteMonitor" ? [true] : [];
                 const reply = await client.request(event, change, ...rest);
                 expect([sent, reply]).toEqual([sent, { ok: false, msg: "Invalid monitor ID." }]);
             }
-            await client.settle();
-            expect(client.since(mark, "deleteMonitorFromList", "updateMonitorIntoList", "heartbeatList")).toEqual([]);
-            expect(rows()).toEqual(before);
-        } finally {
-            write(`DELETE FROM heartbeat WHERE monitor_id IN (${unsafeIDs.join()})`);
-            write(`DELETE FROM monitor WHERE id IN (${unsafeIDs.join()})`);
-            write(`UPDATE sqlite_sequence SET seq = ${number(seq)} WHERE name = 'monitor'`);
-        }
+        };
+        await withUnsafeMonitors(null, () => expectUnchanged(refused));
     }
 );
+
+test.each([
+    { depth: 0, hasChild: false },
+    { depth: 1, hasChild: false },
+    { depth: 2, hasChild: false },
+    { depth: 0, hasChild: true },
+    { depth: 1, hasChild: true },
+])("a group is not deleted with a monitor whose ID is not safe: %p", async ({ depth, hasChild }) => {
+    const values = { type: "group", active: false };
+    const group = await add("", { ...values, name: "Group" });
+    // It has the lowest ID, so it would be the first to go.
+    await add("", { type: "manual", active: false, parent: group });
+    let parent = group;
+    for (let level = 0; level < depth; level++) {
+        parent = await add("", { ...values, name: `Level ${level}`, parent });
+    }
+    const child = await add("", { type: "manual", active: false });
+    await withUnsafeMonitors(parent, async () => {
+        if (hasChild) {
+            write(`UPDATE monitor SET parent = ${unsafeID} WHERE id = ${child}`);
+        }
+        await expectUnchanged(async () => {
+            expect(await client.request("deleteMonitor", group, true)).toEqual({
+                ok: false,
+                msg: "A monitor in this group has an ID above 9007199254740991 and cannot be deleted.",
+            });
+        });
+    });
+});
+
+test("a group is deleted without its monitors, also if one has an ID that is not safe", async () => {
+    const group = await add("", { type: "group", active: false, name: "Group" });
+    const child = await add("", { type: "manual", active: false });
+    await withUnsafeMonitors(group, async () => {
+        write(`UPDATE monitor SET parent = ${unsafeID} WHERE id = ${child}`);
+        const kept = monitorRows()
+            .filter(({ id }) => id !== String(group))
+            .map((row) => (row.id === unsafeID ? { ...row, parent: null } : row));
+        expect(await client.request("deleteMonitor", group, false)).toMatchObject(ok);
+        expect(monitorRows()).toEqual(kept);
+    });
+});
 
 test.each([
     { sent: ["pauseMonitor", "resumeMonitor"], active: 1, checks: 1 },

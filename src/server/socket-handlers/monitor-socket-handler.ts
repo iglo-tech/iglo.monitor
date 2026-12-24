@@ -8,7 +8,7 @@ import jwt from "@/server/jwt";
 import { log } from "@/server/logger";
 import Monitor from "@/server/model/monitor";
 import { readMonitorID } from "@/server/monitor-id";
-import { saveMonitor } from "@/server/monitor-tree";
+import { checkDescendantIDs, saveMonitor } from "@/server/monitor-tree";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { checkLogin } from "@/server/socket-auth";
 import { applyEdit, describeEdited, findChange } from "@/server/monitor-edit";
@@ -607,6 +607,7 @@ export function monitorSocketHandler(
             const children = await monitors.change(userID, monitorID, async ({ remove }) => {
                 const current = await store.findOne("monitor", " id = ? AND user_id = ? ", [monitorID, userID]);
                 if (current?.type === "group" && deleteChildren) {
+                    await checkDescendantIDs(store, monitorID);
                     return (await Monitor.getChildren(monitorID, store)) as Array<{ id: number }>;
                 }
                 if (current?.type === "group") {
