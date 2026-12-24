@@ -190,6 +190,21 @@ test("an aborted operation does not run, whether the gate is open or closed", as
     expect(ran).toEqual([]);
 });
 
+test(
+    "an operation whose signal has already aborted does not wait for a closed gate",
+    async () => {
+        const release = Promise.withResolvers<void>();
+        const cleanup = gate.maintain(() => release.promise);
+        const ran: Array<string> = [];
+        // The gate opens only afterwards, so waiting for it would never end.
+        expect(await gate.runUnlessAborted(AbortSignal.abort(), () => ran.push("closed"))).toBeNull();
+        release.resolve();
+        await cleanup;
+        expect(ran).toEqual([]);
+    },
+    TIME_LIMIT
+);
+
 test("an operation that ran leaves no listener on its signal", async () => {
     const { signal } = new AbortController();
     const release = Promise.withResolvers<void>();
