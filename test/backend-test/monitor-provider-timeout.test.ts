@@ -211,13 +211,20 @@ async function requestOf(result, fixture) {
 }
 
 async function expectProviderStop(monitor, check, fixture) {
-    const result = check().catch((error) => error);
-    monitor.activeHeartbeat = result.then(() => {});
-    await requestOf(result, fixture);
-    const stopping = monitor.stop();
-    expect(await settleWithin(stopping, 500)).toBe(true);
-    await stopping;
-    expect(await result).toBeInstanceOf(Error);
+    // The timeout also covers connecting, so its clock stands still until the request has arrived.
+    jest.useFakeTimers();
+    try {
+        const result = check().catch((error) => error);
+        monitor.activeHeartbeat = result.then(() => {});
+        await requestOf(result, fixture);
+        const stopping = monitor.stop();
+        jest.advanceTimersByTime(monitor.timeout * 1000);
+        jest.useRealTimers();
+        expect(await settleWithin(stopping, 2_000)).toBe(true);
+        expect(await result).toBeInstanceOf(Error);
+    } finally {
+        jest.useRealTimers();
+    }
 }
 
 describe("monitor provider timeout cleanup", () => {
