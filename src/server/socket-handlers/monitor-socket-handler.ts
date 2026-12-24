@@ -245,7 +245,7 @@ export function monitorSocketHandler(
     settings: Settings,
     heartbeatData: HeartbeatDataPlane,
     screenshotDir: string,
-    monitors: Pick<MonitorLifecycleClient, "change" | "pause" | "refresh" | "remove" | "removeTree" | "start">
+    monitors: Pick<MonitorLifecycleClient, "change" | "pause" | "refresh" | "remove" | "removeFromGroup" | "start">
 ): void {
     /** Tells the clients and the scheduler that a group above these monitors was paused, resumed, edited or removed. */
     async function refreshMonitors(userID: number | null, monitorIDs: Array<number>) {
@@ -356,7 +356,7 @@ export function monitorSocketHandler(
             // An edit can unlink them, so they are read before it.
             const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
 
-            await monitors.change(userID, monitorID, async (restart) => {
+            await monitors.change(userID, monitorID, async ({ restart }) => {
                 let removeGroupChildren = false;
                 let model = (await store.findOne("monitor", " id = ? ", [monitorID])) as StoredModel<Monitor> | null;
 
@@ -717,28 +717,28 @@ export function monitorSocketHandler(
                     log.info("manage", `Delete Monitor: ${monitorID} User ID: ${userID}`);
                 }
 
-                if (monitor.type === "group") {
-                    // Get all children before processing
-                    const children: Array<{ id: number }> = await Monitor.getChildren(monitorID, store);
-
-                    if (deleteChildren) {
-                        // Delete all child monitors recursively
-                        if (children && children.length > 0) {
-                            for (const child of children) {
-                                await monitors.removeTree(userID, child.id);
-                                await server.sendDeleteMonitorFromList({ userID }, child.id);
-                            }
-                        }
-                    } else {
-                        // Unlink all children from the group (set parent to null)
+                // An edit that was sent before may still change the type, so only its turn can tell.
+                const children = await monitors.change(userID, monitorID, async ({ remove }) => {
+                    const current = await store.findOne("monitor", " id = ? AND user_id = ? ", [monitorID, userID]);
+                    if (current?.type === "group" && deleteChildren) {
+                        return (await Monitor.getChildren(monitorID, store)) as Array<{ id: number }>;
+                    }
+                    if (current?.type === "group") {
                         const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
                         await Monitor.unlinkAllChildren(store, monitorID);
                         await refreshMonitors(userID, descendantIDs);
                     }
+                    await remove();
+                    return null;
+                });
+                if (children !== null) {
+                    for (const { id } of children) {
+                        if (await monitors.removeFromGroup(userID, monitorID, id)) {
+                            await server.sendDeleteMonitorFromList({ userID }, id);
+                        }
+                    }
+                    await monitors.remove(userID, monitorID);
                 }
-
-                // Delete the monitor itself
-                await monitors.remove(userID, monitorID);
 
                 const endTime = Date.now();
 

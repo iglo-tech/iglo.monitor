@@ -70,10 +70,16 @@ export function fakeMonitorLifecycle(store: SQLiteStore, start: Start) {
     return {
         start,
         pause: start,
-        change: <A>(userID: number | null, monitorID: number, work: (restart: () => Promise<void>) => Promise<A>) =>
-            work(() => start(userID, monitorID)),
+        change: <A>(
+            userID: number | null,
+            monitorID: number,
+            work: (inTurn: Record<"restart" | "remove", () => Promise<void>>) => Promise<A>
+        ) => work({ restart: () => start(userID, monitorID), remove: () => remove(userID, monitorID) }),
         remove,
-        removeTree: remove,
+        removeFromGroup: async (userID: number | null, _groupID: number, monitorID: number) => {
+            await remove(userID, monitorID);
+            return true;
+        },
         refresh: async () => {},
     };
 }

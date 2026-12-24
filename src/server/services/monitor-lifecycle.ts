@@ -20,6 +20,7 @@ type UserID = number | null;
 type RunFailure = MonitorRunError | SqliteError;
 
 const IdRow = Schema.Struct({ id: Schema.Int });
+const TypeRow = Schema.Struct({ type: Schema.NullOr(Schema.String) });
 const AnyRow = Schema.Record(Schema.String, Schema.Unknown);
 
 /** Milliseconds between the first checks of monitors that start together, so that they are not all sent at once. */
@@ -38,16 +39,22 @@ export class MonitorLifecycle extends Context.Service<
         start(userID: UserID, monitorID: number): Effect.Effect<void, MonitorNotOwned | RunFailure>;
         /** Marks a monitor as paused and waits until its check has ended. */
         pause(userID: UserID, monitorID: number): Effect.Effect<void, MonitorNotOwned | RunFailure>;
-        /** Runs `work` in the turn of a monitor. `start` would wait forever in there, so it gets `restart` instead. */
+        /**
+         * Runs `work` in the turn of a monitor. It must not wait for another turn: `start` and `remove` of the same
+         * monitor would never come, and two changes could wait for each other. It gets `inTurn` instead.
+         */
         change<A, E>(
             userID: UserID,
             monitorID: number,
-            work: (restart: Effect.Effect<void, RunFailure>) => Effect.Effect<A, E>
+            work: (inTurn: Record<"restart" | "remove", Effect.Effect<void, RunFailure>>) => Effect.Effect<A, E>
         ): Effect.Effect<A, E>;
         /** Stops a monitor and deletes it. */
         remove(userID: UserID, monitorID: number): Effect.Effect<void, RunFailure>;
-        /** Removes everything below a group, and then the group. */
-        removeTree(userID: UserID, monitorID: number): Effect.Effect<void, RunFailure>;
+        /**
+         * Removes a monitor of a group, for a group with everything below it first. Each one is removed only if it is
+         * still in its group when its turn comes. Returns whether the monitor was.
+         */
+        removeFromGroup(userID: UserID, groupID: number, monitorID: number): Effect.Effect<boolean, RunFailure>;
         /**
          * To call after a group above these monitors was paused, resumed, moved or removed. A monitor that has to run
          * again starts once its last check has ended. This does not wait for that.
@@ -164,17 +171,52 @@ export class MonitorLifecycle extends Context.Service<
                 yield* sqlite.exec("DELETE FROM monitor WHERE id = ? AND user_id = ? ", [monitorID, userID]);
             });
 
-            const removeTree = (userID: UserID, monitorID: number): Effect.Effect<void, RunFailure> =>
+            /** The children of a group, without those that are in a parent loop with it. */
+            const childrenOf = (groupID: number) =>
+                Effect.map(
+                    sqlite.getAll(IdRow, `SELECT id FROM monitor WHERE parent = ? AND id NOT IN ${lineage("?")}`, [
+                        groupID,
+                        groupID,
+                    ]),
+                    (children) => children.map(({ id }) => id)
+                );
+
+            /** Removes a monitor that is still in this group. A group with children stays, and returns them. */
+            const removeUnlessParent = Effect.fnUntraced(function* (
+                userID: UserID,
+                groupID: number,
+                monitorID: number,
+                areChildrenGone: boolean
+            ) {
+                const [monitor] = yield* sqlite.getAll(
+                    TypeRow,
+                    "SELECT type FROM monitor WHERE id = ? AND parent = ? AND user_id = ? ",
+                    [monitorID, groupID, userID]
+                );
+                const children = monitor?.type === "group" && !areChildrenGone ? yield* childrenOf(monitorID) : [];
+                const isRemoved = monitor !== undefined && children.length === 0;
+                if (isRemoved) {
+                    yield* remove(userID, monitorID);
+                }
+                return { children, isRemoved };
+            });
+
+            // No turn is held while another one is awaited, so two deletes cannot block each other.
+            const removeFromGroup = (
+                userID: UserID,
+                groupID: number,
+                monitorID: number
+            ): Effect.Effect<boolean, RunFailure> =>
                 Effect.gen(function* () {
-                    const children = yield* sqlite.getAll(
-                        IdRow,
-                        `SELECT id FROM monitor
-                         WHERE parent = ? AND id NOT IN ${lineage("?")}
-                         AND EXISTS (SELECT 1 FROM monitor AS above WHERE id = ? AND user_id = ? AND type = 'group')`,
-                        [monitorID, monitorID, monitorID, userID]
-                    );
-                    yield* Effect.forEach(children, ({ id }) => removeTree(userID, id), { discard: true });
-                    yield* inTurn(monitorID, remove(userID, monitorID));
+                    const first = yield* inTurn(monitorID, removeUnlessParent(userID, groupID, monitorID, false));
+                    if (first.children.length === 0) {
+                        return first.isRemoved;
+                    }
+                    yield* Effect.forEach(first.children, (id) => removeFromGroup(userID, monitorID, id), {
+                        discard: true,
+                    });
+                    const last = yield* inTurn(monitorID, removeUnlessParent(userID, groupID, monitorID, true));
+                    return last.isRemoved;
                 });
 
             const wake = (monitorID: number, firstDelay: number) =>
@@ -225,11 +267,36 @@ export class MonitorLifecycle extends Context.Service<
                     Effect.annotateLogs(logModule("monitor"))
                 );
 
-            const stopEach = (stopped: ReadonlyArray<LoadedMonitor>) =>
-                Effect.forEach(stopped, (monitor) => inTurn(monitor.id, runner.stop(monitor)), {
-                    concurrency: "unbounded",
-                    discard: true,
-                });
+            /** Runs `work` in the turn of each monitor that is loaded by then. A change that waits may load another one. */
+            const forEachLoaded = (work: (monitor: LoadedMonitor) => Effect.Effect<void, MonitorRunError>) =>
+                Effect.suspend(() =>
+                    Effect.forEach(
+                        new Set([...monitors.keys(), ...lastChanges.keys()]),
+                        (monitorID) =>
+                            inTurn(
+                                monitorID,
+                                Effect.suspend(() => {
+                                    const monitor = monitors.get(monitorID);
+                                    return monitor ? work(monitor) : Effect.void;
+                                })
+                            ),
+                        { concurrency: "unbounded", discard: true }
+                    )
+                );
+
+            /** Starts these monitors in their turns, unless a change has replaced or removed them. */
+            const startAgain = (loaded: Iterable<LoadedMonitor>, concurrency: "unbounded" | 1) =>
+                Effect.forEach(
+                    loaded,
+                    (monitor) =>
+                        inTurn(
+                            monitor.id,
+                            Effect.suspend(() =>
+                                monitors.get(monitor.id) === monitor ? startLoaded(monitor) : Effect.void
+                            )
+                        ),
+                    { concurrency, discard: true }
+                );
 
             return MonitorLifecycle.of({
                 loaded: Effect.sync(byID),
@@ -241,9 +308,13 @@ export class MonitorLifecycle extends Context.Service<
                     yield* requireOwner(userID, monitorID);
                     yield* inTurn(monitorID, deactivate(userID, monitorID));
                 }),
-                change: (userID, monitorID, work) => inTurn(monitorID, work(activate(userID, monitorID))),
+                change: (userID, monitorID, work) =>
+                    inTurn(
+                        monitorID,
+                        work({ restart: activate(userID, monitorID), remove: remove(userID, monitorID) })
+                    ),
                 remove: (userID, monitorID) => inTurn(monitorID, remove(userID, monitorID)),
-                removeTree,
+                removeFromGroup,
                 refresh,
                 startAll: Effect.flatMap(loadActive, (active) =>
                     Effect.forEach(
@@ -264,22 +335,27 @@ export class MonitorLifecycle extends Context.Service<
                     Effect.forEach(byID(), (monitor) => runner.stop(monitor), { discard: true })
                 ),
                 suspend: Effect.suspend(() => {
-                    const running = byID().filter(({ isStop }) => isStop === false);
+                    const stopped = new Set<LoadedMonitor>();
+                    const stopRunning = forEachLoaded((monitor) => {
+                        if (monitor.isStop !== false) {
+                            return Effect.void;
+                        }
+                        stopped.add(monitor);
+                        return runner.stop(monitor);
+                    });
                     return Effect.as(
-                        stopEach(running),
-                        Effect.forEach(running, (monitor) => inTurn(monitor.id, startLoaded(monitor)), {
-                            concurrency: "unbounded",
-                            discard: true,
-                        })
+                        stopRunning,
+                        Effect.suspend(() => startAgain(stopped, "unbounded"))
                     );
                 }),
-                unload: Effect.andThen(
-                    Effect.suspend(() => stopEach(byID())),
-                    Effect.sync(() => monitors.clear())
+                // Forgotten in the same turn, so that nothing wakes it up afterwards.
+                unload: forEachLoaded((monitor) =>
+                    Effect.andThen(
+                        runner.stop(monitor),
+                        Effect.sync(() => monitors.delete(monitor.id))
+                    )
                 ),
-                reload: Effect.flatMap(loadActive, (active) =>
-                    Effect.forEach(active, (monitor) => inTurn(monitor.id, startLoaded(monitor)), { discard: true })
-                ),
+                reload: Effect.flatMap(loadActive, (active) => startAgain(active, 1)),
             });
         })
     );
@@ -309,11 +385,20 @@ export class MonitorLifecycleClient {
         return this.#run((lifecycle) => lifecycle.pause(userID, Number(monitorID)));
     }
 
-    /** `work` must use the `restart` that it gets, because `start` would wait for `work` itself. */
-    change<A>(userID: UserID, monitorID: number, work: (restart: () => Promise<void>) => Promise<A>): Promise<A> {
+    /** `work` must use what it gets instead of `start` and `remove`, which would wait for `work` itself. */
+    change<A>(
+        userID: UserID,
+        monitorID: number,
+        work: (inTurn: Record<"restart" | "remove", () => Promise<void>>) => Promise<A>
+    ): Promise<A> {
         return this.#run((lifecycle) =>
-            lifecycle.change(userID, monitorID, (restart) =>
-                Effect.promise(() => work(() => this.#runtime.runPromise(restart)))
+            lifecycle.change(userID, monitorID, ({ restart, remove }) =>
+                Effect.promise(() =>
+                    work({
+                        restart: () => this.#runtime.runPromise(restart),
+                        remove: () => this.#runtime.runPromise(remove),
+                    })
+                )
             )
         );
     }
@@ -322,8 +407,8 @@ export class MonitorLifecycleClient {
         return this.#run((lifecycle) => lifecycle.remove(userID, Number(monitorID)));
     }
 
-    removeTree(userID: UserID, monitorID: number) {
-        return this.#run((lifecycle) => lifecycle.removeTree(userID, monitorID));
+    removeFromGroup(userID: UserID, groupID: number, monitorID: number) {
+        return this.#run((lifecycle) => lifecycle.removeFromGroup(userID, groupID, monitorID));
     }
 
     refresh(monitorIDs: ReadonlyArray<number>) {

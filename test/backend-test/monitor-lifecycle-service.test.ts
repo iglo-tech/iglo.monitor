@@ -156,7 +156,7 @@ test("the changes of a monitor wait for each other, and other monitors do not wa
             const fibers = [
                 pausing,
                 yield* fork(
-                    lifecycle.change(user, 1, (restart) =>
+                    lifecycle.change(user, 1, ({ restart }) =>
                         Effect.andThen(
                             Effect.sync(() => calls.push("edit 1")),
                             restart
@@ -229,13 +229,12 @@ test("only the owner can start, pause or remove a monitor", () =>
                 });
             }
             yield* lifecycle.remove(stranger, 1);
-            yield* lifecycle.removeTree(stranger, 1);
             expect(calls).toEqual(["start 1"]);
             expect(yield* stored).toEqual({ 1: 1 });
         })
     ));
 
-test("removing a tree removes what is below a group first, and nothing below another type or in another account", () =>
+test("a group goes after what is below it, and nothing below another type, in another group or account", () =>
     run(
         Effect.fnUntraced(function* (lifecycle) {
             yield* add(1, { type: "group" });
@@ -248,9 +247,44 @@ test("removing a tree removes what is below a group first, and nothing below ano
                 yield* lifecycle.start(user, id);
             }
             calls = [];
-            yield* lifecycle.removeTree(user, 1);
-            expect(calls).toEqual(["stop 3", "stop 2", "stop 4", "stop 1"]);
-            expect(Object.keys(yield* stored)).toEqual(["5", "6"]);
+            expect(yield* lifecycle.removeFromGroup(stranger, 1, 2)).toBe(false);
+            expect(yield* lifecycle.removeFromGroup(user, 1, 3)).toBe(false);
+            expect(yield* lifecycle.removeFromGroup(user, 1, 6)).toBe(false);
+            expect(calls).toEqual([]);
+            expect(yield* lifecycle.removeFromGroup(user, 1, 2)).toBe(true);
+            expect(yield* lifecycle.removeFromGroup(user, 1, 4)).toBe(true);
+            expect(calls).toEqual(["stop 3", "stop 2", "stop 4"]);
+            expect(Object.keys(yield* stored)).toEqual(["1", "5", "6"]);
+        })
+    ));
+
+test("a monitor that a change before the delete has moved out of the group stays", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1, { type: "group" });
+            yield* add(2, { type: "group", parent: 1 });
+            yield* add(3, { parent: 2 });
+            yield* add(4, { parent: 2 });
+            yield* lifecycle.start(user, 3);
+            const release = yield* slowStop(3);
+            const move = (id: number) =>
+                lifecycle.change(user, id, ({ restart }) =>
+                    Effect.andThen(
+                        restart,
+                        Effect.promise(() => store.exec("UPDATE monitor SET parent = NULL WHERE id = ?", [id]))
+                    )
+                );
+            const moving = yield* fork(move(3));
+            yield* settle;
+            const removing = yield* fork(lifecycle.removeFromGroup(user, 1, 2));
+            yield* settle;
+            // Nothing waits for the delete while the delete waits.
+            yield* lifecycle.pause(user, 2);
+            yield* lifecycle.pause(user, 4);
+            yield* release;
+            yield* Fiber.join(moving);
+            expect(yield* Fiber.join(removing)).toBe(true);
+            expect(yield* stored).toEqual({ 1: 1, 3: 1 });
         })
     ));
 
@@ -390,6 +424,30 @@ test("a replaced database brings its own monitors", () =>
         })
     ));
 
+test("a monitor that wakes up while the database is replaced or suspended is stopped as well", async () => {
+    for (const method of ["unload", "suspend"] as const) {
+        await run(
+            Effect.fnUntraced(function* (lifecycle) {
+                yield* Effect.promise(() => store.exec("DELETE FROM monitor"));
+                yield* add(1, { type: "group" });
+                yield* add(2, { parent: 1 });
+                yield* lifecycle.start(user, 2);
+                yield* setActive(1, 0);
+                yield* lifecycle.refresh([2]);
+                yield* setActive(1, 1);
+                const release = yield* slowStop(2);
+                calls = [];
+                yield* lifecycle.refresh([2]);
+                const stopping = yield* fork(method === "unload" ? lifecycle.unload : Effect.asVoid(lifecycle.suspend));
+                yield* settle;
+                yield* release;
+                yield* Fiber.join(stopping);
+                expect(calls).toEqual(["stop 2", "stopped 2", "start 2", "stop 2"]);
+            })
+        );
+    }
+});
+
 test("Promise code gets the same results, and a failure as a rejection with its message", async () => {
     await Effect.runPromise(Effect.all([add(1, { type: "group" }), add(2, { parent: 1 }), add(3)]));
     const runtime = ManagedRuntime.make(makeLayer());
@@ -397,7 +455,7 @@ test("Promise code gets the same results, and a failure as a rejection with its 
     await monitors.start(user, 2);
     await monitors.start(user, 3);
     expect(await monitors.pause(stranger, 2).catch(String)).toContain("You do not own this monitor.");
-    expect(await monitors.change(user, 2, (restart) => restart().then(() => "saved"))).toBe("saved");
+    expect(await monitors.change(user, 2, ({ restart }) => restart().then(() => "saved"))).toBe("saved");
     const failing = monitors.change(user, 2, () => Promise.reject(new Error("not saved")));
     expect(await failing.catch(String)).toBe("Error: not saved");
 
@@ -414,7 +472,8 @@ test("Promise code gets the same results, and a failure as a rejection with its 
 
     await monitors.pause(user, 3);
     await monitors.remove(user, 3);
-    await monitors.removeTree(user, 1);
+    expect(await monitors.removeFromGroup(user, 1, 2)).toBe(true);
+    await monitors.change(user, 1, ({ remove }) => remove());
     expect(await Effect.runPromise(stored)).toEqual({});
     await monitors.unload();
     await monitors.reload();

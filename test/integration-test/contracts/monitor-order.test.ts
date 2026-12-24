@@ -309,6 +309,31 @@ test("a delete waits for every edit before it, and a resume behind it finds no m
     expect(client.since(mark, "deleteMonitorFromList").map(({ args }) => args)).toEqual([[id]]);
 });
 
+test("a delete of a group with its monitors spares those that an edit before it has moved out", async () => {
+    statuses["/failing"] = 500;
+    const group = await add("", { type: "group", name: "Group" });
+    const child = await add("/failing", { parent: group, notificationIDList: {} });
+    await until(() => stored(child).length > 0, "the first check of the child");
+    const release = hold("/hook");
+    // The group goes down, so its alert is going out.
+    expect(await client.request("resumeMonitor", group)).toMatchObject(ok);
+    await isRequested("/hook");
+    const restart = client.track("resumeMonitor", group);
+    await client.settle();
+    const edit = client.track("editMonitor", payload("/edited", { id: group }));
+    await client.settle();
+    const removal = second.track("deleteMonitor", group, true);
+    await second.settle();
+    const replies = [restart, edit, removal];
+    expect(replies.map(({ length }) => length)).toEqual([0, 0, 0]);
+    release();
+    await until(() => replies.every(({ length }) => length > 0), "every reply");
+    for (const [{ envelope }] of replies) {
+        expect(envelope).toMatchObject({ args: [ok] });
+    }
+    expect(server.query("SELECT id, parent FROM monitor")).toEqual([{ id: child, parent: null }]);
+});
+
 test.each([
     { sent: ["pauseMonitor", "pauseMonitor", "resumeMonitor"], refused: 0, checks: 2 },
     { sent: ["resumeMonitor", "resumeMonitor", "pauseMonitor"], refused: 1, checks: 1 },
