@@ -13,17 +13,27 @@ import { evaluateExpressionGroup } from "@/server/monitor-conditions/evaluator";
 const addressOptions = ["user", "password", "host", "port", "database"];
 
 /**
- * Rejects a connection string whose query part sets what belongs in its address. The MySQL client ignores these
- * options, so the check would fail later with a misleading error, or check another server or database.
+ * Rejects a connection string whose query part sets what belongs in its address, or is itself a part of the address.
+ * The MySQL client prints the names of options that it does not know and ignores them, so the check would fail later
+ * with a misleading error, or check another server or database.
  * @param {string} connectionString The database connection string
  * @returns {void}
- * @throws {Error} If the query part sets an address option. The message names the options, never their values.
+ * @throws {Error} If the query part has such an option. The message names address options, never their values.
  */
 function assertAddressOptions(connectionString: string) {
     if (!URL.canParse(connectionString)) {
         return;
     }
-    const { searchParams } = new URL(connectionString);
+    const { searchParams, username } = new URL(connectionString);
+    const query = connectionString.slice(connectionString.indexOf("?") + 1);
+    const hasLoginInQuery = searchParams.size > 0 && username === "" && query.includes("@");
+    if (hasLoginInQuery || Array.from(searchParams.keys()).some((name) => name.includes("@"))) {
+        throw new CheckError(
+            'The connection string has an "@" after a "?". ' +
+                "Special characters in the user name and password must be percent-encoded, such as %3F for a question mark. " +
+                'An "@" in the value of an option must be written as %40.'
+        );
+    }
     const misplaced = addressOptions.filter((name) => searchParams.has(name));
     if (misplaced.length > 0) {
         throw new CheckError(

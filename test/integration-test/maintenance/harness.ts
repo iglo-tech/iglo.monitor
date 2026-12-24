@@ -3,6 +3,7 @@
 import { afterEach } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
+import { launchServer } from "@/../test/integration-test/server-process";
 
 export const projectRoot = path.join(import.meta.dirname, "../../..");
 export const binaryPath = process.env.IGLO_MONITOR_BINARY
@@ -13,37 +14,13 @@ export const ctx = { dataDir: null, sink: null };
 let appProcess;
 let sockets = [];
 
-export function reservePort() {
-    const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
-    const port = listener.port;
-    listener.stop(true);
-    return port;
-}
-
 export async function startApp() {
-    const port = reservePort();
-    const command = binaryPath
-        ? [binaryPath, `--port=${port}`, "--host=127.0.0.1", `--data-dir=${ctx.dataDir}`]
-        : [process.execPath, "src/server/server.ts", `--port=${port}`, "--host=127.0.0.1", `--data-dir=${ctx.dataDir}`];
-    appProcess = Bun.spawn(command, {
-        cwd: projectRoot,
+    const server = launchServer({
+        dataDirectory: ctx.dataDir,
         env: { ...process.env, NODE_ENV: "production", IGLO_MONITOR_WS_ORIGIN_CHECK: "bypass" },
-        stdout: process.env.DEBUG_MAINTENANCE_TEST ? "inherit" : "ignore",
-        stderr: process.env.DEBUG_MAINTENANCE_TEST ? "inherit" : "ignore",
     });
-    const deadline = Date.now() + 30_000;
-    while (Date.now() < deadline) {
-        if (appProcess.exitCode !== null) {
-            throw new Error(`iglo.monitor exited with ${appProcess.exitCode}`);
-        }
-        try {
-            if ((await fetch(`http://127.0.0.1:${port}`)).ok) {
-                return port;
-            }
-        } catch {}
-        await Bun.sleep(50);
-    }
-    throw new Error("iglo.monitor did not start");
+    appProcess = server.child;
+    return await server.listening();
 }
 
 /**

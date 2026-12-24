@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 
 import floors from "./coverage-floors.json" with { type: "json" };
 
@@ -11,36 +12,78 @@ const sourceFile = /\.[cm]?[jt]sx?$/;
 const sourceScanner = new Bun.Transpiler({ loader: "ts" });
 const jsxScanner = new Bun.Transpiler({ loader: "tsx" });
 
-const testHarnesses = new Set([
+const problems: Array<string> = [];
+
+const runners = new Set(["bun:test", "@playwright/test"]);
+/** Files without a test filename that may import a runner. A file that imports one of them needs a test filename too. */
+const helpers = new Set([
+    "config/playwright.config.ts",
+    "test/backend-test/socket-handler-harness.ts",
+    "test/e2e/util-test.ts",
     "test/integration-test/auth-security/harness.ts",
     "test/integration-test/maintenance/harness.ts",
 ]);
+const testGlobals = { test: "__test", it: "__it", describe: "__describe" };
 
-function importsBunTest(file: string) {
-    if (testHarnesses.has(file) || !sourceFile.test(file)) {
+/**
+ * Whether the file needs a test filename: it imports a runner or a helper, or uses Bun's test globals. This catches
+ * honest mistakes. It does not look for tests inside the listed helpers.
+ */
+function belongsToTests(file: string) {
+    if (!sourceFile.test(file) || helpers.has(file)) {
         return false;
     }
+    const source = readFileSync(path.join(root, file), "utf8").replace(/^#!.*/, "");
+    const loader = file.endsWith("x") ? "tsx" : "ts";
+    const transpiler = loader === "tsx" ? jsxScanner : sourceScanner;
+    const imported = transpiler.scanImports(source).some(({ path: specifier }) => {
+        const target = specifier.startsWith("@/")
+            ? path.posix.join("src", specifier.slice(2))
+            : path.posix.join(path.posix.dirname(file), specifier);
+        return runners.has(specifier) || helpers.has(target) || helpers.has(`${target}.ts`);
+    });
+    if (imported || !/\b(?:test|it|describe)\b/.test(source)) {
+        return imported;
+    }
+    // `define` replaces only a name that the file does not declare itself, which here is the global one.
+    return (
+        transpiler.transformSync(source) !== new Bun.Transpiler({ loader, define: testGlobals }).transformSync(source)
+    );
+}
+
+/** Whether the code has a name or a string `CI`, such as `process.env.CI`, `const { CI }` or `env["CI"]`. */
+function mentionsCI(file: string) {
     const source = readFileSync(path.join(root, file), "utf8");
-    if (!source.includes("bun:test")) {
-        return false;
-    }
-    const scanner = file.endsWith("x") ? jsxScanner : sourceScanner;
-    return scanner.scanImports(source).some(({ path }) => path === "bun:test");
+    const visit = (node: ts.Node): boolean =>
+        ((ts.isIdentifier(node) || ts.isStringLiteralLike(node)) && node.text === "CI") ||
+        (ts.forEachChild(node, visit) ?? false);
+    return /\bCI\b/.test(source) && visit(ts.createSourceFile(file, source, ts.ScriptTarget.Latest));
 }
 
 function* discover(directory = ""): Generator<string> {
     for (const entry of readdirSync(path.join(root, directory), { withFileTypes: true })) {
-        if (entry.name.startsWith(".")) {
+        if (entry.name.startsWith(".") || entry.name === "node_modules") {
             continue;
         }
         const file = path.posix.join(directory, entry.name);
-        if (entry.isDirectory()) {
+        if (entry.isSymbolicLink()) {
+            if (file.startsWith("test/") || testFile.test(entry.name)) {
+                problems.push(
+                    `${file}: replace the symbolic link with a file. Symbolic links are not searched for tests.`
+                );
+            }
+        } else if (entry.isDirectory()) {
             const artifact = directory === "" && (artifactDirectories.has(entry.name) || entry.name.startsWith("data"));
-            if (entry.name !== "node_modules" && !artifact) {
+            if (!artifact) {
                 yield* discover(file);
             }
-        } else if (entry.isFile() && (testFile.test(entry.name) || file === browserSetup || importsBunTest(file))) {
+        } else if (entry.isFile() && (testFile.test(entry.name) || file === browserSetup)) {
             yield file;
+        } else if (entry.isFile() && belongsToTests(file)) {
+            problems.push(
+                `${file}: rename it to *.test.ts, or *.spec.ts for Playwright, because it uses a test runner. ` +
+                    "If it only helps other tests, add it to `helpers` in scripts/test/run-backend.ts."
+            );
         }
     }
 }
@@ -120,15 +163,21 @@ if (mode !== "backend" && mode !== "parallel" && mode !== "serial" && mode !== "
 }
 
 const files = [...discover()].sort();
-const ungrouped = files.filter(
-    (file) => !group(file) || (file !== browserSetup && !testFile.test(path.basename(file)))
-);
-if (ungrouped.length) {
-    throw new Error(
-        `Test files with no verification group:\n${ungrouped.join("\n")}\n` +
-            "Use Bun test filenames under test/backend-test/ or test/integration-test/, " +
-            "or Playwright test filenames under test/e2e/specs/."
+for (const file of files.filter((name) => !group(name))) {
+    problems.push(
+        `${file}: move it. Bun tests belong under test/backend-test/ or test/integration-test/, ` +
+            "and Playwright tests under test/e2e/specs/."
     );
+}
+for (const file of files.filter((name) => group(name) !== "docker")) {
+    if (mentionsCI(file)) {
+        problems.push(
+            `${file}: do not use the CI variable. The gate always sets it, so the test could be skipped for good.`
+        );
+    }
+}
+if (problems.length > 0) {
+    throw new Error(`These files would not run as tests:\n${problems.sort().join("\n")}`);
 }
 
 function run(selected: "parallel" | "serial" | "docker", extraOptions: string[] = []) {

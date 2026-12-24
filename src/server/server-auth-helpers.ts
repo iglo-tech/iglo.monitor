@@ -31,18 +31,18 @@ export const decodeJwt = (jwt) => {
 
 /**
  * For logged-in users, double-check the password
- * @param {Socket} socket Socket.io instance
+ * @param {number} userID ID of the user, read from the socket right after its login check
  * @param {string} currentPassword Password to validate
  * @returns {Promise<Model>} User
  * @throws The current password is not a string
  * @throws The provided password is not correct
  */
-export const doubleCheckPassword = async (store, socket, currentPassword: unknown) => {
+export const doubleCheckPassword = async (store, userID: number | null, currentPassword: unknown) => {
     if (typeof currentPassword !== "string") {
         throw new Error("Wrong data type?");
     }
 
-    let user = await store.findOne("user", " id = ? AND active = 1 ", [socket.userID]);
+    let user = await store.findOne("user", " id = ? AND active = 1 ", [userID]);
 
     if (!user || !(await passwordHash.verify(currentPassword, user.password))) {
         throw new Error("Incorrect current password");

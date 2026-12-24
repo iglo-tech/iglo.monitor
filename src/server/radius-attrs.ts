@@ -4,4 +4,5 @@ export const RADIUS_ATTRS = {
     USER_PASSWORD: "User-Password",
     CALLING_STATION_ID: "Calling-Station-Id",
     CALLED_STATION_ID: "Called-Station-Id",
+    NAS_IDENTIFIER: "NAS-Identifier",
 } as const;

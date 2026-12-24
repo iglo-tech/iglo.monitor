@@ -7,6 +7,19 @@ import { UP } from "@/constants";
 import { MongoClient } from "mongodb";
 import { evaluateJsonata } from "@/server/json-query";
 
+/** The driver repeats parts of a connection string that it cannot read, so its error is replaced. */
+function createClient(connectionString, options) {
+    try {
+        return new MongoClient(connectionString, options);
+    } catch {
+        throw new CheckError(
+            "The connection string is not valid. It must have the form mongodb://user:password@host:port/database, " +
+                "or mongodb+srv:// without a port, with supported options only. " +
+                "Special characters in the user name and password must be percent-encoded."
+        );
+    }
+}
+
 class MongodbMonitorType extends MonitorType {
     name = "mongodb";
 
@@ -60,7 +73,7 @@ class MongodbMonitorType extends MonitorType {
      */
     async runMongodbCommand(connectionString, command, timeout) {
         const deadline = Date.now() + timeout;
-        const client = new MongoClient(connectionString, {
+        const client = createClient(connectionString, {
             connectTimeoutMS: timeout,
             serverSelectionTimeoutMS: timeout,
             socketTimeoutMS: timeout,
