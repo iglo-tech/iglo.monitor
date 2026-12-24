@@ -687,6 +687,34 @@ describe("SQLite store", () => {
         expect(await store.getCell("SELECT name FROM notification")).toBe("renamed");
     });
 
+    test("saves a row with a generated column", async () => {
+        await store.exec("ALTER TABLE notification ADD COLUMN label TEXT AS (upper(name)) VIRTUAL");
+        await store.exec("INSERT INTO notification (name, config) VALUES ('first', '{}')");
+        const loaded = (await store.findOne("notification"))!;
+        expect(loaded.label).toBe("FIRST");
+
+        loaded.name = "second";
+        await store.saveModel(loaded);
+        expect(await store.getCell("SELECT label FROM notification")).toBe("SECOND");
+    });
+
+    test("stores every value in a table that has no description, and refuses an unknown property", async () => {
+        await store.exec("CREATE TABLE extra_table (id INTEGER PRIMARY KEY, name TEXT DEFAULT 'default')");
+        const model = store.createModel("extra_table");
+        model.name = "created";
+        await store.saveModel(model);
+        expect(await store.getAll("SELECT id, name FROM extra_table")).toEqual([{ id: 1, name: "created" }]);
+
+        model.name = "updated";
+        await store.saveModel(model);
+        expect(await store.getCell("SELECT name FROM extra_table")).toBe("updated");
+
+        model.name = "refused";
+        model.schemaProbe = "no such column";
+        await expect(store.saveModel(model)).rejects.toThrow("schemaProbe");
+        expect(await store.getCell("SELECT name FROM extra_table")).toBe("updated");
+    });
+
     test("export omits columns whose name starts with two underscores", async () => {
         await store.exec("ALTER TABLE notification ADD COLUMN __internal TEXT");
         await store.exec("ALTER TABLE proxy ADD COLUMN __internal TEXT");
