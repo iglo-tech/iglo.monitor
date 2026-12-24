@@ -34,7 +34,8 @@ const lookups = [];
 const realFetch = globalThis.fetch;
 let fetchSpy;
 
-const daysAhead = (days) => new Date(Date.now() + (days + 0.5) * 86_400_000).toISOString();
+const inDays = (days) => Date.now() + (days + 0.5) * 86_400_000;
+const daysAhead = (days) => new Date(inDays(days)).toISOString();
 const stored = (date) => testDb.store.isoDateTimeMillis(date);
 const history = () => testDb.store.getAll("SELECT type, monitor_id, days FROM notification_sent_history ORDER BY id");
 
@@ -291,6 +292,8 @@ describe("Domain Expiry", () => {
         ["no row", undefined],
         ["no date", null],
         ["a text that is not a date", "Invalid Date"],
+        ["the number 0", 0],
+        ["a number that is too large for a date", 9e15],
     ])("sendNotifications() sends nothing for a domain with %s", async (_name, expiry) => {
         if (expiry !== undefined) {
             await testDb.store.exec("INSERT INTO domain_expiry (domain, expiry) VALUES ('unknown.com', ?)", [expiry]);
@@ -480,6 +483,53 @@ describe("Domain Expiry", () => {
             await check();
             expect([lookups, alerts]).toEqual([[domain], [5]]);
             expect(await row()).toMatchObject({ expiry });
+        });
+
+        test("sends nothing for a month and day that do not exist", async () => {
+            await store({ expiry: "2000-13-40 00:00:00.000" });
+            await check();
+            expect(alerts).toEqual([]);
+            expect(await history()).toEqual([]);
+        });
+
+        describe("with dates stored as numbers", () => {
+            test("looks the domain up once a day and alerts", async () => {
+                const expiry = inDays(5);
+                await store({ expiry, last_check: Date.now() - 3_600_000 });
+                expect(await DomainExpiry.checkExpiry(domain, server)).toBe(expiry);
+                await check();
+                await check();
+                expect([lookups, alerts]).toEqual([[], [5]]);
+                expect(await history()).toHaveLength(1);
+                expect(await DomainExpiry.findExpiry(domain, runtime)).toEqual({ expiry, daysRemaining: 5 });
+                await store({ expiry, last_check: Date.now() - 25 * 3_600_000 });
+                await check();
+                expect(lookups).toEqual([domain]);
+            });
+
+            test("keeps the date when a lookup fails", async () => {
+                const expiry = inDays(5);
+                await store({ expiry, last_check: null });
+                await check();
+                await check();
+                expect([lookups, alerts]).toEqual([[domain], [5]]);
+                expect(await row()).toMatchObject({ expiry });
+            });
+
+            test("does not repeat an alert when the date is unchanged, but after a renewal", async () => {
+                const expiry = inDays(5);
+                registrations.set(domain, new Date(expiry).toISOString());
+                await store({ expiry, last_check: null });
+                await record(7);
+                await check();
+                expect([lookups, alerts]).toEqual([[domain], []]);
+                expect(await history()).toHaveLength(2);
+                expect(await row()).toMatchObject({ expiry: stored(expiry) });
+
+                await store({ expiry: inDays(-360), last_check: null });
+                await check();
+                expect(alerts).toEqual([5]);
+            });
         });
 
         test("waits a day to retry when no date is known", async () => {
