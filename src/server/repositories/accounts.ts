@@ -21,7 +21,7 @@ const accounts = storedTable("user", ["username", "password", "twofa_status", "t
 export class AccountRepository extends Context.Service<
     AccountRepository,
     {
-        /** The oldest account, also if it is disabled. */
+        /** The oldest account, also if it is disabled. None if its ID cannot be read, never the next account. */
         readonly first: Effect.Effect<Account | undefined, SqliteError>;
         /** Whether there is no account yet. */
         readonly none: Effect.Effect<boolean, SqliteError>;
@@ -53,7 +53,7 @@ export class AccountRepository extends Context.Service<
             const sqlite = yield* Sqlite;
 
             const findFirst = (condition?: string, params?: Array<unknown>) =>
-                Effect.map(accounts.find(sqlite, condition, params), (rows): Account | undefined => rows[0]);
+                accounts.findFirst(sqlite, condition, params);
 
             return AccountRepository.of({
                 first: findFirst().pipe(Effect.withSpan("AccountRepository.first")),

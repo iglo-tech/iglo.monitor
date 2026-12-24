@@ -94,6 +94,22 @@ test("a disabled account counts as an account, but nobody finds it to log in", a
     });
 });
 
+test("no other account takes the place of the first one if its ID cannot be read", async () => {
+    await addAccounts();
+    await store.exec("INSERT INTO user (id, username, password) VALUES (-9007199254740993, 'Owner', 'hash')");
+    const found = await run(
+        AccountRepository.use((accounts) =>
+            Effect.all({
+                none: accounts.none,
+                added: accounts.addFirst("new", "hash"),
+                first: accounts.first,
+                typedName: accounts.findActiveByTypedName("Owner"),
+            })
+        )
+    );
+    expect(found).toEqual({ none: false, added: false, first: undefined, typedName: undefined });
+});
+
 test("spaces around a typed name do not count, but a token has the exact name", async () => {
     await addAccounts();
     const typed = (name: string) => run(AccountRepository.use((accounts) => accounts.findActiveByTypedName(name)));
