@@ -453,7 +453,7 @@ describe("HTTP monitors", () => {
 });
 
 test("a group reports the worst state of its active children", async () => {
-    const group = await add({ type: "group", name: "Group", active: false });
+    const group = await add({ type: "group", name: "Group" });
     await firstBeat({ type: "manual", name: "Good", manual_status: UP, parent: group });
     const states: Array<[Fields | null, number, string]> = [
         [null, UP, "All children up and running"],

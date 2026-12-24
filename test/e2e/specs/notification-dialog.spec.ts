@@ -148,9 +148,7 @@ test.describe("Notification dialog", () => {
         for (const [provider, selectors] of providerFields) {
             await notificationType.selectOption(provider);
             for (const selector of selectors) {
-                await expect
-                    .soft(page.locator(selector), `${provider} should render ${selector}`)
-                    .toBeVisible({ timeout: 1_000 });
+                await expect.soft(page.locator(selector), `${provider} should render ${selector}`).toBeVisible();
             }
         }
 

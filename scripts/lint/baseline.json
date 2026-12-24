@@ -433,10 +433,6 @@
             "test/e2e/specs/default-notifications.spec.ts"
         ]
     },
-    "quality/no-object-parameters": {
-        "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
-        "files": ["test/backend-test/docker/snmp.test.ts"]
-    },
     "quality/no-reflect-get": {
         "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
         "files": [
@@ -492,7 +488,6 @@
             "src/server/socket-handlers/monitor-socket-handler.ts",
             "src/server/socket-handlers/settings-socket-handler.ts",
             "test/backend-test/docker/monitors/rabbitmq.test.ts",
-            "test/backend-test/docker/snmp.test.ts",
             "test/backend-test/import-boundaries.test.ts",
             "test/backend-test/notification-list.test.ts",
             "test/backend-test/optional-startup-integrations.test.ts",
@@ -578,10 +573,6 @@
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
         "files": ["test/integration-test/maintenance/mutations.test.ts"]
     },
-    "typescript/no-non-null-assertion": {
-        "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
-        "files": ["src/server/socket-handlers/monitor-socket-handler.ts"]
-    },
     "typescript/no-unsafe-argument": {
         "reason": "temporary: `any` flows through files still on @ts-nocheck or untyped contracts; the rewrite of each file types them (#110-#119)",
         "files": [
@@ -590,7 +581,6 @@
             "scripts/admin/reset-password.ts",
             "scripts/benchmark/startup-memory.ts",
             "scripts/build/smoke-aot.ts",
-            "scripts/test/run-backend.ts",
             "src/composables/useDatetime.ts",
             "src/composables/useSocket.ts",
             "src/composables/useTheme.ts",
@@ -716,9 +706,6 @@
             "src/composables/useLang.ts",
             "src/composables/useSocket.ts",
             "src/composables/useTheme.ts",
-            "src/db/schema/column-metadata.ts",
-            "src/db/schema/upgrades/001-upstream-baseline.ts",
-            "src/db/schema/upgrades/003-notification-resend-interval.ts",
             "src/i18n.ts",
             "src/modules/dayjs/plugin/timezone/index.ts",
             "src/notification-provider-metadata.ts",
@@ -919,7 +906,6 @@
             "scripts/dev/simple-dns-server.ts",
             "src/composables/useLang.ts",
             "src/composables/useSocket.ts",
-            "src/db/schema/column-metadata.ts",
             "src/i18n.ts",
             "src/mixins/appStore.ts",
             "src/modules/dayjs/plugin/timezone/index.ts",
@@ -1111,7 +1097,6 @@
             "src/composables/useLang.ts",
             "src/composables/useSocket.ts",
             "src/composables/useTheme.ts",
-            "src/db/schema/column-metadata.ts",
             "src/i18n.ts",
             "src/mixins/appStore.ts",
             "src/modules/dayjs/plugin/timezone/index.ts",

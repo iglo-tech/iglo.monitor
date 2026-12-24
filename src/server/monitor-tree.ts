@@ -50,12 +50,75 @@ async function checkParent(store: Pick<SQLiteTransaction, "getCell">, monitorID:
     }
 }
 
+/** Whether every group above a monitor is active. */
+export async function areGroupsActive(store: Pick<SQLiteStore, "getAll">, monitorID: number) {
+    const rows = await store.getAll(`SELECT id, parent, active FROM monitor WHERE id IN ${lineage("?")}`, [monitorID]);
+    return new MonitorTree(rows).isRunnable(monitorID);
+}
+
+/** Reads the groups and children of all monitors with one query. */
+export async function readMonitorTree(store: Pick<SQLiteStore, "getAll">) {
+    return new MonitorTree(await store.getAll("SELECT id, name, parent, active FROM monitor ORDER BY id"));
+}
+
+type Row = Awaited<ReturnType<SQLiteStore["getAll"]>>[number];
+
 /** Old versions could store a loop of parents. Its monitors count as having no parent. */
-export async function getMonitorsInLoop(store: SQLiteStore, monitorIDs: Array<number>) {
-    const ids = await store.getCol(
-        `SELECT child.id FROM monitor child
-         WHERE child.id IN (${monitorIDs.map(() => "?").join(",")}) AND child.id IN ${lineage("child.parent")}`,
-        monitorIDs
-    );
-    return new Set(ids.map(Number));
+class MonitorTree {
+    readonly #monitors: Map<number, Row>;
+    readonly #children = new Map<number, Array<Row>>();
+
+    constructor(rows: Array<Row>) {
+        this.#monitors = new Map(rows.map((row) => [Number(row.id), row]));
+        for (const row of rows) {
+            const parent = Number(row.parent);
+            this.#children.set(parent, [...(this.#children.get(parent) ?? []), row]);
+        }
+    }
+
+    /** The monitor and what its parents lead to, and the monitor at which a loop begins. */
+    #line(monitorID: number) {
+        const line = new Set<Row>();
+        let next = this.#monitors.get(Number(monitorID));
+        while (next && !line.has(next)) {
+            line.add(next);
+            next = this.#monitors.get(Number(next.parent));
+        }
+        return { line: [...line], loop: next };
+    }
+
+    /** The groups above a monitor, the nearest first. */
+    #groups(monitorID: number) {
+        const { line, loop } = this.#line(monitorID);
+        return line.slice(1, loop ? line.indexOf(loop) + 1 : line.length);
+    }
+
+    isInLoop(monitorID: number) {
+        const { line, loop } = this.#line(monitorID);
+        return loop !== undefined && loop === line[0];
+    }
+
+    /** Whether every group above the monitor is active. */
+    isRunnable(monitorID: number) {
+        return this.#groups(monitorID).every(({ active }) => active === 1);
+    }
+
+    groupIDs(monitorID: number) {
+        return this.#groups(monitorID).map(({ id }) => Number(id));
+    }
+
+    /** The names of the groups above the monitor, from the top. */
+    groupNames(monitorID: number) {
+        return this.#groups(monitorID)
+            .map(({ name }) => name)
+            .reverse();
+    }
+
+    /** Everything below a monitor. Each child is followed by what is below it. */
+    descendantIDs(monitorID: number): Array<number> {
+        const { line } = this.#line(monitorID);
+        return (this.#children.get(Number(monitorID)) ?? [])
+            .filter((child) => !line.includes(child))
+            .flatMap(({ id }) => [Number(id), ...this.descendantIDs(Number(id))]);
+    }
 }
