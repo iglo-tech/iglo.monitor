@@ -31,7 +31,7 @@ export interface AppConfigValues {
     readonly searchPath: string;
     /** Only the value 1 is reported to clients as a container. */
     readonly isContainer: boolean;
-    /** Any value but false and 0 makes the server manage nscd and install Chromium. */
+    /** Any value but false, 0, no and off makes the server manage nscd and install Chromium. */
     readonly hasContainerServices: boolean;
     readonly warnAboutDebugInspector: boolean;
     readonly logResponseBodyMonitorID: string | undefined;
@@ -71,7 +71,7 @@ function readPort(candidates: ReadonlyArray<OptionValue>) {
     return ports.find((port) => !Number.isNaN(port)) ?? DEFAULT_PORT;
 }
 
-const isSwitchedOn = (value: OptionValue) => Boolean(value) && !/^(false|0)$/i.test(String(value));
+const isSwitchedOn = (value: OptionValue) => Boolean(value) && !/^\s*(false|0|no|off)?\s*$/i.test(String(value));
 
 /** The command line and the environment, read once when the server starts. An argument wins over a variable. */
 export class AppConfig extends Context.Service<AppConfig, AppConfigValues>()("iglo.monitor/services/AppConfig") {

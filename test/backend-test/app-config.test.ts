@@ -65,7 +65,7 @@ describe.each(switches)("the switch --%s", (option, name) => {
         expect(await read({ [option]: value })).toEqual({ ...defaultAppConfig, [name]: true });
     });
 
-    test.each(["false", "FALSE", "0", ""])("is off with %p", async (value) => {
+    test.each(["false", "FALSE", "0", "no", "Off", " no ", " ", ""])("is off with %p", async (value) => {
         expect(await read({ [option]: value })).toEqual(defaultAppConfig);
     });
 
@@ -79,6 +79,8 @@ test.each([
     ["true", true],
     ["0", false],
     ["false", false],
+    ["no", false],
+    ["OFF ", false],
     ["", false],
 ])("IGLO_MONITOR_DISABLE_FRAME_SAMEORIGIN=%p", async (value, disableFrameSameOrigin) => {
     expect(await read({}, { IGLO_MONITOR_DISABLE_FRAME_SAMEORIGIN: value })).toEqual({
