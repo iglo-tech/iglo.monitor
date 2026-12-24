@@ -487,7 +487,8 @@ test.each(["http", "https"] as const)("a check through an %s proxy sends all its
 });
 
 test("a group reports the worst state of its active children", async () => {
-    const group = await add({ type: "group", name: "Group" });
+    // Its first check must end before the others, or its result is taken for one of them.
+    const { id: group } = await firstBeat({ type: "group", name: "Group" });
     await firstBeat({ type: "manual", name: "Good", manual_status: UP, parent: group });
     const states: Array<[Fields | null, number, string]> = [
         [null, UP, "All children up and running"],

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { applySqlFile } from "@/db/schema/sql-utils";
+import { Client, credentials } from "@/../test/integration-test/contracts/harness";
 import { createDataDirectory, listen, projectRoot, startServer } from "@/../test/integration-test/server-process";
 
 describe("server shutdown", () => {
@@ -58,6 +59,28 @@ describe("server shutdown", () => {
         40_000
     );
 });
+
+test("a setting that cannot be read does not keep the server from stopping everything else", async () => {
+    const { directory, databasePath } = createDataDirectory();
+    await using server = startServer(directory);
+    const client = await Client.connect(`ws://127.0.0.1:${await server.listening()}/ws`);
+    await client.request("setup", credentials.username, credentials.password);
+    await client.login();
+    // The server forgets what it has read, so the shutdown asks the database again. It takes a missing table for an
+    // empty one, so the test renames a column.
+    expect(await client.request("setSettings", { keepDataPeriodDays: 30 }, "")).toMatchObject({ ok: true });
+    {
+        using db = new Database(databasePath);
+        db.run("ALTER TABLE setting RENAME COLUMN value TO lost");
+    }
+
+    server.child.kill("SIGTERM");
+
+    expect(await server.exit()).toBe(1);
+    client.close();
+    expect(server.output.text).toMatch(/no such column: value[^]*Stopping all monitors[^]*Database closed/);
+    expect(server.output.text).not.toContain("Graceful shutdown successful!");
+}, 40_000);
 
 test("the server no longer listens when it closes the database", async () => {
     const { directory, databasePath } = createDataDirectory();

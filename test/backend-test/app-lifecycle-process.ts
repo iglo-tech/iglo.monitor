@@ -50,10 +50,12 @@ if (phase === "starting") {
             console.log("ready");
             return phase === "working" ? pending : Promise.resolve();
         },
-        stop: async () => {
-            console.log("stopping");
-            await Bun.sleep(disposal === "slow" ? 500 : 0);
-        },
+        stop: [
+            async () => {
+                console.log("stopping");
+                await Bun.sleep(disposal === "slow" ? 500 : 0);
+            },
+        ],
         reportError: console.error,
     });
 }

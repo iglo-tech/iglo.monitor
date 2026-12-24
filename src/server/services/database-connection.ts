@@ -14,8 +14,11 @@ export class DatabaseOpenError extends Schema.TaggedError<DatabaseOpenError>()("
 }) {}
 
 export interface DatabaseConnection {
-    /** Creates the file if there is none, connects and upgrades. A failure leaves the connection closed. */
-    readonly open: Effect.Effect<void, DatabaseOpenError>;
+    /**
+     * Creates the file if there is none, connects and upgrades. A failure leaves the connection closed. It is a
+     * defect, a `DatabaseOpenError`, because a signal while the connection is closed again would replace an error.
+     */
+    readonly open: Effect.Effect<void>;
     /** Writes the WAL into the database file and closes the connection, which stays open if that fails. */
     readonly close: Effect.Effect<void, SqliteError>;
     /** `close` for the end of the process: a failure is reported, but the connection is closed in any case. */
@@ -82,6 +85,7 @@ export function makeDatabaseConnection(options: DatabaseOptions): DatabaseConnec
                         cause,
                     })
             ),
+            Effect.orDie,
             Effect.onError(() => abandon),
             Effect.annotateLogs(logModule("db"))
         ),
