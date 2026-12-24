@@ -44,6 +44,13 @@ const save = async (event: string, values: Fields) => number(record(await client
 const links = () => server.query("SELECT monitor_id, notification_id FROM monitor_notification ORDER BY id");
 const parents = () => server.query("SELECT id, parent FROM monitor ORDER BY id");
 
+const tagsAndNotifications = () => [
+    links(),
+    server.query("SELECT id, name FROM notification"),
+    server.query("SELECT tag_id, monitor_id, value FROM monitor_tag"),
+    server.query("SELECT id, name FROM tag"),
+];
+
 beforeEach(async () => {
     for (const [table, event] of [
         ["maintenance", "deleteMaintenance"],
@@ -58,30 +65,36 @@ beforeEach(async () => {
 });
 
 describe("applying to all monitors", () => {
+    // The order of the monitors is not fixed, so this refuses whichever link comes second.
+    const secondLink = "INSERT ON monitor_notification WHEN EXISTS (SELECT 1 FROM monitor_notification)";
+
     test("a new notification", async () => {
-        const [first, second] = [await add({}), await add({})];
+        const monitors = [await add({}), await add({})];
         const values = { name: "All", type: "webhook", applyExisting: true };
-        const writes = `INSERT ON monitor_notification WHEN NEW.monitor_id = ${second}`;
-        expect(await refusing(writes, "addNotification", values, null)).toEqual(failed);
+        expect(await refusing(secondLink, "addNotification", values, null)).toEqual(failed);
         // Bug #424: the notification and its first link stay.
         const [{ id }, ...others] = server.query("SELECT id FROM notification");
         expect(others).toEqual([]);
-        expect(links()).toEqual([{ monitor_id: first, notification_id: id }]);
+        const [link, ...more] = links();
+        expect([link?.notification_id, more]).toEqual([id, []]);
+        expect(monitors).toContain(number(link?.monitor_id));
     });
 
     test("a changed notification", async () => {
-        const [first] = [await add({}), await add({})];
+        const monitors = [await add({}), await add({})];
         const id = await save("addNotification", { name: "Before", type: "webhook" });
         const values = { name: "After", type: "webhook", applyExisting: true };
-        const writes = `INSERT ON monitor_notification WHEN NEW.monitor_id > ${first}`;
-        expect(await refusing(writes, "addNotification", values, id)).toEqual(failed);
+        expect(await refusing(secondLink, "addNotification", values, id)).toEqual(failed);
         // Bug #424: the new name and the first link stay.
         expect(server.query("SELECT id, name FROM notification")).toEqual([{ id, name: "After" }]);
-        expect(links()).toEqual([{ monitor_id: first, notification_id: id }]);
+        const [link, ...more] = links();
+        expect([link?.notification_id, more]).toEqual([id, []]);
+        expect(monitors).toContain(number(link?.monitor_id));
     });
 
     test("a proxy, which also becomes the default", async () => {
-        const [first, second] = [await add({}), await add({})];
+        await add({});
+        await add({});
         const values = { protocol: "http", host: "proxy.test", port: 8080, auth: false, active: true, default: true };
         const original = await save("addProxy", values);
         const proxies = () => server.query('SELECT id, "default" AS chosen FROM proxy ORDER BY id');
@@ -91,17 +104,17 @@ describe("applying to all monitors", () => {
         expect(proxies()).toEqual([{ id: original, chosen: 0 }]);
 
         await client.request("addProxy", values, original);
-        const writes = `UPDATE ON monitor WHEN NEW.id = ${second}`;
-        expect(await refusing(writes, "addProxy", { ...values, applyExisting: true }, null)).toEqual(failed);
-        // Bug #424: the new proxy stays, and the first monitor uses it.
+        const secondUse = "UPDATE ON monitor WHEN EXISTS (SELECT 1 FROM monitor WHERE proxy_id IS NOT NULL)";
+        expect(await refusing(secondUse, "addProxy", { ...values, applyExisting: true }, null)).toEqual(failed);
+        // Bug #424: the new proxy stays, and one of the monitors uses it.
         const [, added] = proxies();
         expect(proxies()).toEqual([
             { id: original, chosen: 0 },
             { id: added?.id, chosen: 1 },
         ]);
-        expect(server.query("SELECT id, proxy_id FROM monitor ORDER BY id")).toEqual([
-            { id: first, proxy_id: added?.id },
-            { id: second, proxy_id: null },
+        expect(server.query("SELECT proxy_id FROM monitor ORDER BY proxy_id")).toEqual([
+            { proxy_id: null },
+            { proxy_id: number(added?.id) },
         ]);
     });
 });
@@ -144,6 +157,28 @@ describe("deleting", () => {
         expect(await client.request(remove, id)).toMatchObject({ ok: true });
     });
 
+    test("a tag and a notification that a monitor uses", async () => {
+        const notification = await save("addNotification", { name: "Used", type: "webhook" });
+        const monitor = await add({ notificationIDList: { [notification]: true } });
+        const { tag } = record(await client.request("addTag", { name: "Used", color: "#000000" }));
+        const tagID = number(record(tag).id);
+        expect(await client.request("addMonitorTag", tagID, monitor, "value")).toMatchObject({ ok: true });
+        const before = [
+            [{ monitor_id: monitor, notification_id: notification }],
+            [{ id: notification, name: "Used" }],
+            [{ tag_id: tagID, monitor_id: monitor, value: "value" }],
+            [{ id: tagID, name: "Used" }],
+        ];
+        expect(tagsAndNotifications()).toEqual(before);
+        expect(await refusing("DELETE ON tag", "deleteTag", tagID)).toEqual(failed);
+        expect(tagsAndNotifications()).toEqual(before);
+        expect(await refusing("DELETE ON notification", "deleteNotification", notification)).toEqual(failed);
+        expect(tagsAndNotifications()).toEqual(before);
+        await client.request("deleteTag", tagID);
+        await client.request("deleteNotification", notification);
+        expect(tagsAndNotifications()).toEqual([[], [], [], []]);
+    });
+
     test("a group, with and without its monitors", async () => {
         const group = await add({ type: "group", name: "Group" });
         const [first, second] = [await add({ parent: group }), await add({ parent: group })];
@@ -166,6 +201,16 @@ describe("deleting", () => {
 });
 
 describe("a maintenance that cannot be stored", () => {
+    test.each(["maintenance", "monitor_maintenance"])("is not listed if %s refuses a new one", async (table) => {
+        const monitors = [{ id: await add({}) }];
+        const writes = `INSERT ON ${table}`;
+        expect(await refusing(writes, "addMaintenance", manualMaintenance, { monitors })).toEqual(failed);
+        expect(server.query("SELECT id FROM maintenance")).toEqual([]);
+        const position = await client.settle();
+        expect(await client.request("getMaintenanceList")).toMatchObject({ ok: true });
+        expect(await client.next(position, "maintenanceList")).toEqual([{}]);
+    });
+
     test("keeps its state for a refused pause, resume, edit and delete", async () => {
         const monitors = [{ id: await add({}) }];
         const reply = record(await client.request("addMaintenance", manualMaintenance, { monitors }));
@@ -177,10 +222,15 @@ describe("a maintenance that cannot be stored", () => {
         const running = await state();
         expect(running.shown).toMatchObject({ maintenance: { status: "under-maintenance" } });
         const edit = { ...manualMaintenance, id, title: "Edited" };
-        expect(await refusing("UPDATE ON maintenance", "pauseMaintenance", id)).toEqual(failed);
-        expect(await refusing("UPDATE ON maintenance", "editMaintenance", edit, { monitors: [] })).toEqual(failed);
-        expect(await refusing("DELETE ON maintenance", "deleteMaintenance", id)).toEqual(failed);
-        expect(await state()).toEqual(running);
+        const changes: Array<[string, string, ...Array<unknown>]> = [
+            ["UPDATE ON maintenance", "pauseMaintenance", id],
+            ["UPDATE ON maintenance", "editMaintenance", edit, { monitors: [] }],
+            ["DELETE ON maintenance", "deleteMaintenance", id],
+        ];
+        for (const [writes, event, ...args] of changes) {
+            expect([event, await refusing(writes, event, ...args)]).toEqual([event, failed]);
+            expect([event, await state()]).toEqual([event, running]);
+        }
 
         await client.request("pauseMaintenance", id);
         const paused = await state();
@@ -225,6 +275,8 @@ test("a refused domain lookup keeps the old date and the record of its alerts", 
     expect([lookups, stored()]).toEqual([1, before]);
 
     write("DROP TRIGGER refused");
+    const start = sqlTime(new Date().toISOString());
     await checked(await add(values));
     expect([lookups, stored()]).toEqual([2, [[{ expiry: sqlTime(renewed), last_check: expect.any(String) }], []]]);
+    expect(server.query("SELECT domain FROM domain_expiry WHERE last_check >= ?", start)).toEqual([{ domain }]);
 });

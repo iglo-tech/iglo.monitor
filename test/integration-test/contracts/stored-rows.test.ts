@@ -106,8 +106,11 @@ const badPattern = (pattern: string) => ({
     timeslotList: [],
 });
 
+const unknownZone = { timezone: "Asia/Tokyo", timezoneOffset: "+09:00", timezoneOption: "Mars/Base" };
+
 test.concurrent("a maintenance that cannot start says why, and the others run", async () => {
     const { server, restart } = await startWith(
+        `INSERT OR REPLACE INTO setting ("key", value, type) VALUES ('serverTimezone', '"Asia/Tokyo"', 'general')`,
         `INSERT INTO maintenance (id, title, description, user_id, strategy, cron, duration, timezone)
          VALUES (1, 'pattern', '', 1, 'cron', 'not a pattern', 60, 'UTC'),
                 (2, 'strategy', '', 1, 'someday', NULL, NULL, 'UTC'),
@@ -115,7 +118,9 @@ test.concurrent("a maintenance that cannot start says why, and the others run", 
         `INSERT INTO maintenance (id, title, description, user_id, strategy, cron, duration, timezone, start_date,
                                   start_time, end_time, weekdays, days_of_month)
          VALUES (4, 'lists', '', 1, 'recurring-weekday', '0 10 1 1 *', 3600, 'UTC', '2999-01-01 00:00:00',
-                 '10:00', '11:00', 'not json', '{}')`
+                 '10:00', '11:00', 'not json', '{}'),
+                (5, 'zone', '', 1, 'recurring-weekday', '0 10 * * *', 3600, 'Mars/Base', '2999-01-01 00:00:00',
+                 '10:00', '11:00', '[]', '[]')`
     );
     await server.during(async () => {
         await restart();
@@ -125,16 +130,22 @@ test.concurrent("a maintenance that cannot start says why, and the others run", 
         expect(list).toMatchObject({
             1: badPattern("not a pattern"),
             2: badPattern(""),
-            3: { status: "under-maintenance", timezone: "UTC", timezoneOption: "Mars/Base" },
+            // The zone of the server stands in for an unknown one.
+            3: { status: "under-maintenance", ...unknownZone },
             4: {
                 status: "scheduled",
                 weekdays: [],
                 daysOfMonth: [],
                 timeslotList: [{ startDate: "2999-01-01T10:00:00.000Z", endDate: "2999-01-01T11:00:00.000Z" }],
             },
+            5: {
+                status: "scheduled",
+                ...unknownZone,
+                timeslotList: [{ startDate: "2999-01-01T01:00:00.000Z", endDate: "2999-01-01T02:00:00.000Z" }],
+            },
         });
         const failures = Object.values(record(list)).map((maintenance) => "startError" in record(maintenance));
-        expect(failures).toEqual([true, true, false, false]);
+        expect(failures).toEqual([true, true, false, false, false]);
         expect(await client.request("getMaintenance", 1)).toMatchObject({
             ok: true,
             maintenance: badPattern("not a pattern"),
@@ -149,6 +160,7 @@ test.concurrent("a recurring maintenance without times and pattern", async () =>
     await server.during(async () => {
         // Bug #426: the server does not start.
         expect(await restart().catch(String)).toContain("The server exited with 1");
+        expect(server.output()).toMatch(/\[cause\]: TypeError:[^\n]*start_time/);
     });
 });
 
