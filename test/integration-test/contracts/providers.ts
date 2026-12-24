@@ -599,6 +599,7 @@ const recorded = {
             vkteamsChatId: "chat",
             vkteamsUseTemplate: false,
             vkteamsTemplate: template,
+            vkteamsTemplateFormat: "HTML",
         },
     },
     WPush: { config: { wpushAPIkey: "key", wpushChannel: "wechat" }, answer: json({ code: 0 }) },
@@ -798,6 +799,14 @@ const recorded = {
             evolutionAuthToken: "token",
             evolutionInstanceName: "instance",
             evolutionRecipient: "100",
+        },
+    },
+    "evolution/no-template": {
+        config: {
+            evolutionAuthToken: "token",
+            evolutionInstanceName: "instance",
+            evolutionRecipient: "100",
+            evolutionUseCustomMessage: true,
         },
     },
     "evolution/template": {
