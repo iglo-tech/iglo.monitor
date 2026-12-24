@@ -123,7 +123,10 @@ async function addMonitors() {
 
 test("deleting a proxy takes it from the monitors that used it, and all others keep theirs", async () => {
     const { first, second, foreign, ids, paths } = await addMonitors();
+    const mark = client.mark();
     expect(await client.request("deleteProxy", second)).toMatchObject(ok);
+    const [monitors] = await client.next(mark, "monitorList");
+    expect(record(monitors)).toMatchObject({ [ids.first]: { proxyId: first }, [ids.second]: { proxyId: null } });
     const expected = {
         "/first": "first",
         "/second": "direct",
@@ -189,14 +192,15 @@ test("a change of a proxy counts from the next check, and a new default changes 
     expect(await nextWays("/edited")).toEqual({ "/edited": "second" });
 
     // Without its proxy a monitor goes down. It never goes the direct way instead.
-    const mark = client.mark();
+    const disabled = client.mark();
     const isBeat = ([beat]: Array<unknown>, status: number) =>
         record(beat).monitorID === id && record(beat).status === status;
     await saveProxy(client, definition("second", { active: false }), proxy);
-    const [down] = await client.next(mark, "heartbeat", (args) => isBeat(args, DOWN));
+    const [down] = await client.next(disabled, "heartbeat", (args) => isBeat(args, DOWN));
     expect(down).toMatchObject({ msg: "Assigned proxy is inactive" });
+    const enabled = client.mark();
     await saveProxy(client, definition("second"), proxy);
-    await client.next(mark, "heartbeat", (args) => isBeat(args, UP) && args[0] !== down);
+    await client.next(enabled, "heartbeat", (args) => isBeat(args, UP));
     expect(await nextWays("/edited")).toEqual({ "/edited": "second" });
     expect(ways.get("/edited")).not.toContain("direct");
 });

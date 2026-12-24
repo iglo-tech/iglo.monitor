@@ -47,6 +47,7 @@ export const proxySocketHandler = (socket, store, io, server) => {
             await Proxy.delete(store, proxyID, userID);
             await Proxy.reloadProxy(store, server.monitorList);
             await sendProxyList(store, io, { userID });
+            await server.sendMonitorList({ userID });
 
             callback({
                 ok: true,
