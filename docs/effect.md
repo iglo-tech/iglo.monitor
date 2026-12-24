@@ -173,7 +173,7 @@ const rename = Effect.fn("Things.rename")(function* (id: number, name: string) {
 ### Repositories
 
 A repository is the service that owns the SQL of one table, or of a table with its links. It lives in
-`src/server/repositories/`. [`docker-hosts.ts`](../src/server/repositories/docker-hosts.ts) is the pattern to copy, with
+`src/server/repositories/`. [`proxies.ts`](../src/server/repositories/proxies.ts) is the pattern to copy, with
 [its tests](../test/backend-test/repositories.test.ts).
 
 - **Name:** the thing in one row, then `Repository`: `DockerHostRepository`. Plain names such as `Notifications` are for
@@ -220,8 +220,7 @@ For that to work, a repository keeps these rules:
   transaction. If memory has to change in one step with the rows, the owner of that memory uses `sqlite.afterCommit`
   inside. It waits for the commit of the outermost transaction, so a method need not know whether it has a caller with one.
 - **A method with several writes opens its own transaction.** Inside another one that is a savepoint. If the caller
-  handles the error and goes on, only the writes of this method are undone. The deletes of Docker hosts and remote
-  browsers do not do that yet; #427 changes them.
+  handles the error and goes on, only the writes of this method are undone.
 - **It lets errors pass.** A tagged error or a `SqliteError` that leaves the transaction undoes all of it. If the caller
   catches it inside, the transaction goes on and commits the rest.
 - **A value read before the transaction may be old.** Read again inside what the decision depends on.

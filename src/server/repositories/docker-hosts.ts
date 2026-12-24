@@ -81,14 +81,18 @@ export class DockerHostRepository extends Context.Service<
                     );
                     return host === undefined ? yield* notFound : host.id;
                 }),
-                delete: Effect.fn("DockerHostRepository.delete")(function* (id: number, userID: number | null) {
-                    const own = "SELECT 1 AS found FROM docker_host WHERE id = ? AND user_id = ?";
-                    if (!(yield* findsRow(sqlite, own, [id, userID]))) {
-                        return yield* notFound;
-                    }
-                    yield* sqlite.exec("UPDATE monitor SET docker_host = NULL WHERE docker_host = ?", [id]);
-                    yield* sqlite.exec("DELETE FROM docker_host WHERE id = ?", [id]);
-                }),
+                delete: Effect.fn("DockerHostRepository.delete")((id: number, userID: number | null) =>
+                    sqlite.transaction(
+                        Effect.gen(function* () {
+                            const own = "SELECT 1 AS found FROM docker_host WHERE id = ? AND user_id = ?";
+                            if (!(yield* findsRow(sqlite, own, [id, userID]))) {
+                                return yield* notFound;
+                            }
+                            yield* sqlite.exec("UPDATE monitor SET docker_host = NULL WHERE docker_host = ?", [id]);
+                            yield* sqlite.exec("DELETE FROM docker_host WHERE id = ?", [id]);
+                        })
+                    )
+                ),
             });
         })
     );

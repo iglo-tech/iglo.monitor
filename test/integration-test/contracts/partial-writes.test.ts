@@ -143,8 +143,7 @@ describe("deleting", () => {
         expect(used()).toBe(id);
         expect(await refusing(`DELETE ON ${table}`, remove, id)).toEqual(failed);
         expect(server.query(`SELECT id FROM ${table}`)).toEqual([{ id }]);
-        // Bug #427: the monitor has lost its Docker host or remote browser.
-        expect(used()).toBe(table === "proxy" ? id : null);
+        expect(used()).toBe(id);
         expect(await client.request(remove, id)).toMatchObject({ ok: true });
     });
 
