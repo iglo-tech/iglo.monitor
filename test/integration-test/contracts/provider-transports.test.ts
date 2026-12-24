@@ -1,5 +1,13 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from "node:crypto";
+import {
+    createDecipheriv,
+    createECDH,
+    createPublicKey,
+    generateKeyPairSync,
+    hkdfSync,
+    randomBytes,
+    verify,
+} from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { generateSecretKey, getPublicKey, nip19, nip59, verifyEvent } from "nostr-tools";
@@ -8,7 +16,8 @@ import { ContractServer, number, record, string, until } from "./harness";
 import type { Client, Fields, Json } from "./harness";
 import { stubCertificate } from "./outbound-stub";
 import { monitorPayload } from "./payloads";
-import { domainAnswers, recordings, stable } from "./provider-recording";
+import { domainAnswers, localPorts, defaultAnswer, notificationOf, recordings, stable } from "./provider-recording";
+import { httpProviders } from "./providers";
 
 setDefaultTimeout(60_000);
 
@@ -27,6 +36,7 @@ beforeAll(async () => {
         },
     }));
     secure = Bun.serve({ hostname: "127.0.0.1", port: 0, tls: stubCertificate, fetch: () => new Response("ok") });
+    localPorts.add(Number(secure.port));
     server.outbound.respond = ({ url }) => domainAnswers.get(url)?.() ?? new Response("", { status: 503 });
     await client.request("setSettings", { tlsExpiryNotifyDays: [1_000_000] }, "");
 });
@@ -160,15 +170,15 @@ const recorded = recordings(import.meta.path);
 describe("SMTP", () => {
     const commands: Array<string> = [];
     const messages: Array<string> = [];
+    const replies = new Map([
+        ["EHLO", "250-contract\r\n250 AUTH PLAIN"],
+        ["DATA", "354 go on"],
+        ["AUTH", "235 welcome"],
+    ]);
     let port = 0;
     let mail: Bun.TCPSocketListener<{ buffer: string; isMessage: boolean }> | undefined;
 
     beforeAll(() => {
-        const replies = new Map([
-            ["EHLO", "250-contract\r\n250 AUTH PLAIN"],
-            ["DATA", "354 go on"],
-            ["AUTH", "235 welcome"],
-        ]);
         mail = Bun.listen<{ buffer: string; isMessage: boolean }>({
             hostname: "127.0.0.1",
             port: 0,
@@ -251,7 +261,7 @@ describe("SMTP", () => {
     ];
 
     for (const [name, config, expected] of cases) {
-        recorded.test("SMTP", `sends one mail for each message with ${name}`, async () => {
+        recorded.testMessages("SMTP", `sends one mail for each message with ${name}`, async () => {
             commands.length = 0;
             messages.length = 0;
             const envelopes: Array<Array<string>> = [];
@@ -274,12 +284,12 @@ describe("SMTP", () => {
     test("logs in with only a user name or only a password", async () => {
         const config = { ...server(), ...addresses };
         commands.length = 0;
-        const replies = {
+        const results = {
             "only a user name": await send("smtp", { ...config, smtpUsername: "user" }),
             "only a password": await send("smtp", { ...config, smtpPassword: "pass" }),
             logins: commands.filter((line) => line.startsWith("AUTH")),
         };
-        expect(replies).toMatchInlineSnapshot(`
+        expect(results).toMatchInlineSnapshot(`
           {
             "logins": [],
             "only a password": {
@@ -288,6 +298,70 @@ describe("SMTP", () => {
             },
             "only a user name": {
               "msg": "Missing credentials for "PLAIN" (code=EAUTH)",
+              "ok": false,
+            },
+          }
+        `);
+    });
+
+    test("signs a mail only with a domain", async () => {
+        const { privateKey } = generateKeyPairSync("rsa", {
+            modulusLength: 2048,
+            publicKeyEncoding: { type: "spki", format: "pem" },
+            privateKeyEncoding: { type: "pkcs8", format: "pem" },
+        });
+        const key = { smtpDkimKeySelector: "selector", smtpDkimPrivateKey: privateKey };
+        messages.length = 0;
+        for (const smtpDkimDomain of ["mail.test", ""]) {
+            const config = { ...server(), ...addresses, ...key, smtpDkimDomain };
+            expect(await send("smtp", config)).toMatchObject({ ok: true });
+        }
+        const signatures = messages.map(
+            (message) => message.replaceAll(/\r\n\s+/g, " ").match(/^DKIM-Signature: .*/m)?.[0]
+        );
+        expect(signatures).toEqual([expect.stringMatching(/ d=mail\.test;.* s=selector;/), undefined]);
+    });
+
+    test("does not start TLS if it has to ignore it", async () => {
+        const config = { ...server(), ...addresses };
+        replies.set("EHLO", "250-contract\r\n250 STARTTLS");
+        commands.length = 0;
+        expect(await send("smtp", config)).toMatchObject({ ok: true });
+        expect(commands).not.toContain("STARTTLS");
+        // The server has no TLS, so that the connection fails.
+        replies.set("STARTTLS", "454 not now");
+        expect(await send("smtp", { ...config, smtpIgnoreSTARTTLS: false })).toMatchObject({ ok: false });
+        expect(commands).toContain("STARTTLS");
+        replies.set("EHLO", "250-contract\r\n250 AUTH PLAIN");
+    });
+
+    test("accepts a certificate that is not trusted only if it has to", async () => {
+        const secureMail = Bun.listen({
+            hostname: "127.0.0.1",
+            port: 0,
+            tls: stubCertificate,
+            socket: {
+                open: (socket) => void socket.write("220 contract ESMTP\r\n"),
+                data(socket, chunk) {
+                    const line = chunk.toString();
+                    socket.write(line.startsWith("DATA") ? "354 go on\r\n" : "250 ok\r\n");
+                },
+            },
+        });
+        const config = { smtpHost: "127.0.0.1", smtpPort: secureMail.port, smtpSecure: true, ...addresses };
+        const answers = {
+            strict: await send("smtp", config),
+            ignored: await send("smtp", { ...config, smtpIgnoreTLSError: true }),
+        };
+        secureMail.stop(true);
+        expect(answers).toMatchInlineSnapshot(`
+          {
+            "ignored": {
+              "msg": "Sent Successfully.",
+              "ok": true,
+            },
+            "strict": {
+              "msg": "self signed certificate (code=ESOCKET)",
               "ok": false,
             },
           }
@@ -367,6 +441,72 @@ test("Nostr publishes an encrypted direct message for each recipient", async () 
     }
 });
 
+test("Nostr logs in to a relay that asks for it", async () => {
+    const received: Array<string> = [];
+    const logins: Array<Event> = [];
+    const relay = Bun.serve<{ isLoggedIn: boolean }>({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: (request, bun) =>
+            bun.upgrade(request, { data: { isLoggedIn: false } }) ? undefined : new Response("", { status: 400 }),
+        websocket: {
+            open: (socket) => void socket.send(JSON.stringify(["AUTH", "challenge"])),
+            message(socket, text) {
+                const [kind, event]: [string, Event] = JSON.parse(String(text));
+                if (kind === "AUTH") {
+                    logins.push(event);
+                    socket.data.isLoggedIn = true;
+                } else if (socket.data.isLoggedIn) {
+                    received.push(event.id);
+                }
+                const { isLoggedIn } = socket.data;
+                socket.send(JSON.stringify(["OK", event.id, isLoggedIn, isLoggedIn ? "" : "auth-required: log in"]));
+            },
+        },
+    });
+    const sender = generateSecretKey();
+    const reply = await send("nostr", {
+        sender: nip19.nsecEncode(sender),
+        recipients: [generateSecretKey(), generateSecretKey()]
+            .map((key) => nip19.npubEncode(getPublicKey(key)))
+            .join("\n"),
+        relays: `ws://127.0.0.1:${relay.port}`,
+    });
+    await relay.stop(true);
+    expect(reply).toEqual({ ok: true, msg: "1/1 relays connected." });
+    expect(new Set(received).size).toBe(2);
+    expect(logins).toHaveLength(1);
+    const [login] = logins;
+    expect(verifyEvent(login)).toBe(true);
+    expect([login.kind, login.pubkey]).toEqual([22_242, getPublicKey(sender)]);
+    expect(login.tags).toContainEqual(["challenge", "challenge"]);
+});
+
+test("Teltonika accepts a certificate that is not trusted only if it has to", async () => {
+    // The other servers under test accept every certificate.
+    const strict = await ContractServer.startWithAdmin({ env: { NODE_TLS_REJECT_UNAUTHORIZED: "1" } });
+    await strict.server.during(async () => {
+        const { config, answer } = httpProviders.get("Teltonika") ?? {};
+        strict.server.outbound.respond = answer ?? defaultAnswer;
+        const sendWith = (teltonikaUnsafeTls: boolean) =>
+            strict.client.request("testNotification", notificationOf("Teltonika", { ...config, teltonikaUnsafeTls }));
+        const answers = { strict: await sendWith(false), ignored: await sendWith(true) };
+        expect(strict.server.outbound.requests).toHaveLength(2);
+        expect(answers).toMatchInlineSnapshot(`
+          {
+            "ignored": {
+              "msg": "Sent Successfully.",
+              "ok": true,
+            },
+            "strict": {
+              "msg": "self signed certificate (code=DEPTH_ZERO_SELF_SIGNED_CERT) - cause: self signed certificate",
+              "ok": false,
+            },
+          }
+        `);
+    });
+});
+
 test("Web push sends an encrypted message that is signed with the key of the server", async () => {
     const requests: Array<{ headers: Record<string, string>; body: Buffer }> = [];
     const service = Bun.serve({
@@ -410,29 +550,30 @@ test("Web push sends an encrypted message that is signed with the key of the ser
     requests.pop();
     await service.stop(true);
     const texts = requests.map((request) => open(request.body));
-    const [{ headers }] = requests;
-
-    expect(headers).toMatchObject({ "content-encoding": "aes128gcm", "content-type": "application/octet-stream" });
-    const [, token, key] = headers.authorization.match(/^vapid t=(\S+), k=(\S+)$/) ?? [];
-    expect(key).toBe(string(serverKey));
-    const [header, payload, signature] = token.split(".");
-    const point = Buffer.from(key, "base64url");
-    const publicKey = createPublicKey({
-        format: "jwk",
-        key: {
-            kty: "EC",
-            crv: "P-256",
-            x: point.subarray(1, 33).toString("base64url"),
-            y: point.subarray(33).toString("base64url"),
-        },
-    });
-    const signed = Buffer.from(`${header}.${payload}`);
-    const verifyKey = { key: publicKey, dsaEncoding: "ieee-p1363" } as const;
-    expect(verify("sha256", signed, verifyKey, Buffer.from(signature, "base64url"))).toBe(true);
-    const { exp, ...claims } = record(JSON.parse(Buffer.from(payload, "base64url").toString()));
-    expect(claims).toEqual({ aud: origin, sub: "https://github.com/iglo-tech/iglo.monitor" });
-    const halfDay = 12 * 3600;
-    expect(exp).toBeWithin(Math.floor(since / 1000) + halfDay, Math.floor(Date.now() / 1000) + halfDay + 1);
+    expect(requests).toHaveLength(5);
+    for (const { headers } of requests) {
+        expect(headers).toMatchObject({ "content-encoding": "aes128gcm", "content-type": "application/octet-stream" });
+        const [, token, key] = headers.authorization.match(/^vapid t=(\S+), k=(\S+)$/) ?? [];
+        expect(key).toBe(string(serverKey));
+        const [header, payload, signature] = token.split(".");
+        const point = Buffer.from(key, "base64url");
+        const publicKey = createPublicKey({
+            format: "jwk",
+            key: {
+                kty: "EC",
+                crv: "P-256",
+                x: point.subarray(1, 33).toString("base64url"),
+                y: point.subarray(33).toString("base64url"),
+            },
+        });
+        const signed = Buffer.from(`${header}.${payload}`);
+        const verifyKey = { key: publicKey, dsaEncoding: "ieee-p1363" } as const;
+        expect(verify("sha256", signed, verifyKey, Buffer.from(signature, "base64url"))).toBe(true);
+        const { exp, ...claims } = record(JSON.parse(Buffer.from(payload, "base64url").toString()));
+        expect(claims).toEqual({ aud: origin, sub: "https://github.com/iglo-tech/iglo.monitor" });
+        const halfDay = 12 * 3600;
+        expect(exp).toBeWithin(Math.floor(since / 1000) + halfDay, Math.floor(Date.now() / 1000) + halfDay + 1);
+    }
     expect(texts.map((text) => stable(JSON.stringify(text), since))).toEqual(
         textsFor("Webpush").map((body) => JSON.stringify({ title: "iglo.monitor", body }))
     );
