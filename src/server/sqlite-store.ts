@@ -86,6 +86,16 @@ function isMissingTableError(error: unknown) {
 const TRANSACTION_CONTROL =
     /^(?:[\s;]|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*(?:BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
 
+/**
+ * SQLite itself can end a transaction, for example when the disk is full. Later statements would then be stored one by
+ * one. Not every such end reaches the caller as an error, so the connection is asked.
+ */
+function assertInTransaction(db: SQLiteDatabase) {
+    if (!db.inTransaction) {
+        throw new Error("SQLite has already ended this transaction");
+    }
+}
+
 class SQLiteStore {
     #db: SQLiteDatabase | null = null;
     #databaseFactory: DatabaseFactory;
@@ -493,25 +503,13 @@ class SQLiteStore {
 
     #createTransaction(owner: symbol): StoreTransaction {
         let finished = false;
-        // SQLite itself can end a transaction, for example when the disk is full. Later statements would then be
-        // stored one by one, so nothing may run after that.
-        let broken: { cause: unknown } | null = null;
         const run = <Result>(operation: () => Result) => {
             if (finished) {
                 throw new Error("Transaction has finished");
             }
             return this.#runDatabaseOperation(owner, () => {
-                if (broken) {
-                    throw broken.cause;
-                }
-                try {
-                    return operation();
-                } catch (error) {
-                    if (!this.#database().inTransaction) {
-                        broken = { cause: error };
-                    }
-                    throw error;
-                }
+                assertInTransaction(this.#database());
+                return operation();
             });
         };
         const release = () => {
@@ -547,9 +545,7 @@ class SQLiteStore {
                 return;
             }
             try {
-                if (broken) {
-                    throw broken.cause;
-                }
+                assertInTransaction(db);
                 db.run("COMMIT");
             } catch (error) {
                 rollback(db, { cause: error });

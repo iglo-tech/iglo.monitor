@@ -10,7 +10,7 @@ import type { StoredModel } from "@/server/sqlite-model";
 import type Monitor from "@/server/model/monitor";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 
-type Faults = { commit?: boolean; rollback?: string };
+type Faults = { commit?: boolean; endedCommit?: boolean; rollback?: string };
 type QueuedValues = {
     getAssoc: Record<string, unknown>;
     find: Array<SQLiteModel>;
@@ -27,6 +27,10 @@ function createFaultingStore(faults: Faults) {
             return {
                 query: db.query.bind(db),
                 run(sql: string, ...params: Array<Array<SQLQueryBindings>>) {
+                    if (sql === "COMMIT" && faults.endedCommit) {
+                        db.run("ROLLBACK");
+                        throw new Error("forced full disk");
+                    }
                     if (sql === "COMMIT" && faults.commit) {
                         throw new Error("forced commit failure");
                     }
@@ -404,6 +408,8 @@ describe("SQLite store", () => {
     const setPageLimit = (pages: number) => store.getCell(`PRAGMA max_page_count = ${pages}`);
     const fullProbeRows = () => store.getCol("SELECT value FROM full_probe");
 
+    const ended = "SQLite has already ended this transaction";
+
     describe("when the database is full", () => {
         beforeEach(async () => {
             await store.exec("CREATE TABLE full_probe (value TEXT NOT NULL)");
@@ -412,16 +418,15 @@ describe("SQLite store", () => {
 
         test("a rollback after SQLite ended the transaction keeps the store usable", async () => {
             const transaction = await store.begin();
-            const full = await fill(transaction);
-            expect(full).toMatchObject({ code: "SQLITE_FULL" });
+            expect(await fill(transaction)).toMatchObject({ code: "SQLITE_FULL" });
             const queued = store.exec("INSERT INTO full_probe VALUES ('queued')");
 
             // These would fit, and SQLite would store them at once.
             const late = "INSERT INTO full_probe VALUES ('late')";
-            expect(await transaction.exec(late).catch((error: unknown) => error)).toBe(full);
+            await expect(transaction.exec(late)).rejects.toThrow(ended);
             const model = Object.assign(store.createModel("notification"), { name: "late" });
-            expect(await transaction.saveModel(model).catch((error: unknown) => error)).toBe(full);
-            expect(await transaction.getAll("SELECT 1").catch((error: unknown) => error)).toBe(full);
+            await expect(transaction.saveModel(model)).rejects.toThrow(ended);
+            await expect(transaction.getAll("SELECT 1")).rejects.toThrow(ended);
 
             await expect(transaction.rollback()).resolves.toBeUndefined();
             await queued;
@@ -432,10 +437,10 @@ describe("SQLite store", () => {
 
         test("a commit after SQLite ended the transaction fails and keeps the store usable", async () => {
             const transaction = await store.begin();
-            const full = await fill(transaction);
+            await fill(transaction);
             const queued = store.begin();
 
-            expect(await transaction.commit().catch((error: unknown) => error)).toBe(full);
+            await expect(transaction.commit()).rejects.toThrow(ended);
             await expect(transaction.rollback()).resolves.toBeUndefined();
 
             const next = await queued;
@@ -455,6 +460,42 @@ describe("SQLite store", () => {
             await next.commit();
             expect(await store.count("full_probe")).toBe(100);
         });
+    });
+
+    test("a commit during which SQLite ends the transaction keeps the store usable", async () => {
+        await store.close();
+        const faults: Faults = { endedCommit: true };
+        store = createFaultingStore(faults);
+        await store.connect({
+            sqlitePath: path.join(dir, "kuma.db"),
+            templatePath: path.join(process.cwd(), "out/kuma.db"),
+            testMode: true,
+        });
+        await store.exec("CREATE TABLE commit_probe (value TEXT)");
+        const transaction = await store.begin();
+        await transaction.exec("INSERT INTO commit_probe VALUES ('lost')");
+        const queued = store.exec("INSERT INTO commit_probe VALUES ('queued')");
+        await expect(transaction.commit()).rejects.toThrow("forced full disk");
+        await expect(transaction.rollback()).resolves.toBeUndefined();
+        await queued;
+
+        faults.endedCommit = false;
+        const next = await store.begin();
+        await next.exec("INSERT INTO commit_probe VALUES ('next')");
+        await next.commit();
+        expect(await store.getCol("SELECT value FROM commit_probe")).toEqual(["queued", "next"]);
+    });
+
+    test("notices that SQLite ended the transaction when the error does not reach the caller", async () => {
+        await store.exec('CREATE TABLE swallowed_probe ("no such table" TEXT UNIQUE)');
+        await store.exec("INSERT INTO swallowed_probe VALUES ('a')");
+        const transaction = await store.begin();
+        const conflict = "INSERT OR ROLLBACK INTO swallowed_probe VALUES ('a') RETURNING *";
+        expect(await transaction.getAll(conflict)).toEqual([]);
+        const late = "INSERT INTO swallowed_probe VALUES ('late')";
+        await expect(transaction.exec(late)).rejects.toThrow(ended);
+        await transaction.rollback();
+        expect(await store.count("swallowed_probe")).toBe(1);
     });
 
     test("a failed statement that leaves the transaction open does not end it", async () => {
