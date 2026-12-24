@@ -1410,4 +1410,5 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     ["OneBot", { status: "failed", retcode: 100, data: null }],
     // Accepted: the result is not known yet.
     ["OneBot", { status: "async", retcode: 1, data: null }],
+    ["whapi", { sent: false }],
 ];

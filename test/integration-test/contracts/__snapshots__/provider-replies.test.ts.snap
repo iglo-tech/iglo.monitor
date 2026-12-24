@@ -10848,3 +10848,10 @@ exports[`the reply after a failure that the provider recognizes OneBot 45 1`] = 
   "ok": true,
 }
 `;
+
+exports[`the reply after a failure that the provider recognizes whapi 46 1`] = `
+{
+  "msg": "Whapi did not send the message",
+  "ok": false,
+}
+`;
