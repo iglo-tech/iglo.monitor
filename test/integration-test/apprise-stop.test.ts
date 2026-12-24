@@ -6,6 +6,8 @@ import { ContractServer } from "@/../test/integration-test/contracts/harness";
 test("a stop of the server ends a delivery through Apprise that does not finish", async () => {
     const { server, client } = await ContractServer.startWithAdmin({
         programs: { apprise: 'sleep 60 & echo "$$ $!" > "$HOME/pids"; wait' },
+        // Or Bun ends the programs itself, with the `bunfig.toml` of the checkout.
+        env: { BUN_FEATURE_FLAG_NO_ORPHANS: "0" },
     });
     try {
         const pids = path.join(server.dataDir, "pids");
