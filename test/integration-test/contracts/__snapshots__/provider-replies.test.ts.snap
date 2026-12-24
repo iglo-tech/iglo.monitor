@@ -315,6 +315,51 @@ exports[`the reply to a test message Bark/minimal 1`] = `
 }
 `;
 
+exports[`the reply to a test message Bark/no-version 1`] = `
+{
+  "accepted": {
+    "msg": "Bark notification succeed: Accepted",
+    "ok": true,
+  },
+  "an empty body": {
+    "msg": "Bark notification succeed: OK",
+    "ok": true,
+  },
+  "an empty list": {
+    "msg": "Bark notification succeed: OK",
+    "ok": true,
+  },
+  "an empty object": {
+    "msg": "Bark notification succeed: OK",
+    "ok": true,
+  },
+  "an empty text": {
+    "msg": "Bark notification succeed: OK",
+    "ok": true,
+  },
+  "created": {
+    "msg": "Bark notification succeed: Created",
+    "ok": true,
+  },
+  "delivered": {
+    "msg": "Bark notification succeed: OK",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "Bark notification succeed: No Content",
+    "ok": true,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from bark.test): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
 exports[`the reply to a test message Bitrix24 1`] = `
 {
   "accepted": {

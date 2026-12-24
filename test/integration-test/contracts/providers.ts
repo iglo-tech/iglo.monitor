@@ -57,6 +57,7 @@ const recorded = {
     "Bark/v2-minimal": { config: { apiVersion: "v2", barkEndpoint: "https://bark.test/key" } },
     "Bark/v1": { config: { apiVersion: "v1", barkEndpoint: "https://bark.test/key", barkGroup: "group" } },
     "Bark/minimal": { config: { barkEndpoint: "https://bark.test/key/" } },
+    "Bark/no-version": { config: { apiVersion: null, barkEndpoint: "https://bark.test/key" } },
     Bitrix24: { config: { bitrix24WebhookURL: "https://bitrix.test/rest", bitrix24UserID: "7" } },
     Brevo: {
         config: {
