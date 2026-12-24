@@ -218,7 +218,11 @@ describe("each strategy", () => {
         expect(
             await client.request("addMaintenance", { ...manualMaintenance }, { monitors: [{ id: 999_999 }] })
         ).toEqual({ ok: false, msg: "Relation not found" });
-        expect(await client.request("getMaintenance", 999_999)).toEqual({ ok: false, msg: "Maintenance not found" });
+        expect(await client.request("getMaintenance", 999_999)).toEqual({
+            ok: false,
+            msg: "maintenanceNotFound",
+            msgi18n: true,
+        });
         expect(server.query("SELECT * FROM maintenance")).toEqual([]);
     });
 });
