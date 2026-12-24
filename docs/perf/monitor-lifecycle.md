@@ -35,9 +35,9 @@ Twelve rounds with an empty database, load 2 to 92, because other work on the ho
 | Metric (median)                 | Before      | After       | Paired difference (95% interval) | Control difference |
 | ------------------------------- | ----------- | ----------- | -------------------------------- | ------------------ |
 | Executable (bytes)              | 217,057,952 | 217,549,472 | +491,520 (+0.2%)                 | 0                  |
-| Ready (ms)                      | 76          | 75          | −11 (−44 to +1)                  | −4 (−32 to +7)     |
-| Idle RSS, 5 s after ready (KiB) | 61,420      | 61,522      | +108 (−12 to +232)               | +100 (−30 to +154) |
-| of which anonymous (KiB)        | 9,116       | 9,146       | +36 (−46 to +74)                 | −22 (−60 to +60)   |
+| Ready (ms)                      | 76          | 75          | +1 (−5 to +15)                   | 0 (−3 to +7)       |
+| Idle RSS, 5 s after ready (KiB) | 61,420      | 61,522      | +110 (−48 to +206)               | +26 (−80 to +216)  |
+| of which anonymous (KiB)        | 9,116       | 9,146       | +36 (−46 to +60)                 | +8 (−58 to +46)    |
 
 - Only the size changed measurably. It uses 0.5 MB of the [Stage F budget](effect-runtime.md#budget-for-stage-f), which
   allows 11.1 MB. Of the 4 MiB for anonymous memory it uses nothing that these rounds can show.
@@ -52,11 +52,13 @@ Twelve rounds with an empty database, load 2 to 92, because other work on the ho
 ## Reproduce
 
 The raw results are in `monitor-lifecycle.ndjson` and `monitor-lifecycle-startup.ndjson`. With the two binaries in the
-current directory, alternate the first command over `before`, `control` (the "before" binary) and `after`:
+current directory, alternate the first command over `before`, `control` (the "before" binary) and `after`. The second
+command ran three times. Join the three outputs in `startup.ndjson` and number their rounds on from 0 to 11, because the
+summary pairs the runs by round:
 
 ```bash
 IGLO_MONITOR_BINARY=$PWD/before bun scripts/benchmark/monitor-lifecycle.ts before
 bun scripts/benchmark/compiled-pairs.ts startup --rounds=4 --template=out/kuma.db \
-    before=$PWD/before control=$PWD/before after=$PWD/after > startup.ndjson
+    before=$PWD/before control=$PWD/before after=$PWD/after > batch-1.ndjson
 bun scripts/benchmark/compiled-pairs-summary.ts startup.ndjson before
 ```
