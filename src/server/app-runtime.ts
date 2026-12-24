@@ -6,6 +6,12 @@ import { DataRetention } from "@/server/jobs/clear-old-data";
 import { ListenerTls } from "@/server/listener-tls";
 import { Notifications } from "@/server/notifications/notifications";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
+import { ApiKeyRepository } from "@/server/repositories/api-keys";
+import { DockerHostRepository } from "@/server/repositories/docker-hosts";
+import { NotificationRepository } from "@/server/repositories/notifications";
+import { ProxyRepository } from "@/server/repositories/proxies";
+import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
+import { TagRepository } from "@/server/repositories/tags";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
 import { DatabaseTemplate } from "@/server/services/database-template";
@@ -23,6 +29,16 @@ interface LegacyInstances {
     heartbeatData: Parameters<typeof HeartbeatCache.layerFromDataPlane>[0];
     monitors: Parameters<typeof MonitorRunner.layerFromModels>[0];
 }
+
+/** The tables of `kuma.db` that have left the models. */
+export const repositories = Layer.mergeAll(
+    ApiKeyRepository.layer,
+    DockerHostRepository.layer,
+    NotificationRepository.layer,
+    ProxyRepository.layer,
+    RemoteBrowserRepository.layer,
+    TagRepository.layer
+);
 
 /**
  * The composition root of the Effect services. The server entry calls it once, with the arguments of the
@@ -53,11 +69,15 @@ export function makeAppRuntime(args: Arguments, { store, heartbeatData, monitors
         ).pipe(
             Layer.provide(interop),
             Layer.provideMerge(SettingsStore.layer),
+            Layer.provideMerge(repositories),
             Layer.provideMerge(database),
             Layer.provideMerge(foundation)
         )
     );
 }
+
+/** What a socket handler needs to call a repository. */
+export type RepositoryRuntime = ManagedRuntime.ManagedRuntime<Layer.Success<typeof repositories>, unknown>;
 
 /** What Promise-based code needs to call a service: `runtime.runPromise(DataRetention.use(...))`. */
 export type AppRuntime = ReturnType<typeof makeAppRuntime>;

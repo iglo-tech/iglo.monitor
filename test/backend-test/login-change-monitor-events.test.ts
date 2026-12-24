@@ -150,7 +150,7 @@ beforeEach(async () => {
         await onRun();
     };
     const monitors = fakeMonitorLifecycle(store, start);
-    monitorSocketHandler(client.socket, store, server, settings, heartbeatData, os.tmpdir(), {
+    monitorSocketHandler(client.socket, store, handlers.repositories, server, settings, heartbeatData, os.tmpdir(), {
         ...monitors,
         change: async (userID, monitorID, work) => {
             await onQueued();

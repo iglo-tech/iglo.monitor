@@ -1,5 +1,6 @@
 import { CheckError, checkError, describeConnectionError, secretsOfAddress } from "@/server/connection-error";
 import { redactHttpErrorUrls } from "@/server/http-error-url";
+import { describeProxyFailure } from "@/server/proxy-tunnel";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 
@@ -53,7 +54,8 @@ export async function getOAuthClientCredentialsToken(
     scope,
     audience,
     authMethod = "client_secret_basic",
-    timeout = DEFAULT_TIMEOUT_MS
+    timeout = DEFAULT_TIMEOUT_MS,
+    proxy?: BunFetchRequestInit["proxy"]
 ) {
     if (typeof clientId !== "string" || !clientId) {
         throw new CheckError("OAuth client ID must be a non-empty string");
@@ -98,10 +100,11 @@ export async function getOAuthClientCredentialsToken(
             body: form,
             redirect: "manual",
             signal: controller.signal,
+            proxy,
         });
         body = await response.text();
     } catch (error) {
-        const redacted = redactHttpErrorUrls(error, true);
+        const redacted = redactHttpErrorUrls(proxy ? describeProxyFailure(error) : error, true);
         const failure = controller.signal.aborted
             ? checkError`OAuth token request timed out after ${timeoutMs}ms`
             : checkError`OAuth token request failed: ${redacted}`;

@@ -72,6 +72,7 @@ beforeEach(async () => {
     monitorSocketHandler(
         client.socket,
         store,
+        handlers.repositories,
         server,
         settings,
         heartbeatData,

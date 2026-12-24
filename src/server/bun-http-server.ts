@@ -12,7 +12,6 @@ import { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
 import type { DataPaths } from "@/server/services/data-directory";
 import type { SQLiteStoreContract } from "@/server/sqlite-store";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
-import { initBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { handleApiRequest } from "@/server/routers/api-router";
 import { applyCommonHeaders, htmlResponse, jsonResponse, redirectResponse, textResponse } from "@/server/bun-response";
 import { isCompiledBinary } from "@/server/app-paths";
@@ -63,7 +62,7 @@ function validateSqliteSnapshot(snapshotPath) {
 }
 
 async function stopRuntimeForSnapshot(server, monitors, settings, heartbeatData, backgroundJobs) {
-    stopBackgroundJobs(backgroundJobs);
+    backgroundJobs.stop();
     for (const maintenance of Object.values(server.maintenanceList)) {
         maintenance.stop();
     }
@@ -74,22 +73,14 @@ async function stopRuntimeForSnapshot(server, monitors, settings, heartbeatData,
     await settings.clearCache();
 }
 
-async function reloadRuntimeAfterSnapshot(
-    server,
-    monitors,
-    store: SQLiteStoreContract,
-    databaseMaintenance: DatabaseMaintenanceCoordinator,
-    settings,
-    backgroundJobs,
-    appRuntime
-) {
+async function reloadRuntimeAfterSnapshot(server, monitors, store: SQLiteStoreContract, settings, backgroundJobs) {
     await settings.clearCache();
     const jwtSecret = await store.findOne("setting", " `key` = ? ", ["jwtSecret"]);
     server.jwtSecret = jwtSecret?.value || null;
     await server.initAfterDatabaseReady();
 
     await monitors.reload();
-    await initBackgroundJobs(store, databaseMaintenance, await server.getTimezone(), appRuntime, backgroundJobs);
+    await backgroundJobs.start();
 }
 
 function createSnapshotMonitorRuntime(monitors) {
@@ -190,23 +181,14 @@ async function restoreSqliteSnapshot(
     runtime = null,
     settings,
     heartbeatData,
-    backgroundJobs = [],
+    backgroundJobs,
     snapshotState = { phase: "idle" },
     appRuntime
 ) {
     const monitors = new MonitorLifecycleClient(appRuntime);
     runtime ||= {
         stop: () => stopRuntimeForSnapshot(server, monitors, settings, heartbeatData, backgroundJobs),
-        reload: () =>
-            reloadRuntimeAfterSnapshot(
-                server,
-                monitors,
-                store,
-                databaseMaintenance,
-                settings,
-                backgroundJobs,
-                appRuntime
-            ),
+        reload: () => reloadRuntimeAfterSnapshot(server, monitors, store, settings, backgroundJobs),
     };
     return databaseMaintenance.maintain(async () => {
         const snapshotPath = `${dataPaths.sqlitePath}.e2e-snapshot`;
@@ -507,7 +489,7 @@ function createBunFetchHandler({
     dataPaths,
     databaseMaintenance,
     heartbeatData,
-    backgroundJobs = [],
+    backgroundJobs,
     appRuntime,
     disableFrameSameOrigin,
     settings,

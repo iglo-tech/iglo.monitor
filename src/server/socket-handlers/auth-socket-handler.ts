@@ -23,6 +23,7 @@ import * as passwordHash from "@/server/password-hash";
 import { SHAKE256_LENGTH, shake256 } from "@/server/hash";
 import { genSecret } from "@/util/random";
 
+import type { RepositoryRuntime } from "@/server/app-runtime";
 import type { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { Settings } from "@/server/settings";
@@ -95,6 +96,7 @@ function leaveAccount(socket: AuthSocket) {
 export function authSocketHandler(
     socket: AuthSocket,
     store: SQLiteStore,
+    runtime: RepositoryRuntime,
     server: Pick<IgloMonitorServer, "getClientIP" | "sendMonitorList" | "sendMaintenanceList"> & {
         jwtSecret: string;
         monitorTypeList: MonitorRuntimeRegistry["monitorTypeList"];
@@ -120,11 +122,11 @@ export function authSocketHandler(
         await Promise.allSettled([
             sendInfo(server, settings, versionChecker, socket),
             server.sendMaintenanceList(socket),
-            sendNotificationList(store, io, socket),
-            sendProxyList(store, io, socket),
-            sendDockerHostList(store, io, socket),
-            sendAPIKeyList(store, io, socket),
-            sendRemoteBrowserList(store, io, socket),
+            sendNotificationList(runtime, io, socket),
+            sendProxyList(runtime, io, socket),
+            sendDockerHostList(runtime, io, socket),
+            sendAPIKeyList(runtime, io, socket),
+            sendRemoteBrowserList(runtime, io, socket),
             sendMonitorTypeList(server.monitorTypeList, io, socket),
         ]);
 
