@@ -29,7 +29,8 @@ export default {
     },
     computed: {
         timeslot() {
-            return describeTimeslot(this.maintenance.timeslotList[0], this.maintenance.timezone);
+            const { timeslotList, timezone, strategy } = this.maintenance;
+            return describeTimeslot(timeslotList[0], timezone, strategy);
         },
     },
 };
