@@ -249,9 +249,12 @@ test("a stored monitor uses a Docker host unless the host belongs to another acc
     const onOwnerlessHost = await add(admin, docker(hosts.ownerless));
     const ownerless = await add(admin, docker(hosts.shared));
     const missingOwner = await add(admin, docker(hosts.shared));
+    const monitors = [foreign, own, onOwnerlessHost, ownerless, missingOwner];
     await until(() => contacted("stored-admin").length === 3, "the first checks");
 
     await server.restart(() => {
+        // The server starts the active monitors up to a second apart, also those of the other tests.
+        write("UPDATE monitor SET active = id IN (SELECT value FROM json_each(?))", JSON.stringify(monitors));
         write("UPDATE monitor SET docker_host = ? WHERE id = ?", hosts.shared, foreign);
         write("UPDATE docker_host SET user_id = 999 WHERE id = ?", hosts.ownerless);
         write("UPDATE monitor SET user_id = NULL WHERE id = ?", ownerless);
@@ -260,7 +263,6 @@ test("a stored monitor uses a Docker host unless the host belongs to another acc
         server.outbound.requests.length = 0;
     });
     const healthy = { status: 1, msg: "healthy" };
-    const monitors = [foreign, own, onOwnerlessHost, ownerless, missingOwner];
     await until(() => monitors.every((id) => lastBeat(id)), "a heartbeat of every monitor");
     expect(monitors.map((id) => lastBeat(id))).toEqual([
         { status: 0, msg: "Failed to load docker host config" },
