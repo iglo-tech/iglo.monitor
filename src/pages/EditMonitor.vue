@@ -1773,7 +1773,7 @@ import DockerHostDialog from "@/components/DockerHostDialog.vue";
 import RemoteBrowserDialog from "@/components/RemoteBrowserDialog.vue";
 import ProxyDialog from "@/components/ProxyDialog.vue";
 import TagsManager from "@/components/TagsManager.vue";
-import { withoutHiddenFields } from "@/util/monitor-payload";
+import { withoutDeletedNotifications, withoutHiddenFields } from "@/util/monitor-payload";
 import { MAX_INTERVAL_SECOND, MIN_INTERVAL_SECOND, TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD } from "@/constants";
 import { genSecret } from "@/util/random";
 import { formatDuration } from "@/util-frontend";
@@ -2968,8 +2968,11 @@ message HealthCheckResponse {
                 }
             }
 
+            const { appStore } = this;
+            const monitorToSave = withoutDeletedNotifications(withoutHiddenFields(this.monitor), appStore);
+
             if (this.isAdd || this.isClone) {
-                this.$root.add(withoutHiddenFields(this.monitor), async (res) => {
+                this.$root.add(monitorToSave, async (res) => {
                     if (generation !== this.requestGeneration) {
                         this.$root.toastRes(res);
                         return;
@@ -2992,7 +2995,7 @@ message HealthCheckResponse {
                 const tagsManager = this.$refs.tagsManager;
                 const monitorID = this.monitor.id;
 
-                this.$root.getSocket().emit("editMonitor", withoutHiddenFields(this.monitor), async (res) => {
+                appStore.getSocket().emit("editMonitor", monitorToSave, async (res) => {
                     // Tags go after the monitor, so that a rejected edit stores nothing
                     if (res.ok) {
                         await tagsManager.submit(monitorID);
