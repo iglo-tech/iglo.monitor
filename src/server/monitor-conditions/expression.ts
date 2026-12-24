@@ -58,8 +58,8 @@ class ConditionExpressionGroup {
      * @returns {ConditionExpressionGroup|null} A ConditionExpressionGroup with the Monitor's conditions
      */
     static fromMonitor(monitor) {
-        // Old versions could store null.
-        const conditions = JSON.parse(monitor.conditions) ?? [];
+        // Old versions could store null, or no text.
+        const conditions = JSON.parse(monitor.conditions || "null") ?? [];
         if (conditions.length === 0) {
             return null;
         }

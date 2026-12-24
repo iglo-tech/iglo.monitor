@@ -10,6 +10,7 @@ import Monitor from "@/server/model/monitor";
 import { saveMonitor } from "@/server/monitor-tree";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { checkLogin } from "@/server/socket-auth";
+import { checkJsonSettings } from "@/server/monitor-json-settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { Settings } from "@/server/settings";
 import type { StoredModel } from "@/server/sqlite-model";
@@ -56,41 +57,14 @@ const REQUIRED_FIELDS = namesOf(
     ])
 );
 
-/** A group has a list of conditions of its own. */
-function areConditions(value: unknown): boolean {
-    return (
-        Array.isArray(value) &&
-        value.every(
-            (condition: { type?: unknown; children?: unknown } | null) =>
-                typeof condition === "object" &&
-                condition !== null &&
-                !Array.isArray(condition) &&
-                (condition.type !== "group" || areConditions(condition.children))
-        )
-    );
-}
-
 function validateRequiredFields(monitor: MonitorPayload, required: Array<string>): void {
     const missing = required.find((field) => monitor[field] === null);
     if (missing !== undefined) {
         throw new Error(`${missing} must not be null`);
     }
-    const { accepted_statuscodes: codes, conditions } = monitor;
-    if (conditions !== undefined && conditions !== null && !areConditions(conditions)) {
-        throw new Error("conditions must be a list of conditions");
-    }
-    if (codes === undefined) {
-        // The column name would skip the checks below.
-        if (monitor.accepted_statuscodes_json !== undefined) {
-            throw new Error("accepted_statuscodes_json is not accepted, send a list as accepted_statuscodes");
-        }
-        return;
-    }
-    if (!Array.isArray(codes)) {
-        throw new Error("accepted_statuscodes must be a list");
-    }
-    if (!codes.every((code) => typeof code === "string")) {
-        throw new Error("Accepted status codes are not all strings");
+    // Status codes have one name for clients. An edit would leave out this one without a word.
+    if (monitor.accepted_statuscodes === undefined && monitor.accepted_statuscodes_json !== undefined) {
+        throw new Error("accepted_statuscodes_json is not accepted, send a list as accepted_statuscodes");
     }
 }
 
@@ -306,6 +280,7 @@ export function monitorSocketHandler(
             }
             model.user_id = userID;
 
+            checkJsonSettings(model.export(), monitor, null);
             model.validate();
 
             await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
@@ -361,6 +336,7 @@ export function monitorSocketHandler(
                     throw new Error("You do not own this monitor.");
                 }
                 validateMonitorUrl(monitor);
+                const previous = model.export();
                 await checkReferences(store, monitor, userID, monitorID);
                 await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
 
@@ -487,6 +463,7 @@ export function monitorSocketHandler(
                 model.ping_count = monitor.ping_count;
                 model.ping_per_request_timeout = monitor.ping_per_request_timeout;
 
+                checkJsonSettings(model.export(), monitor, previous);
                 model.validate();
 
                 await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
