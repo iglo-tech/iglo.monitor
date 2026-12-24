@@ -261,8 +261,8 @@ function forceDisconnect(browser, reason) {
 
 function ownedBrowserProcess(browser) {
     try {
-        // Bun cannot pass Playwright's required headers through BrowserType.connect(), so launchServer() is unusable.
-        // This is the single version-pinned Playwright 1.61 adapter that exposes the locally owned process for SIGKILL.
+        // `launch()` does not expose the process that it started, and we need it for SIGKILL. This is the only place that
+        // reads it from the internals of Playwright 1.61, whose version is pinned.
         return browser?._connection?.toImpl?.(browser)?.options?.browserProcess ?? null;
     } catch {
         return null;
