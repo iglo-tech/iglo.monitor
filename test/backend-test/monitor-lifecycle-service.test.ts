@@ -6,9 +6,10 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as TestClock from "effect/testing/TestClock";
 import { layerLoggingWith } from "@/server/services/logging";
-import { MonitorLifecycle } from "@/server/services/monitor-lifecycle";
+import { MonitorLifecycle, MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
 import { MonitorRunner } from "@/server/services/monitor-runner";
 import type { LoadedMonitor, StartOptions } from "@/server/services/monitor-runner";
 import { Sqlite } from "@/server/services/sqlite";
@@ -118,19 +119,16 @@ const runner = {
     },
 };
 
-const run = <A, E>(use: (lifecycle: MonitorLifecycle["Service"]) => Effect.Effect<A, E>) =>
-    Effect.runPromise(
-        MonitorLifecycle.use(use).pipe(
-            Effect.provide(
-                MonitorLifecycle.layer.pipe(
-                    Layer.provide(Sqlite.layerFromStore(store)),
-                    Layer.provide(MonitorRunner.layerFromModels(runner)),
-                    Layer.provideMerge(layerLoggingWith((...parts) => logged.push(parts.join(" ")))),
-                    Layer.provideMerge(TestClock.layer())
-                )
-            )
-        )
+const makeLayer = () =>
+    MonitorLifecycle.layer.pipe(
+        Layer.provide(Sqlite.layerFromStore(store)),
+        Layer.provide(MonitorRunner.layerFromModels(runner)),
+        Layer.provideMerge(layerLoggingWith((...parts) => logged.push(parts.join(" ")))),
+        Layer.provideMerge(TestClock.layer())
     );
+
+const run = <A, E>(use: (lifecycle: MonitorLifecycle["Service"]) => Effect.Effect<A, E>) =>
+    Effect.runPromise(MonitorLifecycle.use(use).pipe(Effect.provide(makeLayer())));
 
 /** Lets everything run that does not wait for a slow stop or the clock. */
 const settle = Effect.promise(() => Bun.sleep(20));
@@ -391,3 +389,39 @@ test("a replaced database brings its own monitors", () =>
             expect(calls).toEqual(["stop 1", "start 2"]);
         })
     ));
+
+test("Promise code gets the same results, and a failure as a rejection with its message", async () => {
+    await Effect.runPromise(Effect.all([add(1, { type: "group" }), add(2, { parent: 1 }), add(3)]));
+    const runtime = ManagedRuntime.make(makeLayer());
+    const monitors = new MonitorLifecycleClient(runtime);
+    await monitors.start(user, 2);
+    await monitors.start(user, 3);
+    expect(await monitors.pause(stranger, 2).catch(String)).toContain("You do not own this monitor.");
+    expect(await monitors.change(user, 2, (restart) => restart().then(() => "saved"))).toBe("saved");
+    const failing = monitors.change(user, 2, () => Promise.reject(new Error("not saved")));
+    expect(await failing.catch(String)).toBe("Error: not saved");
+
+    await Effect.runPromise(setActive(1, 0));
+    await monitors.refresh([2]);
+    expect((await monitors.loaded()).map(({ id, isAsleep }) => [id, isAsleep === true])).toEqual([
+        [2, true],
+        [3, false],
+    ]);
+    calls = [];
+    const resume = await monitors.suspend();
+    await resume();
+    expect(calls).toEqual(["stop 2", "stop 3", "start 2", "start 3"]);
+
+    await monitors.pause(user, 3);
+    await monitors.remove(user, 3);
+    await monitors.removeTree(user, 1);
+    expect(await Effect.runPromise(stored)).toEqual({});
+    await monitors.unload();
+    await monitors.reload();
+    await monitors.startAll();
+    await monitors.beginShutdown();
+    await monitors.stopAll();
+    expect(await monitors.loaded()).toEqual([]);
+    expect(isShuttingDown()).toBe(true);
+    await runtime.dispose();
+});
