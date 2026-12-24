@@ -493,11 +493,44 @@ class SQLiteStore {
 
     #createTransaction(owner: symbol): StoreTransaction {
         let finished = false;
+        // SQLite itself can end a transaction, for example when the disk is full. Later statements would then be
+        // stored one by one, so nothing may run after that.
+        let broken: { cause: unknown } | null = null;
         const run = <Result>(operation: () => Result) => {
             if (finished) {
                 throw new Error("Transaction has finished");
             }
-            return this.#runDatabaseOperation(owner, operation);
+            return this.#runDatabaseOperation(owner, () => {
+                if (broken) {
+                    throw broken.cause;
+                }
+                try {
+                    return operation();
+                } catch (error) {
+                    if (!this.#database().inTransaction) {
+                        broken = { cause: error };
+                    }
+                    throw error;
+                }
+            });
+        };
+        const release = () => {
+            this.#transactionOwner = null;
+            this.#drainTransactionQueue();
+        };
+        const rollback = (db: SQLiteDatabase, commitFailure: { cause: unknown } | null) => {
+            if (!db.inTransaction) {
+                return;
+            }
+            try {
+                db.run("ROLLBACK");
+            } catch (rollbackError) {
+                const error = commitFailure
+                    ? new AggregateError([commitFailure.cause, rollbackError], "SQLite COMMIT and ROLLBACK failed")
+                    : rollbackError;
+                this.#quarantine(error);
+                throw error;
+            }
         };
         const finish = async (command: "COMMIT" | "ROLLBACK") => {
             if (finished) {
@@ -506,35 +539,22 @@ class SQLiteStore {
             if (owner !== this.#transactionOwner) {
                 throw new Error("Transaction has finished");
             }
-            const release = () => {
-                if (owner === this.#transactionOwner) {
-                    this.#transactionOwner = null;
-                    this.#drainTransactionQueue();
-                }
-            };
+            const db = this.#database();
+            finished = true;
+            if (command === "ROLLBACK") {
+                rollback(db, null);
+                release();
+                return;
+            }
             try {
-                this.#database().run(command);
-                finished = true;
-            } catch (primaryError) {
-                if (command === "COMMIT") {
-                    try {
-                        this.#database().run("ROLLBACK");
-                        finished = true;
-                    } catch (rollbackError) {
-                        finished = true;
-                        const error = new AggregateError(
-                            [primaryError, rollbackError],
-                            "SQLite COMMIT and ROLLBACK failed"
-                        );
-                        this.#quarantine(error);
-                        throw error;
-                    }
-                    release();
-                } else {
-                    finished = true;
-                    this.#quarantine(primaryError);
+                if (broken) {
+                    throw broken.cause;
                 }
-                throw primaryError;
+                db.run("COMMIT");
+            } catch (error) {
+                rollback(db, { cause: error });
+                release();
+                throw error;
             }
             release();
         };
