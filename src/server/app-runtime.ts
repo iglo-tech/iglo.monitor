@@ -4,6 +4,8 @@ import type { Arguments } from "@/server/args";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { DataRetention } from "@/server/jobs/clear-old-data";
 import { ListenerTls } from "@/server/listener-tls";
+import { Notifications } from "@/server/notifications/notifications";
+import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { Realtime } from "@/server/realtime";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
@@ -38,7 +40,11 @@ export function makeAppRuntime(args: Arguments, { store, heartbeatData }: Legacy
         recordStartFailure
     );
     return ManagedRuntime.make(
-        Layer.merge(DataRetention.layer, Realtime.layer).pipe(
+        Layer.mergeAll(
+            DataRetention.layer,
+            Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer)),
+            Realtime.layer
+        ).pipe(
             Layer.provide(HeartbeatCache.layerFromDataPlane(heartbeatData)),
             Layer.provideMerge(SettingsStore.layer),
             Layer.provideMerge(database),

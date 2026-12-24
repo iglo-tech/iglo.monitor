@@ -212,9 +212,11 @@ export function recordings(file: string) {
     const command = `bun test ${path.relative(projectRoot, file)} -u`;
     const onPurpose = `If that is on purpose, run ${command} and review the diff.`;
     const names: Array<string> = [];
+    const namesWithMessages: Array<string> = [];
     const partsOf = (name: string) =>
         recorded.flatMap((other) => (other.startsWith(`${name}: `) ? [other.slice(name.length + 2)] : []));
-    const isUsed = (name: string) => names.some((other) => name === other || name.startsWith(`${other}: `));
+    const isUsed = (name: string) =>
+        names.includes(name) || namesWithMessages.some((other) => name.startsWith(`${other}: `));
     const requireRecording = (what: string, exists: boolean) => {
         if (!isRecording && !exists) {
             throw new Error(`No recording of ${what}. To make one, run IGLO_RECORD=1 ${command}`);
@@ -232,7 +234,7 @@ export function recordings(file: string) {
         },
         /** Like `test`, for several messages. Each has its own recording, so that a failure names the message. */
         testMessages<T>(group: string, name: string, read: () => Promise<Record<string, T>>) {
-            names.push(`${group} ${name}`);
+            namesWithMessages.push(`${group} ${name}`);
             test(name, async () => {
                 const messages = Object.entries(await read());
                 const parts = partsOf(`${group} ${name}`);

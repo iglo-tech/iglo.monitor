@@ -1,14 +1,15 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import dns from "node:dns";
 import { once } from "node:events";
 import net from "node:net";
 import tls from "node:tls";
+import SMTPConnection from "nodemailer/lib/smtp-connection";
 import { UP } from "@/constants";
 import { describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { SMTPMonitorType } from "@/server/monitor-types/smtp";
-import { NotificationProviderRegistry, sendNotification } from "@/server/notification-provider-registry";
-import SMTP from "@/server/notification-providers/smtp";
+import { sendNotification } from "@/server/notification-provider-registry";
+import { sendDirectly, testRegistry } from "@/../test/notification-registry";
 import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
 
 type Behaviour = {
@@ -122,8 +123,8 @@ const settingsFor = (port: number) => ({
     smtpTo: "to@mail.test",
 });
 
-const send = (port: number, options: Settings = {}) =>
-    new SMTP({}).send({ ...settingsFor(port), ...options }, "Testing", null, null);
+const send = (port: number, options: Settings = {}, text = "Testing") =>
+    sendDirectly("smtp", { ...settingsFor(port), ...options }, text);
 
 async function verify(port: number, options: Settings = {}) {
     const heartbeat = { status: 0, msg: "" };
@@ -155,6 +156,26 @@ describe("Email notification", () => {
         expect(commands.filter((line) => line.startsWith("RCPT"))).toEqual(
             recipients.map((recipient) => `RCPT TO:<${recipient}>`)
         );
+    });
+
+    // Old versions and imports can have stored them. A message that can be delivered has to be.
+    test.each([
+        ["no DKIM domain", { smtpDkimDomain: false, smtpDkimKeySelector: 0, smtpDkimPrivateKey: false }, "Testing"],
+        ["no login", { smtpUsername: false, smtpPassword: false }, "Testing"],
+        ["no host, which means this one", { smtpHost: false }, "Testing"],
+        ["an unused template", { customSubject: 0, customBody: false }, "The certificate expires"],
+    ])("sends with values of another type: %s", async (_name, options: Settings, text) => {
+        resolveTo(["127.0.0.1"]);
+        const { port, commands, messages } = await startServer({ auth: "PLAIN" });
+        expect(await send(port, options, text)).toBe("Sent Successfully.");
+        expect(commands.filter((line) => line.startsWith("AUTH"))).toEqual([]);
+        expect(messages[0]).not.toContain("DKIM-Signature");
+    });
+
+    test("sends a login that is a number", async () => {
+        const { port, commands } = await startServer({ auth: "PLAIN" });
+        await send(port, { smtpUsername: 5, smtpPassword: 123 });
+        expect(commands).toContain(`AUTH PLAIN ${Buffer.from("\u00005\u0000123").toString("base64")}`);
     });
 
     test("signs the message with DKIM", async () => {
@@ -194,13 +215,32 @@ describe("Email notification", () => {
         expect(commands).toContain("TLS DATA");
     });
 
+    // Older versions did not always store "secure". A test cannot listen on port 465, so it looks at the connection.
+    test.each([
+        ["port 465", { smtpPort: 465 }, true],
+        ["port 465 as text", { smtpPort: "465" }, true],
+        ["port 587", { smtpPort: 587 }, false],
+        ["port 465, but switched off", { smtpPort: 465, smtpSecure: false }, false],
+    ])("chooses TLS from the port if nothing is stored: %s", async (_name, options, isSecure) => {
+        const { smtpHost, smtpFrom, smtpTo } = settingsFor(0);
+        const connections: Array<boolean> = [];
+        const connect = spyOn(SMTPConnection.prototype, "connect").mockImplementation(function (this: SMTPConnection) {
+            connections.push(this.secureConnection);
+            this.emit("error", new Error("Not connected"));
+        });
+        cleanups.push(() => connect.mockRestore());
+        const settings = { smtpHost, smtpFrom, smtpTo, ...options };
+        expect(await failure(sendDirectly("smtp", settings, "Testing"))).toContain("Not connected");
+        expect(connections).toEqual([isSecure]);
+    });
+
     test.each([
         ["login", { AUTH: "535 bad login" }, "Invalid login: 535 bad login"],
         ["sender", { MAIL: "553 bad sender" }, "Mail command failed: 553 bad sender"],
         ["recipient", { RCPT: "550 no such user" }, "Can't send mail - all recipients were rejected: 550 no such user"],
     ])("reports a refused %s", async (_name, replies, message) => {
         const { port } = await startServer({ auth: "PLAIN", replies });
-        expect(await failure(send(port, { smtpUsername: "user", smtpPassword: "s3cret" }))).toContain(message);
+        expect(await failure(send(port, { smtpUsername: "account", smtpPassword: "s3cret" }))).toContain(message);
     });
 
     test("tries every address of the host", async () => {
@@ -212,7 +252,7 @@ describe("Email notification", () => {
     test("gives the reason for each address if none accepts a connection", async () => {
         const { port } = await startServer();
         resolveTo(["127.0.0.2", "127.0.0.3"]);
-        const registry = new NotificationProviderRegistry({ get: () => Promise.resolve("https://monitor.test") });
+        const registry = testRegistry("https://monitor.test");
         const notification = { type: "smtp", ...settingsFor(port), smtpHost: "none.mail.test" };
         const message = await failure(sendNotification(registry, notification, "Testing"));
         expect(message).toContain(`connect ECONNREFUSED 127.0.0.2:${port}`);

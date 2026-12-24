@@ -56,7 +56,7 @@ export async function createSocketHandlers() {
     const dataPaths = dataPathsIn(directory);
     const connections = await makeRealtime(store);
     const realtime = connections.adapter;
-    const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPaths, () => {}, realtime);
+    const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPaths, () => {}, undefined, realtime);
     Object.assign(server, { jwtSecret });
     const versionChecker = createVersionChecker(settings);
     const heartbeatData = new HeartbeatDataPlane(store);

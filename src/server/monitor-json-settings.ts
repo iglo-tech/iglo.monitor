@@ -165,12 +165,12 @@ function findProblem(stored: unknown, { isValid, shape, entries = shape, empty }
 }
 
 /**
- * Checks a monitor before it is saved, by what the store will write, whichever names the client used. An edit also has
- * to replace every setting that is unreadable now. `previous` is the stored monitor, or null for a new one.
+ * Checks a monitor before it is saved, by what the store will write, whichever names the client used. An edit that
+ * leaves out a setting keeps it, also if it is unreadable. `previous` is the stored monitor, or null for a new one.
  */
 export function checkJsonSettings(monitor: ModelRow, sent: SentSettings, previous: StoredSettings | null) {
     const row = normalizeRowForStore("monitor", monitor);
-    for (const setting of settings) {
+    for (const setting of settings.filter(({ name }) => previous === null || sent[name] !== undefined)) {
         const { name, property, column, label } = setting;
         const before = previous ? read(previous[property], setting) : undefined;
         if (previous && before === undefined && (sent[name] ?? null) === null) {

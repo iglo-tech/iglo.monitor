@@ -1,8 +1,9 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { DOWN, UP } from "@/constants";
-import { NotificationProviderRegistry, sendNotification } from "@/server/notification-provider-registry";
+import { sendNotification } from "@/server/notification-provider-registry";
+import { testRegistry } from "@/../test/notification-registry";
 
-const registry = new NotificationProviderRegistry({ get: () => Promise.resolve(null) });
+const registry = testRegistry();
 const { TZ: originalZone } = process.env;
 const alerts: Array<unknown> = [];
 const server = Bun.serve({

@@ -37,12 +37,16 @@ export interface AppConfigValues {
     readonly logResponseBodyMonitorID: string | undefined;
     readonly pretendUpdateExists: boolean;
     readonly timezone: string | undefined;
+    /** Only for the messages of the notification providers. It can contain a password. */
+    readonly notificationProxy: Redacted.Redacted<string> | undefined;
 }
 
 // An empty variable counts as not set.
 const variable = (name: string) => Config.map(Config.option(Config.String(name)), Option.getOrUndefined);
 
 const variables = Config.all({
+    notification_proxy: variable("notification_proxy"),
+    NOTIFICATION_PROXY: variable("NOTIFICATION_PROXY"),
     HOST: variable("HOST"),
     PORT: variable("PORT"),
     TZ: variable("TZ"),
@@ -83,6 +87,7 @@ export class AppConfig extends Context.Service<AppConfig, AppConfigValues>()("ig
                 // FreeBSD sets HOST itself.
                 const systemHost = process.platform === "freebsd" ? undefined : env.HOST;
                 const hostname = args.host || env.IGLO_MONITOR_HOST || systemHost;
+                const notificationProxy = env.notification_proxy ?? env.NOTIFICATION_PROXY;
                 const cloudflaredToken = args["cloudflared-token"] || env.IGLO_MONITOR_CLOUDFLARED_TOKEN;
 
                 return {
@@ -113,6 +118,7 @@ export class AppConfig extends Context.Service<AppConfig, AppConfigValues>()("ig
                     logResponseBodyMonitorID: env.IGLO_MONITOR_LOG_RESPONSE_BODY_MONITOR_ID,
                     pretendUpdateExists: env.TEST_CHECK_VERSION === "1",
                     timezone: env.TZ,
+                    notificationProxy: notificationProxy === undefined ? undefined : Redacted.make(notificationProxy),
                 };
             }).pipe(Effect.orDie)
         );

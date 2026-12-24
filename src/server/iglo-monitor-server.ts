@@ -9,6 +9,7 @@ import httpClient from "@/server/http-client";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { clientAddress } from "@/server/client-address";
 import { runCommandChecked } from "@/server/process-helper";
+import { rescheduleMaintenances } from "@/server/maintenance-schedule";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import Monitor from "@/server/model/monitor";
@@ -70,6 +71,7 @@ class IgloMonitorServer {
         config: AppConfigValues,
         dataPaths: DataPaths,
         recordError: (error: unknown) => void = () => {},
+        runtime = undefined,
         io = new BunRealtimeAdapter()
     ) {
         this.recordError = recordError;
@@ -91,7 +93,7 @@ class IgloMonitorServer {
         this.io = io;
 
         this.monitorRuntimeRegistry = new MonitorRuntimeRegistry(this);
-        this.notificationProviderRegistry = new NotificationProviderRegistry(settings);
+        this.notificationProviderRegistry = new NotificationProviderRegistry(settings, undefined, runtime);
         this.monitorTypeList = this.monitorRuntimeRegistry.monitorTypeList;
     }
 
@@ -376,6 +378,15 @@ class IgloMonitorServer {
         this.checkTimezone(timezone);
         await this.settings.set("serverTimezone", timezone, "general");
         this.timezone = timezone;
+        await this.rescheduleMaintenances();
+    }
+
+    /**
+     * Apply a changed server timezone to the running maintenances
+     * @returns {Promise<Set<number>>} The owners who got the new list
+     */
+    async rescheduleMaintenances() {
+        return await rescheduleMaintenances(this.store, this);
     }
 
     /**
