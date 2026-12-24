@@ -38,13 +38,12 @@ test.concurrent("a signal while the jobs start keeps the tunnel and the version 
         using db = new Database(databasePath);
         db.run("INSERT INTO setting (key, value) VALUES ('cloudflaredTunnelToken', '\"token\"')");
     }
-    // The version check writes a debug line, which production hides.
-    await using server = startServer(directory, { env: { ...env, NODE_ENV: "development" } });
+    await using server = startServer(directory, { env });
     await server.waitFor("The jobs start");
     server.child.kill("SIGTERM");
     await server.waitFor("The server stops");
     release("jobs");
     expect(await server.exit()).toBe(0);
-    expect(server.output.text).not.toContain("Retrieving latest versions");
+    expect(server.output.text).not.toContain("The version check starts");
     expect(server.output.text).not.toContain("Start cloudflared");
 }, 60_000);
