@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ContractServer, until } from "@/../test/integration-test/contracts/harness";
+import { createDataDirectory, startServer } from "@/../test/integration-test/server-process";
 import type { Client } from "@/../test/integration-test/contracts/harness";
 
 setDefaultTimeout(60_000);
@@ -16,6 +17,11 @@ const sendFirstTimezone = async (client: Client, timezone: string) => {
     client.send("initServerTimezone", timezone);
     await client.next(mark, "info");
 };
+
+const environmentFor = (file: string) => ({
+    BUN_OPTIONS: `--preload=${path.join(import.meta.dirname, "preload-jobs.ts")}`,
+    TEST_JOBS: file,
+});
 
 const each = (action: string, timezone: string) =>
     ["14 03 * * *", "*/5 * * * *"].map((schedule) => `${action} ${schedule} ${timezone}`);
@@ -31,7 +37,7 @@ test.each([
     fs.writeFileSync(file, "");
     const lines = () => fs.readFileSync(file, "utf8").trim().split("\n");
     const { server, client } = await ContractServer.startWithAdmin({
-        env: { BUN_OPTIONS: `--preload=${path.join(import.meta.dirname, "preload-jobs.ts")}`, TEST_JOBS: file },
+        env: environmentFor(file),
     });
     await server.during(async () => {
         const started = each("start", "UTC");
@@ -50,4 +56,16 @@ test.each([
         await until(() => lines().length >= restarted.length, "the jobs did not start again");
         expect(lines()).toEqual(restarted);
     });
+});
+
+test("no background job starts once the server stops, also while the monitors are still starting", async () => {
+    // The jobs would follow 300 to 1000 ms after the monitor, and the server takes at least 2 s to stop.
+    const { directory } = createDataDirectory(1);
+    const file = path.join(directory, "jobs");
+    fs.writeFileSync(file, "");
+    await using server = startServer(directory, { env: environmentFor(file) });
+    await server.listening();
+    server.child.kill("SIGTERM");
+    expect(await server.exit()).toBe(0);
+    expect(fs.readFileSync(file, "utf8")).toBe("");
 });

@@ -249,13 +249,20 @@ async function startServer() {
 
 /**
  * Start the monitors and everything else that needs a listening server
+ * @param {AbortSignal} stopping Aborts when the server stops, after which nothing starts any more
  * @returns {Promise<void>}
  */
-async function startBackgroundWork() {
-    await startMonitors();
+async function startBackgroundWork(stopping: AbortSignal) {
+    await startMonitors(stopping);
+    if (stopping.aborted) {
+        return;
+    }
 
     // Put this here. Start background jobs after the db and server is ready to prevent clear up during db migration.
     await backgroundJobs.start();
+    if (stopping.aborted) {
+        return;
+    }
 
     versionChecker.start();
 
@@ -398,9 +405,10 @@ async function pauseMonitorInternal(userID, monitorID) {
 
 /**
  * Resume active monitors
+ * @param {AbortSignal} stopping Aborts when the server stops
  * @returns {Promise<void>}
  */
-async function startMonitors() {
+async function startMonitors(stopping: AbortSignal) {
     let list = await store.find("monitor", " active = 1 ");
 
     for (let monitor of list) {
@@ -408,6 +416,9 @@ async function startMonitors() {
     }
 
     for (let monitor of list) {
+        if (stopping.aborted) {
+            return;
+        }
         try {
             await monitor.start(io, heartbeatData, server, runHeartbeatWrite);
         } catch (e) {

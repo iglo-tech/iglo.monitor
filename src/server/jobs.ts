@@ -73,12 +73,18 @@ function scheduleBackgroundJobs(
     CronClass: CronConstructor = BunCron,
     scheduledJobs: CronJobLike[] = []
 ) {
-    for (const job of jobDefinitions) {
-        scheduledJobs.push(
-            new CronClass(job.interval, { name: job.name, timezone }, () =>
-                coordinator[job.exclusive ? "maintain" : "run"](() => job.jobFunc(store, runtime))
-            )
-        );
+    try {
+        for (const job of jobDefinitions) {
+            scheduledJobs.push(
+                new CronClass(job.interval, { name: job.name, timezone }, () =>
+                    coordinator[job.exclusive ? "maintain" : "run"](() => job.jobFunc(store, runtime))
+                )
+            );
+        }
+    } catch (error) {
+        // The caller does not get these jobs, so nothing else could stop them.
+        stopBackgroundJobs(scheduledJobs);
+        throw error;
     }
     return scheduledJobs;
 }
