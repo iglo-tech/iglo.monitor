@@ -8,6 +8,30 @@ import { log } from "@/server/logger";
 import dayjs from "dayjs";
 import grpc from "@grpc/grpc-js";
 import protojs from "protobufjs";
+import { isIP } from "node:net";
+import { checkServerIdentity } from "node:tls";
+
+/**
+ * The library sends the host as the TLS server name. An address is not allowed there, and the library has no option
+ * to leave the name out. Without a name, the certificate is still checked against the address.
+ * @returns {grpc.ChannelCredentials} Credentials that verify the server
+ */
+function createTlsCredentials() {
+    const credentials = grpc.credentials.createSsl();
+    const createSecureConnector: typeof credentials._createSecureConnector =
+        credentials._createSecureConnector.bind(credentials);
+    credentials._createSecureConnector = (...args) => {
+        const connector = createSecureConnector(...args);
+        const options = connector.connectionOptions;
+        const { host } = options;
+        if (isIP(host)) {
+            options.servername = "";
+            options.checkServerIdentity = (_name, certificate) => checkServerIdentity(host, certificate);
+        }
+        return connector;
+    };
+    return credentials;
+}
 
 class GrpcKeywordMonitorType extends MonitorType {
     name = "grpc-keyword";
@@ -68,7 +92,7 @@ class GrpcKeywordMonitorType extends MonitorType {
         protocObject.root._resolveFeaturesRecursive(protocObject.root._edition);
         const protoServiceObject = protocObject.root.lookupService(serviceName);
         const Client = grpc.makeGenericClientConstructor({});
-        const credentials = enableTls ? grpc.credentials.createSsl() : grpc.credentials.createInsecure();
+        const credentials = enableTls ? createTlsCredentials() : grpc.credentials.createInsecure();
         const client = new Client(url, credentials);
         const service = protoServiceObject.create(
             (method, requestData, cb) => {

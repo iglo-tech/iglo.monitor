@@ -11,6 +11,15 @@ const runs = readFileSync(file, "utf8")
     .map((line) => Schema.decodeUnknownSync(Run)(JSON.parse(line)))
     .filter((run) => Number(run.round) >= 0);
 
+// Runs are paired by round, so the rounds of a second batch need numbers of their own.
+const repeated = runs.find((run, index) =>
+    runs.slice(0, index).some((other) => other.label === run.label && other.round === run.round)
+);
+if (repeated) {
+    console.error(`Round ${repeated.round} of ${repeated.label} is there twice. Number the rounds of all batches on.`);
+    process.exit(1);
+}
+
 function quantile(values: Array<number>, fraction: number) {
     const sorted = [...values].sort((a, b) => a - b);
     const position = (sorted.length - 1) * fraction;

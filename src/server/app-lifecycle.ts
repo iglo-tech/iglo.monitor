@@ -2,6 +2,7 @@ import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import type * as ManagedRuntime from "effect/ManagedRuntime";
 import type { Teardown } from "effect/Runtime";
@@ -17,9 +18,13 @@ class ServerStartError extends Schema.TaggedError<ServerStartError>()("ServerSta
 export interface ServerPhases {
     /** Resolves when the server listens. A failure stops the process. */
     start: () => Promise<void>;
-    /** Work that follows once the server listens. A failure is reported and the server keeps running. */
-    afterStart: () => Promise<void>;
-    stop: () => Promise<void>;
+    /**
+     * Work that follows once the server listens. A failure is reported and the server keeps running. `stopping` aborts
+     * before `stop` begins, which does not wait for this work, so nothing may be started after that.
+     */
+    afterStart: (stopping: AbortSignal) => Promise<void>;
+    /** Run one after the other, also after one of them failed. A failure is reported, and the process exits with 1. */
+    stop: ReadonlyArray<() => Promise<void>>;
     reportError: (error: unknown) => void;
 }
 
@@ -31,10 +36,8 @@ function onSignal(listener: (signal: string, exitCode: number) => void) {
     }
 }
 
-// Effect turns a failure into a defect when a finalizer fails after it.
 const isConfigurationFailure = <E>(reason: Cause.Reason<E>) =>
-    (Cause.isFailReason(reason) && reason.error instanceof ConfigurationError) ||
-    (Cause.isDieReason(reason) && reason.defect instanceof ConfigurationError);
+    Cause.isDieReason(reason) && reason.defect instanceof ConfigurationError;
 
 // The only place that sees every failure, also one that follows an interruption or comes from a
 // finalizer. A stop requested by a signal is a success, not exit code 130.
@@ -46,7 +49,9 @@ const teardown: Teardown = (exit, onExit) => {
         return;
     }
     // The reason of the other ones has been printed.
-    const reasons = exit.cause.reasons.filter((reason) => !isConfigurationFailure(reason));
+    const reasons = exit.cause.reasons.filter(
+        (reason) => !Cause.isInterruptReason(reason) && !isConfigurationFailure(reason)
+    );
     if (reasons.length > 0) {
         writeAlways("server", "error", `Stopped by a failure\n${Cause.pretty(Cause.fromReasons(reasons))}`);
     }
@@ -56,11 +61,11 @@ const teardown: Teardown = (exit, onExit) => {
 const exitOnSignal = () => onSignal((_signal, exitCode) => process.exit(exitCode));
 
 /** Without a data directory there is no `error.log`. Every other failure of a service has been recorded. */
-const reportMissingServices = <E>(error: E): Effect.Effect<never, ConfigurationError | E> =>
-    error instanceof DataDirectoryError ? failWithoutErrorLog(error) : Effect.fail(error);
+const reportMissingServices = (error: unknown) =>
+    error instanceof DataDirectoryError ? failWithoutErrorLog(error) : Effect.die(error);
 
 const runServer = ({ start, afterStart, stop, reportError }: ServerPhases, exitOnNextSignal: Effect.Effect<void>) => {
-    const run = (phase: () => Promise<void>, message: string) =>
+    const run = (phase: (stopping: AbortSignal) => Promise<void>, message: string) =>
         Effect.tryPromise({
             try: phase,
             catch: (cause) => new ServerStartError({ message, cause }),
@@ -69,8 +74,13 @@ const runServer = ({ start, afterStart, stop, reportError }: ServerPhases, exitO
             Effect.tapError(({ cause }) => Effect.sync(() => reportError(cause)))
         );
 
+    const stopAll = Effect.forEach(stop, (step) =>
+        // Reported at once as well, so that the log shows between which steps it happened.
+        Effect.exit(Effect.promise(step).pipe(Effect.tapDefect((error) => Effect.sync(() => reportError(error)))))
+    ).pipe(Effect.flatMap(Exit.asVoidAll));
+
     return Effect.gen(function* () {
-        yield* Effect.addFinalizer(() => Effect.andThen(exitOnNextSignal, Effect.promise(stop)));
+        yield* Effect.addFinalizer(() => Effect.andThen(exitOnNextSignal, stopAll));
         // Not acquireRelease: starting many monitors takes a while, and a signal must not wait for it.
         yield* run(start, "The server did not start");
         yield* Effect.ignore(run(afterStart, "The server listens but did not start all of its work"));
@@ -104,16 +114,22 @@ export function runApp<R, E>(runtime: ManagedRuntime.ManagedRuntime<R, E>, phase
             onSignal(exitOnSignal);
         }
     });
+    const services = Effect.gen(function* () {
+        // A signal does not interrupt this fiber, so it still knows a failure of the services once they are closed.
+        const building = yield* Effect.forkDetach(Effect.catch(runtime.contextEffect, reportMissingServices));
+        yield* Effect.addFinalizer(() => Effect.andThen(runtime.disposeEffect, Fiber.join(building)));
+        return yield* Fiber.join(building);
+    });
     BunRuntime.runMain(
-        runtime.contextEffect.pipe(
-            Effect.catch(reportMissingServices),
+        services.pipe(
             Effect.flatMap((context) =>
                 Effect.promise(() => phases).pipe(
                     Effect.flatMap((serverPhases) => runServer(serverPhases, exitOnNextSignal)),
                     Effect.provideContext(context)
                 )
             ),
-            Effect.ensuring(Effect.andThen(exitOnNextSignal, runtime.disposeEffect))
+            Effect.ensuring(exitOnNextSignal),
+            Effect.scoped
         ),
         { disableErrorReporting: true, teardown }
     );
