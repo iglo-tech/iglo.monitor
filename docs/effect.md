@@ -276,10 +276,11 @@ The same rules hold from the moment the services are built. `server.ts` calls `r
 `Graceful shutdown successful!` is the last line, after the database is closed, and appears only with exit code 0. A
 signal before the server exists ends the build of the services and closes what they have opened.
 
-A stop first ends the monitors. Then `DatabaseMaintenance.finish` lets nothing new in and waits for the requests that run
-and for maintenance, including its recovery from a failure. Only then the listener is closed and the services are
-disposed. The wait has no limit of its own: it lasts as long as the slowest request, and an outgoing HTTP call gives up
-after 5 minutes by default. A second signal ends it at once.
+A stop first ends the monitors and then takes no new connections. `DatabaseMaintenance.finish` lets nothing new in and
+waits for the requests that run and for maintenance, including its recovery from a failure. This wait has no limit of its
+own: it lasts as long as the slowest request, and an outgoing HTTP call gives up after 5 minutes by default. Then the
+WebSockets are closed, and clients have up to 5 s to read the replies that are left (`http-replies.ts`). Only after that
+the services are disposed. A second signal ends the stop at once.
 
 A configuration error is a `ListenerTlsError` or a `DataDirectoryError`. It prints one line at once,
 `The server did not start: <reason>`, which `IGLO_MONITOR_HIDE_LOG` does not hide. The details with the full cause go

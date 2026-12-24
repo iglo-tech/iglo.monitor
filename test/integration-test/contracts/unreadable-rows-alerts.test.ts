@@ -38,9 +38,9 @@ test.each([
             database.run("UPDATE monitor SET accepted_statuscodes_json = 'not json'");
             database.run("DELETE FROM heartbeat WHERE id < (SELECT MAX(id) FROM heartbeat)");
             database.close();
+            server.outbound.requests.length = 0;
         };
         await server.restart(damage);
-        server.outbound.requests.length = 0;
         await until(() => beats().length >= 5, "the damaged monitor has too few heartbeats");
         await server.restart();
         const count = beats().length;
@@ -88,13 +88,14 @@ test("a monitor under maintenance stays so if it cannot be checked, without an a
                 .map(({ status }) => status);
         await until(() => statuses().at(-1) === 3, "the monitor is not under maintenance");
 
+        let count = 0;
         await server.restart(() => {
             const database = new Database(server.databasePath, { strict: true });
             database.run("UPDATE monitor SET accepted_statuscodes_json = 'not json'");
             database.close();
+            server.outbound.requests.length = 0;
+            count = statuses().length;
         });
-        server.outbound.requests.length = 0;
-        const count = statuses().length;
         await until(() => statuses().length >= count + 3, "the damaged monitor has too few heartbeats");
         expect(new Set(statuses().slice(count))).toEqual(new Set([3]));
         expect(server.outbound.requests).toEqual([]);
