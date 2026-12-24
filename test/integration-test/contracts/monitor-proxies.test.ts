@@ -68,14 +68,19 @@ async function saveProxy(from: Client, values: Fields, id: number | null = null)
     return number(reply.id);
 }
 
+/** Runs SQL while the server runs. */
+function write(sql: string) {
+    const database = new Database(server.databasePath, { strict: true });
+    database.run("PRAGMA busy_timeout = 5000");
+    database.run(sql);
+    database.close();
+}
+
 /** Adds a monitor that checks every second. The product allows no interval below 20 seconds, so the test stores it. */
 async function add(from: Client, path: string, proxyId: number | null) {
     const values = { url: `http://target.test${path}`, proxyId, active: false };
     const id = number(record(await from.request("add", monitorPayload(values))).monitorID);
-    const database = new Database(server.databasePath, { strict: true });
-    database.run("PRAGMA busy_timeout = 5000");
-    database.run("UPDATE monitor SET interval = 1 WHERE id = ?", [id]);
-    database.close();
+    write(`UPDATE monitor SET interval = 1 WHERE id = ${id}`);
     expect(await from.request("resumeMonitor", id)).toMatchObject(ok);
     return id;
 }
@@ -151,6 +156,27 @@ test("a proxy that is applied to all monitors is used by every running monitor o
         "/foreign": "second",
     });
     expect(Object.values(ids).map(storedProxy)).toEqual([second, second, second, foreign]);
+});
+
+test.each([
+    ["deleted", "DELETE ON proxy"],
+    ["applied to all monitors", "UPDATE ON monitor WHEN NEW.id = (SELECT MAX(id) FROM monitor WHERE user_id = 1)"],
+])("a proxy that cannot be %s changes nothing, also not for running monitors", async (change, writes) => {
+    const { first, second, foreign, ids, paths } = await addMonitors();
+    const before = await nextWays(...paths);
+    write(`CREATE TRIGGER refused BEFORE ${writes} BEGIN SELECT RAISE(ABORT, 'injected failure'); END`);
+    const reply =
+        change === "deleted"
+            ? await client.request("deleteProxy", second)
+            : await client.request("addProxy", definition("second", { applyExisting: true, default: true }), first);
+    write("DROP TRIGGER refused");
+    expect(reply).toEqual({ ok: false, msg: expect.stringContaining("injected failure") });
+    expect(await nextWays(...paths)).toEqual(before);
+    expect(Object.values(ids).map(storedProxy)).toEqual([first, second, null, foreign]);
+    expect(server.row('SELECT port, "default" AS chosen FROM proxy WHERE id = ?', first)).toEqual({
+        port: proxies.first.port,
+        chosen: 0,
+    });
 });
 
 test("a change of a proxy counts from the next check, and a new default changes no monitor", async () => {
