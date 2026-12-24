@@ -4,7 +4,7 @@ import nodemailer from "nodemailer";
 import type { SendMailOptions, SMTPTransportOptions } from "nodemailer";
 import { tryDelivery } from "@/server/notifications/delivery-failed";
 import { renderTemplate } from "@/server/notifications/message";
-import { anySetting, defineProvider, failWrongType, parseHeaders } from "@/server/notifications/provider";
+import { anySetting, defineProvider, parseHeaders, templateSetting } from "@/server/notifications/provider";
 import { logModule } from "@/server/services/logging";
 
 const Settings = Schema.Struct({
@@ -31,14 +31,6 @@ const Settings = Schema.Struct({
     htmlBody: anySetting,
 });
 
-/** A template of the owner. Text that ends with whitespace often counts as spam. */
-const templateOf = (value: unknown) => {
-    if (typeof value === "string") {
-        return Effect.succeed(value.trim());
-    }
-    return value === undefined || value === null ? Effect.succeed("") : failWrongType();
-};
-
 export default defineProvider(
     "smtp",
     Settings,
@@ -52,10 +44,10 @@ export default defineProvider(
         }
         const headers = settings.smtpAdditionalHeaders ? yield* parseHeaders(settings.smtpAdditionalHeaders) : [];
 
-        // Only an alert and a test message have a template.
+        // Only an alert and a test message have a template. Text that ends with whitespace often counts as spam.
         const hasTemplates = (monitor && heartbeat) || text.endsWith("Testing");
-        const customSubject = hasTemplates ? yield* templateOf(settings.customSubject) : "";
-        const customBody = hasTemplates ? yield* templateOf(settings.customBody) : "";
+        const customSubject = hasTemplates ? yield* templateSetting(settings.customSubject) : "";
+        const customBody = hasTemplates ? yield* templateSetting(settings.customBody) : "";
         const subject = customSubject ? yield* renderTemplate(customSubject, message) : text;
         const plainBody = heartbeat ? `${text}\nTime (${heartbeat.timezone}): ${heartbeat.localDateTime}` : text;
         const body = customBody ? yield* renderTemplate(customBody, message) : plainBody;
