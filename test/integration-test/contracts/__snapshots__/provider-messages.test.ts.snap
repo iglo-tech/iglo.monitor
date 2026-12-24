@@ -10586,7 +10586,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "accepted_statuscodes": [
           "200-299",
         ],
-        "active": false,
+        "active": true,
         "cacheBust": false,
         "childrenIDs": [],
         "conditions": [],
@@ -10599,7 +10599,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "domainExpiryNotification": false,
         "expectedTlsAlert": null,
         "expiryNotification": false,
-        "forceInactive": true,
+        "forceInactive": false,
         "game": null,
         "gamedigGivenPortOnly": true,
         "grpcEnableTls": false,
@@ -10707,7 +10707,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "accepted_statuscodes": [
           "200-299",
         ],
-        "active": false,
+        "active": true,
         "cacheBust": false,
         "childrenIDs": [],
         "conditions": [],
@@ -10720,7 +10720,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "domainExpiryNotification": false,
         "expectedTlsAlert": null,
         "expiryNotification": false,
-        "forceInactive": true,
+        "forceInactive": false,
         "game": null,
         "gamedigGivenPortOnly": true,
         "grpcEnableTls": false,
@@ -10827,7 +10827,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "accepted_statuscodes": [
           "200-299",
         ],
-        "active": false,
+        "active": true,
         "cacheBust": false,
         "childrenIDs": [],
         "conditions": [],
@@ -10840,7 +10840,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "domainExpiryNotification": false,
         "expectedTlsAlert": null,
         "expiryNotification": false,
-        "forceInactive": true,
+        "forceInactive": false,
         "game": null,
         "gamedigGivenPortOnly": true,
         "grpcEnableTls": false,
@@ -11025,7 +11025,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "accepted_statuscodes": [
           "200-299",
         ],
-        "active": false,
+        "active": true,
         "cacheBust": false,
         "childrenIDs": [],
         "conditions": [],
@@ -11038,7 +11038,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "domainExpiryNotification": false,
         "expectedTlsAlert": null,
         "expiryNotification": false,
-        "forceInactive": true,
+        "forceInactive": false,
         "game": null,
         "gamedigGivenPortOnly": true,
         "grpcEnableTls": false,
@@ -11148,7 +11148,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "accepted_statuscodes": [
           "200-299",
         ],
-        "active": false,
+        "active": true,
         "cacheBust": false,
         "childrenIDs": [],
         "conditions": [],
@@ -11161,7 +11161,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "domainExpiryNotification": false,
         "expectedTlsAlert": null,
         "expiryNotification": false,
-        "forceInactive": true,
+        "forceInactive": false,
         "game": null,
         "gamedigGivenPortOnly": true,
         "grpcEnableTls": false,
@@ -15335,7 +15335,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "accepted_statuscodes": [
           "200-299",
         ],
-        "active": false,
+        "active": true,
         "cacheBust": false,
         "childrenIDs": [],
         "conditions": [],
@@ -15348,7 +15348,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "domainExpiryNotification": false,
         "expectedTlsAlert": null,
         "expiryNotification": false,
-        "forceInactive": true,
+        "forceInactive": false,
         "game": null,
         "gamedigGivenPortOnly": true,
         "grpcEnableTls": false,
@@ -15453,7 +15453,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "accepted_statuscodes": [
           "200-299",
         ],
-        "active": false,
+        "active": true,
         "cacheBust": false,
         "childrenIDs": [],
         "conditions": [],
@@ -15466,7 +15466,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "domainExpiryNotification": false,
         "expectedTlsAlert": null,
         "expiryNotification": false,
-        "forceInactive": true,
+        "forceInactive": false,
         "game": null,
         "gamedigGivenPortOnly": true,
         "grpcEnableTls": false,
@@ -15557,7 +15557,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "--<boundary>",
       "Content-Disposition: form-data; name="data"",
       "",
-      "{"heartbeat":{"monitorID":4,"status":0,"time":"<UTC time in ms>","msg":"Request failed with status code 503","important":true,"retries":1,"response":"ok","timezone":"Asia/Tokyo","timezoneOffset":"+09:00","localDateTime":"<Tokyo time>"},"monitor":{"id":4,"name":"Web & <shop>","description":null,"path":["Group","Web & <shop>"],"pathName":"Group / Web & <shop>","parent":1,"childrenIDs":[],"url":"http://monitored.test/page?a=1&b=2","wsIgnoreSecWebsocketAcceptHeader":false,"wsSubprotocol":"","method":"GET","hostname":null,"port":null,"location":null,"protocol":null,"maxretries":0,"weight":2000,"active":false,"forceInactive":true,"type":"http","subtype":null,"timeout":5,"interval":3600,"retryInterval":60,"retryOnlyOnStatusCodeFailure":false,"keyword":null,"invertKeyword":false,"expiryNotification":false,"domainExpiryNotification":false,"ignoreTls":false,"upsideDown":false,"packetSize":56,"maxredirects":0,"accepted_statuscodes":["200-299"],"dns_resolve_type":null,"dns_resolve_server":null,"dns_last_result":null,"docker_container":null,"docker_host":null,"proxyId":null,"notificationIDList":{"1":true},"tags":[{"tag_id":1,"monitor_id":4,"value":"web","name":"team","color":"#2563EB"},{"tag_id":2,"monitor_id":4,"value":"","name":"prod","color":"#DC2626"}],"maintenance":false,"mqttCheckType":"keyword","grpcEnableTls":false,"game":null,"gamedigGivenPortOnly":true,"system_service_name":null,"kafkaProducerBrokers":[],"kafkaProducerSsl":false,"kafkaProducerAllowAutoTopicCreation":false,"screenshot_delay":0,"cacheBust":false,"remote_browser":null,"snmpVersion":"2c","rabbitmqNodes":[],"conditions":[],"expectedTlsAlert":null,"ping_numeric":true,"ping_count":1,"ping_per_request_timeout":2,"saveResponse":false,"saveErrorResponse":true,"responseMaxLength":1024,"includeSensitiveData":false},"msg":"[Web & <shop>] [🔴 Down] Request failed with status code 503"}",
+      "{"heartbeat":{"monitorID":4,"status":0,"time":"<UTC time in ms>","msg":"Request failed with status code 503","important":true,"retries":1,"response":"ok","timezone":"Asia/Tokyo","timezoneOffset":"+09:00","localDateTime":"<Tokyo time>"},"monitor":{"id":4,"name":"Web & <shop>","description":null,"path":["Group","Web & <shop>"],"pathName":"Group / Web & <shop>","parent":1,"childrenIDs":[],"url":"http://monitored.test/page?a=1&b=2","wsIgnoreSecWebsocketAcceptHeader":false,"wsSubprotocol":"","method":"GET","hostname":null,"port":null,"location":null,"protocol":null,"maxretries":0,"weight":2000,"active":true,"forceInactive":false,"type":"http","subtype":null,"timeout":5,"interval":3600,"retryInterval":60,"retryOnlyOnStatusCodeFailure":false,"keyword":null,"invertKeyword":false,"expiryNotification":false,"domainExpiryNotification":false,"ignoreTls":false,"upsideDown":false,"packetSize":56,"maxredirects":0,"accepted_statuscodes":["200-299"],"dns_resolve_type":null,"dns_resolve_server":null,"dns_last_result":null,"docker_container":null,"docker_host":null,"proxyId":null,"notificationIDList":{"1":true},"tags":[{"tag_id":1,"monitor_id":4,"value":"web","name":"team","color":"#2563EB"},{"tag_id":2,"monitor_id":4,"value":"","name":"prod","color":"#DC2626"}],"maintenance":false,"mqttCheckType":"keyword","grpcEnableTls":false,"game":null,"gamedigGivenPortOnly":true,"system_service_name":null,"kafkaProducerBrokers":[],"kafkaProducerSsl":false,"kafkaProducerAllowAutoTopicCreation":false,"screenshot_delay":0,"cacheBust":false,"remote_browser":null,"snmpVersion":"2c","rabbitmqNodes":[],"conditions":[],"expectedTlsAlert":null,"ping_numeric":true,"ping_count":1,"ping_per_request_timeout":2,"saveResponse":false,"saveErrorResponse":true,"responseMaxLength":1024,"includeSensitiveData":false},"msg":"[Web & <shop>] [🔴 Down] Request failed with status code 503"}",
       "--<boundary>--",
       "",
     ],
@@ -15579,7 +15579,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "--<boundary>",
       "Content-Disposition: form-data; name="data"",
       "",
-      "{"heartbeat":{"monitorID":4,"status":1,"time":"<UTC time in ms>","msg":"200 - OK","ping":123456,"important":true,"retries":0,"timezone":"Asia/Tokyo","timezoneOffset":"+09:00","localDateTime":"<Tokyo time>","lastDownTime":"<UTC time in ms>"},"monitor":{"id":4,"name":"Web & <shop>","description":null,"path":["Group","Web & <shop>"],"pathName":"Group / Web & <shop>","parent":1,"childrenIDs":[],"url":"http://monitored.test/page?a=1&b=2","wsIgnoreSecWebsocketAcceptHeader":false,"wsSubprotocol":"","method":"GET","hostname":null,"port":null,"location":null,"protocol":null,"maxretries":0,"weight":2000,"active":false,"forceInactive":true,"type":"http","subtype":null,"timeout":5,"interval":3600,"retryInterval":60,"retryOnlyOnStatusCodeFailure":false,"keyword":null,"invertKeyword":false,"expiryNotification":false,"domainExpiryNotification":false,"ignoreTls":false,"upsideDown":false,"packetSize":56,"maxredirects":0,"accepted_statuscodes":["200-299"],"dns_resolve_type":null,"dns_resolve_server":null,"dns_last_result":null,"docker_container":null,"docker_host":null,"proxyId":null,"notificationIDList":{"1":true},"tags":[{"tag_id":1,"monitor_id":4,"value":"web","name":"team","color":"#2563EB"},{"tag_id":2,"monitor_id":4,"value":"","name":"prod","color":"#DC2626"}],"maintenance":false,"mqttCheckType":"keyword","grpcEnableTls":false,"game":null,"gamedigGivenPortOnly":true,"system_service_name":null,"kafkaProducerBrokers":[],"kafkaProducerSsl":false,"kafkaProducerAllowAutoTopicCreation":false,"screenshot_delay":0,"cacheBust":false,"remote_browser":null,"snmpVersion":"2c","rabbitmqNodes":[],"conditions":[],"expectedTlsAlert":null,"ping_numeric":true,"ping_count":1,"ping_per_request_timeout":2,"saveResponse":false,"saveErrorResponse":true,"responseMaxLength":1024,"includeSensitiveData":false},"msg":"[Web & <shop>] [✅ Up] 200 - OK"}",
+      "{"heartbeat":{"monitorID":4,"status":1,"time":"<UTC time in ms>","msg":"200 - OK","ping":123456,"important":true,"retries":0,"timezone":"Asia/Tokyo","timezoneOffset":"+09:00","localDateTime":"<Tokyo time>","lastDownTime":"<UTC time in ms>"},"monitor":{"id":4,"name":"Web & <shop>","description":null,"path":["Group","Web & <shop>"],"pathName":"Group / Web & <shop>","parent":1,"childrenIDs":[],"url":"http://monitored.test/page?a=1&b=2","wsIgnoreSecWebsocketAcceptHeader":false,"wsSubprotocol":"","method":"GET","hostname":null,"port":null,"location":null,"protocol":null,"maxretries":0,"weight":2000,"active":true,"forceInactive":false,"type":"http","subtype":null,"timeout":5,"interval":3600,"retryInterval":60,"retryOnlyOnStatusCodeFailure":false,"keyword":null,"invertKeyword":false,"expiryNotification":false,"domainExpiryNotification":false,"ignoreTls":false,"upsideDown":false,"packetSize":56,"maxredirects":0,"accepted_statuscodes":["200-299"],"dns_resolve_type":null,"dns_resolve_server":null,"dns_last_result":null,"docker_container":null,"docker_host":null,"proxyId":null,"notificationIDList":{"1":true},"tags":[{"tag_id":1,"monitor_id":4,"value":"web","name":"team","color":"#2563EB"},{"tag_id":2,"monitor_id":4,"value":"","name":"prod","color":"#DC2626"}],"maintenance":false,"mqttCheckType":"keyword","grpcEnableTls":false,"game":null,"gamedigGivenPortOnly":true,"system_service_name":null,"kafkaProducerBrokers":[],"kafkaProducerSsl":false,"kafkaProducerAllowAutoTopicCreation":false,"screenshot_delay":0,"cacheBust":false,"remote_browser":null,"snmpVersion":"2c","rabbitmqNodes":[],"conditions":[],"expectedTlsAlert":null,"ping_numeric":true,"ping_count":1,"ping_per_request_timeout":2,"saveResponse":false,"saveErrorResponse":true,"responseMaxLength":1024,"includeSensitiveData":false},"msg":"[Web & <shop>] [✅ Up] 200 - OK"}",
       "--<boundary>--",
       "",
     ],
@@ -15627,7 +15627,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "accept": "*/*",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://webhook.test/hook?key=1&msg=%5BWeb+%26+%3Cshop%3E%5D+%5B%F0%9F%94%B4+Down%5D+Request+failed+with+status+code+503&heartbeat=%7B%22monitorID%22%3A4%2C%22status%22%3A0%2C%22time%22%3A%22<UTC time in ms>%22%2C%22msg%22%3A%22Request+failed+with+status+code+503%22%2C%22important%22%3Atrue%2C%22retries%22%3A1%2C%22response%22%3A%22ok%22%2C%22timezone%22%3A%22Asia%2FTokyo%22%2C%22timezoneOffset%22%3A%22%2B09%3A00%22%2C%22localDateTime%22%3A%22<Tokyo time>%22%7D&monitor=%7B%22id%22%3A4%2C%22name%22%3A%22Web+%26+%3Cshop%3E%22%2C%22description%22%3Anull%2C%22path%22%3A%5B%22Group%22%2C%22Web+%26+%3Cshop%3E%22%5D%2C%22pathName%22%3A%22Group+%2F+Web+%26+%3Cshop%3E%22%2C%22parent%22%3A1%2C%22childrenIDs%22%3A%5B%5D%2C%22url%22%3A%22http%3A%2F%2Fmonitored.test%2Fpage%3Fa%3D1%26b%3D2%22%2C%22wsIgnoreSecWebsocketAcceptHeader%22%3Afalse%2C%22wsSubprotocol%22%3A%22%22%2C%22method%22%3A%22GET%22%2C%22hostname%22%3Anull%2C%22port%22%3Anull%2C%22location%22%3Anull%2C%22protocol%22%3Anull%2C%22maxretries%22%3A0%2C%22weight%22%3A2000%2C%22active%22%3Afalse%2C%22forceInactive%22%3Atrue%2C%22type%22%3A%22http%22%2C%22subtype%22%3Anull%2C%22timeout%22%3A5%2C%22interval%22%3A3600%2C%22retryInterval%22%3A60%2C%22retryOnlyOnStatusCodeFailure%22%3Afalse%2C%22keyword%22%3Anull%2C%22invertKeyword%22%3Afalse%2C%22expiryNotification%22%3Afalse%2C%22domainExpiryNotification%22%3Afalse%2C%22ignoreTls%22%3Afalse%2C%22upsideDown%22%3Afalse%2C%22packetSize%22%3A56%2C%22maxredirects%22%3A0%2C%22accepted_statuscodes%22%3A%5B%22200-299%22%5D%2C%22dns_resolve_type%22%3Anull%2C%22dns_resolve_server%22%3Anull%2C%22dns_last_result%22%3Anull%2C%22docker_container%22%3Anull%2C%22docker_host%22%3Anull%2C%22proxyId%22%3Anull%2C%22notificationIDList%22%3A%7B%221%22%3Atrue%7D%2C%22tags%22%3A%5B%7B%22tag_id%22%3A1%2C%22monitor_id%22%3A4%2C%22value%22%3A%22web%22%2C%22name%22%3A%22team%22%2C%22color%22%3A%22%232563EB%22%7D%2C%7B%22tag_id%22%3A2%2C%22monitor_id%22%3A4%2C%22value%22%3A%22%22%2C%22name%22%3A%22prod%22%2C%22color%22%3A%22%23DC2626%22%7D%5D%2C%22maintenance%22%3Afalse%2C%22mqttCheckType%22%3A%22keyword%22%2C%22grpcEnableTls%22%3Afalse%2C%22game%22%3Anull%2C%22gamedigGivenPortOnly%22%3Atrue%2C%22system_service_name%22%3Anull%2C%22kafkaProducerBrokers%22%3A%5B%5D%2C%22kafkaProducerSsl%22%3Afalse%2C%22kafkaProducerAllowAutoTopicCreation%22%3Afalse%2C%22screenshot_delay%22%3A0%2C%22cacheBust%22%3Afalse%2C%22remote_browser%22%3Anull%2C%22snmpVersion%22%3A%222c%22%2C%22rabbitmqNodes%22%3A%5B%5D%2C%22conditions%22%3A%5B%5D%2C%22expectedTlsAlert%22%3Anull%2C%22ping_numeric%22%3Atrue%2C%22ping_count%22%3A1%2C%22ping_per_request_timeout%22%3A2%2C%22saveResponse%22%3Afalse%2C%22saveErrorResponse%22%3Atrue%2C%22responseMaxLength%22%3A1024%2C%22includeSensitiveData%22%3Afalse%7D",
+    "request": "GET https://webhook.test/hook?key=1&msg=%5BWeb+%26+%3Cshop%3E%5D+%5B%F0%9F%94%B4+Down%5D+Request+failed+with+status+code+503&heartbeat=%7B%22monitorID%22%3A4%2C%22status%22%3A0%2C%22time%22%3A%22<UTC time in ms>%22%2C%22msg%22%3A%22Request+failed+with+status+code+503%22%2C%22important%22%3Atrue%2C%22retries%22%3A1%2C%22response%22%3A%22ok%22%2C%22timezone%22%3A%22Asia%2FTokyo%22%2C%22timezoneOffset%22%3A%22%2B09%3A00%22%2C%22localDateTime%22%3A%22<Tokyo time>%22%7D&monitor=%7B%22id%22%3A4%2C%22name%22%3A%22Web+%26+%3Cshop%3E%22%2C%22description%22%3Anull%2C%22path%22%3A%5B%22Group%22%2C%22Web+%26+%3Cshop%3E%22%5D%2C%22pathName%22%3A%22Group+%2F+Web+%26+%3Cshop%3E%22%2C%22parent%22%3A1%2C%22childrenIDs%22%3A%5B%5D%2C%22url%22%3A%22http%3A%2F%2Fmonitored.test%2Fpage%3Fa%3D1%26b%3D2%22%2C%22wsIgnoreSecWebsocketAcceptHeader%22%3Afalse%2C%22wsSubprotocol%22%3A%22%22%2C%22method%22%3A%22GET%22%2C%22hostname%22%3Anull%2C%22port%22%3Anull%2C%22location%22%3Anull%2C%22protocol%22%3Anull%2C%22maxretries%22%3A0%2C%22weight%22%3A2000%2C%22active%22%3Atrue%2C%22forceInactive%22%3Afalse%2C%22type%22%3A%22http%22%2C%22subtype%22%3Anull%2C%22timeout%22%3A5%2C%22interval%22%3A3600%2C%22retryInterval%22%3A60%2C%22retryOnlyOnStatusCodeFailure%22%3Afalse%2C%22keyword%22%3Anull%2C%22invertKeyword%22%3Afalse%2C%22expiryNotification%22%3Afalse%2C%22domainExpiryNotification%22%3Afalse%2C%22ignoreTls%22%3Afalse%2C%22upsideDown%22%3Afalse%2C%22packetSize%22%3A56%2C%22maxredirects%22%3A0%2C%22accepted_statuscodes%22%3A%5B%22200-299%22%5D%2C%22dns_resolve_type%22%3Anull%2C%22dns_resolve_server%22%3Anull%2C%22dns_last_result%22%3Anull%2C%22docker_container%22%3Anull%2C%22docker_host%22%3Anull%2C%22proxyId%22%3Anull%2C%22notificationIDList%22%3A%7B%221%22%3Atrue%7D%2C%22tags%22%3A%5B%7B%22tag_id%22%3A1%2C%22monitor_id%22%3A4%2C%22value%22%3A%22web%22%2C%22name%22%3A%22team%22%2C%22color%22%3A%22%232563EB%22%7D%2C%7B%22tag_id%22%3A2%2C%22monitor_id%22%3A4%2C%22value%22%3A%22%22%2C%22name%22%3A%22prod%22%2C%22color%22%3A%22%23DC2626%22%7D%5D%2C%22maintenance%22%3Afalse%2C%22mqttCheckType%22%3A%22keyword%22%2C%22grpcEnableTls%22%3Afalse%2C%22game%22%3Anull%2C%22gamedigGivenPortOnly%22%3Atrue%2C%22system_service_name%22%3Anull%2C%22kafkaProducerBrokers%22%3A%5B%5D%2C%22kafkaProducerSsl%22%3Afalse%2C%22kafkaProducerAllowAutoTopicCreation%22%3Afalse%2C%22screenshot_delay%22%3A0%2C%22cacheBust%22%3Afalse%2C%22remote_browser%22%3Anull%2C%22snmpVersion%22%3A%222c%22%2C%22rabbitmqNodes%22%3A%5B%5D%2C%22conditions%22%3A%5B%5D%2C%22expectedTlsAlert%22%3Anull%2C%22ping_numeric%22%3Atrue%2C%22ping_count%22%3A1%2C%22ping_per_request_timeout%22%3A2%2C%22saveResponse%22%3Afalse%2C%22saveErrorResponse%22%3Atrue%2C%22responseMaxLength%22%3A1024%2C%22includeSensitiveData%22%3Afalse%7D",
   },
 ]
 `;
@@ -15639,7 +15639,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "accept": "*/*",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://webhook.test/hook?key=1&msg=%5BWeb+%26+%3Cshop%3E%5D+%5B%E2%9C%85+Up%5D+200+-+OK&heartbeat=%7B%22monitorID%22%3A4%2C%22status%22%3A1%2C%22time%22%3A%22<UTC time in ms>%22%2C%22msg%22%3A%22200+-+OK%22%2C%22ping%22%3A123456%2C%22important%22%3Atrue%2C%22retries%22%3A0%2C%22timezone%22%3A%22Asia%2FTokyo%22%2C%22timezoneOffset%22%3A%22%2B09%3A00%22%2C%22localDateTime%22%3A%22<Tokyo time>%22%2C%22lastDownTime%22%3A%22<UTC time in ms>%22%7D&monitor=%7B%22id%22%3A4%2C%22name%22%3A%22Web+%26+%3Cshop%3E%22%2C%22description%22%3Anull%2C%22path%22%3A%5B%22Group%22%2C%22Web+%26+%3Cshop%3E%22%5D%2C%22pathName%22%3A%22Group+%2F+Web+%26+%3Cshop%3E%22%2C%22parent%22%3A1%2C%22childrenIDs%22%3A%5B%5D%2C%22url%22%3A%22http%3A%2F%2Fmonitored.test%2Fpage%3Fa%3D1%26b%3D2%22%2C%22wsIgnoreSecWebsocketAcceptHeader%22%3Afalse%2C%22wsSubprotocol%22%3A%22%22%2C%22method%22%3A%22GET%22%2C%22hostname%22%3Anull%2C%22port%22%3Anull%2C%22location%22%3Anull%2C%22protocol%22%3Anull%2C%22maxretries%22%3A0%2C%22weight%22%3A2000%2C%22active%22%3Afalse%2C%22forceInactive%22%3Atrue%2C%22type%22%3A%22http%22%2C%22subtype%22%3Anull%2C%22timeout%22%3A5%2C%22interval%22%3A3600%2C%22retryInterval%22%3A60%2C%22retryOnlyOnStatusCodeFailure%22%3Afalse%2C%22keyword%22%3Anull%2C%22invertKeyword%22%3Afalse%2C%22expiryNotification%22%3Afalse%2C%22domainExpiryNotification%22%3Afalse%2C%22ignoreTls%22%3Afalse%2C%22upsideDown%22%3Afalse%2C%22packetSize%22%3A56%2C%22maxredirects%22%3A0%2C%22accepted_statuscodes%22%3A%5B%22200-299%22%5D%2C%22dns_resolve_type%22%3Anull%2C%22dns_resolve_server%22%3Anull%2C%22dns_last_result%22%3Anull%2C%22docker_container%22%3Anull%2C%22docker_host%22%3Anull%2C%22proxyId%22%3Anull%2C%22notificationIDList%22%3A%7B%221%22%3Atrue%7D%2C%22tags%22%3A%5B%7B%22tag_id%22%3A1%2C%22monitor_id%22%3A4%2C%22value%22%3A%22web%22%2C%22name%22%3A%22team%22%2C%22color%22%3A%22%232563EB%22%7D%2C%7B%22tag_id%22%3A2%2C%22monitor_id%22%3A4%2C%22value%22%3A%22%22%2C%22name%22%3A%22prod%22%2C%22color%22%3A%22%23DC2626%22%7D%5D%2C%22maintenance%22%3Afalse%2C%22mqttCheckType%22%3A%22keyword%22%2C%22grpcEnableTls%22%3Afalse%2C%22game%22%3Anull%2C%22gamedigGivenPortOnly%22%3Atrue%2C%22system_service_name%22%3Anull%2C%22kafkaProducerBrokers%22%3A%5B%5D%2C%22kafkaProducerSsl%22%3Afalse%2C%22kafkaProducerAllowAutoTopicCreation%22%3Afalse%2C%22screenshot_delay%22%3A0%2C%22cacheBust%22%3Afalse%2C%22remote_browser%22%3Anull%2C%22snmpVersion%22%3A%222c%22%2C%22rabbitmqNodes%22%3A%5B%5D%2C%22conditions%22%3A%5B%5D%2C%22expectedTlsAlert%22%3Anull%2C%22ping_numeric%22%3Atrue%2C%22ping_count%22%3A1%2C%22ping_per_request_timeout%22%3A2%2C%22saveResponse%22%3Afalse%2C%22saveErrorResponse%22%3Atrue%2C%22responseMaxLength%22%3A1024%2C%22includeSensitiveData%22%3Afalse%7D",
+    "request": "GET https://webhook.test/hook?key=1&msg=%5BWeb+%26+%3Cshop%3E%5D+%5B%E2%9C%85+Up%5D+200+-+OK&heartbeat=%7B%22monitorID%22%3A4%2C%22status%22%3A1%2C%22time%22%3A%22<UTC time in ms>%22%2C%22msg%22%3A%22200+-+OK%22%2C%22ping%22%3A123456%2C%22important%22%3Atrue%2C%22retries%22%3A0%2C%22timezone%22%3A%22Asia%2FTokyo%22%2C%22timezoneOffset%22%3A%22%2B09%3A00%22%2C%22localDateTime%22%3A%22<Tokyo time>%22%2C%22lastDownTime%22%3A%22<UTC time in ms>%22%7D&monitor=%7B%22id%22%3A4%2C%22name%22%3A%22Web+%26+%3Cshop%3E%22%2C%22description%22%3Anull%2C%22path%22%3A%5B%22Group%22%2C%22Web+%26+%3Cshop%3E%22%5D%2C%22pathName%22%3A%22Group+%2F+Web+%26+%3Cshop%3E%22%2C%22parent%22%3A1%2C%22childrenIDs%22%3A%5B%5D%2C%22url%22%3A%22http%3A%2F%2Fmonitored.test%2Fpage%3Fa%3D1%26b%3D2%22%2C%22wsIgnoreSecWebsocketAcceptHeader%22%3Afalse%2C%22wsSubprotocol%22%3A%22%22%2C%22method%22%3A%22GET%22%2C%22hostname%22%3Anull%2C%22port%22%3Anull%2C%22location%22%3Anull%2C%22protocol%22%3Anull%2C%22maxretries%22%3A0%2C%22weight%22%3A2000%2C%22active%22%3Atrue%2C%22forceInactive%22%3Afalse%2C%22type%22%3A%22http%22%2C%22subtype%22%3Anull%2C%22timeout%22%3A5%2C%22interval%22%3A3600%2C%22retryInterval%22%3A60%2C%22retryOnlyOnStatusCodeFailure%22%3Afalse%2C%22keyword%22%3Anull%2C%22invertKeyword%22%3Afalse%2C%22expiryNotification%22%3Afalse%2C%22domainExpiryNotification%22%3Afalse%2C%22ignoreTls%22%3Afalse%2C%22upsideDown%22%3Afalse%2C%22packetSize%22%3A56%2C%22maxredirects%22%3A0%2C%22accepted_statuscodes%22%3A%5B%22200-299%22%5D%2C%22dns_resolve_type%22%3Anull%2C%22dns_resolve_server%22%3Anull%2C%22dns_last_result%22%3Anull%2C%22docker_container%22%3Anull%2C%22docker_host%22%3Anull%2C%22proxyId%22%3Anull%2C%22notificationIDList%22%3A%7B%221%22%3Atrue%7D%2C%22tags%22%3A%5B%7B%22tag_id%22%3A1%2C%22monitor_id%22%3A4%2C%22value%22%3A%22web%22%2C%22name%22%3A%22team%22%2C%22color%22%3A%22%232563EB%22%7D%2C%7B%22tag_id%22%3A2%2C%22monitor_id%22%3A4%2C%22value%22%3A%22%22%2C%22name%22%3A%22prod%22%2C%22color%22%3A%22%23DC2626%22%7D%5D%2C%22maintenance%22%3Afalse%2C%22mqttCheckType%22%3A%22keyword%22%2C%22grpcEnableTls%22%3Afalse%2C%22game%22%3Anull%2C%22gamedigGivenPortOnly%22%3Atrue%2C%22system_service_name%22%3Anull%2C%22kafkaProducerBrokers%22%3A%5B%5D%2C%22kafkaProducerSsl%22%3Afalse%2C%22kafkaProducerAllowAutoTopicCreation%22%3Afalse%2C%22screenshot_delay%22%3A0%2C%22cacheBust%22%3Afalse%2C%22remote_browser%22%3Anull%2C%22snmpVersion%22%3A%222c%22%2C%22rabbitmqNodes%22%3A%5B%5D%2C%22conditions%22%3A%5B%5D%2C%22expectedTlsAlert%22%3Anull%2C%22ping_numeric%22%3Atrue%2C%22ping_count%22%3A1%2C%22ping_per_request_timeout%22%3A2%2C%22saveResponse%22%3Afalse%2C%22saveErrorResponse%22%3Atrue%2C%22responseMaxLength%22%3A1024%2C%22includeSensitiveData%22%3Afalse%7D",
   },
 ]
 `;
@@ -15664,7 +15664,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "accepted_statuscodes": [
           "200-299",
         ],
-        "active": false,
+        "active": true,
         "cacheBust": false,
         "childrenIDs": [],
         "conditions": [],
@@ -15677,7 +15677,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "domainExpiryNotification": false,
         "expectedTlsAlert": null,
         "expiryNotification": false,
-        "forceInactive": true,
+        "forceInactive": false,
         "game": null,
         "gamedigGivenPortOnly": true,
         "grpcEnableTls": false,
@@ -15782,7 +15782,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "accepted_statuscodes": [
           "200-299",
         ],
-        "active": false,
+        "active": true,
         "cacheBust": false,
         "childrenIDs": [],
         "conditions": [],
@@ -15795,7 +15795,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "domainExpiryNotification": false,
         "expectedTlsAlert": null,
         "expiryNotification": false,
-        "forceInactive": true,
+        "forceInactive": false,
         "game": null,
         "gamedigGivenPortOnly": true,
         "grpcEnableTls": false,
@@ -15882,7 +15882,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
 exports[`the requests for a web monitor in a group with tags that goes down and up webhook/content-type: down 1`] = `
 [
   {
-    "body": "{"heartbeat":{"monitorID":4,"status":0,"time":"<UTC time in ms>","msg":"Request failed with status code 503","important":true,"retries":1,"response":"ok","timezone":"Asia/Tokyo","timezoneOffset":"+09:00","localDateTime":"<Tokyo time>"},"monitor":{"id":4,"name":"Web & <shop>","description":null,"path":["Group","Web & <shop>"],"pathName":"Group / Web & <shop>","parent":1,"childrenIDs":[],"url":"http://monitored.test/page?a=1&b=2","wsIgnoreSecWebsocketAcceptHeader":false,"wsSubprotocol":"","method":"GET","hostname":null,"port":null,"location":null,"protocol":null,"maxretries":0,"weight":2000,"active":false,"forceInactive":true,"type":"http","subtype":null,"timeout":5,"interval":3600,"retryInterval":60,"retryOnlyOnStatusCodeFailure":false,"keyword":null,"invertKeyword":false,"expiryNotification":false,"domainExpiryNotification":false,"ignoreTls":false,"upsideDown":false,"packetSize":56,"maxredirects":0,"accepted_statuscodes":["200-299"],"dns_resolve_type":null,"dns_resolve_server":null,"dns_last_result":null,"docker_container":null,"docker_host":null,"proxyId":null,"notificationIDList":{"1":true},"tags":[{"tag_id":1,"monitor_id":4,"value":"web","name":"team","color":"#2563EB"},{"tag_id":2,"monitor_id":4,"value":"","name":"prod","color":"#DC2626"}],"maintenance":false,"mqttCheckType":"keyword","grpcEnableTls":false,"game":null,"gamedigGivenPortOnly":true,"system_service_name":null,"kafkaProducerBrokers":[],"kafkaProducerSsl":false,"kafkaProducerAllowAutoTopicCreation":false,"screenshot_delay":0,"cacheBust":false,"remote_browser":null,"snmpVersion":"2c","rabbitmqNodes":[],"conditions":[],"expectedTlsAlert":null,"ping_numeric":true,"ping_count":1,"ping_per_request_timeout":2,"saveResponse":false,"saveErrorResponse":true,"responseMaxLength":1024,"includeSensitiveData":false},"msg":"[Web & <shop>] [🔴 Down] Request failed with status code 503"}",
+    "body": "{"heartbeat":{"monitorID":4,"status":0,"time":"<UTC time in ms>","msg":"Request failed with status code 503","important":true,"retries":1,"response":"ok","timezone":"Asia/Tokyo","timezoneOffset":"+09:00","localDateTime":"<Tokyo time>"},"monitor":{"id":4,"name":"Web & <shop>","description":null,"path":["Group","Web & <shop>"],"pathName":"Group / Web & <shop>","parent":1,"childrenIDs":[],"url":"http://monitored.test/page?a=1&b=2","wsIgnoreSecWebsocketAcceptHeader":false,"wsSubprotocol":"","method":"GET","hostname":null,"port":null,"location":null,"protocol":null,"maxretries":0,"weight":2000,"active":true,"forceInactive":false,"type":"http","subtype":null,"timeout":5,"interval":3600,"retryInterval":60,"retryOnlyOnStatusCodeFailure":false,"keyword":null,"invertKeyword":false,"expiryNotification":false,"domainExpiryNotification":false,"ignoreTls":false,"upsideDown":false,"packetSize":56,"maxredirects":0,"accepted_statuscodes":["200-299"],"dns_resolve_type":null,"dns_resolve_server":null,"dns_last_result":null,"docker_container":null,"docker_host":null,"proxyId":null,"notificationIDList":{"1":true},"tags":[{"tag_id":1,"monitor_id":4,"value":"web","name":"team","color":"#2563EB"},{"tag_id":2,"monitor_id":4,"value":"","name":"prod","color":"#DC2626"}],"maintenance":false,"mqttCheckType":"keyword","grpcEnableTls":false,"game":null,"gamedigGivenPortOnly":true,"system_service_name":null,"kafkaProducerBrokers":[],"kafkaProducerSsl":false,"kafkaProducerAllowAutoTopicCreation":false,"screenshot_delay":0,"cacheBust":false,"remote_browser":null,"snmpVersion":"2c","rabbitmqNodes":[],"conditions":[],"expectedTlsAlert":null,"ping_numeric":true,"ping_count":1,"ping_per_request_timeout":2,"saveResponse":false,"saveErrorResponse":true,"responseMaxLength":1024,"includeSensitiveData":false},"msg":"[Web & <shop>] [🔴 Down] Request failed with status code 503"}",
     "headers": {
       "accept": "*/*",
       "authorization": "Bearer token",
@@ -15897,7 +15897,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
 exports[`the requests for a web monitor in a group with tags that goes down and up webhook/content-type: up 1`] = `
 [
   {
-    "body": "{"heartbeat":{"monitorID":4,"status":1,"time":"<UTC time in ms>","msg":"200 - OK","ping":123456,"important":true,"retries":0,"timezone":"Asia/Tokyo","timezoneOffset":"+09:00","localDateTime":"<Tokyo time>","lastDownTime":"<UTC time in ms>"},"monitor":{"id":4,"name":"Web & <shop>","description":null,"path":["Group","Web & <shop>"],"pathName":"Group / Web & <shop>","parent":1,"childrenIDs":[],"url":"http://monitored.test/page?a=1&b=2","wsIgnoreSecWebsocketAcceptHeader":false,"wsSubprotocol":"","method":"GET","hostname":null,"port":null,"location":null,"protocol":null,"maxretries":0,"weight":2000,"active":false,"forceInactive":true,"type":"http","subtype":null,"timeout":5,"interval":3600,"retryInterval":60,"retryOnlyOnStatusCodeFailure":false,"keyword":null,"invertKeyword":false,"expiryNotification":false,"domainExpiryNotification":false,"ignoreTls":false,"upsideDown":false,"packetSize":56,"maxredirects":0,"accepted_statuscodes":["200-299"],"dns_resolve_type":null,"dns_resolve_server":null,"dns_last_result":null,"docker_container":null,"docker_host":null,"proxyId":null,"notificationIDList":{"1":true},"tags":[{"tag_id":1,"monitor_id":4,"value":"web","name":"team","color":"#2563EB"},{"tag_id":2,"monitor_id":4,"value":"","name":"prod","color":"#DC2626"}],"maintenance":false,"mqttCheckType":"keyword","grpcEnableTls":false,"game":null,"gamedigGivenPortOnly":true,"system_service_name":null,"kafkaProducerBrokers":[],"kafkaProducerSsl":false,"kafkaProducerAllowAutoTopicCreation":false,"screenshot_delay":0,"cacheBust":false,"remote_browser":null,"snmpVersion":"2c","rabbitmqNodes":[],"conditions":[],"expectedTlsAlert":null,"ping_numeric":true,"ping_count":1,"ping_per_request_timeout":2,"saveResponse":false,"saveErrorResponse":true,"responseMaxLength":1024,"includeSensitiveData":false},"msg":"[Web & <shop>] [✅ Up] 200 - OK"}",
+    "body": "{"heartbeat":{"monitorID":4,"status":1,"time":"<UTC time in ms>","msg":"200 - OK","ping":123456,"important":true,"retries":0,"timezone":"Asia/Tokyo","timezoneOffset":"+09:00","localDateTime":"<Tokyo time>","lastDownTime":"<UTC time in ms>"},"monitor":{"id":4,"name":"Web & <shop>","description":null,"path":["Group","Web & <shop>"],"pathName":"Group / Web & <shop>","parent":1,"childrenIDs":[],"url":"http://monitored.test/page?a=1&b=2","wsIgnoreSecWebsocketAcceptHeader":false,"wsSubprotocol":"","method":"GET","hostname":null,"port":null,"location":null,"protocol":null,"maxretries":0,"weight":2000,"active":true,"forceInactive":false,"type":"http","subtype":null,"timeout":5,"interval":3600,"retryInterval":60,"retryOnlyOnStatusCodeFailure":false,"keyword":null,"invertKeyword":false,"expiryNotification":false,"domainExpiryNotification":false,"ignoreTls":false,"upsideDown":false,"packetSize":56,"maxredirects":0,"accepted_statuscodes":["200-299"],"dns_resolve_type":null,"dns_resolve_server":null,"dns_last_result":null,"docker_container":null,"docker_host":null,"proxyId":null,"notificationIDList":{"1":true},"tags":[{"tag_id":1,"monitor_id":4,"value":"web","name":"team","color":"#2563EB"},{"tag_id":2,"monitor_id":4,"value":"","name":"prod","color":"#DC2626"}],"maintenance":false,"mqttCheckType":"keyword","grpcEnableTls":false,"game":null,"gamedigGivenPortOnly":true,"system_service_name":null,"kafkaProducerBrokers":[],"kafkaProducerSsl":false,"kafkaProducerAllowAutoTopicCreation":false,"screenshot_delay":0,"cacheBust":false,"remote_browser":null,"snmpVersion":"2c","rabbitmqNodes":[],"conditions":[],"expectedTlsAlert":null,"ping_numeric":true,"ping_count":1,"ping_per_request_timeout":2,"saveResponse":false,"saveErrorResponse":true,"responseMaxLength":1024,"includeSensitiveData":false},"msg":"[Web & <shop>] [✅ Up] 200 - OK"}",
     "headers": {
       "accept": "*/*",
       "authorization": "Bearer token",
@@ -15929,7 +15929,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "accepted_statuscodes": [
           "200-299",
         ],
-        "active": false,
+        "active": true,
         "cacheBust": false,
         "childrenIDs": [],
         "conditions": [],
@@ -15942,7 +15942,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "domainExpiryNotification": false,
         "expectedTlsAlert": null,
         "expiryNotification": false,
-        "forceInactive": true,
+        "forceInactive": false,
         "game": null,
         "gamedigGivenPortOnly": true,
         "grpcEnableTls": false,
@@ -16048,7 +16048,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "accepted_statuscodes": [
           "200-299",
         ],
-        "active": false,
+        "active": true,
         "cacheBust": false,
         "childrenIDs": [],
         "conditions": [],
@@ -16061,7 +16061,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "domainExpiryNotification": false,
         "expectedTlsAlert": null,
         "expiryNotification": false,
-        "forceInactive": true,
+        "forceInactive": false,
         "game": null,
         "gamedigGivenPortOnly": true,
         "grpcEnableTls": false,
@@ -23635,7 +23635,7 @@ exports[`the requests without an address of the server PagerTree: down 1`] = `
         "accepted_statuscodes": [
           "200-299",
         ],
-        "active": false,
+        "active": true,
         "cacheBust": false,
         "childrenIDs": [],
         "conditions": [],
@@ -23648,7 +23648,7 @@ exports[`the requests without an address of the server PagerTree: down 1`] = `
         "domainExpiryNotification": false,
         "expectedTlsAlert": null,
         "expiryNotification": false,
-        "forceInactive": true,
+        "forceInactive": false,
         "game": null,
         "gamedigGivenPortOnly": true,
         "grpcEnableTls": false,
@@ -23756,7 +23756,7 @@ exports[`the requests without an address of the server PagerTree: up 1`] = `
         "accepted_statuscodes": [
           "200-299",
         ],
-        "active": false,
+        "active": true,
         "cacheBust": false,
         "childrenIDs": [],
         "conditions": [],
@@ -23769,7 +23769,7 @@ exports[`the requests without an address of the server PagerTree: up 1`] = `
         "domainExpiryNotification": false,
         "expectedTlsAlert": null,
         "expiryNotification": false,
-        "forceInactive": true,
+        "forceInactive": false,
         "game": null,
         "gamedigGivenPortOnly": true,
         "grpcEnableTls": false,
