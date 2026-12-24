@@ -10,7 +10,6 @@ import httpClient, { request } from "@/server/http-client";
 import { checkHttpMonitor } from "@/server/monitor-http";
 import { DockerHost } from "@/server/docker";
 import { dockerURL } from "@/util/docker-url";
-import GoogleSheets from "@/server/notification-providers/google-sheets";
 import { sendDirectly } from "@/../test/notification-registry";
 
 const headers = {
@@ -428,7 +427,7 @@ function mockFetch(respond: (url: string) => Response) {
 }
 
 const appsScriptSenders = {
-    "Google Sheets": () => new GoogleSheets({}).send({ googleSheetsWebhookUrl: appsScriptUrl }, "fixture"),
+    "Google Sheets": () => sendDirectly("GoogleSheets", { googleSheetsWebhookUrl: appsScriptUrl }, "fixture"),
     webhook: () =>
         sendDirectly(
             "webhook",
