@@ -30,7 +30,7 @@
                 </select>
             </div>
 
-            <div v-if="timezoneWithoutJobs" class="alert alert-warning" role="alert">
+            <div v-if="timezoneWithoutJobs" class="alert alert-warning rounded-3" role="alert">
                 {{ $t("timezoneWithoutJobs", [timezoneWithoutJobs]) }}
             </div>
 
