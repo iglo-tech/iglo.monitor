@@ -24,6 +24,7 @@ import { Settings } from "@/server/settings";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { listenWithBunServe } from "@/server/bun-http-server";
 import { ListenerTls } from "@/server/listener-tls";
+import { Notifications } from "@/server/notifications/notifications";
 import { initJWTSecret } from "@/server/server-auth-helpers";
 import { readMonitorTree } from "@/server/monitor-tree";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
@@ -492,6 +493,7 @@ async function startMonitors() {
 async function shutdownFunction() {
     log.info("server", "Shutdown requested");
     server.isShuttingDown = true;
+    await appRuntime.runPromise(Notifications.use(({ endAtStop }) => endAtStop));
 
     await server.stop();
 

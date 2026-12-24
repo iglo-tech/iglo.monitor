@@ -2,6 +2,8 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { DeliveryError, describeDeliveryError } from "@/server/notification-error";
+import { STOPPED } from "@/server/notifications/delivery-failed";
+import type { DeliveryFailed } from "@/server/notifications/delivery-failed";
 import type { HeartbeatDetails, MonitorDetails } from "@/server/notifications/message";
 import { Notifications } from "@/server/notifications/notifications";
 import type { Provider } from "@/server/notifications/provider";
@@ -22,7 +24,10 @@ type Send = (
     // oxlint-disable-next-line quality/no-unknown-returns -- An old provider can return the reply of its service, until #117 has rewritten it.
 ) => Promise<unknown>;
 /** A provider that is not rewritten yet. */
-type LegacyProvider = new (settings: Settings) => { readonly name: string; readonly send: Send };
+type LegacyProvider = new (
+    settings: Settings,
+    interruption?: AbortSignal
+) => { readonly name: string; readonly send: Send };
 type Loader = () => Promise<{ readonly default: LegacyProvider | Provider }>;
 type LoadedProvider = { readonly name: string; readonly send: Send };
 /** The part of the runtime of the server that sends a message. */
@@ -172,27 +177,48 @@ class NotificationProviderRegistry {
         if (loadedName !== name || typeof loaded?.send !== "function") {
             throw new Error(`Invalid notification provider factory for "${name}": expected name "${name}" and send()`);
         }
-        return "type" in loaded ? { name, send: this.#sendWith(loaded) } : loaded;
+        if ("type" in loaded) {
+            return {
+                name,
+                send: (notification, text, monitor = null, heartbeat = null) =>
+                    this.#run((service) => service.send(loaded, notification, { text, monitor, heartbeat })),
+            };
+        }
+        if (typeof provider !== "function" || !this.runtime) {
+            return loaded;
+        }
+        return {
+            name,
+            send: (...message) =>
+                this.#run((service) =>
+                    service.deliver(
+                        name,
+                        Effect.tryPromise((interruption) => new provider(this.settings, interruption).send(...message))
+                    )
+                ),
+        };
     }
 
-    #sendWith(provider: Provider): Send {
-        return async (notification, text, monitor = null, heartbeat = null) => {
-            if (!this.runtime) {
-                throw new Error("The notification provider registry has no runtime");
-            }
-            const exit = await this.runtime.runPromiseExit(
-                Notifications.use((service) => service.send(provider, notification, { text, monitor, heartbeat })).pipe(
-                    // Its text is ready for the owner.
-                    Effect.mapError(({ message, stack }) => Object.assign(new DeliveryError(message), { stack }))
+    async #run<A>(
+        delivery: (service: Notifications["Service"]) => Effect.Effect<A, DeliveryFailed | Cause.UnknownError>
+    ) {
+        if (!this.runtime) {
+            throw new Error("The notification provider registry has no runtime");
+        }
+        const exit = await this.runtime.runPromiseExit(
+            Notifications.use(delivery).pipe(
+                Effect.mapError((error) =>
+                    error._tag === "DeliveryFailed"
+                        ? // Its text is ready for the owner.
+                          Object.assign(new DeliveryError(error.message), { stack: error.stack })
+                        : error.cause
                 )
-            );
-            if (Exit.isSuccess(exit)) {
-                return exit.value;
-            }
-            throw Cause.hasInterruptsOnly(exit.cause)
-                ? new DeliveryError("The server stopped before the message was delivered")
-                : Cause.squash(exit.cause);
-        };
+            )
+        );
+        if (Exit.isSuccess(exit)) {
+            return exit.value;
+        }
+        throw Cause.hasInterruptsOnly(exit.cause) ? new DeliveryError(STOPPED) : Cause.squash(exit.cause);
     }
 
     getLoadedProviders() {
