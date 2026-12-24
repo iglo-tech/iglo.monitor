@@ -334,7 +334,6 @@
             "src/server/notification-providers/sms-planet.ts",
             "src/server/notification-providers/smsc.ts",
             "src/server/notification-providers/smseagle.ts",
-            "src/server/notification-providers/smsmanager.ts",
             "src/server/notification-providers/smspartner.ts",
             "src/server/notification-providers/smtp.ts",
             "src/server/notification-providers/splunk.ts",
