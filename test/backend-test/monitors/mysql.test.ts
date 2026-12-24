@@ -179,6 +179,13 @@ async function failure(...args: Parameters<typeof check>) {
 
 const accept: Login = () => [ok];
 
+const condition = { type: "expression", andOr: "and", variable: "result", operator: "equals" };
+
+const values = (value: string) => ({
+    databaseQuery: "SELECT '?' AS value",
+    conditions: JSON.stringify([{ ...condition, value }]),
+});
+
 describe("MysqlMonitorType with a fake server", () => {
     test("logs in with the user and database of the connection string, and counts the rows", async () => {
         const { address, received } = startServer(accept, { result: rows("a", "b") });
@@ -193,11 +200,6 @@ describe("MysqlMonitorType with a fake server", () => {
 
     test("compares a single value with the conditions", async () => {
         const { address, received } = startServer(accept);
-        const condition = { type: "expression", andOr: "and", variable: "result", operator: "equals" };
-        const values = (value: string) => ({
-            databaseQuery: "SELECT '?' AS value",
-            conditions: JSON.stringify([{ ...condition, value }]),
-        });
         expect(await check(`mysql://user@${address}/`, values("42"))).toMatchObject({ status: UP });
         expect(received[1]?.toString()).toEndWith("SELECT '?' AS value");
         expect(await failure(`mysql://user@${address}/`, values("7"))).toContain(
@@ -209,6 +211,15 @@ describe("MysqlMonitorType with a fake server", () => {
         const { address } = startServer(() => [error(1045, "Access denied for user 'user'")]);
         expect(await failure(`mysql://user:wrong@${address}/`)).toContain(
             "Database connection/query failed: Access denied for user 'user'"
+        );
+    });
+
+    test.each([
+        ["without conditions", {}],
+        ["with conditions", values("42")],
+    ])("shows why the server cannot be reached, %s", async (_case, settings) => {
+        expect(await failure("mysql://user@127.0.0.1:1/", settings)).toContain(
+            "Database connection/query failed: connect ECONNREFUSED 127.0.0.1:1"
         );
     });
 
