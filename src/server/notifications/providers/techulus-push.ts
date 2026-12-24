@@ -22,7 +22,7 @@ export default defineProvider(
     Effect.fnUntraced(function* (settings, { text }) {
         const http = yield* OutgoingHttp;
         const { pushTitle } = settings;
-        const hasTitle = (typeof pushTitle === "string" || Array.isArray(pushTitle)) && pushTitle.length > 0;
+        const hasTitle = Boolean((pushTitle as { length?: unknown } | null | undefined)?.length);
         const response = yield* http.post(`https://push.techulus.com/api/v1/notify/${String(settings.pushAPIKey)}`, {
             title: hasTitle ? pushTitle : "iglo.monitor",
             body: text,
