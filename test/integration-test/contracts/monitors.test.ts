@@ -459,6 +459,8 @@ test("a Docker monitor ignores TLS errors only if its host used TLS when the mon
         ["tcp", "https://docker.test:2376", true],
         ["tcp", " https://docker.test:2376", true],
         ["tcp", "HTTPS://docker.test:2376", true],
+        ["tcp", "ht\ttps://docker.test:2376", true],
+        ["tcp", "https://docker.test:70000", false],
         ["tcp", "http://docker.test:2375", false],
         ["tcp", "tcp://docker.test:2375", false],
         ["socket", "/var/run/docker.sock", false],
@@ -473,6 +475,10 @@ test("a Docker monitor ignores TLS errors only if its host used TLS when the mon
             expect([type, address, (await get(monitor)).ignoreTls]).toEqual([type, address, isKept]);
         }
 
+        expect(await client.request("editMonitor", { ...values, id: plain, ignoreTls: "false" })).toEqual({
+            ok: false,
+            msg: "ignoreTls must be true or false",
+        });
         expect(await client.request("editMonitor", { ...values, id: plain, ignoreTls: false })).toMatchObject({
             ok: true,
         });

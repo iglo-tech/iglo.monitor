@@ -151,15 +151,15 @@ async function checkReferences(
 }
 
 /** A choice that the form hides, because the Docker host has no TLS, must not count once the host gets TLS. */
-async function clearUnusedIgnoreTls(store: SQLiteStore, monitor: MonitorPayload) {
-    if (monitor.type !== "docker") {
+async function clearUnusedIgnoreTls(transaction: StoreTransaction, model: StoredModel<Monitor>) {
+    if (model.type !== "docker") {
         return;
     }
-    const host = await store.getRow("SELECT docker_type, docker_daemon FROM docker_host WHERE id = ?", [
-        monitor.docker_host ?? null,
+    const host = await transaction.getRow("SELECT docker_type, docker_daemon FROM docker_host WHERE id = ?", [
+        model.docker_host ?? null,
     ]);
     if (host === null || !usesDockerTls(String(host.docker_type), String(host.docker_daemon))) {
-        monitor.ignoreTls = false;
+        model.ignoreTls = false;
     }
 }
 
@@ -241,7 +241,6 @@ export function monitorSocketHandler(
             checkLogin(socket);
             validateMonitorUrl(monitor);
             await checkReferences(store, monitor, userID, null);
-            await clearUnusedIgnoreTls(store, monitor);
             await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
             let model = store.createModel("monitor") as StoredModel<Monitor>;
 
@@ -294,6 +293,7 @@ export function monitorSocketHandler(
             await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
                 // Again, because something may be gone since the first check.
                 await checkReferences(transaction, { ...monitor, notificationIDList }, userID, null);
+                await clearUnusedIgnoreTls(transaction, model);
                 await transaction.saveModel(model);
                 await updateMonitorNotification(transaction, model.id, notificationIDList);
             });
@@ -341,7 +341,6 @@ export function monitorSocketHandler(
                 }
                 validateMonitorUrl(monitor);
                 await checkReferences(store, monitor, userID, monitorID);
-                await clearUnusedIgnoreTls(store, monitor);
                 await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
 
                 // Remove children if monitor type has changed (from group to non-group)
@@ -472,6 +471,7 @@ export function monitorSocketHandler(
                 await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
                     // Again, because something may be gone since the first check.
                     await checkReferences(transaction, monitor, userID, monitorID);
+                    await clearUnusedIgnoreTls(transaction, model);
                     await transaction.saveModel(model);
                     if (removeGroupChildren) {
                         await Monitor.unlinkAllChildren(transaction, monitorID);
