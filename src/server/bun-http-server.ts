@@ -11,7 +11,6 @@ import { KumaDatabase } from "@/server/services/kuma-database";
 import type { DataPaths } from "@/server/services/data-directory";
 import type { SQLiteStoreContract } from "@/server/sqlite-store";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
-import { initBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { handleApiRequest } from "@/server/routers/api-router";
 import { applyCommonHeaders, htmlResponse, jsonResponse, redirectResponse, textResponse } from "@/server/bun-response";
 import { isCompiledBinary } from "@/server/app-paths";
@@ -62,7 +61,7 @@ function validateSqliteSnapshot(snapshotPath) {
 }
 
 async function stopRuntimeForSnapshot(server, settings, heartbeatData, backgroundJobs) {
-    stopBackgroundJobs(backgroundJobs);
+    backgroundJobs.stop();
     for (const maintenance of Object.values(server.maintenanceList)) {
         maintenance.stop();
     }
@@ -80,8 +79,7 @@ async function reloadRuntimeAfterSnapshot(
     databaseMaintenance: DatabaseMaintenanceCoordinator,
     settings,
     heartbeatData,
-    backgroundJobs,
-    appRuntime
+    backgroundJobs
 ) {
     settings.cacheList = {};
     const jwtSecret = await store.findOne("setting", " `key` = ? ", ["jwtSecret"]);
@@ -95,7 +93,7 @@ async function reloadRuntimeAfterSnapshot(
             databaseMaintenance.runUnlessAborted(signal, operation)
         );
     }
-    await initBackgroundJobs(store, databaseMaintenance, await server.getTimezone(), appRuntime, backgroundJobs);
+    await backgroundJobs.start();
 }
 
 function createSnapshotMonitorRuntime(server, heartbeatData, databaseMaintenance) {
@@ -202,22 +200,14 @@ async function restoreSqliteSnapshot(
     runtime = null,
     settings,
     heartbeatData,
-    backgroundJobs = [],
+    backgroundJobs,
     snapshotState = { phase: "idle" },
     appRuntime
 ) {
     runtime ||= {
         stop: () => stopRuntimeForSnapshot(server, settings, heartbeatData, backgroundJobs),
         reload: () =>
-            reloadRuntimeAfterSnapshot(
-                server,
-                store,
-                databaseMaintenance,
-                settings,
-                heartbeatData,
-                backgroundJobs,
-                appRuntime
-            ),
+            reloadRuntimeAfterSnapshot(server, store, databaseMaintenance, settings, heartbeatData, backgroundJobs),
     };
     return databaseMaintenance.maintain(async () => {
         const snapshotPath = `${dataPaths.sqlitePath}.e2e-snapshot`;
@@ -518,7 +508,7 @@ function createBunFetchHandler({
     dataPaths,
     databaseMaintenance,
     heartbeatData,
-    backgroundJobs = [],
+    backgroundJobs,
     appRuntime,
     disableFrameSameOrigin,
     settings,

@@ -1,6 +1,8 @@
 import type { AppRuntime } from "@/server/app-runtime";
 import { DataRetention } from "@/server/jobs/clear-old-data";
 import { incrementalVacuum } from "@/server/jobs/incremental-vacuum";
+import { log } from "@/server/logger";
+import { readableError } from "@/server/readable-error";
 import type { SQLiteStoreContract } from "@/server/sqlite-store";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 
@@ -81,20 +83,62 @@ function scheduleBackgroundJobs(
     return scheduledJobs;
 }
 
-async function initBackgroundJobs(
-    store: SQLiteStoreContract,
-    coordinator: DatabaseMaintenanceCoordinator,
-    timezone: string | undefined,
-    runtime: AppRuntime,
-    scheduledJobs: CronJobLike[] = []
-) {
-    return scheduleBackgroundJobs(store, coordinator, timezone, runtime, BunCron, scheduledJobs);
-}
-
 function stopBackgroundJobs(scheduledJobs: CronJobLike[]) {
     for (const job of scheduledJobs.splice(0)) {
         job.stop();
     }
 }
 
-export { initBackgroundJobs, scheduleBackgroundJobs, stopBackgroundJobs };
+/** The jobs of a server, which run in its timezone. */
+class BackgroundJobs {
+    readonly #getTimezone: () => Promise<string>;
+    readonly #schedule: (timezone: string) => CronJobLike[];
+    #jobs: CronJobLike[] = [];
+    #running = false;
+    #timezone: string | null = null;
+    #lastUpdate: Promise<void> = Promise.resolve();
+
+    constructor(getTimezone: () => Promise<string>, schedule: (timezone: string) => CronJobLike[]) {
+        this.#getTimezone = getTimezone;
+        this.#schedule = schedule;
+    }
+
+    start() {
+        this.#running = true;
+        return this.#update();
+    }
+
+    /** Call this after every change of the server timezone. If it fails, the jobs keep the old one. */
+    async changeTimezone() {
+        try {
+            await this.#update();
+        } catch (error) {
+            log.error("jobs", `Could not change the timezone of the jobs: ${readableError(error).message}`);
+        }
+    }
+
+    /** A job that runs at this moment finishes. */
+    stop() {
+        this.#running = false;
+        this.#timezone = null;
+        stopBackgroundJobs(this.#jobs);
+    }
+
+    /** One after the other, so that the last one, which reads the newest timezone, wins. */
+    #update() {
+        const update = this.#lastUpdate.then(async () => {
+            const timezone = await this.#getTimezone();
+            if (!this.#running || timezone === this.#timezone) {
+                return;
+            }
+            const jobs = this.#schedule(timezone);
+            stopBackgroundJobs(this.#jobs);
+            this.#jobs = jobs;
+            this.#timezone = timezone;
+        });
+        this.#lastUpdate = update.catch(() => {});
+        return update;
+    }
+}
+
+export { BackgroundJobs, scheduleBackgroundJobs, stopBackgroundJobs };

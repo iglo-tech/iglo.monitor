@@ -25,7 +25,7 @@ import { listenWithBunServe } from "@/server/bun-http-server";
 import { ListenerTls } from "@/server/listener-tls";
 import { initJWTSecret } from "@/server/server-auth-helpers";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
-import { initBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
+import { BackgroundJobs, scheduleBackgroundJobs } from "@/server/jobs";
 import { loginRateLimiter, twoFaRateLimiter } from "@/server/rate-limiter";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { databaseSocketHandler } from "@/server/socket-handlers/database-socket-handler";
@@ -112,7 +112,11 @@ const server = new IgloMonitorServer(store, settings, config, dataPaths, recordE
 const databaseMaintenance = new DatabaseMaintenanceCoordinator(appRuntime);
 const versionChecker = createVersionChecker(settings, config.pretendUpdateExists);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const backgroundJobs = [];
+const backgroundJobs = new BackgroundJobs(
+    () => server.getTimezone(),
+    (timezone) => scheduleBackgroundJobs(store, databaseMaintenance, timezone, appRuntime)
+);
+server.backgroundJobs = backgroundJobs;
 const runHeartbeatWrite = (signal, operation) => databaseMaintenance.runUnlessAborted(signal, operation);
 server.io.setDatabaseMaintenanceCoordinator(databaseMaintenance);
 server.io.setMaintenanceEvents(["clearEvents", "clearHeartbeats", "clearStatistics"]);
@@ -251,7 +255,7 @@ async function startBackgroundWork() {
     await startMonitors();
 
     // Put this here. Start background jobs after the db and server is ready to prevent clear up during db migration.
-    await initBackgroundJobs(store, databaseMaintenance, await server.getTimezone(), appRuntime, backgroundJobs);
+    await backgroundJobs.start();
 
     versionChecker.start();
 
@@ -431,7 +435,7 @@ async function shutdownFunction() {
     }
     await server.getLoadedMonitorType("real-browser")?.resetChrome();
     await sleep(2000);
-    stopBackgroundJobs(backgroundJobs);
+    backgroundJobs.stop();
     versionChecker.stop();
 
     // Requests that run still need the listener for their reply, and maintenance needs the services to recover.
