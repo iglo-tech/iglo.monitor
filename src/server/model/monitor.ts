@@ -1429,7 +1429,7 @@ class Monitor extends SQLiteModel {
             try {
                 await Notification.send(
                     server.notificationProviderRegistry,
-                    JSON.parse(notification.config),
+                    parseJsonSetting(notification.config),
                     msg,
                     monitor.toJSON(preloadData, false),
                     heartbeatJSON
@@ -1521,7 +1521,7 @@ class Monitor extends SQLiteModel {
                 log.debug("monitor", "Sending to " + notification.name);
                 await Notification.send(
                     providerRegistry,
-                    JSON.parse(notification.config),
+                    parseJsonSetting(notification.config),
                     `[${this.name}][${this.url}] ${certType} certificate ${certCN} will expire in ${daysRemaining} days`
                 );
                 sent = true;
