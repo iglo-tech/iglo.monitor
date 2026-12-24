@@ -1,12 +1,12 @@
 // @ts-nocheck
 
-import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { describe, test, expect, beforeAll, afterAll, spyOn } from "bun:test";
 import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 import path from "node:path";
-import httpClient from "@/server/http-client";
+import httpClient, { parseProxy } from "@/server/http-client";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 
@@ -698,4 +698,35 @@ describe("fetch HTTP client", () => {
             "abcde... (truncated)"
         );
     });
+});
+
+test.each([
+    ["proxy.test:3128", "http://proxy.test:3128/"],
+    ["127.0.0.1:3128", "http://127.0.0.1:3128/"],
+    ["user:pass@proxy.test:3128", "http://user:pass@proxy.test:3128/"],
+    ["https://proxy.test", "https://proxy.test/"],
+    ["http:proxy.test:3128", "http://proxy.test:3128/"],
+    [" http://proxy.test:3128 ", "http://proxy.test:3128/"],
+    ["http://user:p%40ss@[::1]:3128", "http://user:p%40ss@[::1]:3128/"],
+])("the proxy address %s", (proxy, complete) => {
+    expect(parseProxy(proxy).href).toBe(complete);
+});
+
+test.each([
+    "http://operator@:3128",
+    "http://operator:pass#word@proxy.test:3128",
+    "http://operator:12#word@proxy.test:3128",
+    "http://operator:12/word@proxy.test:3128",
+    "operator:12?word@proxy.test:3128",
+    "operator:pass#word@proxy.test:3128",
+    "https://proxy.test:bad",
+    "://proxy.test",
+])("refuses the proxy address %s without a request", async (proxy) => {
+    const fetches = spyOn(globalThis, "fetch");
+    const error = await httpClient.post("http://service.test/", {}, { proxy }).catch((error_: unknown) => error_);
+    expect(fetches).not.toHaveBeenCalled();
+    fetches.mockRestore();
+    expect(error.code).toBe("ERR_INVALID_PROXY_URL");
+    expect(error.message).toStartWith("The notification proxy must be a URL");
+    expect(Bun.inspect(error)).not.toMatch(/operator|word@/);
 });

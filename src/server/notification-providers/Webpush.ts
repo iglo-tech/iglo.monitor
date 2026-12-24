@@ -1,6 +1,7 @@
 // @ts-nocheck
 
 import NotificationProvider from "@/server/notification-providers/notification-provider";
+import { defaultTimeout, parseProxy } from "@/server/http-client";
 import webpush from "web-push";
 
 class Webpush extends NotificationProvider {
@@ -23,12 +24,22 @@ class Webpush extends NotificationProvider {
                 body: msg,
             });
 
-            await webpush.sendNotification(notification.subscription, data);
+            const { proxy } = this.getAxiosConfigWithProxy();
+            await webpush.sendNotification(notification.subscription, data, {
+                timeout: defaultTimeout(),
+                ...(proxy && { proxy: this.proxyOptions(proxy) }),
+            });
 
             return okMsg;
         } catch (error) {
             this.throwGeneralAxiosError(error);
         }
+    }
+
+    /** Without `href`, which the library writes with the login into its debug output. */
+    proxyOptions(proxy) {
+        const { protocol, host, hostname, port, username, password } = parseProxy(proxy);
+        return { protocol, host, hostname, port, username, password };
     }
 }
 
