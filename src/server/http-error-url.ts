@@ -1,8 +1,9 @@
-const HTTP_URL = /https?:\/\/[^\s"<>]+/gi;
-const URL_PARTS = /^(https?:\/\/)([^/?#\\]+)([^?#]*)/i;
+const HTTP_URL = /(?:https?|wss?):\/\/[^\s"<>]+/gi;
+const URL_PARTS = /^((?:https?|wss?):\/\/)([^/?#\\]+)([^?#]*)/i;
 const HOST_AND_PORT = /^(?:\[[\da-f:.]+\]|[^:[\]]+)(?::\d+)?$/i;
 const TRAILING_PUNCTUATION = "),.:;!'`\\";
 const MALFORMED_URL = "[malformed URL]";
+const HIDDEN_LOGIN = "[hidden]";
 
 function redactHttpUrls(text: string, keepPath: boolean): string {
     return text.replaceAll(HTTP_URL, (candidate) => {
@@ -10,7 +11,7 @@ function redactHttpUrls(text: string, keepPath: boolean): string {
         while (end > 0 && TRAILING_PUNCTUATION.includes(candidate[end - 1])) {
             end--;
         }
-        if (/^https?:\/\/$/i.test(candidate)) {
+        if (/^(?:https?|wss?):\/\/$/i.test(candidate)) {
             return candidate;
         }
         const parts = URL_PARTS.exec(candidate.slice(0, end));
@@ -22,7 +23,8 @@ function redactHttpUrls(text: string, keepPath: boolean): string {
         if (!HOST_AND_PORT.test(hostAndPort)) {
             return MALFORMED_URL;
         }
-        return scheme + hostAndPort + (keepPath ? path : "") + candidate.slice(end);
+        const marker = authority === `${HIDDEN_LOGIN}@${hostAndPort}` ? `${HIDDEN_LOGIN}@` : "";
+        return scheme + marker + hostAndPort + (keepPath ? path : "") + candidate.slice(end);
     });
 }
 
@@ -97,35 +99,19 @@ export function redactHttpErrorUrls(error: Error, keepPath: boolean): Error {
     }
 }
 
-/** An address in quotes, which can have spaces in it, or up to the next space. */
-const ADDRESS = /(?<=(["'`]))([a-z][a-z\d+.-]{0,30}):\/\/((?:\\.|[^\n\\])*?)\1|([a-z][a-z\d+.-]{0,30}):\/\/(\S*)/gi;
-const WEB_SCHEME = /^(?:https?|wss?)$/i;
-const HIDDEN_LOGIN = "[hidden]";
-const PLAIN_HOST = /^(?:\[[^\]]*\]|[^:@]*)(?::\d*)?$/;
+/** Every address in a word loses what is before the last "@" of the word, because a login can have any character in it. */
+const withoutLogins = (text: string) =>
+    text.replaceAll(/\S+/g, (word) => {
+        const start = word.indexOf("://") + 3;
+        const end = word.lastIndexOf("@");
+        if (start === 2 || end < start) {
+            return word;
+        }
+        const login = word.slice(start, end);
+        // The marker shows that the host can be missing too.
+        const isMarked = login === HIDDEN_LOGIN || /[/?#]/.test(login);
+        return word.slice(0, start) + (isMarked ? `${HIDDEN_LOGIN}@` : "") + word.slice(end + 1);
+    });
 
-function withoutLogin(scheme: string, address: string) {
-    const end = address.search(/[/?#]/);
-    const authority = end === -1 ? address : address.slice(0, end);
-    // A page often has an "@" in its path.
-    const isInAuthority = WEB_SCHEME.test(scheme) && (authority.includes("@") || PLAIN_HOST.test(authority));
-    const at = (isInAuthority ? authority : address).lastIndexOf("@");
-    // What is cut can also have the host in it, if the login has special characters that are not encoded.
-    return at > authority.length || address.slice(0, at) === HIDDEN_LOGIN
-        ? HIDDEN_LOGIN + address.slice(at)
-        : address.slice(at + 1);
-}
-
-/** A text for the log: no address in it has a login, and no HTTP address has a query or a fragment. */
-export function redactAddresses(text: string): string {
-    if (!text.includes("://")) {
-        return text;
-    }
-    const withoutLogins = text.replaceAll(
-        ADDRESS,
-        (_match, quote: string | undefined, quotedScheme: string, quoted: string, scheme: string, address: string) =>
-            quote === undefined
-                ? `${scheme}://${withoutLogin(scheme, address)}`
-                : `${quotedScheme}://${withoutLogin(quotedScheme, quoted)}${quote}`
-    );
-    return redactHttpUrls(withoutLogins, true);
-}
+/** A text for the log: no address in it has a login, and no HTTP or WebSocket address has a query or a fragment. */
+export const redactAddresses = (text: string): string => redactHttpUrls(withoutLogins(text), true);

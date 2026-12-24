@@ -151,12 +151,16 @@ const redacted: Array<[string, string]> = [
     ["redis://:pass@cache.test", "redis://cache.test"],
     ["mongodb+srv://user:pass@one.test,two.test/app", "mongodb+srv://one.test,two.test/app"],
     ["AMQP://token@queue.test,", "AMQP://queue.test,"],
-    ["wss://user:pass@socket.test/@room?id=1", "wss://socket.test/@room?id=1"],
-    ["https://user:pass@page.test/@name?key=1#part.", "https://page.test/@name."],
+    ["wss://user:pass@socket.test/@room?id=1", "wss://[hidden]@room"],
+    ["ws://socket.test:81/room?token=1#part", "ws://socket.test:81/room"],
+    ["http://user:12#x@page.test/list", "http://[hidden]@page.test/list"],
+    ["https://user:pass@page.test/@name?key=1#part.", "https://[hidden]@name."],
     ["[postgres://user:p@ss:w@db.test]", "[postgres://db.test]"],
-    ['"postgres://user:my pass@db.test/app" is not valid', '"postgres://db.test/app" is not valid'],
-    ['{"a":"redis://u:p@one.test","b":"redis://u:p@two.test"}', '{"a":"redis://one.test","b":"redis://two.test"}'],
-    // The driver and we cannot tell where such a login ends.
+    ["'postgres://user:it's@db.test/app' is not valid", "'postgres://db.test/app' is not valid"],
+    ["https://one.test/path,postgres://user:pass@db.test/app", "https://[hidden]@db.test/app"],
+    ["postgres://user:a://b@db.test/app", "postgres://[hidden]@db.test/app"],
+    ["https://user:1/2?3@page.test/list", "https://[hidden]@page.test/list"],
+    ['{"a":"redis://u:p@one.test","b":"redis://u:p@two.test"}', '{"a":"redis://[hidden]@two.test"}'],
     ["postgres://user:p/a?s#s@db.test/app", "postgres://[hidden]@db.test/app"],
 ];
 test.each(redacted)("a log entry has %p as %p, and it stays like that", (text, expected) => {
@@ -169,6 +173,7 @@ test.each([
     "Connection to redis://cache.test:6379 failed, ask admin@mail.test",
     "The proxy refused the connection (HTTP 407)",
     "Unexpected answer: [hidden]",
+    "It must have the form mongodb://host:port/database, with user:password@ before the host for a login",
     "http://[::1]:8080/path and [malformed URL]",
 ])("a log entry keeps %p", (text) => {
     expect(redactAddresses(text)).toBe(text);

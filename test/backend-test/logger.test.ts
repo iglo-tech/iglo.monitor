@@ -104,9 +104,43 @@ test.each(["", "json"])(
         expect(text).toContain("Cannot open postgres://db.test/app");
         expect(text).toContain("Unexpected answer: [hidden], try again");
         expect(text).toContain("Our own words");
-        expect(text).toContain("See https://page.test/@name/list for more");
+        expect(text).toContain("See https://[hidden]@name/list for more");
     }
 );
+
+describe.each(["", "json"])("format %p", (format) => {
+    const print = async (scenario: string) => {
+        const { exitCode, stdout, stderr } = await run(scenario, { IGLO_MONITOR_LOG_FORMAT: format });
+        expect(exitCode).toBe(0);
+        return stdout + stderr;
+    };
+
+    test("an inserted text cannot add a place to the stack of a check error", async () => {
+        const text = await print("forgedPlaces");
+
+        expect(text).toContain("Unexpected answer: [hidden]");
+        expect(text).toContain("logger-process.ts:");
+        expect(text).not.toContain("fixture-");
+    });
+
+    test("of a cause that is not an error only the type is printed", async () => {
+        const text = await print("otherCauses");
+
+        expect(text).toContain("[cause]: [object]");
+        expect(text).toContain("[cause]: [string]");
+        expect(text).not.toContain("fixture-");
+    });
+
+    test("a value that cannot be printed does not stop the logger", async () => {
+        const text = await print("hostileValues");
+
+        expect(text.match(/value \d/g)?.join()).toBe("value 0,value 1,value 2,value 3,value 4,value 5,value 6,value 7");
+        expect(text).not.toContain("fixture-");
+        expect(text).toContain("the end");
+        expect(text).toContain("c990");
+        expect(text).not.toContain("c980");
+    });
+});
 
 test.each(["", "json"])("the list cannot hide an unexpected error, format %p", async (format) => {
     const env = { IGLO_MONITOR_LOG_FORMAT: format, IGLO_MONITOR_HIDE_LOG: "error_server" };
@@ -127,6 +161,19 @@ describe("JSON format", () => {
         ]);
     });
 
+    test("cleans each value on its own, so a line keeps all its fields", async () => {
+        const { stdout } = await run("fields", { IGLO_MONITOR_LOG_FORMAT: "json" });
+        const line = JSON.parse(stdout);
+        const [, fields = ""] = /^See https:\/\/page\.test\/list (\{.*\}) or ask@mail\.test$/.exec(line.msg) ?? [];
+
+        expect(line).toMatchObject({ module: "SERVER", level: "info" });
+        expect(JSON.parse(fields)).toEqual({
+            url: "postgres://db.test/app",
+            page: "https://page.test/a",
+            mail: "me@mail.test",
+        });
+    });
+
     test("prints values as JSON, or as text when that is not possible", async () => {
         const { stdout } = await run("values", { IGLO_MONITOR_LOG_FORMAT: "json" });
         const [values] = hideTime(stdout).trim().split("\n");
@@ -145,7 +192,7 @@ describe("JSON format", () => {
         expect(rest).toEqual([]);
         expect(sqlite).toContain("no such table: missing");
         expect(nested).toMatch(
-            /^Cannot save: Error: outer\n {4}at [^]*\n\[cause\]: Error: middle\n {4}at [^]*\n\[cause\]: inner$/
+            /^Cannot save: Error: outer\n {4}at [^]*\n\[cause\]: Error: middle\n {4}at [^]*\n\[cause\]: \[string\]$/
         );
         expect(aggregate).toMatch(/^AggregateError: both\n[^]*\[cause\]: Error: one\n[^]*\[cause\]: Error: two\n/);
         expect(inObject).toContain(String.raw`{"error":"Error: in an object\n`);
@@ -173,13 +220,15 @@ describe("IGLO_MONITOR_HIDE_LOG", () => {
     test.each(["", "json"])("names what it ignores in one warning and hides the rest, format %p", async (format) => {
         const { exitCode, stdout, stderr } = await run("modules", {
             IGLO_MONITOR_LOG_FORMAT: format,
-            IGLO_MONITOR_HIDE_LOG: "db,Trace_server,,info_db,constructor_db,__proto__,warn_db",
+            IGLO_MONITOR_HIDE_LOG: "db,Trace_server,,info_db,constructor_db,__proto__,info_,warn_db,warn_server",
         });
         const text = stdout + stderr;
 
         expect(exitCode).toBe(0);
         expect(text.match(/IGLO_MONITOR_HIDE_LOG.*/g)).toEqual([
-            expect.stringContaining("IGLO_MONITOR_HIDE_LOG: ignored db, Trace_server, constructor_db, __proto__. "),
+            expect.stringContaining(
+                "IGLO_MONITOR_HIDE_LOG: ignored db, Trace_server, constructor_db, __proto__, info_. "
+            ),
         ]);
         expect(text).toContain("info server");
         expect(text).not.toMatch(/info db|info DB|warn db/);

@@ -1,4 +1,3 @@
-import { inspect } from "node:util";
 import dayjs from "dayjs";
 import { CheckError } from "@/server/connection-error";
 import { redactAddresses } from "@/server/http-error-url";
@@ -28,6 +27,8 @@ export interface LogSettings {
     readonly printTimings: boolean;
 }
 
+const MAX_CAUSE_DEPTH = 10;
+
 const isLevel = (text: string): text is LogLevel => Object.hasOwn(LEVEL_COLORS, text);
 
 /** `IGLO_MONITOR_HIDE_LOG` is a list such as `info_db,debug_monitor`. */
@@ -36,8 +37,9 @@ function readHideList(list: string) {
     const ignored: Array<string> = [];
     for (const entry of list.split(",").map((part) => part.trim())) {
         const [level = "", ...module] = entry.toLowerCase().split("_");
-        if (isLevel(level) && module.length > 0) {
-            hidden[level].push(module.join("_"));
+        const name = module.join("_");
+        if (isLevel(level) && name !== "") {
+            hidden[level].push(name);
         } else if (entry !== "") {
             ignored.push(entry);
         }
@@ -61,37 +63,79 @@ function stackOf(error: Error) {
     return stack.includes(message) && stack !== "" ? stack : `${name}: ${message}\n${stack}`.trimEnd();
 }
 
-/** An error with its causes and, for an `AggregateError`, its errors. */
-function withCauses(error: Error) {
-    const related = new Set<unknown>([error]);
-    for (const item of related) {
-        if (item instanceof Error) {
-            const errors: Array<unknown> = item instanceof AggregateError ? item.errors : [];
-            for (const cause of [item.cause, ...errors].filter((value) => value !== undefined && value !== null)) {
-                related.add(cause);
-            }
-        }
+/** Only own data: a getter can throw, or return something new every time. */
+// oxlint-disable-next-line quality/no-unknown-returns -- A cause can be anything. The callers check its type.
+const dataOf = (error: Error, key: string): unknown => Object.getOwnPropertyDescriptor(error, key)?.value;
+
+function causesOf(error: Error) {
+    const causes = [dataOf(error, "cause")];
+    const errors = error instanceof AggregateError ? dataOf(error, "errors") : null;
+    if (Array.isArray(errors)) {
+        const items: Array<unknown> = errors;
+        causes.push(...items);
     }
-    return Array.from(related);
+    return causes.filter((value) => value !== undefined && value !== null);
 }
 
-/** The stacks of an error and its causes. Other fields are left out. */
+/** An error with its causes and, for an `AggregateError`, its errors. */
+function withCauses(error: Error) {
+    const found = new Set<unknown>([error]);
+    let level: Array<unknown> = [error];
+    for (let depth = 0; depth < MAX_CAUSE_DEPTH && level.length > 0; depth++) {
+        const causes = new Set(level.flatMap((item) => (item instanceof Error ? causesOf(item) : [])));
+        level = Array.from(causes).filter((item) => !found.has(item));
+        for (const item of level) {
+            found.add(item);
+        }
+    }
+    return { items: Array.from(found), isComplete: level.length === 0 };
+}
+
+/** The stacks of an error and its causes. Other fields are left out, and of a cause that is no error all but its type. */
 const errorToText = (error: Error) =>
     withCauses(error)
-        .map((item) => (item instanceof Error ? stackOf(item) : toText(item)))
+        .items.map((item) => (item instanceof Error ? stackOf(item) : `[${typeof item}]`))
         .join("\n[cause]: ");
 
+const UNPRINTABLE = "[a value that cannot be printed]";
+
+function toFallback(value: unknown) {
+    try {
+        // The text of an error can be the raw message of a `CheckError`.
+        return value instanceof Error ? UNPRINTABLE : String(value);
+    } catch {
+        return UNPRINTABLE;
+    }
+}
+
+/** The text of a value for the JSON format. Each text in it is cleaned on its own, so that no field gets lost. */
 function toText(value: unknown): string {
     if (typeof value === "string") {
-        return value;
+        return redactAddresses(value);
     }
     try {
         return value instanceof Error
-            ? errorToText(value)
-            : JSON.stringify(value, (_key, item: unknown) => (item instanceof Error ? errorToText(item) : item));
+            ? redactAddresses(errorToText(value))
+            : JSON.stringify(value, (_key, item: unknown) =>
+                  item instanceof Error || typeof item === "string" ? toText(item) : item
+              );
     } catch {
-        return String(value);
+        return redactAddresses(toFallback(value));
     }
+}
+
+/** Bun prints all of a cause, also the raw message of a `CheckError`, and it calls getters. */
+function canBunPrint(error: Error) {
+    const { items, isComplete } = withCauses(error);
+    return (
+        isComplete &&
+        items.every(
+            (item) =>
+                item instanceof Error &&
+                !(item instanceof CheckError) &&
+                ["cause", "errors"].every((key) => !(key in item) || dataOf(item, key) !== undefined)
+        )
+    );
 }
 
 /** What the console gets in the text format. An object looks as the console itself prints it. */
@@ -99,10 +143,15 @@ function toPrinted(value: unknown) {
     if (typeof value !== "object" || value === null) {
         return typeof value === "string" ? redactAddresses(value) : value;
     }
-    // Bun prints the raw message of a `CheckError` that is a cause.
-    const print =
-        value instanceof Error && withCauses(value).some((item) => item instanceof CheckError) ? inspect : Bun.inspect;
-    return redactAddresses(print(value, { colors: Bun.enableANSIColors }));
+    try {
+        return redactAddresses(
+            value instanceof Error && !canBunPrint(value)
+                ? errorToText(value)
+                : Bun.inspect(value, { colors: Bun.enableANSIColors })
+        );
+    } catch {
+        return redactAddresses(toFallback(value));
+    }
 }
 
 export function makeWriteLog({ showDebug, isJson, hidden }: LogSettings): WriteLog {
@@ -116,7 +165,7 @@ export function makeWriteLog({ showDebug, isJson, hidden }: LogSettings): WriteL
 
         if (isJson) {
             // oxlint-disable-next-line no-console -- The logger prints here.
-            console.log(JSON.stringify({ time, module, level, msg: redactAddresses(parts.map(toText).join(" ")) }));
+            console.log(JSON.stringify({ time, module, level, msg: parts.map(toText).join(" ") }));
             return;
         }
         console[level](
@@ -147,8 +196,9 @@ if (logSettings.hasHideList) {
     log.debug("server", logSettings.hidden);
 }
 if (logSettings.ignored.length > 0) {
-    log.warn(
+    writeAlways(
         "server",
+        "warn",
         `IGLO_MONITOR_HIDE_LOG: ignored ${logSettings.ignored.join(", ")}. An entry is info, warn, error or debug, then _ and a module, such as info_db.`
     );
 }

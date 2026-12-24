@@ -25,6 +25,10 @@ const fixture = (name: string) => ["fixture", name].join("-");
 const cyclic: Array<unknown> = [];
 cyclic.push(cyclic, "cyclic");
 
+const fail = () => {
+    throw new Error("must not be called");
+};
+
 const scenarios = {
     levels() {
         log.info("server", "one", { two: 2 });
@@ -67,6 +71,43 @@ const scenarios = {
         log.error("server", Object.assign(new Error("invalid"), { input: address }));
         log.error("server", answer, new CheckError("Our own words"));
         log.info("server", `See https://page.test/@name/list?token=${fixture("query")}#${fixture("part")} for more`);
+    },
+    fields() {
+        const url = `postgres://user:${fixture("login")}@db.test/app`;
+        log.info(
+            "server",
+            "See https://page.test/list",
+            { url, page: "https://page.test/a?b=1", mail: "me@mail.test" },
+            "or ask@mail.test"
+        );
+    },
+    forgedPlaces() {
+        log.error("server", checkError`Unexpected answer: ${`one\n    at ${fixture("place")} (x.ts:1:1)\ntwo`}`);
+    },
+    otherCauses() {
+        log.error("server", new Error("an object", { cause: { password: fixture("password") } }));
+        log.error("server", new AggregateError([fixture("text")], "a text"));
+    },
+    hostileValues() {
+        const endless = (): Error => Object.defineProperty(new Error("endless"), "cause", { get: endless });
+        const chain = Array.from({ length: 1000 }).reduce<Error>(
+            (cause, _, n) => new Error(`c${n}`, { cause }),
+            endless()
+        );
+        const values = [
+            Object.defineProperty(new Error("getter"), "cause", { get: fail }),
+            endless(),
+            chain,
+            { toJSON: fail, toString: fail, [Symbol.toPrimitive]: fail },
+            Object.defineProperty(new Error("no message"), "message", { get: fail }),
+            Object.defineProperty(checkError`Answer: ${fixture("answer")}`, "stack", { get: fail }),
+            Object.defineProperty(new AggregateError([], "no list"), "errors", { value: null }),
+            new Proxy({}, { get: fail, getPrototypeOf: fail, ownKeys: fail }),
+        ];
+        for (const [index, value] of values.entries()) {
+            log.error("server", `value ${index}`, value);
+        }
+        log.error("server", "the end");
     },
     unexpected() {
         writeAlways("server", "error", new Error("nobody expected this"));

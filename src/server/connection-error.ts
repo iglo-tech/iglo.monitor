@@ -89,7 +89,11 @@ export class CheckError extends Error {
 
     /** The stack with our own words only. */
     get logText() {
-        const places = /\n {4}at [^]*$/.exec(this.stack ?? "")?.[0] ?? "";
+        const { message, stack = "" } = this;
+        // The message can have lines in it that look like a place, so the places start after the whole message.
+        const header = `: ${message}\n`;
+        const start = stack.indexOf(header);
+        const places = start === -1 ? "" : stack.slice(start + header.length - 1);
         return `${this.name}: ${this.#texts.join(HIDDEN)}${places}`;
     }
 
