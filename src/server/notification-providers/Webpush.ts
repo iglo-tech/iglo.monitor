@@ -23,7 +23,7 @@ class Webpush extends NotificationProvider {
                 body: msg,
             });
 
-            await webpush.sendNotification(notification.subscription, data);
+            await webpush.sendNotification(notification.subscription, data, this.getAxiosConfigWithProxy());
 
             return okMsg;
         } catch (error) {

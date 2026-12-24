@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { createECDH, randomBytes } from "node:crypto";
 import { ContractServer } from "./harness";
 import type { Client } from "./harness";
 import { OutboundStub } from "./outbound-stub";
@@ -50,5 +51,24 @@ describe.each([
 
     test("gets the requests of every provider", async () => {
         expect(await sentDirectly(server, client, [...httpProviders.keys()])).toEqual([]);
+    });
+
+    test("gets the messages of Web push", async () => {
+        await client.request("getWebpushVapidPublicKey");
+        const browser = createECDH("prime256v1");
+        const subscription = {
+            endpoint: "https://push.test/subscription",
+            keys: {
+                p256dh: browser.generateKeys("base64url"),
+                auth: randomBytes(16).toString("base64url"),
+            },
+        };
+        notificationProxy.requests.length = 0;
+        server.outbound.requests.length = 0;
+        notificationProxy.respond = () => new Response("", { status: 201 });
+        const message = { name: "Contract", type: "Webpush", subscription };
+        expect(await client.request("testNotification", message)).toEqual({ ok: true, msg: "Sent Successfully." });
+        expect(notificationProxy.requests).toMatchObject([{ method: "POST", url: subscription.endpoint }]);
+        expect(server.outbound.requests).toEqual([]);
     });
 });
