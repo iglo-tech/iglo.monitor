@@ -149,6 +149,19 @@ export class PrivateText {
         this.addSetting(host, "", true);
         for (const [part] of host.startsWith("[") ? [] : decode(host).matchAll(/[^\s,:]+/g)) {
             this.#words.add(part.toLowerCase());
+            // An error names a number as the IPv4 address that it stands for.
+            const address = URL.parse(`http://${part}`)?.hostname ?? "";
+            if (/^\d+(?:\.\d+){3}$/.test(address)) {
+                this.#words.add(address);
+            }
+        }
+    }
+
+    /** A value of two or three characters. With a letter and a digit it is hardly ever a word of a message. */
+    addShortValue(text: string) {
+        const value = withoutSpaces(decode(text));
+        if (value.length >= 2 && value.length < MIN_LENGTH && isMixed(value)) {
+            this.#words.add(value.toLowerCase());
         }
     }
 

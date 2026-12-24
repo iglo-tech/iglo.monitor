@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { createDataDirectory, startServer } from "@/../test/integration-test/server-process";
 
 const addresses = ["postgres", "redis", "mongodb"].flatMap((type) =>
-    ["#", "/", "?"].map((sign) => ({ type, address: `${type}://shop:Walrus@Quokka99${sign}x4@127.0.0.1:1/0` }))
+    ["#", "/", "?"].map((sign) => ({ type, address: `${type}://shop:Walrus@Quokka99.invalid${sign}x4@127.0.0.1:1/0` }))
 );
 
 test("no part of a password is in the heartbeat, the notification or the log of a database monitor", async () => {
@@ -41,12 +41,17 @@ test("no part of a password is in the heartbeat, the notification or the log of 
     await using server = startServer(directory, { env: { NODE_ENV: "development" } });
     await server.listening();
     await allArrived.promise;
+    const lines = () => server.output.text.match(/Failing: [^\n]*\n/g) ?? [];
+    const deadline = Date.now() + 15_000;
+    while (lines().length < addresses.length && Date.now() < deadline) {
+        await Bun.sleep(20);
+    }
 
     const stored = new Database(databasePath, { readonly: true });
     const heartbeats = stored.query<{ status: number; msg: string }, []>("SELECT status, msg FROM heartbeat").all();
     stored.close();
     expect(heartbeats).toHaveLength(addresses.length);
-    expect(server.output.text.match(/Failing: /g)).toHaveLength(addresses.length);
+    expect(lines()).toHaveLength(addresses.length);
     for (const { status, msg } of heartbeats) {
         expect(status).toBe(0);
         expect(msg).not.toBe("");

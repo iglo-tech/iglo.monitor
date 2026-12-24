@@ -80,7 +80,7 @@ const migrateNotificationResendIntervals = Effect.gen(function* () {
             continue;
         }
 
-        const config = yield* Effect.orElseSucceed(decodeJson(notification.config), () => null);
+        const config: unknown = yield* Effect.orElseSucceed(decodeJson(notification.config), () => null);
         if (!Predicate.isObject(config) || "resendInterval" in config || "resend_interval" in config) {
             continue;
         }
