@@ -1,5 +1,7 @@
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import { describeDeliveryError } from "@/server/notification-error";
+import * as Exit from "effect/Exit";
+import { DeliveryError, describeDeliveryError } from "@/server/notification-error";
 import type { HeartbeatDetails, MonitorDetails } from "@/server/notifications/message";
 import { Notifications } from "@/server/notifications/notifications";
 import type { Provider } from "@/server/notifications/provider";
@@ -24,7 +26,7 @@ type LegacyProvider = new (settings: Settings) => { readonly name: string; reado
 type Loader = () => Promise<{ readonly default: LegacyProvider | Provider }>;
 type LoadedProvider = { readonly name: string; readonly send: Send };
 /** The part of the runtime of the server that sends a message. */
-type Runtime = { runPromise<A, E>(effect: Effect.Effect<A, E, Notifications>): Promise<A> };
+type Runtime = { runPromiseExit<A, E>(effect: Effect.Effect<A, E, Notifications>): Promise<Exit.Exit<A, E>> };
 
 // IMPORTANT: every provider must use a static import() path.
 // Template-string dynamic imports cannot be resolved by bun build --compile,
@@ -176,16 +178,22 @@ class NotificationProviderRegistry {
     }
 
     #sendWith(provider: Provider): Send {
-        return (notification, text, monitor = null, heartbeat = null) => {
+        return async (notification, text, monitor = null, heartbeat = null) => {
             if (!this.runtime) {
-                return Promise.reject(new Error("The notification provider registry has no runtime"));
+                throw new Error("The notification provider registry has no runtime");
             }
-            return this.runtime.runPromise(
+            const exit = await this.runtime.runPromiseExit(
                 Notifications.use((service) => service.send(provider, notification, { text, monitor, heartbeat })).pipe(
                     // The cause has the details for `describeDeliveryError`.
                     Effect.mapError(({ cause }) => cause)
                 )
             );
+            if (Exit.isSuccess(exit)) {
+                return exit.value;
+            }
+            throw Cause.hasInterruptsOnly(exit.cause)
+                ? new DeliveryError("The server stopped before the message was delivered")
+                : Cause.squash(exit.cause);
         };
     }
 
