@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { defaultAppConfig } from "@/../test/app-config";
-import type Maintenance from "@/server/model/maintenance";
+import Maintenance from "@/server/model/maintenance";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { dataPathsIn } from "@/server/services/data-directory";
 import { makeRepositories } from "@/../test/repositories";
@@ -512,6 +512,47 @@ test(
     TIME_LIMIT
 );
 
+test(
+    "a start that the job stores while an edit is about to be written survives the edit",
+    async () => {
+        setSystemTime(new Date("2027-01-19T22:30:00Z"));
+        // Its window opened at 22:00, and the edited one opened before that.
+        const evening = { ...maintenance, strategy: "recurring-interval", timezoneOption: "UTC" };
+        await request("addMaintenance", { ...evening, timeRange: [time(22), time(23)] });
+        const newer = "2027-01-19 22:29:59";
+        const repository = await repositories.runPromise(MaintenanceRepository);
+        const write = spyOn(repository, "change").mockImplementationOnce((id, values, monitorIDs) => {
+            maintenances()[0].last_start_date = newer;
+            return Effect.andThen(
+                repository.saveStart(id, { last_start_date: newer }),
+                repository.change(id, values, monitorIDs)
+            );
+        });
+        const edited = { ...evening, id: 1, title: "Edited", timeRange: [time(10), time(11)] };
+        expect(await request("editMaintenance", edited)).toMatchObject({ ok: true });
+        expect(write).toHaveBeenCalled();
+        expect(await stored()).toMatchObject([{ title: "Edited", last_start_date: newer }]);
+        expect(maintenances()[0]).toMatchObject({ title: "Edited", last_start_date: newer });
+    },
+    TIME_LIMIT
+);
+
+test(
+    "the jobs of a refused edit do not run",
+    async () => {
+        await request("addMaintenance", { ...maintenance, strategy: "manual" });
+        const before = await stored();
+        await refuseCommit();
+        const everySecond = { ...maintenance, strategy: "cron", cron: "* * * * * *", durationMinutes: 1 };
+        expect(await request("editMaintenance", { ...everySecond, id: 1, title: "Refused" })).toMatchObject({
+            ok: false,
+        });
+        await Bun.sleep(1200);
+        expect(await stored()).toEqual(before);
+    },
+    TIME_LIMIT
+);
+
 test("a stored pattern that is refused names its reason in the list, and the other maintenances start", async () => {
     for (const [id, title, cron] of [
         [1, "Refused", "0 3 5L * *"],
@@ -600,11 +641,22 @@ describe("a new timezone of the server", () => {
         expect(await nextStarts()).toEqual(["05:00", "05:00", "05:00"]);
     });
 
-    test("does not miss a maintenance that started before the change and is listed after it", async () => {
+    // An add starts the maintenance twice: once to check it, and once with its ID.
+    test.each([1, 2])("does not miss a maintenance whose start %i came before the change", async (start) => {
+        let starts = 0;
+        const { stop } = Maintenance.prototype;
+        // Every start stops the earlier jobs first, and the check also stops its own.
+        using _stops = spyOn(Maintenance.prototype, "stop").mockImplementation(function count(this: Maintenance) {
+            starts++;
+            stop.call(this);
+        });
         let change: Promise<void> | undefined;
         server.getTimezone = async () => {
             if (change !== undefined) {
                 return "Asia/Kolkata";
+            }
+            if (starts < 2 * start - 1) {
+                return "Asia/Tokyo";
             }
             change = server.setTimezone("Asia/Kolkata");
             await change;

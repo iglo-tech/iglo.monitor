@@ -37,9 +37,9 @@ const refuse = (statement: string) =>
     database.store.exec(`CREATE TRIGGER refuse BEFORE ${statement} BEGIN SELECT RAISE(ABORT, 'refused'); END`);
 
 test("a new maintenance keeps the defaults of the columns that it does not name", async () => {
-    const id = await runtime.runPromise(repository().add({ ...window, cron: undefined }, [2, 1]));
+    const id = await runtime.runPromise(repository().add({ ...window, weekdays: undefined }, [2, 1]));
     expect(await rows()).toEqual([
-        expect.objectContaining({ id, title: "Window", active: 1, weekdays: "[]", days_of_month: "[]", cron: null }),
+        expect.objectContaining({ id, title: "Window", active: 1, weekdays: null, days_of_month: "[]" }),
     ]);
     expect(await links()).toEqual([
         { maintenance_id: id, monitor_id: 2 },
