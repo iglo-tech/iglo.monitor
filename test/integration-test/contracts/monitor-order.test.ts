@@ -344,6 +344,8 @@ test("a deleted monitor does not come back into the list with a change before th
 test("a delete of a group with its monitors spares those that an edit before it has moved out", async () => {
     statuses["/failing"] = 500;
     const group = await add("", { type: "group", name: "Group" });
+    // A late one would already find the child down. The resume below would then wait for the alert that is held.
+    await until(() => stored(group).length > 0, "the first check of the group");
     const child = await add("/failing", { parent: group, notificationIDList: {} });
     await until(() => stored(child).length > 0, "the first check of the child");
     const release = hold("/hook");

@@ -312,8 +312,6 @@ test("a paused group puts its monitors to sleep, and a resumed one wakes them af
             calls = [];
             delays = [];
             yield* lifecycle.refresh([2, 3, 4]);
-            // Again before they are awake, which must not start them twice.
-            yield* lifecycle.refresh([2, 3, 4]);
             const pausing = yield* fork(lifecycle.pause(user, 3));
             yield* settle;
             expect(calls).toEqual(["stop 2", "stop 3", "start 3", "stop 3"]);
@@ -437,16 +435,43 @@ test("a change is announced before the next one of the monitor begins", () =>
             yield* add(1);
             for (const change of [lifecycle.start, lifecycle.pause]) {
                 calls = [];
-                const announce = Effect.andThen(
-                    settle,
-                    Effect.sync(() => calls.push("announced"))
-                );
-                const changing = yield* fork(change(user, 1, Effect.asVoid(announce)));
+                const sending = yield* Deferred.make<void>();
+                const sent = yield* Deferred.make<void>();
+                const announce = Effect.gen(function* () {
+                    yield* Deferred.succeed(sending, undefined);
+                    yield* Deferred.await(sent);
+                    calls.push("announced");
+                });
+                const changing = yield* fork(change(user, 1, announce));
+                yield* Deferred.await(sending);
                 const next = yield* fork(lifecycle.change(user, 1, () => Effect.sync(() => calls.push("next change"))));
+                yield* settle;
+                yield* Deferred.succeed(sent, undefined);
                 yield* Fiber.join(changing);
                 yield* Fiber.join(next);
                 expect(calls.slice(-2)).toEqual(["announced", "next change"]);
             }
+        })
+    ));
+
+test("a monitor that was woken up twice behind another change starts once", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1, { type: "group", active: 0 });
+            yield* add(2, { parent: 1 });
+            yield* lifecycle.start(user, 2);
+            yield* lifecycle.refresh([2]);
+            const end = yield* Deferred.make<void>();
+            const changing = yield* fork(lifecycle.change(user, 2, () => Deferred.await(end)));
+            yield* settle;
+            yield* setActive(1, 1);
+            calls = [];
+            yield* lifecycle.refresh([2]);
+            yield* lifecycle.refresh([2]);
+            yield* Deferred.succeed(end, undefined);
+            yield* Fiber.join(changing);
+            yield* settle;
+            expect(calls).toEqual(["stop 2", "start 2"]);
         })
     ));
 
