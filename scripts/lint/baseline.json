@@ -9,10 +9,6 @@
             "test/backend-test/domain.test.ts"
         ]
     },
-    "array-callback-return": {
-        "reason": "temporary: the SMSIR provider never returns its send requests; fixing it changes delivery behaviour (#239)",
-        "files": ["src/server/notification-providers/smsir.ts"]
-    },
     "eqeqeq": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
         "files": [
@@ -583,7 +579,6 @@
             "src/server/assets/push-examples/typescript-fetch/index.ts",
             "src/server/check-version.ts",
             "src/server/model/monitor.ts",
-            "src/server/notification-providers/smsir.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/integration-test/monitor-null-json-fields.test.ts",
             "test/integration-test/upgraded-heartbeat-response.test.ts"
