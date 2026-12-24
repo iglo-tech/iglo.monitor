@@ -19,12 +19,15 @@ import { ErrorLog } from "@/server/services/error-log";
 import { HeartbeatCache } from "@/server/services/heartbeat-cache";
 import { KumaDatabase } from "@/server/services/kuma-database";
 import { layerLogging } from "@/server/services/logging";
+import { MonitorLifecycle } from "@/server/services/monitor-lifecycle";
+import { MonitorRunner } from "@/server/services/monitor-runner";
 import { SettingsStore } from "@/server/services/settings-store";
 import { recordStartFailure } from "@/server/start-failure";
 
 interface LegacyInstances {
     store: Parameters<typeof KumaDatabase.layerFromStore>[0];
     heartbeatData: Parameters<typeof HeartbeatCache.layerFromDataPlane>[0];
+    monitors: Parameters<typeof MonitorRunner.layerFromModels>[0];
 }
 
 /** The tables of `kuma.db` that have left the models. */
@@ -42,7 +45,11 @@ export const repositories = Layer.mergeAll(
  * process and the instances that are not rewritten yet; a rewrite replaces its `layerFrom...` line with a
  * real layer.
  */
-export function makeAppRuntime(args: Arguments, { store, heartbeatData }: LegacyInstances) {
+export function makeAppRuntime(args: Arguments, { store, heartbeatData, monitors }: LegacyInstances) {
+    const interop = Layer.merge(
+        HeartbeatCache.layerFromDataPlane(heartbeatData),
+        MonitorRunner.layerFromModels(monitors)
+    );
     const foundation = Layer.mergeAll(ErrorLog.layer, DatabaseMaintenance.layer, DatabaseTemplate.layer).pipe(
         Layer.provideMerge(DataDirectory.layer),
         Layer.provideMerge(AppConfig.layerFromArgs(args)),
@@ -55,8 +62,12 @@ export function makeAppRuntime(args: Arguments, { store, heartbeatData }: Legacy
         recordStartFailure
     );
     return ManagedRuntime.make(
-        Layer.mergeAll(DataRetention.layer, Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer))).pipe(
-            Layer.provide(HeartbeatCache.layerFromDataPlane(heartbeatData)),
+        Layer.mergeAll(
+            DataRetention.layer,
+            MonitorLifecycle.layer,
+            Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer))
+        ).pipe(
+            Layer.provide(interop),
             Layer.provideMerge(SettingsStore.layer),
             Layer.provideMerge(repositories),
             Layer.provideMerge(database),
