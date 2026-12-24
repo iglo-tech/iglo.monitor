@@ -47,8 +47,15 @@ export interface SynchronousTransaction {
     nested<Result>(body: TransactionBody<Result>): Result;
 }
 
-/** Writes stay only when `commit` is true. */
-export type TransactionBody<Result> = (transaction: SynchronousTransaction) => { commit: boolean; result: Result };
+interface TransactionOutcome<Result> {
+    /** Writes stay only when this is true. */
+    commit: boolean;
+    result: Result;
+    /** Runs right after COMMIT, before any other code. It must not throw. A nested transaction ignores it. */
+    afterCommit?: () => void;
+}
+
+export type TransactionBody<Result> = (transaction: SynchronousTransaction) => TransactionOutcome<Result>;
 
 type QueueItem =
     | { type: "transaction"; resolve: (transaction: StoreTransaction) => void; reject: (error: unknown) => void }
@@ -586,15 +593,20 @@ class SQLiteStore {
             signal?.throwIfAborted();
             const db = this.#begin();
             this.#transacting = true;
+            let outcome: TransactionOutcome<Result>;
             try {
-                return this.#runTransaction(db, body);
+                outcome = this.#runTransaction(db, body);
             } finally {
                 this.#transacting = false;
             }
+            if (outcome.commit) {
+                outcome.afterCommit?.();
+            }
+            return outcome.result;
         });
     }
 
-    #runTransaction<Result>(db: SQLiteDatabase, body: TransactionBody<Result>): Result {
+    #runTransaction<Result>(db: SQLiteDatabase, body: TransactionBody<Result>): TransactionOutcome<Result> {
         let broken: { cause: unknown } | null = null;
         // The number of the innermost transaction that is running. Only its own handle may be used: a write through an
         // outer one would vanish with the savepoint, and one through a finished one would escape its rollback.
@@ -661,7 +673,7 @@ class SQLiteStore {
             if (outcome.commit) {
                 control("COMMIT");
             }
-            return outcome.result;
+            return outcome;
         } finally {
             active = -1;
             if (db.inTransaction) {

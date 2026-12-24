@@ -234,16 +234,39 @@ test.each([
     ["mysql://127.0.0.1:1/x?note=a%40b", "ECONNREFUSED"],
     ["mysql://me@127.0.0.1:1/x?note=a@b", "ECONNREFUSED"],
     ["mariadb://me:p%3Fw@127.0.0.1:1/x", "ECONNREFUSED"],
+    ['mysql://me@127.0.0.1:1/x?ssl={"minVersion":"TLSv1.2"}', "ECONNREFUSED"],
 ])("the MySQL address %s ends with an error about: %s", async (databaseConnectionString, text) => {
     const settings = { ...defaults, databaseConnectionString };
     const { reason } = await outcomeOf(() => new MysqlMonitorType().check(settings, {}, {}), settings);
     expect(reason).toContain(text);
 });
 
+test.each(["&", "#", "&a=", "%"])("TLS settings with an unencoded %s are explained and not repeated", async (sign) => {
+    const databaseConnectionString = `mysql://me@127.0.0.1:1/x?ssl={"passphrase":"Walrus${sign}Quokka99"`;
+    const settings = { ...defaults, databaseConnectionString };
+    const { reason, printed } = await outcomeOf(() => new MysqlMonitorType().check(settings, {}, {}), settings);
+    expect(reason).toContain('The "ssl" option of the connection string is not valid JSON');
+    expect(reason + printed.join("")).not.toMatch(/Walrus|Quokka/);
+});
+
+test.each([
+    ["ssl={'passphrase':'Walrus'}", "needs double quotes"],
+    [`ssl='{"passphrase":"Walrus"}'`, "names an unknown profile"],
+    ["ssl=Walrus", "names an unknown profile"],
+    ["ssl=-----BEGIN PRIVATE KEY----- Walrus", "names an unknown profile"],
+    ["charset=Walrus", "names an unknown character set"],
+    ['ssl={"passphrase":"Walrus&ssl={}', "is not valid JSON"],
+    ['ssl={}&ssl={"passphrase":"Walrus', "ECONNREFUSED"],
+])("an option that cannot be used is not repeated: %s", async (option, text) => {
+    const settings = { ...defaults, databaseConnectionString: `mysql://me@127.0.0.1:1/x?${option}` };
+    const { reason, printed } = await outcomeOf(() => new MysqlMonitorType().check(settings, {}, {}), settings);
+    expect(reason).toContain(text);
+    expect(reason + printed.join("")).not.toContain("Walrus");
+});
+
 const split = ["#", "/", "?"].flatMap((sign) => [
-    `://shop:Walrus@Quokka99${sign}x4@127.0.0.1:1/0`,
-    `://shop:Walrus@Quokka99:7${sign}x4@127.0.0.1:1/0`,
-    `://shop:Walrus@Qk9${sign}x4@127.0.0.1:1/0`,
+    `://shop:Walrus@Quokka99.invalid${sign}x4@127.0.0.1:1/0`,
+    `://shop:Walrus@Quokka99.invalid:7${sign}x4@127.0.0.1:1/0`,
 ]);
 
 test.each([
@@ -261,7 +284,7 @@ test.each([
     });
     for (const [host, reason] of await Promise.all(outcomes)) {
         expect(host).toBeUndefined();
-        expect(reason).not.toMatch(/Walrus|Quokka|Qk9|x4/i);
+        expect(reason).not.toMatch(/Walrus|Quokka|x4/i);
         expect(reason).not.toBe("");
     }
 });
@@ -287,6 +310,10 @@ test.each([
     ["postgres://me:p%40w@db.test:5432/x", "db.test:5432"],
     ["https://me:Walrus@Quokka99/x4@pages.test/", undefined],
     ["wss://me:Walrus@Quokka99?x4@pages.test/", undefined],
+    ["https://me:Walrus@Quokka99/x?y4@pages.test/", undefined],
+    ["https://me:Walrus@Quokka99/x?y=4@pages.test/", undefined],
+    [String.raw`https://me:Walrus@Quokka99\x4@pages.test/`, undefined],
+    ["https://me:p@localhost:8443/x?mail=a@b&c=d", "localhost:8443"],
 ])("the host of %s is %s", (address, host) => {
     expect(hostOf(address)).toBe(host);
 });
@@ -377,6 +404,17 @@ test.each(direct)("other connection %#", async (run, reason) => {
     expect(String(failure)).toContain(reason);
 });
 
+/** The processor time to read an address a number of times. */
+const workOf = (address: string, times: number) => {
+    const start = process.cpuUsage();
+    for (let time = 0; time < times; time++) {
+        hostOf(address);
+        secretsOfMonitor({ databaseConnectionString: address });
+    }
+    const { user, system } = process.cpuUsage(start);
+    return user + system;
+};
+
 describe("the reason", () => {
     const secrets = secretsOfMonitor({
         databaseConnectionString: "postgres://postgres:hunter22@db.test:5432/app",
@@ -417,6 +455,84 @@ describe("the reason", () => {
         expect(address.isIn("host.test refused")).toBe(false);
         expect(address.isIn("no abcdef123")).toBe(true);
         expect(address.isIn("no short7")).toBe(true);
+    });
+
+    test.each([
+        ["a short host", "postgres://shop:Walrus@Qk9#x4@127.0.0.1:1/0", "getaddrinfo ENOTFOUND qk9"],
+        [
+            "a number as the host",
+            "postgres://shop:Walrus@4711#x4@127.0.0.1:1/0",
+            "connect ECONNREFUSED 0.0.18.103:5432",
+        ],
+        ["a password after a backslash", String.raw`https://me:Walrus@Quokka99\Otter77@h.test/`, "no Otter77 here"],
+        ["a short password", "postgres://shop:a7@db.test/0", "a7 is refused"],
+        ["a password in an option of JSON", 'mysql://me@db.test/x?ssl={"passphrase":"tiger"}', "no tiger here"],
+        ["an encoded option of JSON", "mysql://me@db.test/x?ssl=%7B%22key%22%3A%22tiger%22%7D", "no tiger here"],
+        ["the rest of a password in an option", "postgres://db.test/x?password=wal&rus7a&a=b", "no rus7a here"],
+        [
+            "a password in an address in an option",
+            "https://h.test/?next=https%3A%2F%2Fme%3Atiger%40b.test%2F",
+            "no tiger here",
+        ],
+        ...["token", "auth", "code", "keyProfile", "sig"].map((name) => [
+            `the rest of the option ${name}`,
+            `https://h.test/?${name}=wal&rus=tiger7a9&a=b`,
+            "no tiger7a9 here",
+        ]),
+        ["the rest of a later option", "https://h.test/?a=b&token=wal&rus=tiger7a9", "no wal&rus=tiger7a9 here"],
+        ["an option after a question mark in the password", "mysql://me:p?w=1@db.test/x?token=tiger", "no tiger here"],
+    ])("hides %s", (_name, databaseConnectionString, text) => {
+        expect(secretsOfMonitor({ databaseConnectionString }).isIn(text)).toBe(true);
+    });
+
+    test.each([
+        [
+            "a switch before other options",
+            "mysql://me:tiger@db.test/x?allowPublicKeyRetrieval=true&charset=utf8mb4_bin",
+        ],
+        ["an ordinary option", 'mysql://me:tiger@db.test/x?ssl={"minVersion":"TLSv1.2"}&charset=utf8mb4_bin'],
+    ])("shows %s", (_name, databaseConnectionString) => {
+        const shown = secretsOfMonitor({ databaseConnectionString });
+        expect(shown.isIn("Unknown charset utf8mb4_bin, TLSv1.2 on db.test")).toBe(false);
+        expect(shown.isIn("no tiger here")).toBe(true);
+    });
+
+    test.each([
+        "authSource=admin",
+        "authMechanism=PLAIN",
+        "sslkey=/etc/client.pem",
+        "tlsCertificateKeyFile=/etc/client.pem",
+        "signal=9",
+    ])("shows the name of an option after %s", (option) => {
+        const shown = secretsOfMonitor({
+            databaseConnectionString: `mongodb://me:tiger@db.test/x?${option}&readPreference=primary`,
+        });
+        expect(shown.isIn("Invalid readPreference primary")).toBe(false);
+        expect(shown.isIn("no tiger here")).toBe(true);
+    });
+
+    test("a very short value counts only as a password", () => {
+        const text = "Cannot GET /v1/items";
+        expect(secretsOfMonitor({ headers: '{"X-Version":"v1"}' }).isIn(text)).toBe(false);
+        expect(secretsOfMonitor({ bearer_token: "v1", mqttWebsocketPath: "v1" }).isIn(text)).toBe(false);
+        expect(secretsOfMonitor({ basic_auth_pass: "v1" }).isIn(text)).toBe(true);
+        expect(secretsOfMonitor({ body: "user=a&password=v1" }).isIn(text)).toBe(true);
+        expect(secretsOfMonitor({ kafkaProducerSaslOptions: '{"password":"v1"}' }).isIn(text)).toBe(true);
+    });
+
+    // Work that grows with the square of the length takes 16 times as long for the long address.
+    test.each<[string, (length: number) => string]>([
+        ["dots as the host", (length) => `https://me:p@${".".repeat(length)}:x/?a=b@c`],
+        ["addresses in options", (length) => `https://me:p@h.test/${"x://?a=".repeat(length / 7)}`],
+        ["options", (length) => `mysql://me:p@h.test/x?${"password=a&".repeat(length / 11)}`],
+        ["pairs", (length) => `Server=h;${"Password=a;".repeat(length / 11)}`],
+        ["signs", (length) => `postgres://me:p@${"@:/?#&".repeat(length / 6)}`],
+    ])("a long address of %s takes work in proportion to its length", (_name, make) => {
+        const long = make(32_000);
+        const short = make(2000);
+        const rounds = Array.from({ length: 5 }, () => ({ long: workOf(long, 1), short: workOf(short, 16) }));
+        const shortest = (side: "long" | "short") => Math.min(...rounds.map((round) => round[side]));
+        expect(shortest("long") / shortest("short")).toBeLessThan(5);
     });
 
     test("anything can be thrown", () => {
@@ -606,6 +722,7 @@ describe("the sensitive settings of a monitor", () => {
 
     const values = {
         secret: SECRET,
+        password: SECRET,
         address: `x://me:${SECRET}@h`,
         named: `{"password":"${SECRET}"}`,
         headers: `{"X-Auth":"${SECRET}"}`,

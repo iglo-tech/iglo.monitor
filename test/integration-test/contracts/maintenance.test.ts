@@ -49,6 +49,10 @@ const isBeat =
     ([beat]: Array<unknown>) =>
         record(beat).monitorID === id && record(beat).status === status;
 
+/** What the server tells a client about the monitor. */
+const isUnderMaintenance = async () =>
+    record(record(await client.request("getMonitor", monitorID)).monitor).maintenance;
+
 /** Runs an action and returns its reply with the maintenance from the next list event. */
 async function fromNextList(id: number, action: () => ReturnType<Client["exchange"]>) {
     const { reply, position } = await action();
@@ -197,7 +201,7 @@ describe("each strategy", () => {
     test("invalid values are refused and not stored", async () => {
         const invalid: Array<[Fields, string]> = [
             [{ title: " " }, "Invalid title"],
-            [{ strategy: "sometimes" }, "Invalid maintenance"],
+            [{ strategy: "sometimes" }, "Invalid strategy"],
             [{ timezoneOption: "Mars/Base" }, "Invalid timezone"],
             [{ strategy: "single", dateRange: [null, null] }, "Invalid start date"],
             [{ strategy: "single", dateRange: [range[1], range[0]] }, "End date must be after start date"],
@@ -218,7 +222,11 @@ describe("each strategy", () => {
         expect(
             await client.request("addMaintenance", { ...manualMaintenance }, { monitors: [{ id: 999_999 }] })
         ).toEqual({ ok: false, msg: "Relation not found" });
-        expect(await client.request("getMaintenance", 999_999)).toEqual({ ok: false, msg: "Maintenance not found" });
+        expect(await client.request("getMaintenance", 999_999)).toEqual({
+            ok: false,
+            msg: "maintenanceNotFound",
+            msgi18n: true,
+        });
         expect(server.query("SELECT * FROM maintenance")).toEqual([]);
     });
 });
@@ -230,13 +238,14 @@ describe("a running maintenance", () => {
         let mark = client.mark();
         expect(await client.request("addMonitorMaintenance", id, [{ id: monitorID }])).toEqual(added);
         await client.next(mark, "heartbeat", isBeat(monitorID, 3));
-        expect(record(record(await client.request("getMonitor", monitorID)).monitor).maintenance).toBe(true);
+        expect(await isUnderMaintenance()).toBe(true);
 
         const paused = await fromNextList(id, () => client.exchange("pauseMaintenance", id));
         expect(paused).toEqual({
             reply: { ok: true, msg: "successPaused", msgi18n: true },
             listed: expect.objectContaining({ active: false, status: "inactive" }),
         });
+        expect(await isUnderMaintenance()).toBe(false);
         mark = client.mark();
         await client.next(mark, "heartbeat", isBeat(monitorID, 1));
 
@@ -248,6 +257,13 @@ describe("a running maintenance", () => {
         mark = client.mark();
         await client.next(mark, "heartbeat", isBeat(monitorID, 3));
         await client.request("deleteMaintenance", id);
+    });
+
+    test("an ended maintenance does not count for its monitors", async () => {
+        const dateRange = ["2020-01-01 00:00", "2020-01-02 00:00"];
+        const id = await add({ strategy: "single", dateRange }, [{ id: monitorID }]);
+        expect(await get(id)).toMatchObject({ active: true, status: "ended" });
+        expect(await isUnderMaintenance()).toBe(false);
     });
 
     test("a push during maintenance is stored as maintenance, whatever it reports, and alerts nobody", async () => {

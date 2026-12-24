@@ -12,7 +12,7 @@ import { NotificationProviderRegistry } from "@/server/notification-provider-reg
 import passwordHash from "@/server/password-hash";
 import { KeyedRateLimiter } from "@/server/rate-limiter";
 import { dataPathsIn } from "@/server/services/data-directory";
-import { Settings } from "@/server/settings";
+import { makeSettings } from "@/../test/settings";
 import { authSocketHandler, clearTwoFAState } from "@/server/socket-handlers/auth-socket-handler";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
@@ -74,9 +74,10 @@ export async function createSocketHandlers() {
         await store.exec("INSERT INTO user (id, username, password, active) VALUES (?, ?, ?, 1)", [id, username, hash]);
     }
 
-    const settings = new Settings(store);
+    const settings = makeSettings(store);
     const jwtSecret = "test-secret";
-    const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));
+    const dataPaths = dataPathsIn(directory);
+    const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPaths);
     const realtime = new BunRealtimeAdapter(server, settings);
     const io: Adapter = realtime;
     Object.assign(server, { io, jwtSecret });
@@ -158,9 +159,10 @@ export async function createSocketHandlers() {
         server,
         realtime,
         heartbeatData,
+        dataPaths,
         connect,
         async dispose() {
-            settings.stopCacheCleaner();
+            await settings.dispose();
             await store.close();
             fs.rmSync(directory, { recursive: true, force: true });
         },

@@ -9,7 +9,7 @@ import { defaultAppConfig } from "@/../test/app-config";
 import type Maintenance from "@/server/model/maintenance";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { dataPathsIn } from "@/server/services/data-directory";
-import { Settings } from "@/server/settings";
+import { makeSettings } from "@/../test/settings";
 import { maintenanceSocketHandler } from "@/server/socket-handlers/maintenance-socket-handler";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
@@ -26,7 +26,7 @@ type Socket = { userID: number | undefined; on(event: string, handler: Handler):
 
 let directory: string;
 let store: SQLiteStore;
-let settings: Settings;
+let settings: ReturnType<typeof makeSettings>;
 let server: IgloMonitorServer;
 let handlers: Map<string, Handler>;
 let socket: Socket;
@@ -44,7 +44,7 @@ beforeEach(async () => {
     });
     await store.exec("INSERT INTO user (id, username, password, active) VALUES (1, 'owner', 'hash', 1)");
     await store.exec("INSERT INTO setting (key, value) VALUES ('serverTimezone', '\"Asia/Tokyo\"')");
-    settings = new Settings(store);
+    settings = makeSettings(store);
     server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));
     publishedTo = [];
     server.sendMaintenanceList = async ({ userID }: Pick<Socket, "userID">) => {
@@ -62,7 +62,7 @@ afterEach(async () => {
     for (const started of maintenances()) {
         started.stop();
     }
-    settings.stopCacheCleaner();
+    await settings.dispose();
     // After a deadlock, closing would wait for the open transaction too.
     await answer(store.close());
     fs.rmSync(directory, { recursive: true, force: true });
@@ -82,7 +82,7 @@ const request = (event: string, input: Input) =>
 const stored = () => answer(store.getAll("SELECT * FROM maintenance"));
 
 /** What the cache cleaner does one to two minutes after the last read. */
-const expireSettings = () => settings.deleteCache(["serverTimezone"]);
+const expireSettings = () => settings.clearCache();
 
 const time = (hours: number) => ({ hours, minutes: 0 });
 const maintenance = {
@@ -111,7 +111,7 @@ const strategies = ["manual", "single", "cron", "recurring-interval", "recurring
 test.each(strategies)(
     "adding a %s maintenance works when the server timezone is not cached",
     async (strategy) => {
-        expireSettings();
+        await expireSettings();
         const reply = await request("addMaintenance", { ...maintenance, strategy });
         expect(reply).toMatchObject({ ok: true, maintenanceID: 1 });
         expect(await answer(store.getCol("SELECT title FROM maintenance"))).toEqual(["Window"]);
@@ -124,7 +124,7 @@ test.each(strategies)(
     async (strategy) => {
         await settings.get("serverTimezone");
         await request("addMaintenance", { ...maintenance, strategy });
-        expireSettings();
+        await expireSettings();
         const reply = await request("editMaintenance", { ...maintenance, strategy, id: 1, title: "Edited" });
         expect(reply).toMatchObject({ ok: true, maintenanceID: 1 });
         expect(await answer(store.getCol("SELECT title FROM maintenance"))).toEqual(["Edited"]);

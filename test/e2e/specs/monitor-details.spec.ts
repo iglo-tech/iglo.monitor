@@ -51,6 +51,7 @@ test("opens a missing monitor URL without a client error", async ({ page }) => {
     await page.goto("/dashboard/999");
     await login(page);
 
-    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(0);
+    await expect(page.getByRole("status")).toHaveText("Monitor not found.");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Monitor");
     expect(errors).toEqual([]);
 });

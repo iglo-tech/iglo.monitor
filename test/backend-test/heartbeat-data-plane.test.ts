@@ -20,10 +20,11 @@ import { Sqlite } from "@/server/services/sqlite";
 import { DataRetention } from "@/server/jobs/clear-old-data";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
+import { log } from "@/server/logger";
 import Monitor from "@/server/model/monitor";
 import { Notification } from "@/server/notification";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
-import { Settings } from "@/server/settings";
+import { makeSettings } from "@/../test/settings";
 import { handleApiRequest } from "@/server/routers/api-router";
 import { chartSocketHandler } from "@/server/socket-handlers/chart-socket-handler";
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
@@ -61,7 +62,7 @@ async function createRuntime(name, now = dayjs.utc("2026-08-07T12:00:00Z")) {
         [`${name}-monitor`]
     );
     const data = new HeartbeatDataPlane(store, { now: () => now });
-    const settings = new Settings(store);
+    const settings = makeSettings(store);
     const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));
     resources.push({ directory, settings, store });
     return { data, directory, server, settings, store };
@@ -87,7 +88,7 @@ afterEach(async () => {
     Monitor.isUnderMaintenance = originalIsUnderMaintenance;
     Notification.send = originalNotificationSend;
     for (const { directory, settings, store } of resources.splice(0)) {
-        settings.stopCacheCleaner();
+        await settings.dispose();
         await store.close();
         fs.rmSync(directory, { recursive: true, force: true });
     }
@@ -1073,6 +1074,34 @@ describe("heartbeat data plane", () => {
         ).not.toBeNull();
     });
 
+    test("a notification config that is not JSON does not reach the log", async () => {
+        const { server, store } = await createRuntime("notification-config");
+        await store.exec("UPDATE monitor SET kafka_producer_brokers = '[]', rabbitmq_nodes = '[]' WHERE id = 1");
+        server.maintenanceList = {};
+        server.getTimezone = async () => "UTC";
+        server.getTimezoneOffset = () => "+00:00";
+        const monitor = await store.findOne("monitor", "id = ?", [1]);
+        await store.exec(
+            "INSERT INTO notification (id, name, user_id, config) VALUES (1, 'First', 1, 'walrus99 quokka')"
+        );
+        await store.exec("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (1, 1)");
+        const list = await Monitor.getNotificationList(monitor, store);
+        const logged = spyOn(log, "error").mockImplementation(() => {});
+        try {
+            const down = heartbeat(store, { status: DOWN });
+            const result = await Monitor.sendNotification(false, monitor, down, store, server);
+            expect(result).toEqual({ attempted: true, sent: false });
+            await monitor.sendCertNotificationByTargetDays("shop.test", "server", 5, 7, list, {}, store);
+            const text = Bun.inspect(logged.mock.calls);
+            expect(text).toContain("Cannot send notification to First");
+            expect(text).toContain("Cannot send cert notification to First");
+            expect(text.match(/JSON Parse error/g)).toHaveLength(2);
+            expect(text).not.toMatch(/walrus99|quokka/);
+        } finally {
+            logged.mockRestore();
+        }
+    });
+
     test("revalidates a push scheduler timeout behind a concurrent API heartbeat", async () => {
         const { data, server, settings, store } = await createRuntime("push-scheduler-revalidate");
         await store.exec(
@@ -1315,8 +1344,8 @@ describe("heartbeat data plane", () => {
             ]);
             expect(sent.map((monitor) => Object.keys(monitor.notificationIDList))).toEqual([["1"], ["1"]]);
         } finally {
-            firstSettings.stopCacheCleaner();
-            secondSettings.stopCacheCleaner();
+            await firstSettings.dispose();
+            await secondSettings.dispose();
         }
     });
 
@@ -1470,17 +1499,11 @@ describe("heartbeat data plane", () => {
             [store.isoDateTimeMillis(now.subtract(31, "day"))]
         );
         const coordinator = makeMaintenanceGate();
-        const settings = {
-            get: async () => 30,
-            set: async () => {
-                throw new Error("unexpected settings write");
-            },
-        };
-
+        await store.exec("INSERT INTO setting (key, value, type) VALUES ('keepDataPeriodDays', '30', 'general')");
         await using runtime = ManagedRuntime.make(
             DataRetention.layer.pipe(
+                Layer.provide(SettingsStore.layer),
                 Layer.provide(Sqlite.layerFromStore(store)),
-                Layer.provide(SettingsStore.layerFromSettings(settings)),
                 Layer.provide(HeartbeatCache.layerFromDataPlane(data))
             )
         );

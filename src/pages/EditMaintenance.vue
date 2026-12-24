@@ -1,416 +1,463 @@
 <template>
     <transition name="slide-fade" appear>
         <div>
-            <h1 class="mb-3">{{ pageName }}</h1>
-            <form @submit.prevent="submit">
-                <div class="shadow-box shadow-box-with-fixed-bottom-bar">
-                    <div class="row">
-                        <div class="col-xl-10">
-                            <!-- Title -->
-                            <div class="mb-3">
-                                <label for="name" class="form-label">{{ $t("Title") }}</label>
-                                <input
-                                    id="name"
-                                    v-model="maintenance.title"
-                                    type="text"
-                                    class="form-control"
-                                    required
-                                />
-                            </div>
-
-                            <!-- Description -->
-                            <div class="my-3">
-                                <label for="description" class="form-label">{{ $t("Description") }}</label>
-                                <textarea
-                                    id="description"
-                                    v-model="maintenance.description"
-                                    class="form-control"
-                                ></textarea>
-                                <div class="form-text">
-                                    {{ $t("markdownSupported") }}
-                                </div>
-                            </div>
-
-                            <!-- Affected Monitors -->
-                            <h2 class="mt-5">{{ $t("Affected Monitors") }}</h2>
-
-                            <div class="my-3">
-                                <div class="d-flex justify-content-between align-items-center mb-2">
-                                    <div class="form-text">{{ $t("affectedMonitorsDescription") }}</div>
-                                </div>
-
-                                <VueMultiselect
-                                    id="affected_monitors"
-                                    v-model="affectedMonitors"
-                                    :options="affectedMonitorsOptionsWithSelectAll"
-                                    track-by="id"
-                                    label="pathName"
-                                    :multiple="true"
-                                    :close-on-select="false"
-                                    :clear-on-select="false"
-                                    :preserve-search="true"
-                                    :placeholder="$t('Pick Affected Monitors...')"
-                                    :preselect-first="false"
-                                    :max-height="600"
-                                    :taggable="false"
-                                    @select="onMonitorSelect"
-                                    @remove="onMonitorRemove"
-                                >
-                                    <template #option="props">
-                                        <span v-if="props.option.id === 'select-all'">
-                                            {{ affectedMonitorsAllSelected ? $t("Deselect All") : $t("Select All") }}
-                                        </span>
-                                        <span v-else>{{ props.option.pathName }}</span>
-                                    </template>
-                                </VueMultiselect>
-                            </div>
-
-                            <h2 class="mt-5">{{ $t("Date and Time") }}</h2>
-
-                            <!-- Strategy -->
-                            <div class="my-3">
-                                <label for="strategy" class="form-label">{{ $t("Strategy") }}</label>
-                                <select id="strategy" v-model="maintenance.strategy" class="form-select">
-                                    <option value="manual">{{ $t("strategyManual") }}</option>
-                                    <option value="single">{{ $t("Single Maintenance Window") }}</option>
-                                    <option value="cron">{{ $t("cronExpression") }}</option>
-                                    <option value="recurring-interval">
-                                        {{ $t("Recurring") }} - {{ $t("recurringInterval") }}
-                                    </option>
-                                    <option value="recurring-weekday">
-                                        {{ $t("Recurring") }} - {{ $t("dayOfWeek") }}
-                                    </option>
-                                    <option value="recurring-day-of-month">
-                                        {{ $t("Recurring") }} - {{ $t("dayOfMonth") }}
-                                    </option>
-                                </select>
-                            </div>
-
-                            <template v-if="maintenance.strategy === 'cron'">
-                                <!-- Cron -->
-                                <div class="my-3">
-                                    <label for="cron" class="form-label">
-                                        {{ $t("cronExpression") }}
-                                    </label>
-                                    <p>{{ $t("cronScheduleDescription", { description: cronDescription }) }}</p>
+            <NotFoundState
+                v-if="loadError"
+                :title="pageName"
+                :message="loadError"
+                back-to="/maintenance"
+                :back-label="$t('Maintenance')"
+            />
+            <LockedWhileLoading v-else :title="pageName" :loading="isLoading">
+                <form @submit.prevent="submit">
+                    <div class="shadow-box shadow-box-with-fixed-bottom-bar">
+                        <div
+                            v-for="part in unreadableSchedule"
+                            :key="part.label"
+                            class="alert alert-danger rounded-3"
+                            role="alert"
+                        >
+                            <p :class="{ 'mb-0': !part.remove }">{{ part.message }}</p>
+                            <button v-if="part.remove" type="button" class="btn btn-normal" @click="part.remove()">
+                                {{ $t("removeDate", [$t(part.label)]) }}
+                            </button>
+                        </div>
+                        <div class="row">
+                            <div class="col-xl-10">
+                                <!-- Title -->
+                                <div class="mb-3">
+                                    <label for="name" class="form-label">{{ $t("Title") }}</label>
                                     <input
-                                        id="cron"
-                                        v-model="maintenance.cron"
+                                        id="name"
+                                        v-model="maintenance.title"
                                         type="text"
                                         class="form-control"
                                         required
                                     />
                                 </div>
 
+                                <!-- Description -->
                                 <div class="my-3">
-                                    <!-- Duration -->
-                                    <label for="duration" class="form-label">
-                                        {{ $t("Duration (Minutes)") }}
-                                    </label>
-                                    <input
-                                        id="duration"
-                                        v-model="maintenance.durationMinutes"
-                                        type="number"
+                                    <label for="description" class="form-label">{{ $t("Description") }}</label>
+                                    <textarea
+                                        id="description"
+                                        v-model="maintenance.description"
                                         class="form-control"
-                                        required
-                                        min="1"
-                                        step="1"
-                                    />
+                                    ></textarea>
+                                    <div class="form-text">
+                                        {{ $t("markdownSupported") }}
+                                    </div>
                                 </div>
-                            </template>
 
-                            <!-- Recurring - Interval -->
-                            <template v-if="maintenance.strategy === 'recurring-interval'">
+                                <!-- Affected Monitors -->
+                                <h2 class="mt-5">{{ $t("Affected Monitors") }}</h2>
+
                                 <div class="my-3">
-                                    <label for="interval-day" class="form-label">
-                                        {{ $t("recurringInterval") }}
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <div class="form-text">{{ $t("affectedMonitorsDescription") }}</div>
+                                    </div>
 
-                                        <template v-if="maintenance.intervalDay >= 1">
-                                            ({{
-                                                $t("recurringIntervalMessage", maintenance.intervalDay, [
-                                                    maintenance.intervalDay,
-                                                ])
-                                            }})
+                                    <VueMultiselect
+                                        id="affected_monitors"
+                                        v-model="affectedMonitors"
+                                        :options="affectedMonitorsOptionsWithSelectAll"
+                                        track-by="id"
+                                        label="pathName"
+                                        :multiple="true"
+                                        :close-on-select="false"
+                                        :clear-on-select="false"
+                                        :preserve-search="true"
+                                        :placeholder="$t('Pick Affected Monitors...')"
+                                        :preselect-first="false"
+                                        :max-height="600"
+                                        :taggable="false"
+                                        @select="onMonitorSelect"
+                                        @remove="onMonitorRemove"
+                                    >
+                                        <template #option="props">
+                                            <span v-if="props.option.id === 'select-all'">
+                                                {{
+                                                    affectedMonitorsAllSelected ? $t("Deselect All") : $t("Select All")
+                                                }}
+                                            </span>
+                                            <span v-else>{{ props.option.pathName }}</span>
                                         </template>
-                                    </label>
-                                    <input
-                                        id="interval-day"
-                                        v-model="maintenance.intervalDay"
-                                        type="number"
-                                        class="form-control"
-                                        required
-                                        min="1"
-                                        max="3650"
-                                        step="1"
-                                    />
+                                    </VueMultiselect>
                                 </div>
-                            </template>
 
-                            <!-- Recurring - Weekday -->
-                            <template v-if="maintenance.strategy === 'recurring-weekday'">
+                                <h2 class="mt-5">{{ $t("Date and Time") }}</h2>
+
+                                <!-- Strategy -->
                                 <div class="my-3">
-                                    <label for="interval-day" class="form-label">
-                                        {{ $t("dayOfWeek") }}
-                                    </label>
-
-                                    <!-- Weekday Picker -->
-                                    <div class="weekday-picker">
-                                        <div v-for="(weekday, index) in weekdays" :key="index">
-                                            <label class="form-check-label" :for="weekday.id">
-                                                {{ $t(weekday.langKey) }}
-                                            </label>
-                                            <div class="form-check-inline">
-                                                <input
-                                                    :id="weekday.id"
-                                                    v-model="maintenance.weekdays"
-                                                    type="checkbox"
-                                                    :value="weekday.value"
-                                                    class="form-check-input"
-                                                />
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </template>
-
-                            <!-- Recurring - Day of month -->
-                            <template v-if="maintenance.strategy === 'recurring-day-of-month'">
-                                <div class="my-3">
-                                    <label for="interval-day" class="form-label">
-                                        {{ $t("dayOfMonth") }}
-                                    </label>
-
-                                    <!-- Day Picker -->
-                                    <div class="day-picker">
-                                        <div v-for="index in 31" :key="index">
-                                            <label class="form-check-label" :for="'day' + index">{{ index }}</label>
-                                            <div class="form-check-inline">
-                                                <input
-                                                    :id="'day' + index"
-                                                    v-model="maintenance.daysOfMonth"
-                                                    type="checkbox"
-                                                    :value="index"
-                                                    class="form-check-input"
-                                                />
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div class="mt-3 mb-2">{{ $t("lastDay") }}</div>
-
-                                    <div v-for="(lastDay, index) in lastDays" :key="index" class="form-check">
-                                        <input
-                                            :id="lastDay.langKey"
-                                            v-model="maintenance.daysOfMonth"
-                                            type="checkbox"
-                                            :value="lastDay.value"
-                                            class="form-check-input"
-                                        />
-                                        <label class="form-check-label" :for="lastDay.langKey">
-                                            {{ $t(lastDay.langKey) }}
-                                        </label>
-                                    </div>
-                                </div>
-                            </template>
-
-                            <template
-                                v-if="
-                                    maintenance.strategy === 'recurring-interval' ||
-                                    maintenance.strategy === 'recurring-weekday' ||
-                                    maintenance.strategy === 'recurring-day-of-month'
-                                "
-                            >
-                                <!-- Maintenance Time Window of a Day -->
-                                <div class="my-3">
-                                    <label class="form-label">{{ $t("Maintenance Time Window of a Day") }}</label>
-                                    <Datepicker
-                                        v-model="maintenance.timeRange"
-                                        :dark="isDark"
-                                        timePicker
-                                        disableTimeRangeValidation
-                                        range
-                                    />
-                                </div>
-                            </template>
-
-                            <template
-                                v-if="
-                                    maintenance.strategy === 'recurring-interval' ||
-                                    maintenance.strategy === 'recurring-weekday' ||
-                                    maintenance.strategy === 'recurring-day-of-month' ||
-                                    maintenance.strategy === 'cron' ||
-                                    maintenance.strategy === 'single'
-                                "
-                            >
-                                <!-- Timezone -->
-                                <div class="mb-4">
-                                    <label for="timezone" class="form-label">
-                                        {{ $t("Timezone") }}
-                                    </label>
-                                    <select id="timezone" v-model="maintenance.timezoneOption" class="form-select">
-                                        <option value="SAME_AS_SERVER">{{ $t("sameAsServerTimezone") }}</option>
-                                        <option value="UTC">UTC</option>
-                                        <option
-                                            v-for="(timezone, index) in timezoneList"
-                                            :key="index"
-                                            :value="timezone.value"
-                                        >
-                                            {{ timezone.name }}
+                                    <label for="strategy" class="form-label">{{ $t("Strategy") }}</label>
+                                    <select id="strategy" v-model="maintenance.strategy" class="form-select">
+                                        <option value="manual">{{ $t("strategyManual") }}</option>
+                                        <option value="single">{{ $t("Single Maintenance Window") }}</option>
+                                        <option value="cron">{{ $t("cronExpression") }}</option>
+                                        <option value="recurring-interval">
+                                            {{ $t("Recurring") }} - {{ $t("recurringInterval") }}
+                                        </option>
+                                        <option value="recurring-weekday">
+                                            {{ $t("Recurring") }} - {{ $t("dayOfWeek") }}
+                                        </option>
+                                        <option value="recurring-day-of-month">
+                                            {{ $t("Recurring") }} - {{ $t("dayOfMonth") }}
                                         </option>
                                     </select>
                                 </div>
 
-                                <!-- Date Range -->
-                                <div class="my-3">
-                                    <label v-if="maintenance.strategy !== 'single'" class="form-label">
-                                        {{ $t("Effective Date Range") }}
-                                    </label>
+                                <template v-if="maintenance.strategy === 'cron'">
+                                    <!-- Cron -->
+                                    <div class="my-3">
+                                        <label for="cron" class="form-label">
+                                            {{ $t("cronExpression") }}
+                                        </label>
+                                        <p>{{ $t("cronScheduleDescription", { description: cronDescription }) }}</p>
+                                        <input
+                                            id="cron"
+                                            v-model="maintenance.cron"
+                                            type="text"
+                                            class="form-control"
+                                            required
+                                        />
+                                    </div>
 
-                                    <div class="row">
-                                        <div class="col">
-                                            <div class="mb-2">{{ $t("startDateTime") }}</div>
-                                            <input
-                                                v-model="maintenance.dateRange[0]"
-                                                type="datetime-local"
-                                                max="9999-12-31T23:59"
-                                                class="form-control"
-                                                :required="maintenance.strategy === 'single'"
-                                            />
-                                        </div>
+                                    <div class="my-3">
+                                        <!-- Duration -->
+                                        <label for="duration" class="form-label">
+                                            {{ $t("Duration (Minutes)") }}
+                                        </label>
+                                        <input
+                                            id="duration"
+                                            v-model="maintenance.durationMinutes"
+                                            type="number"
+                                            class="form-control"
+                                            required
+                                            min="1"
+                                            step="1"
+                                        />
+                                    </div>
+                                </template>
 
-                                        <div class="col">
-                                            <div class="mb-2">{{ $t("endDateTime") }}</div>
-                                            <input
-                                                v-model="maintenance.dateRange[1]"
-                                                type="datetime-local"
-                                                max="9999-12-31T23:59"
-                                                class="form-control"
-                                                :required="maintenance.strategy === 'single'"
-                                            />
+                                <!-- Recurring - Interval -->
+                                <template v-if="maintenance.strategy === 'recurring-interval'">
+                                    <div class="my-3">
+                                        <label for="interval-day" class="form-label">
+                                            {{ $t("recurringInterval") }}
+
+                                            <template v-if="maintenance.intervalDay >= 1">
+                                                ({{
+                                                    $t("recurringIntervalMessage", maintenance.intervalDay, [
+                                                        maintenance.intervalDay,
+                                                    ])
+                                                }})
+                                            </template>
+                                        </label>
+                                        <input
+                                            id="interval-day"
+                                            v-model="maintenance.intervalDay"
+                                            type="number"
+                                            class="form-control"
+                                            required
+                                            min="1"
+                                            max="3650"
+                                            step="1"
+                                        />
+                                    </div>
+                                </template>
+
+                                <!-- Recurring - Weekday -->
+                                <template v-if="maintenance.strategy === 'recurring-weekday'">
+                                    <div class="my-3">
+                                        <label for="interval-day" class="form-label">
+                                            {{ $t("dayOfWeek") }}
+                                        </label>
+
+                                        <!-- Weekday Picker -->
+                                        <div class="weekday-picker">
+                                            <div v-for="(weekday, index) in weekdays" :key="index">
+                                                <label class="form-check-label" :for="weekday.id">
+                                                    {{ $t(weekday.langKey) }}
+                                                </label>
+                                                <div class="form-check-inline">
+                                                    <input
+                                                        :id="weekday.id"
+                                                        v-model="maintenance.weekdays"
+                                                        type="checkbox"
+                                                        :value="weekday.value"
+                                                        class="form-check-input"
+                                                    />
+                                                </div>
+                                            </div>
                                         </div>
                                     </div>
-                                </div>
-                            </template>
+                                </template>
 
-                            <template v-if="maintenance.strategy === 'single'">
-                                <div class="my-3">
-                                    <div class="d-flex gap-2 flex-wrap">
-                                        <button
-                                            type="button"
-                                            class="btn btn-sm"
-                                            :class="
-                                                currentDurationMinutes === 15 ? 'btn-primary' : 'btn-outline-primary'
-                                            "
-                                            :disabled="currentDurationMinutes === 15"
-                                            @click="setQuickDuration(15)"
-                                        >
-                                            {{ $t("minuteShort", 15) }}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="btn btn-sm"
-                                            :class="
-                                                currentDurationMinutes === 30 ? 'btn-primary' : 'btn-outline-primary'
-                                            "
-                                            :disabled="currentDurationMinutes === 30"
-                                            @click="setQuickDuration(30)"
-                                        >
-                                            {{ $t("minuteShort", 30) }}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="btn btn-sm"
-                                            :class="
-                                                currentDurationMinutes === 60 ? 'btn-primary' : 'btn-outline-primary'
-                                            "
-                                            :disabled="currentDurationMinutes === 60"
-                                            @click="setQuickDuration(60)"
-                                        >
-                                            {{ $t("hours", 1) }}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="btn btn-sm"
-                                            :class="
-                                                currentDurationMinutes === 120 ? 'btn-primary' : 'btn-outline-primary'
-                                            "
-                                            :disabled="currentDurationMinutes === 120"
-                                            @click="setQuickDuration(120)"
-                                        >
-                                            {{ $t("hours", 2) }}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="btn btn-sm"
-                                            :class="
-                                                currentDurationMinutes === 240 ? 'btn-primary' : 'btn-outline-primary'
-                                            "
-                                            :disabled="currentDurationMinutes === 240"
-                                            @click="setQuickDuration(240)"
-                                        >
-                                            {{ $t("hours", 4) }}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="btn btn-sm"
-                                            :class="
-                                                currentDurationMinutes === 480 ? 'btn-primary' : 'btn-outline-primary'
-                                            "
-                                            :disabled="currentDurationMinutes === 480"
-                                            @click="setQuickDuration(480)"
-                                        >
-                                            {{ $t("hours", 8) }}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="btn btn-sm"
-                                            :class="
-                                                currentDurationMinutes === 720 ? 'btn-primary' : 'btn-outline-primary'
-                                            "
-                                            :disabled="currentDurationMinutes === 720"
-                                            @click="setQuickDuration(720)"
-                                        >
-                                            {{ $t("hours", 12) }}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="btn btn-sm"
-                                            :class="
-                                                currentDurationMinutes === 1440 ? 'btn-primary' : 'btn-outline-primary'
-                                            "
-                                            :disabled="currentDurationMinutes === 1440"
-                                            @click="setQuickDuration(1440)"
-                                        >
-                                            {{ $t("hours", 24) }}
-                                        </button>
+                                <!-- Recurring - Day of month -->
+                                <template v-if="maintenance.strategy === 'recurring-day-of-month'">
+                                    <div class="my-3">
+                                        <label for="interval-day" class="form-label">
+                                            {{ $t("dayOfMonth") }}
+                                        </label>
+
+                                        <!-- Day Picker -->
+                                        <div class="day-picker">
+                                            <div v-for="index in 31" :key="index">
+                                                <label class="form-check-label" :for="'day' + index">{{ index }}</label>
+                                                <div class="form-check-inline">
+                                                    <input
+                                                        :id="'day' + index"
+                                                        v-model="maintenance.daysOfMonth"
+                                                        type="checkbox"
+                                                        :value="index"
+                                                        class="form-check-input"
+                                                    />
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="mt-3 mb-2">{{ $t("lastDay") }}</div>
+
+                                        <div v-for="(lastDay, index) in lastDays" :key="index" class="form-check">
+                                            <input
+                                                :id="lastDay.langKey"
+                                                v-model="maintenance.daysOfMonth"
+                                                type="checkbox"
+                                                :value="lastDay.value"
+                                                class="form-check-input"
+                                            />
+                                            <label class="form-check-label" :for="lastDay.langKey">
+                                                {{ $t(lastDay.langKey) }}
+                                            </label>
+                                        </div>
                                     </div>
-                                    <div class="form-text">{{ $t("Sets end time based on start time") }}</div>
-                                </div>
-                            </template>
+                                </template>
+
+                                <template
+                                    v-if="
+                                        maintenance.strategy === 'recurring-interval' ||
+                                        maintenance.strategy === 'recurring-weekday' ||
+                                        maintenance.strategy === 'recurring-day-of-month'
+                                    "
+                                >
+                                    <!-- Maintenance Time Window of a Day -->
+                                    <div class="my-3">
+                                        <label class="form-label">{{ $t("Maintenance Time Window of a Day") }}</label>
+                                        <Datepicker
+                                            v-model="maintenance.timeRange"
+                                            :dark="isDark"
+                                            timePicker
+                                            disableTimeRangeValidation
+                                            range
+                                        />
+                                    </div>
+                                </template>
+
+                                <template
+                                    v-if="
+                                        maintenance.strategy === 'recurring-interval' ||
+                                        maintenance.strategy === 'recurring-weekday' ||
+                                        maintenance.strategy === 'recurring-day-of-month' ||
+                                        maintenance.strategy === 'cron' ||
+                                        maintenance.strategy === 'single'
+                                    "
+                                >
+                                    <!-- Timezone -->
+                                    <div class="mb-4">
+                                        <label for="timezone" class="form-label">
+                                            {{ $t("Timezone") }}
+                                        </label>
+                                        <select id="timezone" v-model="maintenance.timezoneOption" class="form-select">
+                                            <option value="SAME_AS_SERVER">{{ $t("sameAsServerTimezone") }}</option>
+                                            <option value="UTC">UTC</option>
+                                            <option
+                                                v-for="(timezone, index) in timezoneList"
+                                                :key="index"
+                                                :value="timezone.value"
+                                            >
+                                                {{ timezone.name }}
+                                            </option>
+                                        </select>
+                                    </div>
+
+                                    <!-- Date Range -->
+                                    <div class="my-3">
+                                        <label v-if="maintenance.strategy !== 'single'" class="form-label">
+                                            {{ $t("Effective Date Range") }}
+                                        </label>
+
+                                        <div class="row">
+                                            <div class="col">
+                                                <div class="mb-2">{{ $t("startDateTime") }}</div>
+                                                <input
+                                                    v-model="maintenance.dateRange[0]"
+                                                    type="datetime-local"
+                                                    max="9999-12-31T23:59"
+                                                    class="form-control"
+                                                    :required="maintenance.strategy === 'single'"
+                                                />
+                                            </div>
+
+                                            <div class="col">
+                                                <div class="mb-2">{{ $t("endDateTime") }}</div>
+                                                <input
+                                                    v-model="maintenance.dateRange[1]"
+                                                    type="datetime-local"
+                                                    max="9999-12-31T23:59"
+                                                    class="form-control"
+                                                    :required="maintenance.strategy === 'single'"
+                                                />
+                                            </div>
+                                        </div>
+                                    </div>
+                                </template>
+
+                                <template v-if="maintenance.strategy === 'single'">
+                                    <div class="my-3">
+                                        <div class="d-flex gap-2 flex-wrap">
+                                            <button
+                                                type="button"
+                                                class="btn btn-sm"
+                                                :class="
+                                                    currentDurationMinutes === 15
+                                                        ? 'btn-primary'
+                                                        : 'btn-outline-primary'
+                                                "
+                                                :disabled="currentDurationMinutes === 15"
+                                                @click="setQuickDuration(15)"
+                                            >
+                                                {{ $t("minuteShort", 15) }}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="btn btn-sm"
+                                                :class="
+                                                    currentDurationMinutes === 30
+                                                        ? 'btn-primary'
+                                                        : 'btn-outline-primary'
+                                                "
+                                                :disabled="currentDurationMinutes === 30"
+                                                @click="setQuickDuration(30)"
+                                            >
+                                                {{ $t("minuteShort", 30) }}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="btn btn-sm"
+                                                :class="
+                                                    currentDurationMinutes === 60
+                                                        ? 'btn-primary'
+                                                        : 'btn-outline-primary'
+                                                "
+                                                :disabled="currentDurationMinutes === 60"
+                                                @click="setQuickDuration(60)"
+                                            >
+                                                {{ $t("hours", 1) }}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="btn btn-sm"
+                                                :class="
+                                                    currentDurationMinutes === 120
+                                                        ? 'btn-primary'
+                                                        : 'btn-outline-primary'
+                                                "
+                                                :disabled="currentDurationMinutes === 120"
+                                                @click="setQuickDuration(120)"
+                                            >
+                                                {{ $t("hours", 2) }}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="btn btn-sm"
+                                                :class="
+                                                    currentDurationMinutes === 240
+                                                        ? 'btn-primary'
+                                                        : 'btn-outline-primary'
+                                                "
+                                                :disabled="currentDurationMinutes === 240"
+                                                @click="setQuickDuration(240)"
+                                            >
+                                                {{ $t("hours", 4) }}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="btn btn-sm"
+                                                :class="
+                                                    currentDurationMinutes === 480
+                                                        ? 'btn-primary'
+                                                        : 'btn-outline-primary'
+                                                "
+                                                :disabled="currentDurationMinutes === 480"
+                                                @click="setQuickDuration(480)"
+                                            >
+                                                {{ $t("hours", 8) }}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="btn btn-sm"
+                                                :class="
+                                                    currentDurationMinutes === 720
+                                                        ? 'btn-primary'
+                                                        : 'btn-outline-primary'
+                                                "
+                                                :disabled="currentDurationMinutes === 720"
+                                                @click="setQuickDuration(720)"
+                                            >
+                                                {{ $t("hours", 12) }}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="btn btn-sm"
+                                                :class="
+                                                    currentDurationMinutes === 1440
+                                                        ? 'btn-primary'
+                                                        : 'btn-outline-primary'
+                                                "
+                                                :disabled="currentDurationMinutes === 1440"
+                                                @click="setQuickDuration(1440)"
+                                            >
+                                                {{ $t("hours", 24) }}
+                                            </button>
+                                        </div>
+                                        <div class="form-text">{{ $t("Sets end time based on start time") }}</div>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+
+                        <div class="fixed-bottom-bar p-3">
+                            <button
+                                id="monitor-submit-btn"
+                                class="btn btn-primary"
+                                type="submit"
+                                :disabled="processing"
+                            >
+                                {{ $t("Save") }}
+                            </button>
                         </div>
                     </div>
-
-                    <div class="fixed-bottom-bar p-3">
-                        <button id="monitor-submit-btn" class="btn btn-primary" type="submit" :disabled="processing">
-                            {{ $t("Save") }}
-                        </button>
-                    </div>
-                </div>
-            </form>
+                </form>
+            </LockedWhileLoading>
         </div>
     </transition>
 </template>
 
 <script>
+import LockedWhileLoading from "@/components/LockedWhileLoading.vue";
+import NotFoundState from "@/components/NotFoundState.vue";
 import VueMultiselect from "vue-multiselect";
 import Datepicker from "@vuepic/vue-datepicker";
 import { timezoneList } from "@/util-frontend";
 import cronstrue from "cronstrue/i18n";
+import { findUnreadableSchedule } from "@/util/unreadable-settings";
 import { useLang } from "@/composables/useLang";
 import { useTheme } from "@/composables/useTheme";
 
 export default {
     components: {
+        LockedWhileLoading,
+        NotFoundState,
         VueMultiselect,
         Datepicker,
     },
@@ -425,10 +472,15 @@ export default {
         return {
             timezoneList: timezoneList(),
             processing: false,
+            /** Why the saved maintenance could not be loaded. There is nothing to edit then. */
+            loadError: null,
+            /** Whether the page has all that it asks for. What it asked for is lost with the connection. */
+            loaded: false,
             requestGeneration: 0,
             maintenance: {},
             affectedMonitors: [],
-            affectedMonitorsOptions: [],
+            affectedMonitorsOptions: /** @type {{ id: number, pathName: string }[]} */ ([]),
+            hasUnreadableTimes: false,
             neverEnd: false,
             lastDays: [
                 {
@@ -477,6 +529,16 @@ export default {
     },
 
     computed: {
+        /**
+         * Stored values that the fields cannot show. They look empty there, but an empty date has another meaning.
+         * @returns {{label: string, message: string, remove: (() => void)|null}[]} One entry for each such value
+         */
+        unreadableSchedule() {
+            return findUnreadableSchedule(this.maintenance, this.hasUnreadableTimes, (key, values) =>
+                this.$t(key, values)
+            );
+        },
+
         cronDescription() {
             if (!this.maintenance.cron) {
                 return "";
@@ -543,6 +605,11 @@ export default {
             return this.$route.path.startsWith("/maintenance/clone");
         },
 
+        /** Whether Edit or Clone still waits for the saved maintenance or its monitors. */
+        isLoading() {
+            return (this.isEdit || this.isClone) && !this.loaded;
+        },
+
         /**
          * Check if maintenance has monitors
          * @returns {boolean} True if maintenance has monitors
@@ -568,8 +635,14 @@ export default {
         },
     },
     watch: {
+        // The list follows a login, also the one after a lost connection.
+        "appStore.monitorListReceived"(/** @type {boolean} */ received) {
+            if (received && !this.loaded) {
+                this.load();
+            }
+        },
         "$route.fullPath"() {
-            this.init();
+            this.start();
         },
 
         neverEnd(value) {
@@ -579,46 +652,74 @@ export default {
         },
     },
     mounted() {
-        this.appStore.getMonitorList((res) => {
-            if (res.ok) {
-                Object.values(this.appStore.monitorList)
-                    .sort((m1, m2) => {
-                        if (m1.active !== m2.active) {
-                            if (m1.active === 0) {
-                                return 1;
-                            }
-
-                            if (m2.active === 0) {
-                                return -1;
-                            }
-                        }
-
-                        if (m1.weight !== m2.weight) {
-                            if (m1.weight > m2.weight) {
-                                return -1;
-                            }
-
-                            if (m1.weight < m2.weight) {
-                                return 1;
-                            }
-                        }
-
-                        return m1.pathName.localeCompare(m2.pathName);
-                    })
-                    .forEach((monitor) => {
-                        this.affectedMonitorsOptions.push({
-                            id: monitor.id,
-                            pathName: monitor.pathName,
-                        });
-                    });
-            }
-            this.init();
-        });
+        this.start();
     },
     beforeUnmount() {
         this.requestGeneration++;
     },
     methods: {
+        /**
+         * Show the page of the route. A new maintenance needs nothing from the server, so it is filled in once, at
+         * once, and a later load keeps what was typed.
+         * @returns {void}
+         */
+        start() {
+            this.loaded = false;
+            if (this.isAdd) {
+                this.init();
+            }
+            this.load();
+        },
+
+        /**
+         * Load the choices and then the maintenance, once the login has brought the monitor list. An earlier request
+         * would be refused, and the maintenance would lack the monitors that have no choice yet.
+         * @returns {void}
+         */
+        load() {
+            if (!this.appStore.monitorListReceived) {
+                return;
+            }
+            const generation = ++this.requestGeneration;
+            this.appStore.getMonitorList((res) => {
+                if (generation !== this.requestGeneration) {
+                    return;
+                }
+                if (res.ok) {
+                    this.affectedMonitorsOptions = Object.values(this.appStore.monitorList)
+                        .sort((m1, m2) => {
+                            if (m1.active !== m2.active) {
+                                if (m1.active === 0) {
+                                    return 1;
+                                }
+
+                                if (m2.active === 0) {
+                                    return -1;
+                                }
+                            }
+
+                            if (m1.weight !== m2.weight) {
+                                if (m1.weight > m2.weight) {
+                                    return -1;
+                                }
+
+                                if (m1.weight < m2.weight) {
+                                    return 1;
+                                }
+                            }
+
+                            return m1.pathName.localeCompare(m2.pathName);
+                        })
+                        .map((monitor) => ({ id: monitor.id, pathName: monitor.pathName }));
+                }
+                if (this.isAdd) {
+                    this.loaded = true;
+                } else {
+                    this.init();
+                }
+            });
+        },
+
         /**
          * Initialise page
          * @returns {void}
@@ -627,7 +728,9 @@ export default {
             const generation = ++this.requestGeneration;
             this.processing = false;
             this.affectedMonitors = [];
+            this.hasUnreadableTimes = false;
 
+            this.loadError = null;
             if (this.isAdd) {
                 // Get current date/time in local timezone
                 const now = new Date();
@@ -672,6 +775,11 @@ export default {
                         return;
                     }
                     if (res.ok) {
+                        this.hasUnreadableTimes = res.maintenance.timeRange.includes(null);
+                        if (this.hasUnreadableTimes) {
+                            // The picker cannot show one time alone, so it stays empty.
+                            res.maintenance.timeRange = null;
+                        }
                         this.maintenance = res.maintenance;
 
                         if (this.isClone) {
@@ -683,6 +791,7 @@ export default {
                             if (this.requestGeneration !== generation || this.$route.params.id !== maintenanceID) {
                                 return;
                             }
+                            this.loaded = true;
                             if (res.ok) {
                                 Object.values(res.monitors).forEach((monitor) => {
                                     this.affectedMonitors.push(
@@ -690,11 +799,13 @@ export default {
                                     );
                                 });
                             } else {
-                                this.appStore.toastError(res.msg);
+                                // Without its monitors, a save would replace them.
+                                this.loadError = res.msg;
                             }
                         });
                     } else {
-                        this.appStore.toastError(res.msg);
+                        this.loaded = true;
+                        this.loadError = res.msgi18n ? this.$t(res.msg) : res.msg;
                     }
                 });
             }
@@ -751,8 +862,10 @@ export default {
             const generation = this.requestGeneration;
             const route = this.$route.fullPath;
 
-            if (!this.hasMonitors) {
-                this.appStore.toastError(this.$t("Pick Affected Monitors..."));
+            const [unreadable] = this.unreadableSchedule;
+            const problem = this.hasMonitors ? unreadable?.message : this.$t("Pick Affected Monitors...");
+            if (problem) {
+                this.appStore.toastError(problem);
                 this.processing = false;
                 return;
             }

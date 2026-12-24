@@ -1,3 +1,9 @@
+/** Whether a stored time of day, such as "10:30", can be read. */
+export function isTimeOfDay(time: unknown) {
+    const [, hours, minutes] = /^(\d{1,2}):(\d{1,2})(?::\d{1,2}(?:\.\d+)?)?$/.exec(String(time)) ?? [];
+    return Number(hours) < 24 && Number(minutes) < 60;
+}
+
 export function parseTimeObject(time: string) {
     if (!time) {
         return { hours: 0, minutes: 0 };

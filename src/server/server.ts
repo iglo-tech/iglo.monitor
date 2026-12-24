@@ -12,6 +12,7 @@ import { getRuntimeInfo, isBunRuntime } from "@/server/runtime";
 import { parseArgs, redactArgs } from "@/server/args";
 import { sleep } from "@/util/sleep";
 import { log } from "@/server/logger";
+import { finishReplies } from "@/server/http-replies";
 import { getRandomInt } from "@/util/random";
 import { nodeEnv, setEnvironmentDefaults } from "@/server/runtime-flags";
 import { createVersionChecker } from "@/server/check-version";
@@ -24,6 +25,7 @@ import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { listenWithBunServe } from "@/server/bun-http-server";
 import { ListenerTls } from "@/server/listener-tls";
 import { initJWTSecret } from "@/server/server-auth-helpers";
+import { readMonitorTree } from "@/server/monitor-tree";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { BackgroundJobs, scheduleBackgroundJobs } from "@/server/jobs";
 import { loginRateLimiter, twoFaRateLimiter } from "@/server/rate-limiter";
@@ -74,10 +76,10 @@ log.info("server", "iglo.monitor Version:", version);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const settings = new Settings(store);
-// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const heartbeatData = new HeartbeatDataPlane(store);
-const appRuntime = makeAppRuntime(args, { store, settings, heartbeatData });
+const appRuntime = makeAppRuntime(args, { store, heartbeatData });
+// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
+const settings = new Settings(appRuntime);
 const phases = Promise.withResolvers();
 runApp(appRuntime, phases.promise);
 const { config, dataPaths, tls, recordError } = await appRuntime
@@ -195,7 +197,8 @@ async function startServer() {
             runMonitorLifecycleOperation,
             startMonitor,
             startMonitorInternal,
-            pauseMonitor
+            pauseMonitor,
+            refreshMonitors
         );
         settingsSocketHandler(socket, store, server, io, settings, versionChecker, server.notificationProviderRegistry);
         clearSocketHandler(socket, heartbeatData, io, server, restartMonitor);
@@ -217,9 +220,16 @@ async function startServer() {
         // ***************************
 
         log.debug("auth", "check auto login");
-        if (await settings.get("disableAuth")) {
+        let changes;
+        let user;
+        do {
+            changes = server.automaticLoginChanges;
+            user = (await settings.get("disableAuth")) ? await store.findOne("user") : null;
+        } while (changes !== server.automaticLoginChanges);
+        // Nothing may wait between that check and `afterLogin`, which makes the socket part of the account.
+        if (user) {
             log.info("auth", "Disabled Auth: auto login to admin");
-            await afterLogin(await store.findOne("user"));
+            await afterLogin(user);
             socket.emit("autoLogin");
         } else {
             socket.emit("loginRequired");
@@ -337,7 +347,16 @@ async function startMonitorInternal(userID, monitorID) {
     log.info("manage", `Resume Monitor: ${monitorID} User ID: ${userID}`);
 
     await store.exec("UPDATE monitor SET active = 1 WHERE id = ? AND user_id = ? ", [monitorID, userID]);
+    await runMonitor(monitorID);
+}
 
+/**
+ * Load a monitor and start it in place of the one that runs. The caller holds its lifecycle lock.
+ * @param {number} monitorID ID of monitor to run
+ * @param {number} firstDelay Milliseconds before the first check
+ * @returns {Promise<void>}
+ */
+async function runMonitor(monitorID, firstDelay = 0) {
     const runningMonitor = server.monitorList[monitorID];
     if (runningMonitor) {
         await runningMonitor.stop();
@@ -346,8 +365,54 @@ async function startMonitorInternal(userID, monitorID) {
     // Reload only after the old scheduler has stopped, so an in-flight notification cannot
     // update the database between this read and installing the new runtime object.
     const monitor = await store.findOne("monitor", " id = ? ", [monitorID]);
+    const wasDeleted = runningMonitor && server.monitorList[monitorID] !== runningMonitor;
+    if (server.isShuttingDown || wasDeleted) {
+        return;
+    }
     server.monitorList[monitor.id] = monitor;
-    await monitor.start(io, heartbeatData, server, runHeartbeatWrite);
+    await monitor.start(io, heartbeatData, server, runHeartbeatWrite, firstDelay);
+}
+
+/**
+ * Tell the clients and the scheduler that a group above these monitors was paused, resumed, edited or removed.
+ * A monitor that has to run again starts once its last check has ended. This does not wait for it.
+ * @param {number} userID ID of user who owns the monitors
+ * @param {number[]} monitorIDs IDs of the monitors below the group
+ * @returns {Promise<void>}
+ */
+async function refreshMonitors(userID, monitorIDs) {
+    if (monitorIDs.length === 0) {
+        return;
+    }
+    await server.sendUpdateMonitorIntoList({ userID }, ...monitorIDs);
+
+    const tree = await readMonitorTree(store);
+    let firstDelay = 0;
+    for (const monitorID of monitorIDs) {
+        const monitor = server.monitorList[monitorID];
+        if (monitor?.isStop !== false) {
+            continue;
+        }
+        if (!tree.isRunnable(monitorID)) {
+            monitor.isAsleep = true;
+        } else if (monitor.isAsleep) {
+            const delay = firstDelay;
+            runMonitorLifecycleOperation(monitorID, async () => {
+                if (server.monitorList[monitorID]?.isAsleep) {
+                    await runMonitor(monitorID, delay);
+                }
+            }).catch((error: unknown) => log.error("monitor", error));
+            firstDelay += getStartDelay();
+        }
+    }
+}
+
+/**
+ * Milliseconds between the first checks of monitors that start together, so that they are not all sent at once.
+ * @returns {number} A random delay
+ */
+function getStartDelay() {
+    return getRandomInt(300, 1000);
 }
 
 /**
@@ -415,17 +480,22 @@ async function startMonitors(stopping: AbortSignal) {
         server.monitorList[monitor.id] = monitor;
     }
 
-    for (let monitor of list) {
+    for (const { id } of list) {
         if (stopping.aborted) {
             return;
         }
         try {
-            await monitor.start(io, heartbeatData, server, runHeartbeatWrite);
+            await runMonitorLifecycleOperation(id, async () => {
+                const monitor = server.monitorList[id];
+                // A client may have paused, edited or deleted it since. Then it has stopped, runs already or is gone.
+                if (monitor && monitor.isStop === undefined) {
+                    await runMonitor(id);
+                }
+            });
         } catch (e) {
             log.error("monitor", e);
         }
-        // Give some delays, so all monitors won't make request at the same moment when just start the server.
-        await sleep(getRandomInt(300, 1000));
+        await sleep(getStartDelay());
     }
 }
 
@@ -436,6 +506,7 @@ async function startMonitors(stopping: AbortSignal) {
  */
 async function shutdownFunction() {
     log.info("server", "Shutdown requested");
+    server.isShuttingDown = true;
 
     await server.stop();
 
@@ -449,15 +520,19 @@ async function shutdownFunction() {
     backgroundJobs.stop();
     versionChecker.stop();
 
-    // Requests that run still need the listener for their reply, and maintenance needs the services to recover.
-    await databaseMaintenance.finish();
+    // Maintenance needs the services to recover, and a reply may go through the tunnel.
+    const complete = await appRuntime.runPromise(
+        finishReplies(server.bunHttpServer, async () => {
+            await databaseMaintenance.finish();
+            server.io.disconnectAll();
+        })
+    );
+    if (!complete) {
+        log.warn("server", "Some clients did not read their reply in time");
+    }
+    server.bunHttpServer?.stop(true);
 
     await cloudflared.stop();
-    settings.stopCacheCleaner();
-
-    if (server.bunHttpServer) {
-        server.bunHttpServer.stop(true);
-    }
 }
 
 // Catch unexpected errors here

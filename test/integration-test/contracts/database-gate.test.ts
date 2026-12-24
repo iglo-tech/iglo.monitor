@@ -95,5 +95,35 @@ test("a request that is still running when the server stops gets its reply", asy
         await restarted;
         expect(server.output()).toContain("Graceful shutdown successful!");
         expect(server.output()).not.toContain("please report");
+        // The open WebSocket does not hold up the stop.
+        expect(server.output()).not.toContain("did not read their reply");
+    });
+});
+
+test("a push that is still running when the server stops gets its reply", async () => {
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        const { promise: held, resolve: release } = Promise.withResolvers<Response>();
+        server.outbound.respond = () => held;
+        const hook = { name: "Hook", type: "webhook", webhookURL: "http://hook.test/hook", webhookContentType: "json" };
+        const { id } = record(await client.request("addNotification", hook, null));
+        const pushToken = "reply-at-stop";
+        const values = { type: "push", pushToken, interval: 3600, notificationIDList: { [number(id)]: true } };
+        expect(await client.request("add", monitorPayload(values))).toMatchObject({ ok: true });
+
+        const push = fetch(`${server.url}/api/push/${pushToken}?status=down&msg=late`);
+        await until(() => server.outbound.requests.length === 1, "the alert");
+        const restarted = server.restart();
+        await until(() => server.output().includes("Stopping all monitors"), "the stop");
+        // Longer than everything else takes that the server stops.
+        await Bun.sleep(3500);
+        release(new Response());
+
+        const response = await push;
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ ok: true });
+        await restarted;
+        expect(server.query("SELECT msg FROM heartbeat WHERE msg = 'late'")).toHaveLength(1);
+        expect(server.output()).not.toContain("did not read their reply");
     });
 });
