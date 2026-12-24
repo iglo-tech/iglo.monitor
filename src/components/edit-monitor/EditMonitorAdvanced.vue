@@ -428,8 +428,13 @@ export default {
         usesDockerTls() {
             const root = /** @type {unknown} */ (this.$root);
             const { dockerHostList } =
-                /** @type {{ dockerHostList: import("@/util/docker-url").DockerHostFields[] }} */ (root);
-            return usesDockerTls(this.monitor, dockerHostList);
+                /** @type {{ dockerHostList: { id: number, dockerType: string, dockerDaemon: string }[] }} */ (root);
+            const host = dockerHostList.find(({ id }) => id === this.monitor.docker_host);
+            return (
+                this.monitor.type === "docker" &&
+                host !== undefined &&
+                usesDockerTls(host.dockerType, host.dockerDaemon)
+            );
         },
 
         showDomainExpiryNotification() {

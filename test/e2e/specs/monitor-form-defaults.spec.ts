@@ -286,4 +286,64 @@ test.describe("Add form defaults", () => {
             await expect(ignoreDockerTls(page)).not.toBeChecked();
         });
     }
+
+    test("a page that has not received the Docker hosts yet keeps the choice to ignore TLS errors", async ({
+        page,
+    }) => {
+        let isHostListLate = false;
+        await page.routeWebSocket(/\/ws$/, (socket) => {
+            const server = socket.connectToServer();
+            server.onMessage((message) => {
+                if (!isHostListLate || JSON.parse(String(message)).event !== "dockerHostList") {
+                    socket.send(message);
+                }
+            });
+        });
+        const open = async (path: string, isLate: boolean) => {
+            isHostListLate = isLate;
+            await page.goto(path);
+        };
+        const expectChoiceKept = async (id: string) => {
+            await open(`./edit/${id}`, false);
+            await expect(ignoreDockerTls(page)).toBeChecked();
+        };
+        const save = async () => {
+            await page.getByTestId("save-button").click();
+            await page.waitForURL("**/dashboard/*");
+            return new URL(page.url()).pathname.split("/").pop()!;
+        };
+
+        await open("./add", false);
+        await page.getByTestId("monitor-type-select").selectOption("group");
+        await page.getByTestId("friendly-name-input").fill("target group");
+        await save();
+        await addInApp(page, "docker");
+        await page.getByTestId("friendly-name-input").fill("container");
+        await page.locator("#docker_container").fill("web");
+        await addDockerHost(page, "tcp", "https://127.0.0.1:9");
+        await ignoreDockerTls(page).check();
+        const id = await save();
+
+        await open(`./edit/${id}`, true);
+        await expect(page.getByTestId("friendly-name-input")).toHaveValue("container");
+        await expect(ignoreDockerTls(page)).toBeHidden();
+        await page.getByTestId("friendly-name-input").fill("renamed");
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText("Saved.")).toBeVisible();
+        await expectChoiceKept(id);
+        await expect(page.getByTestId("friendly-name-input")).toHaveValue("renamed");
+
+        await open(`./clone/${id}`, true);
+        await expect(page.getByTestId("friendly-name-input")).toHaveValue(/renamed/u);
+        await page.getByTestId("friendly-name-input").fill("copy");
+        const copy = await save();
+        expect(copy).not.toBe(id);
+        await expectChoiceKept(copy);
+
+        await open("./dashboard", true);
+        const list = page.getByTestId("monitor-list");
+        await list.getByText("renamed").dragTo(list.getByText("target group"));
+        await expect(page.getByText("Saved.")).toBeVisible();
+        await expectChoiceKept(id);
+    });
 });

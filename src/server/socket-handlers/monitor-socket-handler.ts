@@ -13,6 +13,7 @@ import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { Settings } from "@/server/settings";
 import type { StoredModel } from "@/server/sqlite-model";
 import type { SQLiteStore } from "@/server/sqlite-store";
+import { usesDockerTls } from "@/util/docker-url";
 
 type MonitorSocket = {
     userID: number | null;
@@ -90,6 +91,19 @@ async function checkReferences(
         ) {
             throw new Error("notification not found");
         }
+    }
+}
+
+/** A choice that the form hides, because the Docker host has no TLS, must not count once the host gets TLS. */
+async function clearUnusedIgnoreTls(store: SQLiteStore, monitor: MonitorPayload) {
+    if (monitor.type !== "docker") {
+        return;
+    }
+    const host = await store.getRow("SELECT docker_type, docker_daemon FROM docker_host WHERE id = ?", [
+        monitor.docker_host ?? null,
+    ]);
+    if (host === null || !usesDockerTls(String(host.docker_type), String(host.docker_daemon))) {
+        monitor.ignoreTls = false;
     }
 }
 
@@ -171,6 +185,7 @@ export function monitorSocketHandler(
             checkLogin(socket);
             validateMonitorUrl(monitor);
             await checkReferences(store, monitor, userID, null);
+            await clearUnusedIgnoreTls(store, monitor);
             await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
             let model = store.createModel("monitor") as StoredModel<Monitor>;
 
@@ -266,6 +281,7 @@ export function monitorSocketHandler(
                 }
                 validateMonitorUrl(monitor);
                 await checkReferences(store, monitor, userID, monitorID);
+                await clearUnusedIgnoreTls(store, monitor);
                 await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
 
                 // Remove children if monitor type has changed (from group to non-group)

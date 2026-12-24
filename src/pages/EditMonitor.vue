@@ -2923,7 +2923,7 @@ message HealthCheckResponse {
             }
 
             if (this.isAdd || this.isClone) {
-                this.$root.add(this.monitorToSend(), async (res) => {
+                this.$root.add(withoutHiddenFields(this.monitor), async (res) => {
                     if (generation !== this.requestGeneration) {
                         this.$root.toastRes(res);
                         return;
@@ -2946,7 +2946,7 @@ message HealthCheckResponse {
                 const tagsManager = this.$refs.tagsManager;
                 const monitorID = this.monitor.id;
 
-                this.$root.getSocket().emit("editMonitor", this.monitorToSend(), async (res) => {
+                this.$root.getSocket().emit("editMonitor", withoutHiddenFields(this.monitor), async (res) => {
                     // Tags go after the monitor, so that a rejected edit stores nothing
                     if (res.ok) {
                         await tagsManager.submit(monitorID);
@@ -2962,17 +2962,6 @@ message HealthCheckResponse {
                     }
                 });
             }
-        },
-
-        /**
-         * The monitor without what the form does not show for its type
-         * @returns {object} Monitor to add or edit
-         */
-        monitorToSend() {
-            const { monitor, $root } = /** @type {import("@/util/monitor-payload").MonitorForm} */ (
-                /** @type {unknown} */ (this)
-            );
-            return withoutHiddenFields(monitor, $root.dockerHostList);
         },
 
         /**

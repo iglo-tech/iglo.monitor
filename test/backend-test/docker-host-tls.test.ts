@@ -67,9 +67,7 @@ test("a certificate that does not verify is refused", async () => {
 test("an address with a space in front of it uses TLS too", async () => {
     const address = ` ${startDaemon()}`;
     expect(await check(address, true)).toEqual({ status: UP, msg: "healthy" });
-    expect(
-        usesDockerTls({ type: "docker", docker_host: 1 }, [{ id: 1, dockerType: "tcp", dockerDaemon: address }])
-    ).toBe(true);
+    expect(usesDockerTls("tcp", address)).toBe(true);
 });
 
 test("a monitor that ignores TLS errors accepts it", async () => {
