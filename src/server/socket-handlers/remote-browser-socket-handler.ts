@@ -1,3 +1,4 @@
+import { checkForm } from "@/server/client-form";
 import { sendRemoteBrowserList } from "@/server/client";
 import { checkLogin } from "@/server/socket-auth";
 import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
@@ -28,6 +29,7 @@ export const remoteBrowserSocketHandler = (
                 checkLogin(socket);
 
                 const { userID } = socket;
+                checkForm(remoteBrowser);
                 const id = await runtime.runPromise(
                     RemoteBrowserRepository.use((browsers) =>
                         remoteBrowserID

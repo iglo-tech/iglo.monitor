@@ -213,6 +213,10 @@ test("notifications are listed, changed and deleted only for their account", asy
     expect(await run(NotificationRepository.use(({ list }) => list(owner)))).toMatchObject([
         { ...changed, active: true, is_default: 0 },
     ]);
+    await store.exec("UPDATE notification SET is_default = 2");
+    expect(await run(NotificationRepository.use(({ list }) => list(owner)))).toMatchObject([
+        { is_default: 2, isDefault: false },
+    ]);
     // The monitor that has it already does not get it twice.
     expect(await links()).toEqual([1, 2].map((monitor) => ({ monitor_id: monitor, notification_id: id })));
     const second = await run(NotificationRepository.use(({ add }) => add(notification, true, owner)));
