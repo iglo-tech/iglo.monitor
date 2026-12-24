@@ -29,8 +29,6 @@ export interface NotificationEntry {
 }
 
 const notifications = storedTable("notification", ["name", "active", "user_id", "is_default", "config"]);
-const monitors = storedTable("monitor", []);
-const links = storedTable("monitor_notification", []);
 
 /** The notifications of each account. */
 export class Notifications extends Context.Service<
@@ -42,7 +40,7 @@ export class Notifications extends Context.Service<
             input: NotificationInput,
             applyExisting: boolean,
             userID: number | null
-        ): Effect.Effect<number, SqliteError>;
+        ): Effect.Effect<number, NotificationNotFound | SqliteError>;
         change(
             id: number,
             input: NotificationInput,
@@ -58,18 +56,26 @@ export class Notifications extends Context.Service<
             const sqlite = yield* Sqlite;
             const notFound = new NotificationNotFound({ message: "notification not found" });
 
-            const applyToMonitors = Effect.fnUntraced(function* (id: number, userID: number | null) {
-                for (const monitor of yield* monitors.find(sqlite, "user_id = ?", [userID])) {
-                    const pair = [monitor.id, id];
-                    const [link] = yield* links.find(sqlite, "monitor_id = ? AND notification_id = ?", pair);
-                    if (link === undefined) {
-                        yield* sqlite.exec(
-                            "INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (?, ?)",
-                            pair
-                        );
-                    }
-                }
-            });
+            /** Stores the notification with a statement that returns its ID, and its use by the monitors. */
+            const save = (sql: string, params: Array<unknown>, applyExisting: boolean, userID: number | null) =>
+                sqlite.transaction(
+                    Effect.gen(function* () {
+                        const [saved] = yield* sqlite.query(IdRow, sql, params);
+                        if (saved === undefined) {
+                            return yield* notFound;
+                        }
+                        if (applyExisting) {
+                            yield* sqlite.exec(
+                                `INSERT INTO monitor_notification (monitor_id, notification_id)
+                                 SELECT id, ? FROM monitor WHERE user_id = ? AND NOT EXISTS (
+                                     SELECT 1 FROM monitor_notification WHERE monitor_id = monitor.id AND notification_id = ?
+                                 ) ORDER BY id`,
+                                [saved.id, userID, saved.id]
+                            );
+                        }
+                        return saved.id;
+                    })
+                );
 
             return Notifications.of({
                 list: Effect.fn("Notifications.list")(function* (userID: number | null) {
@@ -80,41 +86,25 @@ export class Notifications extends Context.Service<
                         isDefault: row.is_default === 1,
                     }));
                 }),
-                add: Effect.fn("Notifications.add")(function* (
-                    input: NotificationInput,
-                    applyExisting: boolean,
-                    userID: number | null
-                ) {
-                    const [{ id }] = yield* sqlite.query(
-                        IdRow,
-                        "INSERT INTO notification (name, config, is_default, user_id) VALUES (?, ?, ?, ?) RETURNING id",
-                        [input.name, input.config, input.isDefault, userID]
-                    );
-                    if (applyExisting) {
-                        yield* applyToMonitors(id, userID);
-                    }
-                    return id;
-                }),
-                change: Effect.fn("Notifications.change")(function* (
-                    requested: number,
-                    input: NotificationInput,
-                    applyExisting: boolean,
-                    userID: number | null
-                ) {
-                    const [notification] = yield* sqlite.query(
-                        IdRow,
-                        `UPDATE notification SET name = ?, config = ?, is_default = ?
-                         WHERE id = ? AND user_id = ? RETURNING id`,
-                        [input.name, input.config, input.isDefault, requested, userID]
-                    );
-                    if (notification === undefined) {
-                        return yield* notFound;
-                    }
-                    if (applyExisting) {
-                        yield* applyToMonitors(notification.id, userID);
-                    }
-                    return notification.id;
-                }),
+                add: Effect.fn("Notifications.add")(
+                    (input: NotificationInput, applyExisting: boolean, userID: number | null) =>
+                        save(
+                            "INSERT INTO notification (name, config, is_default, user_id) VALUES (?, ?, ?, ?) RETURNING id",
+                            [input.name, input.config, input.isDefault, userID],
+                            applyExisting,
+                            userID
+                        )
+                ),
+                change: Effect.fn("Notifications.change")(
+                    (id: number, input: NotificationInput, applyExisting: boolean, userID: number | null) =>
+                        save(
+                            `UPDATE notification SET name = ?, config = ?, is_default = ?
+                             WHERE id = ? AND user_id = ? RETURNING id`,
+                            [input.name, input.config, input.isDefault, id, userID],
+                            applyExisting,
+                            userID
+                        )
+                ),
                 delete: Effect.fn("Notifications.delete")(function* (id: number, userID: number | null) {
                     const sql = "DELETE FROM notification WHERE id = ? AND user_id = ? RETURNING 1 AS found";
                     if (!(yield* findsRow(sqlite, sql, [id, userID]))) {

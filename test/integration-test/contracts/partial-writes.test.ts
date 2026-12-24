@@ -42,6 +42,7 @@ const add = async (values: Fields) =>
 const save = async (event: string, values: Fields) => number(record(await client.request(event, values, null)).id);
 
 const links = () => server.query("SELECT monitor_id, notification_id FROM monitor_notification ORDER BY id");
+const notifications = () => [server.query("SELECT id, name FROM notification"), links()];
 const parents = () => server.query("SELECT id, parent FROM monitor ORDER BY id");
 
 const tagsAndNotifications = () => [
@@ -65,19 +66,18 @@ beforeEach(async () => {
 });
 
 describe("applying to all monitors", () => {
-    // The order of the monitors is not fixed, so this refuses whichever link comes second.
     const secondLink = "INSERT ON monitor_notification WHEN EXISTS (SELECT 1 FROM monitor_notification)";
 
-    test("a new notification", async () => {
+    test("a new notification, which is stored once when the user saves it again", async () => {
         const monitors = [await add({}), await add({})];
         const values = { name: "All", type: "webhook", applyExisting: true };
         expect(await refusing(secondLink, "addNotification", values, null)).toEqual(failed);
-        // Bug #424: the notification and its first link stay.
-        const [{ id }, ...others] = server.query("SELECT id FROM notification");
-        expect(others).toEqual([]);
-        const [link, ...more] = links();
-        expect([link?.notification_id, more]).toEqual([id, []]);
-        expect(monitors).toContain(number(link?.monitor_id));
+        expect(notifications()).toEqual([[], []]);
+        const id = await save("addNotification", values);
+        expect(notifications()).toEqual([
+            [{ id, name: "All" }],
+            monitors.map((monitor) => ({ monitor_id: monitor, notification_id: id })),
+        ]);
     });
 
     test("a changed notification", async () => {
@@ -85,11 +85,12 @@ describe("applying to all monitors", () => {
         const id = await save("addNotification", { name: "Before", type: "webhook" });
         const values = { name: "After", type: "webhook", applyExisting: true };
         expect(await refusing(secondLink, "addNotification", values, id)).toEqual(failed);
-        // Bug #424: the new name and the first link stay.
-        expect(server.query("SELECT id, name FROM notification")).toEqual([{ id, name: "After" }]);
-        const [link, ...more] = links();
-        expect([link?.notification_id, more]).toEqual([id, []]);
-        expect(monitors).toContain(number(link?.monitor_id));
+        expect(notifications()).toEqual([[{ id, name: "Before" }], []]);
+        expect(await client.request("addNotification", values, id)).toMatchObject({ ok: true, id });
+        expect(notifications()).toEqual([
+            [{ id, name: "After" }],
+            monitors.map((monitor) => ({ monitor_id: monitor, notification_id: id })),
+        ]);
     });
 
     test("a proxy, which also becomes the default", async () => {
