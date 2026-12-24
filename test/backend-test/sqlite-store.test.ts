@@ -782,22 +782,54 @@ describe("SQLite store", () => {
         expect(await store.count("monitor", " name = ? ", ["missing-column"])).toBe(0);
     });
 
-    test("loads a row with an unmapped column and refuses to save it without changing the row", async () => {
-        await store.exec("ALTER TABLE notification ADD COLUMN custom_note TEXT");
-        await store.exec("INSERT INTO notification (name, config, custom_note) VALUES (?, ?, ?)", [
-            "customized",
-            "{}",
-            "keep",
-        ]);
-        const before = await store.getAll("SELECT * FROM notification");
+    test("saves a row with a column that the application does not know, and keeps its value", async () => {
+        await store.exec("ALTER TABLE notification ADD COLUMN customNote TEXT");
+        await store.exec("INSERT INTO notification (name, config, customNote) VALUES ('customized', '{}', 'keep')");
         const loaded = (await store.findOne("notification", " name = ? ", ["customized"]))!;
+        expect(loaded.customNote).toBe("keep");
 
-        expect(loaded.custom_note).toBe("keep");
         loaded.name = "renamed";
+        loaded.customNote = "not ours to change";
+        await store.saveModel(loaded);
+        expect(await store.getRow("SELECT name, customNote FROM notification")).toEqual({
+            name: "renamed",
+            customNote: "keep",
+        });
+
+        loaded.schemaProbe = "must not be stored";
+        loaded.name = "refused";
         await expect(store.saveModel(loaded)).rejects.toThrow(
-            "Refusing to store unknown column notification.custom_note"
+            "Refusing to store unknown column notification.schemaProbe"
         );
-        expect(await store.getAll("SELECT * FROM notification")).toEqual(before);
+        expect(await store.getCell("SELECT name FROM notification")).toBe("renamed");
+    });
+
+    test("saves a row with a generated column", async () => {
+        await store.exec("ALTER TABLE notification ADD COLUMN label TEXT AS (upper(name)) VIRTUAL");
+        await store.exec("INSERT INTO notification (name, config) VALUES ('first', '{}')");
+        const loaded = (await store.findOne("notification"))!;
+        expect(loaded.label).toBe("FIRST");
+
+        loaded.name = "second";
+        await store.saveModel(loaded);
+        expect(await store.getCell("SELECT label FROM notification")).toBe("SECOND");
+    });
+
+    test("stores every value in a table that has no description, and refuses an unknown property", async () => {
+        await store.exec("CREATE TABLE extra_table (id INTEGER PRIMARY KEY, name TEXT DEFAULT 'default')");
+        const model = store.createModel("extra_table");
+        model.name = "created";
+        await store.saveModel(model);
+        expect(await store.getAll("SELECT id, name FROM extra_table")).toEqual([{ id: 1, name: "created" }]);
+
+        model.name = "updated";
+        await store.saveModel(model);
+        expect(await store.getCell("SELECT name FROM extra_table")).toBe("updated");
+
+        model.name = "refused";
+        model.schemaProbe = "no such column";
+        await expect(store.saveModel(model)).rejects.toThrow("schemaProbe");
+        expect(await store.getCell("SELECT name FROM extra_table")).toBe("updated");
     });
 
     test("export omits columns whose name starts with two underscores", async () => {

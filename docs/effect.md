@@ -155,7 +155,8 @@ const rename = Effect.fn("Things.rename")(function* (id: number, name: string) {
 - **Large writes:** timers, heartbeats and sockets stall until a transaction ends, and transactions one after another give
   them no turn either. Split the work into batches of bounded size, with `yield* Effect.yieldNow` between them.
 - **Models:** SQL written by hand skips `normalizeRowForStore` and `filterStoreRow`, which `saveModel` applies. A
-  conversion has to keep that mapping of names and values.
+  conversion has to keep that mapping of names and values. `saveModel` also leaves out a column that the table has but
+  the application does not know, so write only the columns you change.
 
 Modules that still use `store.begin()` keep their own rules: every call that does not go through that transaction object
 waits until it ends, so code between `begin()` and `commit()` must not call an Effect service, nor anything else that uses
@@ -190,13 +191,18 @@ Reconsider it when the Promise store is gone (#112, #114, #115).
 
 The same rules hold from the moment the services are built. `server.ts` calls `runApp` before it uses a service.
 
-| Event                                                      | Result                                                |
-| ---------------------------------------------------------- | ----------------------------------------------------- |
-| SIGINT or SIGTERM                                          | Stops the server, disposes the services, exits with 0 |
-| Another signal while stopping, the same or a different one | Exits at once: 130 for SIGINT, 143 for SIGTERM        |
-| The server cannot start listening                          | Logs the cause, stops what had started, exits with 1  |
-| Later start work fails (monitors, jobs, tunnel)            | Logs the cause and keeps running                      |
-| Building a service, stopping or a finalizer fails          | Logs the cause, exits with 1                          |
+| Event                                                                         | Result                                                  |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------- |
+| SIGINT or SIGTERM                                                             | Stops the server, disposes the services, exits with 0   |
+| Another signal while stopping, the same or a different one                    | Exits at once: 130 for SIGINT, 143 for SIGTERM          |
+| A configuration error                                                         | Prints the reason, stops what had started, exits with 1 |
+| The server cannot start listening for another reason                          | Logs the cause, stops what had started, exits with 1    |
+| Later start work fails (monitors, jobs, tunnel)                               | Logs the cause and keeps running                        |
+| Building a service fails for another reason, or stopping or a finalizer fails | Logs the cause, exits with 1                            |
+
+A configuration error is a `ListenerTlsError` or a `DataDirectoryError`. It prints one line at once,
+`The server did not start: <reason>`, which `IGLO_MONITOR_HIDE_LOG` does not hide. The details with the full cause go
+to `error.log`, or to the console if that file cannot be written.
 
 ## Config
 
@@ -212,7 +218,7 @@ These reads stay outside:
 | `NODE_ENV` in `runtime-flags.ts`                                             | The build replaces the literal. `Config` would let the environment open the `/_e2e` routes of the executable |
 | The defaults set in `runtime-flags.ts`                                       | Child processes inherit them                                                                                 |
 | `process-helper.ts`                                                          | Passes the environment on to child processes                                                                 |
-| `logger.ts`, `time-logger.ts`, `TIMELOGGER` in `tls-cert.ts`                 | Until the logging part of #111                                                                               |
+| `logger.ts`                                                                  | It prints before the services exist. It reads the environment once, when it loads                            |
 | Windows browser paths, `notification_proxy`, the test hooks of `tls-cert.ts` | Until the rewrite of these modules (#113, #117)                                                              |
 
 Two groups of embedded files are also still read outside a service. #116 moves the frontend files, which
@@ -223,7 +229,13 @@ which `database.ts` reads from `database-template.ts`. The registration by the g
 
 Use `Effect.logDebug`, `logInfo`, `logWarning` and `logError`. Name the module once per operation with
 `Effect.annotateLogs(logModule("clearOldData"))`. [`services/logging.ts`](../src/server/services/logging.ts) sends them
-to the existing logger, so the format, the JSON mode and `IGLO_MONITOR_HIDE_LOG` keep working. Never log secrets.
+to `writeLog` in [`logger.ts`](../src/server/logger.ts), so the format, the JSON mode and `IGLO_MONITOR_HIDE_LOG` are the
+same for both. The synchronous `log` in `logger.ts` is for modules that are not rewritten yet, until #118. Never log
+secrets.
+
+[`ErrorLog`](../src/server/services/error-log.ts) writes unexpected errors to `error.log` in the data directory. Use
+`record` for an error that is printed as well. `append` fails with `ErrorLogError` if the file cannot be written.
+The handlers of unexpected errors use `makeRecordError`: it never fails and also works after the runtime is disposed.
 
 ## Time and tests
 

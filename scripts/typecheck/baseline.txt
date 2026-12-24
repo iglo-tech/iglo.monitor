@@ -131,7 +131,7 @@ src/pages/Dashboard.vue	1
 src/pages/DashboardHome.vue	30
 src/pages/Details.vue	79
 src/pages/EditMaintenance.vue	79
-src/pages/EditMonitor.vue	563
+src/pages/EditMonitor.vue	553
 src/pages/ManageMaintenance.vue	18
 src/pages/Settings.vue	33
 src/pages/Setup.vue	8
@@ -147,7 +147,6 @@ src/server/client.ts	0	nocheck
 src/server/database.ts	0	nocheck
 src/server/docker.ts	0	nocheck
 src/server/encoding.ts	0	nocheck
-src/server/error-log.ts	0	nocheck
 src/server/hash.ts	2
 src/server/heartbeat-data-plane.ts	0	nocheck
 src/server/http-utils.ts	0	nocheck
