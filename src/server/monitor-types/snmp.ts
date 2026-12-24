@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { checkedText, CheckError, checkError } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { MAX_INTERVAL_SECOND, MAX_MONITOR_RETRIES, MIN_PROVIDER_TIMEOUT_SECOND, UP } from "@/constants";
 import { evaluateJsonQuery } from "@/server/json-query";
@@ -45,7 +46,7 @@ class SNMPMonitorType extends MonitorType {
 
             if (monitor.snmpVersion === "3") {
                 if (!monitor.snmp_v3_username) {
-                    throw new Error("SNMPv3 username is required");
+                    throw new CheckError("SNMPv3 username is required");
                 }
                 // SNMPv3 currently defaults to noAuthNoPriv.
                 // Supporting authNoPriv / authPriv requires additional inputs
@@ -62,7 +63,7 @@ class SNMPMonitorType extends MonitorType {
             const varbinds = await new Promise((resolve, reject) => {
                 let settled = false;
                 let timeoutID;
-                const onError = (error) => finish(new Error(`Error creating SNMP session: ${error.message}`));
+                const onError = (error) => finish(checkError`Error creating SNMP session: ${error}`);
                 const finish = (error, value) => {
                     if (settled) {
                         return;
@@ -76,7 +77,7 @@ class SNMPMonitorType extends MonitorType {
                 try {
                     session.on("error", onError);
                     timeoutID = setTimeout(() => {
-                        const error = new Error(`SNMP request timed out after ${timeout / 1000} seconds`);
+                        const error = checkError`SNMP request timed out after ${timeout / 1000} seconds`;
                         try {
                             session.cancelRequests?.(error);
                         } catch {}
@@ -91,16 +92,16 @@ class SNMPMonitorType extends MonitorType {
                 }
             });
             if (varbinds.length === 0) {
-                throw new Error(`No varbinds returned from SNMP session (OID: ${monitor.snmpOid})`);
+                throw checkError`No varbinds returned from SNMP session (OID: ${monitor.snmpOid})`;
             }
 
             log.debug(
                 this.name,
-                `SNMP: Received varbinds (Type: ${snmp.ObjectType[varbinds[0].type]} Value: ${varbinds[0].value})`
+                `SNMP: Received varbinds (Type: ${snmp.ObjectType[varbinds[0].type]} Length: ${String(varbinds[0].value).length})`
             );
 
             if (varbinds[0].type === snmp.ObjectType.NoSuchInstance) {
-                throw new Error(`The SNMP query returned that no instance exists for OID ${monitor.snmpOid}`);
+                throw checkError`The SNMP query returned that no instance exists for OID ${monitor.snmpOid}`;
             }
 
             // We restrict querying to one OID per monitor, therefore `varbinds[0]` will always contain the value we're interested in.
@@ -115,11 +116,11 @@ class SNMPMonitorType extends MonitorType {
 
             if (status) {
                 heartbeat.status = UP;
-                heartbeat.msg = `JSON query passes (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
+                heartbeat.msg = checkedText(
+                    monitor
+                )`JSON query passes (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
             } else {
-                throw new Error(
-                    `JSON query does not pass (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`
-                );
+                throw checkError`JSON query does not pass (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
             }
         } finally {
             closeSession();

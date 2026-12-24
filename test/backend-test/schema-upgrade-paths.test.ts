@@ -4,74 +4,15 @@ import os from "node:os";
 import path from "node:path";
 import { Database as BunDatabase } from "bun:sqlite";
 import { expectedTableColumns } from "@/db/schema/expected-schema";
-import { applySqlFile } from "@/db/schema/sql-utils";
-import { LATEST_SCHEMA_VERSION, SCHEMA_VERSION_KEY, getSchemaVersion } from "@/server/db-migrations";
+import { LATEST_SCHEMA_VERSION } from "@/server/db-migrations";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
+import { setSchemaVersion, startingSchemas, storedVersion } from "./starting-schemas";
 
-const projectRoot = path.join(import.meta.dirname, "../..");
-const upstreamSchemas = path.join(import.meta.dirname, "fixtures/upstream-kuma-schemas");
 const tables = expectedTableColumns as Record<string, Array<string>>;
 const heartbeatTime = "2025-10-21 12:00:00.000";
 
 type ColumnInfo = { name: string; type: string };
-
-function readSchema(file: string) {
-    return fs.readFileSync(file, "utf8");
-}
-
-function setSchemaVersion(db: BunDatabase, version: number) {
-    db.run(
-        `INSERT INTO setting ("key", value) VALUES (?, ?) ON CONFLICT ("key") DO UPDATE SET value = excluded.value`,
-        [SCHEMA_VERSION_KEY, String(version)]
-    );
-}
-
-function applyCurrentSchema(db: BunDatabase) {
-    applySqlFile(db, readSchema(path.join(projectRoot, "src/db/schema/current.sql")));
-}
-
-// Versions 1 and 2 kept the resend state on the monitor.
-function applySchemaBeforeResendMigration(db: BunDatabase) {
-    applyCurrentSchema(db);
-    db.run("ALTER TABLE monitor_notification DROP COLUMN last_notification_at");
-    db.run("ALTER TABLE monitor_notification DROP COLUMN last_notification_attempt_at");
-    db.run("ALTER TABLE monitor ADD COLUMN resend_interval INTEGER NOT NULL DEFAULT 0");
-}
-
-const startingSchemas: Record<string, { version: number | null; create: (db: BunDatabase) => void }> = {
-    "Uptime Kuma 2.0.0-2.0.2": {
-        version: null,
-        create: (db) => applySqlFile(db, readSchema(path.join(upstreamSchemas, "2.0.sql"))),
-    },
-    "Uptime Kuma 2.1.1-2.3.2": {
-        version: null,
-        create: (db) => applySqlFile(db, readSchema(path.join(upstreamSchemas, "2.1.sql"))),
-    },
-    "Uptime Kuma 2.4.0": {
-        version: null,
-        create: (db) => applySqlFile(db, readSchema(path.join(upstreamSchemas, "2.4.sql"))),
-    },
-    "iglo.monitor schema version 1": { version: 1, create: applySchemaBeforeResendMigration },
-    "iglo.monitor schema version 2": { version: 2, create: applySchemaBeforeResendMigration },
-    "iglo.monitor schema version 3": { version: 3, create: applyCurrentSchema },
-    "iglo.monitor schema version 3 without heartbeat.response": {
-        version: 3,
-        create(db) {
-            applyCurrentSchema(db);
-            db.run("ALTER TABLE heartbeat DROP COLUMN response");
-        },
-    },
-    "iglo.monitor schema version 3 without any heartbeat column added since Uptime Kuma 1.23": {
-        version: 3,
-        create(db) {
-            applyCurrentSchema(db);
-            for (const column of ["end_time", "retries", "response"]) {
-                db.run(`ALTER TABLE heartbeat DROP COLUMN ${column}`);
-            }
-        },
-    },
-};
 
 function sampleValue(table: string, { name, type }: ColumnInfo, position: number) {
     if (table === "monitor" && name === "snmp_version") {
@@ -126,7 +67,7 @@ describe.each(Object.entries(startingSchemas))("Starting from %s", (_name, { ver
 
     test("has every mapped column and keeps the existing rows after the upgrade and a restart", async () => {
         for (let start = 0; start < 2; start++) {
-            expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
+            expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
             for (const [table, columns] of Object.entries(tables)) {
                 const actual = await store.getCol(`SELECT name FROM pragma_table_info('${table}')`);
                 expect({ table, missing: columns.filter((column) => !actual.includes(column)) }).toEqual({

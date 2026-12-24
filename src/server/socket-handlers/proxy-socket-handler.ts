@@ -13,13 +13,14 @@ export const proxySocketHandler = (socket, store, io, server) => {
     socket.on("addProxy", async (proxy, proxyID, callback) => {
         try {
             checkLogin(socket);
+            const { userID } = socket;
 
-            const proxyModel = await Proxy.save(store, proxy, proxyID, socket.userID);
-            await sendProxyList(store, io, socket);
+            const proxyModel = await Proxy.save(store, proxy, proxyID, userID);
+            await sendProxyList(store, io, { userID });
 
             if (proxy.applyExisting) {
                 await Proxy.reloadProxy(store, server.monitorList);
-                await server.sendMonitorList(socket);
+                await server.sendMonitorList({ userID });
             }
 
             callback({
@@ -39,9 +40,10 @@ export const proxySocketHandler = (socket, store, io, server) => {
     socket.on("deleteProxy", async (proxyID, callback) => {
         try {
             checkLogin(socket);
+            const { userID } = socket;
 
-            await Proxy.delete(store, proxyID, socket.userID);
-            await sendProxyList(store, io, socket);
+            await Proxy.delete(store, proxyID, userID);
+            await sendProxyList(store, io, { userID });
             await Proxy.reloadProxy(store, server.monitorList);
 
             callback({

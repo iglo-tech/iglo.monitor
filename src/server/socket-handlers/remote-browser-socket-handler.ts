@@ -15,11 +15,12 @@ export const remoteBrowserSocketHandler = (socket, store, io, server) => {
         try {
             checkLogin(socket);
 
-            let remoteBrowserModel = await RemoteBrowser.save(store, remoteBrowser, remoteBrowserID, socket.userID);
+            const { userID } = socket;
+            let remoteBrowserModel = await RemoteBrowser.save(store, remoteBrowser, remoteBrowserID, userID);
             if (remoteBrowserID) {
-                await server.getLoadedMonitorType("real-browser")?.resetRemoteBrowser(remoteBrowserID, socket.userID);
+                await server.getLoadedMonitorType("real-browser")?.resetRemoteBrowser(remoteBrowserID, userID);
             }
-            await sendRemoteBrowserList(store, io, socket);
+            await sendRemoteBrowserList(store, io, { userID });
 
             callback({
                 ok: true,
@@ -39,9 +40,10 @@ export const remoteBrowserSocketHandler = (socket, store, io, server) => {
         try {
             checkLogin(socket);
 
-            await RemoteBrowser.delete(store, dockerHostID, socket.userID);
-            await server.getLoadedMonitorType("real-browser")?.resetRemoteBrowser(dockerHostID, socket.userID);
-            await sendRemoteBrowserList(store, io, socket);
+            const { userID } = socket;
+            await RemoteBrowser.delete(store, dockerHostID, userID);
+            await server.getLoadedMonitorType("real-browser")?.resetRemoteBrowser(dockerHostID, userID);
+            await sendRemoteBrowserList(store, io, { userID });
 
             callback({
                 ok: true,

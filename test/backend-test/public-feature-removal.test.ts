@@ -3,13 +3,16 @@ import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { copyFileSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as Effect from "effect/Effect";
 import { applySqlFile } from "@/db/schema/sql-utils";
-import { addColumnIfMissing, columnExists, createIndexIfMissing, tableExists } from "@/db/schema/migration-helpers";
 import {
     upgrade001UpstreamBaselineSchema,
     upgrade001UpstreamBaselineData,
 } from "@/db/schema/upgrades/001-upstream-baseline";
-import { LATEST_SCHEMA_VERSION, SCHEMA_VERSION_KEY, type SQLiteTransaction } from "@/server/db-migrations";
+import { LATEST_SCHEMA_VERSION, SCHEMA_VERSION_KEY } from "@/server/db-migrations";
+import { Sqlite } from "@/server/services/sqlite";
+import type { ModelRow } from "@/server/sqlite-model-hydration";
+import { hasColumn, hasTable } from "./starting-schemas";
 import { connectRealtime, ctx, registerCleanup, startApp, stopApp } from "../integration-test/auth-security/harness";
 
 const removedTables = [
@@ -53,29 +56,34 @@ function snapshot(db: Database) {
 }
 
 async function applyBaselineOnly(db: Database) {
-    await upgrade001UpstreamBaselineSchema({
-        exec: (sql, params = []) => db.query(sql).run(...(params as SQLQueryBindings[])),
-        hasTable: (name) => tableExists(db, name),
-        hasColumn: (table, column) => columnExists(db, table, column),
-        addColumnIfMissing: (table, column, type) => addColumnIfMissing(db, table, column, type),
-        createIndexIfMissing: (sql, index) => createIndexIfMissing(db, sql, index),
-    });
-    const data: SQLiteTransaction = {
-        exec: async (sql, params = []) => db.query(sql).run(...(params as SQLQueryBindings[])),
-        getAll: async (sql, params = []) => db.query(sql).all(...(params as SQLQueryBindings[])),
-        getRow: async (sql, params = []) => db.query(sql).get(...(params as SQLQueryBindings[])),
-        getCell: async (sql, params = []) => db.query(sql).values(...(params as SQLQueryBindings[]))[0]?.[0],
-        hasTable: async (name) => tableExists(db, name),
-        commit: async () => {
-            db.run("COMMIT");
+    const statements = {
+        exec: (sql: string, params: Array<unknown> = []) => {
+            db.query(sql).run(...(params as SQLQueryBindings[]));
         },
-        rollback: async () => {
-            db.run("ROLLBACK");
-        },
+        getAll: (sql: string, params: Array<unknown> = []) =>
+            db.query<ModelRow, SQLQueryBindings[]>(sql).all(...(params as SQLQueryBindings[])),
     };
-    db.run("BEGIN");
-    await upgrade001UpstreamBaselineData(data);
-    await data.commit();
+    const sqlite = Sqlite.layerFromStore({
+        exec: async (sql, params) => statements.exec(sql, params),
+        getAll: async (sql, params) => statements.getAll(sql, params),
+        transact: async (body) =>
+            db.transaction(
+                () =>
+                    body({
+                        ...statements,
+                        nested: () => {
+                            throw new Error("The upgrade does not nest transactions");
+                        },
+                    }).result
+            )(),
+    });
+    await Effect.runPromise(
+        Effect.gen(function* () {
+            const service = yield* Sqlite;
+            yield* upgrade001UpstreamBaselineSchema;
+            yield* service.transaction(yield* upgrade001UpstreamBaselineData);
+        }).pipe(Effect.provide(sqlite))
+    );
 }
 
 test.each(["fresh", "upgraded iglo.monitor", "imported Uptime Kuma v2"] as const)(
@@ -113,7 +121,7 @@ test.each(["fresh", "upgraded iglo.monitor", "imported Uptime Kuma v2"] as const
             }
 
             // The Knex fixture uses an upstream monitor schema without a parent column.
-            if (!columnExists(db, "monitor", "parent")) {
+            if (!hasColumn(db, "monitor", "parent")) {
                 db.run("ALTER TABLE monitor ADD COLUMN parent INTEGER REFERENCES monitor(id) ON DELETE SET NULL");
             }
             db.run("INSERT INTO monitor (id, name, user_id, type, active) VALUES (10, 'Owner group', 1, 'group', 0)");
@@ -139,8 +147,8 @@ test.each(["fresh", "upgraded iglo.monitor", "imported Uptime Kuma v2"] as const
             using previous = new Database(control);
             if (upstream) {
                 await applyBaselineOnly(previous);
-                addColumnIfMissing(previous, "monitor_notification", "last_notification_at", "DATETIME");
-                addColumnIfMissing(previous, "monitor_notification", "last_notification_attempt_at", "DATETIME");
+                previous.run('ALTER TABLE monitor_notification ADD COLUMN "last_notification_at" DATETIME');
+                previous.run('ALTER TABLE monitor_notification ADD COLUMN "last_notification_attempt_at" DATETIME');
                 previous.run("ALTER TABLE monitor DROP COLUMN resend_interval");
                 previous.run("INSERT INTO setting (key, value) VALUES (?, ?)", [
                     SCHEMA_VERSION_KEY,
@@ -168,7 +176,7 @@ test.each(["fresh", "upgraded iglo.monitor", "imported Uptime Kuma v2"] as const
         await stopApp({ discard: true });
         using upgraded = new Database(filename, { readonly: true });
         for (const table of removedTables) {
-            expect(tableExists(upgraded, table), table).toBe(false);
+            expect(hasTable(upgraded, table), table).toBe(false);
         }
         expect(upgraded.query("PRAGMA quick_check").values()).toEqual([["ok"]]);
         expect(upgraded.query("PRAGMA foreign_key_check").all()).toEqual([]);

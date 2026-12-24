@@ -55,6 +55,7 @@ const settings: Array<[string, object, string]> = [
     ["JSON inside a text", { customBody: '{"api_key":"short7"}' }, "Invalid short7"],
     ["a text that is not JSON", { customBody: '{"api_key":"short7", {{ msg }}}' }, "Invalid short7"],
     ["a trimmed value", { headers: '{"X-Key": "  abcd  "}' }, "Invalid abcd"],
+    ["a short value with a space", { password: "tig er" }, "Value tig er is not valid"],
     ["a number", { token: 48_151_623 }, "Invalid 48151623"],
     ["one line of a key", { privateKey: "-----BEGIN-----\nqwertyuiopas\nzxcvbnmasdfg\n" }, "Bad line zxcvbnmasdfg"],
     ["a value without a telling name", { recipient: "+46 70 000 00 00" }, "Unknown number +46700000000"],
@@ -68,6 +69,8 @@ const settings: Array<[string, object, string]> = [
     ["a slash in a header", { headers: '{"X-Key":"fixtureSecret7/x"}' }, "Rejected fixtureSecret7"],
     ["a slash in a text", { customBody: '{"api_key":"fixtureSecret7/x", {{ msg }}}' }, "Rejected fixtureSecret7"],
     ["an address after a name", { note: "url=https://host.test/hooks/fixture7" }, "No hook fixture7"],
+    ["a random value like a host", { note: "my.fixtureSecret7/part" }, "Rejected my.fixtureSecret7/part"],
+    ["a value like an address", { password: "fixtureSecret7://x" }, "Rejected fixtureSecret7://x"],
     ["a random value with the name of an option", { type: "a1b2c3d4e5f6g7" }, "Unknown a1b2c3d4e5f6g7"],
 ];
 
@@ -109,7 +112,9 @@ const work = (content: string) => {
         const start = Bun.nanoseconds();
         const text = new PrivateText();
         text.addSetting(content, "header");
-        text.isIn("The service does not answer");
+        if (text.isIn("The service does not answer")) {
+            throw new Error("The text was not compared");
+        }
         return Bun.nanoseconds() - start;
     });
     return Math.min(...times);
@@ -130,6 +135,14 @@ describe("a long text", () => {
 
         // 16 times the length. Work that grows with the square would take 256 times as long, on any machine.
         expect(work(make(48_000)) / work(make(3000))).toBeLessThan(90);
+    });
+
+    test("in a setting that is read as a whole and in parts is compared", () => {
+        const values = Array.from({ length: 1300 }, (_, index) => `v${index * 7919}`);
+
+        expect(isShown({ headers: JSON.stringify({ values: values.join(" ") }) }, "The service does not answer")).toBe(
+            true
+        );
     });
 
     test("is not compared, so every message counts", () => {

@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { checkError } from "@/server/connection-error";
 import { UP, PENDING, DOWN } from "@/constants";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import Monitor from "@/server/model/monitor";
@@ -65,14 +66,12 @@ class GroupMonitorType extends MonitorType {
             return;
         }
 
-        let message = `Child monitors down: ${downChildren.join(", ")}`;
-
-        if (pendingChildren.length > 0) {
-            message += `; pending: ${pendingChildren.join(", ")}`;
-        }
+        const down = downChildren.join(", ");
 
         // Throw to leverage the generic retry handling and notification flow
-        throw new Error(message);
+        throw pendingChildren.length > 0
+            ? checkError`Child monitors down: ${down}; pending: ${pendingChildren.join(", ")}`
+            : checkError`Child monitors down: ${down}`;
     }
 }
 

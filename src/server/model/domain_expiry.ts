@@ -6,7 +6,7 @@ import { errorMessage } from "@/server/services/error-message";
 import { sendNotification } from "@/server/notification-provider-registry";
 import TranslatableError from "@/server/translatable-error";
 import type { NotificationProviderRegistry } from "@/server/notification-provider-registry";
-import type { SQLiteTransaction } from "@/server/db-migrations";
+import type { SQLiteTransaction } from "@/server/sqlite-store";
 import type { SQLiteStore } from "@/server/sqlite-store";
 import dayjs from "dayjs";
 import { domainToASCII, domainToUnicode } from "node:url";

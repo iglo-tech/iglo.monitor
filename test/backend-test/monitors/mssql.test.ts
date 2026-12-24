@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Socket } from "bun";
 import { UP } from "@/constants";
+import { describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { MssqlMonitorType } from "@/server/monitor-types/mssql";
 import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
 
@@ -225,6 +226,30 @@ describe("MssqlMonitorType with a fake server", () => {
         const { address } = startServer({ login: serverError(18_456, "Login failed for user 'user'.") });
         const message = await failure(login(address));
         expect(message).toBe("Error: Database connection/query failed: Login failed for user 'user'.");
+    });
+
+    test("shows the code instead of a text with a private value", async () => {
+        const { address } = startServer({ login: serverError(18_456, "Refused: s3cret") });
+        expect(await failure(login(address))).toBe(
+            "Error: Database connection/query failed: Connection failed (ELOGIN)"
+        );
+    });
+
+    test("a condition that is not met hides a private value in the result", async () => {
+        const { address } = startServer({ answer: result([""], ["s3cret"]) });
+        const condition = { type: "expression", andOr: "and", variable: "result", operator: "equals", value: "7" };
+        const monitor = {
+            databaseConnectionString: login(address),
+            conditions: JSON.stringify([condition]),
+            timeout: 5,
+        };
+        const caught: unknown = await new MssqlMonitorType().check(monitor, {}, {}).then(
+            () => undefined,
+            (error_: unknown) => error_
+        );
+        expect(describeConnectionError(caught, secretsOfMonitor(monitor))).toBe(
+            "Query result did not meet the specified conditions ([hidden])"
+        );
     });
 
     test("uses TLS by default, and verifies the certificate", async () => {

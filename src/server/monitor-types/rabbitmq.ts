@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { CheckError, checkError, describeConnectionError, hostOf, secretsOfMonitor } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { log } from "@/server/logger";
 import { UP } from "@/constants";
@@ -17,11 +18,11 @@ class RabbitMqMonitorType extends MonitorType {
         try {
             baseUrls = JSON.parse(monitor.rabbitmqNodes);
         } catch (error) {
-            throw new Error("Invalid RabbitMQ Nodes");
+            throw new CheckError("Invalid RabbitMQ Nodes");
         }
 
         if (baseUrls.length === 0) {
-            throw new Error("No RabbitMQ nodes configured");
+            throw new CheckError("No RabbitMQ nodes configured");
         }
 
         const errors = [];
@@ -41,13 +42,14 @@ class RabbitMqMonitorType extends MonitorType {
                         : `One of the ${baseUrls.length} nodes is reachable and there are no alerts in the cluster`;
                 return;
             } catch (error) {
-                log.warn(this.name, `Node ${nodeIndex}: ${error.message}`);
-                errors.push(`Node ${nodeIndex}: ${error.message}`);
+                const reason = describeConnectionError(error, secretsOfMonitor(monitor), hostOf(baseUrl));
+                log.warn(this.name, `Node ${nodeIndex}: ${reason}`);
+                errors.push(`Node ${nodeIndex}: ${reason}`);
             }
         }
 
         // If we reach here, all nodes failed
-        throw new Error(`All ${errors.length} nodes failed because ${errors.join("; ")}`);
+        throw new CheckError(`All ${errors.length} nodes failed because ${errors.join("; ")}`);
     }
 
     /**
@@ -84,31 +86,28 @@ class RabbitMqMonitorType extends MonitorType {
             validateStatus: (status) => status === 200 || status === 503,
         };
 
-        log.debug("monitor", `[${monitor.name}] Checking node ${nodeInfo}: ${baseUrl}`);
+        log.debug("monitor", `[${monitor.name}] Checking node ${nodeInfo}: ${hostOf(baseUrl)}`);
 
         try {
             const res = await httpClient.request(options);
-            log.debug(
-                "monitor",
-                `[${monitor.name}] Axios Response: status=${res.status} body=${JSON.stringify(res.data)}`
-            );
+            log.debug("monitor", `[${monitor.name}] Axios Response: status=${res.status}`);
 
             if (res.status === 200) {
                 log.debug("monitor", `[${monitor.name}] Node ${nodeInfo} is healthy`);
                 // Success - return without error
             } else if (res.status === 503) {
-                throw new Error(res.data.reason);
+                throw Object.assign(new Error(res.data.reason), { code: "HTTP 503" });
             } else {
-                throw new Error(`${res.status} - ${res.statusText}`);
+                throw checkError`${res.status} - ${res.statusText}`;
             }
         } catch (error) {
             if (httpClient.isCancel(error)) {
-                throw new Error("Request timed out");
-            } else if (error.response) {
+                throw new CheckError("Request timed out");
+            } else if (error instanceof CheckError || error.name === "HttpClientError") {
                 // Re-throw with the original error message if it's already formatted
                 throw error;
             } else {
-                throw new Error(error.message);
+                throw Object.assign(new Error(error.message), { code: error.code });
             }
         }
     }

@@ -23,6 +23,5 @@
         "target": "es2022",
         "types": ["bun", "node", "vite/client"]
     },
-    "files": ["src/modules/dayjs/plugin/timezone/index.d.ts"],
     "include": ["*.ts", "config/**/*.ts", "src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
 }

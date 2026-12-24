@@ -1,3 +1,4 @@
+import { CheckError, checkError, Excerpt } from "@/server/connection-error";
 import jsonata from "jsonata";
 
 export async function evaluateJsonata(expression: string, data: unknown) {
@@ -25,24 +26,17 @@ export async function evaluateJsonQuery(
     try {
         response = jsonPath ? await jsonata(jsonPath).evaluate(response) : response;
         if (response === null || response === undefined) {
-            throw new Error("Empty or undefined response. Check query syntax and response structure");
+            throw new CheckError("Empty or undefined response. Check query syntax and response structure");
         }
 
         if (Array.isArray(response)) {
             const responseStr = JSON.stringify(response);
-            const truncatedResponse = responseStr.length > 25 ? responseStr.substring(0, 25) + "...]" : responseStr;
-            throw new Error(
-                "JSON query returned the array " +
-                    truncatedResponse +
-                    ", but a primitive value is required. " +
-                    "Modify your query to return a single value via [0] to get the first element or use an aggregation like $count(), $sum() or $boolean()."
-            );
+            const shown = responseStr.length > 25 ? new Excerpt(responseStr, 25, "...]") : responseStr;
+            throw checkError`JSON query returned the array ${shown}, but a primitive value is required. Modify your query to return a single value via [0] to get the first element or use an aggregation like $count(), $sum() or $boolean().`;
         }
 
         if (typeof response === "object" || response instanceof Date || typeof response === "function") {
-            throw new Error(
-                `The post-JSON query evaluated response from the server is of type ${typeof response}, which cannot be directly compared to the expected value`
-            );
+            throw checkError`The post-JSON query evaluated response from the server is of type ${typeof response}, which cannot be directly compared to the expected value`;
         }
 
         let jsonQueryExpression;
@@ -63,13 +57,13 @@ export async function evaluateJsonQuery(
                 jsonQueryExpression = "$contains($.value, $.expected)";
                 break;
             default:
-                throw new Error(`Invalid condition ${jsonPathOperator}`);
+                throw checkError`Invalid condition ${jsonPathOperator}`;
         }
 
         const expression = jsonata(jsonQueryExpression);
         const status = await expression.evaluate({ value: String(response), expected: expectedValue.toString() });
         if (status === undefined) {
-            throw new Error(
+            throw new CheckError(
                 "Query evaluation returned undefined. Check query syntax and the structure of the response data"
             );
         }
@@ -77,8 +71,9 @@ export async function evaluateJsonQuery(
         return { status, response };
     } catch (err) {
         const text = JSON.stringify(response);
-        const shown = text && text.length > 50 ? `${text.substring(0, 100)}… (truncated)` : text;
-        const message = typeof err === "object" && err !== null && "message" in err ? err.message : undefined;
-        throw new Error(`Error evaluating JSON query: ${message}. Response from server was: ${shown}`);
+        const shown = text && text.length > 50 ? new Excerpt(text, 100, "… (truncated)") : text;
+        const reason =
+            err instanceof Error || typeof err !== "object" || err === null || !("message" in err) ? err : err.message;
+        throw checkError`Error evaluating JSON query: ${reason}. Response from server was: ${shown}`;
     }
 }

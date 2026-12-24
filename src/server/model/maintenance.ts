@@ -66,23 +66,17 @@ class Maintenance extends SQLiteModel {
         } else {
             // Should be cron or recurring here
             if (this.modelMeta.job) {
-                const runningTimeslot = await this.getRunningTimeslot(server);
+                // A window whose opening was skipped, for example before the range began, is not running.
+                const runningTimeslot =
+                    obj.status === "under-maintenance" ? await this.getRunningTimeslot(server) : null;
 
                 if (runningTimeslot) {
-                    obj.timeslotList.push(runningTimeslot);
+                    obj.timeslotList.push(this.clipTimeslot(await this.getDateRange(server), runningTimeslot));
                 }
 
-                let nextRunDate = this.modelMeta.job.nextRun();
-                if (nextRunDate) {
-                    if (this.strategy.startsWith("recurring-")) {
-                        obj.timeslotList.push(await this.getTimeslot(server, nextRunDate));
-                    } else {
-                        const startDate = dayjs(nextRunDate);
-                        obj.timeslotList.push({
-                            startDate: startDate.toISOString(),
-                            endDate: startDate.add(this.duration, "second").toISOString(),
-                        });
-                    }
+                const nextTimeslot = await this.getNextTimeslot(server);
+                if (nextTimeslot) {
+                    obj.timeslotList.push(nextTimeslot);
                 }
             }
         }
@@ -148,23 +142,95 @@ class Maintenance extends SQLiteModel {
         let end = dayjs(endJob.nextRun(start.toDate()));
         endJob.stop();
 
-        const [startHour, startMinute] = this.start_time.split(":").map(Number);
-        const localStart = start.tz(timezone);
-        const nominalStartMinute = startHour * 60 + startMinute;
-        const nominalEndMinute = hour * 60 + minute;
-        const shiftedStart = localStart.hour() !== startHour || localStart.minute() !== startMinute;
-        if (
-            shiftedStart &&
-            nominalEndMinute >= nominalStartMinute &&
-            localStart.hour() * 60 + localStart.minute() >= nominalEndMinute
-        ) {
-            end = start.add(this.calcDuration(), "second");
+        // Croner skips to the next day when a clock change moves the start past the end, or when the host and this
+        // timezone both skip the hour of the end. A clock change alone moves the end by two hours at most.
+        // An old row can have equal start and end times, which means a whole day.
+        const duration = this.calcDuration();
+        if (duration > 0 && end.diff(start, "second") > duration + 2 * 3600) {
+            end = start.add(duration, "second");
         }
 
         return {
             startDate: start.toISOString(),
             endDate: end.toISOString(),
         };
+    }
+
+    /**
+     * Read the effective date range in the timezone of the maintenance.
+     * @returns {Promise<{start: dayjs.Dayjs|null, end: dayjs.Dayjs|null}>} Limits, null where the range is open
+     */
+    async getDateRange(server) {
+        const timezone = await this.getTimezone(server);
+        const parse = (value) => {
+            const date = value ? dayjs.tz(value, timezone) : null;
+            return date?.isValid() ? date : null;
+        };
+        return { start: parse(this.start_date), end: parse(this.end_date) };
+    }
+
+    /**
+     * Cut a timeslot that crosses a limit of the date range.
+     * @returns {{startDate: string, endDate: string}} The part inside the range
+     */
+    clipTimeslot(range, { startDate, endDate }) {
+        return {
+            startDate: range.start?.isAfter(startDate) ? range.start.toISOString() : startDate,
+            endDate: range.end?.isBefore(endDate) ? range.end.toISOString() : endDate,
+        };
+    }
+
+    /**
+     * Get the next timeslot that starts inside the date range
+     * @returns {Promise<{startDate: string, endDate: string}|null>} Next timeslot
+     */
+    async getNextTimeslot(server) {
+        const range = await this.getDateRange(server);
+        // The job of an interval runs daily, so days off are skipped here.
+        const dueDate = await this.getDueDate(server);
+        const dueFrom = dueDate && dayjs.tz(`${dueDate} 00:00:00`, await this.getTimezone(server));
+        const earliest = Math.max(range.start?.valueOf() ?? 0, dueFrom?.valueOf() ?? 0);
+        // Croner looks for runs after the given time, and a window may open at the earliest one.
+        const nextRun = this.modelMeta.job.nextRun(new Date(Math.max(Date.now(), earliest - 1)));
+        if (!nextRun || (range.end && !range.end.isAfter(nextRun))) {
+            return null;
+        }
+        const timeslot = this.strategy.startsWith("recurring-")
+            ? await this.getTimeslot(server, nextRun)
+            : {
+                  startDate: nextRun.toISOString(),
+                  endDate: dayjs(nextRun).add(this.duration, "second").toISOString(),
+              };
+        return this.clipTimeslot(range, timeslot);
+    }
+
+    /**
+     * Get the first local date on which the interval allows another window.
+     * @returns {Promise<string|null>} Date in the timezone of the maintenance, null if every date is allowed
+     */
+    async getDueDate(server) {
+        if (this.strategy !== "recurring-interval" || this.interval_day === 1 || !this.last_start_date) {
+            return null;
+        }
+        const lastStart = dayjs.utc(this.last_start_date);
+        if (!lastStart.isValid()) {
+            return null;
+        }
+        const lastDate = lastStart.tz(await this.getTimezone(server)).format("YYYY-MM-DD");
+        return dayjs.utc(lastDate).add(this.interval_day, "day").format("YYYY-MM-DD");
+    }
+
+    /**
+     * Check whether the interval allows a window, or has already opened it.
+     * @returns {Promise<boolean>} False on a day off
+     */
+    async isWindowDue(server, start) {
+        const dueDate = await this.getDueDate(server);
+        return (
+            !dueDate ||
+            start.tz(await this.getTimezone(server)).format("YYYY-MM-DD") >= dueDate ||
+            !dayjs.utc(this.last_start_date).isBefore(start)
+        );
     }
 
     /**
@@ -341,20 +407,34 @@ class Maintenance extends SQLiteModel {
     }
 
     /**
+     * Count the interval from a window that is resumed instead of opened by the job, unless its start is known.
+     * @returns {boolean} True if the start was set
+     */
+    recordResumedWindow(startDate) {
+        const start = dayjs.utc(startDate);
+        const lastStart = this.last_start_date && dayjs.utc(this.last_start_date);
+        if (this.strategy !== "recurring-interval" || (lastStart && !lastStart.isBefore(start))) {
+            return false;
+        }
+        this.last_start_date = start.format(SQL_DATETIME_FORMAT);
+        return true;
+    }
+
+    /**
      * Run the cron
      * @param {boolean} throwError Should an error be thrown on failure
      * @param {boolean} recovery Restore an already-running timeslot without persistence or publication
-     * @returns {Promise<void>}
+     * @returns {Promise<boolean>} True if a recovery changed the model, which the caller has to save
      */
     async run(store, server, throwError = false, recovery = false) {
         this.stop();
         if (!this.active) {
-            return;
+            return false;
         }
         const generation = this.modelMeta.generation;
 
         if (this.end_date && dayjs().isAfter(dayjs.tz(this.end_date, await this.getTimezone(server)))) {
-            return;
+            return false;
         }
 
         log.debug("maintenance", "Run maintenance id: " + this.id);
@@ -406,7 +486,8 @@ class Maintenance extends SQLiteModel {
             try {
                 this.modelMeta.status = "scheduled";
 
-                let startEvent = async (customDuration = 0, notify = true, persist = true) => {
+                // Returns true if a recovery changed the model.
+                let startEvent = async (customDuration = 0, notify = true, persist = true, resumedStart = null) => {
                     const timezone = await this.getTimezone(server);
                     if (
                         !this.active ||
@@ -427,6 +508,9 @@ class Maintenance extends SQLiteModel {
                         return;
                     }
 
+                    if (persist) {
+                        this.last_start_date = dayjs().utc().format(SQL_DATETIME_FORMAT);
+                    }
                     if (notify) {
                         server.sendMaintenanceListByUserID(this.user_id);
                     }
@@ -442,51 +526,35 @@ class Maintenance extends SQLiteModel {
                     }, duration);
 
                     if (persist) {
-                        this.last_start_date = dayjs().utc().format(SQL_DATETIME_FORMAT);
-                        await store.saveModel(this);
+                        // Only this column: an edit may store the others while this write waits.
+                        const { id, last_start_date } = this;
+                        await store.saveModel(store.createModel("maintenance").import({ id, last_start_date }));
+                        return;
                     }
+                    return this.recordResumedWindow(resumedStart);
                 };
 
                 // Create Cron
                 if (this.strategy === "recurring-interval") {
-                    // For recurring-interval, Croner needs to have interval and startAt
-                    const startDate = dayjs(this.start_date);
-                    const [hour, minute] = this.start_time.split(":");
-                    const startDateTime = startDate.hour(hour).minute(minute);
-
-                    // Fix #6118, since the startDateTime is optional, it will throw error if the date is null when using toISOString()
-                    let startAt = undefined;
-                    try {
-                        startAt = startDateTime.toISOString();
-                    } catch (_) {}
+                    const timezone = await this.getTimezone(server);
+                    const { start } = await this.getDateRange(server);
+                    // Croner only looks for runs after startAt, so a window that opens with the range needs an earlier one.
+                    const startAt = start?.subtract(1, "millisecond").toISOString();
 
                     this.modelMeta.job = new Cron(
                         this.cron,
                         {
-                            timezone: await this.getTimezone(server),
+                            timezone,
                             startAt,
                         },
-                        () => {
-                            if (!this.last_start_date || this.interval_day === 1) {
-                                return startEvent();
-                            }
-
-                            // If last start date is set, it means the maintenance has been started before
-                            let lastStartDate = dayjs(this.last_start_date).subtract(1.1, "hour"); // Subtract 1.1 hour to avoid issues with timezone differences
-
-                            // Check if the interval is enough
-                            if (dayjs().diff(lastStartDate, "day") < this.interval_day) {
+                        async () => {
+                            if (!(await this.isWindowDue(server, dayjs()))) {
                                 log.debug(
                                     "maintenance",
-                                    "Maintenance id: " + this.id + " is still in the window, skipping start event"
+                                    "Maintenance id: " + this.id + " has a day off, skipping start event"
                                 );
                                 return;
                             }
-
-                            log.debug(
-                                "maintenance",
-                                "Maintenance id: " + this.id + " is not in the window, starting event"
-                            );
                             return startEvent();
                         }
                     );
@@ -506,7 +574,7 @@ class Maintenance extends SQLiteModel {
                 if (runningTimeslot) {
                     let duration = dayjs(runningTimeslot.endDate).diff(dayjs(), "second") * 1000;
                     log.debug("maintenance", "Maintenance id: " + this.id + " Remaining duration: " + duration + "ms");
-                    await startEvent(duration, !recovery, !recovery);
+                    return Boolean(await startEvent(duration, !recovery, !recovery, runningTimeslot.startDate));
                 }
             } catch (e) {
                 this.stop();
@@ -521,6 +589,7 @@ class Maintenance extends SQLiteModel {
         } else {
             log.error("maintenance", "Maintenance id: " + this.id + " has no cron");
         }
+        return false;
     }
 
     /**
@@ -554,14 +623,14 @@ class Maintenance extends SQLiteModel {
             end = start.add(this.duration, "second");
         }
 
-        if (current.isAfter(start) && current.isBefore(end)) {
-            return {
-                startDate: start.toISOString(),
-                endDate: end.toISOString(),
-            };
-        } else {
+        if (!current.isAfter(start) || !current.isBefore(end) || !(await this.isWindowDue(server, start))) {
             return null;
         }
+        const range = await this.getDateRange(server);
+        if (range.start?.isAfter(current) || range.end?.isBefore(current)) {
+            return null;
+        }
+        return { startDate: start.toISOString(), endDate: end.toISOString() };
     }
 
     /**

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import dayjs from "dayjs";
 import timezone from "dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
+import { getEventListeners } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -185,4 +186,16 @@ test("an aborted operation does not run, whether the gate is open or closed", as
     release.resolve();
     await cleanup;
     expect(ran).toEqual([]);
+});
+
+test("an operation that ran leaves no listener on its signal", async () => {
+    const { signal } = new AbortController();
+    const release = Promise.withResolvers<void>();
+    const cleanup = gate.maintain(() => release.promise);
+    const waiting = gate.runUnlessAborted(signal, () => "ran");
+    expect(getEventListeners(signal, "abort")).toHaveLength(1);
+    release.resolve();
+    await cleanup;
+    expect(await waiting).toBe("ran");
+    expect(getEventListeners(signal, "abort")).toEqual([]);
 });

@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { CheckError, checkError } from "@/server/connection-error";
 import { log } from "@/server/logger";
 import { Kafka } from "kafkajs";
 
@@ -65,7 +66,7 @@ export function kafkaProducerAsync(brokers, topic, message, options = {}, saslOp
         };
         const timeoutID = setTimeout(() => {
             log.debug("kafkaProducer", "KafkaProducer timeout triggered");
-            void finish(new Error("Timeout"));
+            void finish(new CheckError("Timeout"));
         }, timeoutMs);
 
         void (async () => {
@@ -78,10 +79,11 @@ export function kafkaProducerAsync(brokers, topic, message, options = {}, saslOp
                 });
                 await finish(null, "Message sent successfully");
             } catch (error) {
-                const message = connected
-                    ? `Error sending message: ${error.message}`
-                    : `Error in producer connection: ${error.message}`;
-                await finish(new Error(message));
+                await finish(
+                    connected
+                        ? checkError`Error sending message: ${error}`
+                        : checkError`Error in producer connection: ${error}`
+                );
             }
         })();
     });
