@@ -8,7 +8,7 @@ import timezone from "@/modules/dayjs/plugin/timezone";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
+import { makeMaintenanceGate } from "../maintenance-gate";
 import { sendHeartbeatList } from "@/server/client";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { clearWithStoppedMonitors } from "@/server/monitor-clear";
@@ -512,7 +512,7 @@ describe("heartbeat data plane", () => {
 
     test("keeps concurrent writes lossless and maintenance drain waits for the active transaction", async () => {
         const { data, store } = await createRuntime("drain");
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const started = deferred();
         const release = deferred();
         const originalBegin = store.begin.bind(store);
@@ -991,7 +991,7 @@ describe("heartbeat data plane", () => {
         };
         server.io = io;
         const context = { server, store, heartbeatData: data, settings, disableFrameSameOrigin: false };
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
 
         const down = coordinator.run(() =>
             handleApiRequest(
@@ -1345,7 +1345,7 @@ describe("heartbeat data plane", () => {
 
     test("drains a racing write before clear and gates the next write until restore", async () => {
         const { data, store } = await createRuntime("clear-race");
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const started = deferred();
         const release = deferred();
         const events = [];
@@ -1465,7 +1465,7 @@ describe("heartbeat data plane", () => {
             "INSERT INTO heartbeat (monitor_id, status, msg, time, important) VALUES (1, 0, 'expired', ?, 1)",
             [store.isoDateTimeMillis(now.subtract(31, "day"))]
         );
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const settings = {
             get: async () => 30,
             set: async () => {
