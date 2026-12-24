@@ -69,19 +69,81 @@ test("a fresh kuma.db has the pinned tables, columns, keys and indexes", async (
     });
 });
 
-test("a column that the application does not know stops every edit of its table", async () => {
+test("records of a table with a column that the application does not know can be edited, and keep its value", async () => {
     const { server, client } = await ContractServer.startWithAdmin();
     await server.during(async () => {
-        const reply = record(await client.request("addTag", { name: "before", color: "#000000" }));
-        await server.restart(() => write(server.databasePath, (database) => database.run("ALTER TABLE tag ADD note")));
+        const tag = record(record(await client.request("addTag", { name: "before", color: "#000000" })).tag);
+        const monitor = monitorPayload({ type: "manual", name: "before" });
+        const { monitorID } = record(await client.request("add", monitor));
+        const hook = { name: "before", type: "webhook" };
+        const { id: hookID } = record(await client.request("addNotification", hook, null));
+        const maintenance = { ...manualMaintenance, title: "before" };
+        const { maintenanceID } = record(await client.request("addMaintenance", maintenance, { monitors: [] }));
+        await client.request("setSettings", { serverTimezone: "UTC" }, "");
+
+        const names = { tag: "name", monitor: "name", notification: "name", maintenance: "title" };
+        const tables = [...Object.keys(names), "setting"];
+        await server.restart(() =>
+            write(server.databasePath, (database) => {
+                for (const table of tables) {
+                    database.run(`ALTER TABLE ${table} ADD note TEXT`);
+                    database.run(`UPDATE ${table} SET note = 'keep'`);
+                }
+            })
+        );
+
         const next = await server.connect();
         await next.login();
-        // Bug #237: the fix makes this edit work and keeps the value of the unknown column.
-        expect(await next.request("editTag", { ...record(reply.tag), name: "after" })).toEqual({
-            ok: false,
-            msg: "Refusing to store unknown column tag.note",
+        const edits: Array<[string, ...Array<unknown>]> = [
+            ["editTag", { ...tag, name: "after" }],
+            ["editMonitor", { ...monitor, id: monitorID, name: "after" }],
+            ["addNotification", { ...hook, name: "after" }, hookID],
+            ["editMaintenance", { ...maintenance, id: maintenanceID, title: "after" }, { monitors: [] }],
+            ["setSettings", { serverTimezone: "Europe/Warsaw" }, ""],
+        ];
+        for (const [event, ...args] of edits) {
+            expect([event, await next.request(event, ...args)]).toMatchObject([event, { ok: true }]);
+        }
+        for (const [table, name] of Object.entries(names)) {
+            expect([table, server.query(`SELECT ${name} AS name, note FROM ${table}`)]).toEqual([
+                table,
+                [{ name: "after", note: "keep" }],
+            ]);
+        }
+        expect(server.row("SELECT value, note FROM setting WHERE key = 'serverTimezone'")).toEqual({
+            value: '"Europe/Warsaw"',
+            note: "keep",
         });
-        expect(server.query("SELECT name, note FROM tag")).toEqual([{ name: "before", note: null }]);
+        expect(await next.request("add", { ...monitor, name: "new" })).toMatchObject({ ok: true });
+        expect(server.row("SELECT note FROM monitor WHERE name = 'new'")).toEqual({ note: null });
+    });
+});
+
+test("a new monitor is refused as a whole if an unknown column needs a value", async () => {
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        const { id } = record(await client.request("addNotification", { name: "Hook", type: "webhook" }, null));
+        await server.restart(() =>
+            write(server.databasePath, (database) => {
+                // SQLite gets such a column only with a new table.
+                const sql =
+                    "SELECT sql FROM sqlite_master WHERE tbl_name = 'monitor' AND sql IS NOT NULL ORDER BY type DESC";
+                const [table, ...rest] = database.query<{ sql: string }, []>(sql).all();
+                database.run("PRAGMA foreign_keys = OFF");
+                database.run("DROP TABLE monitor");
+                database.run(table.sql.replace("(", "(note TEXT NOT NULL, "));
+                rest.forEach((index) => database.run(index.sql));
+            })
+        );
+        const next = await server.connect();
+        await next.login();
+        const monitor = monitorPayload({ type: "manual", notificationIDList: { [String(id)]: true } });
+        expect(await next.request("add", monitor)).toEqual({
+            ok: false,
+            msg: "NOT NULL constraint failed: monitor.note",
+        });
+        expect(server.query("SELECT id FROM monitor")).toEqual([]);
+        expect(server.query("SELECT id FROM monitor_notification")).toEqual([]);
     });
 });
 
