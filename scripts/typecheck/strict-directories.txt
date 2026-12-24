@@ -14,7 +14,10 @@ src/server/notification-error.ts
 src/server/private-text.ts
 src/server/readable-error.ts
 src/server/db-migrations.ts
+src/db/schema/expected-schema.ts
+src/db/schema/gamedig-v4-to-v5-map.ts
 src/db/schema/migration-helpers.ts
+src/db/schema/sql-utils.ts
 src/db/schema/upgrades
 src/server/database-maintenance.ts
 src/server/connection-error.ts

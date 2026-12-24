@@ -1,5 +1,3 @@
-// @ts-nocheck
-
 /**
  * Canonical table/column contract for src/db/schema/current.sql.
  * Used by schema.test.ts to verify generated kuma.db matches the source DDL.
