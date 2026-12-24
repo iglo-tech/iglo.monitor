@@ -213,6 +213,13 @@ class BunRealtimeAdapter {
         }
     }
 
+    /** Sends what is still queued for each client, then closes the connection. Does not wait for the client. */
+    disconnectAll() {
+        for (const socket of this.sockets.sockets.values()) {
+            socket.ws.close(1001);
+        }
+    }
+
     async open(ws) {
         const socket = new BunRealtimeSocket(this, ws);
         ws.data.socket = socket;
