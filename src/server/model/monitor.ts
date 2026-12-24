@@ -3,7 +3,7 @@
 import { parseJsonSetting } from "@/server/json-setting";
 import utc from "dayjs/plugin/utc";
 import httpClient from "@/server/http-client";
-import { getMonitorsInLoop, lineage } from "@/server/monitor-tree";
+import { areGroupsActive, getMonitorsInLoop, lineage } from "@/server/monitor-tree";
 import dayjs from "dayjs";
 import { log } from "@/server/logger";
 import {
@@ -424,13 +424,15 @@ class Monitor extends SQLiteModel {
     /**
      * Start monitor
      * @param {Server} io Socket server instance
+     * @param {number} firstDelay Milliseconds before the first check
      * @returns {Promise<void>}
      */
-    async start(io, heartbeatData, server, runHeartbeatWrite = (_signal, operation) => operation()) {
+    async start(io, heartbeatData, server, runHeartbeatWrite = (_signal, operation) => operation(), firstDelay = 0) {
         const store = heartbeatData.store;
         this.normalizeRuntimeConfig();
         this.clearHeartbeatTimer();
         this.isStop = false;
+        this.isAsleep = false;
         const generation = (this.heartbeatGeneration || 0) + 1;
         this.heartbeatGeneration = generation;
 
@@ -438,9 +440,30 @@ class Monitor extends SQLiteModel {
         let retries = 0;
         const isStale = () => this.isStop || this.heartbeatGeneration !== generation;
 
+        // Below a paused group a monitor checks nothing. It only looks again after its interval, so it cannot stay
+        // asleep if nobody wakes it.
+        const fallsAsleep = async () => {
+            if (await Monitor.isParentActive(this.id, store)) {
+                return false;
+            }
+            if (!isStale()) {
+                this.isAsleep = true;
+                this.scheduleHeartbeat(safeBeat, this.interval * 1000);
+            }
+            return true;
+        };
+
         const beat = async (signal) => {
-            if (isStale()) {
+            if (isStale() || (await fallsAsleep()) || isStale()) {
                 return;
+            }
+            if (this.isAsleep) {
+                this.isAsleep = false;
+                if (this.type === "push") {
+                    // Nobody could push during the pause, so the next push gets a full interval.
+                    this.scheduleHeartbeat(safeBeat, this.interval * 1000);
+                    return;
+                }
             }
             let beatInterval = this.interval;
 
@@ -750,7 +773,7 @@ class Monitor extends SQLiteModel {
                     const { default: DomainExpiry } = await import("@/server/model/domain_expiry");
                     const supportInfo = await DomainExpiry.checkSupport(this, server.settings);
                     const domainExpiryDate = await DomainExpiry.checkExpiry(supportInfo.domain, server);
-                    if (domainExpiryDate) {
+                    if (domainExpiryDate && (await Monitor.isParentActive(this.id, store))) {
                         DomainExpiry.sendNotifications(
                             server,
                             supportInfo.domain,
@@ -887,6 +910,9 @@ class Monitor extends SQLiteModel {
                         );
                     }
 
+                    if ((await fallsAsleep()) || isStale()) {
+                        return null;
+                    }
                     const calculator = await heartbeatData.commitWrite(model);
                     if (isStale()) {
                         return null;
@@ -974,6 +1000,8 @@ class Monitor extends SQLiteModel {
             this.scheduleHeartbeat(() => {
                 safeBeat();
             }, this.interval * 1000);
+        } else if (firstDelay > 0) {
+            this.scheduleHeartbeat(safeBeat, firstDelay);
         } else {
             safeBeat();
         }
@@ -1063,6 +1091,7 @@ class Monitor extends SQLiteModel {
     async stop() {
         this.clearHeartbeatTimer();
         this.isStop = true;
+        this.isAsleep = false;
         this.heartbeatGeneration = (this.heartbeatGeneration || 0) + 1;
         this.activeHeartbeatAbortController?.abort(new Error("Monitor stopped"));
 
@@ -1139,18 +1168,6 @@ class Monitor extends SQLiteModel {
         await store.saveModel(tlsInfoModel);
 
         return checkCertificateResult;
-    }
-
-    /**
-     * Checks if the monitor is active based on itself and its parents
-     * @param {number} monitorID ID of monitor to send
-     * @param {boolean} active is active
-     * @returns {Promise<boolean>} Is the monitor active?
-     */
-    static async isActive(monitorID, active, store) {
-        const parentActive = await Monitor.isParentActive(monitorID, store);
-
-        return active === 1 && parentActive;
     }
 
     /**
@@ -1358,6 +1375,9 @@ class Monitor extends SQLiteModel {
      * @returns {Promise<{attempted: boolean, sent: boolean}>} Notification delivery result
      */
     static async sendNotification(isFirstBeat, monitor, model, store, server, notificationsToSend) {
+        if (!(await Monitor.isParentActive(monitor.id, store))) {
+            return { attempted: false, sent: false };
+        }
         if (isFirstBeat && model.status !== DOWN) {
             return { attempted: false, sent: false };
         }
@@ -1501,6 +1521,10 @@ class Monitor extends SQLiteModel {
         providerRegistry,
         store
     ) {
+        if (!(await Monitor.isParentActive(this.id, store))) {
+            return;
+        }
+
         let row = await store.getRow(
             "SELECT * FROM notification_sent_history WHERE type = ? AND monitor_id = ? AND days <= ?",
             ["certificate", this.id, targetDays]
@@ -1935,7 +1959,7 @@ class Monitor extends SQLiteModel {
      * @param {number} monitorID ID of the monitor to get
      * @returns {Promise<Array>} IDs of all children
      */
-    static async getAllChildrenIDs(monitorID, store) {
+    static async getAllChildrenIDs(monitorID, store): Promise<Array<number>> {
         const childs = await Monitor.getChildren(monitorID, store);
 
         if (childs === null) {
@@ -2008,14 +2032,7 @@ class Monitor extends SQLiteModel {
      * @returns {Promise<boolean>} Is the parent monitor active?
      */
     static async isParentActive(monitorID, store) {
-        const parent = await Monitor.getParent(monitorID, store);
-
-        if (parent === null) {
-            return true;
-        }
-
-        const parentActive = await Monitor.isParentActive(parent.id, store);
-        return parent.active === 1 && parentActive;
+        return areGroupsActive(store, monitorID);
     }
 
     /**

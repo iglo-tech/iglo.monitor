@@ -47,6 +47,20 @@ async function checkParent(store: Pick<SQLiteTransaction, "getCell">, monitorID:
     }
 }
 
+/** Whether every group above a monitor is active. A monitor in a loop of parents counts as having no group. */
+export async function areGroupsActive(store: Pick<SQLiteStore, "getAll">, monitorID: number) {
+    const rows = await store.getAll(`SELECT id, parent, active FROM monitor WHERE id IN ${lineage("?")}`, [monitorID]);
+    const monitors = new Map(rows.map((row) => [Number(row.id), row]));
+    const line: typeof rows = [];
+    let next = monitors.get(Number(monitorID));
+    while (next && !line.includes(next)) {
+        line.push(next);
+        next = monitors.get(Number(next.parent));
+    }
+    const groups = line.slice(1, next ? line.indexOf(next) + 1 : line.length);
+    return groups.every(({ active }) => active === 1);
+}
+
 /** Old versions could store a loop of parents. Its monitors count as having no parent. */
 export async function getMonitorsInLoop(store: SQLiteStore, monitorIDs: Array<number>) {
     const ids = await store.getCol(

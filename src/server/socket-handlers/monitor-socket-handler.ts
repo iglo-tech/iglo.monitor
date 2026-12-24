@@ -162,7 +162,8 @@ export function monitorSocketHandler(
     runMonitorLifecycleOperation: (monitorID: number, operation: () => Promise<void>) => Promise<void>,
     startMonitor: MonitorAction,
     startMonitorInternal: MonitorAction,
-    pauseMonitor: MonitorAction
+    pauseMonitor: MonitorAction,
+    refreshMonitors: (userID: number | null, monitorIDs: Array<number>) => Promise<void>
 ): void {
     // Add a new monitor
     socket.on("add", async (monitor: MonitorPayload, callback: MonitorAck) => {
@@ -256,6 +257,9 @@ export function monitorSocketHandler(
             if (!Number.isSafeInteger(monitorID) || monitorID <= 0) {
                 throw new Error("Invalid monitor ID.");
             }
+
+            // An edit can unlink them, so they are read before it.
+            const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
 
             await runMonitorLifecycleOperation(monitorID, async () => {
                 let removeGroupChildren = false;
@@ -399,18 +403,19 @@ export function monitorSocketHandler(
 
                 await updateMonitorNotification(store, model.id, monitor.notificationIDList);
 
-                if (await Monitor.isActive(model.id, model.active, store)) {
+                if (model.active) {
                     await startMonitorInternal(userID, model.id);
                 }
 
                 await server.sendUpdateMonitorIntoList({ userID }, model.id);
+            });
+            await refreshMonitors(userID, descendantIDs);
 
-                callback({
-                    ok: true,
-                    msg: "Saved.",
-                    msgi18n: true,
-                    monitorID: model.id,
-                });
+            callback({
+                ok: true,
+                msg: "Saved.",
+                msgi18n: true,
+                monitorID,
             });
         } catch (e) {
             log.error("monitor", e);
@@ -535,6 +540,7 @@ export function monitorSocketHandler(
             const { userID } = socket;
             await startMonitor(userID, monitorID);
             await server.sendUpdateMonitorIntoList({ userID }, monitorID);
+            await refreshMonitors(userID, await Monitor.getAllChildrenIDs(monitorID, store));
 
             callback({
                 ok: true,
@@ -555,6 +561,7 @@ export function monitorSocketHandler(
             const { userID } = socket;
             await pauseMonitor(userID, monitorID);
             await server.sendUpdateMonitorIntoList({ userID }, monitorID);
+            await refreshMonitors(userID, await Monitor.getAllChildrenIDs(monitorID, store));
 
             callback({
                 ok: true,
@@ -617,14 +624,9 @@ export function monitorSocketHandler(
                         }
                     } else {
                         // Unlink all children from the group (set parent to null)
+                        const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
                         await Monitor.unlinkAllChildren(store, monitorID);
-
-                        // Notify frontend to update each child monitor's parent to null
-                        if (children && children.length > 0) {
-                            for (const child of children) {
-                                await server.sendUpdateMonitorIntoList({ userID }, child.id);
-                            }
-                        }
+                        await refreshMonitors(userID, descendantIDs);
                     }
                 }
 

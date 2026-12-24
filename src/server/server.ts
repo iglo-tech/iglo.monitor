@@ -25,6 +25,7 @@ import { listenWithBunServe } from "@/server/bun-http-server";
 import { readListenerTls } from "@/server/listener-tls";
 import { initJWTSecret } from "@/server/server-auth-helpers";
 import Database from "@/server/database";
+import Monitor from "@/server/model/monitor";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { initBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { loginRateLimiter, twoFaRateLimiter } from "@/server/rate-limiter";
@@ -188,7 +189,8 @@ async function startServer() {
             runMonitorLifecycleOperation,
             startMonitor,
             startMonitorInternal,
-            pauseMonitor
+            pauseMonitor,
+            refreshMonitors
         );
         settingsSocketHandler(socket, store, server, io, settings, versionChecker, server.notificationProviderRegistry);
         clearSocketHandler(socket, heartbeatData, io, server, restartMonitor);
@@ -329,7 +331,16 @@ async function startMonitorInternal(userID, monitorID) {
     log.info("manage", `Resume Monitor: ${monitorID} User ID: ${userID}`);
 
     await store.exec("UPDATE monitor SET active = 1 WHERE id = ? AND user_id = ? ", [monitorID, userID]);
+    await runMonitor(monitorID);
+}
 
+/**
+ * Load a monitor and start it in place of the one that runs. The caller holds its lifecycle lock.
+ * @param {number} monitorID ID of monitor to run
+ * @param {number} firstDelay Milliseconds before the first check
+ * @returns {Promise<void>}
+ */
+async function runMonitor(monitorID, firstDelay = 0) {
     const runningMonitor = server.monitorList[monitorID];
     if (runningMonitor) {
         await runningMonitor.stop();
@@ -339,7 +350,53 @@ async function startMonitorInternal(userID, monitorID) {
     // update the database between this read and installing the new runtime object.
     const monitor = await store.findOne("monitor", " id = ? ", [monitorID]);
     server.monitorList[monitor.id] = monitor;
-    await monitor.start(io, heartbeatData, server, runHeartbeatWrite);
+    await monitor.start(io, heartbeatData, server, runHeartbeatWrite, firstDelay);
+}
+
+/**
+ * Tell the clients and the scheduler that a group above these monitors was paused, resumed, edited or removed.
+ * The caller must not hold a lifecycle lock.
+ * @param {number} userID ID of user who owns the monitors
+ * @param {number[]} monitorIDs IDs of the monitors below the group
+ * @returns {Promise<void>}
+ */
+async function refreshMonitors(userID, monitorIDs) {
+    if (monitorIDs.length === 0) {
+        return;
+    }
+    await server.sendUpdateMonitorIntoList({ userID }, ...monitorIDs);
+
+    const woken = [];
+    let firstDelay = 0;
+    for (const monitorID of monitorIDs) {
+        const isParentActive = await Monitor.isParentActive(monitorID, store);
+        const monitor = server.monitorList[monitorID];
+        if (monitor?.isStop !== false) {
+            continue;
+        }
+        if (!isParentActive) {
+            monitor.isAsleep = true;
+        } else if (monitor.isAsleep) {
+            const delay = firstDelay;
+            woken.push(
+                runMonitorLifecycleOperation(monitorID, async () => {
+                    if (server.monitorList[monitorID]?.isAsleep) {
+                        await runMonitor(monitorID, delay);
+                    }
+                })
+            );
+            firstDelay += getStartDelay();
+        }
+    }
+    await Promise.all(woken);
+}
+
+/**
+ * Milliseconds between the first checks of monitors that start together, so that they are not all sent at once.
+ * @returns {number} A random delay
+ */
+function getStartDelay() {
+    return getRandomInt(300, 1000);
 }
 
 /**
@@ -412,8 +469,7 @@ async function startMonitors() {
         } catch (e) {
             log.error("monitor", e);
         }
-        // Give some delays, so all monitors won't make request at the same moment when just start the server.
-        await sleep(getRandomInt(300, 1000));
+        await sleep(getStartDelay());
     }
 }
 
