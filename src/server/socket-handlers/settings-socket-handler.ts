@@ -1,7 +1,7 @@
 import { sendInfo, sendNotificationList } from "@/server/client";
 import { log } from "@/server/logger";
 import { Notification, toNotificationInput } from "@/server/notification";
-import { Notifications } from "@/server/repositories/notifications";
+import { NotificationRepository } from "@/server/repositories/notifications";
 import { passwordStrength } from "@/server/password-strength";
 import { changePassword, createSession } from "@/server/auth";
 import type { Account } from "@/server/repositories/accounts";
@@ -186,6 +186,7 @@ export function settingsSocketHandler(
                 if (data.serverTimezone) {
                     server.timezone = data.serverTimezone;
                 }
+                const informed = await server.rescheduleMaintenances();
 
                 // If Chrome Executable is changed, need to reset the browser
                 if (previousChromeExecutable !== data.chromeExecutable) {
@@ -209,7 +210,9 @@ export function settingsSocketHandler(
                 });
 
                 await sendInfo(server, settings, versionChecker, socket);
-                await server.sendMaintenanceList({ userID });
+                if (userID === null || !informed.has(userID)) {
+                    await server.sendMaintenanceList({ userID });
+                }
             } catch (e) {
                 callback({
                     ok: false,
@@ -234,7 +237,7 @@ export function settingsSocketHandler(
                 const applyExisting = Boolean(notification.applyExisting);
                 const input = toNotificationInput(notification);
                 const id = await runtime.runPromise(
-                    Notifications.use((notifications) =>
+                    NotificationRepository.use((notifications) =>
                         notificationID
                             ? notifications.change(notificationID, input, applyExisting, userID)
                             : notifications.add(input, applyExisting, userID)
@@ -266,7 +269,7 @@ export function settingsSocketHandler(
             const { userID } = socket;
 
             await runtime.runPromise(
-                Notifications.use((notifications) => notifications.delete(notificationID, userID))
+                NotificationRepository.use((notifications) => notifications.delete(notificationID, userID))
             );
             await sendNotificationList(runtime, io, { userID });
 

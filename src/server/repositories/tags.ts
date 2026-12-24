@@ -36,8 +36,8 @@ export interface MonitorTag {
 const tags = storedTable("tag", ["name", "color"]);
 
 /** The tags, which all accounts share, and their use by monitors. The caller checks who owns the monitor. */
-export class Tags extends Context.Service<
-    Tags,
+export class TagRepository extends Context.Service<
+    TagRepository,
     {
         readonly list: Effect.Effect<ReadonlyArray<TagEntry>, SqliteError>;
         add(input: TagInput): Effect.Effect<TagEntry, SqliteError>;
@@ -49,9 +49,9 @@ export class Tags extends Context.Service<
         /** Removes only the uses with this value. */
         deleteFromMonitor(tag: MonitorTag): Effect.Effect<void, MonitorTagNotFound | SqliteError>;
     }
->()("iglo.monitor/repositories/Tags") {
+>()("iglo.monitor/repositories/TagRepository") {
     static readonly layer = Layer.effect(
-        Tags,
+        TagRepository,
         Effect.gen(function* () {
             const sqlite = yield* Sqlite;
 
@@ -61,9 +61,9 @@ export class Tags extends Context.Service<
                 }
             });
 
-            return Tags.of({
+            return TagRepository.of({
                 list: tags.find(sqlite),
-                add: Effect.fn("Tags.add")(function* ({ name, color }: TagInput) {
+                add: Effect.fn("TagRepository.add")(function* ({ name, color }: TagInput) {
                     const [{ id }] = yield* sqlite.query(
                         IdRow,
                         "INSERT INTO tag (name, color) VALUES (?, ?) RETURNING id",
@@ -71,7 +71,10 @@ export class Tags extends Context.Service<
                     );
                     return { id, name, color };
                 }),
-                change: Effect.fn("Tags.change")(function* (requested: number | undefined, { name, color }: TagInput) {
+                change: Effect.fn("TagRepository.change")(function* (
+                    requested: number | undefined,
+                    { name, color }: TagInput
+                ) {
                     const [tag] = yield* sqlite.query(
                         IdRow,
                         "UPDATE tag SET name = ?, color = ? WHERE id = ? RETURNING id",
@@ -82,29 +85,30 @@ export class Tags extends Context.Service<
                     }
                     return { id: tag.id, name, color };
                 }),
-                delete: Effect.fn("Tags.delete")(function* (id: number) {
+                delete: Effect.fn("TagRepository.delete")(function* (id: number) {
                     if (!(yield* findsRow(sqlite, "DELETE FROM tag WHERE id = ? RETURNING 1 AS found", [id]))) {
                         return yield* new TagNotFound({ message: "tagNotFound" });
                     }
                 }),
-                addToMonitor: Effect.fn("Tags.addToMonitor")(({ tagID, monitorID, value }: MonitorTag) =>
+                addToMonitor: Effect.fn("TagRepository.addToMonitor")(({ tagID, monitorID, value }: MonitorTag) =>
                     sqlite.exec("INSERT INTO monitor_tag (tag_id, monitor_id, value) VALUES (?, ?, ?)", [
                         tagID,
                         monitorID,
                         value,
                     ])
                 ),
-                changeOnMonitor: Effect.fn("Tags.changeOnMonitor")(({ tagID, monitorID, value }: MonitorTag) =>
+                changeOnMonitor: Effect.fn("TagRepository.changeOnMonitor")(({ tagID, monitorID, value }: MonitorTag) =>
                     changeUse(
                         "UPDATE monitor_tag SET value = ? WHERE tag_id = ? AND monitor_id = ? RETURNING 1 AS found",
                         [value, tagID, monitorID]
                     )
                 ),
-                deleteFromMonitor: Effect.fn("Tags.deleteFromMonitor")(({ tagID, monitorID, value }: MonitorTag) =>
-                    changeUse(
-                        "DELETE FROM monitor_tag WHERE tag_id = ? AND monitor_id = ? AND value IS ? RETURNING 1 AS found",
-                        [tagID, monitorID, value]
-                    )
+                deleteFromMonitor: Effect.fn("TagRepository.deleteFromMonitor")(
+                    ({ tagID, monitorID, value }: MonitorTag) =>
+                        changeUse(
+                            "DELETE FROM monitor_tag WHERE tag_id = ? AND monitor_id = ? AND value IS ? RETURNING 1 AS found",
+                            [tagID, monitorID, value]
+                        )
                 ),
             });
         })

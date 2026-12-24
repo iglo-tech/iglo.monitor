@@ -6,12 +6,12 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
 import { makeRepositories } from "@/../test/repositories";
-import { ApiKeys } from "@/server/repositories/api-keys";
-import { DockerHosts } from "@/server/repositories/docker-hosts";
-import { Notifications } from "@/server/repositories/notifications";
-import { Proxies } from "@/server/repositories/proxies";
-import { RemoteBrowsers } from "@/server/repositories/remote-browsers";
-import { Tags } from "@/server/repositories/tags";
+import { ApiKeyRepository } from "@/server/repositories/api-keys";
+import { DockerHostRepository } from "@/server/repositories/docker-hosts";
+import { NotificationRepository } from "@/server/repositories/notifications";
+import { ProxyRepository } from "@/server/repositories/proxies";
+import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
+import { TagRepository } from "@/server/repositories/tags";
 import { Sqlite } from "@/server/services/sqlite";
 import { SQLiteStore } from "@/server/sqlite-store";
 
@@ -37,7 +37,14 @@ const proxy = {
     default: false,
 };
 const notification = { name: "Mail", isDefault: true, config: '{"type":"smtp"}' };
-type Services = ApiKeys | DockerHosts | Notifications | Proxies | RemoteBrowsers | Sqlite | Tags;
+type Services =
+    | ApiKeyRepository
+    | DockerHostRepository
+    | NotificationRepository
+    | ProxyRepository
+    | RemoteBrowserRepository
+    | Sqlite
+    | TagRepository;
 const run = <A, E>(effect: Effect.Effect<A, E, Services>) => runtime.runPromise(effect);
 
 /** The tag and message of an expected failure, or null. */
@@ -68,41 +75,45 @@ afterEach(async () => {
 });
 
 test("Docker hosts are listed, changed and deleted only for their account", async () => {
-    const id = await run(DockerHosts.use(({ add }) => add(host, owner)));
+    const id = await run(DockerHostRepository.use(({ add }) => add(host, owner)));
     await store.exec("UPDATE monitor SET docker_host = ? WHERE id = 1", [id]);
-    expect(await run(DockerHosts.use(({ list }) => list(other)))).toEqual([]);
+    expect(await run(DockerHostRepository.use(({ list }) => list(other)))).toEqual([]);
     const missing = ["DockerHostNotFound", "docker host not found"];
-    expect(await failure(DockerHosts.use(({ change }) => change(id, host, other)))).toEqual(missing);
-    expect(await failure(DockerHosts.use((service) => service.delete(id, other)))).toEqual(missing);
+    expect(await failure(DockerHostRepository.use(({ change }) => change(id, host, other)))).toEqual(missing);
+    expect(await failure(DockerHostRepository.use((service) => service.delete(id, other)))).toEqual(missing);
     expect(await store.getCell("SELECT docker_host FROM monitor WHERE id = 1")).toBe(id);
 
-    expect(await run(DockerHosts.use(({ change }) => change(id, { ...host, name: "New" }, owner)))).toBe(id);
-    expect(await run(DockerHosts.use(({ list }) => list(owner)))).toEqual([
+    expect(await run(DockerHostRepository.use(({ change }) => change(id, { ...host, name: "New" }, owner)))).toBe(id);
+    expect(await run(DockerHostRepository.use(({ list }) => list(owner)))).toEqual([
         { ...host, id, userID: owner, name: "New" },
     ]);
-    await run(DockerHosts.use((service) => service.delete(id, owner)));
-    expect(await run(DockerHosts.use(({ list }) => list(owner)))).toEqual([]);
+    await run(DockerHostRepository.use((service) => service.delete(id, owner)));
+    expect(await run(DockerHostRepository.use(({ list }) => list(owner)))).toEqual([]);
     expect(await store.getCell("SELECT docker_host FROM monitor WHERE id = 1")).toBeNull();
 });
 
 test("remote browsers are listed, changed and deleted only for their account", async () => {
-    const id = await run(RemoteBrowsers.use(({ add }) => add(browser, owner)));
+    const id = await run(RemoteBrowserRepository.use(({ add }) => add(browser, owner)));
     await store.exec("UPDATE monitor SET remote_browser = ? WHERE id = 1", [id]);
-    expect(await run(RemoteBrowsers.use(({ list }) => list(other)))).toEqual([]);
-    expect(await failure(RemoteBrowsers.use(({ change }) => change(id, browser, other)))).toEqual([
+    expect(await run(RemoteBrowserRepository.use(({ list }) => list(other)))).toEqual([]);
+    expect(await failure(RemoteBrowserRepository.use(({ change }) => change(id, browser, other)))).toEqual([
         "RemoteBrowserNotFound",
         "Remote browser not found",
     ]);
-    expect(await failure(RemoteBrowsers.use((service) => service.delete(id, other)))).toEqual([
+    expect(await failure(RemoteBrowserRepository.use((service) => service.delete(id, other)))).toEqual([
         "RemoteBrowserNotFound",
         "Remote Browser not found",
     ]);
     expect(await store.getCell("SELECT remote_browser FROM monitor WHERE id = 1")).toBe(id);
 
-    expect(await run(RemoteBrowsers.use(({ change }) => change(id, { ...browser, name: "New" }, owner)))).toBe(id);
-    expect(await run(RemoteBrowsers.use(({ list }) => list(owner)))).toEqual([{ ...browser, id, name: "New" }]);
-    await run(RemoteBrowsers.use((service) => service.delete(id, owner)));
-    expect(await run(RemoteBrowsers.use(({ list }) => list(owner)))).toEqual([]);
+    expect(await run(RemoteBrowserRepository.use(({ change }) => change(id, { ...browser, name: "New" }, owner)))).toBe(
+        id
+    );
+    expect(await run(RemoteBrowserRepository.use(({ list }) => list(owner)))).toEqual([
+        { ...browser, id, name: "New" },
+    ]);
+    await run(RemoteBrowserRepository.use((service) => service.delete(id, owner)));
+    expect(await run(RemoteBrowserRepository.use(({ list }) => list(owner)))).toEqual([]);
     expect(await store.getCell("SELECT remote_browser FROM monitor WHERE id = 1")).toBeNull();
 });
 
@@ -111,8 +122,8 @@ const usedProxies = () => store.getAll("SELECT id, proxy_id FROM monitor ORDER B
 
 test("proxies are listed, changed and deleted only for their account", async () => {
     await store.exec(`INSERT INTO monitor (id, name, user_id) VALUES (3, 'third', ${other})`);
-    const id = await run(Proxies.use(({ add }) => add(proxy, true, owner)));
-    expect(await run(Proxies.use(({ list }) => list(owner)))).toEqual([
+    const id = await run(ProxyRepository.use(({ add }) => add(proxy, true, owner)));
+    expect(await run(ProxyRepository.use(({ list }) => list(owner)))).toEqual([
         { ...storedProxy, id, created_date: expect.any(String) },
     ]);
     const used = [
@@ -121,23 +132,23 @@ test("proxies are listed, changed and deleted only for their account", async () 
         { id: 3, proxy_id: null },
     ];
     expect(await usedProxies()).toEqual(used);
-    expect(await run(Proxies.use(({ ofMonitors }) => ofMonitors))).toEqual(used);
+    expect(await run(ProxyRepository.use(({ ofMonitors }) => ofMonitors))).toEqual(used);
 
-    expect(await run(Proxies.use(({ list }) => list(other)))).toEqual([]);
+    expect(await run(ProxyRepository.use(({ list }) => list(other)))).toEqual([]);
     const missing = ["ProxyNotFound", "proxy not found"];
-    expect(await failure(Proxies.use(({ change }) => change(id, proxy, true, other)))).toEqual(missing);
-    expect(await failure(Proxies.use((service) => service.delete(id, other)))).toEqual(missing);
+    expect(await failure(ProxyRepository.use(({ change }) => change(id, proxy, true, other)))).toEqual(missing);
+    expect(await failure(ProxyRepository.use((service) => service.delete(id, other)))).toEqual(missing);
     expect(await usedProxies()).toEqual(used);
 
     await store.exec("UPDATE monitor SET proxy_id = NULL WHERE id = 2");
     const changed = { ...proxy, port: 1, auth: false, username: null, password: null, active: false };
-    expect(await run(Proxies.use(({ change }) => change(id, changed, false, owner)))).toBe(id);
-    expect(await run(Proxies.use(({ list }) => list(owner)))).toMatchObject([
+    expect(await run(ProxyRepository.use(({ change }) => change(id, changed, false, owner)))).toBe(id);
+    expect(await run(ProxyRepository.use(({ list }) => list(owner)))).toMatchObject([
         { port: 1, auth: 0, username: null, password: null, active: 0 },
     ]);
     expect(await usedProxies()).toEqual([used[0], { id: 2, proxy_id: null }, used[2]]);
-    await run(Proxies.use((service) => service.delete(id, owner)));
-    expect(await run(Proxies.use(({ list }) => list(owner)))).toEqual([]);
+    await run(ProxyRepository.use((service) => service.delete(id, owner)));
+    expect(await run(ProxyRepository.use(({ list }) => list(owner)))).toEqual([]);
     expect(await usedProxies()).toEqual([1, 2, 3].map((monitor) => ({ id: monitor, proxy_id: null })));
 });
 
@@ -145,21 +156,21 @@ const defaults = () => store.getAll('SELECT id, "default" AS chosen FROM proxy O
 
 test("an account has one default proxy, and a refused save keeps it", async () => {
     const chosen = { ...proxy, default: true };
-    await run(Proxies.use(({ add }) => add(chosen, false, other)));
-    await run(Proxies.use(({ add }) => add(chosen, false, owner)));
-    await run(Proxies.use(({ add }) => add(chosen, false, owner)));
+    await run(ProxyRepository.use(({ add }) => add(chosen, false, other)));
+    await run(ProxyRepository.use(({ add }) => add(chosen, false, owner)));
+    await run(ProxyRepository.use(({ add }) => add(chosen, false, owner)));
     const before = [
         { id: 1, chosen: 1 },
         { id: 2, chosen: 0 },
         { id: 3, chosen: 1 },
     ];
     expect(await defaults()).toEqual(before);
-    expect(await failure(Proxies.use(({ change }) => change(1, chosen, false, owner)))).toEqual([
+    expect(await failure(ProxyRepository.use(({ change }) => change(1, chosen, false, owner)))).toEqual([
         "ProxyNotFound",
         "proxy not found",
     ]);
     expect(await defaults()).toEqual(before);
-    await run(Proxies.use(({ change }) => change(2, chosen, false, owner)));
+    await run(ProxyRepository.use(({ change }) => change(2, chosen, false, owner)));
     expect(await defaults()).toEqual([before[0], { id: 2, chosen: 1 }, { id: 3, chosen: 0 }]);
 });
 
@@ -167,29 +178,31 @@ const links = () => store.getAll("SELECT monitor_id, notification_id FROM monito
 
 test("notifications are listed, changed and deleted only for their account", async () => {
     await store.exec(`INSERT INTO monitor (id, name, user_id) VALUES (3, 'third', ${other})`);
-    const id = await run(Notifications.use(({ add }) => add(notification, false, owner)));
-    expect(await run(Notifications.use(({ list }) => list(owner)))).toEqual([
+    const id = await run(NotificationRepository.use(({ add }) => add(notification, false, owner)));
+    expect(await run(NotificationRepository.use(({ list }) => list(owner)))).toEqual([
         { id, name: "Mail", config: notification.config, user_id: owner, active: true, is_default: 1, isDefault: true },
     ]);
     expect(await links()).toEqual([]);
 
-    expect(await run(Notifications.use(({ list }) => list(other)))).toEqual([]);
+    expect(await run(NotificationRepository.use(({ list }) => list(other)))).toEqual([]);
     const missing = ["NotificationNotFound", "notification not found"];
     const changed = { name: "New", isDefault: false, config: "{}" };
-    expect(await failure(Notifications.use(({ change }) => change(id, changed, true, other)))).toEqual(missing);
-    expect(await failure(Notifications.use((service) => service.delete(id, other)))).toEqual(missing);
+    expect(await failure(NotificationRepository.use(({ change }) => change(id, changed, true, other)))).toEqual(
+        missing
+    );
+    expect(await failure(NotificationRepository.use((service) => service.delete(id, other)))).toEqual(missing);
     expect(await links()).toEqual([]);
 
     await store.exec("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (2, ?)", [id]);
-    expect(await run(Notifications.use(({ change }) => change(id, changed, true, owner)))).toBe(id);
-    expect(await run(Notifications.use(({ list }) => list(owner)))).toMatchObject([
+    expect(await run(NotificationRepository.use(({ change }) => change(id, changed, true, owner)))).toBe(id);
+    expect(await run(NotificationRepository.use(({ list }) => list(owner)))).toMatchObject([
         { ...changed, active: true, is_default: 0 },
     ]);
     // The monitor that has it already does not get it twice.
     expect(await links()).toEqual([1, 2].map((monitor) => ({ monitor_id: monitor, notification_id: id })));
-    const second = await run(Notifications.use(({ add }) => add(notification, true, owner)));
+    const second = await run(NotificationRepository.use(({ add }) => add(notification, true, owner)));
     expect(await links()).toHaveLength(4);
-    await run(Notifications.use((service) => service.delete(id, owner)));
+    await run(NotificationRepository.use((service) => service.delete(id, owner)));
     expect(await links()).toEqual([1, 2].map((monitor) => ({ monitor_id: monitor, notification_id: second })));
 });
 
@@ -197,36 +210,42 @@ const statusesAt = (time: string) =>
     run(
         Effect.gen(function* () {
             yield* TestClock.setTime(Date.parse(time));
-            const list = yield* ApiKeys.use((service) => service.list(owner));
+            const list = yield* ApiKeyRepository.use((service) => service.list(owner));
             return list.map(({ status }) => status);
         }).pipe(Effect.provide(TestClock.layer()))
     );
 
 describe("API keys", () => {
     test("are listed without their hash, and changed and deleted only for their account", async () => {
-        const id = await run(ApiKeys.use(({ add }) => add(key, "hash", owner)));
-        const [listed] = await run(ApiKeys.use(({ list }) => list(owner)));
+        const id = await run(ApiKeyRepository.use(({ add }) => add(key, "hash", owner)));
+        const [listed] = await run(ApiKeyRepository.use(({ list }) => list(owner)));
         expect(Object.keys(listed).sort()).toEqual(
             ["active", "createdDate", "expires", "id", "name", "status", "userID"].sort()
         );
         expect(await store.getCell("SELECT key FROM api_key")).toBe("hash");
         const missing = ["ApiKeyNotFound", "You do not own this API key."];
-        expect(await failure(ApiKeys.use(({ setActive }) => setActive(id, false, other)))).toEqual(missing);
-        expect(await failure(ApiKeys.use((service) => service.delete(id, other)))).toEqual(missing);
-        expect(await run(ApiKeys.use(({ list }) => list(owner)))).toMatchObject([{ id, active: 1, status: "active" }]);
+        expect(await failure(ApiKeyRepository.use(({ setActive }) => setActive(id, false, other)))).toEqual(missing);
+        expect(await failure(ApiKeyRepository.use((service) => service.delete(id, other)))).toEqual(missing);
+        expect(await run(ApiKeyRepository.use(({ list }) => list(owner)))).toMatchObject([
+            { id, active: 1, status: "active" },
+        ]);
 
-        await run(ApiKeys.use(({ setActive }) => setActive(id, false, owner)));
-        expect(await run(ApiKeys.use(({ list }) => list(owner)))).toMatchObject([{ active: 0, status: "inactive" }]);
-        await run(ApiKeys.use(({ setActive }) => setActive(id, true, owner)));
-        expect(await run(ApiKeys.use(({ list }) => list(owner)))).toMatchObject([{ active: 1, status: "active" }]);
-        await run(ApiKeys.use((service) => service.delete(id, owner)));
-        expect(await run(ApiKeys.use(({ list }) => list(owner)))).toEqual([]);
+        await run(ApiKeyRepository.use(({ setActive }) => setActive(id, false, owner)));
+        expect(await run(ApiKeyRepository.use(({ list }) => list(owner)))).toMatchObject([
+            { active: 0, status: "inactive" },
+        ]);
+        await run(ApiKeyRepository.use(({ setActive }) => setActive(id, true, owner)));
+        expect(await run(ApiKeyRepository.use(({ list }) => list(owner)))).toMatchObject([
+            { active: 1, status: "active" },
+        ]);
+        await run(ApiKeyRepository.use((service) => service.delete(id, owner)));
+        expect(await run(ApiKeyRepository.use(({ list }) => list(owner)))).toEqual([]);
     });
 
     test("expire at their date, and never if nobody can read it", async () => {
         const expiries = ["2026-06-01T12:00:00Z", null, "not a date", new Uint8Array([110, 111]), 5];
         for (const expires of expiries) {
-            await run(ApiKeys.use(({ add }) => add({ ...key, expires }, "hash", owner)));
+            await run(ApiKeyRepository.use(({ add }) => add({ ...key, expires }, "hash", owner)));
         }
         expect(await statusesAt("2026-06-01T12:00:00Z")).toEqual(["active", "active", "active", "active", "expired"]);
         expect(await statusesAt("2026-06-01T12:00:01Z")).toEqual(["expired", "active", "active", "active", "expired"]);
@@ -236,72 +255,72 @@ describe("API keys", () => {
 const uses = () => store.getAll("SELECT tag_id, monitor_id, value FROM monitor_tag ORDER BY id");
 
 test("tags are changed for all accounts, and their use by a monitor by value", async () => {
-    const added = await run(Tags.use(({ add }) => add(tag)));
+    const added = await run(TagRepository.use(({ add }) => add(tag)));
     const { id: tagID } = added;
     expect(added).toEqual({ ...tag, id: tagID });
-    expect(await run(Tags.use(({ change }) => change(tagID, { ...tag, name: "New" })))).toEqual({
+    expect(await run(TagRepository.use(({ change }) => change(tagID, { ...tag, name: "New" })))).toEqual({
         ...tag,
         id: tagID,
         name: "New",
     });
-    expect(await run(Tags.use(({ list }) => list))).toEqual([{ ...tag, id: tagID, name: "New" }]);
+    expect(await run(TagRepository.use(({ list }) => list))).toEqual([{ ...tag, id: tagID, name: "New" }]);
 
     for (const value of ["one", null]) {
-        await run(Tags.use(({ addToMonitor }) => addToMonitor({ tagID, monitorID: 1, value })));
+        await run(TagRepository.use(({ addToMonitor }) => addToMonitor({ tagID, monitorID: 1, value })));
     }
     const unused = ["MonitorTagNotFound", "The monitor does not have this tag."];
     const elsewhere = { tagID, monitorID: 2, value: "one" };
-    expect(await failure(Tags.use(({ changeOnMonitor }) => changeOnMonitor(elsewhere)))).toEqual(unused);
-    expect(await failure(Tags.use(({ deleteFromMonitor }) => deleteFromMonitor(elsewhere)))).toEqual(unused);
-    await run(Tags.use(({ deleteFromMonitor }) => deleteFromMonitor({ tagID, monitorID: 1, value: null })));
+    expect(await failure(TagRepository.use(({ changeOnMonitor }) => changeOnMonitor(elsewhere)))).toEqual(unused);
+    expect(await failure(TagRepository.use(({ deleteFromMonitor }) => deleteFromMonitor(elsewhere)))).toEqual(unused);
+    await run(TagRepository.use(({ deleteFromMonitor }) => deleteFromMonitor({ tagID, monitorID: 1, value: null })));
     expect(await uses()).toEqual([{ tag_id: tagID, monitor_id: 1, value: "one" }]);
-    await run(Tags.use(({ changeOnMonitor }) => changeOnMonitor({ tagID, monitorID: 1, value: "two" })));
+    await run(TagRepository.use(({ changeOnMonitor }) => changeOnMonitor({ tagID, monitorID: 1, value: "two" })));
     expect(await uses()).toEqual([{ tag_id: tagID, monitor_id: 1, value: "two" }]);
 
-    await run(Tags.use((service) => service.delete(tagID)));
+    await run(TagRepository.use((service) => service.delete(tagID)));
     expect(await uses()).toEqual([]);
     for (const refused of [
-        await failure(Tags.use((service) => service.delete(tagID))),
-        await failure(Tags.use(({ change }) => change(tagID, tag))),
-        await failure(Tags.use(({ change }) => change(undefined, tag))),
+        await failure(TagRepository.use((service) => service.delete(tagID))),
+        await failure(TagRepository.use(({ change }) => change(tagID, tag))),
+        await failure(TagRepository.use(({ change }) => change(undefined, tag))),
     ]) {
         expect(refused).toEqual(["TagNotFound", "tagNotFound"]);
     }
 });
 
 test("the tag of a monitor changes also if the ID of its row is too large for JavaScript", async () => {
-    await run(Tags.use(({ add }) => add(tag)));
+    await run(TagRepository.use(({ add }) => add(tag)));
     await store.exec("INSERT INTO monitor_tag (id, tag_id, monitor_id, value) VALUES (9007199254740993, 1, 1, 'old')");
     const use = { tagID: 1, monitorID: 1, value: "new" };
-    await run(Tags.use(({ changeOnMonitor }) => changeOnMonitor(use)));
+    await run(TagRepository.use(({ changeOnMonitor }) => changeOnMonitor(use)));
     expect(await uses()).toEqual([{ tag_id: 1, monitor_id: 1, value: "new" }]);
-    await run(Tags.use(({ deleteFromMonitor }) => deleteFromMonitor(use)));
+    await run(TagRepository.use(({ deleteFromMonitor }) => deleteFromMonitor(use)));
     expect(await uses()).toEqual([]);
 });
 
 const monitorTag = { tagID: 1, monitorID: 1, value: "x" };
 const writes: Array<[string, string, Effect.Effect<unknown, { _tag: string; message: string }, Services>]> = [
-    ["docker_host", "add", DockerHosts.use(({ add }) => add(host, owner))],
-    ["docker_host", "change", DockerHosts.use(({ change }) => change(1, host, owner))],
-    ["docker_host", "delete", DockerHosts.use((service) => service.delete(1, owner))],
-    ["remote_browser", "add", RemoteBrowsers.use(({ add }) => add(browser, owner))],
-    ["remote_browser", "change", RemoteBrowsers.use(({ change }) => change(1, browser, owner))],
-    ["remote_browser", "delete", RemoteBrowsers.use((service) => service.delete(1, owner))],
-    ["api_key", "add", ApiKeys.use(({ add }) => add(key, "hash", owner))],
-    ["api_key", "setActive", ApiKeys.use(({ setActive }) => setActive(1, true, owner))],
-    ["api_key", "delete", ApiKeys.use((service) => service.delete(1, owner))],
-    ["tag", "add", Tags.use(({ add }) => add(tag))],
-    ["tag", "change", Tags.use(({ change }) => change(1, tag))],
-    ["tag", "delete", Tags.use((service) => service.delete(1))],
-    ["proxy", "add", Proxies.use(({ add }) => add(proxy, false, owner))],
-    ["proxy", "change", Proxies.use(({ change }) => change(1, proxy, false, owner))],
-    ["proxy", "delete", Proxies.use((service) => service.delete(1, owner))],
-    ["notification", "add", Notifications.use(({ add }) => add(notification, false, owner))],
-    ["notification", "change", Notifications.use(({ change }) => change(1, notification, false, owner))],
-    ["notification", "delete", Notifications.use((service) => service.delete(1, owner))],
-    ["monitor_tag", "addToMonitor", Tags.use(({ addToMonitor }) => addToMonitor(monitorTag))],
-    ["monitor_tag", "changeOnMonitor", Tags.use(({ changeOnMonitor }) => changeOnMonitor(monitorTag))],
-    ["monitor_tag", "deleteFromMonitor", Tags.use(({ deleteFromMonitor }) => deleteFromMonitor(monitorTag))],
+    ["docker_host", "add", DockerHostRepository.use(({ add }) => add(host, owner))],
+    ["docker_host", "change", DockerHostRepository.use(({ change }) => change(1, host, owner))],
+    ["docker_host", "delete", DockerHostRepository.use((service) => service.delete(1, owner))],
+    ["remote_browser", "add", RemoteBrowserRepository.use(({ add }) => add(browser, owner))],
+    ["remote_browser", "change", RemoteBrowserRepository.use(({ change }) => change(1, browser, owner))],
+    ["remote_browser", "delete", RemoteBrowserRepository.use((service) => service.delete(1, owner))],
+    ["api_key", "add", ApiKeyRepository.use(({ add }) => add(key, "hash", owner))],
+    ["api_key", "setActive", ApiKeyRepository.use(({ setActive }) => setActive(1, true, owner))],
+    ["api_key", "delete", ApiKeyRepository.use((service) => service.delete(1, owner))],
+    ["tag", "add", TagRepository.use(({ add }) => add(tag))],
+    ["tag", "change", TagRepository.use(({ change }) => change(1, tag))],
+    ["tag", "delete", TagRepository.use((service) => service.delete(1))],
+    ["proxy", "add", ProxyRepository.use(({ add }) => add(proxy, false, owner))],
+    ["proxy", "change", ProxyRepository.use(({ change }) => change(1, proxy, false, owner))],
+    ["proxy", "delete", ProxyRepository.use((service) => service.delete(1, owner))],
+    ["notification", "add", NotificationRepository.use(({ add }) => add(notification, false, owner))],
+    ["notification", "change", NotificationRepository.use(({ change }) => change(1, notification, false, owner))],
+    ["notification", "delete", NotificationRepository.use((service) => service.delete(1, owner))],
+    ["monitor_tag", "addToMonitor", TagRepository.use(({ addToMonitor }) => addToMonitor(monitorTag))],
+    ["monitor_tag", "changeOnMonitor", TagRepository.use(({ changeOnMonitor }) => changeOnMonitor(monitorTag))],
+    ["monitor_tag", "deleteFromMonitor", TagRepository.use(({ deleteFromMonitor }) => deleteFromMonitor(monitorTag))],
 ];
 
 test.each(writes)("without the table %s, %s reports that and not a missing row", async (table, _, write) => {
@@ -326,49 +345,49 @@ interface Table {
 const tables: Array<Table> = [
     {
         table: "docker_host",
-        add: DockerHosts.use(({ add }) => add(host, owner)),
-        change: DockerHosts.use(({ change }) => change(1, host, owner)),
-        list: DockerHosts.use(({ list }) => list(owner)),
+        add: DockerHostRepository.use(({ add }) => add(host, owner)),
+        change: DockerHostRepository.use(({ change }) => change(1, host, owner)),
+        list: DockerHostRepository.use(({ list }) => list(owner)),
         odd: "INSERT INTO docker_host (id, user_id, docker_type, name) VALUES (7, 1, 5, x'00')",
         listedOdd: { dockerDaemon: null, dockerType: "5", name: new Uint8Array([0]) },
     },
     {
         table: "remote_browser",
-        add: RemoteBrowsers.use(({ add }) => add(browser, owner)),
-        change: RemoteBrowsers.use(({ change }) => change(1, browser, owner)),
-        list: RemoteBrowsers.use(({ list }) => list(owner)),
+        add: RemoteBrowserRepository.use(({ add }) => add(browser, owner)),
+        change: RemoteBrowserRepository.use(({ change }) => change(1, browser, owner)),
+        list: RemoteBrowserRepository.use(({ list }) => list(owner)),
         odd: "INSERT INTO remote_browser (id, user_id, name, url) VALUES (7, 1, '', x'00')",
         listedOdd: { name: "", url: new Uint8Array([0]) },
     },
     {
         table: "api_key",
-        add: ApiKeys.use(({ add }) => add(key, "hash", owner)),
-        change: ApiKeys.use(({ setActive }) => setActive(1, true, owner)),
-        list: ApiKeys.use(({ list }) => list(owner)),
+        add: ApiKeyRepository.use(({ add }) => add(key, "hash", owner)),
+        change: ApiKeyRepository.use(({ setActive }) => setActive(1, true, owner)),
+        list: ApiKeyRepository.use(({ list }) => list(owner)),
         odd: "INSERT INTO api_key (id, user_id, key, name, active, created_date) VALUES (7, 1, '', x'00', 'yes', 'x')",
         listedOdd: { active: "yes", createdDate: "x", name: new Uint8Array([0]), status: "active" },
     },
     {
         table: "tag",
-        add: Tags.use(({ add }) => add(tag)),
-        change: Tags.use(({ change }) => change(1, tag)),
-        list: Tags.use(({ list }) => list),
+        add: TagRepository.use(({ add }) => add(tag)),
+        change: TagRepository.use(({ change }) => change(1, tag)),
+        list: TagRepository.use(({ list }) => list),
         odd: "INSERT INTO tag (id, name, color) VALUES (7, '', x'00')",
         listedOdd: { name: "", color: new Uint8Array([0]) },
     },
     {
         table: "proxy",
-        add: Proxies.use(({ add }) => add(proxy, false, owner)),
-        change: Proxies.use(({ change }) => change(1, proxy, false, owner)),
-        list: Proxies.use(({ list }) => list(owner)),
+        add: ProxyRepository.use(({ add }) => add(proxy, false, owner)),
+        change: ProxyRepository.use(({ change }) => change(1, proxy, false, owner)),
+        list: ProxyRepository.use(({ list }) => list(owner)),
         odd: "INSERT INTO proxy (id, user_id, protocol, host, port, auth) VALUES (7, 1, '', x'00', 'x', 5)",
         listedOdd: { protocol: "", host: new Uint8Array([0]), port: "x", auth: 5 },
     },
     {
         table: "notification",
-        add: Notifications.use(({ add }) => add(notification, false, owner)),
-        change: Notifications.use(({ change }) => change(1, notification, false, owner)),
-        list: Notifications.use(({ list }) => list(owner)),
+        add: NotificationRepository.use(({ add }) => add(notification, false, owner)),
+        change: NotificationRepository.use(({ change }) => change(1, notification, false, owner)),
+        list: NotificationRepository.use(({ list }) => list(owner)),
         odd: "INSERT INTO notification (id, user_id, name, config, active) VALUES (7, 1, x'00', 'not JSON', 'yes')",
         listedOdd: { name: new Uint8Array([0]), config: "not JSON", active: false, isDefault: false },
     },
@@ -416,7 +435,7 @@ describe.each(tables)("the table $table", ({ table, add, change, list, odd, list
                     })
                 )
             );
-        const missing = DockerHosts.use(({ change: edit }) => edit(99, host, owner));
+        const missing = DockerHostRepository.use(({ change: edit }) => edit(99, host, owner));
         expect(await failure(both(missing))).toEqual(["DockerHostNotFound", "docker host not found"]);
         expect(await run(list)).toEqual([]);
         expect(seen).toEqual([]);

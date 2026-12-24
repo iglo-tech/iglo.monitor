@@ -61,6 +61,45 @@ describe.each(["starting", "listening"])("a signal while %s", (phase) => {
     );
 });
 
+describe("a signal while a failed start is cleaned up", () => {
+    test.concurrent.each([
+        ["SIGTERM", "stopping"],
+        ["SIGINT", "stopping"],
+        ["SIGTERM", "disposing"],
+        ["SIGINT", "disposing"],
+    ] as const)(
+        "%s while it is %s lets the cleanup finish and exits with 1",
+        async (signal, step) => {
+            const { code, text } = await run("failed", "slow", [[step, signal]]);
+
+            expect(code).toBe(1);
+            expect(text).toContain(`Called signal: ${signal}`);
+            expect(text).toContain("disposed");
+            expect(text).not.toContain("Graceful shutdown successful");
+        },
+        20_000
+    );
+
+    test.concurrent.each([
+        ["SIGTERM", "SIGINT", 130, "stopping"],
+        ["SIGTERM", "SIGINT", 130, "disposing"],
+        ["SIGINT", "SIGTERM", 143, "disposing"],
+        ["SIGTERM", "SIGTERM", 143, "disposing"],
+    ] as const)(
+        "%s and then %s exits at once with %p, the first one while it is %s",
+        async (first, second, expected, step) => {
+            const { code, text } = await run("failed", "slow", [
+                [step, first],
+                [`Called signal: ${first}`, second],
+            ]);
+
+            expect(code).toBe(expected);
+            expect(text).not.toContain("disposed");
+        },
+        20_000
+    );
+});
+
 /** Runs the lifecycle in its own process, because it owns the signal handlers and the exit code. */
 async function runLifecycle(
     phases: Partial<Record<"start" | "afterStart" | "stop" | "layer", string>>,

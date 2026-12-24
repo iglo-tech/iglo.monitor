@@ -1,7 +1,7 @@
 import { sendDockerHostList } from "@/server/client";
 import { checkLogin } from "@/server/socket-auth";
 import { DockerHost } from "@/server/docker";
-import { DockerHosts } from "@/server/repositories/docker-hosts";
+import { DockerHostRepository } from "@/server/repositories/docker-hosts";
 import { errorMessage } from "@/server/services/error-message";
 import type { DockerHostInput } from "@/server/repositories/docker-hosts";
 import type { RepositoryRuntime } from "@/server/app-runtime";
@@ -27,7 +27,7 @@ export const dockerSocketHandler = (
             const { userID } = socket;
 
             const id = await runtime.runPromise(
-                DockerHosts.use((hosts) =>
+                DockerHostRepository.use((hosts) =>
                     dockerHostID ? hosts.change(dockerHostID, dockerHost, userID) : hosts.add(dockerHost, userID)
                 )
             );
@@ -52,7 +52,7 @@ export const dockerSocketHandler = (
             checkLogin(socket);
             const { userID } = socket;
 
-            await runtime.runPromise(DockerHosts.use((hosts) => hosts.delete(dockerHostID, userID)));
+            await runtime.runPromise(DockerHostRepository.use((hosts) => hosts.delete(dockerHostID, userID)));
             await sendDockerHostList(runtime, io, { userID });
 
             callback({

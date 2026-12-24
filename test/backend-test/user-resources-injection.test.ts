@@ -12,11 +12,11 @@ import {
     sendRemoteBrowserList,
 } from "@/server/client";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { ApiKeys } from "@/server/repositories/api-keys";
-import { DockerHosts } from "@/server/repositories/docker-hosts";
-import { RemoteBrowsers } from "@/server/repositories/remote-browsers";
-import { Notifications } from "@/server/repositories/notifications";
-import { Proxies } from "@/server/repositories/proxies";
+import { ApiKeyRepository } from "@/server/repositories/api-keys";
+import { DockerHostRepository } from "@/server/repositories/docker-hosts";
+import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
+import { NotificationRepository } from "@/server/repositories/notifications";
+import { ProxyRepository } from "@/server/repositories/proxies";
 import { toNotificationInput } from "@/server/notification";
 import { resolveCoreHttpProxy, validateProxyDefinition } from "@/server/proxy-validation";
 
@@ -42,14 +42,17 @@ afterEach(async () => {
     }
 });
 
-const addKey = (name: string) => ApiKeys.use((keys) => keys.add({ name, active: true, expires: null }, "hash", 1));
+const addKey = (name: string) =>
+    ApiKeyRepository.use((keys) => keys.add({ name, active: true, expires: null }, "hash", 1));
 
 const mail = { name: "mail", type: "smtp", applyExisting: true };
 
-const addProxy = Proxies.use((proxies) =>
+const addProxy = ProxyRepository.use((proxies) =>
     proxies.add(validateProxyDefinition({ protocol: "http", host: "proxy.example", port: 8080 }), false, 1)
 );
-const addNotification = Notifications.use((notifications) => notifications.add(toNotificationInput(mail), false, 1));
+const addNotification = NotificationRepository.use((notifications) =>
+    notifications.add(toNotificationInput(mail), false, 1)
+);
 
 const configOf = (resendInterval?: unknown) => toNotificationInput({ ...mail, resendInterval }).config;
 
@@ -68,12 +71,14 @@ describe("user resource storage injection", () => {
             const proxy = await repositories.runPromise(addProxy);
             const notification = await repositories.runPromise(addNotification);
             const docker = await repositories.runPromise(
-                DockerHosts.use((hosts) =>
+                DockerHostRepository.use((hosts) =>
                     hosts.add({ name: "docker", dockerDaemon: "/var/run/docker.sock", dockerType: "socket" }, 1)
                 )
             );
             const browser = await repositories.runPromise(
-                RemoteBrowsers.use((browsers) => browsers.add({ name: "browser", url: "https://browser.example" }, 1))
+                RemoteBrowserRepository.use((browsers) =>
+                    browsers.add({ name: "browser", url: "https://browser.example" }, 1)
+                )
             );
 
             await Promise.all([
@@ -114,11 +119,11 @@ describe("user resource storage injection", () => {
 
             await expect(resolveCoreHttpProxy(store, "http", proxy, 2, false)).rejects.toThrow("unavailable");
             await expect(
-                repositories.runPromise(Notifications.use((service) => service.delete(notification, 2)))
+                repositories.runPromise(NotificationRepository.use((service) => service.delete(notification, 2)))
             ).rejects.toThrow("not found");
-            await expect(repositories.runPromise(Proxies.use((service) => service.delete(proxy, 2)))).rejects.toThrow(
-                "not found"
-            );
+            await expect(
+                repositories.runPromise(ProxyRepository.use((service) => service.delete(proxy, 2)))
+            ).rejects.toThrow("not found");
         } finally {
             await store.close();
         }

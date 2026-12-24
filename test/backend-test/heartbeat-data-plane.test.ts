@@ -30,7 +30,7 @@ import { handleApiRequest } from "@/server/routers/api-router";
 import { chartSocketHandler } from "@/server/socket-handlers/chart-socket-handler";
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
-import { DockerHosts } from "@/server/repositories/docker-hosts";
+import { DockerHostRepository } from "@/server/repositories/docker-hosts";
 import httpClient from "@/server/http-client";
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
 
@@ -139,7 +139,7 @@ describe("heartbeat data plane", () => {
             try {
                 const dockerDaemon = dockerType === "socket" ? socketPath : `tcp://127.0.0.1:${daemon.port}`;
                 const dockerHostID = await makeRepositories(store).runPromise(
-                    DockerHosts.use((hosts) => hosts.add({ name: "fixture", dockerType, dockerDaemon }, 1))
+                    DockerHostRepository.use((hosts) => hosts.add({ name: "fixture", dockerType, dockerDaemon }, 1))
                 );
                 await store.exec(
                     "UPDATE monitor SET type = 'docker', docker_host = ?, docker_container = ?, timeout = 5, maxretries = 0 WHERE id = 1",

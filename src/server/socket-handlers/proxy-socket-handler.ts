@@ -1,6 +1,6 @@
 import { sendProxyList } from "@/server/client";
 import { validateProxyDefinition } from "@/server/proxy-validation";
-import { Proxies } from "@/server/repositories/proxies";
+import { ProxyRepository } from "@/server/repositories/proxies";
 import { errorMessage } from "@/server/services/error-message";
 import { checkLogin } from "@/server/socket-auth";
 import type { RepositoryRuntime } from "@/server/app-runtime";
@@ -21,7 +21,7 @@ type ProxyServer = Pick<IgloMonitorServer, "sendMonitorList"> & {
 
 /** Gives the running monitors the proxies that are stored for them. */
 async function reloadProxies(runtime: RepositoryRuntime, { monitorList }: ProxyServer) {
-    for (const { id, proxy_id } of await runtime.runPromise(Proxies.use(({ ofMonitors }) => ofMonitors))) {
+    for (const { id, proxy_id } of await runtime.runPromise(ProxyRepository.use(({ ofMonitors }) => ofMonitors))) {
         const monitor = monitorList[id];
         if (monitor) {
             monitor.proxy_id = proxy_id;
@@ -45,7 +45,7 @@ export const proxySocketHandler = (
                 const proxy = validateProxyDefinition(input);
                 const applyExisting = Boolean(input.applyExisting);
                 const id = await runtime.runPromise(
-                    Proxies.use((proxies) =>
+                    ProxyRepository.use((proxies) =>
                         proxyID
                             ? proxies.change(proxyID, proxy, applyExisting, userID)
                             : proxies.add(proxy, applyExisting, userID)
@@ -80,7 +80,7 @@ export const proxySocketHandler = (
             checkLogin(socket);
             const { userID } = socket;
 
-            await runtime.runPromise(Proxies.use((proxies) => proxies.delete(proxyID, userID)));
+            await runtime.runPromise(ProxyRepository.use((proxies) => proxies.delete(proxyID, userID)));
             await reloadProxies(runtime, server);
             await sendProxyList(runtime, io, { userID });
             await server.sendMonitorList({ userID });

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { sendNotificationList } from "@/server/client";
 import { toNotificationInput } from "@/server/notification";
-import { Notifications } from "@/server/repositories/notifications";
+import { NotificationRepository } from "@/server/repositories/notifications";
 import { makeRepositories } from "@/../test/repositories";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
@@ -26,7 +26,9 @@ test("the notification list payload carries the stored default flag", async () =
             { name: "default", type: "webhook", isDefault: true },
             { name: "optional", type: "webhook", isDefault: false },
         ]) {
-            await repositories.runPromise(Notifications.use(({ add }) => add(toNotificationInput(form), false, 1)));
+            await repositories.runPromise(
+                NotificationRepository.use(({ add }) => add(toNotificationInput(form), false, 1))
+            );
         }
 
         const emissions: [string, { name: string }[]][] = [];

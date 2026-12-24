@@ -43,8 +43,8 @@ function statusOf({ active, expires }: { active: unknown; expires: unknown }, no
 }
 
 /** The API keys of each account. */
-export class ApiKeys extends Context.Service<
-    ApiKeys,
+export class ApiKeyRepository extends Context.Service<
+    ApiKeyRepository,
     {
         list(userID: number | null): Effect.Effect<ReadonlyArray<ApiKeyEntry>, SqliteError>;
         add(input: ApiKeyInput, hash: string, userID: number | null): Effect.Effect<number, SqliteError>;
@@ -55,9 +55,9 @@ export class ApiKeys extends Context.Service<
         ): Effect.Effect<void, ApiKeyNotFound | SqliteError>;
         delete(id: number, userID: number | null): Effect.Effect<void, ApiKeyNotFound | SqliteError>;
     }
->()("iglo.monitor/repositories/ApiKeys") {
+>()("iglo.monitor/repositories/ApiKeyRepository") {
     static readonly layer = Layer.effect(
-        ApiKeys,
+        ApiKeyRepository,
         Effect.gen(function* () {
             const sqlite = yield* Sqlite;
 
@@ -67,8 +67,8 @@ export class ApiKeys extends Context.Service<
                 }
             });
 
-            return ApiKeys.of({
-                list: Effect.fn("ApiKeys.list")(function* (userID: number | null) {
+            return ApiKeyRepository.of({
+                list: Effect.fn("ApiKeyRepository.list")(function* (userID: number | null) {
                     const rows = yield* keys.find(sqlite, "user_id = ?", [userID]);
                     const now = yield* Clock.currentTimeMillis;
                     return rows.map((row) => ({
@@ -81,7 +81,11 @@ export class ApiKeys extends Context.Service<
                         status: statusOf(row, now),
                     }));
                 }),
-                add: Effect.fn("ApiKeys.add")(function* (input: ApiKeyInput, hash: string, userID: number | null) {
+                add: Effect.fn("ApiKeyRepository.add")(function* (
+                    input: ApiKeyInput,
+                    hash: string,
+                    userID: number | null
+                ) {
                     const [{ id }] = yield* sqlite.query(
                         IdRow,
                         "INSERT INTO api_key (key, name, user_id, active, expires) VALUES (?, ?, ?, ?, ?) RETURNING id",
@@ -89,14 +93,15 @@ export class ApiKeys extends Context.Service<
                     );
                     return id;
                 }),
-                setActive: Effect.fn("ApiKeys.setActive")((id: number, active: boolean, userID: number | null) =>
-                    changeOwn("UPDATE api_key SET active = ? WHERE id = ? AND user_id = ? RETURNING 1 AS found", [
-                        active,
-                        id,
-                        userID,
-                    ])
+                setActive: Effect.fn("ApiKeyRepository.setActive")(
+                    (id: number, active: boolean, userID: number | null) =>
+                        changeOwn("UPDATE api_key SET active = ? WHERE id = ? AND user_id = ? RETURNING 1 AS found", [
+                            active,
+                            id,
+                            userID,
+                        ])
                 ),
-                delete: Effect.fn("ApiKeys.delete")((id: number, userID: number | null) =>
+                delete: Effect.fn("ApiKeyRepository.delete")((id: number, userID: number | null) =>
                     changeOwn("DELETE FROM api_key WHERE id = ? AND user_id = ? RETURNING 1 AS found", [id, userID])
                 ),
             });

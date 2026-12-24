@@ -4,14 +4,16 @@ import type { Arguments } from "@/server/args";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { DataRetention } from "@/server/jobs/clear-old-data";
 import { ListenerTls } from "@/server/listener-tls";
+import { Notifications } from "@/server/notifications/notifications";
+import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { AccountRepository } from "@/server/repositories/accounts";
-import { ApiKeys } from "@/server/repositories/api-keys";
-import { DockerHosts } from "@/server/repositories/docker-hosts";
-import { Notifications } from "@/server/repositories/notifications";
-import { Proxies } from "@/server/repositories/proxies";
-import { RemoteBrowsers } from "@/server/repositories/remote-browsers";
+import { ApiKeyRepository } from "@/server/repositories/api-keys";
+import { DockerHostRepository } from "@/server/repositories/docker-hosts";
+import { NotificationRepository } from "@/server/repositories/notifications";
+import { ProxyRepository } from "@/server/repositories/proxies";
+import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
 import { SessionRepository } from "@/server/repositories/sessions";
-import { Tags } from "@/server/repositories/tags";
+import { TagRepository } from "@/server/repositories/tags";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
 import { DatabaseTemplate } from "@/server/services/database-template";
@@ -30,13 +32,13 @@ interface LegacyInstances {
 /** The tables of `kuma.db` that have left the models. */
 export const repositories = Layer.mergeAll(
     AccountRepository.layer,
-    ApiKeys.layer,
-    DockerHosts.layer,
-    Notifications.layer,
-    Proxies.layer,
-    RemoteBrowsers.layer,
+    ApiKeyRepository.layer,
+    DockerHostRepository.layer,
+    NotificationRepository.layer,
+    ProxyRepository.layer,
+    RemoteBrowserRepository.layer,
     SessionRepository.layer,
-    Tags.layer
+    TagRepository.layer
 );
 
 /**
@@ -57,7 +59,7 @@ export function makeAppRuntime(args: Arguments, { store, heartbeatData }: Legacy
         recordStartFailure
     );
     return ManagedRuntime.make(
-        DataRetention.layer.pipe(
+        Layer.mergeAll(DataRetention.layer, Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer))).pipe(
             Layer.provide(HeartbeatCache.layerFromDataPlane(heartbeatData)),
             Layer.provideMerge(SettingsStore.layer),
             Layer.provideMerge(repositories),

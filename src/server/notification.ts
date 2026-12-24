@@ -29,14 +29,8 @@ export class Notification {
      * Send a notification
      * @throws Error with fail msg
      */
-    static async send(
-        providerRegistry: Parameters<typeof sendNotification>[0],
-        notification: Parameters<typeof sendNotification>[1],
-        msg: string,
-        monitorJSON: Parameters<typeof sendNotification>[3] = null,
-        heartbeatJSON: Parameters<typeof sendNotification>[4] = null
-    ) {
-        return sendNotification(providerRegistry, notification, msg, monitorJSON, heartbeatJSON);
+    static async send(...delivery: Parameters<typeof sendNotification>) {
+        return sendNotification(...delivery);
     }
 
     /** Whether the command `apprise` exists. */

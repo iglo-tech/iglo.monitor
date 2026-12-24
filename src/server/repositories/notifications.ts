@@ -31,8 +31,8 @@ export interface NotificationEntry {
 const notifications = storedTable("notification", ["name", "active", "user_id", "is_default", "config"]);
 
 /** The notifications of each account. */
-export class Notifications extends Context.Service<
-    Notifications,
+export class NotificationRepository extends Context.Service<
+    NotificationRepository,
     {
         list(userID: number | null): Effect.Effect<ReadonlyArray<NotificationEntry>, SqliteError>;
         /** With `applyExisting`, all monitors of the account use the notification afterwards. */
@@ -49,9 +49,9 @@ export class Notifications extends Context.Service<
         ): Effect.Effect<number, NotificationNotFound | SqliteError>;
         delete(id: number, userID: number | null): Effect.Effect<void, NotificationNotFound | SqliteError>;
     }
->()("iglo.monitor/repositories/Notifications") {
+>()("iglo.monitor/repositories/NotificationRepository") {
     static readonly layer = Layer.effect(
-        Notifications,
+        NotificationRepository,
         Effect.gen(function* () {
             const sqlite = yield* Sqlite;
             const notFound = new NotificationNotFound({ message: "notification not found" });
@@ -77,8 +77,8 @@ export class Notifications extends Context.Service<
                     })
                 );
 
-            return Notifications.of({
-                list: Effect.fn("Notifications.list")(function* (userID: number | null) {
+            return NotificationRepository.of({
+                list: Effect.fn("NotificationRepository.list")(function* (userID: number | null) {
                     const rows = yield* notifications.find(sqlite, "user_id = ?", [userID]);
                     return rows.map((row) => ({
                         ...row,
@@ -86,7 +86,7 @@ export class Notifications extends Context.Service<
                         isDefault: row.is_default === 1,
                     }));
                 }),
-                add: Effect.fn("Notifications.add")(
+                add: Effect.fn("NotificationRepository.add")(
                     (input: NotificationInput, applyExisting: boolean, userID: number | null) =>
                         save(
                             "INSERT INTO notification (name, config, is_default, user_id) VALUES (?, ?, ?, ?) RETURNING id",
@@ -95,7 +95,7 @@ export class Notifications extends Context.Service<
                             userID
                         )
                 ),
-                change: Effect.fn("Notifications.change")(
+                change: Effect.fn("NotificationRepository.change")(
                     (id: number, input: NotificationInput, applyExisting: boolean, userID: number | null) =>
                         save(
                             `UPDATE notification SET name = ?, config = ?, is_default = ?
@@ -105,7 +105,7 @@ export class Notifications extends Context.Service<
                             userID
                         )
                 ),
-                delete: Effect.fn("Notifications.delete")(function* (id: number, userID: number | null) {
+                delete: Effect.fn("NotificationRepository.delete")(function* (id: number, userID: number | null) {
                     const sql = "DELETE FROM notification WHERE id = ? AND user_id = ? RETURNING 1 AS found";
                     if (!(yield* findsRow(sqlite, sql, [id, userID]))) {
                         return yield* notFound;
