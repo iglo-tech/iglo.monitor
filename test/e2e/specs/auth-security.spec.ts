@@ -65,7 +65,7 @@ test.describe("Auth security UI", () => {
         await modal.getByRole("button", { name: "Generate" }).click();
 
         modal = page.getByRole("dialog").filter({ hasText: "Key Added" });
-        await expect(modal.getByRole("heading", { name: "Key Added" })).toBeVisible();
+        await expectAfterPassword(modal.getByRole("heading", { name: "Key Added" }));
         const key = await modal.locator("input[disabled]").inputValue();
         expect(key).toMatch(/^uk\d+_[a-f0-9]{40}$/);
         await modal.getByRole("button", { name: "Continue" }).click();
@@ -100,12 +100,12 @@ test.describe("Auth security UI", () => {
         const uri = await modal.locator("p").filter({ hasText: "otpauth://" }).textContent();
         await modal.locator('input[autocomplete="one-time-code"]').fill(totp(uri));
         await modal.getByRole("button", { name: "Verify Token" }).click();
-        await expect(modal.getByText(/Token is valid/)).toBeVisible();
+        await expectAfterPassword(modal.getByText(/Token is valid/));
         await modal.getByRole("button", { name: "Save" }).click();
         await page.locator(".modal.show").getByRole("button", { name: "Yes" }).click();
+        await expectAfterPassword(page.getByText("2FA Enabled"));
         await expect(modal).toBeHidden();
         await expectBootstrapModalCleanup(page);
-        await expect(page.getByText("2FA Enabled")).toBeVisible();
 
         await page.getByText("A", { exact: true }).click();
         await page.getByRole("button", { name: "Log out", exact: true }).click();
@@ -123,8 +123,8 @@ test.describe("Auth security UI", () => {
         await modal.locator('input[autocomplete="current-password"]').fill("admin123");
         await modal.getByRole("button", { name: "Disable 2FA" }).click();
         await page.locator(".modal.show").getByRole("button", { name: "Yes" }).click();
+        await expectAfterPassword(page.getByText("2FA Disabled"));
         await expect(modal).toBeHidden();
         await expectBootstrapModalCleanup(page);
-        await expect(page.getByText("2FA Disabled")).toBeVisible();
     });
 });

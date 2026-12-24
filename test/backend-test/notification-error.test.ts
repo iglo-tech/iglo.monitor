@@ -73,10 +73,9 @@ function expectNothingPrivate(error: unknown) {
     }
 }
 
+/** The system never hands out port 1, so no other test can listen on it. */
 function closedPort() {
-    const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
-    server.stop(true);
-    return server.port;
+    return 1;
 }
 
 describe("a failed delivery over a real connection", () => {
