@@ -268,7 +268,8 @@ export default {
                 return;
             }
 
-            const draggedMonitor = this.appStore.monitorList[draggedMonitorId];
+            const { appStore } = this;
+            const draggedMonitor = appStore.monitorList[draggedMonitorId];
             if (!draggedMonitor) {
                 return;
             }
@@ -279,29 +280,31 @@ export default {
             // Prepare a full monitor object (clone) and set new parent
             const monitorToSave = withoutHiddenFields(JSON.parse(JSON.stringify(draggedMonitor)));
             monitorToSave.parent = this.monitor.id;
+            // Left out, the server keeps the stored ones. Those of the page may be old.
+            delete monitorToSave.notificationIDList;
 
             // Optimistically update local state so UI updates immediately
-            this.appStore.monitorList[draggedMonitorId].parent = this.monitor.id;
+            appStore.monitorList[draggedMonitorId].parent = this.monitor.id;
 
             // Send updated monitor state via socket
             try {
-                this.appStore.getSocket().emit("editMonitor", monitorToSave, (res) => {
+                appStore.getSocket().emit("editMonitor", monitorToSave, (res) => {
                     if (!res || !res.ok) {
                         // Revert local change on error
-                        if (this.appStore.monitorList[draggedMonitorId]) {
-                            this.appStore.monitorList[draggedMonitorId].parent = originalParent;
+                        if (appStore.monitorList[draggedMonitorId]) {
+                            appStore.monitorList[draggedMonitorId].parent = originalParent;
                         }
                         if (res && res.msg) {
-                            this.appStore.toastError(res.msg);
+                            appStore.toastError(res.msg);
                         }
                     } else {
-                        this.appStore.toastRes(res);
+                        appStore.toastRes(res);
                     }
                 });
             } catch (e) {
                 // revert on exception
-                if (this.appStore.monitorList[draggedMonitorId]) {
-                    this.appStore.monitorList[draggedMonitorId].parent = originalParent;
+                if (appStore.monitorList[draggedMonitorId]) {
+                    appStore.monitorList[draggedMonitorId].parent = originalParent;
                 }
             }
         },

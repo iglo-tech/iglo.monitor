@@ -6,15 +6,10 @@ import type { StoredModel } from "@/server/sqlite-model";
 import { Database as BunDatabase, SQLiteError } from "bun:sqlite";
 import type { SQLQueryBindings } from "bun:sqlite";
 import dayjs from "dayjs";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import { filterStoreRow, isAllowedStoreColumn } from "@/db/schema/column-metadata";
 import { expectedTableColumns } from "@/db/schema/expected-schema";
 import { hydrateModelFromRow, normalizeRowForStore } from "@/server/sqlite-model-hydration";
 import type { ModelConstructor, ModelRow } from "@/server/sqlite-model-hydration";
-import { runPendingUpgrades } from "@/server/db-migrations";
-import { layerLogging } from "@/server/services/logging";
-import { Sqlite } from "@/server/services/sqlite";
 
 type SQLiteModelMapping = Readonly<Record<string, ModelConstructor>>;
 type SQLiteDatabase = Pick<BunDatabase, "query" | "run" | "close" | "inTransaction">;
@@ -42,7 +37,7 @@ export type SQLiteTransaction = Pick<SQLiteStoreContract, "exec" | "getAll" | "g
     rollback(): Promise<void>;
 };
 
-type StoreTransaction = SQLiteTransaction & Pick<SQLiteStore, "createModel" | "saveModel" | "deleteModel">;
+export type StoreTransaction = SQLiteTransaction & Pick<SQLiteStore, "createModel" | "saveModel" | "deleteModel">;
 
 /** The statements of `transact`. They run at once, on the connection that holds the transaction. */
 export interface SynchronousTransaction {
@@ -138,13 +133,14 @@ class SQLiteStore {
         return this.#db;
     }
 
+    /** Connects without an upgrade. A database that does not exist becomes a copy of the template. */
     async connect({
         sqlitePath,
         templatePath,
         testMode = false,
     }: {
         sqlitePath: string;
-        templatePath: string;
+        templatePath: string | null;
         testMode?: boolean;
     }) {
         if (this.#poisonError) {
@@ -152,7 +148,7 @@ class SQLiteStore {
         }
         this.sqlitePath = sqlitePath;
         this.dbConfig = { type: "sqlite" };
-        if (!fs.existsSync(sqlitePath)) {
+        if (templatePath !== null && !fs.existsSync(sqlitePath)) {
             // Bun compiled binaries expose embedded files under `/$bunfs/...`.
             // `fs.copyFileSync` fails there with ENOENT; read+write works.
             fs.writeFileSync(sqlitePath, fs.readFileSync(templatePath));
@@ -166,10 +162,6 @@ class SQLiteStore {
         db.run("PRAGMA auto_vacuum = INCREMENTAL");
         db.run("PRAGMA busy_timeout = 5000");
         db.run("PRAGMA synchronous = NORMAL");
-        // Until the connection is opened by a layer (#110), this runs outside the runtime of the server.
-        await Effect.runPromise(
-            Effect.provide(runPendingUpgrades, Layer.merge(Sqlite.layerFromStore(this), layerLogging))
-        );
     }
 
     async close() {

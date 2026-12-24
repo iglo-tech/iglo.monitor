@@ -152,7 +152,7 @@ export function settingsSocketHandler(
 
                 // Also need to apply timezone globally
                 if (data.serverTimezone) {
-                    await server.setTimezone(data.serverTimezone);
+                    server.timezone = data.serverTimezone;
                 }
 
                 // If Chrome Executable is changed, need to reset the browser
@@ -199,8 +199,13 @@ export function settingsSocketHandler(
                 checkLogin(socket);
                 const { userID } = socket;
 
+                // Saving resets it.
+                const { applyExisting } = notification;
                 let notificationModel = await Notification.save(store, notification, notificationID, userID);
                 await sendNotificationList(store, io, { userID });
+                if (applyExisting) {
+                    await server.sendMonitorList({ userID });
+                }
 
                 callback({
                     ok: true,
