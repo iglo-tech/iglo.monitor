@@ -219,6 +219,76 @@ test.describe("Add form defaults", () => {
         expect(errors).toEqual([]);
     });
 
+    test("keeps the saved timeout when the user chose a type before it arrived", async ({ page }) => {
+        const type = page.getByTestId("monitor-type-select");
+        const timeout = page.locator("#timeout");
+        const answer = await holdSavedMonitor(page);
+        await page.goto("./add");
+
+        await addInApp(page, "http");
+        await page.locator("#url").fill("http://127.0.0.1:9");
+        await timeout.fill("30");
+        await page.getByTestId("save-button").click();
+        await page.waitForURL("**/dashboard/*");
+
+        for (const form of ["Clone", "Edit"]) {
+            await page.getByRole("link", { name: form, exact: true }).click();
+            await type.selectOption("ping");
+            await answer();
+            await expect(page.locator("#url")).toHaveValue("http://127.0.0.1:9");
+            await expect(timeout).toHaveValue("30");
+            await page.goBack();
+        }
+    });
+
+    test("keeps the saved conditions when the user chose a type before they arrived", async ({ page }) => {
+        const type = page.getByTestId("monitor-type-select");
+        const value = page.getByTestId("condition-value");
+        const answer = await holdSavedMonitor(page);
+        await page.goto("./add");
+
+        await addInApp(page, "dns");
+        await page.getByTestId("hostname-input").fill("fixture.test");
+        await page.locator("#dns_resolve_server").fill("127.0.0.1");
+        await page.getByTestId("add-condition-button").click();
+        await value.fill("ns1.fixture.test");
+        await page.getByTestId("save-button").click();
+        await page.waitForURL("**/dashboard/*");
+
+        for (const form of ["Clone", "Edit"]) {
+            await page.getByRole("link", { name: form, exact: true }).click();
+            await type.selectOption("http");
+            await answer();
+            await expect(type).toHaveValue("dns");
+            await expect(value).toHaveValue("ns1.fixture.test");
+            await page.goBack();
+        }
+    });
+
+    test("sets the new type's timeout and drops conditions when the user changes the type", async ({ page }) => {
+        const type = page.getByTestId("monitor-type-select");
+        const timeout = page.locator("#timeout");
+
+        await addInApp(page, "http");
+        await expect(timeout).toHaveValue("48");
+        await page.locator("#url").fill("http://127.0.0.1:9");
+        await timeout.fill("30");
+        await page.getByTestId("save-button").click();
+        await page.waitForURL("**/dashboard/*");
+
+        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        await expect(timeout).toHaveValue("30");
+        await type.selectOption("ping");
+        await expect(timeout).toHaveValue("10");
+        await type.selectOption("http");
+        await expect(timeout).toHaveValue("48");
+
+        await type.selectOption("dns");
+        await page.getByTestId("add-condition-button").click();
+        await type.selectOption("mqtt");
+        await expect(page.getByTestId("condition")).toHaveCount(0);
+    });
+
     test("names the buttons beside Monitor Group and Docker Host, and labels RabbitMQ once", async ({ page }) => {
         await addInApp(page, "docker");
         await expect(

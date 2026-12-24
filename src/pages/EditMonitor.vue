@@ -1854,6 +1854,13 @@ function withoutHiddenFields(monitor) {
     return copy;
 }
 
+/** Timeouts in seconds that differ from `monitorDefaults.timeout`. SNMP is not expected to cross the internet. */
+const defaultTimeouts = {
+    snmp: 5,
+    ping: 10,
+    "kafka-producer": 1,
+};
+
 const monitorDefaults = {
     type: "http",
     name: "",
@@ -1865,6 +1872,7 @@ const monitorDefaults = {
     location: "world",
     ipFamily: null,
     interval: 60,
+    timeout: 48,
     humanReadableInterval: formatDuration(60),
     retryInterval: 60,
     maxretries: 0,
@@ -2322,7 +2330,7 @@ message HealthCheckResponse {
             this.checkDomain();
         },
 
-        "monitor.type"(newType, oldType) {
+        "monitor.type"(newType) {
             this.checkDomain();
 
             if (newType === "globalping" && !this.monitor.subtype) {
@@ -2371,20 +2379,6 @@ message HealthCheckResponse {
                 }
             }
 
-            // Set a default timeout if the monitor type has changed or if it's a new monitor
-            if (oldType || this.isAdd) {
-                if (this.monitor.type === "snmp") {
-                    // snmp is not expected to be executed via the internet => we can choose a lower default timeout
-                    this.monitor.timeout = 5;
-                } else if (this.monitor.type === "ping") {
-                    this.monitor.timeout = 10;
-                } else if (this.monitor.type === "kafka-producer") {
-                    this.monitor.timeout = 1;
-                } else {
-                    this.monitor.timeout = 48;
-                }
-            }
-
             // Set default SNMP version
             if (!this.monitor.snmpVersion) {
                 this.monitor.snmpVersion = "2c";
@@ -2426,11 +2420,6 @@ message HealthCheckResponse {
                     }
                     break;
                 }
-            }
-
-            // Reset conditions since condition variables likely change:
-            if (oldType && newType !== oldType) {
-                this.monitor.conditions = [];
             }
         },
 
@@ -2547,8 +2536,9 @@ message HealthCheckResponse {
     },
     methods: {
         /**
-         * Set the type that the user chose. Default status codes follow it, to and from WebSocket Upgrade. A watcher
-         * would also run when a saved monitor loads, and change its codes.
+         * Set the type that the user chose, with its default timeout and without conditions, whose variables differ.
+         * Default status codes follow it, to and from WebSocket Upgrade. A watcher would also run when a saved monitor
+         * loads, and replace its values.
          * @param {string} type Chosen monitor type
          * @returns {void}
          */
@@ -2556,6 +2546,8 @@ message HealthCheckResponse {
             const wasWebsocket = this.monitor.type === "websocket-upgrade";
             const isWebsocket = type === "websocket-upgrade";
             this.monitor.type = type;
+            this.monitor.timeout = defaultTimeouts[type] ?? monitorDefaults.timeout;
+            this.monitor.conditions = [];
 
             if (wasWebsocket !== isWebsocket) {
                 const before = defaultValueList[wasWebsocket ? "websocket-upgrade" : "http"].accepted_statuscodes;
