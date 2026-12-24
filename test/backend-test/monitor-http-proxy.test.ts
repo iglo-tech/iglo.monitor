@@ -104,7 +104,8 @@ async function check(values: Partial<Monitor>, proxy: Partial<typeof proxyRow> |
         },
         ...values,
     };
-    const store = { findOne: () => Promise.resolve(proxy && { ...proxyRow, ...proxy }) };
+    const findProxy = () => Promise.resolve(proxy && { ...proxyRow, ...proxy });
+    const store = { findOne: findProxy, getRow: findProxy };
     const message = await checkHttpMonitor(monitor, heartbeat, store, {
         config: defaultAppConfig,
         notificationProviderRegistry: undefined,
