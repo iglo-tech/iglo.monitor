@@ -8,8 +8,7 @@
                 back-to="/maintenance"
                 :back-label="$t('Maintenance')"
             />
-            <template v-else>
-                <h1 class="mb-3">{{ pageName }}</h1>
+            <LockedWhileLoading v-else :title="pageName" :loading="isLoading">
                 <form @submit.prevent="submit">
                     <div class="shadow-box shadow-box-with-fixed-bottom-bar">
                         <div class="row">
@@ -428,12 +427,13 @@
                         </div>
                     </div>
                 </form>
-            </template>
+            </LockedWhileLoading>
         </div>
     </transition>
 </template>
 
 <script>
+import LockedWhileLoading from "@/components/LockedWhileLoading.vue";
 import NotFoundState from "@/components/NotFoundState.vue";
 import VueMultiselect from "vue-multiselect";
 import Datepicker from "@vuepic/vue-datepicker";
@@ -444,6 +444,7 @@ import { useTheme } from "@/composables/useTheme";
 
 export default {
     components: {
+        LockedWhileLoading,
         NotFoundState,
         VueMultiselect,
         Datepicker,
@@ -579,6 +580,11 @@ export default {
 
         isClone() {
             return this.$route.path.startsWith("/maintenance/clone");
+        },
+
+        /** Whether Edit or Clone still waits for the saved maintenance or its monitors. */
+        isLoading() {
+            return (this.isEdit || this.isClone) && !this.loaded;
         },
 
         /**
@@ -764,7 +770,8 @@ export default {
                                     );
                                 });
                             } else {
-                                this.appStore.toastError(res.msg);
+                                // Without its monitors, a save would replace them.
+                                this.loadError = res.msg;
                             }
                         });
                     } else {

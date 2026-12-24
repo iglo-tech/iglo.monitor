@@ -205,6 +205,53 @@ test.describe("Pages of something that does not exist", () => {
         await expect(page.locator("#name")).toHaveValue("typed while down");
     });
 
+    test("takes no input on a maintenance until its monitors have arrived, also after a lost connection", async ({
+        page,
+    }) => {
+        const sockets: Array<{ close: () => Promise<void> }> = [];
+        const held: Array<() => void> = [];
+        let hold = false;
+        await page.routeWebSocket(/\/ws$/, (socket) => {
+            const server = socket.connectToServer();
+            sockets.push(socket);
+            socket.onMessage((message) => {
+                if (hold && JSON.parse(String(message)).event === "getMonitorMaintenance") {
+                    held.push(() => server.send(message));
+                } else {
+                    server.send(message);
+                }
+            });
+        });
+        await addMonitor(page, "affected");
+        await page.goto("./add-maintenance");
+        await page.locator("#name").fill("window");
+        await page.locator(".multiselect", { has: page.locator("#affected_monitors") }).click();
+        await page.getByRole("option", { name: "affected" }).click();
+        await page.locator("#strategy").selectOption("manual");
+        await page.locator("#monitor-submit-btn").click();
+        await page.waitForURL("**/maintenance");
+
+        hold = true;
+        await page.goto("./maintenance/edit/1");
+        const title = page.locator("#name");
+        const busy = page.locator("[aria-busy]");
+        await expect(title).toHaveValue("window");
+        await expect(busy).toHaveAttribute("aria-busy", "true");
+        await expect(page.getByRole("status")).toHaveText("Loading...");
+        await title.click({ force: true });
+        await page.keyboard.type("typed early");
+        await expect(title).toHaveValue("window");
+
+        await expect.poll(() => held.length).toBe(1);
+        hold = false;
+        await sockets.at(-1)?.close();
+
+        await expect(busy).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
+        await expect(page.locator(".multiselect__tag")).toHaveText(["affected"]);
+        await title.fill("changed");
+        await expect(title).toHaveValue("changed");
+    });
+
     test("says that a maintenance is missing when it was asked for while the connection was down", async ({ page }) => {
         const connection = await controlConnection(page);
         await page.goto("./add");
