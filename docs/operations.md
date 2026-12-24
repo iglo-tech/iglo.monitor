@@ -65,7 +65,7 @@ Errors from HTTP requests omit credentials, query strings, and fragments from UR
 
 ## Proxies of monitors
 
-`NO_PROXY` in the environment of the server also applies to a proxy that is set on a monitor: a host that is listed there is checked directly. Leave the host out of `NO_PROXY` to check it through the proxy of the monitor.
+`NO_PROXY` in the environment of the server also applies to a proxy that is set on a monitor: the HTTP requests of the monitor to a host that is listed there go directly. The connection that reads the certificate still goes through the proxy. Leave the host out of `NO_PROXY` to send everything through the proxy of the monitor.
 
 ## Maintenance
 

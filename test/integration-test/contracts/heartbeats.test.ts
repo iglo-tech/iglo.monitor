@@ -502,21 +502,24 @@ test("an HTTPS monitor is down if the certificate of its site is not valid", asy
         const site = { hostname: "127.0.0.1", port: 0, fetch: () => new Response("ok") };
         const valid = Bun.serve({ ...site, tls: forLocalhost });
         const untrusted = Bun.serve({ ...site, tls: stubCertificate });
-        const cases: Array<[string, Fields, number, RegExp]> = [
-            [`https://localhost:${valid.port}/`, {}, UP, /^200 - OK$/],
-            [`https://127.0.0.1:${valid.port}/`, {}, DOWN, /altname|certificate/i],
-            [`https://localhost:${untrusted.port}/`, {}, DOWN, /certificate/i],
-            [`https://localhost:${untrusted.port}/`, { ignoreTls: true }, UP, /^200 - OK$/],
-        ];
-        for (const [url, values, status, msg] of cases) {
-            const mark = strict.client.mark();
-            const payload = monitorPayload({ interval: 3600, url, ...values });
-            const id = record(await strict.client.request("add", payload)).monitorID;
-            const isOwn = ([value]: Array<unknown>) => record(value).monitorID === id;
-            const [heartbeat] = await strict.client.next(mark, "heartbeat", isOwn);
-            expect([url, record(heartbeat)]).toMatchObject([url, { status, msg: expect.stringMatching(msg) }]);
+        try {
+            const cases: Array<[string, Fields, number, RegExp]> = [
+                [`https://localhost:${valid.port}/`, {}, UP, /^200 - OK$/],
+                [`https://127.0.0.1:${valid.port}/`, {}, DOWN, /altname|certificate/i],
+                [`https://localhost:${untrusted.port}/`, {}, DOWN, /certificate/i],
+                [`https://localhost:${untrusted.port}/`, { ignoreTls: true }, UP, /^200 - OK$/],
+            ];
+            for (const [url, values, status, msg] of cases) {
+                const mark = strict.client.mark();
+                const payload = monitorPayload({ interval: 3600, url, ...values });
+                const id = record(await strict.client.request("add", payload)).monitorID;
+                const isOwn = ([value]: Array<unknown>) => record(value).monitorID === id;
+                const [heartbeat] = await strict.client.next(mark, "heartbeat", isOwn);
+                expect([url, record(heartbeat)]).toMatchObject([url, { status, msg: expect.stringMatching(msg) }]);
+            }
+        } finally {
+            await Promise.all([valid.stop(true), untrusted.stop(true)]);
         }
-        await Promise.all([valid.stop(true), untrusted.stop(true)]);
     });
 });
 
