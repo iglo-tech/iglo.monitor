@@ -85,7 +85,7 @@
         "mysql2": "3.25.0",
         "net-snmp": "~3.26.1",
         "node-cloudflared-tunnel": "~1.0.10",
-        "nodemailer": "~7.0.13",
+        "nodemailer": "~10.6.6",
         "nostr-tools": "~2.20.0",
         "oracledb": "~6.10.0",
         "pg": "~8.11.6",

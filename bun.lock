@@ -25,7 +25,7 @@
         "mysql2": "3.25.0",
         "net-snmp": "~3.26.1",
         "node-cloudflared-tunnel": "~1.0.10",
-        "nodemailer": "~7.0.13",
+        "nodemailer": "~10.6.6",
         "nostr-tools": "~2.20.0",
         "oracledb": "~6.10.0",
         "pg": "~8.11.6",
@@ -1151,7 +1151,7 @@
 
     "node-cloudflared-tunnel": ["node-cloudflared-tunnel@1.0.10", "", { "dependencies": { "command-exists": "^1.2.9" } }, "sha512-QBTH4bcTePgiwYdK5vYZhZl7GNr3Pqnj5V3Tg1w5HvnK4VhLZe5BUuhqKvzzCA604yhoD2I1ATdnOl6axSJu/w=="],
 
-    "nodemailer": ["nodemailer@7.0.13", "", {}, "sha512-PNDFSJdP+KFgdsG3ZzMXCgquO7I6McjY2vlqILjtJd0hy8wEvtugS9xKRF2NWlPNGxvLCXlTNIae4serI7dinw=="],
+    "nodemailer": ["nodemailer@10.6.6", "", {}, "sha512-ExGtgSByaI7csV6iLLlyFGMRo8c9xvVR+p8zvnguI4/ndjIHpAiSlA3mK7G6GGzl6IkCUvdt2ibUnf4SBDOHoA=="],
 
     "normalize-package-data": ["normalize-package-data@3.0.3", "", { "dependencies": { "hosted-git-info": "^4.0.1", "is-core-module": "^2.5.0", "semver": "^7.3.4", "validate-npm-package-license": "^3.0.1" } }, "sha512-p2W1sgqij3zMMyRC067Dg16bfzVH+w7hyegmpIvZ4JNjqtGOVAIvLmjBx3yP7YTe9vKJgkoNOPjwQGogDoMXFA=="],
 
