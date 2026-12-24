@@ -4,7 +4,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { IdRow, storedTable } from "@/server/repositories/stored-table";
+import { findsRow, IdRow, storedTable } from "@/server/repositories/stored-table";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
 
@@ -61,10 +61,8 @@ export class ApiKeys extends Context.Service<
         Effect.gen(function* () {
             const sqlite = yield* Sqlite;
 
-            /** Runs a statement that returns the ID of each key that it changed. */
             const changeOwn = Effect.fnUntraced(function* (sql: string, params: Array<unknown>) {
-                const changed = yield* sqlite.getAll(IdRow, sql, params);
-                if (changed.length === 0) {
+                if (!(yield* findsRow(sqlite, sql, params))) {
                     return yield* new ApiKeyNotFound({ message: "You do not own this API key." });
                 }
             });
@@ -84,7 +82,7 @@ export class ApiKeys extends Context.Service<
                     }));
                 }),
                 add: Effect.fn("ApiKeys.add")(function* (input: ApiKeyInput, hash: string, userID: number | null) {
-                    const [{ id }] = yield* sqlite.getAll(
+                    const [{ id }] = yield* sqlite.query(
                         IdRow,
                         "INSERT INTO api_key (key, name, user_id, active, expires) VALUES (?, ?, ?, ?, ?) RETURNING id",
                         [hash, input.name, userID, input.active, input.expires]
@@ -92,14 +90,14 @@ export class ApiKeys extends Context.Service<
                     return id;
                 }),
                 setActive: Effect.fn("ApiKeys.setActive")((id: number, active: boolean, userID: number | null) =>
-                    changeOwn("UPDATE api_key SET active = ? WHERE id = ? AND user_id = ? RETURNING id", [
+                    changeOwn("UPDATE api_key SET active = ? WHERE id = ? AND user_id = ? RETURNING 1 AS found", [
                         active,
                         id,
                         userID,
                     ])
                 ),
                 delete: Effect.fn("ApiKeys.delete")((id: number, userID: number | null) =>
-                    changeOwn("DELETE FROM api_key WHERE id = ? AND user_id = ? RETURNING id", [id, userID])
+                    changeOwn("DELETE FROM api_key WHERE id = ? AND user_id = ? RETURNING 1 AS found", [id, userID])
                 ),
             });
         })

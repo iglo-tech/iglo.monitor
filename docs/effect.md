@@ -187,6 +187,13 @@ A repository is the service that owns the SQL of one table, or of a table with i
   and stays visible as it is stored, so that the user can find and repair it. Do not write this rule again for a table,
   and do not turn an odd value into a default there. Code that needs a value checks it where it uses it, and its message
   names the row and the column.
+- **Write with `sqlite.query`** if the method needs an answer: the ID of a new row, or whether a row was there. `getAll`
+  has no rows if a table does not exist, so a write through it can report "not found" and hide the real error. `query`
+  fails instead. It also undoes the write if the returned rows do not match their schema, so that a method never reports a
+  failure for something that is stored.
+- **Ask for `RETURNING 1 AS found`, not for the ID,** if the method only needs to know that there was a row. `findsRow` in
+  `stored-table.ts` does that. The ID of an imported row can be too large for JavaScript. One statement that checks the
+  account and writes is better than a read before the write.
 - **Input:** the fields of a client are `unknown` until #114 decodes them in the handler. SQLite refuses what it cannot
   store.
 

@@ -169,6 +169,44 @@ test("tags are changed for all accounts, and their use by a monitor by value", a
     }
 });
 
+test("the tag of a monitor changes also if the ID of its row is too large for JavaScript", async () => {
+    await run(Tags.use(({ add }) => add(tag)));
+    await store.exec("INSERT INTO monitor_tag (id, tag_id, monitor_id, value) VALUES (9007199254740993, 1, 1, 'old')");
+    const use = { tagID: 1, monitorID: 1, value: "new" };
+    await run(Tags.use(({ changeOnMonitor }) => changeOnMonitor(use)));
+    expect(await uses()).toEqual([{ tag_id: 1, monitor_id: 1, value: "new" }]);
+    await run(Tags.use(({ deleteFromMonitor }) => deleteFromMonitor(use)));
+    expect(await uses()).toEqual([]);
+});
+
+const monitorTag = { tagID: 1, monitorID: 1, value: "x" };
+const writes: Array<[string, string, Effect.Effect<unknown, { _tag: string; message: string }, Services>]> = [
+    ["docker_host", "add", DockerHosts.use(({ add }) => add(host, owner))],
+    ["docker_host", "change", DockerHosts.use(({ change }) => change(1, host, owner))],
+    ["docker_host", "delete", DockerHosts.use((service) => service.delete(1, owner))],
+    ["remote_browser", "add", RemoteBrowsers.use(({ add }) => add(browser, owner))],
+    ["remote_browser", "change", RemoteBrowsers.use(({ change }) => change(1, browser, owner))],
+    ["remote_browser", "delete", RemoteBrowsers.use((service) => service.delete(1, owner))],
+    ["api_key", "add", ApiKeys.use(({ add }) => add(key, "hash", owner))],
+    ["api_key", "setActive", ApiKeys.use(({ setActive }) => setActive(1, true, owner))],
+    ["api_key", "delete", ApiKeys.use((service) => service.delete(1, owner))],
+    ["tag", "add", Tags.use(({ add }) => add(tag))],
+    ["tag", "change", Tags.use(({ change }) => change(1, tag))],
+    ["tag", "delete", Tags.use((service) => service.delete(1))],
+    ["monitor_tag", "addToMonitor", Tags.use(({ addToMonitor }) => addToMonitor(monitorTag))],
+    ["monitor_tag", "changeOnMonitor", Tags.use(({ changeOnMonitor }) => changeOnMonitor(monitorTag))],
+    ["monitor_tag", "deleteFromMonitor", Tags.use(({ deleteFromMonitor }) => deleteFromMonitor(monitorTag))],
+];
+
+test.each(writes)("without the table %s, %s reports that and not a missing row", async (table, _, write) => {
+    await store.exec("PRAGMA foreign_keys = OFF");
+    await store.exec(`DROP TABLE ${table}`);
+    expect(await failure(write)).toEqual([
+        "SqliteError",
+        expect.stringMatching(new RegExp(`^no such table: (main\\.)?${table}$`)),
+    ]);
+});
+
 interface Table {
     table: string;
     add: Effect.Effect<unknown, { _tag: string; message: string }, Services>;

@@ -2,7 +2,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { IdRow, storedTable } from "@/server/repositories/stored-table";
+import { findsRow, IdRow, storedTable } from "@/server/repositories/stored-table";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
 
@@ -56,8 +56,7 @@ export class Tags extends Context.Service<
             const sqlite = yield* Sqlite;
 
             const changeUse = Effect.fnUntraced(function* (sql: string, params: Array<unknown>) {
-                const changed = yield* sqlite.getAll(IdRow, sql, params);
-                if (changed.length === 0) {
+                if (!(yield* findsRow(sqlite, sql, params))) {
                     return yield* new MonitorTagNotFound({ message: "The monitor does not have this tag." });
                 }
             });
@@ -65,7 +64,7 @@ export class Tags extends Context.Service<
             return Tags.of({
                 list: tags.find(sqlite),
                 add: Effect.fn("Tags.add")(function* ({ name, color }: TagInput) {
-                    const [{ id }] = yield* sqlite.getAll(
+                    const [{ id }] = yield* sqlite.query(
                         IdRow,
                         "INSERT INTO tag (name, color) VALUES (?, ?) RETURNING id",
                         [name, color]
@@ -73,16 +72,18 @@ export class Tags extends Context.Service<
                     return { id, name, color };
                 }),
                 change: Effect.fn("Tags.change")(function* (requested: number | undefined, { name, color }: TagInput) {
-                    const [tag] = yield* tags.find(sqlite, "id = ?", [requested]);
+                    const [tag] = yield* sqlite.query(
+                        IdRow,
+                        "UPDATE tag SET name = ?, color = ? WHERE id = ? RETURNING id",
+                        [name, color, requested]
+                    );
                     if (tag === undefined) {
                         return yield* new TagNotFound({ message: "tagNotFound" });
                     }
-                    yield* sqlite.exec("UPDATE tag SET name = ?, color = ? WHERE id = ?", [name, color, tag.id]);
                     return { id: tag.id, name, color };
                 }),
                 delete: Effect.fn("Tags.delete")(function* (id: number) {
-                    const deleted = yield* sqlite.getAll(IdRow, "DELETE FROM tag WHERE id = ? RETURNING id", [id]);
-                    if (deleted.length === 0) {
+                    if (!(yield* findsRow(sqlite, "DELETE FROM tag WHERE id = ? RETURNING 1 AS found", [id]))) {
                         return yield* new TagNotFound({ message: "tagNotFound" });
                     }
                 }),
@@ -94,15 +95,14 @@ export class Tags extends Context.Service<
                     ])
                 ),
                 changeOnMonitor: Effect.fn("Tags.changeOnMonitor")(({ tagID, monitorID, value }: MonitorTag) =>
-                    changeUse("UPDATE monitor_tag SET value = ? WHERE tag_id = ? AND monitor_id = ? RETURNING id", [
-                        value,
-                        tagID,
-                        monitorID,
-                    ])
+                    changeUse(
+                        "UPDATE monitor_tag SET value = ? WHERE tag_id = ? AND monitor_id = ? RETURNING 1 AS found",
+                        [value, tagID, monitorID]
+                    )
                 ),
                 deleteFromMonitor: Effect.fn("Tags.deleteFromMonitor")(({ tagID, monitorID, value }: MonitorTag) =>
                     changeUse(
-                        "DELETE FROM monitor_tag WHERE tag_id = ? AND monitor_id = ? AND value IS ? RETURNING id",
+                        "DELETE FROM monitor_tag WHERE tag_id = ? AND monitor_id = ? AND value IS ? RETURNING 1 AS found",
                         [tagID, monitorID, value]
                     )
                 ),
