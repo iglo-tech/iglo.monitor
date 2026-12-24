@@ -26,8 +26,10 @@ export function createDataDirectory(monitors = 0) {
 }
 
 interface ProcessOptions {
-    /** The whole environment of the server, except that it cannot hide log lines. */
+    /** The whole environment of the server, except the log lines that it hides and the colours of values. */
     env: Record<string, string | undefined>;
+    /** Hides nothing by default, because the tests wait for log lines. */
+    hideLog?: string;
     cwd?: string;
     onOutput?: (text: string) => void;
 }
@@ -40,11 +42,11 @@ interface LaunchOptions extends ProcessOptions {
     args?: Array<string>;
 }
 
-function launchProcess(command: Array<string>, { env, cwd = projectRoot, onOutput }: ProcessOptions) {
+function launchProcess(command: Array<string>, { env, hideLog = "", cwd = projectRoot, onOutput }: ProcessOptions) {
     const child = Bun.spawn(command, {
         cwd,
         // Empty, not missing: Bun would read a missing variable from an .env file.
-        env: { ...env, IGLO_MONITOR_HIDE_LOG: "" },
+        env: { ...env, IGLO_MONITOR_HIDE_LOG: hideLog, FORCE_COLOR: undefined, NO_COLOR: undefined },
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -144,7 +146,7 @@ export function launchServer({
     );
 }
 
-type ServerOptions = Partial<Pick<LaunchOptions, "dataDirectory" | "env" | "port" | "args">>;
+type ServerOptions = Partial<Pick<LaunchOptions, "dataDirectory" | "env" | "hideLog" | "port" | "args">>;
 
 const environment = (env: ProcessOptions["env"] = {}) => ({
     ...process.env,

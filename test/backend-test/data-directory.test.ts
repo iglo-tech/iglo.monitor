@@ -1,12 +1,21 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { defaultAppConfig } from "@/../test/app-config";
+import { isNode, nodeEnv, setEnvironmentDefaults } from "@/server/runtime-flags";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory, dataPathsIn } from "@/server/services/data-directory";
+
+// In development the branch of the checkout would choose the directory.
+void mock.module("@/server/runtime-flags", () => ({
+    isDev: false,
+    isNode,
+    nodeEnv,
+    setEnvironmentDefaults,
+}));
 
 let directory: string;
 
