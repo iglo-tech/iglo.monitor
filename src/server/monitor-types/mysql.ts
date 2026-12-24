@@ -1,6 +1,8 @@
 // @ts-nocheck
 
 import { CheckError, checkError, describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
+import { log } from "@/server/logger";
+import { MYSQL_OPTIONS } from "@/server/monitor-types/mysql-options";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import dayjs from "dayjs";
@@ -21,13 +23,22 @@ const refusedOption = /^(?:The `(?:allowPublicKeyRetrieval|enableCleartextPlugin
 
 const addressOptions = ["user", "password", "host", "port", "database"];
 
+function isJson(text: string) {
+    try {
+        JSON.parse(text);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 /**
  * Rejects a connection string whose query part sets what belongs in its address, or is itself a part of the address.
- * The MySQL client prints the names of options that it does not know and ignores them, so the check would fail later
- * with a misleading error, or check another server or database.
+ * The MySQL client ignores these options, so the check would fail later with a misleading error, or check another
+ * server or database. It also rejects TLS settings that are cut or malformed, which the client repeats in its error.
  * @param {string} connectionString The database connection string
  * @returns {void}
- * @throws {Error} If the query part has such an option. The message names address options, never their values.
+ * @throws {Error} If the query part has such an option. The message names options, never their values.
  */
 function assertAddressOptions(connectionString: string) {
     if (!URL.canParse(connectionString)) {
@@ -43,6 +54,14 @@ function assertAddressOptions(connectionString: string) {
                 'An "@" in the value of an option must be written as %40.'
         );
     }
+    // The client uses the first one of several.
+    const tls = searchParams.get("ssl") ?? "";
+    if (/^\s*[{["]/.test(tls) && !isJson(tls)) {
+        throw new CheckError(
+            'The "ssl" option of the connection string is not valid JSON, which needs double quotes. ' +
+                "Special characters in it must be percent-encoded, such as %26 for & and %23 for #."
+        );
+    }
     const misplaced = addressOptions.filter((name) => searchParams.has(name));
     if (misplaced.length > 0) {
         throw new CheckError(
@@ -50,6 +69,33 @@ function assertAddressOptions(connectionString: string) {
                 "Login details, host, port and database belong in the address itself: mysql://user:password@host:port/database"
         );
     }
+}
+
+/**
+ * The address without the options that the client does not know. The client prints their names, and a name can be a
+ * part of a value with an "&" that is not encoded.
+ * @param {string} connectionString The database connection string
+ * @returns {string} The connection string for the client
+ */
+function withoutUnknownOptions(connectionString: string) {
+    if (!URL.canParse(connectionString)) {
+        return connectionString;
+    }
+    const address = new URL(connectionString);
+    const unknown = Array.from(address.searchParams.keys()).filter((name) => !MYSQL_OPTIONS.has(name));
+    if (unknown.length === 0) {
+        return connectionString;
+    }
+    unknown.forEach((name) => address.searchParams.delete(name));
+    const misspelled = Array.from(MYSQL_OPTIONS).filter((option) =>
+        unknown.some((name) => name.toLowerCase() === option.toLowerCase())
+    );
+    const hint = misspelled.length > 0 ? ` Capital letters matter in: ${misspelled.join(", ")}.` : "";
+    log.warn(
+        "mysql",
+        `Options in the connection string that the MySQL client does not know: ${unknown.length}.${hint}`
+    );
+    return address.href;
 }
 
 class MysqlMonitorType extends MonitorType {
@@ -119,6 +165,17 @@ class MysqlMonitorType extends MonitorType {
             if (error instanceof TypeError && refusedOption.test(error.message)) {
                 throw new CheckError(`Database connection/query failed: ${error.message}`);
             }
+            if (error instanceof TypeError && error.message.startsWith("Unknown SSL profile")) {
+                throw new CheckError(
+                    'Database connection/query failed: The "ssl" option of the connection string names an unknown profile. ' +
+                        "TLS settings must be JSON with double quotes."
+                );
+            }
+            if (error instanceof TypeError && error.message.startsWith("Unknown charset")) {
+                throw new CheckError(
+                    'Database connection/query failed: The "charset" option of the connection string names an unknown character set.'
+                );
+            }
             const reason = describeConnectionError(error, secretsOfMonitor(monitor));
             throw new CheckError(`Database connection/query failed: ${reason}`);
         }
@@ -135,7 +192,7 @@ class MysqlMonitorType extends MonitorType {
     mysqlQuery(connectionString, query, password = undefined, timeout = 20_000) {
         return new Promise((resolve, reject) => {
             const connection = mysql.createConnection({
-                uri: connectionString,
+                uri: withoutUnknownOptions(String(connectionString ?? "")),
                 password,
                 connectTimeout: timeout,
             });
@@ -185,7 +242,7 @@ class MysqlMonitorType extends MonitorType {
     mysqlQuerySingleValue(connectionString, query, password = undefined, timeout = 20_000) {
         return new Promise((resolve, reject) => {
             const connection = mysql.createConnection({
-                uri: connectionString,
+                uri: withoutUnknownOptions(String(connectionString ?? "")),
                 password,
                 connectTimeout: timeout,
             });

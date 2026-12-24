@@ -436,6 +436,13 @@ async function login({ setup = false } = {}) {
     ).toBe(true);
 }
 
+async function restartApp(noProxy) {
+    await stopApp();
+    appNoProxy = noProxy;
+    await startApp();
+    await login();
+}
+
 async function reconnectAndGetProxyList() {
     realtime?.close();
     realtime = null;
@@ -1781,112 +1788,102 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         15_000
     );
 
-    test("remote-browser test callback waits for its pending WebSocket to close", async () => {
-        await stopApp();
-        appNoProxy = "127.0.0.1,localhost";
-        let fixture;
-        try {
-            await startApp();
-            await login();
-            fixture = await createHangingTcpServer();
-            const testing = realtime.request("testRemoteBrowser", {
-                name: "Pending remote browser",
-                url: `ws://127.0.0.1:${fixture.port}`,
-            });
-            const opened = await Promise.race([fixture.requestArrived.then(() => true), testing.then(() => false)]);
+    describe("a remote browser that never answers", () => {
+        // Here, so that the time of a restart does not count against the limit of a test.
+        beforeAll(() => restartApp("127.0.0.1,localhost"), 40_000);
+        afterAll(() => restartApp(""), 40_000);
 
-            const result = await testing;
-
-            expect(opened, JSON.stringify(result)).toBe(true);
-            expect(result.ok).toBe(false);
-            await withTimeout(fixture.socketClosed, 1_000, "remote-browser test left its WebSocket open");
-        } finally {
-            await fixture?.close();
-            await stopApp();
-            appNoProxy = "";
-            await startApp();
-            await login();
-        }
-    }, 15_000);
-
-    test("remote-browser edit and delete callbacks retire their pending WebSockets", async () => {
-        await stopApp();
-        appNoProxy = "127.0.0.1,localhost";
-        let firstFixture;
-        let secondFixture;
-        let monitorID;
-        let remoteBrowserID;
-        try {
-            await startApp();
-            await login();
-            firstFixture = await createHangingTcpServer();
-            secondFixture = await createHangingTcpServer();
-
-            const added = await realtime.request(
-                "addRemoteBrowser",
-                {
+        test("remote-browser test callback waits for its pending WebSocket to close", async () => {
+            let fixture;
+            try {
+                fixture = await createHangingTcpServer();
+                const testing = realtime.request("testRemoteBrowser", {
                     name: "Pending remote browser",
-                    url: `ws://127.0.0.1:${firstFixture.port}`,
-                },
-                null
-            );
-            expect(added.ok).toBe(true);
-            remoteBrowserID = added.id;
+                    url: `ws://127.0.0.1:${fixture.port}`,
+                });
+                const opened = await Promise.race([fixture.requestArrived.then(() => true), testing.then(() => false)]);
 
-            const created = await realtime.request(
-                "add",
-                monitorPayload({
-                    type: "real-browser",
-                    name: "Pending remote-browser lifecycle",
-                    interval: 1,
-                    timeout: 30,
-                    screenshot_delay: 0,
-                    remote_browser: remoteBrowserID,
-                })
-            );
-            expect(created.ok).toBe(true);
-            monitorID = created.monitorID;
-            await withTimeout(
-                firstFixture.requestArrived,
-                5_000,
-                "remote-browser monitor did not start its first connection"
-            );
+                const result = await testing;
 
-            const edited = await realtime.request(
-                "addRemoteBrowser",
-                {
-                    name: "Updated pending remote browser",
-                    url: `ws://127.0.0.1:${secondFixture.port}`,
-                },
-                remoteBrowserID
-            );
-            expect(edited.ok).toBe(true);
-            // The reply and the close arrive on different sockets, so their order here is not fixed.
-            await withTimeout(firstFixture.socketClosed, 1_000, "remote-browser edit left its WebSocket open");
-            await withTimeout(
-                secondFixture.requestArrived,
-                10_000,
-                "remote-browser monitor did not use its edited connection"
-            );
-
-            expect((await realtime.request("deleteRemoteBrowser", remoteBrowserID)).ok).toBe(true);
-            remoteBrowserID = null;
-            await withTimeout(secondFixture.socketClosed, 1_000, "remote-browser delete left its WebSocket open");
-            expect((await realtime.request("getMonitor", monitorID)).monitor.remote_browser).toBeNull();
-        } finally {
-            if (monitorID && appProcess?.exitCode === null) {
-                await realtime.request("deleteMonitor", monitorID, false).catch(() => {});
+                expect(opened, JSON.stringify(result)).toBe(true);
+                expect(result.ok).toBe(false);
+                await withTimeout(fixture.socketClosed, 1_000, "remote-browser test left its WebSocket open");
+            } finally {
+                await fixture?.close();
             }
-            if (remoteBrowserID && appProcess?.exitCode === null) {
-                await realtime.request("deleteRemoteBrowser", remoteBrowserID).catch(() => {});
+        }, 15_000);
+
+        test("remote-browser edit and delete callbacks retire their pending WebSockets", async () => {
+            let firstFixture;
+            let secondFixture;
+            let monitorID;
+            let remoteBrowserID;
+            try {
+                firstFixture = await createHangingTcpServer();
+                secondFixture = await createHangingTcpServer();
+
+                const added = await realtime.request(
+                    "addRemoteBrowser",
+                    {
+                        name: "Pending remote browser",
+                        url: `ws://127.0.0.1:${firstFixture.port}`,
+                    },
+                    null
+                );
+                expect(added.ok).toBe(true);
+                remoteBrowserID = added.id;
+
+                const created = await realtime.request(
+                    "add",
+                    monitorPayload({
+                        type: "real-browser",
+                        name: "Pending remote-browser lifecycle",
+                        interval: 1,
+                        timeout: 30,
+                        screenshot_delay: 0,
+                        remote_browser: remoteBrowserID,
+                    })
+                );
+                expect(created.ok).toBe(true);
+                monitorID = created.monitorID;
+                await withTimeout(
+                    firstFixture.requestArrived,
+                    5_000,
+                    "remote-browser monitor did not start its first connection"
+                );
+
+                const edited = await realtime.request(
+                    "addRemoteBrowser",
+                    {
+                        name: "Updated pending remote browser",
+                        url: `ws://127.0.0.1:${secondFixture.port}`,
+                    },
+                    remoteBrowserID
+                );
+                expect(edited.ok).toBe(true);
+                // The reply and the close arrive on different sockets, so their order here is not fixed.
+                await withTimeout(firstFixture.socketClosed, 1_000, "remote-browser edit left its WebSocket open");
+                await withTimeout(
+                    secondFixture.requestArrived,
+                    10_000,
+                    "remote-browser monitor did not use its edited connection"
+                );
+
+                expect((await realtime.request("deleteRemoteBrowser", remoteBrowserID)).ok).toBe(true);
+                remoteBrowserID = null;
+                await withTimeout(secondFixture.socketClosed, 1_000, "remote-browser delete left its WebSocket open");
+                expect((await realtime.request("getMonitor", monitorID)).monitor.remote_browser).toBeNull();
+            } finally {
+                if (monitorID && appProcess?.exitCode === null) {
+                    await realtime.request("deleteMonitor", monitorID, false).catch(() => {});
+                }
+                if (remoteBrowserID && appProcess?.exitCode === null) {
+                    await realtime.request("deleteRemoteBrowser", remoteBrowserID).catch(() => {});
+                }
+                await Promise.all([firstFixture?.close(), secondFixture?.close()]);
             }
-            await Promise.all([firstFixture?.close(), secondFixture?.close()]);
-            await stopApp();
-            appNoProxy = "";
-            await startApp();
-            await login();
-        }
-    }, 30_000);
+        }, 30_000);
+    });
 
     test.skipIf(binaryPath || process.platform === "win32")(
         "SQLite restore retires a pre-handshake browser process tree before replying",

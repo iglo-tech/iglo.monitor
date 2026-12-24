@@ -2,6 +2,7 @@ import { SQLiteModel } from "@/server/sqlite-model";
 import { log } from "@/server/logger";
 import { TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD } from "@/constants";
 import rdapDnsDataFallback from "@/server/assets/rdap-dns.json" with { type: "json" };
+import { parseJsonSetting } from "@/server/json-setting";
 import { errorMessage } from "@/server/services/error-message";
 import { sendNotification } from "@/server/notification-provider-registry";
 import TranslatableError from "@/server/translatable-error";
@@ -441,7 +442,7 @@ class DomainExpiry extends SQLiteModel {
                 targetDays,
             ]);
             if (!sent) {
-                const settings: StoredNotification = JSON.parse(notification.config);
+                const settings: StoredNotification = Object(parseJsonSetting(notification.config));
                 await sendNotification(notificationProviderRegistry, settings, message);
                 // The domain can be renewed during a slow delivery, and then the alert is due again.
                 // A delivery that takes over an hour can also end after the next attempt.

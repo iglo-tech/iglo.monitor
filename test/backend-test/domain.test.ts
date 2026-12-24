@@ -404,6 +404,20 @@ describe("Domain Expiry", () => {
             ]);
         }
 
+        test("a config that is not JSON does not reach the log", async () => {
+            await store({ expiry: stored(Date.now() + 5 * 86_400_000) });
+            const logged = spyOn(log, "error").mockImplementation(() => {});
+            try {
+                await check([{ id: 1, name: "First", config: "walrus99 quokka" }]);
+                expect(logged).toHaveBeenCalledTimes(1);
+                expect(Bun.inspect(logged.mock.calls)).toContain("First");
+                expect(Bun.inspect(logged.mock.calls)).not.toMatch(/walrus99|quokka/);
+            } finally {
+                logged.mockRestore();
+            }
+            expect(recipients).toEqual([]);
+        });
+
         const dayPasses = () =>
             testDb.store.exec("UPDATE domain_expiry SET last_check = ? WHERE domain = ?", [
                 stored(Date.now() - 25 * 3_600_000),

@@ -25,7 +25,7 @@ async function pushResponse(url, pushToken, server, store, heartbeatData, settin
 
         let monitor = await store.findOne("monitor", " push_token = ? AND active = 1 ", [pushToken]);
 
-        if (!monitor) {
+        if (!monitor || !(await Monitor.isParentActive(monitor.id, store))) {
             throw new Error("Monitor not found or not active.");
         }
         const monitorID = monitor.id;
@@ -33,7 +33,7 @@ async function pushResponse(url, pushToken, server, store, heartbeatData, settin
         await heartbeatData.runOperation(monitorID, async () => {
             // Reload inside the per-monitor queue so concurrent push requests see the latest monitor configuration.
             monitor = await store.findOne("monitor", " id = ? AND active = 1 ", [monitorID]);
-            if (!monitor) {
+            if (!monitor || !(await Monitor.isParentActive(monitorID, store))) {
                 throw new Error("Monitor not found or not active.");
             }
             monitor.normalizeRuntimeConfig();

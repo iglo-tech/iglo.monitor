@@ -96,13 +96,14 @@
             monitor.type === 'keyword' ||
             monitor.type === 'json-query' ||
             monitor.type === 'redis' ||
+            usesDockerTls ||
             (monitor.type === 'globalping' && monitor.subtype === 'http')
         "
         class="my-3 form-check"
     >
         <input id="ignore-tls" v-model="monitor.ignoreTls" class="form-check-input" type="checkbox" value="" />
         <label class="form-check-label" for="ignore-tls">
-            {{ monitor.type === "redis" ? $t("ignoreTLSErrorGeneral") : $t("ignoreTLSError") }}
+            {{ ["redis", "docker"].includes(monitor.type) ? $t("ignoreTLSErrorGeneral") : $t("ignoreTLSError") }}
         </label>
     </div>
     <div
@@ -391,6 +392,7 @@
 <script>
 import VueMultiselect from "vue-multiselect";
 import { MAX_MONITOR_REDIRECTS, TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD } from "@/constants";
+import { usesDockerTls } from "@/util/docker-url";
 
 export default {
     name: "EditMonitorAdvanced",
@@ -421,6 +423,18 @@ export default {
     computed: {
         maxRedirects() {
             return MAX_MONITOR_REDIRECTS;
+        },
+
+        usesDockerTls() {
+            const root = /** @type {unknown} */ (this.$root);
+            const { dockerHostList } =
+                /** @type {{ dockerHostList: { id: number, dockerType: string, dockerDaemon: string }[] }} */ (root);
+            const host = dockerHostList.find(({ id }) => id === this.monitor.docker_host);
+            return (
+                this.monitor.type === "docker" &&
+                host !== undefined &&
+                usesDockerTls(host.dockerType, host.dockerDaemon)
+            );
         },
 
         showDomainExpiryNotification() {
