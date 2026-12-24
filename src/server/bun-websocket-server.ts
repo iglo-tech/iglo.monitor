@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import type { ServerWebSocket } from "bun";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { describeListenerFailure } from "@/server/listener-failure";
+import { describeFailure } from "@/server/listener-failure";
 
 /** What the server knows about a client from the request that opened its connection. */
 export interface ConnectionData {
@@ -87,7 +87,7 @@ export class BunRealtimeSocket extends EventEmitter {
                         try: async () => listener.apply(this, args),
                         catch: (cause) =>
                             new ListenerError({
-                                message: `The event ${event} failed: ${describeListenerFailure(cause, args)}`,
+                                message: `The event ${event} failed: ${describeFailure(cause)}`,
                             }),
                     }),
                 { concurrency: "unbounded", discard: true }
