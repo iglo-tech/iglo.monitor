@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import * as Effect from "effect/Effect";
 import { createCloudflaredRuntime } from "@/server/socket-handlers/cloudflared-socket-handler";
 import { accounts, createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
@@ -140,7 +141,7 @@ test("a logout while the tunnel is loaded does not join its group", async () => 
         return { CloudflaredTunnel: class {} };
     });
     createCloudflaredRuntime(handlers.realtime, handlers.settings, load).socketHandler(client.socket, handlers.store);
-    await client.socket.dispatch({ type: "event", event: "cloudflared_join", args: [] });
+    await Effect.runPromise(client.socket.dispatch("cloudflared_join", []));
     expect(load).toHaveBeenCalled();
     expect([...client.socket.rooms]).toEqual([client.socket.id]);
 });

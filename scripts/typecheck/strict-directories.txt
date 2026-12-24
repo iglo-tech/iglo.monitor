@@ -26,3 +26,6 @@ scripts/admin/database.ts
 src/server/connection-error.ts
 src/util/timeslot.ts
 src/server/http-replies.ts
+src/server/bun-websocket-server.ts
+src/server/client-address.ts
+src/server/realtime.ts

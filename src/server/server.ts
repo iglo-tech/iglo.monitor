@@ -24,6 +24,7 @@ import { Settings } from "@/server/settings";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { listenWithBunServe } from "@/server/bun-http-server";
 import { ListenerTls } from "@/server/listener-tls";
+import { Realtime } from "@/server/realtime";
 import { initJWTSecret } from "@/server/server-auth-helpers";
 import { readMonitorTree } from "@/server/monitor-tree";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
@@ -82,13 +83,14 @@ const appRuntime = makeAppRuntime(args, { store, heartbeatData });
 const settings = new Settings(appRuntime);
 const phases = Promise.withResolvers();
 runApp(appRuntime, phases.promise);
-const { config, dataPaths, tls, recordError } = await appRuntime
+const { config, dataPaths, tls, recordError, io } = await appRuntime
     .runPromise(
         Effect.all({
             config: AppConfig,
             dataPaths: DataDirectory.useSync(({ paths }) => paths),
             tls: ListenerTls.useSync(({ options }) => options),
             recordError: makeRecordError,
+            io: Realtime.useSync(({ adapter }) => adapter),
         })
     )
     // `runApp` reports the failure and ends the process.
@@ -109,16 +111,13 @@ log.info("server", "Loading modules");
 log.debug("server", "Importing 2FA Modules");
 
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const server = new IgloMonitorServer(store, settings, config, dataPaths, recordError);
+const server = new IgloMonitorServer(store, settings, config, dataPaths, recordError, io);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const databaseMaintenance = new DatabaseMaintenanceCoordinator(appRuntime);
 const versionChecker = createVersionChecker(settings, config.pretendUpdateExists);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const backgroundJobs = [];
 const runHeartbeatWrite = (signal, operation) => databaseMaintenance.runUnlessAborted(signal, operation);
-server.io.setDatabaseMaintenanceCoordinator(databaseMaintenance);
-server.io.setMaintenanceEvents(["clearEvents", "clearHeartbeats", "clearStatistics"]);
-const io = server.io;
 const cloudflared = createCloudflaredRuntime(io, settings);
 
 log.debug("server", "Importing Monitor");
@@ -153,7 +152,7 @@ async function startServer() {
     log.debug("server", "Adding Bun.serve route handler");
 
     log.debug("server", "Adding socket handler");
-    io.setConnectionInitializer(async (socket) => {
+    io.initialize = async (socket) => {
         clearTwoFAState(socket);
         socket.on("disconnect", () => clearTwoFAState(socket));
 
@@ -231,7 +230,7 @@ async function startServer() {
             socket.emit("loginRequired");
             log.debug("auth", "need auth");
         }
-    });
+    };
 
     log.debug("server", "Init the server");
 
@@ -509,7 +508,7 @@ async function shutdownFunction() {
     const complete = await appRuntime.runPromise(
         finishReplies(server.bunHttpServer, async () => {
             await databaseMaintenance.finish();
-            server.io.disconnectAll();
+            io.disconnectAll();
         })
     );
     if (!complete) {

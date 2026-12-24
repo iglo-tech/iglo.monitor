@@ -34,7 +34,6 @@ import {
     RESPONSE_BODY_LENGTH_MAX,
 } from "@/constants";
 import { flipStatus } from "@/util/status";
-import { getTotalClientInRoom } from "@/server/client-room";
 import { SQLiteModel } from "@/server/sqlite-model";
 import { Notification } from "@/server/notification";
 import { belongsToOtherAccount } from "@/server/account-ownership";
@@ -1188,7 +1187,7 @@ class Monitor extends SQLiteModel {
      * @returns {void}
      */
     static async sendStats(heartbeatData, io, monitorID, userID, settings) {
-        const hasClients = getTotalClientInRoom(io, userID) > 0;
+        const hasClients = io.rooms.has(userID);
 
         if (hasClients) {
             const stats = await heartbeatData.stats(monitorID);

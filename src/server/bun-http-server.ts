@@ -3,9 +3,11 @@
 
 import fs from "fs";
 import path from "path";
+import * as Option from "effect/Option";
 import { Database as SQLiteDatabase } from "bun:sqlite";
 import { isDev } from "@/server/runtime-flags";
 import { log } from "@/server/logger";
+import { Realtime } from "@/server/realtime";
 import { printServerUrls } from "@/server/server-urls";
 import { KumaDatabase } from "@/server/services/kuma-database";
 import type { DataPaths } from "@/server/services/data-directory";
@@ -530,8 +532,11 @@ function createBunFetchHandler({
         const url = new URL(request.url);
 
         if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
-            const upgraded = await server.io.canUpgrade(request, bunServer);
-            if (upgraded) {
+            const peer = bunServer.requestIP(request)?.address ?? "";
+            const data = Option.getOrUndefined(
+                await appRuntime.runPromise(Realtime.use((realtime) => realtime.accept(request, peer)))
+            );
+            if (data && bunServer.upgrade(request, { data })) {
                 return undefined;
             }
             return textResponse("WebSocket upgrade rejected.", {
@@ -647,13 +652,13 @@ function listenWithBunServe({
         }),
         websocket: {
             open(ws) {
-                void server.io.open(ws).catch((error) => log.error("socket", error));
+                appRuntime.runFork(Realtime.use((realtime) => realtime.open(ws)));
             },
             message(ws, message) {
-                server.io.message(ws, message);
+                appRuntime.runFork(Realtime.use((realtime) => realtime.receive(ws, message)));
             },
             close(ws) {
-                server.io.close(ws);
+                server.io.remove(ws);
             },
         },
         error(error) {

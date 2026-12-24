@@ -5,7 +5,9 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
+import * as Option from "effect/Option";
+import { makeRealtime } from "@/../test/realtime";
+import type { BunRealtimeSocket, ConnectionData } from "@/server/bun-websocket-server";
 import { createVersionChecker } from "@/server/check-version";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
@@ -13,20 +15,6 @@ import { makeSettings } from "@/../test/settings";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
-
-type ServerSocket = Parameters<typeof settingsSocketHandler>[0] & {
-    emit(event: string): boolean;
-    disconnect(): void;
-};
-
-/** The parts of the realtime adapter, which has no types yet, that this test uses. */
-type Adapter = {
-    setConnectionInitializer(initializer: (socket: ServerSocket) => void): void;
-    canUpgrade(request: Request, server: unknown): Promise<boolean>;
-    open(ws: unknown): Promise<void>;
-    message(ws: unknown, message: string | Buffer): Promise<void>;
-    close(ws: unknown): void;
-};
 
 const cleanups: Array<() => void | Promise<void>> = [];
 
@@ -49,7 +37,7 @@ async function save(
         directory: string;
         store: SQLiteStore;
         server: IgloMonitorServer;
-        self: ServerSocket;
+        self: BunRealtimeSocket;
     }) => void | Promise<void>
 ) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-settings-socket-"));
@@ -65,12 +53,13 @@ async function save(
     cleanups.push(() => settings.dispose());
     await store.exec("INSERT INTO setting (key, value, type) VALUES ('disableAuth', ?, 'general')", [String(before)]);
 
-    const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));
-    const realtime = new BunRealtimeAdapter(server, settings);
-    const io: Adapter = realtime;
-    Object.assign(server, { io });
-    const sockets: Array<ServerSocket> = [];
-    io.setConnectionInitializer((socket) => {
+    const connections = await makeRealtime(store);
+    cleanups.push(() => connections.dispose());
+    const realtime = connections.adapter;
+    const paths = dataPathsIn(directory);
+    const server = new IgloMonitorServer(store, settings, defaultAppConfig, paths, () => {}, realtime);
+    const sockets: Array<BunRealtimeSocket> = [];
+    realtime.initialize = (socket) => {
         sockets.push(socket);
         settingsSocketHandler(
             socket,
@@ -82,17 +71,18 @@ async function save(
             new NotificationProviderRegistry(settings)
         );
         socket.emit("ready");
-    });
-    const http = Bun.serve({
+    };
+    const http = Bun.serve<ConnectionData>({
         hostname: "127.0.0.1",
         port: 0,
         fetch: async (request, bunServer) => {
-            await io.canUpgrade(request, bunServer);
+            const accepted = await connections.accept(request, "127.0.0.1");
+            bunServer.upgrade(request, { data: Option.getOrThrow(accepted) });
         },
         websocket: {
-            open: (ws) => io.open(ws),
-            message: (ws, message) => io.message(ws, message),
-            close: (ws) => io.close(ws),
+            open: (ws) => connections.open(ws),
+            message: (ws, message) => connections.receive(ws, message),
+            close: (ws) => realtime.remove(ws),
         },
     });
     cleanups.push(() => http.stop(true));
