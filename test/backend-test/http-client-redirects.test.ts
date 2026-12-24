@@ -9,6 +9,7 @@ import type { TLSSocket } from "node:tls";
 import httpClient, { request } from "@/server/http-client";
 import { checkHttpMonitor } from "@/server/monitor-http";
 import { DockerHost } from "@/server/docker";
+import { dockerURL } from "@/util/docker-url";
 import GoogleSheets from "@/server/notification-providers/google-sheets";
 import Webhook from "@/server/notification-providers/webhook";
 
@@ -565,7 +566,7 @@ test("Docker Unix socket requests use an HTTP URL", async () => {
 
 test("Docker TCP daemon addresses are converted to HTTP before resolving a relative URL", async () => {
     const url = serve((req) => new Response(new URL(req.url).pathname));
-    const baseURL = DockerHost.patchDockerURL(url.href.replace(/^http:/, "tcp:"));
+    const baseURL = dockerURL(url.href.replace(/^http:/, "tcp:"));
     expect((await request({ baseURL, url: "/containers/json" })).data).toBe("/containers/json");
 });
 

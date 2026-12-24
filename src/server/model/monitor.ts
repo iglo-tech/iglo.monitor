@@ -6,6 +6,7 @@ import httpClient from "@/server/http-client";
 import { areGroupsActive, lineage, readMonitorTree } from "@/server/monitor-tree";
 import dayjs from "dayjs";
 import { log } from "@/server/logger";
+import { dockerURL } from "@/util/docker-url";
 import {
     UP,
     DOWN,
@@ -570,9 +571,6 @@ class Monitor extends SQLiteModel {
                         headers: {
                             Accept: "*/*",
                         },
-                        tls: {
-                            rejectUnauthorized: !this.getIgnoreTls(),
-                        },
                     };
 
                     if (await belongsToOtherAccount(store, "docker_host", this.docker_host, this.user_id)) {
@@ -589,14 +587,14 @@ class Monitor extends SQLiteModel {
                         options.socketPath = dockerHost.docker_daemon;
                         options.url = "http://localhost" + options.url;
                     } else if (dockerHost.docker_type === "tcp") {
-                        options.baseURL = DockerHost.patchDockerURL(dockerHost.docker_daemon);
+                        options.baseURL = dockerURL(dockerHost.docker_daemon);
                         options.tls = {
-                            ...options.tls,
                             ...(await DockerHost.getHttpsAgentOptions(
                                 dockerHost.docker_type,
                                 options.baseURL,
                                 server.dataPaths.dockerTlsDir
                             )),
+                            rejectUnauthorized: !this.getIgnoreTls(),
                         };
                         // Bun fetch cannot enable SSL_OP_LEGACY_SERVER_CONNECT for older Docker daemons.
                         log.debug(

@@ -14,6 +14,7 @@ import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { Settings } from "@/server/settings";
 import type { StoredModel } from "@/server/sqlite-model";
 import type { SQLiteStore, StoreTransaction } from "@/server/sqlite-store";
+import { usesDockerTls } from "@/util/docker-url";
 
 type MonitorSocket = {
     userID: number | null;
@@ -166,6 +167,19 @@ async function checkReferences(
     }
 }
 
+/** A choice that the form hides, because the Docker host has no TLS, must not count once the host gets TLS. */
+async function clearUnusedIgnoreTls(transaction: StoreTransaction, model: StoredModel<Monitor>) {
+    if (model.type !== "docker") {
+        return;
+    }
+    const host = await transaction.getRow("SELECT docker_type, docker_daemon FROM docker_host WHERE id = ?", [
+        model.docker_host ?? null,
+    ]);
+    if (host === null || !usesDockerTls(String(host.docker_type), String(host.docker_daemon))) {
+        model.ignoreTls = false;
+    }
+}
+
 /** Old databases may link a monitor to a deleted notification. Such a monitor can still be saved. */
 async function hasDeadLink(store: Reader, monitorID: number | null, notificationID: number) {
     const link = await store.getCell(
@@ -297,6 +311,7 @@ export function monitorSocketHandler(
             await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
                 // Again, because something may be gone since the first check.
                 await checkReferences(transaction, { ...monitor, notificationIDList }, userID, null);
+                await clearUnusedIgnoreTls(transaction, model);
                 await transaction.saveModel(model);
                 await updateMonitorNotification(transaction, model.id, notificationIDList);
             });
@@ -477,6 +492,7 @@ export function monitorSocketHandler(
                 await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
                     // Again, because something may be gone since the first check.
                     await checkReferences(transaction, monitor, userID, monitorID);
+                    await clearUnusedIgnoreTls(transaction, model);
                     await transaction.saveModel(model);
                     if (removeGroupChildren) {
                         await Monitor.unlinkAllChildren(transaction, monitorID);
