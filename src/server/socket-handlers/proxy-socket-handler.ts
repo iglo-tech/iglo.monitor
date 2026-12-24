@@ -16,10 +16,12 @@ export const proxySocketHandler = (socket, store, io, server, monitors) => {
             const { userID } = socket;
 
             const proxyModel = await Proxy.save(store, proxy, proxyID, userID);
-            await sendProxyList(store, io, { userID });
-
+            // First, so that no monitor goes on without the stored proxy if a list cannot be sent.
             if (proxy.applyExisting) {
                 await Proxy.reloadProxy(store, await monitors.loaded());
+            }
+            await sendProxyList(store, io, { userID });
+            if (proxy.applyExisting) {
                 await server.sendMonitorList({ userID });
             }
 
@@ -43,8 +45,9 @@ export const proxySocketHandler = (socket, store, io, server, monitors) => {
             const { userID } = socket;
 
             await Proxy.delete(store, proxyID, userID);
-            await sendProxyList(store, io, { userID });
             await Proxy.reloadProxy(store, await monitors.loaded());
+            await sendProxyList(store, io, { userID });
+            await server.sendMonitorList({ userID });
 
             callback({
                 ok: true,

@@ -26,19 +26,19 @@ class Proxy {
             model = store.createModel("proxy");
         }
 
-        // When proxy is default update deactivate old default proxy
-        if (validated.default) {
-            await store.exec("UPDATE proxy SET `default` = 0 WHERE `default` = 1 AND user_id = ?", [userID]);
-        }
-
         model.user_id = userID;
         Object.assign(model, validated);
 
-        await store.saveModel(model);
-
-        if (proxy.applyExisting) {
-            await applyProxyEveryMonitor(store, model.id, userID);
-        }
+        await inTransaction(store, async (transaction) => {
+            // When proxy is default update deactivate old default proxy
+            if (validated.default) {
+                await transaction.exec("UPDATE proxy SET `default` = 0 WHERE `default` = 1 AND user_id = ?", [userID]);
+            }
+            await transaction.saveModel(model);
+            if (proxy.applyExisting) {
+                await transaction.exec("UPDATE monitor SET proxy_id = ? WHERE user_id = ?", [model.id, userID]);
+            }
+        });
 
         return model;
     }
@@ -56,11 +56,10 @@ class Proxy {
             throw new Error("proxy not found");
         }
 
-        // Delete removed proxy from monitors if exists
-        await store.exec("UPDATE monitor SET proxy_id = null WHERE proxy_id = ?", [proxyID]);
-
-        // Delete proxy from list
-        await store.deleteModel(model);
+        await inTransaction(store, async (transaction) => {
+            await transaction.exec("UPDATE monitor SET proxy_id = null WHERE proxy_id = ?", [proxyID]);
+            await transaction.deleteModel(model);
+        });
     }
 
     /**
@@ -68,31 +67,30 @@ class Proxy {
      * @returns {Promise<void>}
      */
     static async reloadProxy(store, monitors) {
-        let updatedList = await store.getAssoc("SELECT id, proxy_id FROM monitor");
+        const proxyIDs = await store.getAssoc("SELECT id, proxy_id FROM monitor");
 
         for (const monitor of monitors) {
-            if (updatedList[monitor.id]) {
-                monitor.proxy_id = updatedList[monitor.id].proxy_id;
+            if (monitor.id in proxyIDs) {
+                monitor.proxy_id = proxyIDs[monitor.id];
             }
         }
     }
 }
 
 /**
- * Applies given proxy id to monitors
- * @param {number} proxyID ID of proxy to apply
- * @param {number} userID ID of proxy owner
+ * Stores every write of `work` or none of them
+ * @param {SQLiteStore} store Store to write to
+ * @param {(transaction: StoreTransaction) => Promise<void>} work Must use only the transaction, which holds the write lock
  * @returns {Promise<void>}
  */
-async function applyProxyEveryMonitor(store, proxyID, userID) {
-    // Find all monitors with id and proxy id
-    const monitors = await store.getAll("SELECT id, proxy_id FROM monitor WHERE user_id = ?", [userID]);
-
-    // Update proxy id not match with given proxy id
-    for (const monitor of monitors) {
-        if (monitor.proxy_id !== proxyID) {
-            await store.exec("UPDATE monitor SET proxy_id = ? WHERE id = ?", [proxyID, monitor.id]);
-        }
+async function inTransaction(store, work) {
+    const transaction = await store.begin();
+    try {
+        await work(transaction);
+        await transaction.commit();
+    } catch (error) {
+        await transaction.rollback();
+        throw error;
     }
 }
 

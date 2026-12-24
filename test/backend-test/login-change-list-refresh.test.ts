@@ -38,6 +38,17 @@ const writes = {
             await SQLiteStore.prototype.exec.call(handlers.store, sql, params);
             await act();
         }),
+    commit: (act: () => Promise<object>) => {
+        const begin: SQLiteStore["begin"] = handlers.store.begin.bind(handlers.store);
+        return spyOn(handlers.store, "begin").mockImplementationOnce(async () => {
+            const transaction = await begin();
+            const commit = async () => {
+                await transaction.commit();
+                await act();
+            };
+            return { ...transaction, commit };
+        });
+    },
     settings: (act: () => Promise<object>) => {
         const { settings } = handlers;
         const setSettings: typeof settings.setSettings = settings.setSettings.bind(settings);
@@ -53,8 +64,8 @@ const dockerHost = { name: "docker", dockerType: "tcp", dockerDaemon: "http://12
 const remoteBrowser = { name: "browser", url: "ws://127.0.0.1:1" };
 
 const events: Array<[string, string, keyof typeof writes, Array<unknown>]> = [
-    ["addProxy", "proxyList", "save", [proxy, null]],
-    ["deleteProxy", "proxyList", "remove", [id]],
+    ["addProxy", "proxyList", "commit", [proxy, null]],
+    ["deleteProxy", "proxyList", "commit", [id]],
     ["addDockerHost", "dockerHostList", "save", [dockerHost, null]],
     ["deleteDockerHost", "dockerHostList", "remove", [id]],
     ["addRemoteBrowser", "remoteBrowserList", "save", [remoteBrowser, null]],
@@ -158,7 +169,7 @@ describe.each(interruptions)("after %s", (_name, interrupt) => {
 
     test("applying a proxy to all monitors sends the monitors to the account that made the change", async () => {
         const args = [{ ...proxy, applyExisting: true }, null];
-        const { reply, counts } = await send("addProxy", "monitorList", "save", args);
+        const { reply, counts } = await send("addProxy", "monitorList", "commit", args);
         expect(reply).toMatchObject({ ok: true });
         expect(counts).toEqual({ admin: 1, other: 0 });
     });
