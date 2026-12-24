@@ -8,6 +8,7 @@ import utc from "dayjs/plugin/utc";
 import httpClient from "@/server/http-client";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { runCommandChecked } from "@/server/process-helper";
+import { rescheduleMaintenances } from "@/server/maintenance-schedule";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import Monitor from "@/server/model/monitor";
@@ -382,6 +383,15 @@ class IgloMonitorServer {
         this.checkTimezone(timezone);
         await this.settings.set("serverTimezone", timezone, "general");
         this.timezone = timezone;
+        await this.rescheduleMaintenances();
+    }
+
+    /**
+     * Apply a changed server timezone to the running maintenances
+     * @returns {Promise<void>}
+     */
+    async rescheduleMaintenances() {
+        await rescheduleMaintenances(this.store, this);
     }
 
     /**

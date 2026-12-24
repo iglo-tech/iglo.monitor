@@ -154,6 +154,7 @@ export function settingsSocketHandler(
                 if (data.serverTimezone) {
                     server.timezone = data.serverTimezone;
                 }
+                await server.rescheduleMaintenances();
 
                 // If Chrome Executable is changed, need to reset the browser
                 if (previousChromeExecutable !== data.chromeExecutable) {

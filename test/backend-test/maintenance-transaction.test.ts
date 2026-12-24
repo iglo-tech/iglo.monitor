@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import dayjs from "dayjs";
 import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
@@ -517,4 +517,109 @@ test("a stored pattern that is refused names its reason in the list, and the oth
 
     await act("pauseMaintenance");
     expect(Object.values(await server.getMaintenanceJSONList(1))[0]).not.toHaveProperty("startError");
+});
+
+/** Opens at 10:30 in the timezone that the maintenance has. */
+const morning = { ...maintenance, strategy: "recurring-interval", timeRange: [{ hours: 10, minutes: 30 }, time(12)] };
+
+const nextStarts = async () => {
+    const starts: Array<string | null> = [];
+    for (const model of maintenances()) {
+        const { timeslotList }: { timeslotList: Array<{ startDate: string }> } = await model.toJSON(server);
+        starts.push(timeslotList[0]?.startDate.slice(11, 16) ?? null);
+    }
+    return starts;
+};
+
+describe("a new timezone of the server", () => {
+    // 9:00 in Tokyo and 5:30 in Kolkata, so no window is open.
+    beforeEach(() => setSystemTime(new Date("2026-12-24T00:00:00Z")));
+
+    test("starts only the maintenances again that use it", async () => {
+        await request("addMaintenance", morning);
+        await request("addMaintenance", { ...morning, timezoneOption: "UTC" });
+        await request("addMaintenance", { ...morning, active: false });
+        await request("addMaintenance", morning);
+        await store.exec("UPDATE maintenance SET timezone = 'Mars/Base' WHERE id = 4");
+        maintenances()[3].timezone = "Mars/Base";
+        expect(await nextStarts()).toEqual(["01:30", "10:30", null, "01:30"]);
+
+        const runs = maintenances().map((model) => spyOn(model, "run"));
+        const owners: Array<number> = [];
+        server.sendMaintenanceListByUserID = async (userID: number) => {
+            owners.push(userID);
+            return {};
+        };
+        await answer(server.setTimezone("Asia/Kolkata"));
+        expect(await nextStarts()).toEqual(["05:00", "10:30", null, "05:00"]);
+        await answer(server.setTimezone("Asia/Kolkata"));
+        expect(runs.map((run) => run.mock.calls.length)).toEqual([1, 0, 0, 1]);
+        expect(owners).toEqual([1]);
+    });
+
+    test("reaches the others if one cannot start and nothing can be stored", async () => {
+        for (let count = 0; count < 3; count++) {
+            await request("addMaintenance", morning);
+        }
+        // 11:00 in Kolkata, so every window opens and its start has to be stored.
+        setSystemTime(new Date("2026-12-24T05:30:00Z"));
+        await settings.set("serverTimezone", "Asia/Kolkata", "general");
+        spyOn(maintenances()[0], "run").mockRejectedValue(new Error("cannot start"));
+        const save = spyOn(store, "saveModel").mockRejectedValue(new Error("disk full"));
+        expect(await answer(server.rescheduleMaintenances())).toBeUndefined();
+        expect(save).toHaveBeenCalledTimes(2);
+        const open = await Promise.all(maintenances().map(async (model) => model.isUnderMaintenance(server)));
+        expect(open).toEqual([false, true, true]);
+    });
+
+    test("reaches a maintenance that is added or edited at the same moment", async () => {
+        await request("addMaintenance", morning);
+        const [edited, ...added] = await Promise.all([
+            request("editMaintenance", { ...morning, id: 1, title: "Edited" }),
+            request("addMaintenance", morning),
+            request("addMaintenance", morning),
+            answer(server.setTimezone("Asia/Kolkata")),
+        ]);
+        expect([edited, ...added.slice(0, 2)]).toMatchObject([{ ok: true }, { ok: true }, { ok: true }]);
+        expect(await nextStarts()).toEqual(["05:00", "05:00", "05:00"]);
+    });
+
+    test("does not miss a maintenance that started before the change and is listed after it", async () => {
+        let change: Promise<void> | undefined;
+        server.getTimezone = async () => {
+            if (change !== undefined) {
+                return "Asia/Kolkata";
+            }
+            change = server.setTimezone("Asia/Kolkata");
+            await change;
+            return "Asia/Tokyo";
+        };
+        await request("addMaintenance", morning);
+        expect(await nextStarts()).toEqual(["05:00"]);
+    });
+
+    test("ends with the stored one if two changes meet", async () => {
+        await request("addMaintenance", morning);
+        await answer(Promise.all([server.setTimezone("Asia/Kolkata"), server.setTimezone("Asia/Kathmandu")]));
+        const starts = new Map([
+            ["Asia/Kolkata", "05:00"],
+            ["Asia/Kathmandu", "04:45"],
+        ]);
+        expect(await nextStarts()).toEqual([starts.get(await server.getTimezone()) ?? "no change"]);
+    });
+
+    test("opens and closes a window, and stores only its start", async () => {
+        // 11:00 in Kolkata, 14:30 in Tokyo.
+        setSystemTime(new Date("2026-12-24T05:30:00Z"));
+        await request("addMaintenance", morning);
+        await store.exec("UPDATE maintenance SET title = 'Changed elsewhere'");
+        await answer(server.setTimezone("Asia/Kolkata"));
+        expect(await maintenances()[0].isUnderMaintenance(server)).toBe(true);
+        expect(await store.getRow("SELECT title, last_start_date FROM maintenance")).toEqual({
+            title: "Changed elsewhere",
+            last_start_date: "2026-12-24 05:00:00",
+        });
+        await answer(server.setTimezone("Asia/Tokyo"));
+        expect(await maintenances()[0].isUnderMaintenance(server)).toBe(false);
+    });
 });
