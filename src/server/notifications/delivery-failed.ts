@@ -28,8 +28,16 @@ export const failDelivery = (reason: unknown) =>
         return Effect.fail(Object.assign(new DeliveryFailed({ message }), { stack }));
     });
 
-/** Fails with a fixed text of ours. What the service answered goes into `reply`. */
-export const failWith = (text: string, reply?: unknown) => failDelivery(new DeliveryError(text, reply));
+/** Only a text that is written in the code. A `string`, or a template with one in it, becomes `never`. */
+type FixedText<T extends string> = T extends unknown
+    ? Record<never, never> extends Record<T, true>
+        ? never
+        : T
+    : never;
+
+/** Fails with a fixed text of ours, which is shown as it is. What the service answered goes into `reply`. */
+export const failWith = <const T extends string>(text: T & FixedText<T>, reply?: unknown) =>
+    failDelivery(new DeliveryError(text, reply));
 
 /** Runs a call of a library. The signal aborts when the delivery is interrupted. */
 export const tryDelivery = <A>(run: (signal: AbortSignal) => PromiseLike<A>) =>

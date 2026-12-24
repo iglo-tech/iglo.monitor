@@ -295,13 +295,15 @@ The handlers of unexpected errors use `makeRecordError`: it never fails and also
 | ----------------------------------------------- | ------------------------------------------------------------------------------------- |
 | A provider                                      | `export default defineProvider(type, Settings, Effect.fnUntraced(function* ...))`     |
 | A request                                       | `OutgoingHttp`: it has the proxy, the timeout, the redirect rule and the interruption |
-| A failure with our own text                     | `yield* failWith(text, reply)`: what the service answered goes into `reply`           |
+| A failure with our own text                     | `yield* failWith(text, reply)`: only a text written in the code; an answer is `reply` |
 | A call of a library                             | `tryDelivery((signal) => ...)`                                                        |
 | The address of a monitor, a template, our links | `addressOf`, `renderTemplate` and `linkTo` in `message.ts`                            |
 
 Never put a setting or an answer of a service into a text or a log line yourself, and never make a `DeliveryFailed`
 yourself. `failWith`, `failDelivery` and `tryDelivery` clean the text with `notification-error.ts` before they make the
-error. It has only that text, and not the error of the library as its cause.
+error. It has only that text, and not the error of the library as its cause. `failWith` shows its first argument as it
+is, so a `string` or a template with a value does not compile, and lint keeps `DeliveryError` and `DeliveryFailed` out
+of a provider.
 
 **A batch changes the structure, not the behaviour.** Per provider:
 
@@ -311,7 +313,9 @@ error. It has only that text, and not the error of the library as its cause.
 2. Write the new provider, delete the old class and change its line in `notification-provider-registry.ts`.
 3. Run `bun scripts/notifications/compare-providers.ts <type>`. It sends messages with the old code (from a fixed
    commit) and the new code and compares the requests, their bytes and headers, and the errors. The result must be
-   `0 different`. It also lists the values that only the new code refuses: each has to be one that could never work.
+   `0 different`. It also lists the values that only the new code refuses: each has to be one that could never work, for
+   any message. A library may have a default for a wrong type, or make text of it. If you are not sure, use `anySetting`
+   and pass the value on unchanged.
 4. Run `bun scripts/notifications/change-conditions.ts <type>`. It changes every condition and lists the changes that no
    recording notices. If a stored setting can reach such a line, record that setting in `contracts/providers.ts`, and
    check the new recording against the old code first.

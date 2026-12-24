@@ -21,6 +21,9 @@ export const anySetting = Schema.optional(Schema.Unknown);
 /** A setting that is read as text. */
 export const textSetting = Schema.optional(Schema.NullOr(Schema.String));
 
+/** Fails because of a stored value that can never work. The text does not repeat the value. */
+export const failWrongType = () => failWith("A setting of the notification has the wrong type");
+
 /** `settings` has to accept every stored value that can be delivered, also those of old versions. */
 export function defineProvider<A, I>(
     type: string,
@@ -32,10 +35,7 @@ export function defineProvider<A, I>(
         type,
         send: Effect.fn(`Provider.${type}`)(
             function* (stored: unknown, message: Message) {
-                const decoded = yield* decode(stored).pipe(
-                    // The error can repeat the value.
-                    Effect.catch(() => failWith("A setting of the notification has the wrong type"))
-                );
+                const decoded = yield* decode(stored).pipe(Effect.catch(failWrongType));
                 return yield* send(decoded, message);
             },
             (delivery, notification, { text, monitor, heartbeat }) =>

@@ -71,6 +71,24 @@ describe("Notifications", () => {
         expect(failure.message).toContain("no credit");
     });
 
+    test("accepts only a text of the code as the reason", () => {
+        const answer = String(message.text);
+        const isKnown = answer === "known";
+        const reasons = [
+            failWith("no credit", answer),
+            failWith(isKnown ? "no credit" : "refused"),
+            // @ts-expect-error The answer of a service goes into `reply`.
+            failWith(answer),
+            // @ts-expect-error The same as a part of the text.
+            failWith(`refused: ${answer}`),
+            // @ts-expect-error The same with an operator.
+            failWith("refused: " + answer),
+            // @ts-expect-error The same for one of two cases.
+            failWith(isKnown ? "no credit" : `refused: ${answer}`),
+        ];
+        expect(reasons).toHaveLength(6);
+    });
+
     test("does not send with a setting of a wrong type, and does not repeat its value", async () => {
         let isSent = false;
         const send = Effect.sync(() => {

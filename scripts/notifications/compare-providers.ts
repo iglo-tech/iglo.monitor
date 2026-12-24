@@ -208,11 +208,10 @@ const stub = async (url: string | URL | Request, { signal, body, headers, ...opt
 };
 globalThis.fetch = Object.assign(stub, { preconnect: () => {} });
 
-/** A number goes to the server as text. */
 function loginOf(transport: SMTPTransport) {
     const auth = transport.getAuth({});
     const { user, pass } = (auth && auth.credentials) || {};
-    return auth && { type: auth.type, method: auth.method, user: String(user || ""), pass: String(pass || "") };
+    return auth && { type: auth.type, method: auth.method, user, pass };
 }
 
 /** Lets the mail library do everything but connect, and records what it would do with the connection. */
@@ -380,7 +379,11 @@ try {
             answer = delivered;
             // Every setting that any configuration of this provider has, with every kind of value.
             const siblings = configurations.filter((other) => other.type === type);
-            const candidates = (key: string) => [...values, ...siblings.map((other) => other.config[key])];
+            const candidates = (key: string) => {
+                const configured = siblings.map((other) => other.config[key]);
+                // A list of one is the same text for much of the old code.
+                return [...values, ...configured, ...configured.map((value) => [value])];
+            };
             const keys = [...new Set(siblings.flatMap((other) => Object.keys(other.config)))];
             const change = (settings: Settings, key: string, value: unknown) => {
                 const { [key]: _old, ...rest } = settings;

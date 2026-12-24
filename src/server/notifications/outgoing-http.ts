@@ -9,20 +9,19 @@ import type { CurrentDelivery, DeliveryFailed } from "@/server/notifications/del
 import { AppConfig } from "@/server/services/app-config";
 
 type Options = Partial<Pick<HttpClientOptions, "headers" | "params" | "tls">>;
-/** A stored setting. The client refuses what is not an HTTP address. */
-type Address = string | null | undefined;
 type Request = Effect.Effect<HttpClientResponse, DeliveryFailed, CurrentDelivery>;
 
 /**
  * The HTTP client of the notification providers. It uses the proxy for notifications, refuses a redirect that would
  * drop the message, and fails for a status other than 2xx or after the timeout of the server. An interruption ends the request.
+ * An address can be a stored setting of any type. The client refuses what is not an HTTP address.
  */
 export class OutgoingHttp extends Context.Service<
     OutgoingHttp,
     {
-        get(url: Address, options?: Options): Request;
+        get(url: unknown, options?: Options): Request;
         /** An object is sent as JSON. */
-        post(url: Address, body: unknown, options?: Options): Request;
+        post(url: unknown, body: unknown, options?: Options): Request;
     }
 >()("iglo.monitor/notifications/OutgoingHttp") {
     static readonly layer = Layer.effect(

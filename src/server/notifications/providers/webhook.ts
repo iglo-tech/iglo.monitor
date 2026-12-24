@@ -5,7 +5,7 @@ import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { anySetting, defineProvider, parseHeaders, textSetting } from "@/server/notifications/provider";
 
 const Settings = Schema.Struct({
-    webhookURL: textSetting,
+    webhookURL: anySetting,
     httpMethod: textSetting,
     webhookContentType: anySetting,
     webhookCustomBody: anySetting,

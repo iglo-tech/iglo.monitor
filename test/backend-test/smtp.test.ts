@@ -123,8 +123,8 @@ const settingsFor = (port: number) => ({
     smtpTo: "to@mail.test",
 });
 
-const send = (port: number, options: Settings = {}) =>
-    sendDirectly("smtp", { ...settingsFor(port), ...options }, "Testing");
+const send = (port: number, options: Settings = {}, text = "Testing") =>
+    sendDirectly("smtp", { ...settingsFor(port), ...options }, text);
 
 async function verify(port: number, options: Settings = {}) {
     const heartbeat = { status: 0, msg: "" };
@@ -156,6 +156,26 @@ describe("Email notification", () => {
         expect(commands.filter((line) => line.startsWith("RCPT"))).toEqual(
             recipients.map((recipient) => `RCPT TO:<${recipient}>`)
         );
+    });
+
+    // Old versions and imports can have stored them. A message that can be delivered has to be.
+    test.each([
+        ["no DKIM domain", { smtpDkimDomain: false, smtpDkimKeySelector: 0, smtpDkimPrivateKey: false }, "Testing"],
+        ["no login", { smtpUsername: false, smtpPassword: false }, "Testing"],
+        ["no host, which means this one", { smtpHost: false }, "Testing"],
+        ["an unused template", { customSubject: 0, customBody: false }, "The certificate expires"],
+    ])("sends with values of another type: %s", async (_name, options: Settings, text) => {
+        resolveTo(["127.0.0.1"]);
+        const { port, commands, messages } = await startServer({ auth: "PLAIN" });
+        expect(await send(port, options, text)).toBe("Sent Successfully.");
+        expect(commands.filter((line) => line.startsWith("AUTH"))).toEqual([]);
+        expect(messages[0]).not.toContain("DKIM-Signature");
+    });
+
+    test("sends a login that is a number", async () => {
+        const { port, commands } = await startServer({ auth: "PLAIN" });
+        await send(port, { smtpUsername: 5, smtpPassword: 123 });
+        expect(commands).toContain(`AUTH PLAIN ${Buffer.from("\u00005\u0000123").toString("base64")}`);
     });
 
     test("signs the message with DKIM", async () => {
