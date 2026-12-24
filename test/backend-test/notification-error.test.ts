@@ -7,7 +7,7 @@ import utc from "dayjs/plugin/utc";
 import type { Fields, Json } from "@/../test/integration-test/contracts/harness";
 import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
 import { httpProviders } from "@/../test/integration-test/contracts/providers";
-import { request, setDefaults } from "@/server/http-client";
+import { HttpClientError, request, setDefaults } from "@/server/http-client";
 import { sendNotification } from "@/server/notification-provider-registry";
 import { testRegistry } from "@/../test/notification-registry";
 import { DeliveryError, describeDeliveryError } from "@/server/notification-error";
@@ -322,6 +322,10 @@ describe("a short login for the proxy", () => {
         ["u:p", "denied: dTpw"],
         ["u", "denied: dTo="],
         [":abc", "denied: abc"],
+        ["me:+++", "denied: +++"],
+        ["me:%2B%2B%2B", "denied: +++"],
+        ["me:%2B%2B%2B", "denied: %2B%2B%2B"],
+        ["me:+%20+", "denied: + +"],
     ])("%s hides the answer %s", (login, text) => {
         process.env.notification_proxy = `http://${login}@proxy.test:3128`;
         expect(replyOf(text)).toBe("Refused");
@@ -331,6 +335,41 @@ describe("a short login for the proxy", () => {
         expect(replyOf(text)).toBe(`Refused: ${text}`);
         process.env.HTTPS_PROXY = `http://${login}@proxy.test:3128`;
         expect(replyOf(text)).toBe("Refused");
+    });
+
+    // Whatever a provider or a library throws, only our own texts and the status stay.
+    test.each<[string, unknown, string]>([
+        ["a text", "denied: abc", "The delivery failed"],
+        ["a part of the answer", { message: "denied: abc", code: "abc" }, "The delivery failed"],
+        [
+            "an answer that looks like an error",
+            { message: "no", responseCode: 123, response: { status: 456 }, stack: "no\n    at abc" },
+            "no",
+        ],
+        ["an error", new Error("denied: abc"), "The delivery failed"],
+        ["a code", Object.assign(new Error("Refused"), { code: "abc" }), "Refused"],
+        ["a cause", new Error("Refused", { cause: new Error("denied: abc") }), "Refused"],
+        [
+            "one of many causes",
+            new AggregateError([new Error("denied: abc"), new Error("no route")], "Refused"),
+            "Refused - caused by: no route",
+        ],
+        [
+            "a mail server",
+            Object.assign(new Error("denied: abc"), { responseCode: 535 }),
+            "The delivery failed (SMTP 535)",
+        ],
+    ])("is hidden in %s", (_name, thrown, expected) => {
+        process.env.notification_proxy = "http://me:abc@proxy.test:3128";
+        expect(describeError(thrown)).toBe(expected);
+        const nothing = { notification: {}, message: "", monitor: null, heartbeat: null };
+        expect(describeDeliveryError(thrown, nothing).stack).not.toContain("abc");
+    });
+
+    test("does not hide our own text", () => {
+        process.env.notification_proxy = "http://request:e@proxy.test:3128";
+        const error = new HttpClientError("Invalid redirect URL", null, "ERR_INVALID_REDIRECT");
+        expect(describeError(error)).toBe("Invalid redirect URL (code=ERR_INVALID_REDIRECT)");
     });
 
     test("does not hide another answer", () => {
