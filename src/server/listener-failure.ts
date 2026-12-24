@@ -37,6 +37,8 @@ function hasValue(text: string, values: ReadonlySet<string>) {
     return secrets.isIn(text);
 }
 
+const HIDDEN = "The text of the error is hidden.";
+
 /** The places in the code. The text of the error comes first in a stack, and can have several lines. */
 function places(cause: unknown, message: string) {
     const stack = cause instanceof Error ? (cause.stack ?? "") : "";
@@ -53,5 +55,9 @@ export function describeListenerFailure(cause: unknown, sent: ReadonlyArray<unkn
     const message = errorMessage(cause);
     const values = message.length <= MAX_LENGTH ? valuesIn(sent) : undefined;
     const isPublic = values !== undefined && !hasValue(message, values);
-    return [isPublic ? message : "The text of the error is hidden.", ...places(cause, message)].join("\n");
+    return [isPublic ? message : HIDDEN, ...places(cause, message)].join("\n");
 }
+
+/** The same for a failure outside of the listeners. It compares nothing, because the comparison itself can have failed. */
+export const describeUnexpectedFailure = (cause: unknown) =>
+    [HIDDEN, ...(cause instanceof Error ? places(cause, cause.message) : [])].join("\n");
