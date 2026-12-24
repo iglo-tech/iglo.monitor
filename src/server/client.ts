@@ -8,29 +8,22 @@
 /**
  * Send list of notification providers to client
  * @param {Socket} socket Socket.io socket instance
- * @returns {Promise<Model[]>} List of notifications
+ * @returns {Promise<object[]>} The list
  */
 import { ApiKeys } from "@/server/repositories/api-keys";
 import { DockerHosts } from "@/server/repositories/docker-hosts";
+import { Notifications } from "@/server/repositories/notifications";
+import { Proxies } from "@/server/repositories/proxies";
 import { RemoteBrowsers } from "@/server/repositories/remote-browsers";
 import { TimeLogger } from "@/server/time-logger";
 import { getRuntimeInfo } from "@/server/runtime";
 
-async function sendNotificationList(store, io, socket) {
+async function sendNotificationList(runtime, io, socket) {
     const { userID } = socket;
     const timeLogger = new TimeLogger();
 
-    let result = [];
-    let list = await store.find("notification", " user_id = ? ", [userID]);
-
-    for (let model of list) {
-        let notificationObject = model.export();
-        notificationObject.isDefault = notificationObject.is_default === 1;
-        notificationObject.active = notificationObject.active === 1;
-        result.push(notificationObject);
-    }
-
-    io.to(userID).emit("notificationList", result);
+    const list = await runtime.runPromise(Notifications.use((notifications) => notifications.list(userID)));
+    io.to(userID).emit("notificationList", list);
 
     timeLogger.print("Send Notification List");
 
@@ -84,17 +77,14 @@ async function sendImportantHeartbeatList(heartbeatData, io, socket, monitorID, 
 /**
  * Emit proxy list to client
  * @param {Socket} socket Socket.io socket instance
- * @returns {Promise<Model[]>} List of proxies
+ * @returns {Promise<object[]>} The list
  */
-async function sendProxyList(store, io, socket) {
+async function sendProxyList(runtime, io, socket) {
     const { userID } = socket;
     const timeLogger = new TimeLogger();
 
-    const list = await store.find("proxy", " user_id = ? ", [userID]);
-    io.to(userID).emit(
-        "proxyList",
-        list.map((model) => model.export())
-    );
+    const list = await runtime.runPromise(Proxies.use((proxies) => proxies.list(userID)));
+    io.to(userID).emit("proxyList", list);
 
     timeLogger.print("Send Proxy List");
 

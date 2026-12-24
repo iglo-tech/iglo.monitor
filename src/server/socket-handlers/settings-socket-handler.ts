@@ -1,6 +1,7 @@
 import { sendInfo, sendNotificationList } from "@/server/client";
 import { log } from "@/server/logger";
-import { Notification } from "@/server/notification";
+import { Notification, toNotificationInput } from "@/server/notification";
+import { Notifications } from "@/server/repositories/notifications";
 import { passwordStrength } from "@/server/password-strength";
 import { doubleCheckPassword } from "@/server/server-auth-helpers";
 import { errorMessage } from "@/server/services/error-message";
@@ -10,6 +11,7 @@ import { getWebpushVapidPublicKey } from "@/server/webpush-vapid";
 import TranslatableError from "@/server/translatable-error";
 import User from "@/server/model/user";
 
+import type { RepositoryRuntime } from "@/server/app-runtime";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { Settings } from "@/server/settings";
 import type { SQLiteStore } from "@/server/sqlite-store";
@@ -32,6 +34,7 @@ type SettingsAck = (result: Record<string, unknown>) => void;
 export function settingsSocketHandler(
     socket: SettingsSocket,
     store: SQLiteStore,
+    runtime: RepositoryRuntime,
     server: IgloMonitorServer,
     io: BunRealtimeAdapter,
     settings: Settings,
@@ -223,10 +226,16 @@ export function settingsSocketHandler(
                 checkLogin(socket);
                 const { userID } = socket;
 
-                // Saving resets it.
-                const { applyExisting } = notification;
-                let notificationModel = await Notification.save(store, notification, notificationID, userID);
-                await sendNotificationList(store, io, { userID });
+                const applyExisting = Boolean(notification.applyExisting);
+                const input = toNotificationInput(notification);
+                const id = await runtime.runPromise(
+                    Notifications.use((notifications) =>
+                        notificationID
+                            ? notifications.change(notificationID, input, applyExisting, userID)
+                            : notifications.add(input, applyExisting, userID)
+                    )
+                );
+                await sendNotificationList(runtime, io, { userID });
                 if (applyExisting) {
                     await server.sendMonitorList({ userID });
                 }
@@ -235,7 +244,7 @@ export function settingsSocketHandler(
                     ok: true,
                     msg: "Saved.",
                     msgi18n: true,
-                    id: notificationModel.id,
+                    id,
                 });
             } catch (e) {
                 callback({
@@ -246,13 +255,15 @@ export function settingsSocketHandler(
         }
     );
 
-    socket.on("deleteNotification", async (notificationID: number | null, callback: SettingsAck) => {
+    socket.on("deleteNotification", async (notificationID: number, callback: SettingsAck) => {
         try {
             checkLogin(socket);
             const { userID } = socket;
 
-            await Notification.delete(store, notificationID, userID);
-            await sendNotificationList(store, io, { userID });
+            await runtime.runPromise(
+                Notifications.use((notifications) => notifications.delete(notificationID, userID))
+            );
+            await sendNotificationList(runtime, io, { userID });
 
             callback({
                 ok: true,

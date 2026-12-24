@@ -6,6 +6,8 @@ import { DataRetention } from "@/server/jobs/clear-old-data";
 import { ListenerTls } from "@/server/listener-tls";
 import { ApiKeys } from "@/server/repositories/api-keys";
 import { DockerHosts } from "@/server/repositories/docker-hosts";
+import { Notifications } from "@/server/repositories/notifications";
+import { Proxies } from "@/server/repositories/proxies";
 import { RemoteBrowsers } from "@/server/repositories/remote-browsers";
 import { Tags } from "@/server/repositories/tags";
 import { AppConfig } from "@/server/services/app-config";
@@ -24,7 +26,14 @@ interface LegacyInstances {
 }
 
 /** The tables of `kuma.db` that have left the models. */
-export const repositories = Layer.mergeAll(ApiKeys.layer, DockerHosts.layer, RemoteBrowsers.layer, Tags.layer);
+export const repositories = Layer.mergeAll(
+    ApiKeys.layer,
+    DockerHosts.layer,
+    Notifications.layer,
+    Proxies.layer,
+    RemoteBrowsers.layer,
+    Tags.layer
+);
 
 /**
  * The composition root of the Effect services. The server entry calls it once, with the arguments of the

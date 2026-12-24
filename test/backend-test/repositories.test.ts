@@ -8,6 +8,8 @@ import * as TestClock from "effect/testing/TestClock";
 import { makeRepositories } from "@/../test/repositories";
 import { ApiKeys } from "@/server/repositories/api-keys";
 import { DockerHosts } from "@/server/repositories/docker-hosts";
+import { Notifications } from "@/server/repositories/notifications";
+import { Proxies } from "@/server/repositories/proxies";
 import { RemoteBrowsers } from "@/server/repositories/remote-browsers";
 import { Tags } from "@/server/repositories/tags";
 import { Sqlite } from "@/server/services/sqlite";
@@ -24,7 +26,18 @@ let directory: string;
 let store: SQLiteStore;
 let runtime: ReturnType<typeof makeRepositories>;
 
-type Services = ApiKeys | DockerHosts | RemoteBrowsers | Sqlite | Tags;
+const proxy = {
+    protocol: "http",
+    host: "proxy.test",
+    port: 8080,
+    auth: true,
+    username: "user",
+    password: "secret",
+    active: true,
+    default: false,
+};
+const notification = { name: "Mail", isDefault: true, config: '{"type":"smtp"}' };
+type Services = ApiKeys | DockerHosts | Notifications | Proxies | RemoteBrowsers | Sqlite | Tags;
 const run = <A, E>(effect: Effect.Effect<A, E, Services>) => runtime.runPromise(effect);
 
 /** The tag and message of an expected failure, or null. */
@@ -91,6 +104,93 @@ test("remote browsers are listed, changed and deleted only for their account", a
     await run(RemoteBrowsers.use((service) => service.delete(id, owner)));
     expect(await run(RemoteBrowsers.use(({ list }) => list(owner)))).toEqual([]);
     expect(await store.getCell("SELECT remote_browser FROM monitor WHERE id = 1")).toBeNull();
+});
+
+const storedProxy = { ...proxy, auth: 1, active: 1, default: 0, user_id: owner };
+const usedProxies = () => store.getAll("SELECT id, proxy_id FROM monitor ORDER BY id");
+
+test("proxies are listed, changed and deleted only for their account", async () => {
+    await store.exec(`INSERT INTO monitor (id, name, user_id) VALUES (3, 'third', ${other})`);
+    const id = await run(Proxies.use(({ add }) => add(proxy, true, owner)));
+    expect(await run(Proxies.use(({ list }) => list(owner)))).toEqual([
+        { ...storedProxy, id, created_date: expect.any(String) },
+    ]);
+    const used = [
+        { id: 1, proxy_id: id },
+        { id: 2, proxy_id: id },
+        { id: 3, proxy_id: null },
+    ];
+    expect(await usedProxies()).toEqual(used);
+    expect(await run(Proxies.use(({ ofMonitors }) => ofMonitors))).toEqual(used);
+
+    expect(await run(Proxies.use(({ list }) => list(other)))).toEqual([]);
+    const missing = ["ProxyNotFound", "proxy not found"];
+    expect(await failure(Proxies.use(({ change }) => change(id, proxy, true, other)))).toEqual(missing);
+    expect(await failure(Proxies.use((service) => service.delete(id, other)))).toEqual(missing);
+    expect(await usedProxies()).toEqual(used);
+
+    await store.exec("UPDATE monitor SET proxy_id = NULL WHERE id = 2");
+    const changed = { ...proxy, port: 1, auth: false, username: null, password: null, active: false };
+    expect(await run(Proxies.use(({ change }) => change(id, changed, false, owner)))).toBe(id);
+    expect(await run(Proxies.use(({ list }) => list(owner)))).toMatchObject([
+        { port: 1, auth: 0, username: null, password: null, active: 0 },
+    ]);
+    expect(await usedProxies()).toEqual([used[0], { id: 2, proxy_id: null }, used[2]]);
+    await run(Proxies.use((service) => service.delete(id, owner)));
+    expect(await run(Proxies.use(({ list }) => list(owner)))).toEqual([]);
+    expect(await usedProxies()).toEqual([1, 2, 3].map((monitor) => ({ id: monitor, proxy_id: null })));
+});
+
+const defaults = () => store.getAll('SELECT id, "default" AS chosen FROM proxy ORDER BY id');
+
+test("an account has one default proxy, and a refused save keeps it", async () => {
+    const chosen = { ...proxy, default: true };
+    await run(Proxies.use(({ add }) => add(chosen, false, other)));
+    await run(Proxies.use(({ add }) => add(chosen, false, owner)));
+    await run(Proxies.use(({ add }) => add(chosen, false, owner)));
+    const before = [
+        { id: 1, chosen: 1 },
+        { id: 2, chosen: 0 },
+        { id: 3, chosen: 1 },
+    ];
+    expect(await defaults()).toEqual(before);
+    expect(await failure(Proxies.use(({ change }) => change(1, chosen, false, owner)))).toEqual([
+        "ProxyNotFound",
+        "proxy not found",
+    ]);
+    expect(await defaults()).toEqual(before);
+    await run(Proxies.use(({ change }) => change(2, chosen, false, owner)));
+    expect(await defaults()).toEqual([before[0], { id: 2, chosen: 1 }, { id: 3, chosen: 0 }]);
+});
+
+const links = () => store.getAll("SELECT monitor_id, notification_id FROM monitor_notification ORDER BY monitor_id");
+
+test("notifications are listed, changed and deleted only for their account", async () => {
+    await store.exec(`INSERT INTO monitor (id, name, user_id) VALUES (3, 'third', ${other})`);
+    const id = await run(Notifications.use(({ add }) => add(notification, false, owner)));
+    expect(await run(Notifications.use(({ list }) => list(owner)))).toEqual([
+        { id, name: "Mail", config: notification.config, user_id: owner, active: true, is_default: 1, isDefault: true },
+    ]);
+    expect(await links()).toEqual([]);
+
+    expect(await run(Notifications.use(({ list }) => list(other)))).toEqual([]);
+    const missing = ["NotificationNotFound", "notification not found"];
+    const changed = { name: "New", isDefault: false, config: "{}" };
+    expect(await failure(Notifications.use(({ change }) => change(id, changed, true, other)))).toEqual(missing);
+    expect(await failure(Notifications.use((service) => service.delete(id, other)))).toEqual(missing);
+    expect(await links()).toEqual([]);
+
+    await store.exec("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (2, ?)", [id]);
+    expect(await run(Notifications.use(({ change }) => change(id, changed, true, owner)))).toBe(id);
+    expect(await run(Notifications.use(({ list }) => list(owner)))).toMatchObject([
+        { ...changed, active: true, is_default: 0 },
+    ]);
+    // The monitor that has it already does not get it twice.
+    expect(await links()).toEqual([1, 2].map((monitor) => ({ monitor_id: monitor, notification_id: id })));
+    const second = await run(Notifications.use(({ add }) => add(notification, true, owner)));
+    expect(await links()).toHaveLength(4);
+    await run(Notifications.use((service) => service.delete(id, owner)));
+    expect(await links()).toEqual([1, 2].map((monitor) => ({ monitor_id: monitor, notification_id: second })));
 });
 
 const statusesAt = (time: string) =>
@@ -193,6 +293,12 @@ const writes: Array<[string, string, Effect.Effect<unknown, { _tag: string; mess
     ["tag", "add", Tags.use(({ add }) => add(tag))],
     ["tag", "change", Tags.use(({ change }) => change(1, tag))],
     ["tag", "delete", Tags.use((service) => service.delete(1))],
+    ["proxy", "add", Proxies.use(({ add }) => add(proxy, false, owner))],
+    ["proxy", "change", Proxies.use(({ change }) => change(1, proxy, false, owner))],
+    ["proxy", "delete", Proxies.use((service) => service.delete(1, owner))],
+    ["notification", "add", Notifications.use(({ add }) => add(notification, false, owner))],
+    ["notification", "change", Notifications.use(({ change }) => change(1, notification, false, owner))],
+    ["notification", "delete", Notifications.use((service) => service.delete(1, owner))],
     ["monitor_tag", "addToMonitor", Tags.use(({ addToMonitor }) => addToMonitor(monitorTag))],
     ["monitor_tag", "changeOnMonitor", Tags.use(({ changeOnMonitor }) => changeOnMonitor(monitorTag))],
     ["monitor_tag", "deleteFromMonitor", Tags.use(({ deleteFromMonitor }) => deleteFromMonitor(monitorTag))],
@@ -249,6 +355,22 @@ const tables: Array<Table> = [
         list: Tags.use(({ list }) => list),
         odd: "INSERT INTO tag (id, name, color) VALUES (7, '', x'00')",
         listedOdd: { name: "", color: new Uint8Array([0]) },
+    },
+    {
+        table: "proxy",
+        add: Proxies.use(({ add }) => add(proxy, false, owner)),
+        change: Proxies.use(({ change }) => change(1, proxy, false, owner)),
+        list: Proxies.use(({ list }) => list(owner)),
+        odd: "INSERT INTO proxy (id, user_id, protocol, host, port, auth) VALUES (7, 1, '', x'00', 'x', 5)",
+        listedOdd: { protocol: "", host: new Uint8Array([0]), port: "x", auth: 5 },
+    },
+    {
+        table: "notification",
+        add: Notifications.use(({ add }) => add(notification, false, owner)),
+        change: Notifications.use(({ change }) => change(1, notification, false, owner)),
+        list: Notifications.use(({ list }) => list(owner)),
+        odd: "INSERT INTO notification (id, user_id, name, config, active) VALUES (7, 1, x'00', 'not JSON', 'yes')",
+        listedOdd: { name: new Uint8Array([0]), config: "not JSON", active: false, isDefault: false },
     },
 ];
 

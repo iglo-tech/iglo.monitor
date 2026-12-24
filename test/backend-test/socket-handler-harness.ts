@@ -114,6 +114,7 @@ export async function createSocketHandlers() {
         settingsSocketHandler(
             socket,
             store,
+            repositories,
             server,
             realtime,
             settings,

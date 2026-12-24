@@ -198,12 +198,21 @@ async function startServer() {
             pauseMonitor,
             refreshMonitors
         );
-        settingsSocketHandler(socket, store, server, io, settings, versionChecker, server.notificationProviderRegistry);
+        settingsSocketHandler(
+            socket,
+            store,
+            appRuntime,
+            server,
+            io,
+            settings,
+            versionChecker,
+            server.notificationProviderRegistry
+        );
         clearSocketHandler(socket, heartbeatData, io, server, restartMonitor);
 
         cloudflared.socketHandler(socket, store);
         databaseSocketHandler(socket, appRuntime);
-        proxySocketHandler(socket, store, io, server);
+        proxySocketHandler(socket, appRuntime, io, server);
         dockerSocketHandler(socket, appRuntime, io, dataPaths.dockerTlsDir);
         maintenanceSocketHandler(socket, store, server);
         apiKeySocketHandler(socket, appRuntime, io);

@@ -15,11 +15,12 @@ import { SQLiteStore } from "@/server/sqlite-store";
 import { ApiKeys } from "@/server/repositories/api-keys";
 import { DockerHosts } from "@/server/repositories/docker-hosts";
 import { RemoteBrowsers } from "@/server/repositories/remote-browsers";
-import { Notification } from "@/server/notification";
-import { Proxy } from "@/server/proxy";
-import { resolveCoreHttpProxy } from "@/server/proxy-validation";
+import { Notifications } from "@/server/repositories/notifications";
+import { Proxies } from "@/server/repositories/proxies";
+import { toNotificationInput } from "@/server/notification";
+import { resolveCoreHttpProxy, validateProxyDefinition } from "@/server/proxy-validation";
 
-const directories = [];
+const directories: Array<string> = [];
 
 async function createStore() {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-user-resources-"));
@@ -43,30 +44,29 @@ afterEach(async () => {
 
 const addKey = (name: string) => ApiKeys.use((keys) => keys.add({ name, active: true, expires: null }, "hash", 1));
 
+const mail = { name: "mail", type: "smtp", applyExisting: true };
+
+const addProxy = Proxies.use((proxies) =>
+    proxies.add(validateProxyDefinition({ protocol: "http", host: "proxy.example", port: 8080 }), false, 1)
+);
+const addNotification = Notifications.use((notifications) => notifications.add(toNotificationInput(mail), false, 1));
+
+const configOf = (resendInterval?: unknown) => toNotificationInput({ ...mail, resendInterval }).config;
+
 describe("user resource storage injection", () => {
     test("keeps API keys and user resources isolated, including list emissions", async () => {
         const first = await createStore();
         const second = await createStore();
         const repositories = makeRepositories(first);
-        const emissions = [];
-        const io = { to: () => ({ emit: (event, payload) => emissions.push([event, payload]) }) };
+        const emissions: Array<[string, unknown]> = [];
+        const io = { to: () => ({ emit: (event: string, payload: unknown) => emissions.push([event, payload]) }) };
         const socket = { userID: 1 };
 
         try {
             const key = await repositories.runPromise(addKey("first"));
             await makeRepositories(second).runPromise(addKey("second"));
-            const proxy = await Proxy.save(
-                first,
-                { protocol: "http", host: "proxy.example", port: 8080, auth: false, active: true, default: false },
-                null,
-                1
-            );
-            const notification = await Notification.save(
-                first,
-                { name: "mail", type: "smtp", isDefault: false },
-                null,
-                1
-            );
+            const proxy = await repositories.runPromise(addProxy);
+            const notification = await repositories.runPromise(addNotification);
             const docker = await repositories.runPromise(
                 DockerHosts.use((hosts) =>
                     hosts.add({ name: "docker", dockerDaemon: "/var/run/docker.sock", dockerType: "socket" }, 1)
@@ -78,8 +78,8 @@ describe("user resource storage injection", () => {
 
             await Promise.all([
                 sendAPIKeyList(repositories, io, socket),
-                sendProxyList(first, io, socket),
-                sendNotificationList(first, io, socket),
+                sendProxyList(repositories, io, socket),
+                sendNotificationList(repositories, io, socket),
                 sendDockerHostList(repositories, io, socket),
                 sendRemoteBrowserList(repositories, io, socket),
             ]);
@@ -87,8 +87,8 @@ describe("user resource storage injection", () => {
             expect(emissions).toEqual(
                 expect.arrayContaining([
                     ["apiKeyList", [expect.objectContaining({ id: key, name: "first" })]],
-                    ["proxyList", [expect.objectContaining({ id: proxy.id, host: "proxy.example" })]],
-                    ["notificationList", [expect.objectContaining({ id: notification.id, name: "mail" })]],
+                    ["proxyList", [expect.objectContaining({ id: proxy, host: "proxy.example" })]],
+                    ["notificationList", [expect.objectContaining({ id: notification, name: "mail" })]],
                     ["dockerHostList", [expect.objectContaining({ id: docker, name: "docker" })]],
                     ["remoteBrowserList", [expect.objectContaining({ id: browser, name: "browser" })]],
                 ])
@@ -106,48 +106,30 @@ describe("user resource storage injection", () => {
 
     test("enforces resource ownership through the injected store", async () => {
         const store = await createStore();
+        const repositories = makeRepositories(store);
 
         try {
-            const proxy = await Proxy.save(
-                store,
-                { protocol: "http", host: "proxy.example", port: 8080, auth: false, active: true, default: false },
-                null,
-                1
-            );
-            const notification = await Notification.save(
-                store,
-                { name: "mail", type: "smtp", isDefault: false },
-                null,
-                1
-            );
+            const proxy = await repositories.runPromise(addProxy);
+            const notification = await repositories.runPromise(addNotification);
 
-            await expect(resolveCoreHttpProxy(store, "http", proxy.id, 2, false)).rejects.toThrow("unavailable");
-            await expect(Notification.delete(store, notification.id, 2)).rejects.toThrow("not found");
-            await expect(Proxy.delete(store, proxy.id, 2)).rejects.toThrow("not found");
+            await expect(resolveCoreHttpProxy(store, "http", proxy, 2, false)).rejects.toThrow("unavailable");
+            await expect(
+                repositories.runPromise(Notifications.use((service) => service.delete(notification, 2)))
+            ).rejects.toThrow("not found");
+            await expect(repositories.runPromise(Proxies.use((service) => service.delete(proxy, 2)))).rejects.toThrow(
+                "not found"
+            );
         } finally {
             await store.close();
         }
     });
 
-    test("stores and validates notification resend cadence in its config", async () => {
-        const store = await createStore();
+    test("stores and validates notification resend cadence in its config", () => {
+        expect(JSON.parse(configOf("30"))).toEqual({ ...mail, resendInterval: 30, applyExisting: false });
+        expect(JSON.parse(configOf())).toMatchObject({ resendInterval: 0 });
 
-        try {
-            const notification = await Notification.save(
-                store,
-                { name: "mail", type: "smtp", isDefault: false, resendInterval: "30" },
-                null,
-                1
-            );
-            expect(JSON.parse(notification.config)).toMatchObject({ resendInterval: 30 });
-
-            for (const value of ["", "bogus", NaN, Infinity, -Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER + 1, null]) {
-                await expect(
-                    Notification.save(store, { name: "mail", type: "smtp", resendInterval: value }, notification.id, 1)
-                ).rejects.toThrow("Resend interval must be a non-negative integer number of minutes");
-            }
-        } finally {
-            await store.close();
+        for (const value of ["", " ", "bogus", NaN, Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER + 1, null, true, [5]]) {
+            expect(() => configOf(value)).toThrow("Resend interval must be a non-negative integer number of minutes");
         }
     });
 });

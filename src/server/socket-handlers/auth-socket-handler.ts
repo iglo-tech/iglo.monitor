@@ -122,8 +122,8 @@ export function authSocketHandler(
         await Promise.allSettled([
             sendInfo(server, settings, versionChecker, socket),
             server.sendMaintenanceList(socket),
-            sendNotificationList(store, io, socket),
-            sendProxyList(store, io, socket),
+            sendNotificationList(runtime, io, socket),
+            sendProxyList(runtime, io, socket),
             sendDockerHostList(runtime, io, socket),
             sendAPIKeyList(runtime, io, socket),
             sendRemoteBrowserList(runtime, io, socket),

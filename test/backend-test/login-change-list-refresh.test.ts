@@ -5,6 +5,7 @@ import { dockerSocketHandler } from "@/server/socket-handlers/docker-socket-hand
 import { proxySocketHandler } from "@/server/socket-handlers/proxy-socket-handler";
 import { remoteBrowserSocketHandler } from "@/server/socket-handlers/remote-browser-socket-handler";
 import { SQLiteStore } from "@/server/sqlite-store";
+import type { SynchronousTransaction } from "@/server/sqlite-store";
 import { accounts, createSocketHandlers, interruptions } from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
 
@@ -20,19 +21,21 @@ let otherTab: Client;
 const updates = ({ received }: Client, list: string) =>
     received.filter((message) => message.includes(`"${list}"`)).length;
 
+const recording = (transaction: SynchronousTransaction, statements: Array<string>): SynchronousTransaction => ({
+    ...transaction,
+    exec: (sql, params) => {
+        statements.push(sql);
+        return transaction.exec(sql, params);
+    },
+    query: (sql, params) => {
+        statements.push(sql);
+        return transaction.query(sql, params);
+    },
+    nested: (body) => transaction.nested((inner) => body(recording(inner, statements))),
+});
+
 /** Each runs `act` once, right after a handler has written its change to the database. */
 const writes = {
-    save: (act: () => Promise<object>) =>
-        spyOn(handlers.store, "saveModel").mockImplementationOnce(async (model) => {
-            const saved = Number(await SQLiteStore.prototype.saveModel.call(handlers.store, model));
-            await act();
-            return saved;
-        }),
-    remove: (act: () => Promise<object>) =>
-        spyOn(handlers.store, "deleteModel").mockImplementationOnce(async (model) => {
-            await SQLiteStore.prototype.deleteModel.call(handlers.store, model);
-            await act();
-        }),
     /** The statement that saves or deletes the row itself, not its use by monitors. */
     statement: (act: () => Promise<object>) => {
         const { store } = handlers;
@@ -52,17 +55,7 @@ const writes = {
             }),
             spyOn(store, "transact").mockImplementation(async (body, signal) => {
                 const statements: Array<string> = [];
-                const outcome = await transact(
-                    (transaction) =>
-                        body({
-                            ...transaction,
-                            query: (sql, params) => {
-                                statements.push(sql);
-                                return transaction.query(sql, params);
-                            },
-                        }),
-                    signal
-                );
+                const outcome = await transact((transaction) => body(recording(transaction, statements)), signal);
                 for (const sql of statements) {
                     await actAfter(sql);
                 }
@@ -86,14 +79,14 @@ const dockerHost = { name: "docker", dockerType: "tcp", dockerDaemon: "http://12
 const remoteBrowser = { name: "browser", url: "ws://127.0.0.1:1" };
 
 const events: Array<[string, string, keyof typeof writes, Array<unknown>]> = [
-    ["addProxy", "proxyList", "save", [proxy, null]],
-    ["deleteProxy", "proxyList", "remove", [id]],
+    ["addProxy", "proxyList", "statement", [proxy, null]],
+    ["deleteProxy", "proxyList", "statement", [id]],
     ["addDockerHost", "dockerHostList", "statement", [dockerHost, null]],
     ["deleteDockerHost", "dockerHostList", "statement", [id]],
     ["addRemoteBrowser", "remoteBrowserList", "statement", [remoteBrowser, null]],
     ["deleteRemoteBrowser", "remoteBrowserList", "statement", [id]],
-    ["addNotification", "notificationList", "save", [{ name: "mail", type: "smtp" }, null]],
-    ["deleteNotification", "notificationList", "remove", [id]],
+    ["addNotification", "notificationList", "statement", [{ name: "mail", type: "smtp" }, null]],
+    ["deleteNotification", "notificationList", "statement", [id]],
     ["deleteAPIKey", "apiKeyList", "statement", [id]],
     ["disableAPIKey", "apiKeyList", "statement", [id]],
     ["enableAPIKey", "apiKeyList", "statement", [id]],
@@ -123,7 +116,7 @@ beforeEach(async () => {
     ] as const) {
         expect(await tab.loginAs(account)).toEqual({ ok: true });
     }
-    proxySocketHandler(client.socket, store, realtime, server);
+    proxySocketHandler(client.socket, repositories, realtime, server);
     dockerSocketHandler(client.socket, repositories, realtime, unusedDataPaths.dockerTlsDir);
     remoteBrowserSocketHandler(client.socket, repositories, realtime, server);
     apiKeySocketHandler(client.socket, repositories, realtime);
@@ -191,7 +184,7 @@ describe.each(interruptions)("after %s", (_name, interrupt) => {
 
     test("applying a proxy to all monitors sends the monitors to the account that made the change", async () => {
         const args = [{ ...proxy, applyExisting: true }, null];
-        const { reply, counts } = await send("addProxy", "monitorList", "save", args);
+        const { reply, counts } = await send("addProxy", "monitorList", "statement", args);
         expect(reply).toMatchObject({ ok: true });
         expect(counts).toEqual({ admin: 1, other: 0 });
     });
