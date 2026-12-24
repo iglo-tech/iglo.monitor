@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { monitorBooleanColumns, monitorPropertyColumns } from "@/db/schema/column-metadata";
 import { belongsToOtherAccount } from "@/server/account-ownership";
 import type { OwnedTable } from "@/server/account-ownership";
 import { isHttpUrl } from "@/server/http-client";
@@ -60,6 +61,21 @@ function validateRequiredFields(monitor: MonitorPayload, required: Array<string>
     }
     if (!codes.every((code) => typeof code === "string")) {
         throw new Error("Accepted status codes are not all strings");
+    }
+}
+
+/** Both names of every on/off column: the store accepts either one. */
+const ON_OFF_FIELDS = Object.entries<string>(monitorPropertyColumns)
+    .filter(([, column]) => monitorBooleanColumns.has(column))
+    .flat();
+
+/** Values of an on/off field. Any other, such as the text "false", would be stored as on. */
+const ON_OFF_VALUES = new Set<unknown>([true, false, 1, 0, null, undefined]);
+
+function validateOnOffFields(monitor: MonitorPayload, fields: Array<string>): void {
+    const invalid = fields.find((field) => !ON_OFF_VALUES.has(monitor[field]));
+    if (invalid !== undefined) {
+        throw new Error(`${invalid} must be true or false`);
     }
 }
 
@@ -208,8 +224,9 @@ export function monitorSocketHandler(
             let notificationIDList = monitor.notificationIDList;
             delete monitor.notificationIDList;
 
-            // An edit ignores the last two.
+            // An edit ignores "active" and "created_date".
             validateRequiredFields(monitor, [...REQUIRED_FIELDS, "active", "created_date"]);
+            validateOnOffFields(monitor, [...ON_OFF_FIELDS, "active"]);
             if (monitor.accepted_statuscodes !== undefined) {
                 monitor.accepted_statuscodes_json = JSON.stringify(monitor.accepted_statuscodes);
                 delete monitor.accepted_statuscodes;
@@ -259,7 +276,7 @@ export function monitorSocketHandler(
 
             await server.sendUpdateMonitorIntoList({ userID }, model.id);
 
-            if (monitor.active !== false) {
+            if (monitor.active ?? true) {
                 await startMonitor(userID, model.id);
             }
 
@@ -308,6 +325,7 @@ export function monitorSocketHandler(
                 }
 
                 validateRequiredFields(monitor, REQUIRED_FIELDS);
+                validateOnOffFields(monitor, ON_OFF_FIELDS);
 
                 model.name = monitor.name;
                 model.description = monitor.description;

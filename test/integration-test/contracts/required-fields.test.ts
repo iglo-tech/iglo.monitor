@@ -21,6 +21,9 @@ const fields = new Map([
     ["screenshot_delay", "screenshot_delay"],
 ]);
 
+const fieldOf = (column: string) =>
+    fields.get(column) ?? column.replaceAll(/_(\w)/g, (_match, letter: string) => letter.toUpperCase());
+
 const push = (values: Fields = {}) => monitorPayload({ type: "push", interval: 3600, ...values });
 const stored = () => server.query("SELECT * FROM monitor ORDER BY id");
 const refused = (msg: string) => ({ ok: false, msg });
@@ -54,8 +57,7 @@ test("no required column of a monitor leads to a raw error when its field is nul
     const loaded = await load(id);
 
     for (const column of columns) {
-        const field =
-            fields.get(column) ?? column.replaceAll(/_(\w)/g, (_match, letter: string) => letter.toUpperCase());
+        const field = fieldOf(column);
         for (const [event, monitor] of [
             ["add", push()],
             ["editMonitor", loaded],
@@ -98,6 +100,45 @@ test("null is refused with the name of the field", async () => {
         const answer = refused("accepted_statuscodes must be a list");
         expect(await admin.request("add", push({ accepted_statuscodes: codes }))).toEqual(answer);
         expect(await admin.request("editMonitor", { ...loaded, accepted_statuscodes: codes })).toEqual(answer);
+    }
+});
+
+test("an on/off field takes only true, false, 1, 0 or null", async () => {
+    const columns = server
+        .query("SELECT name FROM pragma_table_info('monitor') WHERE lower(type) = 'boolean'")
+        .map(({ name }) => String(name));
+    expect(columns).toContain("ignore_tls");
+    const id = await add(push({ active: false }));
+    const loaded = await load(id);
+
+    for (const column of columns) {
+        const field = fieldOf(column);
+        expect([field, typeof loaded[field]]).toEqual([field, "boolean"]);
+        // An edit ignores "active".
+        const events = field === "active" ? ["add"] : ["add", "editMonitor"];
+        for (const event of events) {
+            const monitor = event === "add" ? push({ active: false }) : loaded;
+            const before = stored();
+            for (const name of new Set([field, column])) {
+                for (const value of ["false", "true", "0", "1", "", 2, [], {}]) {
+                    expect(await admin.request(event, { ...monitor, [name]: value })).toEqual(
+                        refused(`${name} must be true or false`)
+                    );
+                }
+            }
+            expect(stored()).toEqual(before);
+
+            const accepted = [[true, 1], [1, 1], [false, 0], [0, 0], ...(field === "active" ? [] : [[null, 0]])];
+            for (const [value, saved] of accepted) {
+                const reply = record(await admin.request(event, { ...monitor, [field]: value }));
+                expect([field, value, reply.ok]).toEqual([field, value, true]);
+                const row = server.row(
+                    `SELECT "${column}" AS saved FROM monitor WHERE id = ?`,
+                    number(reply.monitorID)
+                );
+                expect([field, value, row?.saved]).toEqual([field, value, saved]);
+            }
+        }
     }
 });
 
