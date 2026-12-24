@@ -1,12 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import net from "node:net";
+import path from "node:path";
+import tls from "node:tls";
 import { BSON } from "mongodb";
 import { UP } from "@/constants";
 import { MongodbMonitorType } from "@/server/monitor-types/mongodb";
+import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
 
 const OP_REPLY = 1;
 const OP_QUERY = 2004;
 const OP_MSG = 2013;
+
+const certificateFile = path.join(import.meta.dirname, "../../integration-test/contracts/fixtures/stub.crt");
 
 const servers: Array<net.Server> = [];
 const sockets = new Set<net.Socket>();
@@ -20,13 +25,15 @@ afterEach(() => {
     }
 });
 
-async function listen(onSocket: (socket: net.Socket) => void) {
-    const server = net.createServer((socket) => {
+async function listen(onSocket: (socket: net.Socket) => void, certificate?: typeof stubCertificate) {
+    const onConnection = (socket: net.Socket) => {
         sockets.add(socket);
         socket.on("close", () => sockets.delete(socket));
         socket.on("error", () => socket.destroy());
         onSocket(socket);
-    });
+    };
+    const server =
+        certificate === undefined ? net.createServer(onConnection) : tls.createServer(certificate, onConnection);
     servers.push(server);
     await new Promise<void>((resolve) => {
         server.listen(0, "127.0.0.1", resolve);
@@ -110,6 +117,21 @@ async function startServer({
         });
     });
     return { port, commands };
+}
+
+function startProxy(port: number) {
+    return listen((socket) => {
+        socket.once("data", () => {
+            socket.write(Buffer.from([5, 0]));
+            socket.once("data", () => {
+                const target = net.connect(port, "127.0.0.1", () => {
+                    socket.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]));
+                    socket.pipe(target).pipe(socket);
+                });
+                target.on("error", () => socket.destroy());
+            });
+        });
+    });
 }
 
 type Settings = { timeout?: number; databaseQuery?: string; jsonPath?: string; expectedValue?: string };
@@ -205,7 +227,7 @@ describe("MongodbMonitorType with a fake server", () => {
         ["tls=true&TLSCAFILE=/missing/s3%63ret.pem", "the options of the connection string (ENOENT)"],
         ["tls=true&tlsCertificateKeyFile=/missing/s3cret.pem", "the options of the connection string (ENOENT)"],
         ["tls=true&secureProtocol=s3cret", "the options of the connection string (ERR_TLS_INVALID_PROTOCOL_METHOD)"],
-        ["proxyHost=s3cret.invalid", "Cannot connect through the proxy of the connection string ("],
+        ["proxyHost=s3cret.invalid", "Cannot connect to the server through the proxy ("],
     ])("shows no value of an option that keeps it from connecting: %s", async (query, reason) => {
         const { port } = await startServer();
         const message = await failure(`mongodb://127.0.0.1:${port}/shop?${query}`, { timeout: 1 });
@@ -216,9 +238,26 @@ describe("MongodbMonitorType with a fake server", () => {
     test.each([
         ["", "connect ECONNREFUSED 127.0.0.1:1"],
         ["localAddress=127.0.0.1", "connect ECONNREFUSED 127.0.0.1:1"],
-        ["proxyHost=127.0.0.1&proxyPort=1", "Cannot connect through the proxy of the connection string (ECONNREFUSED)"],
+        ["proxyHost=127.0.0.1&proxyPort=1", "Cannot connect to the server through the proxy (ECONNREFUSED)"],
     ])("shows why the server or the proxy cannot be reached: %s", async (query, reason) => {
         expect(await failure(`mongodb://127.0.0.1:1/shop?${query}`, { timeout: 1 })).toContain(reason);
+    });
+
+    test.each([
+        ["behind a proxy", "tlsAllowInvalidHostnames=true", "Cannot connect to the server through the proxy (", true],
+        [
+            "with another server name",
+            `servername=s3cret.test&tlsCAFile=${certificateFile}`,
+            "Cannot connect with the options of the connection string (ERR_TLS_CERT_ALTNAME_INVALID)",
+            false,
+        ],
+    ])("shows why the certificate of a server %s is refused", async (_case, options, reason, isProxied) => {
+        const port = await listen(() => {}, stubCertificate);
+        const proxy = isProxied ? `&proxyHost=127.0.0.1&proxyPort=${await startProxy(port)}` : "";
+        const message = await failure(`mongodb://127.0.0.1:${port}/shop?tls=true&${options}${proxy}`, { timeout: 1 });
+        expect(message).toContain(reason);
+        expect(message).toContain("CERT");
+        expect(message).not.toContain("s3cret");
     });
 
     test("counts the time to connect as a part of the timeout", async () => {
@@ -260,18 +299,7 @@ describe("MongodbMonitorType with a fake server", () => {
 
     test("connects through a SOCKS proxy", async () => {
         const { port, commands } = await startServer();
-        const proxy = await listen((socket) => {
-            socket.once("data", () => {
-                socket.write(Buffer.from([5, 0]));
-                socket.once("data", () => {
-                    const target = net.connect(port, "127.0.0.1", () => {
-                        socket.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]));
-                        socket.pipe(target).pipe(socket);
-                    });
-                    target.on("error", () => socket.destroy());
-                });
-            });
-        });
+        const proxy = await startProxy(port);
         // Nothing resolves this name, so only the proxy can reach the server.
         const address = `mongodb://db.invalid/shop?directConnection=true&proxyHost=127.0.0.1&proxyPort=${proxy}`;
         expect(await check(address)).toMatchObject({ status: UP });

@@ -108,7 +108,7 @@ async function connect(client: MongoClient) {
         }
         const suffix = code === undefined ? "" : ` (${code})`;
         if (cause instanceof MongoNetworkError && proxyHost !== undefined) {
-            throw new CheckError(`Cannot connect through the proxy of the connection string${suffix}`);
+            throw new CheckError(`Cannot connect to the server through the proxy${suffix}`);
         }
         // The runtime writes this name.
         const [, name] = /^The "options\.(\w+)" property must be /.exec(String(error?.message)) ?? [];
