@@ -7,7 +7,7 @@ export type OwnedTable = "docker_host" | "monitor" | "notification";
  * owner, as old databases may have, belongs to nobody, so it does not count.
  */
 export async function belongsToOtherAccount(
-    store: SQLiteStore,
+    store: Pick<SQLiteStore, "getCell">,
     table: OwnedTable,
     id: unknown,
     userID: unknown

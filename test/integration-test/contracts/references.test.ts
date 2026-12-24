@@ -162,18 +162,48 @@ test("a monitor cannot be saved with an ID that does not exist yet", async () =>
     expect(server.row("SELECT parent FROM monitor WHERE id = ?", own)).toEqual({ parent: null });
 });
 
-test("a monitor of an old database can be saved with its link to a deleted notification", async () => {
-    const id = await add(admin, push({}));
+test("a link of an old database to a deleted notification is not sent, and is removed when the monitor is saved", async () => {
+    const hook = number(record(await admin.request("addNotification", { name: "Hook", type: "webhook" }, null)).id);
+    const id = await add(admin, push({ notificationIDList: { [hook]: true } }));
     const deleted = 999;
     const database = new Database(server.databasePath, { strict: true });
     database.run("PRAGMA foreign_keys = OFF");
     database.run("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (?, ?)", [id, deleted]);
     database.close();
-    const { monitor } = record(await admin.request("getMonitor", id));
-    expect(monitor).toMatchObject({ notificationIDList: { [deleted]: true } });
+    const links = (monitorID: number) =>
+        server.query("SELECT notification_id FROM monitor_notification WHERE monitor_id = ?", monitorID);
+    const monitor = record(record(await admin.request("getMonitor", id)).monitor);
+    expect(monitor.notificationIDList).toEqual({ [hook]: true });
+
+    // A page that was loaded before still has it.
+    const old = { ...monitor, notificationIDList: { [hook]: true, [deleted]: true } };
+    expect(await admin.request("editMonitor", old)).toMatchObject({ ok: true });
+    expect(links(id)).toEqual([{ notification_id: hook }, { notification_id: deleted }]);
+
     expect(await admin.request("editMonitor", monitor)).toMatchObject({ ok: true });
+    expect(links(id)).toEqual([{ notification_id: hook }]);
+    expect(links(await add(admin, push({ notificationIDList: monitor.notificationIDList })))).toEqual(links(id));
     const unlinked = push({ notificationIDList: { [deleted]: true } });
     expect(await admin.request("add", unlinked)).toEqual(refused("notification not found"));
+});
+
+test("a monitor keeps its link to a notification without an owner when it is edited or cloned", async () => {
+    for (const owner of [null, 999]) {
+        const reply = record(await admin.request("addNotification", { name: "Ownerless", type: "webhook" }, null));
+        const notification = number(reply.id);
+        const id = await add(admin, push({ notificationIDList: { [notification]: true } }));
+        write("UPDATE notification SET user_id = ? WHERE id = ?", owner, notification);
+        const links = (monitorID: number) =>
+            server.query("SELECT notification_id FROM monitor_notification WHERE monitor_id = ?", monitorID);
+
+        const loaded = record(record(await admin.request("getMonitor", id)).monitor);
+        expect(loaded.notificationIDList).toEqual({ [notification]: true });
+        const selection = { notificationIDList: loaded.notificationIDList };
+        expect(await admin.request("editMonitor", push({ id, ...selection }))).toMatchObject({ ok: true });
+        expect(links(id)).toEqual([{ notification_id: notification }]);
+        const clone = await add(admin, push(selection));
+        expect(links(clone)).toEqual([{ notification_id: notification }]);
+    }
 });
 
 test("a stored monitor uses a Docker host unless the host belongs to another account", async () => {
