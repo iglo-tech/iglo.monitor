@@ -8,7 +8,7 @@ import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { createVersionChecker } from "@/server/check-version";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
-import { Settings } from "@/server/settings";
+import { makeSettings } from "@/../test/settings";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
@@ -51,8 +51,8 @@ test("turning authentication on disconnects the account's other clients, even if
         testMode: true,
     });
     cleanups.push(() => store.close());
-    const settings = new Settings(store);
-    cleanups.push(() => settings.stopCacheCleaner());
+    const settings = makeSettings(store);
+    cleanups.push(() => settings.dispose());
     await store.exec("INSERT INTO setting (key, value, type) VALUES ('disableAuth', 'true', 'general')");
 
     const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));

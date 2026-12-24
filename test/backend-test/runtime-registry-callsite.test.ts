@@ -16,7 +16,7 @@ import { NotificationProviderRegistry } from "@/server/notification-provider-reg
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { handleApiRequest } from "@/server/routers/api-router";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { Settings } from "@/server/settings";
+import { makeSettings } from "@/../test/settings";
 import { checkCertExpiryNotifications } from "@/server/tls-cert";
 import { UP } from "@/constants";
 
@@ -40,7 +40,7 @@ async function createRuntime(name, type = "owned") {
         type,
     ]);
     const heartbeatData = new HeartbeatDataPlane(store);
-    const settings = new Settings(store);
+    const settings = makeSettings(store);
     resources.push({ directory, settings, store });
     return { heartbeatData, settings, store };
 }
@@ -92,7 +92,7 @@ afterEach(async () => {
         mock.mockRestore();
     }
     for (const { directory, settings, store } of resources.splice(0)) {
-        settings.stopCacheCleaner();
+        await settings.dispose();
         await store.close();
         fs.rmSync(directory, { recursive: true, force: true });
     }

@@ -19,7 +19,7 @@ import { SQLiteStore } from "@/server/sqlite-store";
 import Monitor from "@/server/model/monitor";
 import { Notification } from "@/server/notification";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
-import { Settings } from "@/server/settings";
+import { makeSettings } from "@/../test/settings";
 import { handleApiRequest } from "@/server/routers/api-router";
 import { chartSocketHandler } from "@/server/socket-handlers/chart-socket-handler";
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
@@ -57,7 +57,7 @@ async function createRuntime(name, now = dayjs.utc("2026-08-07T12:00:00Z")) {
         [`${name}-monitor`]
     );
     const data = new HeartbeatDataPlane(store, { now: () => now });
-    const settings = new Settings(store);
+    const settings = makeSettings(store);
     const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));
     resources.push({ directory, settings, store });
     return { data, directory, server, settings, store };
@@ -83,7 +83,7 @@ afterEach(async () => {
     Monitor.isUnderMaintenance = originalIsUnderMaintenance;
     Notification.send = originalNotificationSend;
     for (const { directory, settings, store } of resources.splice(0)) {
-        settings.stopCacheCleaner();
+        await settings.dispose();
         await store.close();
         fs.rmSync(directory, { recursive: true, force: true });
     }
@@ -1311,8 +1311,8 @@ describe("heartbeat data plane", () => {
             ]);
             expect(sent.map((monitor) => Object.keys(monitor.notificationIDList))).toEqual([["1"], ["1"]]);
         } finally {
-            firstSettings.stopCacheCleaner();
-            secondSettings.stopCacheCleaner();
+            await firstSettings.dispose();
+            await secondSettings.dispose();
         }
     });
 
