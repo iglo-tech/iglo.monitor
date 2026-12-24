@@ -13,7 +13,7 @@ interface ScheduledMaintenance {
     getTimezone(server: MaintenanceServer): Promise<string>;
     run(
         runtime: RepositoryRuntime,
-        server: MaintenanceServer,
+        server: Pick<MaintenanceServer, "getTimezone" | "sendMaintenanceListByUserID">,
         throwError: boolean,
         recovery: boolean
     ): Promise<boolean>;
@@ -51,14 +51,26 @@ export async function queueMaintenanceOperation<Result>(
     }
 }
 
-/** Starts a stored maintenance, and stores the start of a window that is already open. */
+/**
+ * Starts a stored maintenance again, and stores the start of a window that is already open. The start stops the jobs
+ * first. If it could not read the timezone after that, an open window would have no end, so the caller reads it before.
+ */
 async function startMaintenance(
     runtime: RepositoryRuntime,
     server: MaintenanceServer,
     id: number,
-    maintenance: Pick<ScheduledMaintenance, "run" | "last_start_date">
+    maintenance: Pick<ScheduledMaintenance, "run" | "last_start_date">,
+    timezone: string
 ) {
-    if (await maintenance.run(runtime, server, false, true)) {
+    let isStarting = true;
+    // The jobs keep this object, and they need the timezone of the moment when they run.
+    const startServer = {
+        getTimezone: async () => (isStarting ? timezone : server.getTimezone()),
+        sendMaintenanceListByUserID: (userID: number) => server.sendMaintenanceListByUserID(userID),
+    };
+    const isStartRecorded = await maintenance.run(runtime, startServer, false, true);
+    isStarting = false;
+    if (isStartRecorded) {
         const { last_start_date } = maintenance;
         await runtime.runPromise(
             MaintenanceRepository.use((maintenances) => maintenances.saveStart(id, { last_start_date }))
@@ -74,15 +86,14 @@ export async function releaseMaintenance(
     runtime: RepositoryRuntime,
     server: MaintenanceServer,
     id: number,
-    maintenance: Pick<ScheduledMaintenance, "getTimezone" | "run" | "last_start_date"> & { release(): boolean }
+    maintenance: Pick<ScheduledMaintenance, "modelMeta" | "run" | "last_start_date"> & { release(): boolean }
 ) {
-    if (!maintenance.release()) {
+    const { timezone } = maintenance.modelMeta;
+    if (!maintenance.release() || timezone === undefined) {
         return;
     }
     try {
-        // A start stops the jobs first, so the timezone has to be readable before that.
-        await maintenance.getTimezone(server);
-        await startMaintenance(runtime, server, id, maintenance);
+        await startMaintenance(runtime, server, id, maintenance, timezone);
     } catch (error) {
         log.error("maintenance", `Could not start maintenance ${id} again: ${readableError(error).message}`);
     }
@@ -103,11 +114,15 @@ export async function rescheduleMaintenance(
         await queueMaintenanceOperation(server, id, async () => {
             // An earlier operation may have replaced, paused or deleted it.
             const maintenance = server.maintenanceList[id];
-            if (!maintenance?.active || (await maintenance.getTimezone(server)) === maintenance.modelMeta.timezone) {
+            if (!maintenance?.active) {
+                return;
+            }
+            const timezone = await maintenance.getTimezone(server);
+            if (timezone === maintenance.modelMeta.timezone) {
                 return;
             }
             owner = maintenance.user_id;
-            await startMaintenance(runtime, server, id, maintenance);
+            await startMaintenance(runtime, server, id, maintenance, timezone);
         });
     } catch (error) {
         log.error("maintenance", `Could not reschedule maintenance ${id}: ${readableError(error).message}`);

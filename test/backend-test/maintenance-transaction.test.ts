@@ -575,6 +575,8 @@ const refuseStart = () =>
         BEGIN SELECT RAISE(ABORT, 'refused'); END`);
 const status = () => maintenances()[0].getStatus(server);
 
+const jobOf = (model: Maintenance) => ({ job: model.modelMeta.job });
+
 describe("a job that is due before its maintenance is stored", () => {
     const evening = {
         ...maintenance,
@@ -609,18 +611,87 @@ describe("a job that is due before its maintenance is stored", () => {
         expect(maintenances()).toEqual([]);
     });
 
-    test("leaves the schedule of a new maintenance in place if the timezone cannot be read", async () => {
+    /** The second start of the maintenance waits after it has stopped the jobs. */
+    const addSlowly = async (change: () => Promise<void>) => {
         setSystemTime(new Date(beforeStart));
-        const readTimezone = spyOn(Maintenance.prototype, "getTimezone");
+        await settings.set("serverTimezone", "UTC", "general");
+        const stopped = Promise.withResolvers<void>();
+        const readable = Promise.withResolvers<void>();
+        let isStored = false;
+        const { getTimezone } = Maintenance.prototype;
+        using _reads = spyOn(Maintenance.prototype, "getTimezone").mockImplementation(async function wait(
+            this: Maintenance,
+            ...args
+        ) {
+            if (isStored) {
+                isStored = false;
+                stopped.resolve();
+                await readable.promise;
+            }
+            return String(await getTimezone.call(this, ...args));
+        });
+        await passDuring("add", () => {
+            isStored = true;
+        });
+        const added = request("addMaintenance", { ...evening, timezoneOption: "SAME_AS_SERVER" });
+        expect(await answer(stopped.promise)).toBeUndefined();
+        const [model] = maintenances();
+        expect(model.modelMeta.job).toBeUndefined();
+        const run = spyOn(model, "run");
+        const changed = change();
+        await Bun.sleep(20);
+        expect(run).not.toHaveBeenCalled();
+        expect(maintenances()).toEqual([model]);
+        readable.resolve();
+        expect(await added).toMatchObject({ ok: true });
+        await changed;
+        return model;
+    };
+
+    describe("of a new one, which starts again after the write", () => {
+        test("leaves no job behind when it is deleted meanwhile", async () => {
+            const model = await addSlowly(async () => {
+                expect(await act("deleteMaintenance")).toMatchObject({ ok: true });
+            });
+            expect(maintenances()).toEqual([]);
+            expect(jobOf(model)).toEqual({ job: undefined });
+        });
+
+        test("leaves no old job behind when it is edited meanwhile", async () => {
+            const model = await addSlowly(async () => {
+                const edited = { ...evening, id: 1, title: "Edited" };
+                expect(await request("editMaintenance", edited)).toMatchObject({ ok: true });
+            });
+            expect(maintenances()).toMatchObject([{ title: "Edited" }]);
+            expect(jobOf(model)).toEqual({ job: undefined });
+            expect(await status()).toBe("under-maintenance");
+        });
+
+        test("follows a timezone that changes meanwhile", async () => {
+            const model = await addSlowly(() => server.setTimezone("Asia/Kolkata"));
+            expect(maintenances()).toEqual([model]);
+            expect(await status()).toBe("scheduled");
+            // 22:00 in Kolkata
+            expect(await nextSlots()).toEqual(["2027-01-20T16:30:00.000Z"]);
+        });
+    });
+
+    test.each([
+        ["start", beforeStart, "under-maintenance"],
+        ["end", beforeEnd, "scheduled"],
+    ])("reaches the %s of a window without reading the timezone again", async (_name, now, after) => {
+        setSystemTime(new Date(now));
+        await settings.set("serverTimezone", "UTC", "general");
+        const readTimezone = spyOn(server, "getTimezone");
         const write = await passDuring("add", () => {
             readTimezone.mockRejectedValue(new Error("unreadable"));
         });
-        const reply = await request("addMaintenance", evening);
+        const reply = await request("addMaintenance", { ...evening, timezoneOption: "SAME_AS_SERVER" });
         readTimezone.mockRestore();
         expect(write).toHaveBeenCalled();
         expect(reply).toMatchObject({ ok: true, maintenanceID: 1 });
-        expect(maintenances()).toHaveLength(1);
-        expect(await nextSlots()).toHaveLength(1);
+        expect(await status()).toBe(after);
+        expect(maintenances()[0].modelMeta.job).toBeDefined();
     });
 
     describe.each([
@@ -707,6 +778,36 @@ test("a new maintenance stays if the timezone cannot be read after it is stored"
     expect(maintenances()).toHaveLength(1);
     expect(await maintenances()[0].getStatus(server)).toBe("under-maintenance");
     expect(await act("deleteMaintenance")).toMatchObject({ ok: true });
+});
+
+test("a window whose end cannot be found does not open", async () => {
+    setSystemTime(new Date("2027-01-19T21:00:00Z"));
+    await settings.set("serverTimezone", "UTC", "general");
+    const evening = { ...maintenance, strategy: "recurring-weekday", timeRange: [time(22), time(23)] };
+    await request("addMaintenance", evening);
+    setSystemTime(new Date("2027-01-19T22:00:00Z"));
+    const readTimezone = spyOn(server, "getTimezone")
+        .mockResolvedValueOnce("UTC")
+        .mockRejectedValue(new Error("unreadable"));
+    const opened = maintenances()[0].modelMeta.job?.trigger();
+    expect(await opened?.catch(String)).toContain("unreadable");
+    readTimezone.mockRestore();
+    expect(await status()).toBe("scheduled");
+});
+
+test("a new timezone that can be read only once still starts a maintenance again", async () => {
+    // 22:30 in Tokyo and 19:00 in Kolkata
+    setSystemTime(new Date("2027-01-19T13:30:00Z"));
+    const evening = { ...maintenance, strategy: "recurring-weekday", timeRange: [time(22), time(23)] };
+    await request("addMaintenance", evening);
+    expect(await status()).toBe("under-maintenance");
+    const readTimezone = spyOn(server, "getTimezone")
+        .mockResolvedValueOnce("Asia/Kolkata")
+        .mockRejectedValue(new Error("unreadable"));
+    expect(await answer(server.applyTimezoneChange())).toEqual(new Set([1]));
+    readTimezone.mockRestore();
+    expect(await status()).toBe("scheduled");
+    expect(maintenances()[0].modelMeta.job).toBeDefined();
 });
 
 test("a start stored as a number does not hide the window that a resume finds", async () => {

@@ -22,7 +22,13 @@ class Maintenance extends SQLiteModel {
     declare user_id: number;
     declare active: boolean | number;
     declare last_start_date: string | null;
-    declare modelMeta: { timezone?: string; startError?: string; isHeld?: boolean; hasMissedTick?: boolean };
+    declare modelMeta: {
+        job?: Cron;
+        timezone?: string;
+        startError?: string;
+        isHeld?: boolean;
+        hasMissedTick?: boolean;
+    };
 
     constructor() {
         super();
@@ -585,13 +591,14 @@ class Maintenance extends SQLiteModel {
 
                     log.info("maintenance", "Maintenance id: " + this.id + " is under maintenance now");
 
-                    this.modelMeta.status = "under-maintenance";
-                    clearTimeout(this.modelMeta.durationTimeout);
-
                     let duration = await this.inferDuration(server, customDuration);
                     if (!this.active || this.modelMeta.generation !== generation) {
                         return;
                     }
+
+                    // Nothing may wait or fail between the status and the timer that ends it.
+                    this.modelMeta.status = "under-maintenance";
+                    clearTimeout(this.modelMeta.durationTimeout);
 
                     if (persist) {
                         this.last_start_date = dayjs().utc().format(SQL_DATETIME_FORMAT);

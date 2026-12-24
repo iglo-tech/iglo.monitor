@@ -118,7 +118,8 @@ async function addMaintenance(
     }
     maintenance.id = id;
     server.maintenanceList[id] = maintenance;
-    await releaseMaintenance(runtime, server, id, maintenance);
+    // From here on, other requests can change it. They have to wait for the release.
+    await queueMaintenanceOperation(server, id, () => releaseMaintenance(runtime, server, id, maintenance));
     // The timezone of the server may have changed after the start read it.
     await rescheduleMaintenance(runtime, server, id);
     return id;
