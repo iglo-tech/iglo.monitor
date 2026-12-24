@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { Cron } from "croner";
@@ -29,7 +30,7 @@ describe("maintenance validation and timer lifecycle", () => {
     beforeEach(() => {
         runtimeStore = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         runtimeSettings = new Settings(runtimeStore);
-        runtimeServer = new IgloMonitorServer(runtimeStore, runtimeSettings);
+        runtimeServer = new IgloMonitorServer(runtimeStore, runtimeSettings, defaultAppConfig, unusedDataPaths);
         originals = {
             begin: runtimeStore.begin,
             saveModel: runtimeStore.saveModel,

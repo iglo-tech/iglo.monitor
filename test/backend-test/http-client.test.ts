@@ -345,6 +345,22 @@ describe("fetch HTTP client", () => {
         });
     });
 
+    test.each(["multipart/form-data", "application/x-www-form-urlencoded", "text/plain"])(
+        "refuses an object as %s, and sends nothing",
+        async (contentType) => {
+            let requests = 0;
+            using target = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(String(++requests)) });
+            const sent = httpClient.post(
+                target.url.href,
+                { hello: "world" },
+                { headers: { "Content-Type": contentType } }
+            );
+
+            await expect(sent).rejects.toMatchObject({ code: "ERR_UNSUPPORTED_REQUEST_BODY" });
+            expect(requests).toBe(0);
+        }
+    );
+
     test("accepts configured status ranges and rejects the same status otherwise", async () => {
         const accepted = await httpClient.request({
             url: `${baseUrl}/teapot`,

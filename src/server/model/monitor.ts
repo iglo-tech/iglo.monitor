@@ -36,7 +36,6 @@ import { flipStatus } from "@/util/status";
 import { getTotalClientInRoom } from "@/server/client-room";
 import { SQLiteModel } from "@/server/sqlite-model";
 import { Notification } from "@/server/notification";
-import { demoMode } from "@/server/config";
 import { belongsToOtherAccount } from "@/server/account-ownership";
 import {
     CheckError,
@@ -50,7 +49,6 @@ import { DockerHost } from "@/server/docker";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
 import { version } from "@/package-meta";
-import { writeErrorLog } from "@/server/error-log";
 
 // Timer and wall-clock rounding can put a scheduled heartbeat just before its deadline.
 const RESEND_SCHEDULER_TOLERANCE_MS = 100;
@@ -449,7 +447,7 @@ class Monitor extends SQLiteModel {
                 beatInterval = 1;
             }
 
-            if (demoMode) {
+            if (server.config.demoMode) {
                 if (beatInterval < 20) {
                     console.log("beat interval too low, reset to 20s");
                     beatInterval = 20;
@@ -571,7 +569,11 @@ class Monitor extends SQLiteModel {
                         options.baseURL = DockerHost.patchDockerURL(dockerHost.docker_daemon);
                         options.tls = {
                             ...options.tls,
-                            ...(await DockerHost.getHttpsAgentOptions(dockerHost.docker_type, options.baseURL)),
+                            ...(await DockerHost.getHttpsAgentOptions(
+                                dockerHost.docker_type,
+                                options.baseURL,
+                                server.dataPaths.dockerTlsDir
+                            )),
                         };
                         // Bun fetch cannot enable SSL_OP_LEGACY_SERVER_CONNECT for older Docker daemons.
                         log.debug(
@@ -946,7 +948,7 @@ class Monitor extends SQLiteModel {
                         return;
                     }
                     console.trace(e);
-                    writeErrorLog(e, false);
+                    server.recordError(e);
                     log.error("monitor", "Please report to https://github.com/iglo-tech/iglo.monitor/issues");
 
                     if (!isStale()) {
@@ -1220,7 +1222,7 @@ class Monitor extends SQLiteModel {
             const supportInfo = await DomainExpiry.checkSupport(monitor, settings);
             const domain = await DomainExpiry.findByDomainNameOrCreate(supportInfo.domain, store);
             if (domain?.expiry) {
-                io.to(userID).emit("domainInfo", monitorID, domain.daysRemaining, new Date(domain.expiry));
+                io.to(userID).emit("domainInfo", monitorID, domain.daysRemaining, dayjs.utc(domain.expiry).toDate());
             }
         } catch (e) {}
     }

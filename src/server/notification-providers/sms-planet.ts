@@ -18,16 +18,19 @@ class SMSPlanet extends NotificationProvider {
             let config = {
                 headers: {
                     Authorization: "Bearer " + notification.smsplanetApiToken,
-                    "content-type": "multipart/form-data",
                 },
             };
             config = this.getAxiosConfigWithProxy(config);
 
-            let data = {
+            const data = new URLSearchParams({
                 from: notification.smsplanetSenderName,
-                to: notification.smsplanetPhoneNumbers,
                 msg: msg.replace(/🔴/, "❌"),
-            };
+            });
+            for (const number of notification.smsplanetPhoneNumbers.split(/[,;\n]/)) {
+                if (number.trim()) {
+                    data.append("to", number.trim());
+                }
+            }
 
             let response = await httpClient.post(url, data, config);
             if (!response.data?.messageId) {

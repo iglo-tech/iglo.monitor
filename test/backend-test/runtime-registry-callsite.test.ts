@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import dayjs from "dayjs";
 import timezone from "@/modules/dayjs/plugin/timezone";
@@ -45,7 +46,7 @@ async function createRuntime(name, type = "owned") {
 }
 
 function createServer(owner, store, settings, monitorInstances = [], sends = []) {
-    const server = new IgloMonitorServer(store, settings);
+    const server = new IgloMonitorServer(store, settings, defaultAppConfig, unusedDataPaths);
     server.monitorRuntimeRegistry = new MonitorRuntimeRegistry(server, {
         owned: {
             load: async () => {

@@ -5,8 +5,10 @@ import utc from "dayjs/plugin/utc";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { defaultAppConfig } from "@/../test/app-config";
 import type Maintenance from "@/server/model/maintenance";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import { dataPathsIn } from "@/server/services/data-directory";
 import { Settings } from "@/server/settings";
 import { maintenanceSocketHandler } from "@/server/socket-handlers/maintenance-socket-handler";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
@@ -43,9 +45,7 @@ beforeEach(async () => {
     await store.exec("INSERT INTO user (id, username, password, active) VALUES (1, 'owner', 'hash', 1)");
     await store.exec("INSERT INTO setting (key, value) VALUES ('serverTimezone', '\"Asia/Tokyo\"')");
     settings = new Settings(store);
-    server = new IgloMonitorServer(store, settings);
-    // A TZ in the environment of the tests would replace the setting.
-    Object.assign(server, { environmentTimezone: undefined });
+    server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));
     publishedTo = [];
     server.sendMaintenanceList = async ({ userID }: Pick<Socket, "userID">) => {
         publishedTo.push(userID);

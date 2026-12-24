@@ -1,22 +1,92 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import path from "node:path";
+
+const script = path.join(import.meta.dirname, "app-lifecycle-process.ts");
+
+/** Sends each signal as soon as its text is printed, and returns the exit code with the output. */
+async function run(phase: string, disposal: string, signals: Array<[string, NodeJS.Signals]>) {
+    const child = Bun.spawn([process.execPath, script, phase, disposal], { stdout: "pipe", stderr: "inherit" });
+    const waiting = signals.slice();
+    let text = "";
+    for await (const chunk of child.stdout.pipeThrough(new TextDecoderStream())) {
+        text += chunk;
+        const [next] = waiting;
+        if (next && text.includes(next[0])) {
+            waiting.shift();
+            child.kill(next[1]);
+        }
+    }
+    return { code: await child.exited, text };
+}
+
+describe.each(["starting", "listening"])("a signal while %s", (phase) => {
+    test.concurrent.each([
+        ["SIGTERM", "quick"],
+        ["SIGINT", "quick"],
+        ["SIGTERM", "slow"],
+    ] as const)(
+        "%s with a %s disposal exits with 0 after it",
+        async (signal, disposal) => {
+            const { code, text } = await run(phase, disposal, [["ready", signal]]);
+
+            expect(code).toBe(0);
+            expect(text).toContain(`Called signal: ${signal}`);
+            expect(text.match(/dispos(ing|ed)/g)).toEqual(["disposing", "disposed"]);
+        },
+        20_000
+    );
+
+    test.concurrent("a failing disposal exits with 1", async () => {
+        const { code } = await run(phase, "failing", [["ready", "SIGTERM"]]);
+
+        expect(code).toBe(1);
+    }, 20_000);
+
+    test.concurrent.each([
+        ["SIGTERM", "SIGINT", 130],
+        ["SIGINT", "SIGTERM", 143],
+        ["SIGTERM", "SIGTERM", 143],
+    ] as const)(
+        "%s and then %s exits at once with %p",
+        async (first, second, expected) => {
+            const { code, text } = await run(phase, "slow", [
+                ["ready", first],
+                ["disposing", second],
+            ]);
+
+            expect(code).toBe(expected);
+            expect(text.match(/dispos(ing|ed)/g)).toEqual(["disposing"]);
+        },
+        20_000
+    );
+});
 
 /** Runs the lifecycle in its own process, because it owns the signal handlers and the exit code. */
-async function runLifecycle(phases: Partial<Record<"start" | "afterStart" | "stop" | "layer", string>>) {
+async function runLifecycle(
+    phases: Partial<Record<"start" | "afterStart" | "stop" | "layer", string>>,
+    env: Record<string, string> = {}
+) {
     const script = `
         import * as Effect from "effect/Effect";
         import * as Layer from "effect/Layer";
         import * as ManagedRuntime from "effect/ManagedRuntime";
         import { runApp } from "@/server/app-lifecycle";
+        import { ListenerTlsError } from "@/server/listener-tls";
+        import { ErrorLog } from "@/server/services/error-log";
+        const errorLog = Layer.succeed(ErrorLog, { append: () => Effect.void, record: () => Effect.void });
         const stopSoon = () => setTimeout(() => process.kill(process.pid, "SIGTERM"), 50);
-        runApp({
-            runtime: ManagedRuntime.make(${phases.layer ?? "Layer.empty"}),
+        runApp(ManagedRuntime.make(${phases.layer ?? "Layer.empty"}), Promise.resolve({
             start: async () => { ${phases.start ?? ""} },
             afterStart: async () => { ${phases.afterStart ?? "stopSoon();"} },
             stop: async () => { console.log("stopped"); ${phases.stop ?? ""} },
             reportError: (error) => console.error("reported", error),
-        });
+        }));
     `;
-    const child = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+    const child = Bun.spawn([process.execPath, "-e", script], {
+        env: { ...process.env, FORCE_COLOR: undefined, NO_COLOR: undefined, ...env },
+        stdout: "pipe",
+        stderr: "pipe",
+    });
     const [output, errors, code] = await Promise.all([
         new Response(child.stdout).text(),
         new Response(child.stderr).text(),
@@ -68,3 +138,22 @@ test.concurrent("a failed start and a failed shutdown are both logged", async ()
     expect(summary).toContain("port in use");
     expect(summary).toContain("database is locked");
 }, 20_000);
+
+test.concurrent.each(["", "error_server"])(
+    "a configuration failure is printed once, also when the shutdown fails, with %p hidden",
+    async (hideLog) => {
+        const { code, errors } = await runLifecycle(
+            {
+                layer: "errorLog",
+                start: 'throw new ListenerTlsError({ message: "no certificate" });',
+                stop: fail("database is locked"),
+            },
+            { IGLO_MONITOR_HIDE_LOG: hideLog }
+        );
+
+        expect(code).toBe(1);
+        expect(errors.match(/no certificate/g)).toHaveLength(1);
+        expect(errors.includes("database is locked")).toBe(hideLog === "");
+    },
+    20_000
+);

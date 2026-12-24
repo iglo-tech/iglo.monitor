@@ -18,7 +18,6 @@ const json =
  * A name with a suffix after `/` is a second configuration of the same provider.
  */
 const recorded = {
-    // Bug #244: the monitor has no name in the down alert, and the up alert is not sent.
     AlertNow: { config: { alertNowWebhookURL: "https://alertnow.test/hook" } },
     AliyunSMS: {
         config: {
@@ -35,7 +34,6 @@ const recorded = {
         config: { apiVersion: "v2", barkEndpoint: "https://bark.test/key", barkGroup: "group", barkSound: "bell" },
     },
     "Bark/v1": { config: { apiVersion: "v1", barkEndpoint: "https://bark.test/key", barkGroup: "group" } },
-    // Bug #244: the colours of up and down are swapped.
     Bitrix24: { config: { bitrix24WebhookURL: "https://bitrix.test/rest", bitrix24UserID: "7" } },
     Brevo: {
         config: {
@@ -61,7 +59,6 @@ const recorded = {
         },
         answer: () => new Response("OK: 1"),
     },
-    // Bug #244: the text does not mention anybody.
     DingDing: {
         config: {
             webHookUrl: "https://dingding.test/send?access_token=token",
@@ -75,7 +72,6 @@ const recorded = {
     Feishu: { config: { feishuWebHookUrl: "https://feishu.test/hook" } },
     FlashDuty: { config: { flashdutyIntegrationKey: "key", flashdutySeverity: "Warning" } },
     FreeMobile: { config: { freemobileUser: "user", freemobilePass: "pass" } },
-    // Bug #243: the body is "[object Object]".
     GoAlert: { config: { goAlertBaseURL: "https://goalert.test", goAlertToken: "token" } },
     GoogleChat: { config: { googleChatWebhookURL: "https://googlechat.test/hook" } },
     GoogleSheets: { config: { googleSheetsWebhookUrl: "https://sheets.test/hook" } },
@@ -158,7 +154,6 @@ const recorded = {
     },
     ServerChan: { config: { serverChanSendKey: "key" } },
     SevenIO: { config: { sevenioApiKey: "key", sevenioReceiver: "100", sevenioSender: "sender" } },
-    // Bug #244: the external ID is the same for every monitor.
     SIGNL4: { config: { webhookURL: "https://signl4.test/hook" } },
     SMSEagle: {
         config: {
@@ -185,14 +180,12 @@ const recorded = {
         },
         answer: () => new Response("OK"),
     },
-    // Bug #244: the gateway is "undefined".
-    SMSManager: { config: { smsmanagerApiKey: "key", numbers: "100", messageType: "economy" } },
+    SMSManager: { config: { smsmanagerApiKey: "key", numbers: "+100;200", messageType: "economy" } },
     SMSPartner: {
         config: { smspartnerApikey: "key", smspartnerPhoneNumber: "100", smspartnerSenderName: "sender" },
     },
-    // Bug #243: the body is "[object Object]".
     SMSPlanet: {
-        config: { smsplanetApiToken: "token", smsplanetPhoneNumbers: "100", smsplanetSenderName: "sender" },
+        config: { smsplanetApiToken: "token", smsplanetPhoneNumbers: "+48100, 200", smsplanetSenderName: "sender" },
         answer: json({ messageId: 1 }),
     },
     Splunk: {
@@ -290,7 +283,6 @@ const recorded = {
             evolutionRecipient: "100",
         },
     },
-    // Bug #242: the times are off by the offset of the server, which runs in Asia/Tokyo here.
     fluxer: { config: { fluxerWebhookUrl: "https://fluxer.test/hook", fluxerUsername: "Monitor" } },
     gorush: {
         config: {
@@ -432,7 +424,6 @@ const recorded = {
         },
         answer: json({ id: 1 }),
     },
-    // Bug #239: a failed request counts as delivered. See "a refused request" in providers.test.ts.
     smsir: { config: { smsirApiKey: "key", smsirNumber: "09123456789", smsirTemplate: "42" } },
     squadcast: { config: { squadcastWebhookURL: "https://squadcast.test/hook" } },
     stackfield: { config: { stackfieldwebhookURL: "https://stackfield.test/hook" } },

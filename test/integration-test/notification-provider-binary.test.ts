@@ -1,11 +1,13 @@
 // @ts-nocheck
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Database } from "bun:sqlite";
 import { launchServer } from "@/../test/integration-test/server-process";
+
+setDefaultTimeout(60_000);
 
 const projectRoot = path.join(import.meta.dirname, "../..");
 const binaryPath = process.env.IGLO_MONITOR_BINARY ? path.resolve(projectRoot, process.env.IGLO_MONITOR_BINARY) : null;

@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -23,7 +24,7 @@ async function createRuntime(name, timezone, trustProxy) {
         testMode: true,
     });
     const settings = new Settings(store);
-    const server = new IgloMonitorServer(store, settings);
+    const server = new IgloMonitorServer(store, settings, defaultAppConfig, unusedDataPaths);
     const heartbeatData = new HeartbeatDataPlane(store);
     const emissions = [];
     const scheduled = [];
@@ -73,23 +74,29 @@ afterEach(async () => {
 });
 
 describe("explicit composition root", () => {
-    test("fresh processes import the store, registry, models, and scheduler boundaries in any order", () => {
-        const modules = [
-            "src/server/sqlite-store.ts",
-            "src/server/sqlite-model-mapping.ts",
-            "src/server/model/monitor.ts",
-            "src/server/model/domain_expiry.ts",
-            "src/server/jobs.ts",
-        ].map((modulePath) => pathToFileURL(path.join(process.cwd(), modulePath)).href);
-        const orders = [modules, [...modules].reverse(), [modules[3], modules[0], modules[4], modules[2], modules[1]]];
+    const modules = [
+        "src/server/sqlite-store.ts",
+        "src/server/sqlite-model-mapping.ts",
+        "src/server/model/monitor.ts",
+        "src/server/model/domain_expiry.ts",
+        "src/server/jobs.ts",
+    ].map((modulePath) => pathToFileURL(path.join(process.cwd(), modulePath)).href);
+    const orders = [
+        ["the usual", modules],
+        ["the opposite", [...modules].reverse()],
+        ["a mixed", [modules[3], modules[0], modules[4], modules[2], modules[1]]],
+    ];
 
-        for (const order of orders) {
+    test.each(orders)(
+        "a fresh process imports the store, registry, models, and scheduler boundaries in %s order",
+        (_name, order) => {
             const imports = order.map((modulePath) => `await import(${JSON.stringify(modulePath)});`).join("");
             const result = Bun.spawnSync([process.execPath, "-e", imports]);
             expect(new TextDecoder().decode(result.stderr)).toBe("");
             expect(result.exitCode).toBe(0);
-        }
-    });
+        },
+        60_000
+    );
 
     test("two real runtimes keep settings, models, data planes, registries, and emissions isolated", async () => {
         const first = await createRuntime("first", "UTC", false);

@@ -56,6 +56,15 @@ class Webhook extends NotificationProvider {
                 }
             }
 
+            // The HTTP client serializes an object only for its own content type.
+            const isJson = !["form-data", "custom"].includes(notification.webhookContentType);
+            const hasContentType = Object.entries(config.headers).some(
+                ([name, value]) => name.toLowerCase() === "content-type" && String(value).trim()
+            );
+            if (isJson && hasContentType) {
+                data = JSON.stringify(data);
+            }
+
             config = this.getAxiosConfigWithProxy(config);
 
             if (httpMethod === "get") {

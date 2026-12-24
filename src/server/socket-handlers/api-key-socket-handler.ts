@@ -17,6 +17,14 @@ type APIKeySocket = {
     on(event: string, listener: (...args: Array<never>) => Promise<void>): void;
 };
 
+/** Refuses a key that is missing or of another account, and corrects the list of the client that asked. */
+async function checkKeyOwner(store, io, keyID: number, userID: number | null) {
+    if (!(await store.getCell("SELECT 1 FROM api_key WHERE id = ? AND user_id = ?", [keyID, userID]))) {
+        await sendAPIKeyList(store, io, { userID });
+        throw new Error("You do not own this API key.");
+    }
+}
+
 export const apiKeySocketHandler = (socket: APIKeySocket, store, io) => {
     // Add a new api key
     socket.on("addAPIKey", async (key, callback) => {
@@ -78,6 +86,7 @@ export const apiKeySocketHandler = (socket: APIKeySocket, store, io) => {
             checkLogin(socket);
             const { userID } = socket;
 
+            await checkKeyOwner(store, io, keyID, userID);
             log.debug("apikeys", `Deleted API Key: ${keyID} User ID: ${userID}`);
 
             await store.exec("DELETE FROM api_key WHERE id = ? AND user_id = ? ", [keyID, userID]);
@@ -102,6 +111,7 @@ export const apiKeySocketHandler = (socket: APIKeySocket, store, io) => {
             checkLogin(socket);
             const { userID } = socket;
 
+            await checkKeyOwner(store, io, keyID, userID);
             log.debug("apikeys", `Disabled Key: ${keyID} User ID: ${userID}`);
 
             await store.exec("UPDATE api_key SET active = 0 WHERE id = ? AND user_id = ? ", [keyID, userID]);
@@ -126,6 +136,7 @@ export const apiKeySocketHandler = (socket: APIKeySocket, store, io) => {
             checkLogin(socket);
             const { userID } = socket;
 
+            await checkKeyOwner(store, io, keyID, userID);
             log.debug("apikeys", `Enabled Key: ${keyID} User ID: ${userID}`);
 
             await store.exec("UPDATE api_key SET active = 1 WHERE id = ? AND user_id = ? ", [keyID, userID]);

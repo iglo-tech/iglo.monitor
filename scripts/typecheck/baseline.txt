@@ -122,23 +122,21 @@ src/db/schema/column-metadata.ts	0	nocheck
 src/db/schema/expected-schema.ts	0	nocheck
 src/db/schema/gamedig-v4-to-v5-map.ts	0	nocheck
 src/db/schema/sql-utils.ts	0	nocheck
-src/db/schema/upgrades/001-upstream-baseline.ts	5
 src/i18n.ts	0	nocheck
 src/layouts/Layout.vue	50
 src/main.ts	0	nocheck
 src/mixins/appStore.ts	0	nocheck
 src/notification-provider-metadata.ts	0	nocheck
 src/pages/Dashboard.vue	1
-src/pages/DashboardHome.vue	31
+src/pages/DashboardHome.vue	30
 src/pages/Details.vue	79
 src/pages/EditMaintenance.vue	79
-src/pages/EditMonitor.vue	565
+src/pages/EditMonitor.vue	553
 src/pages/ManageMaintenance.vue	18
 src/pages/Settings.vue	33
 src/pages/Setup.vue	8
 src/router.ts	0	nocheck
 src/server/2fa.ts	0	nocheck
-src/server/args.ts	0	nocheck
 src/server/auth.ts	0	nocheck
 src/server/bun-http-server.ts	0	nocheck
 src/server/bun-response.ts	0	nocheck
@@ -146,11 +144,9 @@ src/server/bun-websocket-server.ts	0	nocheck
 src/server/check-version.ts	0	nocheck
 src/server/client-room.ts	2
 src/server/client.ts	0	nocheck
-src/server/config.ts	0	nocheck
 src/server/database.ts	0	nocheck
 src/server/docker.ts	0	nocheck
 src/server/encoding.ts	0	nocheck
-src/server/error-log.ts	0	nocheck
 src/server/hash.ts	2
 src/server/heartbeat-data-plane.ts	0	nocheck
 src/server/http-utils.ts	0	nocheck

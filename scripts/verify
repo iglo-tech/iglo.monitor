@@ -213,7 +213,7 @@ binary="$root/dist/verify/iglo.monitor"
 binary_tests() {
     binary_status=0
     CI=true IGLO_MONITOR_BINARY="$binary" "$bun" run test:notification-provider-binary || binary_status=1
-    CI=true IGLO_MONITOR_BINARY="$binary" "$bun" test ./test/integration-test/server-shutdown.test.ts ./test/integration-test/https-listener.test.ts || binary_status=1
+    CI=true IGLO_MONITOR_BINARY="$binary" "$bun" test --parallel ./test/integration-test/server-shutdown.test.ts ./test/integration-test/failed-start.test.ts ./test/integration-test/https-listener.test.ts ./test/integration-test/configuration.test.ts || binary_status=1
     CI=true IGLO_MONITOR_BINARY="$binary" "$bun" run test:auth-security-binary "$timing_ignore" || binary_status=1
     IGLO_MONITOR_BINARY="$binary" "$bun" run test:contracts-binary || binary_status=1
     return "$binary_status"

@@ -279,29 +279,47 @@ describe("monitor provider timeout cleanup", () => {
         const fixture = await createHangingUdpServer();
         try {
             await captureRealSnmpSession(async (created) => {
-                const monitor = new Monitor();
-                Object.assign(monitor, snmpMonitor({ port: fixture.port, maxretries: 1000 }));
-                const check = new SNMPMonitorType().check(monitor, {});
+                // The deadline runs on the fake clock, so it cannot pass before the request arrives.
+                jest.useFakeTimers();
                 let settlements = 0;
-                const result = check.then(
-                    () => {
-                        settlements++;
-                    },
-                    (error) => {
-                        settlements++;
-                        return error;
-                    }
-                );
-                monitor.activeHeartbeat = result.then(() => {});
-                const capture = await created.promise;
-                await requestOf(result, fixture);
+                let capture;
+                try {
+                    const monitor = new Monitor();
+                    Object.assign(monitor, snmpMonitor({ port: fixture.port, maxretries: 1000 }));
+                    const check = new SNMPMonitorType().check(monitor, {});
+                    const result = check.then(
+                        () => {
+                            settlements++;
+                        },
+                        (error) => {
+                            settlements++;
+                            return error;
+                        }
+                    );
+                    monitor.activeHeartbeat = result.then(() => {});
+                    capture = await created.promise;
+                    await requestOf(result, fixture);
+                    await capture.requestRegistered.promise;
+                    expect(capture.session.retries).toBe(0);
 
-                const stopping = monitor.stop();
-                expect(await settleWithin(stopping, 300)).toBe(true);
-                await stopping;
-                expect(await result).toBeInstanceOf(Error);
-                expect(capture.session.retries).toBe(0);
-                expect(await settleWithin(capture.socketClosed.promise, 100)).toBe(true);
+                    let hasStopped = false;
+                    const stopping = monitor.stop().then(() => {
+                        hasStopped = true;
+                    });
+                    jest.advanceTimersByTime(99);
+                    await new Promise((resolve) => process.nextTick(resolve));
+                    expect(hasStopped).toBe(false);
+
+                    // Check the cancellation before awaiting, so a late deadline fails here instead of hanging.
+                    jest.advanceTimersByTime(1);
+                    expect(capture.cancelErrors).toHaveLength(1);
+                    await stopping;
+                    expect(await result).toBeInstanceOf(Error);
+                } finally {
+                    jest.useRealTimers();
+                }
+
+                await capture.socketClosed.promise;
                 expect(capture.closeCalls).toBe(1);
                 expect(capture.canceledPendingRequestCounts).toContain(1);
                 await Bun.sleep(25);

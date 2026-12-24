@@ -857,12 +857,18 @@ export default {
         },
 
         loadPushExample() {
+            // The reply can arrive after the user has left the monitor.
+            const { interval } = this.monitor;
+            const { pushURL } = this;
             this.pushMonitor.code = "";
-            this.$root.getSocket().emit("getPushExample", this.pushMonitor.currentExample, (res) => {
-                let code = res.code
-                    .replace("60", this.monitor.interval)
-                    .replace("https://example.com/api/push/key?status=up&msg=OK&ping=", this.pushURL);
-                this.pushMonitor.code = code;
+            this.appStore.getSocket().emit("getPushExample", this.pushMonitor.currentExample, (res) => {
+                if (!res.ok) {
+                    this.appStore.toastRes(res);
+                    return;
+                }
+                this.pushMonitor.code = res.content
+                    .replace("60", interval)
+                    .replace("https://example.com/api/push/key?status=up&msg=OK&ping=", () => pushURL);
             });
         },
 

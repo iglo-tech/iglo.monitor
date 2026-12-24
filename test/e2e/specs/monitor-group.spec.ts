@@ -6,6 +6,7 @@ import path from "node:path";
 
 import { login, restoreSqliteSnapshot } from "../util-test";
 import { dataDir } from "../../../config/playwright.config";
+import { addTag, formTags } from "../tag-helpers";
 
 const groupName = "Production";
 
@@ -25,7 +26,9 @@ function storedMonitors(): Array<StoredMonitor> {
         "FROM monitor m LEFT JOIN monitor p ON p.id = m.parent ORDER BY m.id";
     const script = [
         'import { Database } from "bun:sqlite";',
-        "console.log(JSON.stringify(new Database(process.argv[1]).query(process.argv[2]).all()));",
+        "const db = new Database(process.argv[1]);",
+        "console.log(JSON.stringify(db.query(process.argv[2]).all()));",
+        "db.close();",
     ].join(" ");
     const result = spawnSync("bun", ["-e", script, path.join(dataDir, "kuma.db"), sql], { encoding: "utf8" });
     expect(result.status, result.stderr).toBe(0);
@@ -360,27 +363,14 @@ function storedTags(): Array<string> {
         "JOIN monitor m ON m.id = mt.monitor_id JOIN tag t ON t.id = mt.tag_id ORDER BY m.id, t.name";
     const script = [
         'import { Database } from "bun:sqlite";',
-        "console.log(JSON.stringify(new Database(process.argv[1]).query(process.argv[2]).all().map((row) => row.entry)));",
+        "const db = new Database(process.argv[1]);",
+        "console.log(JSON.stringify(db.query(process.argv[2]).all().map((row) => row.entry)));",
+        "db.close();",
     ].join(" ");
     const result = spawnSync("bun", ["-e", script, path.join(dataDir, "kuma.db"), sql], { encoding: "utf8" });
     expect(result.status, result.stderr).toBe(0);
     const entries: Array<string> = JSON.parse(result.stdout);
     return entries;
-}
-
-function formTags(page: Page) {
-    // The list above the button. The hidden dialog keeps its own copy of the staged tags.
-    return page.getByTestId("add-tag-button").locator("xpath=../preceding-sibling::div[1]").locator(".tag-wrapper");
-}
-
-async function addTag(page: Page, name: string) {
-    await page.getByTestId("add-tag-button").click();
-    await page.getByTestId("tag-name-input").fill(name);
-    const color = page.locator(".multiselect", { has: page.getByPlaceholder("color") });
-    await color.click();
-    await color.getByRole("option").first().click();
-    await page.getByTestId("add-tags-final-button").click();
-    await expect(page.getByTestId("tag-name-input")).toBeHidden();
 }
 
 async function replaceTagOfNewMonitor(page: Page) {

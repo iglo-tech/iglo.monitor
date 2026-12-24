@@ -5,7 +5,17 @@ src/server/app-lifecycle.ts
 src/server/app-runtime.ts
 src/server/jobs/clear-old-data.ts
 src/server/listener-tls.ts
+src/server/args.ts
+src/server/app-paths.ts
+src/server/runtime-flags.ts
+src/server/logger.ts
+src/server/time-logger.ts
 src/server/notification-error.ts
 src/server/private-text.ts
+src/server/readable-error.ts
+src/server/db-migrations.ts
+src/db/schema/migration-helpers.ts
+src/db/schema/upgrades
+src/server/database-maintenance.ts
 src/server/connection-error.ts
 src/util/timeslot.ts

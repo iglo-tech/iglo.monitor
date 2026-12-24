@@ -1,4 +1,4 @@
-import type { SQLiteTransaction } from "@/server/db-migrations";
+import type { SQLiteTransaction } from "@/server/sqlite-store";
 import type { SQLiteModel } from "@/server/sqlite-model";
 import type { SQLiteStore } from "@/server/sqlite-store";
 

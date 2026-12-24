@@ -18,7 +18,6 @@ const hook = { name: "Hook", type: "webhook" };
 const push = (token: string) => monitorPayload({ type: "push", pushToken: token, interval: 3600 });
 
 const refused = (msg: string) => ({ ok: false, msg });
-const done = (msg: string) => ({ ok: true, msg, msgi18n: true });
 
 beforeAll(async () => {
     ({ server, client: admin } = await ContractServer.startWithAdmin());
@@ -66,9 +65,10 @@ test("a login does not show the rows of another account", () => {
 
 test("an event about a row of another account changes nothing and tells its owner nothing", async () => {
     const notOwner = refused("You do not own this monitor.");
+    const notKeyOwner = refused("You do not own this API key.");
     const noMaintenance = refused("Maintenance not found");
     const cases: Array<[keyof typeof sessionEvents, Fields, Array<unknown>?]> = [
-        ["editMonitor", refused("Permission denied.")],
+        ["editMonitor", notOwner],
         ["addMonitorTag", notOwner, [1, 1, "added"]],
         ["editMonitorTag", notOwner, [1, 1, "changed"]],
         ["deleteMonitorTag", notOwner, [1, 1, "stored"]],
@@ -82,10 +82,10 @@ test("an event about a row of another account changes nothing and tells its owne
         ["monitorImportantHeartbeatListCount", { ok: true, count: 0 }],
         ["monitorImportantHeartbeatListPaged", { ok: true, data: [] }],
         ["monitorImportantHeartbeatListPaged", { ok: true, data: [] }, [null, 0, 10]],
-        ["clearEvents", { ok: true }],
+        ["clearEvents", notOwner],
         ["clearStatistics", { ok: true }],
-        ["deleteMonitor", done("successDeleted")],
-        ["deleteMonitor", done("successDeleted"), [1, true]],
+        ["deleteMonitor", notOwner],
+        ["deleteMonitor", notOwner, [1, true]],
         ["editMaintenance", noMaintenance],
         ["addMonitorMaintenance", noMaintenance],
         ["getMaintenance", noMaintenance],
@@ -102,9 +102,9 @@ test("an event about a row of another account changes nothing and tells its owne
         ["deleteDockerHost", refused("docker host not found")],
         ["addRemoteBrowser", refused("Remote browser not found"), [browser, 1]],
         ["deleteRemoteBrowser", refused("Remote Browser not found")],
-        ["disableAPIKey", done("successDisabled")],
-        ["enableAPIKey", done("successEnabled"), [2]],
-        ["deleteAPIKey", done("successDeleted")],
+        ["disableAPIKey", notKeyOwner],
+        ["enableAPIKey", notKeyOwner, [2]],
+        ["deleteAPIKey", notKeyOwner],
         ["add", refused(expect.any(String)), [monitorPayload({ proxyId: 1 })]],
     ];
     const stored = server.dump();

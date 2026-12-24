@@ -8,7 +8,8 @@ import { Database as BunDatabase } from "bun:sqlite";
 import { applySqlFile } from "@/db/schema/sql-utils";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
-import { LATEST_SCHEMA_VERSION, SCHEMA_VERSION_KEY, getSchemaVersion } from "@/server/db-migrations";
+import { LATEST_SCHEMA_VERSION, SCHEMA_VERSION_KEY } from "@/server/db-migrations";
+import { storedVersion } from "./starting-schemas";
 
 setDefaultTimeout(30_000);
 
@@ -74,7 +75,7 @@ describe("Upstream Kuma upgrade", () => {
     });
 
     test("upgrades upstream Kuma data to the final schema version", async () => {
-        expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
+        expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
 
         const schemaVersion = await store.getCell('SELECT value FROM setting WHERE "key" = ?', [SCHEMA_VERSION_KEY]);
         expect(schemaVersion).toBe(String(LATEST_SCHEMA_VERSION));
@@ -164,7 +165,7 @@ describe("Resend interval migration", () => {
             testMode: true,
         });
 
-        expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
+        expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
         expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 4"))).toMatchObject({
             resendInterval: 11,
         });
@@ -177,31 +178,88 @@ describe("Resend interval migration", () => {
         ).toEqual([]);
     });
 
-    test("keeps repeats disabled when linked monitors had conflicting legacy settings", async () => {
+    test.each([
+        ["last", [3, 0]],
+        ["first", [0, 3]],
+        ["between others", [3, 0, 5]],
+    ])(
+        "keeps repeats disabled when the linked monitor without repeats comes %s",
+        async (_position, resendIntervals) => {
+            const dbPath = path.join(dir, "kuma.db");
+            const db = new BunDatabase(dbPath, { create: true, strict: true });
+            try {
+                db.run("DELETE FROM monitor_notification");
+                for (const resendInterval of resendIntervals) {
+                    const { lastInsertRowid } = db.run(
+                        "INSERT INTO monitor (name, type, user_id, interval, resend_interval) VALUES ('Linked', 'http', 1, 60, ?)",
+                        [resendInterval]
+                    );
+                    db.run("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (?, 4)", [
+                        lastInsertRowid,
+                    ]);
+                }
+            } finally {
+                db.close();
+            }
+
+            store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+            await store.connect({ sqlitePath: dbPath, templatePath: dbPath, testMode: true });
+
+            expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 4"))).not.toHaveProperty(
+                "resendInterval"
+            );
+        }
+    );
+
+    test("takes only heartbeats that sent a notification as the last one", async () => {
+        const time = "2026-08-07 12:00:00.000";
+        const cases = [
+            { name: "important down", important: 1, status: 0, downCount: 3, sent: true },
+            { name: "important up", important: 1, status: 1, downCount: 0, sent: true },
+            { name: "important pending", important: 1, status: 2, downCount: 0, sent: false },
+            { name: "important maintenance", important: 1, status: 3, downCount: 0, sent: false },
+            { name: "repeated down", important: 0, status: 0, downCount: 0, sent: true },
+            { name: "counted down", important: 0, status: 0, downCount: 1, sent: false },
+            { name: "unimportant up", important: 0, status: 1, downCount: 0, sent: false },
+        ];
         const dbPath = path.join(dir, "kuma.db");
         const db = new BunDatabase(dbPath, { create: true, strict: true });
         try {
-            const result = db.run(
-                "INSERT INTO monitor (name, type, user_id, interval, resend_interval) VALUES ('Disabled monitor', 'http', 1, 20, 0)"
-            );
-            db.run("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (?, ?)", [
-                result.lastInsertRowid,
-                4,
-            ]);
+            db.run("DELETE FROM monitor_notification");
+            db.run(`CREATE TABLE heartbeat (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                monitor_id INTEGER NOT NULL,
+                status INTEGER NOT NULL,
+                time DATETIME NOT NULL,
+                important BOOLEAN NOT NULL DEFAULT 0,
+                down_count INTEGER NOT NULL DEFAULT 0
+            )`);
+            for (const { name, important, status, downCount } of cases) {
+                const { lastInsertRowid } = db.run(
+                    "INSERT INTO monitor (name, type, user_id, interval) VALUES (?, 'http', 1, 60)",
+                    [name]
+                );
+                db.run("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (?, 4)", [
+                    lastInsertRowid,
+                ]);
+                db.run(
+                    "INSERT INTO heartbeat (monitor_id, status, time, important, down_count) VALUES (?, ?, ?, ?, ?)",
+                    [lastInsertRowid, status, time, important, downCount]
+                );
+            }
         } finally {
             db.close();
         }
 
         store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-        await store.connect({
-            sqlitePath: dbPath,
-            templatePath: dbPath,
-            testMode: true,
-        });
+        await store.connect({ sqlitePath: dbPath, templatePath: dbPath, testMode: true });
 
-        expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 4"))).not.toHaveProperty(
-            "resendInterval"
-        );
+        expect(
+            await store.getAll(
+                `SELECT monitor.name, last_notification_at AS sent, last_notification_attempt_at AS attempted
+                 FROM monitor_notification JOIN monitor ON monitor.id = monitor_id ORDER BY monitor.id`
+            )
+        ).toEqual(cases.map(({ name, sent }) => ({ name, sent: sent ? time : null, attempted: sent ? time : null })));
     });
 
     test("upgrades version 2 without rewriting unrelated rows, indexes, or foreign keys", async () => {
@@ -237,7 +295,7 @@ describe("Resend interval migration", () => {
         store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         for (let start = 0; start < 2; start++) {
             await store.connect({ sqlitePath: dbPath, templatePath: dbPath, testMode: true });
-            expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
+            expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
             expect(
                 await store.getAll("SELECT name, sql FROM sqlite_master WHERE type = 'index' ORDER BY name")
             ).toEqual(indexes);
@@ -270,7 +328,7 @@ describe("Resend interval migration", () => {
 
         store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         await store.connect({ sqlitePath: dbPath, templatePath: dbPath, testMode: true });
-        expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
+        expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
         expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 1"))).toEqual({
             type: "smtp",
             resendInterval: 2,
@@ -357,7 +415,7 @@ describe("Upstream Kuma Knex end-state", () => {
     });
 
     test("001-upstream-baseline runs when marker columns exist but the schema-version setting is absent", async () => {
-        expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
+        expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
 
         const gamedigGame = await store.getCell("SELECT game FROM monitor WHERE name = ?", ["GameDig TF2"]);
         expect(gamedigGame).toBe("teamfortress2");
@@ -409,7 +467,7 @@ describe("Fresh iglo.monitor template", () => {
             testMode: true,
         });
 
-        expect(await getSchemaVersion(store)).toBe(LATEST_SCHEMA_VERSION);
+        expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
         expect(await store.count("user")).toBe(beforeUserCount);
         expect(await store.count("notification")).toBe(0);
     });
@@ -451,7 +509,7 @@ describe("Upgrade transaction recovery", () => {
                     },
                     run(sql, ...params) {
                         const result = db.run(sql, ...params);
-                        if (sql === "BEGIN") {
+                        if (sql === "BEGIN IMMEDIATE") {
                             insideTransaction = true;
                         } else if (sql === "COMMIT" || sql === "ROLLBACK") {
                             insideTransaction = false;
@@ -459,6 +517,9 @@ describe("Upgrade transaction recovery", () => {
                         return result;
                     },
                     close: db.close.bind(db),
+                    get inTransaction() {
+                        return db.inTransaction;
+                    },
                 };
             },
         });
@@ -475,7 +536,7 @@ describe("Upgrade transaction recovery", () => {
             await expect(store.getCell("SELECT 1")).resolves.toBe(1);
             const transaction = await store.begin();
             await expect(transaction.rollback()).resolves.toBeUndefined();
-            expect(await getSchemaVersion(store)).toBeNull();
+            expect(await storedVersion(store)).toBeNull();
         } finally {
             await store.close();
             fs.rmSync(dir, { recursive: true, force: true });

@@ -36,11 +36,11 @@ class SIGNL4 extends NotificationProvider {
                 data.message = msg;
             } else if (heartbeatJSON.status === UP) {
                 data.title = "iglo.monitor Monitor ✅ Up";
-                data["X-S4-ExternalID"] = "iglo.monitor-" + monitorJSON.monitorID;
+                data["X-S4-ExternalID"] = "iglo.monitor-" + monitorJSON.id;
                 data["X-S4-Status"] = "resolved";
             } else if (heartbeatJSON.status === DOWN) {
                 data.title = "iglo.monitor Monitor 🔴 Down";
-                data["X-S4-ExternalID"] = "iglo.monitor-" + monitorJSON.monitorID;
+                data["X-S4-ExternalID"] = "iglo.monitor-" + monitorJSON.id;
                 data["X-S4-Status"] = "new";
             }
 

@@ -3,30 +3,58 @@
 import fs from "fs";
 import { SQLiteModel } from "@/server/sqlite-model";
 import type { StoredModel } from "@/server/sqlite-model";
-import { Database as BunDatabase } from "bun:sqlite";
+import { Database as BunDatabase, SQLiteError } from "bun:sqlite";
 import type { SQLQueryBindings } from "bun:sqlite";
 import dayjs from "dayjs";
-import { filterStoreRow } from "@/db/schema/column-metadata";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { filterStoreRow, isAllowedStoreColumn } from "@/db/schema/column-metadata";
+import { expectedTableColumns } from "@/db/schema/expected-schema";
 import { hydrateModelFromRow, normalizeRowForStore } from "@/server/sqlite-model-hydration";
 import type { ModelConstructor, ModelRow } from "@/server/sqlite-model-hydration";
-import {
-    addColumnIfMissing as addSchemaColumnIfMissing,
-    columnExists as schemaColumnExists,
-    createIndexIfMissing as createSchemaIndexIfMissing,
-    tableExists as schemaTableExists,
-} from "@/db/schema/migration-helpers";
 import { runPendingUpgrades } from "@/server/db-migrations";
-import type {
-    SchemaMigration,
-    SQLiteTransaction,
-    SynchronousTransaction,
-    TransactionBody,
-} from "@/server/db-migrations";
+import { layerLogging } from "@/server/services/logging";
+import { Sqlite } from "@/server/services/sqlite";
 
 type SQLiteModelMapping = Readonly<Record<string, ModelConstructor>>;
 type SQLiteDatabase = Pick<BunDatabase, "query" | "run" | "close" | "inTransaction">;
 type DatabaseFactory = (sqlitePath: string, options: { create: boolean; strict: boolean }) => SQLiteDatabase;
+
+/** What code outside the store needs from it. */
+export type SQLiteStoreContract = Pick<
+    SQLiteStore,
+    | "exec"
+    | "getAll"
+    | "getRow"
+    | "getCell"
+    | "find"
+    | "findOne"
+    | "hasTable"
+    | "begin"
+    | "transact"
+    | "connect"
+    | "close"
+    | "isOpen"
+>;
+
+export type SQLiteTransaction = Pick<SQLiteStoreContract, "exec" | "getAll" | "getRow" | "getCell" | "hasTable"> & {
+    commit(): Promise<void>;
+    rollback(): Promise<void>;
+};
+
 type StoreTransaction = SQLiteTransaction & Pick<SQLiteStore, "createModel" | "saveModel" | "deleteModel">;
+
+/** The statements of `transact`. They run at once, on the connection that holds the transaction. */
+export interface SynchronousTransaction {
+    exec(sql: string, params?: Array<unknown>): void;
+    getAll(sql: string, params?: Array<unknown>): Array<ModelRow>;
+    /** Runs the body in a savepoint, so that its writes can be undone without ending the transaction. */
+    nested<Result>(body: TransactionBody<Result>): Result;
+}
+
+/** Writes stay only when `commit` is true. */
+export type TransactionBody<Result> = (transaction: SynchronousTransaction) => { commit: boolean; result: Result };
+
 type QueueItem =
     | { type: "transaction"; resolve: (transaction: StoreTransaction) => void; reject: (error: unknown) => void }
     | {
@@ -58,6 +86,16 @@ function isMissingTableError(error: unknown) {
 // Comments and semicolons may come before the keyword.
 const TRANSACTION_CONTROL =
     /^(?:[\s;]|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*(?:BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
+
+/**
+ * SQLite itself can end a transaction, for example when the disk is full. Later statements would then be stored one by
+ * one. Not every such end reaches the caller as an error, so the connection is asked.
+ */
+function assertInTransaction(db: SQLiteDatabase) {
+    if (!db.inTransaction) {
+        throw new Error("SQLite has already ended this transaction");
+    }
+}
 
 class SQLiteStore {
     #db: SQLiteDatabase | null = null;
@@ -128,36 +166,10 @@ class SQLiteStore {
         db.run("PRAGMA auto_vacuum = INCREMENTAL");
         db.run("PRAGMA busy_timeout = 5000");
         db.run("PRAGMA synchronous = NORMAL");
-        const migration = this.#createSchemaMigrationHandle();
-        try {
-            await runPendingUpgrades(this, migration.handle);
-        } finally {
-            migration.finish();
-        }
-    }
-
-    #createSchemaMigrationHandle(): { handle: SchemaMigration; finish: () => void } {
-        let active = true;
-        const run = <Result>(operation: (db: SQLiteDatabase) => Result) => {
-            if (!active) {
-                throw new Error("Schema migration has finished");
-            }
-            return operation(this.#database());
-        };
-        return {
-            handle: {
-                exec: (sql: string, params: Array<unknown> = []) =>
-                    run((db) => db.query(normalizeSql(sql)).run(...(params as Array<SQLQueryBindings>))),
-                hasTable: (table) => run((db) => schemaTableExists(db, table)),
-                hasColumn: (table, column) => run((db) => schemaColumnExists(db, table, column)),
-                addColumnIfMissing: (table, column, type) =>
-                    run((db) => addSchemaColumnIfMissing(db, table, column, type)),
-                createIndexIfMissing: (sql, indexName) => run((db) => createSchemaIndexIfMissing(db, sql, indexName)),
-            },
-            finish: () => {
-                active = false;
-            },
-        };
+        // Until the connection is opened by a layer (#110), this runs outside the runtime of the server.
+        await Effect.runPromise(
+            Effect.provide(runPendingUpgrades, Layer.merge(Sqlite.layerFromStore(this), layerLogging))
+        );
     }
 
     async close() {
@@ -204,6 +216,21 @@ class SQLiteStore {
         return table;
     }
 
+    /** Leaves out the columns that somebody else added to the table, so that a save keeps their values. */
+    #withoutExtraColumns(table: string, row: ModelRow): ModelRow {
+        if (!Object.hasOwn(expectedTableColumns, table)) {
+            return row;
+        }
+        const unknown = Object.keys(row).filter((column) => !isAllowedStoreColumn(table, column));
+        if (unknown.length === 0) {
+            return row;
+        }
+        // Unlike `table_info`, this lists generated columns too.
+        const existing = new Set(this.#getAll(`PRAGMA table_xinfo("${table}")`).map(({ name }) => name));
+        const extra = new Set(unknown.filter((column) => existing.has(column)));
+        return Object.fromEntries(Object.entries(row).filter(([column]) => !extra.has(column)));
+    }
+
     #saveModel(model: SQLiteModel) {
         const table = this.#tableForModel(model, "save");
 
@@ -215,7 +242,7 @@ class SQLiteStore {
             row[key] = value;
         }
         row = normalizeRowForStore(table, row);
-        row = filterStoreRow(table, row);
+        row = filterStoreRow(table, this.#withoutExtraColumns(table, row));
 
         const columns = Object.keys(row);
         if (model.id) {
@@ -415,6 +442,23 @@ class SQLiteStore {
         });
     }
 
+    /**
+     * Takes the write lock at once. A transaction that reads first gets no wait for another program's lock when it
+     * writes: SQLite then ignores `busy_timeout` and fails the write.
+     */
+    #begin() {
+        const db = this.#database();
+        try {
+            db.run("BEGIN IMMEDIATE");
+        } catch (error) {
+            if (error instanceof SQLiteError && error.code?.startsWith("SQLITE_BUSY")) {
+                throw new Error("Another program is using the database. Try again.", { cause: error });
+            }
+            throw error;
+        }
+        return db;
+    }
+
     #drainTransactionQueue() {
         if (this.#poisonError) {
             this.#rejectTransactionQueue(this.#poisonError);
@@ -433,7 +477,7 @@ class SQLiteStore {
             const owner = Symbol("sqlite-transaction");
             this.#transactionOwner = owner;
             try {
-                this.#database().run("BEGIN");
+                this.#begin();
                 item.resolve(this.#createTransaction(owner));
             } catch (error) {
                 this.#transactionOwner = null;
@@ -479,7 +523,28 @@ class SQLiteStore {
             if (finished) {
                 throw new Error("Transaction has finished");
             }
-            return this.#runDatabaseOperation(owner, operation);
+            return this.#runDatabaseOperation(owner, () => {
+                assertInTransaction(this.#database());
+                return operation();
+            });
+        };
+        const release = () => {
+            this.#transactionOwner = null;
+            this.#drainTransactionQueue();
+        };
+        const rollback = (db: SQLiteDatabase, commitFailure: { cause: unknown } | null) => {
+            if (!db.inTransaction) {
+                return;
+            }
+            try {
+                db.run("ROLLBACK");
+            } catch (rollbackError) {
+                const error = commitFailure
+                    ? new AggregateError([commitFailure.cause, rollbackError], "SQLite COMMIT and ROLLBACK failed")
+                    : rollbackError;
+                this.#quarantine(error);
+                throw error;
+            }
         };
         const finish = async (command: "COMMIT" | "ROLLBACK") => {
             if (finished) {
@@ -488,35 +553,20 @@ class SQLiteStore {
             if (owner !== this.#transactionOwner) {
                 throw new Error("Transaction has finished");
             }
-            const release = () => {
-                if (owner === this.#transactionOwner) {
-                    this.#transactionOwner = null;
-                    this.#drainTransactionQueue();
-                }
-            };
+            const db = this.#database();
+            finished = true;
+            if (command === "ROLLBACK") {
+                rollback(db, null);
+                release();
+                return;
+            }
             try {
-                this.#database().run(command);
-                finished = true;
-            } catch (primaryError) {
-                if (command === "COMMIT") {
-                    try {
-                        this.#database().run("ROLLBACK");
-                        finished = true;
-                    } catch (rollbackError) {
-                        finished = true;
-                        const error = new AggregateError(
-                            [primaryError, rollbackError],
-                            "SQLite COMMIT and ROLLBACK failed"
-                        );
-                        this.#quarantine(error);
-                        throw error;
-                    }
-                    release();
-                } else {
-                    finished = true;
-                    this.#quarantine(primaryError);
-                }
-                throw primaryError;
+                assertInTransaction(db);
+                db.run("COMMIT");
+            } catch (error) {
+                rollback(db, { cause: error });
+                release();
+                throw error;
             }
             release();
         };
@@ -536,14 +586,13 @@ class SQLiteStore {
     }
 
     /**
-     * Runs a synchronous body between BEGIN and COMMIT, after the work that is already queued. Nothing else runs in
-     * between, so the body cannot wait for the queue, and `signal` can cancel it only before it starts.
+     * Runs a synchronous body between BEGIN IMMEDIATE and COMMIT, after the work that is already queued. Nothing else
+     * runs in between, so the body cannot wait for the queue, and `signal` can cancel it only before it starts.
      */
     async transact<Result>(body: TransactionBody<Result>, signal?: AbortSignal): Promise<Result> {
         return this.#runDatabaseOperation(null, () => {
             signal?.throwIfAborted();
-            const db = this.#database();
-            db.run("BEGIN");
+            const db = this.#begin();
             this.#transacting = true;
             try {
                 return this.#runTransaction(db, body);
@@ -559,12 +608,11 @@ class SQLiteStore {
         // outer one would vanish with the savepoint, and one through a finished one would escape its rollback.
         let active = 0;
         let started = 0;
-        // SQLite itself can end a transaction, for example when the disk is full. Later statements would then be
-        // stored one by one, so nothing may run after that.
         const run = <Value>(operation: () => Value, required = false) => {
             if (broken) {
                 throw broken.cause;
             }
+            assertInTransaction(db);
             try {
                 return operation();
             } catch (error) {
@@ -604,7 +652,8 @@ class SQLiteStore {
                         return outcome.result;
                     } finally {
                         active = id;
-                        if (!broken) {
+                        // Without a transaction there is no savepoint to undo, and an error here would hide the first.
+                        if (!broken && db.inTransaction) {
                             if (!commit) {
                                 control(`ROLLBACK TO ${savepoint}`);
                             }

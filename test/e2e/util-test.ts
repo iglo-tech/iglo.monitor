@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { url as serverUrl } from "../../config/playwright.config.ts";
 
 /**
@@ -16,6 +16,18 @@ export async function screenshot(testInfo, page) {
 }
 
 /**
+ * Waits for what the page shows once the server has checked a password. That is slow on purpose, and much slower on a
+ * busy machine, so it does not count against the time limit of the test.
+ * @param {Locator} locator What the page shows then
+ * @returns {Promise<void>}
+ */
+export async function expectAfterPassword(locator) {
+    const timeout = 30_000;
+    test.setTimeout(test.info().timeout + timeout);
+    await expect(locator).toBeVisible({ timeout });
+}
+
+/**
  * @param {Page} page Page
  * @returns {Promise<void>}
  */
@@ -27,7 +39,7 @@ export async function login(page) {
     await page.getByPlaceholder("Password", { exact: true }).fill("admin123");
     await page.getByLabel("Remember me").check();
     await page.getByRole("button", { name: "Log in" }).click();
-    await expect(page.getByRole("link", { name: "Add New Monitor" })).toBeVisible();
+    await expectAfterPassword(page.getByRole("link", { name: "Add New Monitor" }));
 }
 
 export async function createManualMonitor(page, name) {

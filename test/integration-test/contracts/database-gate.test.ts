@@ -5,6 +5,8 @@ import { monitorPayload } from "./payloads";
 
 setDefaultTimeout(60_000);
 
+const REDIRECTS = 5;
+
 // The server used to hang for good here, so every wait has a limit.
 const answer = <T>(reply: Promise<T>) => Promise.race([reply, Bun.sleep(5000).then(() => "no answer" as const)]);
 
@@ -19,9 +21,10 @@ test.each(["clearStatistics", "clearHeartbeats"])(
                 held.set(new URL(url).pathname, resolve);
                 return promise;
             };
-            const release = async (path: string) => {
+            const release = async (path: string, response = new Response()) => {
                 await until(() => held.has(path), `a request to ${path}`);
-                held.get(path)?.(new Response());
+                held.get(path)?.(response);
+                held.delete(path);
             };
             const add = async (path: string, values: Fields = {}) => {
                 const reply = await client.request(
@@ -50,9 +53,15 @@ test.each(["clearStatistics", "clearHeartbeats"])(
                 );
             await until(isHeldBack, "the clear holds back other requests");
 
+            // The check has its answer before the slow request goes on. The redirects take the server through more steps
+            // than the check needs to get to the gate, however slow the machine is.
             await release("/check");
-            await Bun.sleep(300);
-            held.delete("/check");
+            for (let hop = 0; hop < REDIRECTS; hop++) {
+                await release(
+                    "/hook",
+                    new Response(null, { status: 307, headers: { location: "http://hook.test/hook" } })
+                );
+            }
             await release("/hook");
             expect(await answer(slow)).toMatchObject({ ok: true });
             expect(await answer(cleared)).toEqual({ ok: true });

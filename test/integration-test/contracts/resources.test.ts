@@ -436,14 +436,23 @@ test("the server lists games and push examples, and measures and shrinks the dat
     );
     expect(list.find((game) => record(game).pretty === "Minecraft")).toMatchSnapshot("a game");
 
-    const examples = fs.readdirSync(path.join(projectRoot, "src/server/assets/push-examples"));
+    const examplesDirectory = path.join(projectRoot, "src/server/assets/push-examples");
+    const examples = fs.readdirSync(examplesDirectory).filter((name) => name !== ".gitignore");
+    expect(examples).toHaveLength(9);
     const listed = record(await client.request("getPushExampleList"));
-    expect(listed).toEqual({ ok: true, list: expect.arrayContaining(examples) });
-    // Bug #226: no example can be loaded. The fix makes this `{ ok: true, content: <the example> }`.
-    expect(await client.request("getPushExample", "bash-curl")).toEqual({
-        ok: false,
-        msg: expect.stringContaining("ENOENT"),
-    });
+    expect(listed).toEqual({ ok: true, list: expect.any(Array) });
+    expect(listed.list).toHaveLength(examples.length);
+    expect(listed.list).toEqual(expect.arrayContaining(examples));
+    for (const example of examples) {
+        const file = fs.readdirSync(path.join(examplesDirectory, example)).find((name) => name.startsWith("index."));
+        expect(await client.request("getPushExample", example)).toEqual({
+            ok: true,
+            content: fs.readFileSync(path.join(examplesDirectory, example, string(file)), "utf8"),
+        });
+    }
+    for (const unknown of [".gitignore", "typescript-fetch/package.json", "../rdap-dns", "toString", null]) {
+        expect(await client.request("getPushExample", unknown)).toEqual({ ok: false, msg: "Unknown push example." });
+    }
 
     const size = record(await client.request("getDatabaseSize"));
     expect(size).toEqual({ ok: true, size: fs.statSync(server.databasePath).size });

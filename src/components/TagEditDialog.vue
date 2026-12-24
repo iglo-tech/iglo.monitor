@@ -356,16 +356,17 @@ export default {
             }
 
             for (let removeId of this.removingMonitor) {
-                this.monitors
-                    .find((monitor) => monitor.id === removeId)
-                    ?.tags.forEach(async (monitorTag) => {
-                        await this.deleteMonitorTagAsync(this.tag.id, removeId, monitorTag.value).then((res) => {
-                            if (!res.ok) {
-                                this.appStore.toastError(res.msg);
-                                editResult = false;
-                            }
-                        });
-                    });
+                // The current list, because the tag may be gone since the dialog opened.
+                const tags = this.appStore.monitorList[removeId]?.tags ?? [];
+                // One request removes every copy of the tag with the same value.
+                const values = new Set(tags.filter((tag) => tag.tag_id === this.tag.id).map((tag) => tag.value));
+                for (const value of values) {
+                    const res = await this.deleteMonitorTagAsync(this.tag.id, removeId, value);
+                    if (!res.ok) {
+                        this.appStore.toastError(res.msg);
+                        editResult = false;
+                    }
+                }
             }
 
             this.appStore.getSocket().emit("editTag", this.tag, (res) => {
@@ -388,9 +389,10 @@ export default {
             await this.deleteTagAsync(this.tag.id).then((res) => {
                 this.appStore.toastRes(res);
                 this.processing = false;
+                // Also after a refusal, because the tag may be gone.
+                this.updated();
 
                 if (res.ok) {
-                    this.updated();
                     this.modal.hide();
                 }
             });

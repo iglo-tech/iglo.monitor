@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import type { SQLiteStoreContract, SynchronousTransaction } from "@/server/db-migrations";
+import type { SQLiteStoreContract, SynchronousTransaction } from "@/server/sqlite-store";
 import { errorMessage } from "@/server/services/error-message";
 
 export class SqliteError extends Schema.TaggedError<SqliteError>()("SqliteError", {

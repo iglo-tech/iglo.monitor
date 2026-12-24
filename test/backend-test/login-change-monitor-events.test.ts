@@ -50,6 +50,8 @@ let otherTab: Client;
 let started: Array<[userID: number | null, monitorID: number]>;
 /** Runs while an edit waits for another operation on the same monitor. */
 let onQueued: () => Promise<void>;
+/** Runs while a monitor starts or pauses. */
+let onRun: () => Promise<void>;
 
 const monitors = () => handlers.store.getAll("SELECT id, name, user_id FROM monitor ORDER BY id");
 
@@ -66,6 +68,31 @@ function afterReferenceCheck(action: () => Promise<object>) {
             await action();
         }
         return result;
+    });
+}
+
+/** Runs `action` once, right after a request wrote its change with the given method. */
+function afterWrite(method: "exec" | "getAll", action: () => Promise<object>) {
+    const { store } = handlers;
+    if (method === "exec") {
+        return spyOn(store, "exec").mockImplementationOnce(async (sql, params) => {
+            await SQLiteStore.prototype.exec.call(store, sql, params);
+            await action();
+        });
+    }
+    return spyOn(store, "getAll").mockImplementationOnce(async (sql, params) => {
+        const rows = await store.getAll(sql, params);
+        await action();
+        return rows;
+    });
+}
+
+/** Runs `action` once, before a request opens its transaction. An open one would hold back what `action` does. */
+function beforeTransaction(action: () => Promise<object>) {
+    const { store } = handlers;
+    return spyOn(store, "begin").mockImplementationOnce(async () => {
+        await action();
+        return await store.begin();
     });
 }
 
@@ -112,8 +139,10 @@ beforeEach(async () => {
 
     started = [];
     onQueued = async () => {};
+    onRun = async () => {};
     const start = async (userID: number | null, monitorID: number) => {
         started.push([userID, monitorID]);
+        await onRun();
     };
     monitorSocketHandler(
         client.socket,
@@ -128,7 +157,7 @@ beforeEach(async () => {
         },
         start,
         start,
-        async () => {}
+        start
     );
     maintenanceSocketHandler(client.socket, store, server);
 });
@@ -178,7 +207,6 @@ describe.each(interruptions)("after %s", (_name, interrupt) => {
         expect(await handlers.store.getAll("SELECT title, user_id FROM maintenance")).toEqual([
             { title: "changed", user_id: admin.id },
         ]);
-        await Bun.sleep(0);
         expect(updates(adminTab, "maintenanceList").at(-1)).toContain("changed");
         expect(updates(otherTab, "maintenanceList").join("")).not.toContain("changed");
     });
@@ -191,9 +219,117 @@ describe.each(interruptions)("after %s", (_name, interrupt) => {
         const reply = await client.request("editMaintenance", edited, { monitors: [{ id: adminMonitor }] });
         read.mockRestore();
         expect(reply).toMatchObject({ ok: true });
-        await Bun.sleep(0);
         expect(updates(adminTab, "maintenanceList").at(-1)).toContain("edited");
     });
+});
+
+describe.each(interruptions)("after %s", (_name, interrupt) => {
+    test.each(["resumeMonitor", "pauseMonitor"])("%s sends the monitor to the account that sent it", async (event) => {
+        onRun = async () => {
+            await interrupt(client);
+        };
+        expect(await client.request(event, adminMonitor)).toMatchObject({ ok: true });
+        expect(started).toEqual([[admin.id, adminMonitor]]);
+        expect(updates(adminTab, "updateMonitorIntoList")).toHaveLength(1);
+        expect(updates(otherTab, "updateMonitorIntoList")).toEqual([]);
+    });
+
+    test.each([
+        ["addMonitorTag", "exec", ["old", "new"]],
+        ["editMonitorTag", "getAll", ["new"]],
+        ["deleteMonitorTag", "getAll", []],
+    ] as const)("%s sends the monitor to the account that sent it", async (event, method, tags) => {
+        const { store } = handlers;
+        await store.exec("INSERT INTO tag (id, name, color) VALUES (1, 'tag', '#000000')");
+        await store.exec("INSERT INTO monitor_tag (tag_id, monitor_id, value) VALUES (1, ?, 'old')", [adminMonitor]);
+        const written = afterWrite(method, () => interrupt(client));
+        const reply = await client.request(event, 1, adminMonitor, event === "deleteMonitorTag" ? "old" : "new");
+        written.mockRestore();
+        expect(reply).toMatchObject({ ok: true });
+        expect(await store.getCol("SELECT value FROM monitor_tag ORDER BY id")).toEqual([...tags]);
+        expect(updates(adminTab, "updateMonitorIntoList")).toHaveLength(1);
+        expect(updates(otherTab, "updateMonitorIntoList")).toEqual([]);
+    });
+
+    test.each(["pauseMaintenance", "resumeMaintenance", "deleteMaintenance"])(
+        "%s sends the maintenances to the account that sent it",
+        async (event) => {
+            const { maintenanceID } = await client.request("addMaintenance", structuredClone(maintenance), null);
+            let before = 0;
+            const action = async () => {
+                const reply = await interrupt(client);
+                before = updates(adminTab, "maintenanceList").length;
+                otherTab.received.length = 0;
+                return reply;
+            };
+            // A pause or delete is interrupted only after its write. `maintenance-transaction.test.ts` covers the time before.
+            const hook = event === "resumeMaintenance" ? beforeTransaction(action) : afterWrite("getAll", action);
+            const reply = await client.request(event, maintenanceID);
+            expect(hook).toHaveBeenCalled();
+            hook.mockRestore();
+            expect(reply).toMatchObject({ ok: true });
+            expect(updates(adminTab, "maintenanceList")).toHaveLength(before + 1);
+            expect(updates(otherTab, "maintenanceList")).toEqual([]);
+        }
+    );
+});
+
+test("an edit of a missing monitor gets the same answer as one of another account", async () => {
+    for (const id of [otherMonitor, 999]) {
+        expect(await client.request("editMonitor", { ...structuredClone(payload), id })).toEqual({
+            ok: false,
+            msg: "You do not own this monitor.",
+        });
+    }
+    expect(started).toEqual([]);
+});
+
+test.each(["editMonitorTag", "deleteMonitorTag"])("%s refuses a tag that the monitor does not have", async (event) => {
+    const { store } = handlers;
+    await store.exec("INSERT INTO tag (id, name, color) VALUES (1, 'tag', '#000000')");
+    for (const tag of [1, 999]) {
+        const reply = await client.request(event, tag, adminMonitor, "value");
+        expect(reply).toEqual({ ok: false, msg: "The monitor does not have this tag." });
+    }
+    // The account that asked still shows the tag, so its list is corrected.
+    expect(updates(adminTab, "updateMonitorIntoList")).toHaveLength(2);
+    expect(updates(otherTab, "updateMonitorIntoList")).toEqual([]);
+});
+
+test("a tag without a value can be removed from a monitor", async () => {
+    const { store } = handlers;
+    await store.exec("INSERT INTO tag (id, name, color) VALUES (1, 'tag', '#000000')");
+    await store.exec("INSERT INTO monitor_tag (tag_id, monitor_id, value) VALUES (1, ?, NULL)", [adminMonitor]);
+    expect(await client.request("deleteMonitorTag", 1, adminMonitor, null)).toMatchObject({ ok: true });
+    expect(await store.getAll("SELECT * FROM monitor_tag")).toEqual([]);
+});
+
+test("deleteTag refuses a tag that does not exist", async () => {
+    await handlers.store.exec("INSERT INTO tag (id, name, color) VALUES (1, 'tag', '#000000')");
+    expect(await client.request("deleteTag", 1)).toMatchObject({ ok: true });
+    expect(await client.request("deleteTag", 1)).toEqual({ ok: false, msg: "tagNotFound", msgi18n: true });
+});
+
+test("a monitor of another account is not deleted, and the reply says so", async () => {
+    for (const id of [otherMonitor, 999]) {
+        expect(await client.request("deleteMonitor", id, false)).toEqual({
+            ok: false,
+            msg: "You do not own this monitor.",
+        });
+    }
+    expect(await monitors()).toHaveLength(2);
+    // The account that asked may still show the monitor, so its list is corrected.
+    expect(updates(adminTab, "deleteMonitorFromList")).toHaveLength(2);
+    expect(updates(otherTab, "deleteMonitorFromList")).toEqual([]);
+});
+
+test("a reference is refused if there is no user ID", async () => {
+    let reads = 0;
+    // The handler reads no user ID, but the login check that follows still sees one.
+    Object.defineProperty(client.socket, "userID", { get: () => (reads++ === 0 ? null : admin.id) });
+    const reply = await client.request("add", structuredClone(payload));
+    expect(reply).toEqual({ ok: false, msg: "notification not found" });
+    expect(await monitors()).toHaveLength(2);
 });
 
 test("an edit is refused if the client logs in to the owner of the monitor only later", async () => {
@@ -205,6 +341,6 @@ test("an edit is refused if the client logs in to the owner of the monitor only 
         id: otherMonitor,
         notificationIDList: {},
     });
-    expect(reply).toEqual({ ok: false, msg: "Permission denied." });
+    expect(reply).toEqual({ ok: false, msg: "You do not own this monitor." });
     expect(await monitors()).toContainEqual({ id: otherMonitor, name: other.username, user_id: other.id });
 });

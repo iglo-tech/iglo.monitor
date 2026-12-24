@@ -1,13 +1,14 @@
 // @ts-nocheck
 
+import { defaultAppConfig } from "@/../test/app-config";
+import { dataPathsIn } from "@/server/services/data-directory";
 import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import dayjs from "dayjs";
 import timezone from "@/modules/dayjs/plugin/timezone";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import Database from "@/server/database";
-import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
+import { makeMaintenanceGate } from "../maintenance-gate";
 import { sendHeartbeatList } from "@/server/client";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { clearWithStoppedMonitors } from "@/server/monitor-clear";
@@ -31,7 +32,6 @@ const resources = [];
 const originalSendNotification = Monitor.sendNotification;
 const originalIsUnderMaintenance = Monitor.isUnderMaintenance;
 const originalNotificationSend = Notification.send;
-const originalDockerTLSDir = Database.dockerTLSDir;
 
 dayjs.extend(timezone);
 
@@ -58,7 +58,7 @@ async function createRuntime(name, now = dayjs.utc("2026-08-07T12:00:00Z")) {
     );
     const data = new HeartbeatDataPlane(store, { now: () => now });
     const settings = new Settings(store);
-    const server = new IgloMonitorServer(store, settings);
+    const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));
     resources.push({ directory, settings, store });
     return { data, directory, server, settings, store };
 }
@@ -82,7 +82,6 @@ afterEach(async () => {
     Monitor.sendNotification = originalSendNotification;
     Monitor.isUnderMaintenance = originalIsUnderMaintenance;
     Notification.send = originalNotificationSend;
-    Database.dockerTLSDir = originalDockerTLSDir;
     for (const { directory, settings, store } of resources.splice(0)) {
         settings.stopCacheCleaner();
         await store.close();
@@ -121,7 +120,6 @@ describe("heartbeat data plane", () => {
             const { data, directory, server, store } = await createRuntime(`docker-${dockerType}`);
             const requests = [];
             const socketPath = path.join(directory, "docker.sock");
-            Database.dockerTLSDir = path.join(directory, "docker-tls");
             const daemon = Bun.serve({
                 ...(dockerType === "socket" ? { unix: socketPath } : { hostname: "127.0.0.1", port: 0 }),
                 fetch(request) {
@@ -514,7 +512,7 @@ describe("heartbeat data plane", () => {
 
     test("keeps concurrent writes lossless and maintenance drain waits for the active transaction", async () => {
         const { data, store } = await createRuntime("drain");
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const started = deferred();
         const release = deferred();
         const originalBegin = store.begin.bind(store);
@@ -566,7 +564,7 @@ describe("heartbeat data plane", () => {
         expect((await data.importantPage(1, null, 0, 10)).map((beat) => beat.monitor_id)).toEqual([1]);
         expect((await data.importantPage(2, null, 0, 10)).map((beat) => beat.monitor_id)).toEqual([2]);
 
-        await data.clearEvents(1, 2);
+        await expect(data.clearEvents(1, 2)).rejects.toThrow("You do not own this monitor.");
         expect((await data.latest(2)).important).toBe(1);
         await expect(data.clearMonitor(1, 2)).rejects.toThrow("You do not own this monitor.");
         expect(await data.latest(2)).not.toBeNull();
@@ -993,7 +991,7 @@ describe("heartbeat data plane", () => {
         };
         server.io = io;
         const context = { server, store, heartbeatData: data, settings, disableFrameSameOrigin: false };
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
 
         const down = coordinator.run(() =>
             handleApiRequest(
@@ -1347,7 +1345,7 @@ describe("heartbeat data plane", () => {
 
     test("drains a racing write before clear and gates the next write until restore", async () => {
         const { data, store } = await createRuntime("clear-race");
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const started = deferred();
         const release = deferred();
         const events = [];
@@ -1467,7 +1465,7 @@ describe("heartbeat data plane", () => {
             "INSERT INTO heartbeat (monitor_id, status, msg, time, important) VALUES (1, 0, 'expired', ?, 1)",
             [store.isoDateTimeMillis(now.subtract(31, "day"))]
         );
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const settings = {
             get: async () => 30,
             set: async () => {
@@ -1475,7 +1473,7 @@ describe("heartbeat data plane", () => {
             },
         };
 
-        await using runtime = makeAppRuntime({ store, settings, heartbeatData: data });
+        await using runtime = makeAppRuntime({}, { store, settings, heartbeatData: data });
 
         await Promise.all([
             coordinator.run(() => data.write(heartbeat(store, { time: store.isoDateTimeMillis(now) }))),

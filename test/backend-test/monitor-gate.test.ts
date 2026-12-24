@@ -2,18 +2,23 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import dayjs from "dayjs";
 import timezone from "dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
+import { getEventListeners } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
+import { defaultAppConfig } from "@/../test/app-config";
+import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type Monitor from "@/server/model/monitor";
 import { clearWithStoppedMonitors } from "@/server/monitor-clear";
+import { dataPathsIn } from "@/server/services/data-directory";
 import { Settings } from "@/server/settings";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import type { SQLiteModel } from "@/server/sqlite-model";
 import { SQLiteStore } from "@/server/sqlite-store";
+
+import { makeMaintenanceGate } from "../maintenance-gate";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -39,9 +44,9 @@ beforeEach(async () => {
     });
     await store.exec("INSERT INTO user (id, username, active) VALUES (1, 'first', 1), (2, 'second', 1)");
     settings = new Settings(store);
-    server = new IgloMonitorServer(store, settings);
+    server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));
     data = new HeartbeatDataPlane(store);
-    gate = new DatabaseMaintenanceCoordinator();
+    gate = makeMaintenanceGate();
     monitors = [];
 });
 
@@ -185,4 +190,31 @@ test("an aborted operation does not run, whether the gate is open or closed", as
     release.resolve();
     await cleanup;
     expect(ran).toEqual([]);
+});
+
+test(
+    "an operation whose signal has already aborted does not wait for a closed gate",
+    async () => {
+        const release = Promise.withResolvers<void>();
+        const cleanup = gate.maintain(() => release.promise);
+        const ran: Array<string> = [];
+        // The gate opens only afterwards, so waiting for it would never end.
+        expect(await gate.runUnlessAborted(AbortSignal.abort(), () => ran.push("closed"))).toBeNull();
+        release.resolve();
+        await cleanup;
+        expect(ran).toEqual([]);
+    },
+    TIME_LIMIT
+);
+
+test("an operation that ran leaves no listener on its signal", async () => {
+    const { signal } = new AbortController();
+    const release = Promise.withResolvers<void>();
+    const cleanup = gate.maintain(() => release.promise);
+    const waiting = gate.runUnlessAborted(signal, () => "ran");
+    expect(getEventListeners(signal, "abort")).toHaveLength(1);
+    release.resolve();
+    await cleanup;
+    expect(await waiting).toBe("ran");
+    expect(getEventListeners(signal, "abort")).toEqual([]);
 });

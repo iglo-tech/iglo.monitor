@@ -7,15 +7,15 @@
  */
 import { checkLogin } from "@/server/socket-auth";
 import Database from "@/server/database";
-import type { SQLiteStoreContract } from "@/server/db-migrations";
+import type { SQLiteStoreContract } from "@/server/sqlite-store";
 
-export const databaseSocketHandler = (socket, store: SQLiteStoreContract) => {
+export const databaseSocketHandler = (socket, store: SQLiteStoreContract, sqlitePath: string) => {
     socket.on("getDatabaseSize", async (callback) => {
         try {
             checkLogin(socket);
             callback({
                 ok: true,
-                size: await Database.getSize(),
+                size: await Database.getSize(sqlitePath),
             });
         } catch (error) {
             callback({

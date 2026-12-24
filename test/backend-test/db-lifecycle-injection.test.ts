@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { dataPathsIn } from "@/server/services/data-directory";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database as BunDatabase } from "bun:sqlite";
 import fs from "node:fs";
@@ -8,14 +9,11 @@ import path from "node:path";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { createBunFetchHandler, restoreSqliteSnapshot, takeSqliteSnapshot } from "@/server/bun-http-server";
 import Database from "@/server/database";
-import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
-import { runPendingUpgrades } from "@/server/db-migrations";
+import { makeMaintenanceGate } from "../maintenance-gate";
 import { scheduleBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { incrementalVacuum } from "@/server/jobs/incremental-vacuum";
 import { databaseSocketHandler } from "@/server/socket-handlers/database-socket-handler";
 
-const originalSqlitePath = Database.sqlitePath;
-const originalDataDir = Database.dataDir;
 const temporaryDirectories = [];
 let scheduledJobs;
 
@@ -81,9 +79,7 @@ function readMarker(filePath) {
 function useTemporaryDatabase() {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-lifecycle-"));
     temporaryDirectories.push(directory);
-    Database.sqlitePath = path.join(directory, "kuma.db");
-    Database.dataDir = directory;
-    return Database.sqlitePath;
+    return dataPathsIn(directory);
 }
 
 beforeEach(() => {
@@ -92,48 +88,12 @@ beforeEach(() => {
 
 afterEach(() => {
     stopBackgroundJobs(scheduledJobs);
-    Database.sqlitePath = originalSqlitePath;
-    Database.dataDir = originalDataDir;
     for (const directory of temporaryDirectories.splice(0)) {
         fs.rmSync(directory, { recursive: true, force: true });
     }
 });
 
 describe("database lifecycle wiring", () => {
-    test("runs migrations through the injected store transaction", async () => {
-        const calls = [];
-        const transaction = {
-            hasTable: async () => false,
-            getAll: async () => [],
-            getRow: async () => null,
-            exec: async (sql) => calls.push(sql),
-            commit: async () => calls.push("commit"),
-            rollback: async () => calls.push("rollback"),
-        };
-        const store = {
-            hasTable: async () => false,
-            getCell: async () => null,
-            begin: async () => {
-                calls.push("begin");
-                return transaction;
-            },
-        };
-        const migration = {
-            exec: () => {},
-            hasTable: () => false,
-            hasColumn: () => false,
-            addColumnIfMissing: () => false,
-            createIndexIfMissing: () => false,
-        };
-
-        await runPendingUpgrades(store, migration);
-
-        expect(calls[0]).toBe("begin");
-        expect(calls.some((call) => String(call).includes("INSERT INTO setting"))).toBe(true);
-        expect(calls.at(-1)).toBe("commit");
-        expect(calls).not.toContain("rollback");
-    });
-
     test("schedules job SQL through the coordinator without changing ordering", async () => {
         const callbacks = new Map();
         class FakeCron {
@@ -182,7 +142,7 @@ describe("database lifecycle wiring", () => {
             },
         };
         const sql = [];
-        databaseSocketHandler(socket, { exec: async (statement) => sql.push(statement) });
+        databaseSocketHandler(socket, { exec: async (statement) => sql.push(statement) }, "unused");
         let response;
 
         await handlers.shrinkDatabase((result) => {
@@ -263,7 +223,7 @@ describe("database lifecycle wiring", () => {
 
 describe("database maintenance coordination", () => {
     test("WebSocket open initialization drains before maintenance and new opens wait", async () => {
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const adapter = new BunRealtimeAdapter({}, { get: async () => false });
         adapter.setDatabaseMaintenanceCoordinator(coordinator);
         const firstStarted = deferred();
@@ -326,10 +286,11 @@ describe("database maintenance coordination", () => {
     });
 
     test("snapshot waits for an active job and gates a new HTTP request until copy completes", async () => {
-        const databasePath = useTemporaryDatabase();
+        const dataPaths = useTemporaryDatabase();
+        const databasePath = dataPaths.sqlitePath;
         fs.writeFileSync(databasePath, "database");
         const store = createFakeStore();
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const callbacks = new Map();
         class FakeCron {
             constructor(_interval, options, callback) {
@@ -355,6 +316,7 @@ describe("database maintenance coordination", () => {
         const fetchHandler = createBunFetchHandler({
             server: { indexHTML: "", io: {} },
             store,
+            dataPaths,
             databaseMaintenance: coordinator,
             disableFrameSameOrigin: false,
             development: false,
@@ -364,6 +326,7 @@ describe("database maintenance coordination", () => {
         await activeStarted.promise;
         const snapshot = takeSqliteSnapshot(
             store,
+            dataPaths,
             coordinator,
             { stop: async () => {}, reload: async () => {} },
             async (source, destination) => {
@@ -392,15 +355,17 @@ describe("database maintenance coordination", () => {
     });
 
     test("take copy failure reconnects the same store and resumes gated work", async () => {
-        const databasePath = useTemporaryDatabase();
+        const dataPaths = useTemporaryDatabase();
+        const databasePath = dataPaths.sqlitePath;
         fs.writeFileSync(databasePath, "database");
         const store = createFakeStore();
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const runtimeCalls = [];
 
         await expect(
             takeSqliteSnapshot(
                 store,
+                dataPaths,
                 coordinator,
                 {
                     stop: async () => runtimeCalls.push("stop"),
@@ -420,10 +385,11 @@ describe("database maintenance coordination", () => {
 
     for (const copyFails of [false, true]) {
         test(`take waits for an active monitor write and resumes runtime after copy ${copyFails ? "failure" : "success"}`, async () => {
-            const databasePath = useTemporaryDatabase();
+            const dataPaths = useTemporaryDatabase();
+            const databasePath = dataPaths.sqlitePath;
             fs.writeFileSync(databasePath, "database");
             const store = createFakeStore();
-            const coordinator = new DatabaseMaintenanceCoordinator();
+            const coordinator = makeMaintenanceGate();
             const monitorStarted = deferred();
             const releaseMonitor = deferred();
             const events = [];
@@ -454,7 +420,7 @@ describe("database maintenance coordination", () => {
             };
 
             await monitorStarted.promise;
-            const outcome = takeSqliteSnapshot(store, coordinator, runtime, (source, destination) => {
+            const outcome = takeSqliteSnapshot(store, dataPaths, coordinator, runtime, (source, destination) => {
                 events.push("copy");
                 if (copyFails) {
                     throw new Error("copy failed");
@@ -491,14 +457,15 @@ describe("database maintenance coordination", () => {
     }
 
     test("restore success reconnects the same store and resumes work", async () => {
-        const databasePath = useTemporaryDatabase();
+        const dataPaths = useTemporaryDatabase();
+        const databasePath = dataPaths.sqlitePath;
         createSnapshotDatabase(databasePath, "current");
         createSnapshotDatabase(`${databasePath}.e2e-snapshot`, "snapshot");
         const store = createFakeStore();
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const runtimeCalls = [];
 
-        await restoreSqliteSnapshot(null, store, coordinator, {
+        await restoreSqliteSnapshot(null, store, dataPaths, coordinator, {
             stop: async () => runtimeCalls.push("stop"),
             reload: async () => runtimeCalls.push("reload"),
         });
@@ -510,15 +477,16 @@ describe("database maintenance coordination", () => {
     });
 
     test("restore failure rolls back, reconnects and resumes work", async () => {
-        const databasePath = useTemporaryDatabase();
+        const dataPaths = useTemporaryDatabase();
+        const databasePath = dataPaths.sqlitePath;
         createSnapshotDatabase(databasePath, "current");
         createSnapshotDatabase(`${databasePath}.e2e-snapshot`, "snapshot");
         const store = createFakeStore({ failConnectCalls: [1] });
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const runtimeCalls = [];
 
         await expect(
-            restoreSqliteSnapshot(null, store, coordinator, {
+            restoreSqliteSnapshot(null, store, dataPaths, coordinator, {
                 stop: async () => runtimeCalls.push("stop"),
                 reload: async () => runtimeCalls.push("reload"),
             })
@@ -532,17 +500,18 @@ describe("database maintenance coordination", () => {
     });
 
     test("persistent checkpoint failure keeps the original store open and resumes runtime", async () => {
-        const databasePath = useTemporaryDatabase();
+        const dataPaths = useTemporaryDatabase();
+        const databasePath = dataPaths.sqlitePath;
         createSnapshotDatabase(databasePath, "current");
         createSnapshotDatabase(`${databasePath}.e2e-snapshot`, "snapshot");
         const checkpointError = new Error("checkpoint failed");
         const store = createFakeStore({
             failExec: (sql) => (sql === "PRAGMA wal_checkpoint(TRUNCATE)" ? checkpointError : null),
         });
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const runtimeCalls = [];
 
-        const error = await restoreSqliteSnapshot(null, store, coordinator, {
+        const error = await restoreSqliteSnapshot(null, store, dataPaths, coordinator, {
             stop: async () => runtimeCalls.push("stop"),
             reload: async () => runtimeCalls.push("reload"),
         }).catch((caught) => caught);
@@ -556,16 +525,18 @@ describe("database maintenance coordination", () => {
     });
 
     test("concurrent take and restore serialize", async () => {
-        const databasePath = useTemporaryDatabase();
+        const dataPaths = useTemporaryDatabase();
+        const databasePath = dataPaths.sqlitePath;
         createSnapshotDatabase(databasePath, "current");
         const store = createFakeStore();
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const copyStarted = deferred();
         const releaseCopy = deferred();
         const events = [];
 
         const take = takeSqliteSnapshot(
             store,
+            dataPaths,
             coordinator,
             {
                 stop: async () => events.push("take-stop"),
@@ -580,7 +551,7 @@ describe("database maintenance coordination", () => {
             }
         );
         await copyStarted.promise;
-        const restore = restoreSqliteSnapshot(null, store, coordinator, {
+        const restore = restoreSqliteSnapshot(null, store, dataPaths, coordinator, {
             stop: async () => events.push("restore-stop"),
             reload: async () => events.push("restore-reload"),
         });
@@ -601,14 +572,15 @@ describe("database maintenance coordination", () => {
 
     for (const copyFails of [false, true]) {
         test(`the default HTTP snapshot runtime preserves paused monitors after copy ${copyFails ? "failure" : "success"}`, async () => {
-            const databasePath = useTemporaryDatabase();
+            const dataPaths = useTemporaryDatabase();
+            const databasePath = dataPaths.sqlitePath;
             fs.writeFileSync(databasePath, "database");
             if (copyFails) {
                 fs.mkdirSync(`${databasePath}.e2e-snapshot`);
             }
 
             const store = createFakeStore();
-            const coordinator = new DatabaseMaintenanceCoordinator();
+            const coordinator = makeMaintenanceGate();
             const calls = [];
             const io = {};
             const runningMonitor = {
@@ -639,6 +611,7 @@ describe("database maintenance coordination", () => {
             const fetchHandler = createBunFetchHandler({
                 server,
                 store,
+                dataPaths,
                 databaseMaintenance: coordinator,
                 disableFrameSameOrigin: false,
                 development: true,
@@ -664,10 +637,11 @@ describe("database maintenance coordination", () => {
     }
 
     test("the HTTP maintenance request is not counted as in-flight work", async () => {
-        const databasePath = useTemporaryDatabase();
+        const dataPaths = useTemporaryDatabase();
+        const databasePath = dataPaths.sqlitePath;
         fs.writeFileSync(databasePath, "database");
         const store = createFakeStore();
-        const coordinator = new DatabaseMaintenanceCoordinator();
+        const coordinator = makeMaintenanceGate();
         const runtimeCalls = [];
         const io = {};
         const fetchHandler = createBunFetchHandler({
@@ -688,6 +662,7 @@ describe("database maintenance coordination", () => {
                 },
             },
             store,
+            dataPaths,
             databaseMaintenance: coordinator,
             disableFrameSameOrigin: false,
             development: true,

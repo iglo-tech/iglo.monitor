@@ -341,6 +341,7 @@ describe("HTTP monitors", () => {
         const cases: Array<Fields> = [
             {},
             { method: "POST", body: '{"a": 1}', httpBodyEncoding: "json", headers: '{"x-contract": "yes"}' },
+            { method: "POST", body: '{"a": 1}', headers: '{"Content-Type": "application/vnd.api+json"}' },
             { method: "PUT", body: "a=1&b=2", httpBodyEncoding: "form", authMethod: "basic", ...auth },
             { method: "PATCH", body: "<a/>", httpBodyEncoding: "xml", authMethod: "bearer", bearer_token: "token" },
             { method: "HEAD", authMethod: "oauth2-cc", oauth_auth_method: "client_secret_basic", ...oauth },
@@ -424,9 +425,7 @@ describe("HTTP monitors", () => {
             url: "http://www.example.com/",
             domainExpiryNotification: true,
         });
-        // Bug #242: the date is off by the offset of the server's time zone. The fix makes this `expiry` itself.
-        const shifted = new Date(expiry.getTime() - 9 * 3_600_000).toISOString();
-        expect(await client.next(domain.mark, "domainInfo")).toEqual([domain.id, 100, shifted]);
+        expect(await client.next(domain.mark, "domainInfo")).toEqual([domain.id, 100, expiry.toISOString()]);
         expect(server.query("SELECT domain, last_expiry_notification_sent FROM domain_expiry")).toEqual([
             { domain: "example.com", last_expiry_notification_sent: null },
         ]);

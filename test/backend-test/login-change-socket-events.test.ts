@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { unusedDataPaths } from "@/../test/app-config";
 import { RealBrowserMonitorType } from "@/server/monitor-types/real-browser-monitor-type";
 import passwordHash from "@/server/password-hash";
 import { RemoteBrowser } from "@/server/remote-browser";
@@ -131,7 +132,15 @@ describe("remote browsers", () => {
             acquiredProcesses: new Set(),
             acquisition: Promise.resolve(),
         });
-        const browsers = Object.assign(new RealBrowserMonitorType(store, settings), { browserOwners: connections });
+        const browsers = Object.assign(
+            new RealBrowserMonitorType(store, settings, {
+                allowAnyExecutable: false,
+                installChromium: false,
+                searchPath: "",
+                screenshotDir: unusedDataPaths.screenshotDir,
+            }),
+            { browserOwners: connections }
+        );
         spyOn(server, "getLoadedMonitorType").mockReturnValue(browsers);
         remoteBrowserSocketHandler(client.socket, store, realtime, server);
     });
