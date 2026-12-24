@@ -45,7 +45,6 @@ function namesOf(columns: Set<string>): Array<string> {
 /** Fields that must have a value and that no other check refuses. Left out, they keep the default or stored value. */
 const REQUIRED_FIELDS = namesOf(
     new Set([
-        "accepted_statuscodes_json",
         "method",
         "mqtt_check_type",
         "packet_size",
@@ -56,16 +55,34 @@ const REQUIRED_FIELDS = namesOf(
     ])
 );
 
+/** A group has a list of conditions of its own. */
+function areConditions(value: unknown): boolean {
+    return (
+        Array.isArray(value) &&
+        value.every(
+            (condition: { type?: unknown; children?: unknown } | null) =>
+                typeof condition === "object" &&
+                condition !== null &&
+                !Array.isArray(condition) &&
+                (condition.type !== "group" || areConditions(condition.children))
+        )
+    );
+}
+
 function validateRequiredFields(monitor: MonitorPayload, required: Array<string>): void {
     const missing = required.find((field) => monitor[field] === null);
     if (missing !== undefined) {
         throw new Error(`${missing} must not be null`);
     }
     const { accepted_statuscodes: codes, conditions } = monitor;
-    if (conditions !== undefined && conditions !== null && !Array.isArray(conditions)) {
-        throw new Error("conditions must be a list");
+    if (conditions !== undefined && conditions !== null && !areConditions(conditions)) {
+        throw new Error("conditions must be a list of conditions");
     }
     if (codes === undefined) {
+        // The column name would skip the checks below.
+        if (monitor.accepted_statuscodes_json !== undefined) {
+            throw new Error("accepted_statuscodes_json is not accepted, send a list as accepted_statuscodes");
+        }
         return;
     }
     if (!Array.isArray(codes)) {
