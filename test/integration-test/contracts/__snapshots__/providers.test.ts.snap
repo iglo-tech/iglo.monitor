@@ -6212,7 +6212,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/send_tocontact?access_token=token&contactname=contact&duration=undefined&message=Contract+Testing",
+    "request": "GET https://smseagle.test/http_api/send_tocontact?access_token=token&contactname=contact&unicode=1&highpriority=1&message=Contract+Testing",
   },
 ]
 `;
@@ -6225,7 +6225,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/send_tocontact?access_token=token&contactname=contact&duration=undefined&message=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
+    "request": "GET https://smseagle.test/http_api/send_tocontact?access_token=token&contactname=contact&unicode=1&highpriority=1&message=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
   },
 ]
 `;
@@ -6238,7 +6238,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/send_tocontact?access_token=token&contactname=contact&duration=undefined&message=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
+    "request": "GET https://smseagle.test/http_api/send_tocontact?access_token=token&contactname=contact&unicode=1&highpriority=1&message=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
   },
 ]
 `;
@@ -6251,7 +6251,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/send_togroup?access_token=token&groupname=group&duration=undefined&message=Contract+Testing",
+    "request": "GET https://smseagle.test/http_api/send_togroup?access_token=token&groupname=group&unicode=0&highpriority=0&message=Contract+Testing",
   },
 ]
 `;
@@ -6264,7 +6264,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/send_togroup?access_token=token&groupname=group&duration=undefined&message=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
+    "request": "GET https://smseagle.test/http_api/send_togroup?access_token=token&groupname=group&unicode=0&highpriority=0&message=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
   },
 ]
 `;
@@ -6277,7 +6277,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/send_togroup?access_token=token&groupname=group&duration=undefined&message=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
+    "request": "GET https://smseagle.test/http_api/send_togroup?access_token=token&groupname=group&unicode=0&highpriority=0&message=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
   },
 ]
 `;
@@ -6290,7 +6290,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/ring_call?access_token=token&to=100&duration=20&message=Contract+Testing",
+    "request": "GET https://smseagle.test/http_api/ring_call?access_token=token&to=100&duration=20",
   },
 ]
 `;
@@ -6303,7 +6303,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/ring_call?access_token=token&to=100&duration=20&message=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
+    "request": "GET https://smseagle.test/http_api/ring_call?access_token=token&to=100&duration=20",
   },
 ]
 `;
@@ -6316,7 +6316,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/ring_call?access_token=token&to=100&duration=20&message=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
+    "request": "GET https://smseagle.test/http_api/ring_call?access_token=token&to=100&duration=20",
   },
 ]
 `;
@@ -6578,7 +6578,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_apiundefined?access_token=token&undefined=100&unicode=1&highpriority=1&message=Contract+Testing",
+    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&unicode=1&highpriority=1&message=Contract+Testing",
   },
 ]
 `;
@@ -6591,7 +6591,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_apiundefined?access_token=token&undefined=100&unicode=1&highpriority=1&message=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
+    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&unicode=1&highpriority=1&message=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
   },
 ]
 `;
@@ -6604,7 +6604,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_apiundefined?access_token=token&undefined=100&unicode=1&highpriority=1&message=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
+    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&unicode=1&highpriority=1&message=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
   },
 ]
 `;
@@ -6812,7 +6812,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&duration=10&message=Contract+Testing",
+    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&unicode=0&highpriority=0&message=Contract+Testing",
   },
 ]
 `;
@@ -6825,7 +6825,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&duration=10&message=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
+    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&unicode=0&highpriority=0&message=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
   },
 ]
 `;
@@ -6838,7 +6838,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&duration=10&message=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
+    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&unicode=0&highpriority=0&message=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
   },
 ]
 `;
@@ -21030,7 +21030,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&duration=undefined&message=Contract+Testing",
+    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&unicode=0&highpriority=1&message=Contract+Testing",
   },
 ]
 `;
@@ -21043,7 +21043,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&duration=undefined&message=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
+    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&unicode=0&highpriority=1&message=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
   },
 ]
 `;
@@ -21056,7 +21056,7 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&duration=undefined&message=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
+    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&unicode=0&highpriority=1&message=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
   },
 ]
 `;

@@ -84,6 +84,140 @@ test("360messenger needs a recipient or a group", async () => {
     });
 });
 
+/** The reply to a test message if the service answers this text. */
+function answerWith(name: string, text: string) {
+    server.outbound.respond = () => new Response(text);
+    return sendTest(name, httpProviders.get(name)?.config ?? {});
+}
+
+describe("SMSEagle API v1", () => {
+    const names = ["old", "v1-contact", "v1-group", "v1-ring", "v1-tts", "v1-voice"].map((name) => `SMSEagle/${name}`);
+    test.each(names)("%s is delivered only if the service confirms every message", async (name) => {
+        for (const text of [
+            "OK",
+            "OK; ID=297",
+            "OK; ID=297\r\n",
+            "OK; ID=1\nOK; ID=2",
+            "OK; ID=1<br>OK; ID=2",
+            "OK; ID=1,2",
+        ]) {
+            expect([text, await answerWith(name, text)]).toEqual([text, { ok: true, msg: "Sent Successfully." }]);
+        }
+        for (const text of [
+            "Invalid contact name – BROOK",
+            "Invalid access token",
+            "Wrong parameters",
+            "NOT OK",
+            "OKAY",
+            "OK; ID=1\nInvalid contact name – BROOK",
+            "Invalid contact name – BROOK\nOK; ID=1",
+            "OK; ID=1, Invalid contact name – BROOK",
+        ]) {
+            const reply = await answerWith(name, text);
+            expect([text, reply]).toMatchObject([
+                text,
+                { ok: false, msg: expect.stringContaining("SMSEagle API returned an error") },
+            ]);
+        }
+    });
+
+    test.each(names)("%s does not repeat its token after a failure", async (name) => {
+        const config = { ...httpProviders.get(name)?.config, smseagleToken: "private-token-123" };
+        server.outbound.respond = () => new Response("OK; ID=1\nWrong parameters: private-token-123");
+        const reply = await sendTest(name, config);
+        expect(reply.ok).toBe(false);
+        expect(JSON.stringify(reply)).not.toContain("private-token-123");
+    });
+});
+
+/** The request of a test message with these SMSEagle settings, without the start of its URL. */
+async function requestOf(config: Fields) {
+    server.outbound.respond = () => new Response("OK");
+    server.outbound.requests.length = 0;
+    expect(await sendTest("SMSEagle", config)).toEqual({ ok: true, msg: "Sent Successfully." });
+    expect(server.outbound.requests).toHaveLength(1);
+    return server.outbound.requests[0].url.replace("https://smseagle.test/http_api/", "");
+}
+
+describe("SMSEagle API v1 settings as the form stores them", () => {
+    const formDefaults = {
+        smseagleApiType: "smseagle-apiv1",
+        smseagleMsgType: "smseagle-sms",
+        smseagleRecipientType: "smseagle-to",
+    };
+    const connection = { smseagleUrl: "https://smseagle.test", smseagleToken: "token" };
+    const number = { ...connection, ...formDefaults, smseagleRecipient: "100" };
+    const group = { ...number, smseagleRecipientType: "smseagle-group", smseagleRecipient: "group" };
+    const contact = { ...number, smseagleRecipientType: "smseagle-contact", smseagleRecipient: "contact" };
+    const text = { smseaglePriority: 1, smseagleEncoding: true };
+    const ring = { smseagleMsgType: "smseagle-ring" };
+    const message = "message=Contract+Testing";
+
+    test.each([
+        [
+            "a text to a number",
+            { ...number, ...text },
+            `send_sms?access_token=token&to=100&unicode=1&highpriority=1&${message}`,
+        ],
+        [
+            "a text to a number without unicode",
+            { ...number, smseaglePriority: 0 },
+            `send_sms?access_token=token&to=100&unicode=0&highpriority=0&${message}`,
+        ],
+        [
+            "a text to a group",
+            { ...group, ...text },
+            `send_togroup?access_token=token&groupname=group&unicode=1&highpriority=1&${message}`,
+        ],
+        [
+            "a text to a contact",
+            { ...contact, ...text },
+            `send_tocontact?access_token=token&contactname=contact&unicode=1&highpriority=1&${message}`,
+        ],
+        ["a ring call", { ...number, ...ring }, "ring_call?access_token=token&to=100&duration=10"],
+        [
+            "a ring call that was a text before",
+            { ...number, ...text, ...ring, smseagleDuration: 20 },
+            "ring_call?access_token=token&to=100&duration=20",
+        ],
+        [
+            "a spoken message",
+            { ...number, smseagleMsgType: "smseagle-tts", smseagleDuration: 20 },
+            `tts_call?access_token=token&to=100&duration=20&${message}`,
+        ],
+        [
+            "a spoken message with a voice",
+            { ...number, smseagleMsgType: "smseagle-tts-advanced", smseagleTtsModel: 3 },
+            `tts_adv_call?access_token=token&to=100&duration=10&${message}&voice_id=3`,
+        ],
+        [
+            "a text to a group that was a ring call before",
+            { ...group, ...text, ...ring },
+            `send_togroup?access_token=token&groupname=group&unicode=1&highpriority=1&${message}`,
+        ],
+        [
+            "a text to a contact that was a ring call before",
+            { ...contact, ...text, ...ring },
+            `send_tocontact?access_token=token&contactname=contact&unicode=1&highpriority=1&${message}`,
+        ],
+    ])("%s", async (_name, config, request) => {
+        expect(await requestOf(config)).toBe(request);
+    });
+
+    // The form fills in what an older version did not store.
+    test.each(["old", "old-group", "old-contact", "v1-old", "v1-plain"])(
+        "SMSEagle/%s sends the same before and after it is saved again",
+        async (name) => {
+            const config = httpProviders.get(`SMSEagle/${name}`)?.config ?? {};
+            const before = await requestOf(config);
+            expect(before).toMatch(
+                /^send_\w+\?access_token=token&(to|groupname|contactname)=\w+&unicode=[01]&highpriority=[01]&message=/
+            );
+            expect(await requestOf({ ...formDefaults, ...config })).toBe(before);
+        }
+    );
+});
+
 test("SMSEagle does not send with an unknown API type", async () => {
     const config = { ...httpProviders.get("SMSEagle/old")?.config, smseagleApiType: "smseagle-apiv3" };
     server.outbound.requests.length = 0;

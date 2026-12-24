@@ -4,6 +4,12 @@ import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import httpClient from "@/server/http-client";
 
+/**
+ * What API v1 answers to a text message ("OK; ID=297") or a call ("OK"). The documentation does not show the answer for
+ * several recipients, so there can be several of these with any separator, but nothing else, such as one that failed.
+ */
+const CONFIRMED = /^\s*OK(?:OK|ID=|[\d\s;,]|<br ?\/?>)*$/;
+
 class SMSEagle extends NotificationProvider {
     name = "SMSEagle";
 
@@ -12,11 +18,13 @@ class SMSEagle extends NotificationProvider {
      */
     async send(notification, msg, monitorJSON = null, heartbeatJSON = null) {
         const okMsg = "Sent Successfully.";
-        // Older versions had only API v1 and only text messages, and did not store either choice.
-        const isOldConfig = !notification.smseagleApiType;
+        // Older versions had only API v1 and did not store the choice.
+        const apiType = notification.smseagleApiType || "smseagle-apiv1";
+        // The default of the form.
+        const recipient = notification.smseagleRecipientType || "smseagle-to";
 
         try {
-            if (isOldConfig || notification.smseagleApiType === "smseagle-apiv1") {
+            if (apiType === "smseagle-apiv1") {
                 // according to https://www.smseagle.eu/apiv1/
                 let config = {
                     headers: {
@@ -30,26 +38,25 @@ class SMSEagle extends NotificationProvider {
                 let duration;
                 let voiceId;
 
-                if (notification.smseagleRecipientType === "smseagle-contact") {
+                if (recipient === "smseagle-contact") {
                     recipientType = "contactname";
                     sendMethod = "/send_tocontact";
-                } else if (notification.smseagleRecipientType === "smseagle-group") {
+                } else if (recipient === "smseagle-group") {
                     recipientType = "groupname";
                     sendMethod = "/send_togroup";
-                } else if (notification.smseagleRecipientType === "smseagle-to") {
+                } else if (recipient === "smseagle-to") {
                     recipientType = "to";
                     sendMethod = "/send_sms";
-                    if (notification.smseagleMsgType !== "smseagle-sms") {
+                    if (notification.smseagleMsgType === "smseagle-ring") {
+                        sendMethod = "/ring_call";
+                    } else if (notification.smseagleMsgType === "smseagle-tts") {
+                        sendMethod = "/tts_call";
+                    } else if (notification.smseagleMsgType === "smseagle-tts-advanced") {
+                        sendMethod = "/tts_adv_call";
+                        voiceId = notification.smseagleTtsModel ? notification.smseagleTtsModel : 1;
+                    }
+                    if (sendMethod !== "/send_sms") {
                         duration = notification.smseagleDuration ?? 10;
-
-                        if (notification.smseagleMsgType === "smseagle-ring") {
-                            sendMethod = "/ring_call";
-                        } else if (notification.smseagleMsgType === "smseagle-tts") {
-                            sendMethod = "/tts_call";
-                        } else if (notification.smseagleMsgType === "smseagle-tts-advanced") {
-                            sendMethod = "/tts_adv_call";
-                            voiceId = notification.smseagleTtsModel ? notification.smseagleTtsModel : 1;
-                        }
                     }
                 }
 
@@ -57,17 +64,14 @@ class SMSEagle extends NotificationProvider {
 
                 url.searchParams.append("access_token", notification.smseagleToken);
                 url.searchParams.append(recipientType, notification.smseagleRecipient);
-                if (
-                    isOldConfig ||
-                    !notification.smseagleRecipientType ||
-                    notification.smseagleRecipientType === "smseagle-sms"
-                ) {
+                if (duration === undefined) {
                     url.searchParams.append("unicode", notification.smseagleEncoding ? "1" : "0");
                     url.searchParams.append("highpriority", notification.smseaglePriority ?? "0");
                 } else {
                     url.searchParams.append("duration", duration);
                 }
-                if (notification.smseagleRecipientType !== "smseagle-ring") {
+                // Not the message type: the form keeps a hidden one for a group or a contact, which always get a text.
+                if (sendMethod !== "/ring_call") {
                     url.searchParams.append("message", msg);
                 }
                 if (voiceId) {
@@ -76,12 +80,12 @@ class SMSEagle extends NotificationProvider {
 
                 let resp = await httpClient.get(url.toString(), config);
 
-                if (resp.data.indexOf("OK") === -1) {
+                if (typeof resp.data !== "string" || !CONFIRMED.test(resp.data)) {
                     throw new DeliveryError("SMSEagle API returned an error", resp.data);
                 }
 
                 return okMsg;
-            } else if (notification.smseagleApiType === "smseagle-apiv2") {
+            } else if (apiType === "smseagle-apiv2") {
                 // according to https://www.smseagle.eu/docs/apiv2/
                 let config = {
                     headers: {
