@@ -53,9 +53,8 @@ class SNMPMonitorType extends MonitorType {
                 // (auth/priv protocols, passwords), validation, secure storage,
                 // and database migrations, which is intentionally left for
                 // a follow-up PR to keep this change scoped.
-                sessionOptions.securityLevel = snmp.SecurityLevel.noAuthNoPriv;
-                sessionOptions.username = monitor.snmp_v3_username;
-                session = snmp.createV3Session(monitor.hostname, monitor.snmp_v3_username, sessionOptions);
+                const user = { name: monitor.snmp_v3_username, level: snmp.SecurityLevel.noAuthNoPriv };
+                session = snmp.createV3Session(monitor.hostname, user, sessionOptions);
             } else {
                 session = snmp.createSession(monitor.hostname, monitor.radiusPassword, sessionOptions);
             }

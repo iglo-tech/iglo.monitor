@@ -62,12 +62,19 @@ describe.each(["starting", "listening"])("a signal while %s", (phase) => {
 });
 
 /** Runs the lifecycle in its own process, because it owns the signal handlers and the exit code. */
-async function runLifecycle(phases: Partial<Record<"start" | "afterStart" | "stop" | "layer", string>>) {
+async function runLifecycle(
+    phases: Partial<Record<"start" | "afterStart" | "stop" | "layer", string>>,
+    env: Record<string, string> = {}
+) {
     const script = `
         import * as Effect from "effect/Effect";
         import * as Layer from "effect/Layer";
         import * as ManagedRuntime from "effect/ManagedRuntime";
         import { runApp } from "@/server/app-lifecycle";
+        import { ListenerTlsError } from "@/server/listener-tls";
+        import { ErrorLog } from "@/server/services/error-log";
+        import { recordStartFailure } from "@/server/start-failure";
+        const errorLog = Layer.succeed(ErrorLog, { append: () => Effect.void, record: () => Effect.void });
         const stopSoon = () => setTimeout(() => process.kill(process.pid, "SIGTERM"), 50);
         runApp(ManagedRuntime.make(${phases.layer ?? "Layer.empty"}), Promise.resolve({
             start: async () => { ${phases.start ?? ""} },
@@ -76,7 +83,11 @@ async function runLifecycle(phases: Partial<Record<"start" | "afterStart" | "sto
             reportError: (error) => console.error("reported", error),
         }));
     `;
-    const child = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+    const child = Bun.spawn([process.execPath, "-e", script], {
+        env: { ...process.env, FORCE_COLOR: undefined, NO_COLOR: undefined, ...env },
+        stdout: "pipe",
+        stderr: "pipe",
+    });
     const [output, errors, code] = await Promise.all([
         new Response(child.stdout).text(),
         new Response(child.stderr).text(),
@@ -128,3 +139,26 @@ test.concurrent("a failed start and a failed shutdown are both logged", async ()
     expect(summary).toContain("port in use");
     expect(summary).toContain("database is locked");
 }, 20_000);
+
+test.concurrent.each(["", "error_server"])(
+    "a configuration failure is printed once, also when a service cannot be closed, with %p hidden",
+    async (hideLog) => {
+        const { code, errors } = await runLifecycle(
+            {
+                layer: `Layer.effectDiscard(Effect.fail(new ListenerTlsError({ message: "no certificate" }))).pipe(
+                    recordStartFailure,
+                    Layer.provideMerge(
+                        Layer.effectDiscard(Effect.addFinalizer(() => Effect.die(new Error("database is locked"))))
+                    ),
+                    Layer.provide(errorLog)
+                )`,
+            },
+            { IGLO_MONITOR_HIDE_LOG: hideLog }
+        );
+
+        expect(code).toBe(1);
+        expect(errors.match(/no certificate/g)).toHaveLength(1);
+        expect(errors).toContain("database is locked");
+    },
+    20_000
+);

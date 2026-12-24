@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { ContractServer, number, record } from "./harness";
+import { ContractServer, number, record, until } from "./harness";
 import type { Client, Fields } from "./harness";
 import { manualMaintenance, monitorPayload } from "./payloads";
 
@@ -48,6 +48,10 @@ const isBeat =
     (id: number, status: number) =>
     ([beat]: Array<unknown>) =>
         record(beat).monitorID === id && record(beat).status === status;
+
+/** What the server tells a client about the monitor. */
+const isUnderMaintenance = async () =>
+    record(record(await client.request("getMonitor", monitorID)).monitor).maintenance;
 
 /** Runs an action and returns its reply with the maintenance from the next list event. */
 async function fromNextList(id: number, action: () => ReturnType<Client["exchange"]>) {
@@ -230,13 +234,14 @@ describe("a running maintenance", () => {
         let mark = client.mark();
         expect(await client.request("addMonitorMaintenance", id, [{ id: monitorID }])).toEqual(added);
         await client.next(mark, "heartbeat", isBeat(monitorID, 3));
-        expect(record(record(await client.request("getMonitor", monitorID)).monitor).maintenance).toBe(true);
+        expect(await isUnderMaintenance()).toBe(true);
 
         const paused = await fromNextList(id, () => client.exchange("pauseMaintenance", id));
         expect(paused).toEqual({
             reply: { ok: true, msg: "successPaused", msgi18n: true },
             listed: expect.objectContaining({ active: false, status: "inactive" }),
         });
+        expect(await isUnderMaintenance()).toBe(false);
         mark = client.mark();
         await client.next(mark, "heartbeat", isBeat(monitorID, 1));
 
@@ -248,6 +253,13 @@ describe("a running maintenance", () => {
         mark = client.mark();
         await client.next(mark, "heartbeat", isBeat(monitorID, 3));
         await client.request("deleteMaintenance", id);
+    });
+
+    test("an ended maintenance does not count for its monitors", async () => {
+        const dateRange = ["2020-01-01 00:00", "2020-01-02 00:00"];
+        const id = await add({ strategy: "single", dateRange }, [{ id: monitorID }]);
+        expect(await get(id)).toMatchObject({ active: true, status: "ended" });
+        expect(await isUnderMaintenance()).toBe(false);
     });
 
     test("a push during maintenance is stored as maintenance, whatever it reports, and alerts nobody", async () => {
@@ -330,5 +342,70 @@ describe("a running maintenance", () => {
         const lastStart = server.row("SELECT last_start_date FROM maintenance WHERE id = ?", id)?.last_start_date;
         expect(lastStart).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d[05]$/);
         await client.request("deleteMaintenance", id);
+    });
+});
+
+const unreadable = (name: string) => ({
+    status: "unknown",
+    startError: `Invalid ${name} date`,
+    timeslotList: [],
+});
+
+test("a stored date that nobody can read stops only its own maintenance, until it is edited", async () => {
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        const range = { dateRange: ["2020-01-01 00:00:00", "2999-01-01 00:00:00"] };
+        const cron = { ...manualMaintenance, ...range, strategy: "cron", cron: "* * * * *", durationMinutes: 2 };
+        const single = { ...manualMaintenance, ...range, strategy: "single" };
+        const damaged = [
+            ["start_date", cron],
+            ["end_date", cron],
+            ["start_date", single],
+            ["end_date", single],
+        ] as const;
+        const ids: Array<number> = [];
+        const monitorIDs: Array<number> = [];
+        for (const values of [...damaged.map(([, value]) => value), single]) {
+            const monitor = record(await client.request("add", monitorPayload({ type: "manual", manual_status: 1 })));
+            const monitorID = number(monitor.monitorID);
+            monitorIDs.push(monitorID);
+            const monitors = [{ id: monitorID }];
+            const reply = record(await client.request("addMaintenance", values, { monitors }));
+            ids.push(number(reply.maintenanceID));
+        }
+        await server.restart(() => {
+            const database = new Database(server.databasePath, { strict: true });
+            database.run("DELETE FROM heartbeat");
+            for (const [index, [column]] of damaged.entries()) {
+                database.run(`UPDATE maintenance SET ${column} = 'not a date' WHERE id = ?`, [ids[index] ?? null]);
+            }
+            database.close();
+        });
+
+        const reader = await server.connect();
+        await reader.login();
+        const [list] = await reader.next(0, "maintenanceList");
+        const listed = ids.map((id) => record(record(list)[id]));
+        expect(listed).toMatchObject([
+            unreadable("start"),
+            unreadable("end"),
+            unreadable("start"),
+            unreadable("end"),
+            { status: "under-maintenance" },
+        ]);
+
+        // Its monitor is checked as usual. The one of the readable maintenance is not.
+        const latest = "SELECT status FROM heartbeat WHERE monitor_id = ? ORDER BY id DESC";
+        const statuses = () => monitorIDs.map((id) => server.row(latest, id)?.status);
+        await until(() => !statuses().includes(undefined), "a monitor was not checked after the restart");
+        expect(statuses()).toEqual([1, 1, 1, 1, 3]);
+
+        const [first] = ids;
+        await reader.request("pauseMaintenance", first);
+        expect(await reader.request("resumeMaintenance", first)).toEqual({ ok: false, msg: "Invalid start date" });
+        const edited = await reader.exchange("editMaintenance", { ...cron, id: first }, { monitors: [] });
+        expect(edited.reply).toMatchObject({ ok: true });
+        const [repaired] = await reader.next(edited.position, "maintenanceList");
+        expect(record(record(repaired)[number(first)])).not.toHaveProperty("startError");
     });
 });

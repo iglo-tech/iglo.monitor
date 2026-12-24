@@ -6,14 +6,10 @@ import type { StoredModel } from "@/server/sqlite-model";
 import { Database as BunDatabase, SQLiteError } from "bun:sqlite";
 import type { SQLQueryBindings } from "bun:sqlite";
 import dayjs from "dayjs";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import { filterStoreRow } from "@/db/schema/column-metadata";
+import { filterStoreRow, isAllowedStoreColumn } from "@/db/schema/column-metadata";
+import { expectedTableColumns } from "@/db/schema/expected-schema";
 import { hydrateModelFromRow, normalizeRowForStore } from "@/server/sqlite-model-hydration";
 import type { ModelConstructor, ModelRow } from "@/server/sqlite-model-hydration";
-import { runPendingUpgrades } from "@/server/db-migrations";
-import { layerLogging } from "@/server/services/logging";
-import { Sqlite } from "@/server/services/sqlite";
 
 type SQLiteModelMapping = Readonly<Record<string, ModelConstructor>>;
 type SQLiteDatabase = Pick<BunDatabase, "query" | "run" | "close" | "inTransaction">;
@@ -137,13 +133,14 @@ class SQLiteStore {
         return this.#db;
     }
 
+    /** Connects without an upgrade. A database that does not exist becomes a copy of the template. */
     async connect({
         sqlitePath,
         templatePath,
         testMode = false,
     }: {
         sqlitePath: string;
-        templatePath: string;
+        templatePath: string | null;
         testMode?: boolean;
     }) {
         if (this.#poisonError) {
@@ -151,7 +148,7 @@ class SQLiteStore {
         }
         this.sqlitePath = sqlitePath;
         this.dbConfig = { type: "sqlite" };
-        if (!fs.existsSync(sqlitePath)) {
+        if (templatePath !== null && !fs.existsSync(sqlitePath)) {
             // Bun compiled binaries expose embedded files under `/$bunfs/...`.
             // `fs.copyFileSync` fails there with ENOENT; read+write works.
             fs.writeFileSync(sqlitePath, fs.readFileSync(templatePath));
@@ -165,10 +162,6 @@ class SQLiteStore {
         db.run("PRAGMA auto_vacuum = INCREMENTAL");
         db.run("PRAGMA busy_timeout = 5000");
         db.run("PRAGMA synchronous = NORMAL");
-        // Until the connection is opened by a layer (#110), this runs outside the runtime of the server.
-        await Effect.runPromise(
-            Effect.provide(runPendingUpgrades, Layer.merge(Sqlite.layerFromStore(this), layerLogging))
-        );
     }
 
     async close() {
@@ -215,6 +208,21 @@ class SQLiteStore {
         return table;
     }
 
+    /** Leaves out the columns that somebody else added to the table, so that a save keeps their values. */
+    #withoutExtraColumns(table: string, row: ModelRow): ModelRow {
+        if (!Object.hasOwn(expectedTableColumns, table)) {
+            return row;
+        }
+        const unknown = Object.keys(row).filter((column) => !isAllowedStoreColumn(table, column));
+        if (unknown.length === 0) {
+            return row;
+        }
+        // Unlike `table_info`, this lists generated columns too.
+        const existing = new Set(this.#getAll(`PRAGMA table_xinfo("${table}")`).map(({ name }) => name));
+        const extra = new Set(unknown.filter((column) => existing.has(column)));
+        return Object.fromEntries(Object.entries(row).filter(([column]) => !extra.has(column)));
+    }
+
     #saveModel(model: SQLiteModel) {
         const table = this.#tableForModel(model, "save");
 
@@ -226,7 +234,7 @@ class SQLiteStore {
             row[key] = value;
         }
         row = normalizeRowForStore(table, row);
-        row = filterStoreRow(table, row);
+        row = filterStoreRow(table, this.#withoutExtraColumns(table, row));
 
         const columns = Object.keys(row);
         if (model.id) {

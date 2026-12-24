@@ -46,7 +46,6 @@ function namesOf(columns: Set<string>): Array<string> {
 /** Fields that must have a value and that no other check refuses. Left out, they keep the default or stored value. */
 const REQUIRED_FIELDS = namesOf(
     new Set([
-        "accepted_statuscodes_json",
         "method",
         "mqtt_check_type",
         "packet_size",
@@ -57,16 +56,34 @@ const REQUIRED_FIELDS = namesOf(
     ])
 );
 
+/** A group has a list of conditions of its own. */
+function areConditions(value: unknown): boolean {
+    return (
+        Array.isArray(value) &&
+        value.every(
+            (condition: { type?: unknown; children?: unknown } | null) =>
+                typeof condition === "object" &&
+                condition !== null &&
+                !Array.isArray(condition) &&
+                (condition.type !== "group" || areConditions(condition.children))
+        )
+    );
+}
+
 function validateRequiredFields(monitor: MonitorPayload, required: Array<string>): void {
     const missing = required.find((field) => monitor[field] === null);
     if (missing !== undefined) {
         throw new Error(`${missing} must not be null`);
     }
     const { accepted_statuscodes: codes, conditions } = monitor;
-    if (conditions !== undefined && conditions !== null && !Array.isArray(conditions)) {
-        throw new Error("conditions must be a list");
+    if (conditions !== undefined && conditions !== null && !areConditions(conditions)) {
+        throw new Error("conditions must be a list of conditions");
     }
     if (codes === undefined) {
+        // The column name would skip the checks below.
+        if (monitor.accepted_statuscodes_json !== undefined) {
+            throw new Error("accepted_statuscodes_json is not accepted, send a list as accepted_statuscodes");
+        }
         return;
     }
     if (!Array.isArray(codes)) {
@@ -232,7 +249,8 @@ export function monitorSocketHandler(
     runMonitorLifecycleOperation: (monitorID: number, operation: () => Promise<void>) => Promise<void>,
     startMonitor: MonitorAction,
     startMonitorInternal: MonitorAction,
-    pauseMonitor: MonitorAction
+    pauseMonitor: MonitorAction,
+    refreshMonitors: (userID: number | null, monitorIDs: Array<number>) => Promise<void>
 ): void {
     // Add a new monitor
     socket.on("add", async (monitor: MonitorPayload, callback: MonitorAck) => {
@@ -331,6 +349,9 @@ export function monitorSocketHandler(
             if (!Number.isSafeInteger(monitorID) || monitorID <= 0) {
                 throw new Error("Invalid monitor ID.");
             }
+
+            // An edit can unlink them, so they are read before it.
+            const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
 
             await runMonitorLifecycleOperation(monitorID, async () => {
                 let removeGroupChildren = false;
@@ -476,21 +497,24 @@ export function monitorSocketHandler(
                     if (removeGroupChildren) {
                         await Monitor.unlinkAllChildren(transaction, monitorID);
                     }
-                    await updateMonitorNotification(transaction, model.id, monitor.notificationIDList);
+                    if (monitor.notificationIDList !== undefined) {
+                        await updateMonitorNotification(transaction, model.id, monitor.notificationIDList);
+                    }
                 });
 
-                if (await Monitor.isActive(model.id, model.active, store)) {
+                if (model.active) {
                     await startMonitorInternal(userID, model.id);
                 }
 
                 await server.sendUpdateMonitorIntoList({ userID }, model.id);
+            });
+            await refreshMonitors(userID, descendantIDs);
 
-                callback({
-                    ok: true,
-                    msg: "Saved.",
-                    msgi18n: true,
-                    monitorID: model.id,
-                });
+            callback({
+                ok: true,
+                msg: "Saved.",
+                msgi18n: true,
+                monitorID,
             });
         } catch (e) {
             log.error("monitor", e);
@@ -615,6 +639,7 @@ export function monitorSocketHandler(
             const { userID } = socket;
             await startMonitor(userID, monitorID);
             await server.sendUpdateMonitorIntoList({ userID }, monitorID);
+            await refreshMonitors(userID, await Monitor.getAllChildrenIDs(monitorID, store));
 
             callback({
                 ok: true,
@@ -635,6 +660,7 @@ export function monitorSocketHandler(
             const { userID } = socket;
             await pauseMonitor(userID, monitorID);
             await server.sendUpdateMonitorIntoList({ userID }, monitorID);
+            await refreshMonitors(userID, await Monitor.getAllChildrenIDs(monitorID, store));
 
             callback({
                 ok: true,
@@ -697,14 +723,9 @@ export function monitorSocketHandler(
                         }
                     } else {
                         // Unlink all children from the group (set parent to null)
+                        const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
                         await Monitor.unlinkAllChildren(store, monitorID);
-
-                        // Notify frontend to update each child monitor's parent to null
-                        if (children && children.length > 0) {
-                            for (const child of children) {
-                                await server.sendUpdateMonitorIntoList({ userID }, child.id);
-                            }
-                        }
+                        await refreshMonitors(userID, descendantIDs);
                     }
                 }
 

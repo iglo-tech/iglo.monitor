@@ -199,8 +199,13 @@ export function settingsSocketHandler(
                 checkLogin(socket);
                 const { userID } = socket;
 
+                // Saving resets it.
+                const { applyExisting } = notification;
                 let notificationModel = await Notification.save(store, notification, notificationID, userID);
                 await sendNotificationList(store, io, { userID });
+                if (applyExisting) {
+                    await server.sendMonitorList({ userID });
+                }
 
                 callback({
                     ok: true,

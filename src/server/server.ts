@@ -22,9 +22,9 @@ import { Settings } from "@/server/settings";
 
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { listenWithBunServe } from "@/server/bun-http-server";
-import { readListenerTls } from "@/server/listener-tls";
+import { ListenerTls } from "@/server/listener-tls";
 import { initJWTSecret } from "@/server/server-auth-helpers";
-import Database from "@/server/database";
+import { readMonitorTree } from "@/server/monitor-tree";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { initBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { loginRateLimiter, twoFaRateLimiter } from "@/server/rate-limiter";
@@ -42,10 +42,10 @@ import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handle
 import { authSocketHandler, clearTwoFAState } from "@/server/socket-handlers/auth-socket-handler";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
-import { writeErrorLog } from "@/server/error-log";
 import { makeAppRuntime } from "@/server/app-runtime";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
+import { makeRecordError } from "@/server/services/error-log";
 import { errorMessage } from "@/server/services/error-message";
 import { runApp } from "@/server/app-lifecycle";
 
@@ -69,6 +69,9 @@ log.debug("server", redactArgs(args));
 
 setEnvironmentDefaults();
 
+log.info("server", "Env: " + nodeEnv);
+log.info("server", "iglo.monitor Version:", version);
+
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
@@ -78,12 +81,18 @@ const heartbeatData = new HeartbeatDataPlane(store);
 const appRuntime = makeAppRuntime(args, { store, settings, heartbeatData });
 const phases = Promise.withResolvers();
 runApp(appRuntime, phases.promise);
-const { config, dataPaths } = await appRuntime
-    .runPromise(Effect.all({ config: AppConfig, dataPaths: DataDirectory.useSync(({ paths }) => paths) }))
+const { config, dataPaths, tls, recordError } = await appRuntime
+    .runPromise(
+        Effect.all({
+            config: AppConfig,
+            dataPaths: DataDirectory.useSync(({ paths }) => paths),
+            tls: ListenerTls.useSync(({ options }) => options),
+            recordError: makeRecordError,
+        })
+    )
     // `runApp` reports the failure and ends the process.
     .catch(() => new Promise(() => {}));
 
-log.info("server", "Env: " + nodeEnv);
 log.debug("server", "Inside Container: " + config.isContainer);
 
 if (config.bypassWebSocketOriginCheck) {
@@ -94,14 +103,12 @@ if (config.warnAboutDebugInspector) {
     log.warn("server", "IGLO_MONITOR_DEBUG_INSPECTOR is not supported under Bun. Start Bun with --inspect instead.");
 }
 
-log.info("server", "iglo.monitor Version:", version);
-
 log.info("server", "Loading modules");
 
 log.debug("server", "Importing 2FA Modules");
 
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const server = new IgloMonitorServer(store, settings, config, dataPaths);
+const server = new IgloMonitorServer(store, settings, config, dataPaths, recordError);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const databaseMaintenance = new DatabaseMaintenanceCoordinator(appRuntime);
 const versionChecker = createVersionChecker(settings, config.pretendUpdateExists);
@@ -134,11 +141,8 @@ const authState = { needSetup: false, setupInProgress: false };
  */
 async function startServer() {
     await server.loadFrontendAssets();
-    await appRuntime.runPromise(DataDirectory.use(({ create }) => create));
 
-    const tls = await appRuntime.runPromise(readListenerTls(config.tls));
-
-    await initDatabase(config.testMode).catch((cause: unknown) => {
+    await initDatabase().catch((cause: unknown) => {
         throw new Error("Failed to prepare your database: " + errorMessage(cause), { cause });
     });
 
@@ -188,13 +192,14 @@ async function startServer() {
             runMonitorLifecycleOperation,
             startMonitor,
             startMonitorInternal,
-            pauseMonitor
+            pauseMonitor,
+            refreshMonitors
         );
         settingsSocketHandler(socket, store, server, io, settings, versionChecker, server.notificationProviderRegistry);
         clearSocketHandler(socket, heartbeatData, io, server, restartMonitor);
 
         cloudflared.socketHandler(socket, store);
-        databaseSocketHandler(socket, store, dataPaths.sqlitePath);
+        databaseSocketHandler(socket, appRuntime);
         proxySocketHandler(socket, store, io, server);
         dockerSocketHandler(socket, store, io, dataPaths.dockerTlsDir);
         maintenanceSocketHandler(socket, store, server);
@@ -272,16 +277,10 @@ async function checkOwner(userID, monitorID) {
 }
 
 /**
- * Initialize the database
- * @param {boolean} testMode Should the connection be
- * started in test mode?
+ * Read what the server needs from the database, and create the session secret of a new one
  * @returns {Promise<void>}
  */
-async function initDatabase(testMode = false) {
-    log.debug("server", "Connecting to the database");
-    await Database.connect(store, dataPaths, testMode);
-    log.info("server", "Connected to the database");
-
+async function initDatabase() {
     let jwtSecretModel = await store.findOne("setting", " `key` = ? ", ["jwtSecret"]);
 
     if (!jwtSecretModel) {
@@ -329,7 +328,16 @@ async function startMonitorInternal(userID, monitorID) {
     log.info("manage", `Resume Monitor: ${monitorID} User ID: ${userID}`);
 
     await store.exec("UPDATE monitor SET active = 1 WHERE id = ? AND user_id = ? ", [monitorID, userID]);
+    await runMonitor(monitorID);
+}
 
+/**
+ * Load a monitor and start it in place of the one that runs. The caller holds its lifecycle lock.
+ * @param {number} monitorID ID of monitor to run
+ * @param {number} firstDelay Milliseconds before the first check
+ * @returns {Promise<void>}
+ */
+async function runMonitor(monitorID, firstDelay = 0) {
     const runningMonitor = server.monitorList[monitorID];
     if (runningMonitor) {
         await runningMonitor.stop();
@@ -338,8 +346,54 @@ async function startMonitorInternal(userID, monitorID) {
     // Reload only after the old scheduler has stopped, so an in-flight notification cannot
     // update the database between this read and installing the new runtime object.
     const monitor = await store.findOne("monitor", " id = ? ", [monitorID]);
+    const wasDeleted = runningMonitor && server.monitorList[monitorID] !== runningMonitor;
+    if (server.isShuttingDown || wasDeleted) {
+        return;
+    }
     server.monitorList[monitor.id] = monitor;
-    await monitor.start(io, heartbeatData, server, runHeartbeatWrite);
+    await monitor.start(io, heartbeatData, server, runHeartbeatWrite, firstDelay);
+}
+
+/**
+ * Tell the clients and the scheduler that a group above these monitors was paused, resumed, edited or removed.
+ * A monitor that has to run again starts once its last check has ended. This does not wait for it.
+ * @param {number} userID ID of user who owns the monitors
+ * @param {number[]} monitorIDs IDs of the monitors below the group
+ * @returns {Promise<void>}
+ */
+async function refreshMonitors(userID, monitorIDs) {
+    if (monitorIDs.length === 0) {
+        return;
+    }
+    await server.sendUpdateMonitorIntoList({ userID }, ...monitorIDs);
+
+    const tree = await readMonitorTree(store);
+    let firstDelay = 0;
+    for (const monitorID of monitorIDs) {
+        const monitor = server.monitorList[monitorID];
+        if (monitor?.isStop !== false) {
+            continue;
+        }
+        if (!tree.isRunnable(monitorID)) {
+            monitor.isAsleep = true;
+        } else if (monitor.isAsleep) {
+            const delay = firstDelay;
+            runMonitorLifecycleOperation(monitorID, async () => {
+                if (server.monitorList[monitorID]?.isAsleep) {
+                    await runMonitor(monitorID, delay);
+                }
+            }).catch((error: unknown) => log.error("monitor", error));
+            firstDelay += getStartDelay();
+        }
+    }
+}
+
+/**
+ * Milliseconds between the first checks of monitors that start together, so that they are not all sent at once.
+ * @returns {number} A random delay
+ */
+function getStartDelay() {
+    return getRandomInt(300, 1000);
 }
 
 /**
@@ -406,24 +460,30 @@ async function startMonitors() {
         server.monitorList[monitor.id] = monitor;
     }
 
-    for (let monitor of list) {
+    for (const { id } of list) {
         try {
-            await monitor.start(io, heartbeatData, server, runHeartbeatWrite);
+            await runMonitorLifecycleOperation(id, async () => {
+                const monitor = server.monitorList[id];
+                // A client may have paused, edited or deleted it since. Then it has stopped, runs already or is gone.
+                if (monitor && monitor.isStop === undefined) {
+                    await runMonitor(id);
+                }
+            });
         } catch (e) {
             log.error("monitor", e);
         }
-        // Give some delays, so all monitors won't make request at the same moment when just start the server.
-        await sleep(getRandomInt(300, 1000));
+        await sleep(getStartDelay());
     }
 }
 
 /**
  * Shutdown the application
- * Stops all monitors and closes the database connection.
+ * Stops all monitors. The database is closed afterwards, with the other services.
  * @returns {Promise<void>}
  */
 async function shutdownFunction() {
     log.info("server", "Shutdown requested");
+    server.isShuttingDown = true;
 
     await server.stop();
 
@@ -436,9 +496,9 @@ async function shutdownFunction() {
     await sleep(2000);
     stopBackgroundJobs(backgroundJobs);
     versionChecker.stop();
-    if (store.isOpen()) {
-        await databaseMaintenance.maintain(() => Database.close(store));
-    }
+
+    // Requests that run still need the listener for their reply, and maintenance needs the services to recover.
+    await databaseMaintenance.finish();
 
     await cloudflared.stop();
     settings.stopCacheCleaner();
@@ -446,14 +506,13 @@ async function shutdownFunction() {
     if (server.bunHttpServer) {
         server.bunHttpServer.stop(true);
     }
-    log.info("server", "Graceful shutdown successful!");
 }
 
 // Catch unexpected errors here
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 let unexpectedErrorHandler = (error, promise) => {
     console.trace(error);
-    writeErrorLog(dataPaths.dataDir, error, false);
+    recordError(error);
     console.error("If you keep encountering errors, please report to https://github.com/iglo-tech/iglo.monitor/issues");
 };
 process.addListener("unhandledRejection", unexpectedErrorHandler);

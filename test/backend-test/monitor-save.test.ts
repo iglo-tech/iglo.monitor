@@ -81,7 +81,8 @@ beforeEach(async () => {
         },
         run,
         run,
-        run
+        run,
+        async () => {}
     );
 });
 
@@ -149,4 +150,29 @@ test.each(requests)("%s stores nothing while another program uses the database",
     other.run("ROLLBACK");
     other.close();
     expect(await client.request(event, structuredClone(monitor))).toMatchObject({ ok: true });
+});
+
+test("an edit without a selection keeps the notifications, and an empty selection removes them", async () => {
+    const { notificationIDList: _selection, ...unchanged } = payload;
+    expect(await client.request("editMonitor", { ...unchanged, id: group })).toMatchObject({ ok: true });
+    expect(await links(group)).toEqual([linked]);
+    expect(await client.request("editMonitor", { ...unchanged, id: group, notificationIDList: {} })).toMatchObject({
+        ok: true,
+    });
+    expect(await links(group)).toEqual([]);
+});
+
+test("a notification that is applied to all monitors is sent to every page with the monitors", async () => {
+    const otherPage = await handlers.connect();
+    expect(await otherPage.loginAs(admin)).toEqual({ ok: true });
+    for (const applyExisting of [false, true]) {
+        otherPage.received.length = 0;
+        const notification = { name: "applied", type: "webhook", applyExisting };
+        expect(await client.request("addNotification", notification, null)).toMatchObject({ ok: true });
+        const lists = otherPage.received.filter((message) => message.includes('"monitorList"'));
+        expect(lists).toHaveLength(applyExisting ? 1 : 0);
+    }
+    const { args } = JSON.parse(otherPage.received.find((message) => message.includes('"monitorList"')) ?? "{}");
+    const applied = await handlers.store.getCell("SELECT MAX(id) FROM notification");
+    expect(args[0][child].notificationIDList).toEqual({ [Number(applied)]: true });
 });
