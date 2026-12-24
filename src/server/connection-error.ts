@@ -20,7 +20,13 @@ const PUBLIC_HEADER = /^(accept|content|cache|user-agent|host$|origin$|referer$|
 const HIDDEN = "[hidden]";
 // The value of an option such as TrustServerCertificate.
 const SWITCH = /^[\s"'{}]*(true|false|yes|no)[\s"'{}]*$/i;
+const PASSWORD_OPTION = /pass|pwd|secret/i;
+// An option that can have an "&" in its value that is not encoded. Others, such as authSource or sslkey, end at it.
+const OPEN_OPTION = /pass|pwd|secret|token|(?<!ssl)key(?!_?file)|sig(?!nal)|auth(?!source|mechanism)|code/i;
+// A switch in the query of an address, with the options after it.
+const SWITCH_IN_QUERY = /^\s*(true|false|yes|no)&/i;
 const WEB = /^(https?|wss?)$/i;
+const WEB_HOST = /^(?:localhost|[^:.]*\.[^:]*|\[[\da-f:.]+\])(?::\d*)?$/i;
 // Enough to recognize a secret that starts before the cut of an excerpt.
 const AFTER_CUT = 100;
 
@@ -94,6 +100,8 @@ export const checkedText =
 type Reading =
     /** The whole value authorizes. */
     | "secret"
+    /** The same, and it counts also when it is very short. */
+    | "password"
     /** An address that can have a login in it. */
     | "address"
     /** A body in which a name tells what is private. */
@@ -110,9 +118,9 @@ export const SENSITIVE_SETTINGS = {
     grpcBody: "named",
     grpcMetadata: "named",
     basic_auth_user: "public",
-    basic_auth_pass: "secret",
+    basic_auth_pass: "password",
     oauth_client_id: "public",
-    oauth_client_secret: "secret",
+    oauth_client_secret: "password",
     oauth_token_url: "address",
     oauth_scopes: "public",
     oauth_audience: "public",
@@ -122,11 +130,11 @@ export const SENSITIVE_SETTINGS = {
     pushToken: "secret",
     databaseConnectionString: "address",
     radiusUsername: "public",
-    radiusPassword: "secret",
-    radiusSecret: "secret",
+    radiusPassword: "password",
+    radiusSecret: "password",
     snmpV3Username: "public",
     mqttUsername: "public",
-    mqttPassword: "secret",
+    mqttPassword: "password",
     mqttWebsocketPath: "secret",
     authWorkstation: "public",
     authDomain: "public",
@@ -135,7 +143,7 @@ export const SENSITIVE_SETTINGS = {
     tlsKey: "secret",
     kafkaProducerSaslOptions: "login",
     rabbitmqUsername: "public",
-    rabbitmqPassword: "secret",
+    rabbitmqPassword: "password",
 } satisfies Record<string, Reading>;
 
 /** Everyone may read these, but they can have a login in them. */
@@ -147,6 +155,17 @@ const field = (value: unknown, name: string): unknown =>
     typeof value === "object" && value !== null ? Reflect.get(value, name) : undefined;
 
 const addCredential = (secrets: PrivateText, value: unknown) => secrets.addSetting(value, "", true);
+
+/** Other values such as v1 are often a part of an ordinary message, so only a password counts when it is that short. */
+function addPassword(secrets: PrivateText, value: unknown) {
+    addCredential(secrets, value);
+    if (typeof value === "string" || typeof value === "number") {
+        secrets.addShortValue(String(value));
+    }
+}
+
+const addNamedValue = (secrets: PrivateText, name: string, value: unknown) =>
+    (PASSWORD_OPTION.test(name) ? addPassword : addCredential)(secrets, value);
 
 const isPrivateOption = (name: string, value: string) => PRIVATE_OPTION.test(name) && !SWITCH.test(value);
 
@@ -165,28 +184,72 @@ function readOptions(text: string) {
  * or an option, so it is not refused.
  */
 function doubtfulHost(address: string) {
-    const [, scheme = "", authority = "", rest = ""] =
-        /^([a-z][\w+.-]*):\/\/([^/?#]*)([^]*)$/i.exec(address.trim()) ?? [];
+    const [, scheme = "", written = ""] = /^([a-z][\w+.-]*):\/\/([^]*)$/i.exec(address.trim()) ?? [];
+    const isWeb = WEB.test(scheme);
+    // The driver of a web address reads a backslash as a slash.
+    const [, authority = "", rest = ""] =
+        /^([^/?#]*)([^]*)$/.exec(isWeb ? written.replaceAll("\\", "/") : written) ?? [];
+    const host = authority.slice(authority.lastIndexOf("@") + 1);
     // The path and the query of a page often have an "@" in them.
-    const isPage = WEB.test(scheme) && (!authority.includes("@") || /^\/[^?#@]*\?/.test(rest));
-    return rest.includes("@") && !isPage ? authority.slice(authority.lastIndexOf("@") + 1) : undefined;
+    const isPage = isWeb && (!authority.includes("@") || (WEB_HOST.test(host) && hasOnlyInOptions(rest)));
+    return rest.includes("@") && !isPage ? host : undefined;
+}
+
+/** Whether each "@" after the host is in the value of an option of the query. */
+const hasOnlyInOptions = (rest: string) => {
+    const [, query = ""] = /^\/[^?#@]*\?([^]*)$/.exec(rest) ?? [];
+    return query !== "" && query.split(/[&#]/).every((pair) => !pair.includes("@") || /^[^=@]+=/.test(pair));
+};
+
+/**
+ * The options after the "?" of an address. For an address that is in an option itself, only their names are read:
+ * going deeper would take very long for a long chain of addresses.
+ */
+function addQuery(secrets: PrivateText, query: string, isInOption: boolean) {
+    let secretName = "";
+    let hasOpenOption = false;
+    let position = 0;
+    for (const pair of query.split("&")) {
+        const equals = pair.indexOf("=");
+        const name = pair.slice(0, Math.max(0, equals));
+        const value = pair.slice(equals + 1);
+        if (equals === -1 && secretName !== "") {
+            addNamedValue(secrets, secretName, value);
+        } else if (isPrivateOption(name, value)) {
+            secretName = name;
+            addNamedValue(secrets, name, value);
+        } else if (equals !== -1 && !isInOption) {
+            addFields(secrets, new URLSearchParams(`value=${value}`).get("value"), true);
+        }
+        if (!hasOpenOption && OPEN_OPTION.test(name) && isPrivateOption(name, value)) {
+            hasOpenOption = true;
+            addNamedValue(secrets, name, query.slice(position + equals + 1));
+        }
+        position += pair.length + 1;
+    }
 }
 
 /** Adds what authorizes in a connection string: the password, options that name a secret, or all of it if it has no host. */
-function addConnection(secrets: PrivateText, text: string) {
+function addConnection(secrets: PrivateText, text: string, isInOption = false) {
     const [, scheme = "", rest = ""] = /^(?:([a-z][\w+.-]*):\/\/)?([^]*)$/i.exec(text.trim()) ?? [];
     // A question mark before the host belongs to the password.
     const [authority = ""] = rest.split("/", 1);
     const mark = authority.indexOf("?");
     const isInPassword = authority.slice(0, mark).includes(":") && authority.indexOf("@") > mark && mark !== -1;
-    const [address = "", query = ""] = isInPassword ? [rest] : rest.split(/\?([^]*)/);
+    const [address = "", query = ""] = isInPassword
+        ? [rest, rest.slice(rest.lastIndexOf("@")).split(/\?([^]*)/)[1]]
+        : rest.split(/\?([^]*)/);
     const at = address.lastIndexOf("@");
     if (at !== -1) {
         const login = address.slice(0, at);
         const colon = login.indexOf(":");
-        addCredential(secrets, colon === -1 ? login : login.slice(colon + 1));
+        if (colon === -1) {
+            addCredential(secrets, login);
+        } else {
+            addPassword(secrets, login.slice(colon + 1));
+        }
         if (colon === -1 && login.includes("/")) {
-            addCredential(secrets, login.slice(login.indexOf("/") + 1));
+            addPassword(secrets, login.slice(login.indexOf("/") + 1));
         }
     } else if (scheme !== "" && !URL.canParse(text.trim()) && !rest.includes("=")) {
         addCredential(secrets, rest);
@@ -195,24 +258,31 @@ function addConnection(secrets: PrivateText, text: string) {
     if (host !== undefined) {
         secrets.addHost(host);
         const login = rest.slice(0, rest.lastIndexOf("@"));
-        for (const piece of login.slice(login.indexOf(":") + 1).split(/[@:/?#&]/)) {
-            addCredential(secrets, piece);
+        for (const piece of login.slice(login.indexOf(":") + 1).split(/[@:/?#&\\]/)) {
+            addPassword(secrets, piece);
         }
     }
     for (const [name, value] of scheme === "" && rest.includes("=") ? readOptions(text) : []) {
         if (isPrivateOption(name, value)) {
-            addCredential(secrets, value);
+            addNamedValue(secrets, name, value);
         }
     }
     // Also after the parser, which gives up on a malformed text and keeps only the last of several equal names.
     const isPairs = scheme === "" && rest.includes(";") && rest.includes("=");
-    for (const pair of [...query.split("&"), ...rest.split(";")]) {
+    addQuery(secrets, query, isInOption);
+    for (const pair of rest.split(";")) {
         const equals = pair.indexOf("=");
-        if (equals !== -1 && isPrivateOption(pair.slice(0, equals), pair.slice(equals + 1))) {
-            addCredential(secrets, pair.slice(equals + 1));
+        const mark = pair.lastIndexOf("?", equals);
+        const name = pair.slice(mark + 1, equals);
+        const value = pair.slice(equals + 1);
+        // These were read above, without the options after them.
+        const isRead =
+            (mark !== -1 && !OPEN_OPTION.test(name)) || (SWITCH_IN_QUERY.test(value) && !PASSWORD_OPTION.test(name));
+        if (equals !== -1 && isPrivateOption(pair.slice(0, equals), value) && !isRead) {
+            addNamedValue(secrets, name, value);
         } else if (equals === -1 && isPairs) {
             // The rest of a value that has the separator in it.
-            addCredential(secrets, pair);
+            addPassword(secrets, pair);
         }
     }
 }
@@ -249,22 +319,22 @@ export function secretsOfAddress(address: unknown) {
 function addNamed(secrets: PrivateText, value: unknown, isPublic: (name: string) => boolean) {
     for (const [name, item] of Object.entries(parse(value))) {
         if (!isPublic(name)) {
-            addCredential(secrets, item);
+            addNamedValue(secrets, name, item);
         }
     }
 }
 
 /** Adds the values in a text of which the name tells that they are private. */
-function addNamesIn(secrets: PrivateText, text: string) {
+function addNamesIn(secrets: PrivateText, text: string, isInOption: boolean) {
     const elements = text.replaceAll("<![CDATA[", "").replaceAll("]]>", "").matchAll(ELEMENT);
     for (const [, name = "", ...values] of [...elements, ...text.matchAll(FIELD)]) {
         if (PRIVATE_FIELD.test(name)) {
-            addCredential(secrets, values.find(Boolean));
+            addNamedValue(secrets, name, values.find(Boolean));
         }
     }
     for (const word of text.includes("://") ? text.split(/[\s"'<>]+/) : []) {
         if (word.includes("://")) {
-            addConnection(secrets, word);
+            addConnection(secrets, word, isInOption);
         }
     }
 }
@@ -275,7 +345,7 @@ const isForm = (text: string) => /^[\w.[\]%-]+=[^=&]/.test(text) && !/[\s<>]/.te
 const isPrivateName = (value: unknown) => typeof value === "string" && value.length <= 100 && PRIVATE_FIELD.test(value);
 
 /** The same for JSON. Other values do not count, so that ordinary text stays visible. */
-function addFields(secrets: PrivateText, json: unknown) {
+function addFields(secrets: PrivateText, json: unknown, isInOption = false) {
     const rest: Array<unknown> = [json];
     while (rest.length > 0) {
         const value = rest.pop();
@@ -284,16 +354,17 @@ function addFields(secrets: PrivateText, json: unknown) {
             if (Object.keys(nested).length > 0) {
                 rest.push(nested);
             } else {
-                addNamesIn(secrets, value);
+                addNamesIn(secrets, value, isInOption);
             }
         } else if (typeof value === "object" && value !== null) {
             // A list of pairs has the name in a field of its own.
             const isPair = "value" in value;
             const entries = Object.entries(value);
-            const isPrivatePair = isPair && entries.some(([name, item]) => name !== "value" && isPrivateName(item));
+            const pairName: unknown =
+                isPair && entries.find(([name, item]) => name !== "value" && isPrivateName(item))?.[1];
             for (const [name, item] of entries) {
-                if (name === "value" ? isPrivatePair : PRIVATE_FIELD.test(name) && !(isPair && name === "key")) {
-                    addCredential(secrets, item);
+                if (name === "value" ? Boolean(pairName) : PRIVATE_FIELD.test(name) && !(isPair && name === "key")) {
+                    addNamedValue(secrets, name === "value" ? String(pairName) : name, item);
                 } else {
                     rest.push(item);
                 }
@@ -315,12 +386,13 @@ function addBody(secrets: PrivateText, body: unknown) {
         addFields(secrets, pairs);
     } else {
         secrets.addSetting(body);
-        addNamesIn(secrets, body);
+        addNamesIn(secrets, body, false);
     }
 }
 
 const READERS: Record<Reading, (secrets: PrivateText, value: unknown) => void> = {
     secret: addCredential,
+    password: addPassword,
     address: (secrets, value) => typeof value === "string" && addConnection(secrets, value),
     named: addBody,
     headers: (secrets, value) => addNamed(secrets, value, (name) => PUBLIC_HEADER.test(name)),
@@ -339,7 +411,7 @@ export function secretsOfMonitor(monitor: unknown) {
     addCredential(secrets, field(field(monitor, "oauthAccessToken"), "access_token"));
     const proxy = field(monitor, "proxyInUse");
     addCredential(secrets, field(proxy, "username"));
-    addCredential(secrets, field(proxy, "password"));
+    addPassword(secrets, field(proxy, "password"));
     return secrets;
 }
 
