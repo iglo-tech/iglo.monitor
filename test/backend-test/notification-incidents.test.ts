@@ -104,3 +104,14 @@ describe("a monitor that is up again, in Jira Service Management", () => {
         }
     );
 });
+
+test.each([1000, 1001, 1002, 1003, 1004, 1005])(
+    "the name of a Splunk incident has whole emojis (%p)",
+    async (length) => {
+        const provider = await testRegistry().get("Splunk");
+        await provider?.send({ type: "Splunk", splunkRestURL: url }, `${"x".repeat(length)}${"🔴".repeat(20)}`);
+        const name = String(requests[0].entity_display_name);
+        expect(name.length).toBeWithin(1023, 1025);
+        expect(name).not.toMatch(/\p{Surrogate}/u);
+    }
+);
