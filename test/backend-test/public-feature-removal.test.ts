@@ -71,6 +71,7 @@ async function applyBaselineOnly(db: Database) {
                 () =>
                     body({
                         ...statements,
+                        query: statements.getAll,
                         nested: () => {
                             throw new Error("The upgrade does not nest transactions");
                         },

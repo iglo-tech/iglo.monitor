@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterAll, describe, expect, test } from "bun:test";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -22,7 +25,7 @@ import { defaultAppConfig } from "@/../test/app-config";
 const settingsStore = Layer.mock(SettingsStore, { read: () => Effect.succeed(null) });
 const message = { text: "Contract Testing", monitor: null, heartbeat: null };
 
-const makeRuntime = (proxy?: string) =>
+const makeRuntime = (proxy?: string, logging: Layer.Layer<never> = Layer.empty) =>
     ManagedRuntime.make(
         Notifications.layer.pipe(
             Layer.provideMerge(OutgoingHttp.layer),
@@ -32,7 +35,8 @@ const makeRuntime = (proxy?: string) =>
                     ...defaultAppConfig,
                     notificationProxy: proxy === undefined ? undefined : Redacted.make(proxy),
                 })
-            )
+            ),
+            Layer.provideMerge(logging)
         )
     );
 
@@ -160,29 +164,87 @@ describe("Notifications", () => {
     });
 });
 
-test("a message on its way counts as not delivered when the runtime is disposed", async () => {
-    const reached = Promise.withResolvers<void>();
-    const closed = Promise.withResolvers<void>();
-    const service = Bun.serve({
-        hostname: "127.0.0.1",
-        port: 0,
-        fetch(request) {
-            request.signal.addEventListener("abort", () => closed.resolve());
-            reached.resolve();
-            return new Promise<Response>(() => {});
-        },
-    });
-    const runtime = makeRuntime();
-    const settings = { get: () => Promise.resolve(null) };
-    const webhook = await new NotificationProviderRegistry(settings, undefined, runtime).get("webhook");
-    const failure = webhook?.send({ type: "webhook", webhookURL: service.url.href }, "Contract Testing").catch(String);
-    await reached.promise;
-    await runtime.dispose();
-    expect(await failure).toContain("The server stopped before the service confirmed the message");
-    // The request ends too, instead of going on without anyone who waits for it.
-    await closed.promise;
-    await service.stop(true);
-});
+/** A service that takes a request or a connection and never answers, or a program that never ends. */
+const silentServices = {
+    webhook(reached: () => void, closed: () => void) {
+        const service = Bun.serve({
+            hostname: "127.0.0.1",
+            port: 0,
+            fetch(request) {
+                request.signal.addEventListener("abort", closed);
+                reached();
+                return new Promise<Response>(() => {});
+            },
+        });
+        return { settings: { webhookURL: service.url.href }, stop: () => service.stop(true) };
+    },
+    smtp(reached: () => void, closed: () => void) {
+        const service = Bun.listen({
+            hostname: "127.0.0.1",
+            port: 0,
+            socket: { open: reached, close: closed, data: () => {} },
+        });
+        const settings = {
+            smtpHost: "127.0.0.1",
+            smtpPort: service.port,
+            smtpFrom: "a@mail.test",
+            smtpTo: "b@mail.test",
+        };
+        return { settings, stop: () => service.stop(true) };
+    },
+    apprise(reached: () => void, closed: () => void) {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "silent-apprise-"));
+        const started = path.join(directory, "started");
+        fs.writeFileSync(path.join(directory, "apprise"), `#!/bin/sh\necho $$ > '${started}'\nexec sleep 60\n`, {
+            mode: 0o755,
+        });
+        const originalPath = process.env.PATH;
+        process.env.PATH = `${directory}:${originalPath}`;
+        const pid = () => (fs.existsSync(started) ? fs.readFileSync(started, "utf8").trim() : "");
+        const watch = async () => {
+            while (pid() === "") {
+                await Bun.sleep(10);
+            }
+            reached();
+            while (fs.existsSync(`/proc/${pid()}`)) {
+                await Bun.sleep(10);
+            }
+            closed();
+        };
+        void watch();
+        return {
+            settings: { appriseURL: "json://target.test" },
+            stop: () => {
+                process.env.PATH = originalPath;
+                fs.rmSync(directory, { recursive: true });
+            },
+        };
+    },
+};
+
+test.each(["webhook", "smtp", "apprise"] as const)(
+    "a message through %s ends with the runtime, with a warning",
+    async (type) => {
+        const reached = Promise.withResolvers<void>();
+        const closed = Promise.withResolvers<void>();
+        const { settings, stop } = silentServices[type](reached.resolve, closed.resolve);
+        const warnings: Array<string> = [];
+        const logger = Logger.make(({ logLevel, message: line }) => {
+            warnings.push(`${logLevel}: ${String(line)}`);
+        });
+        const runtime = makeRuntime(undefined, Logger.layer([logger]));
+        const registry = new NotificationProviderRegistry({ get: () => Promise.resolve(null) }, undefined, runtime);
+        const provider = await registry.get(type);
+        const failure = provider?.send({ type, ...settings }, "Contract Testing").catch(String);
+        await reached.promise;
+        await runtime.dispose();
+        expect(await failure).toContain("The server stopped before the service confirmed the message");
+        // The connection ends too, instead of going on without anyone who waits for it.
+        await closed.promise;
+        await stop();
+        expect(warnings).toEqual([`Warn: A message was given up before the service confirmed it (${type})`]);
+    }
+);
 
 test("the client sends through the proxy for notifications", async () => {
     const requests: Array<string> = [];

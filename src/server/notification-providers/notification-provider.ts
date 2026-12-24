@@ -8,8 +8,9 @@ class NotificationProvider {
      * @type {string}
      */
     name = undefined;
+    interruption?: AbortSignal;
 
-    constructor(settings, interruption = undefined) {
+    constructor(settings, interruption?: AbortSignal) {
         this.settings = settings;
         this.interruption = interruption;
     }

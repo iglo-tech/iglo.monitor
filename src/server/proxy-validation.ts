@@ -1,12 +1,36 @@
-// @ts-nocheck
-
 import { CheckError, checkError } from "@/server/connection-error";
 import { isIP } from "node:net";
+
+import type { SQLiteStoreContract } from "@/server/sqlite-store";
+
+/** A proxy whose values are checked. */
+export interface ProxyDefinition {
+    readonly protocol: string;
+    readonly host: string;
+    readonly port: number;
+    readonly auth: boolean;
+    readonly username: string | null;
+    readonly password: string | null;
+    readonly active: boolean;
+    readonly default: boolean;
+}
+
+/** As a client sends it or the database has it. */
+export interface ProxyInput {
+    readonly protocol?: unknown;
+    readonly host?: unknown;
+    readonly port?: unknown;
+    readonly auth?: unknown;
+    readonly username?: unknown;
+    readonly password?: unknown;
+    readonly active?: unknown;
+    readonly default?: unknown;
+}
 
 const SUPPORTED_PROXY_PROTOCOLS = ["http", "https", "socks", "socks5", "socks5h", "socks4"];
 const CORE_HTTP_MONITOR_TYPES = new Set(["http", "keyword", "json-query"]);
 
-function normalizeProxyHost(value) {
+function normalizeProxyHost(value: unknown) {
     if (typeof value !== "string" || !value || value !== value.trim() || /\s/.test(value)) {
         throw new CheckError("Invalid proxy host");
     }
@@ -22,7 +46,7 @@ function normalizeProxyHost(value) {
         return value;
     }
 
-    let parsed;
+    let parsed: URL;
     try {
         parsed = new URL(`http://${value}`);
     } catch {
@@ -51,43 +75,54 @@ function normalizeProxyHost(value) {
     return value;
 }
 
-function validateProxyDefinition(proxy) {
-    if (!proxy || !SUPPORTED_PROXY_PROTOCOLS.includes(proxy.protocol)) {
+function normalizeCredentials({ auth, username, password }: ProxyInput) {
+    if (auth !== true && auth !== 1) {
+        return { auth: false, username: null, password: null };
+    }
+    if (typeof username !== "string" || !username || typeof password !== "string" || !password) {
+        throw new CheckError("Proxy username and password are required when authentication is enabled");
+    }
+    return { auth: true, username, password };
+}
+
+function validateProxyDefinition(proxy: ProxyInput | null | undefined): ProxyDefinition {
+    const protocol = SUPPORTED_PROXY_PROTOCOLS.find((supported) => supported === proxy?.protocol);
+    if (!proxy || protocol === undefined) {
         throw checkError`Unsupported proxy protocol "${proxy?.protocol}". Supported protocols are ${SUPPORTED_PROXY_PROTOCOLS.join(", ")}.`;
     }
     if (typeof proxy.port !== "number" || !Number.isInteger(proxy.port) || proxy.port < 1 || proxy.port > 65535) {
         throw new CheckError("Proxy port must be an integer between 1 and 65535");
     }
 
-    const auth = proxy.auth === true || proxy.auth === 1;
-    if (
-        auth &&
-        (typeof proxy.username !== "string" || !proxy.username || typeof proxy.password !== "string" || !proxy.password)
-    ) {
-        throw new CheckError("Proxy username and password are required when authentication is enabled");
-    }
-
     return {
-        protocol: proxy.protocol,
+        protocol,
+        ...normalizeCredentials(proxy),
         host: normalizeProxyHost(proxy.host),
         port: proxy.port,
-        auth,
-        username: auth ? proxy.username : null,
-        password: auth ? proxy.password : null,
         active: !(proxy.active === false || proxy.active === 0),
         default: proxy.default === true || proxy.default === 1,
     };
 }
 
-async function resolveCoreHttpProxy(store, type, proxyID, userID, ignoreTls) {
+async function resolveCoreHttpProxy(
+    store: Pick<SQLiteStoreContract, "getRow">,
+    type: string,
+    proxyID: unknown,
+    userID: unknown,
+    ignoreTls: unknown
+) {
     if (!CORE_HTTP_MONITOR_TYPES.has(type) || proxyID === null || proxyID === undefined) {
         return null;
     }
-    if (!Number.isInteger(proxyID) || proxyID < 1) {
+    if (typeof proxyID !== "number" || !Number.isInteger(proxyID) || proxyID < 1) {
         throw new CheckError("Assigned proxy is unavailable for this monitor");
     }
 
-    const proxy = await store.findOne("proxy", " id = ? AND user_id = ? ", [proxyID, userID]);
+    const proxy = await store.getRow(
+        `SELECT protocol, host, port, auth, username, password, active, "default" FROM proxy
+         WHERE id = ? AND user_id = ?`,
+        [proxyID, userID]
+    );
     if (!proxy) {
         throw new CheckError("Assigned proxy is unavailable for this monitor");
     }
@@ -105,7 +140,7 @@ async function resolveCoreHttpProxy(store, type, proxyID, userID, ignoreTls) {
     return validated;
 }
 
-function buildProxyFetchOption(proxy) {
+function buildProxyFetchOption(proxy: ProxyDefinition) {
     const proxyUrl = new URL(`${proxy.protocol}://localhost`);
     proxyUrl.hostname = isIP(proxy.host) === 6 ? `[${proxy.host}]` : proxy.host;
     proxyUrl.port = String(proxy.port);

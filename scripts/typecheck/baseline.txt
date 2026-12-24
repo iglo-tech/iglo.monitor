@@ -149,14 +149,9 @@ src/server/iglo-monitor-server.ts	0	nocheck
 src/server/jobs/incremental-vacuum.ts	0	nocheck
 src/server/jwt.ts	0	nocheck
 src/server/kafka.ts	0	nocheck
-src/server/model/api_key.ts	0	nocheck
-src/server/model/docker_host.ts	0	nocheck
 src/server/model/heartbeat.ts	0	nocheck
 src/server/model/maintenance.ts	0	nocheck
 src/server/model/monitor.ts	0	nocheck
-src/server/model/proxy.ts	0	nocheck
-src/server/model/remote_browser.ts	0	nocheck
-src/server/model/tag.ts	0	nocheck
 src/server/model/user.ts	0	nocheck
 src/server/monitor-clear.ts	0	nocheck
 src/server/monitor-conditions/evaluator.ts	0	nocheck
@@ -188,7 +183,7 @@ src/server/monitor-types/system-service.ts	0	nocheck
 src/server/monitor-types/tailscale-ping.ts	0	nocheck
 src/server/monitor-types/tcp.ts	0	nocheck
 src/server/monitor-types/websocket-upgrade.ts	0	nocheck
-src/server/notification-provider-registry.ts	91
+src/server/notification-provider-registry.ts	78
 src/server/notification-providers/360messenger.ts	0	nocheck
 src/server/notification-providers/46elks.ts	0	nocheck
 src/server/notification-providers/HaloPSA.ts	0	nocheck
@@ -198,7 +193,6 @@ src/server/notification-providers/alertnow.ts	0	nocheck
 src/server/notification-providers/aliyun-sms.ts	0	nocheck
 src/server/notification-providers/apprise.ts	0	nocheck
 src/server/notification-providers/bale.ts	0	nocheck
-src/server/notification-providers/bark.ts	0	nocheck
 src/server/notification-providers/bitrix24.ts	0	nocheck
 src/server/notification-providers/brevo.ts	0	nocheck
 src/server/notification-providers/call-me-bot.ts	0	nocheck
@@ -214,8 +208,6 @@ src/server/notification-providers/fluxer.ts	0	nocheck
 src/server/notification-providers/freemobile.ts	0	nocheck
 src/server/notification-providers/goalert.ts	0	nocheck
 src/server/notification-providers/google-sheets.ts	0	nocheck
-src/server/notification-providers/gorush.ts	0	nocheck
-src/server/notification-providers/gotify.ts	0	nocheck
 src/server/notification-providers/grafana-oncall.ts	0	nocheck
 src/server/notification-providers/gtx-messaging.ts	0	nocheck
 src/server/notification-providers/heii-oncall.ts	0	nocheck
@@ -224,7 +216,6 @@ src/server/notification-providers/jira-service-management.ts	0	nocheck
 src/server/notification-providers/keep.ts	0	nocheck
 src/server/notification-providers/kook.ts	0	nocheck
 src/server/notification-providers/line.ts	0	nocheck
-src/server/notification-providers/lunasea.ts	0	nocheck
 src/server/notification-providers/matrix.ts	0	nocheck
 src/server/notification-providers/mattermost.ts	0	nocheck
 src/server/notification-providers/max.ts	0	nocheck
@@ -232,7 +223,6 @@ src/server/notification-providers/nextcloudtalk.ts	0	nocheck
 src/server/notification-providers/nostr.ts	0	nocheck
 src/server/notification-providers/notifery.ts	0	nocheck
 src/server/notification-providers/notification-provider.ts	0	nocheck
-src/server/notification-providers/ntfy.ts	0	nocheck
 src/server/notification-providers/octopush.ts	0	nocheck
 src/server/notification-providers/onebot.ts	0	nocheck
 src/server/notification-providers/onechat.ts	0	nocheck
@@ -242,14 +232,9 @@ src/server/notification-providers/pagerduty.ts	0	nocheck
 src/server/notification-providers/pagertree.ts	0	nocheck
 src/server/notification-providers/promosms.ts	0	nocheck
 src/server/notification-providers/pumble.ts	0	nocheck
-src/server/notification-providers/pushbullet.ts	0	nocheck
-src/server/notification-providers/pushdeer.ts	0	nocheck
-src/server/notification-providers/pushplus.ts	0	nocheck
-src/server/notification-providers/pushy.ts	0	nocheck
 src/server/notification-providers/resend.ts	0	nocheck
 src/server/notification-providers/rocket-chat.ts	0	nocheck
 src/server/notification-providers/send-grid.ts	0	nocheck
-src/server/notification-providers/serverchan.ts	0	nocheck
 src/server/notification-providers/serwersms.ts	0	nocheck
 src/server/notification-providers/sevenio.ts	0	nocheck
 src/server/notification-providers/signal.ts	0	nocheck
@@ -262,11 +247,9 @@ src/server/notification-providers/smsir.ts	0	nocheck
 src/server/notification-providers/smsmanager.ts	0	nocheck
 src/server/notification-providers/smspartner.ts	0	nocheck
 src/server/notification-providers/splunk.ts	0	nocheck
-src/server/notification-providers/spugpush.ts	0	nocheck
 src/server/notification-providers/squadcast.ts	0	nocheck
 src/server/notification-providers/stackfield.ts	0	nocheck
 src/server/notification-providers/teams.ts	0	nocheck
-src/server/notification-providers/techulus-push.ts	0	nocheck
 src/server/notification-providers/telegram.ts	0	nocheck
 src/server/notification-providers/telnyx.ts	0	nocheck
 src/server/notification-providers/teltonika.ts	0	nocheck
@@ -277,18 +260,13 @@ src/server/notification-providers/vkteams.ts	0	nocheck
 src/server/notification-providers/waha.ts	0	nocheck
 src/server/notification-providers/wecom.ts	0	nocheck
 src/server/notification-providers/whapi.ts	0	nocheck
-src/server/notification-providers/wpush.ts	0	nocheck
 src/server/notification-providers/yzj.ts	0	nocheck
 src/server/notification-providers/zoho-cliq.ts	0	nocheck
-src/server/notification.ts	0	nocheck
 src/server/oauth-client-credentials.ts	11
 src/server/password-hash.ts	0	nocheck
 src/server/ping.ts	0	nocheck
 src/server/process-helper.ts	0	nocheck
-src/server/proxy-validation.ts	0	nocheck
-src/server/proxy.ts	0	nocheck
 src/server/rate-limiter.ts	0	nocheck
-src/server/remote-browser.ts	0	nocheck
 src/server/routers/api-router.ts	0	nocheck
 src/server/runtime.ts	0	nocheck
 src/server/server-auth-helpers.ts	0	nocheck
@@ -296,15 +274,11 @@ src/server/server-urls.ts	0	nocheck
 src/server/server.ts	0	nocheck
 src/server/shared-helpers.ts	0	nocheck
 src/server/socket-auth.ts	1
-src/server/socket-handlers/api-key-socket-handler.ts	0	nocheck
 src/server/socket-handlers/chart-socket-handler.ts	0	nocheck
 src/server/socket-handlers/cloudflared-socket-handler.ts	0	nocheck
 src/server/socket-handlers/database-socket-handler.ts	0	nocheck
-src/server/socket-handlers/docker-socket-handler.ts	0	nocheck
 src/server/socket-handlers/general-socket-handler.ts	0	nocheck
 src/server/socket-handlers/maintenance-socket-handler.ts	0	nocheck
-src/server/socket-handlers/proxy-socket-handler.ts	0	nocheck
-src/server/socket-handlers/remote-browser-socket-handler.ts	0	nocheck
 src/server/time-object.ts	0	nocheck
 src/server/tls-cert.ts	0	nocheck
 src/server/totp.ts	0	nocheck
@@ -365,7 +339,6 @@ test/backend-test/startup-memory-harness.test.ts	0	nocheck
 test/backend-test/system-service.test.ts	0	nocheck
 test/backend-test/upgrade.test.ts	0	nocheck
 test/backend-test/uptime-calculator.test.ts	0	nocheck
-test/backend-test/user-resources-injection.test.ts	6
 test/backend-test/util.test.ts	0	nocheck
 test/e2e/specs/auth-security.spec.ts	0	nocheck
 test/e2e/specs/domain-expiry-notification.spec.ts	0	nocheck

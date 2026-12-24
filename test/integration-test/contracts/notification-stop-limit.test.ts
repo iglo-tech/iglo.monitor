@@ -92,9 +92,9 @@ test.concurrent("a stop ends a queue of alerts, and starts none of those that wa
 });
 
 test.concurrent("a stop ends a request of a provider that is not rewritten yet", () =>
-    stopDuring("Gotify", (server) => ({
-        notifications: [{ type: "gotify", gotifyserverurl: "http://gotify.test", gotifyapplicationToken: "token" }],
-        isReached: () => requestsTo(server, "gotify.test") === 1,
+    stopDuring("Pumble", (server) => ({
+        notifications: [{ type: "pumble", webhookURL: "http://pumble.test/" }],
+        isReached: () => requestsTo(server, "pumble.test") === 1,
     })));
 
 test.concurrent("a stop ends the wait of Google Chat for its next try", () =>

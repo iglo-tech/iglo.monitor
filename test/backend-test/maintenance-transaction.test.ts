@@ -566,7 +566,7 @@ describe("a new timezone of the server", () => {
         await settings.set("serverTimezone", "Asia/Kolkata", "general");
         spyOn(maintenances()[0], "run").mockRejectedValue(new Error("cannot start"));
         const save = spyOn(store, "saveModel").mockRejectedValue(new Error("disk full"));
-        expect(await answer(server.rescheduleMaintenances())).toEqual(new Set([1]));
+        expect(await answer(server.applyTimezoneChange())).toEqual(new Set([1]));
         expect(save).toHaveBeenCalledTimes(2);
         const open = await Promise.all(maintenances().map(async (model) => model.isUnderMaintenance(server)));
         expect(open).toEqual([false, true, true]);

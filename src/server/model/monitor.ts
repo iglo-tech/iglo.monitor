@@ -425,9 +425,17 @@ class Monitor extends SQLiteModel {
      * Start monitor
      * @param {Server} io Socket server instance
      * @param {number} firstDelay Milliseconds before the first check
+     * @param {() => boolean} isShuttingDown Whether no check may start any more
      * @returns {Promise<void>}
      */
-    async start(io, heartbeatData, server, runHeartbeatWrite = (_signal, operation) => operation(), firstDelay = 0) {
+    async start(
+        io,
+        heartbeatData,
+        server,
+        runHeartbeatWrite = (_signal, operation) => operation(),
+        firstDelay = 0,
+        isShuttingDown = () => false
+    ) {
         const store = heartbeatData.store;
         this.normalizeRuntimeConfig();
         this.clearHeartbeatTimer();
@@ -586,7 +594,10 @@ class Monitor extends SQLiteModel {
                         throw new CheckError("Failed to load docker host config");
                     }
 
-                    const dockerHost = await store.load("docker_host", this.docker_host);
+                    const dockerHost = await store.getRow(
+                        "SELECT docker_type, docker_daemon FROM docker_host WHERE id = ?",
+                        [this.docker_host]
+                    );
 
                     if (!dockerHost) {
                         throw new CheckError("Failed to load docker host config");
@@ -974,7 +985,7 @@ class Monitor extends SQLiteModel {
          */
         const safeBeat = async () => {
             // The shutdown stops the monitors one after the other, so the timer of a later one can still end.
-            if (server.isShuttingDown) {
+            if (isShuttingDown()) {
                 return;
             }
             const heartbeatAbortController = new AbortController();
@@ -1927,47 +1938,6 @@ class Monitor extends SQLiteModel {
      */
     static async unlinkAllChildren(store, groupID) {
         return await store.exec("UPDATE `monitor` SET parent = ? WHERE parent = ? ", [null, groupID]);
-    }
-
-    /**
-     * Delete a monitor from the system
-     * @param {number} monitorID ID of the monitor to delete
-     * @param {number} userID ID of the user who owns the monitor
-     * @returns {Promise<void>}
-     */
-    static async deleteMonitor(store, server, monitorID, userID) {
-        // Stop the monitor if it's running and belongs to the user
-        if (server.monitorList[monitorID]?.user_id === userID) {
-            await server.monitorList[monitorID].stop();
-            delete server.monitorList[monitorID];
-        }
-
-        // Delete from database
-        await store.exec("DELETE FROM monitor WHERE id = ? AND user_id = ? ", [monitorID, userID]);
-    }
-
-    /**
-     * Recursively delete a monitor and all its descendants
-     * @param {number} monitorID ID of the monitor to delete
-     * @param {number} userID ID of the user who owns the monitor
-     * @returns {Promise<void>}
-     */
-    static async deleteMonitorRecursively(store, server, monitorID, userID) {
-        // Check if this monitor is a group
-        const monitor = await store.findOne("monitor", " id = ? AND user_id = ? ", [monitorID, userID]);
-
-        if (monitor && monitor.type === "group") {
-            // Get all children and delete them recursively
-            const children = await Monitor.getChildren(monitorID, store);
-            if (children && children.length > 0) {
-                for (const child of children) {
-                    await Monitor.deleteMonitorRecursively(store, server, child.id, userID);
-                }
-            }
-        }
-
-        // Delete the monitor itself
-        await Monitor.deleteMonitor(store, server, monitorID, userID);
     }
 
     /**
