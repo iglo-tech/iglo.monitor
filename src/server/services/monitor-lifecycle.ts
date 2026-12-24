@@ -1,6 +1,7 @@
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import type { ManagedRuntime } from "effect/ManagedRuntime";
 import * as Schema from "effect/Schema";
@@ -79,7 +80,7 @@ export class MonitorLifecycle extends Context.Service<
         readonly startAll: Effect.Effect<void, MonitorRunError>;
         /** From now on no monitor and no check starts. */
         readonly beginShutdown: Effect.Effect<void>;
-        /** Stops the monitors one after the other, by ID. */
+        /** Stops the monitors one after the other, by ID, also after one of them could not be stopped. */
         readonly stopAll: Effect.Effect<void, MonitorRunError>;
         /** Stops the monitors that run, and returns the effect that starts the same ones again. */
         readonly suspend: Effect.Effect<Effect.Effect<void, MonitorRunError>, MonitorRunError>;
@@ -350,8 +351,8 @@ export class MonitorLifecycle extends Context.Service<
                 }),
                 // Not in their turns: a change that waits must not hold up the stop of a monitor.
                 stopAll: Effect.suspend(() =>
-                    Effect.forEach(byID(), (monitor) => runner.stop(monitor), { discard: true })
-                ),
+                    Effect.forEach(byID(), (monitor) => Effect.exit(runner.stop(monitor)))
+                ).pipe(Effect.flatMap(Exit.asVoidAll)),
                 suspend: Effect.suspend(() => {
                     const stopped = new Set<LoadedMonitor>();
                     const stopRunning = forEachLoaded((monitor) => {
