@@ -121,6 +121,15 @@ describe("an event with a reply", () => {
         expect(runs).toBe(2);
     });
 
+    test("finds the function for the reply only right after its own arguments", async () => {
+        const { runtime, socket, request } = start();
+        let runs = 0;
+        onRequest(runtime, socket, ask, () => Effect.sync(() => ({ runs: (runs += 1) })));
+        const error: unknown = await request("value", "extra").catch((error_: unknown) => error_);
+        expect(error).toMatchObject({ message: "There is no function for the reply to ask" });
+        expect(runs).toBe(1);
+    });
+
     test("fails without a reply if its code has a bug", async () => {
         const { runtime, socket, request } = start();
         onRequest(runtime, socket, ask, () => Effect.die(new Error("bug")));
