@@ -79,9 +79,9 @@ SELECT user, host, plugin FROM mysql.user;
 
 With `caching_sha2_password`, the server remembers a successful login until it restarts or someone runs `FLUSH PRIVILEGES`. Until then, a monitor without TLS can work, and go down afterwards. Accounts with `mysql_native_password` are not affected.
 
-Add one of these options to the connection string of the monitor.
+Add one of these options to the connection string of the monitor. If the string already has a `?`, add the option with `&` instead of a second `?`.
 
-**TLS with a verified certificate** is the safe way. If the monitor host trusts the authority that signed the certificate:
+**TLS with a verified certificate** is the safe way. If a public authority signed the certificate:
 
 ```text
 mysql://user@db.example.com:3306/app?ssl={"verifyIdentity":true}
@@ -89,7 +89,7 @@ mysql://user@db.example.com:3306/app?ssl={"verifyIdentity":true}
 
 `verifyIdentity` checks that the certificate belongs to the host in the connection string. Without it, any certificate of a trusted authority is accepted.
 
-If you run your own certificate authority, add its certificate:
+For any other authority, add its certificate. Do this also if the authority is installed on the monitor host, because it depends on the system whether iglo.monitor finds it there:
 
 ```text
 mysql://user@db.example.com:3306/app?ssl={"verifyIdentity":true,"ca":"-----BEGIN CERTIFICATE-----\nMIID...\n-----END CERTIFICATE-----\n"}
@@ -101,9 +101,15 @@ It must be on one line, with `\n` for each line break and `%2B` for each `+`. Th
 tr -d '\000' < ca.pem | awk '{printf "%s\\n", $0}' | sed 's/+/%2B/g'
 ```
 
-**The certificate that MySQL creates for itself** does not contain the host name, so `verifyIdentity` refuses it. Use `ssl={"ca":"..."}` without `verifyIdentity`, with the `ca.pem` from the data directory of that server. The server creates this authority for itself, so another server does not have a certificate from it.
+**The certificate that MySQL creates for itself** does not contain the host name, so `verifyIdentity` refuses it. Use `ssl={"ca":"..."}` without `verifyIdentity`, with the `ca.pem` from the data directory of that server. This is safe only if the authority belongs to that server alone. The server creates it on its first start, so servers that were cloned later share it.
 
-**Without TLS, with the key of the server:** `serverPublicKey="-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n"`. Use `public_key.pem` from the data directory of the server and the same command. This protects the password, but not the queries and their results.
+**Without TLS, with the key of the server:** use `public_key.pem` from the data directory of the server and the same command. The quotes are required:
+
+```text
+mysql://user@db.example.com:3306/app?serverPublicKey="-----BEGIN PUBLIC KEY-----\nMIIB...\n-----END PUBLIC KEY-----\n"
+```
+
+This protects the password, but not the queries and their results.
 
 **Without TLS, with any key:** `allowPublicKeyRetrieval=true` accepts the key that the server sends without verifying it. Someone who can intercept the connection can send their own key and learn the password. Use it only on a network that you trust.
 
