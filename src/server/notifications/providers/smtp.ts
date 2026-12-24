@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import nodemailer from "nodemailer";
+import type { SendMailOptions } from "nodemailer";
 import { DeliveryFailed } from "@/server/notifications/delivery-failed";
 import { renderTemplate } from "@/server/notifications/message";
 import { anySetting, defineProvider, parseHeaders, textSetting } from "@/server/notifications/provider";
@@ -36,7 +37,7 @@ const Settings = Schema.Struct({
 /** The number 0 means no value. */
 const textOf = (value: string | number | null | undefined) => (value ? String(value) : undefined);
 const addressesOf = (value: string | ReadonlyArray<string> | null | undefined) =>
-    typeof value === "string" ? value : value && [...value];
+    typeof value === "string" ? value : value ? [...value] : undefined;
 
 export default defineProvider(
     "smtp",
@@ -91,7 +92,8 @@ export default defineProvider(
                         to: addressesOf(settings.smtpTo),
                         subject,
                         signal,
-                        headers: Object.fromEntries(headers),
+                        // The library makes text of every JSON value.
+                        headers: Object.fromEntries(headers) as SendMailOptions["headers"],
                         [customBody && settings.htmlBody ? "html" : "text"]: body,
                     }),
             catch: DeliveryFailed.from,
