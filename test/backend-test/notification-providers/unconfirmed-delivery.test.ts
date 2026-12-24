@@ -120,11 +120,15 @@ describe("Apprise", () => {
 
     test("helpers that are still being started at the time limit are ended too", async () => {
         fs.rmSync(pids, { force: true });
-        fakeApprise(`i=0; while [ $i -lt 2000 ]; do sleep 60 & echo $! >> '${pids}'; i=$((i + 1)); done; wait`);
+        // One helper every 200 ms, for longer than the limit.
+        fakeApprise(
+            `i=0; while [ $i -lt 30 ]; do sleep 60 & echo $! >> '${pids}'; sleep 0.2; i=$((i + 1)); done; wait`
+        );
         setDefaults({ timeout: 2000 });
         expect(await failureOf(apprise())).toContain("Apprise did not finish in time");
         const started = fs.readFileSync(pids, "utf8").trim().split("\n").map(Number);
         expect(started.length).toBeGreaterThan(1);
+        expect(started.length).toBeLessThan(30);
         await expectGone(started);
     });
 
