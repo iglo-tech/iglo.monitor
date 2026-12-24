@@ -84,4 +84,11 @@ test("360messenger needs a recipient or a group", async () => {
     });
 });
 
+test("SMSEagle does not send with an unknown API type", async () => {
+    const config = { ...httpProviders.get("SMSEagle/old")?.config, smseagleApiType: "smseagle-apiv3" };
+    server.outbound.requests.length = 0;
+    expect(await sendTest("SMSEagle", config)).toEqual({ ok: false, msg: "The SMSEagle API type is unknown" });
+    expect(server.outbound.requests).toEqual([]);
+});
+
 recorded.testNames();

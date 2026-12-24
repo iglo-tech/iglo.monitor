@@ -6687,11 +6687,122 @@ exports[`the requests for a test message, a down alert and an up alert SMSEagle/
 ]
 `;
 
-exports[`the requests for a test message, a down alert and an up alert SMSEagle/old: test 1`] = `[]`;
+exports[`the requests for a test message, a down alert and an up alert SMSEagle/old: test 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/x-www-form-urlencoded",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&unicode=0&highpriority=0&message=Contract+Testing",
+  },
+]
+`;
 
-exports[`the requests for a test message, a down alert and an up alert SMSEagle/old: down 1`] = `[]`;
+exports[`the requests for a test message, a down alert and an up alert SMSEagle/old: down 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/x-www-form-urlencoded",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&unicode=0&highpriority=0&message=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
+  },
+]
+`;
 
-exports[`the requests for a test message, a down alert and an up alert SMSEagle/old: up 1`] = `[]`;
+exports[`the requests for a test message, a down alert and an up alert SMSEagle/old: up 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/x-www-form-urlencoded",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&unicode=0&highpriority=0&message=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
+  },
+]
+`;
+
+exports[`the requests for a test message, a down alert and an up alert SMSEagle/old-group: test 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/x-www-form-urlencoded",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://smseagle.test/http_api/send_togroup?access_token=token&groupname=group&unicode=1&highpriority=1&message=Contract+Testing",
+  },
+]
+`;
+
+exports[`the requests for a test message, a down alert and an up alert SMSEagle/old-group: down 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/x-www-form-urlencoded",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://smseagle.test/http_api/send_togroup?access_token=token&groupname=group&unicode=1&highpriority=1&message=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
+  },
+]
+`;
+
+exports[`the requests for a test message, a down alert and an up alert SMSEagle/old-group: up 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/x-www-form-urlencoded",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://smseagle.test/http_api/send_togroup?access_token=token&groupname=group&unicode=1&highpriority=1&message=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
+  },
+]
+`;
+
+exports[`the requests for a test message, a down alert and an up alert SMSEagle/old-contact: test 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/x-www-form-urlencoded",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://smseagle.test/http_api/send_tocontact?access_token=token&contactname=contact&unicode=0&highpriority=0&message=Contract+Testing",
+  },
+]
+`;
+
+exports[`the requests for a test message, a down alert and an up alert SMSEagle/old-contact: down 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/x-www-form-urlencoded",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://smseagle.test/http_api/send_tocontact?access_token=token&contactname=contact&unicode=0&highpriority=0&message=%5BContract%5D+%5B%F0%9F%94%B4+Down%5D+broken",
+  },
+]
+`;
+
+exports[`the requests for a test message, a down alert and an up alert SMSEagle/old-contact: up 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/x-www-form-urlencoded",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://smseagle.test/http_api/send_tocontact?access_token=token&contactname=contact&unicode=0&highpriority=0&message=%5BContract%5D+%5B%E2%9C%85+Up%5D+fixed",
+  },
+]
+`;
 
 exports[`the requests for a test message, a down alert and an up alert SMSEagle/v1-old: test 1`] = `
 [

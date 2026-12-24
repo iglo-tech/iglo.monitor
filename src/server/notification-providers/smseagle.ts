@@ -12,9 +12,11 @@ class SMSEagle extends NotificationProvider {
      */
     async send(notification, msg, monitorJSON = null, heartbeatJSON = null) {
         const okMsg = "Sent Successfully.";
+        // Older versions had only API v1 and only text messages, and did not store either choice.
+        const isOldConfig = !notification.smseagleApiType;
 
         try {
-            if (notification.smseagleApiType === "smseagle-apiv1") {
+            if (isOldConfig || notification.smseagleApiType === "smseagle-apiv1") {
                 // according to https://www.smseagle.eu/apiv1/
                 let config = {
                     headers: {
@@ -55,7 +57,11 @@ class SMSEagle extends NotificationProvider {
 
                 url.searchParams.append("access_token", notification.smseagleToken);
                 url.searchParams.append(recipientType, notification.smseagleRecipient);
-                if (!notification.smseagleRecipientType || notification.smseagleRecipientType === "smseagle-sms") {
+                if (
+                    isOldConfig ||
+                    !notification.smseagleRecipientType ||
+                    notification.smseagleRecipientType === "smseagle-sms"
+                ) {
                     url.searchParams.append("unicode", notification.smseagleEncoding ? "1" : "0");
                     url.searchParams.append("highpriority", notification.smseaglePriority ?? "0");
                 } else {
@@ -137,6 +143,8 @@ class SMSEagle extends NotificationProvider {
 
                 return okMsg;
             }
+
+            throw new DeliveryError("The SMSEagle API type is unknown");
         } catch (error) {
             this.throwGeneralAxiosError(error);
         }
