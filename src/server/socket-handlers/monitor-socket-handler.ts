@@ -46,7 +46,6 @@ function namesOf(columns: Set<string>): Array<string> {
 /** Fields that must have a value and that no other check refuses. Left out, they keep the default or stored value. */
 const REQUIRED_FIELDS = namesOf(
     new Set([
-        "accepted_statuscodes_json",
         "method",
         "mqtt_check_type",
         "packet_size",
@@ -61,6 +60,10 @@ function validateRequiredFields(monitor: MonitorPayload, required: Array<string>
     const missing = required.find((field) => monitor[field] === null);
     if (missing !== undefined) {
         throw new Error(`${missing} must not be null`);
+    }
+    // Status codes have one name for clients. An edit would leave out this one without a word.
+    if (monitor.accepted_statuscodes === undefined && monitor.accepted_statuscodes_json !== undefined) {
+        throw new Error("accepted_statuscodes_json is not accepted, send a list as accepted_statuscodes");
     }
 }
 

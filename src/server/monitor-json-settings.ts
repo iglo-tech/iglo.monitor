@@ -46,7 +46,9 @@ interface Setting {
     column: string;
     label: string;
     isValid: (value: unknown) => value is JsonValue;
-    /** What is wrong with a list that has other entries. */
+    /** What clients read if the value has another shape. */
+    shape: string;
+    /** The same for a list with wrong entries. */
     entries?: string;
     /** What no value means. Without it, a missing value is as useless as an unreadable one. */
     empty?: JsonValue;
@@ -59,6 +61,7 @@ const settings: ReadonlyArray<Setting> = [
         column: "accepted_statuscodes_json",
         label: "accepted status codes",
         isValid: isTextList,
+        shape: "accepted_statuscodes must be a list",
         entries: "Accepted status codes are not all strings",
     },
     {
@@ -67,7 +70,7 @@ const settings: ReadonlyArray<Setting> = [
         column: "conditions",
         label: "conditions",
         isValid: isConditionList,
-        entries: "conditions must only have conditions and groups",
+        shape: "conditions must be a list of conditions",
         empty: [],
     },
     {
@@ -76,6 +79,7 @@ const settings: ReadonlyArray<Setting> = [
         column: "kafka_producer_brokers",
         label: "Kafka brokers",
         isValid: isTextList,
+        shape: "kafkaProducerBrokers must be a list",
         entries: "kafkaProducerBrokers are not all strings",
         empty: [],
     },
@@ -85,6 +89,7 @@ const settings: ReadonlyArray<Setting> = [
         column: "kafka_producer_sasl_options",
         label: "Kafka SASL options",
         isValid: isRecord,
+        shape: "kafkaProducerSaslOptions must be an object",
         empty: { mechanism: "None" },
     },
     {
@@ -93,6 +98,7 @@ const settings: ReadonlyArray<Setting> = [
         column: "rabbitmq_nodes",
         label: "RabbitMQ nodes",
         isValid: isTextList,
+        shape: "rabbitmqNodes must be a list",
         entries: "rabbitmqNodes are not all strings",
         empty: [],
     },
@@ -145,16 +151,17 @@ interface SentSettings {
 }
 
 /** What is wrong with text that is about to be stored, or null. */
-function findProblem(stored: unknown, { name, isValid, entries, empty }: Setting) {
+function findProblem(stored: unknown, { isValid, shape, entries = shape, empty }: Setting) {
     const { value } = parse(stored);
     if (value === null && empty !== undefined) {
         return null;
     }
-    if (!Array.isArray(value) || entries === undefined) {
-        return isValid(value) ? null : `${name} must be ${entries === undefined ? "an object" : "a list"}`;
-    }
     // Lists of old versions may have numbers, but new ones must not.
-    return isValid(value) && !value.some((item) => typeof item === "number") ? null : entries;
+    const hasNumbers = Array.isArray(value) && value.some((item) => typeof item === "number");
+    if (isValid(value) && !hasNumbers) {
+        return null;
+    }
+    return Array.isArray(value) ? entries : shape;
 }
 
 /**

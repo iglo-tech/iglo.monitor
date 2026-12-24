@@ -99,20 +99,20 @@ const conditionGroup = (children?: unknown) => ({ type: "group", andOr: "or", ch
 const { type: _type, ...untyped } = condition;
 
 test.each([
-    [[], undefined],
-    [[untyped], undefined],
-    [[{ ...condition, type: "other" }], undefined],
-    [[conditionGroup([])], undefined],
-    [[conditionGroup([untyped])], undefined],
-    [[null], ["conditions"]],
-    [["a"], ["conditions"]],
-    [[[]], ["conditions"]],
-    [[conditionGroup()], ["conditions"]],
-    [[conditionGroup([null])], ["conditions"]],
-    [[conditionGroup({})], ["conditions"]],
-])("the conditions %j have the unreadable settings %p", (conditions, expected) => {
+    [[], true],
+    [[untyped], true],
+    [[{ ...condition, type: "other" }], true],
+    [[conditionGroup([])], true],
+    [[conditionGroup([untyped])], true],
+    [[null], false],
+    [["a"], false],
+    [[[]], false],
+    [[conditionGroup()], false],
+    [[conditionGroup([null])], false],
+    [[conditionGroup({})], false],
+])("the conditions %j are readable: %p", (conditions, isReadable) => {
     const monitor = { ...usable, conditions: JSON.stringify(conditions) };
-    expect(describeJsonSettings(monitor).unreadableSettings).toEqual(expected);
+    expect(describeJsonSettings(monitor).unreadableSettings).toEqual(isReadable ? undefined : ["conditions"]);
 });
 
 test("numbers in the status codes stay readable, but new ones are refused", () => {

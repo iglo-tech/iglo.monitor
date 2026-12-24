@@ -26,6 +26,7 @@ const fieldOf = (column: string) => fields.get(column) ?? camelCase(column);
 
 const push = (values: Fields = {}) => monitorPayload({ type: "push", interval: 3600, ...values });
 const stored = () => server.query("SELECT * FROM monitor ORDER BY id");
+const group = (children?: unknown) => ({ type: "group", andOr: "and", children });
 const refused = (msg: string) => ({ ok: false, msg });
 
 async function add(values: Fields) {
@@ -90,7 +91,6 @@ test("a wrong value is refused with the name of the field", async () => {
         "mqtt_check_type",
         "wsSubprotocol",
         "ws_subprotocol",
-        "accepted_statuscodes_json",
         "pingCount",
         "ping_count",
         "ping_per_request_timeout",
@@ -110,12 +110,23 @@ test("a wrong value is refused with the name of the field", async () => {
         expect(await admin.request("editMonitor", { ...loaded, accepted_statuscodes: codes })).toEqual(answer);
     }
     const before = stored();
-    for (const conditions of ["[]", "", {}, 0, false]) {
-        const answer = refused("conditions must be a list");
+    for (const conditions of ["[]", "", {}, 0, false, [null], ["a"], [[]], [group()], [group([null])]]) {
+        const answer = refused("conditions must be a list of conditions");
         expect(await admin.request("add", push({ conditions }))).toEqual(answer);
         expect(await admin.request("editMonitor", { ...loaded, conditions })).toEqual(answer);
     }
+    const answer = refused("accepted_statuscodes_json is not accepted, send a list as accepted_statuscodes");
+    const listed = '["200-299"]';
+    for (const codes of [null, "null", "[200]", "5", "{}", '"200-299"', "abc", listed]) {
+        const sent = { accepted_statuscodes_json: codes };
+        const [added, edited] = [push(), loaded].map((monitor) => without(monitor, "accepted_statuscodes"));
+        expect(await admin.request("add", { ...added, ...sent })).toEqual(answer);
+        expect(await admin.request("editMonitor", { ...edited, ...sent })).toEqual(answer);
+    }
     expect(stored()).toEqual(before);
+
+    const both = await add(push({ accepted_statuscodes: ["201"], accepted_statuscodes_json: "null" }));
+    expect((await load(both)).accepted_statuscodes).toEqual(["201"]);
 });
 
 test("an on/off field takes only true, false, 1, 0 or null", async () => {
@@ -158,7 +169,8 @@ test("an on/off field takes only true, false, 1, 0 or null", async () => {
 });
 
 test("a field that is left out keeps its stored value on edit and gets the default on add", async () => {
-    const conditions = [{ type: "expression", andOr: "and", variable: "record", operator: "equals", value: "a" }];
+    const expression = { type: "expression", andOr: "and", variable: "record", operator: "equals", value: "a" };
+    const conditions = [expression, { type: "group", andOr: "or", children: [expression] }];
     const values = { method: "POST", accepted_statuscodes: ["201"], conditions };
     const id = await add(push(values));
     const loaded = await load(id);

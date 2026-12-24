@@ -88,10 +88,11 @@ test.concurrent("an unreadable setting stops only its own monitor, until it is r
     });
 });
 
-const refused = (name: string) => ({
-    ok: false,
-    msg: `${name} must be ${name === "kafkaProducerSaslOptions" ? "an object" : "a list"}`,
-});
+const shapes = new Map([
+    ["conditions", "a list of conditions"],
+    ["kafkaProducerSaslOptions", "an object"],
+]);
+const refused = (name: string) => ({ ok: false, msg: `${name} must be ${shapes.get(name) ?? "a list"}` });
 
 test.concurrent("a setting that nobody could read is refused under every name", async () => {
     const { server, client } = await ContractServer.startWithAdmin();
@@ -106,7 +107,6 @@ test.concurrent("a setting that nobody could read is refused under every name", 
             expect(await client.request("editMonitor", { ...record(monitor), ...values })).toEqual(refused(name));
         }
         for (const [name, column] of [
-            ["accepted_statuscodes", "accepted_statuscodes_json"],
             ["kafkaProducerBrokers", "kafka_producer_brokers"],
             ["kafkaProducerSaslOptions", "kafka_producer_sasl_options"],
             ["rabbitmqNodes", "rabbitmq_nodes"],
