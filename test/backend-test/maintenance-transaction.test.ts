@@ -497,3 +497,24 @@ test(
     },
     TIME_LIMIT
 );
+
+test("a stored pattern that is refused names its reason in the list, and the other maintenances start", async () => {
+    for (const [id, title, cron] of [
+        [1, "Refused", "0 3 5L * *"],
+        [2, "Valid", "0 3 5,L * *"],
+    ]) {
+        await store.exec(
+            `INSERT INTO maintenance (id, title, description, user_id, active, strategy, weekdays, days_of_month, cron, timezone, duration)
+            VALUES (?, ?, '', 1, 1, 'cron', '[]', '[]', ?, 'UTC', 3600)`,
+            [id, title, cron]
+        );
+    }
+    await restart();
+    const [refused, valid] = Object.values(await server.getMaintenanceJSONList(1));
+    expect(refused).toMatchObject({ status: "unknown", startError: expect.stringContaining("5L"), timeslotList: [] });
+    expect(valid).toMatchObject({ status: "scheduled", timeslotList: [expect.any(Object)] });
+    expect(valid).not.toHaveProperty("startError");
+
+    await act("pauseMaintenance");
+    expect(Object.values(await server.getMaintenanceJSONList(1))[0]).not.toHaveProperty("startError");
+});

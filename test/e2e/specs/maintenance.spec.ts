@@ -133,6 +133,29 @@ test.describe("Maintenance", () => {
         expect(consoleErrors).toEqual([]);
     });
 
+    test("shows why a maintenance does not run", async ({ page }) => {
+        const monitorName = "Start error target";
+        await page.goto("./dashboard");
+        await login(page);
+        await createManualMonitor(page, monitorName);
+        await page.goto("./add-maintenance");
+        await page.locator("#name").fill("Refused pattern");
+        await page.locator("#strategy").selectOption("cron");
+        await selectAffectedMonitor(page, monitorName);
+        await page.locator("#monitor-submit-btn").click();
+        await page.waitForURL("/maintenance");
+
+        const row = page.locator(".item").filter({ hasText: "Refused pattern" });
+        await expect(row).toBeVisible();
+        await expect(row.locator(".start-error")).toHaveCount(0);
+        // The server only refuses a pattern that is stored already, so the page gets the reason here.
+        await page.evaluate(() => {
+            const { appStore } = window.app._vnode.component.proxy;
+            Object.values(appStore.maintenanceList)[0].startError = "CronPattern: refused";
+        });
+        await expect(row.locator(".start-error")).toHaveText("This maintenance does not run: CronPattern: refused");
+    });
+
     test("saves, reloads, edits, and deletes every supported strategy", async ({ page }) => {
         test.setTimeout(120_000);
         const monitorName = "Maintenance lifecycle target";

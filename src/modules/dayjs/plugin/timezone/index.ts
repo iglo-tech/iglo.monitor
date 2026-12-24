@@ -143,7 +143,9 @@ const plugin: PluginFunc = (_option, dayjsClass, dayjs) => {
             return dayjs(input).tz(timezone);
         }
         const wallTime = dayjs.utc(input, zone === undefined ? undefined : formatOrTimezone).valueOf();
-        const instant = dayjs(toInstant(wallTime, getZoneOffset(Date.now(), timezone), timezone));
+        // The offset of the day before selects the first pass of a repeated hour, whatever the current time is.
+        const guess = getZoneOffset(wallTime - 24 * 60 * millisecondsPerMinute, timezone);
+        const instant = dayjs(toInstant(wallTime, guess, timezone));
         return instant.tz(timezone);
     }
 

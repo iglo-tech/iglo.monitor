@@ -56,6 +56,10 @@ class Maintenance extends SQLiteModel {
             status: await this.getStatus(server),
         };
 
+        if (this.modelMeta.startError) {
+            obj.startError = this.modelMeta.startError;
+        }
+
         if (this.strategy === "manual") {
             // Do nothing, no timeslots
         } else if (this.strategy === "single") {
@@ -456,6 +460,7 @@ class Maintenance extends SQLiteModel {
             const timezone = await this.getTimezone(server);
             const now = dayjs();
             const start = dayjs.tz(this.start_date, timezone);
+            const end = dayjs.tz(this.end_date, timezone);
             const notify = async () => {
                 if (!this.active || this.modelMeta.generation !== generation) {
                     return;
@@ -464,7 +469,7 @@ class Maintenance extends SQLiteModel {
             };
 
             if (now.isBefore(start)) {
-                this.modelMeta.job = new Cron(this.start_date, { timezone }, async () => {
+                this.modelMeta.job = new Cron(start.toISOString(), { timezone: "UTC" }, async () => {
                     if (!this.active || this.modelMeta.generation !== generation) {
                         return;
                     }
@@ -473,7 +478,7 @@ class Maintenance extends SQLiteModel {
                     await notify();
                 });
             }
-            this.modelMeta.endJob = new Cron(this.end_date, { timezone }, async () => {
+            this.modelMeta.endJob = new Cron(end.toISOString(), { timezone: "UTC" }, async () => {
                 if (!this.active || this.modelMeta.generation !== generation) {
                     return;
                 }
@@ -580,6 +585,7 @@ class Maintenance extends SQLiteModel {
                 }
             } catch (e) {
                 this.stop();
+                this.modelMeta.startError = e.message;
                 log.error("maintenance", "Error in maintenance id: " + this.id);
                 log.error("maintenance", "Cron: " + this.cron);
                 log.error("maintenance", e);
@@ -677,6 +683,7 @@ class Maintenance extends SQLiteModel {
             delete this.modelMeta.durationTimeout;
         }
         delete this.modelMeta.status;
+        delete this.modelMeta.startError;
     }
 
     /**

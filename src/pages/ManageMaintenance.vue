@@ -28,6 +28,9 @@
                             <div class="status">
                                 {{ $t("maintenanceStatus-" + item.status) }}
                             </div>
+                            <div v-if="item.startError" class="start-error text-danger">
+                                {{ $t("maintenanceStartError", [item.startError]) }}
+                            </div>
 
                             <MaintenanceTime :maintenance="item" />
                         </div>

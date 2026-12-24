@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import timezone from "@/modules/dayjs/plugin/timezone";
@@ -18,7 +18,10 @@ function setHost(zone: string | undefined) {
     }
 }
 
-afterEach(() => setHost(originalHost));
+afterEach(() => {
+    jest.useRealTimers();
+    setHost(originalHost);
+});
 
 const pad = (value: number) => String(Math.trunc(value)).padStart(2, "0");
 const read = (time: dayjs.Dayjs) => ({
@@ -26,6 +29,8 @@ const read = (time: dayjs.Dayjs) => ({
     offset: time.format("Z"),
     time: time.valueOf(),
 });
+
+const readInZone = (time: string, zone: string) => dayjs.tz(time, zone).toISOString();
 
 /** What Intl says a clock in the zone shows. The offset follows from it. */
 function expected(formatter: Intl.DateTimeFormat, time: number) {
@@ -85,6 +90,19 @@ describe.each(["UTC", "Europe/Warsaw", "Europe/London", "America/New_York"])("on
         const midday = dayjs("2027-03-28T10:00:00Z").tz("Europe/Warsaw");
         expect(midday.startOf("day").format()).toBe("2027-03-28T00:00:00+01:00");
     });
+
+    test.each(["2027-01-10T00:00:00Z", "2027-07-01T00:00:00Z", "2027-10-31T00:45:00Z", "2027-10-31T01:15:00Z"])(
+        "a wall time in a repeated hour is its first pass when read at %s",
+        (now) => {
+            setHost(host);
+            jest.useFakeTimers({ now: new Date(now) });
+            expect(readInZone("2027-10-31 02:30", "Europe/Warsaw")).toBe("2027-10-31T00:30:00.000Z");
+            expect(readInZone("2027-10-31 01:59", "Europe/Warsaw")).toBe("2027-10-30T23:59:00.000Z");
+            expect(readInZone("2027-10-31 03:00", "Europe/Warsaw")).toBe("2027-10-31T02:00:00.000Z");
+            expect(readInZone("2027-11-07 01:30", "America/New_York")).toBe("2027-11-07T05:30:00.000Z");
+            expect(readInZone("2027-04-04 01:45", "Australia/Lord_Howe")).toBe("2027-04-03T14:45:00.000Z");
+        }
+    );
 
     test("both passes of a repeated hour stay apart", () => {
         setHost(host);
