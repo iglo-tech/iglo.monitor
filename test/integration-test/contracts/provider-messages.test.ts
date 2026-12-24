@@ -195,10 +195,17 @@ function deliverWeb(status: number) {
     return deliver(monitors.web);
 }
 
+/** Returns the requests of the alerts when the web monitor goes down and up. */
+async function deliverDownAndUp() {
+    // A failed test can leave it down. Without its heartbeats it goes down again.
+    expect(await client.request("clearHeartbeats", monitors.web)).toEqual({ ok: true });
+    return { down: await deliverWeb(503), up: await deliverWeb(200) };
+}
+
 describeRequests(
     "the requests for a web monitor in a group with tags that goes down and up",
     (name) => describesMonitor.test(name),
-    async () => ({ down: await deliverWeb(503), up: await deliverWeb(200) })
+    deliverDownAndUp
 );
 
 /** Lets the only monitor in the group get this status, and returns the requests of the alert for the group. */
@@ -250,7 +257,7 @@ const linksToMonitor =
 describeRequests(
     "the requests without an address of the server",
     (name) => linksToMonitor.test(name),
-    async () => ({ down: await deliverWeb(503), up: await deliverWeb(200), ...(await sendExpiry()) }),
+    async () => ({ ...(await deliverDownAndUp()), ...(await sendExpiry()) }),
     ""
 );
 

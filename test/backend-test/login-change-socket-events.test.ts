@@ -1,8 +1,9 @@
+import * as Effect from "effect/Effect";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { unusedDataPaths } from "@/../test/app-config";
 import { RealBrowserMonitorType } from "@/server/monitor-types/real-browser-monitor-type";
 import passwordHash from "@/server/password-hash";
-import { RemoteBrowser } from "@/server/remote-browser";
+import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
 import { apiKeySocketHandler } from "@/server/socket-handlers/api-key-socket-handler";
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
 import { remoteBrowserSocketHandler } from "@/server/socket-handlers/remote-browser-socket-handler";
@@ -35,12 +36,12 @@ describe("clearing the history", () => {
     let onRestart: () => Promise<void>;
 
     beforeEach(async () => {
-        const { store, server, realtime, heartbeatData } = handlers;
+        const { store, realtime, heartbeatData } = handlers;
         running = new Set([adminMonitor, otherMonitor]);
         onStop = async () => {};
         onRestart = async () => {};
 
-        const monitorList: Parameters<typeof clearSocketHandler>[3]["monitorList"] = {};
+        const loaded: Array<Awaited<ReturnType<Parameters<typeof clearSocketHandler>[3]["loaded"]>>[number]> = [];
         for (const [id, owner] of [
             [adminMonitor, admin],
             [otherMonitor, other],
@@ -54,7 +55,7 @@ describe("clearing the history", () => {
                 "INSERT INTO heartbeat (monitor_id, status, msg, time) VALUES (?, 1, 'up', '2026-01-01 00:00:00')",
                 [id]
             );
-            monitorList[id] = {
+            loaded.push({
                 id,
                 user_id: owner.id,
                 active: 1,
@@ -62,17 +63,19 @@ describe("clearing the history", () => {
                     running.delete(id);
                     await onStop();
                 },
-            };
+            });
         }
-        Object.assign(server, { monitorList });
 
-        clearSocketHandler(client.socket, heartbeatData, realtime, { monitorList }, async (userID, monitorID) => {
-            // The same check as in the restart of the server.
-            if (!(await store.getCell("SELECT 1 FROM monitor WHERE id = ? AND user_id = ?", [monitorID, userID]))) {
-                throw new Error("You do not own this monitor.");
-            }
-            running.add(monitorID);
-            await onRestart();
+        clearSocketHandler(client.socket, heartbeatData, realtime, {
+            loaded: async () => loaded,
+            start: async (userID, monitorID) => {
+                // The same check as in the restart of the server.
+                if (!(await store.getCell("SELECT 1 FROM monitor WHERE id = ? AND user_id = ?", [monitorID, userID]))) {
+                    throw new Error("You do not own this monitor.");
+                }
+                running.add(monitorID);
+                await onRestart();
+            },
         });
     });
 
@@ -115,14 +118,27 @@ describe("clearing the history", () => {
     });
 });
 
+/** Runs `act` once, right after a remote browser was stored or deleted. */
+async function afterBrowserWrite(method: "change" | "delete", act: () => Promise<object>) {
+    const browsers = await handlers.repositories.runPromise(RemoteBrowserRepository);
+    const acted = Effect.promise(act);
+    return method === "change"
+        ? spyOn(browsers, method).mockImplementationOnce((...args) => Effect.tap(browsers.change(...args), () => acted))
+        : spyOn(browsers, method).mockImplementationOnce((...args) =>
+              Effect.tap(browsers.delete(...args), () => acted)
+          );
+}
+
 describe("remote browsers", () => {
     const remoteBrowser = { name: "browser", url: "ws://127.0.0.1:1" };
     let connections: Map<string, object>;
     let id: number;
 
     beforeEach(async () => {
-        const { store, settings, server, realtime } = handlers;
-        ({ id } = await RemoteBrowser.save(store, remoteBrowser, null, admin.id));
+        const { store, repositories, settings, server, realtime } = handlers;
+        id = await repositories.runPromise(
+            RemoteBrowserRepository.use((browsers) => browsers.add(remoteBrowser, admin.id))
+        );
         const key = `remote:${admin.id}:${id}:${remoteBrowser.url}`;
         connections = new Map();
         connections.set(key, {
@@ -142,34 +158,27 @@ describe("remote browsers", () => {
             { browserOwners: connections }
         );
         spyOn(server, "getLoadedMonitorType").mockReturnValue(browsers);
-        remoteBrowserSocketHandler(client.socket, store, realtime, server);
+        remoteBrowserSocketHandler(client.socket, repositories, realtime, server);
     });
 
     test.each(interruptions)("an edit closes the old connection after %s", async (_name, act) => {
-        const { save } = RemoteBrowser;
-        const saved = spyOn(RemoteBrowser, "save").mockImplementationOnce(async (...args) => {
-            const model: { id: number } = await save(...args);
-            await act(client);
-            return model;
-        });
+        const saved = await afterBrowserWrite("change", () => act(client));
         try {
             const changed = { ...remoteBrowser, url: "ws://127.0.0.1:2" };
             expect(await client.request("addRemoteBrowser", changed, id)).toMatchObject({ ok: true });
         } finally {
+            expect(saved).toHaveBeenCalled();
             saved.mockRestore();
         }
         expect(connections.size).toBe(0);
     });
 
     test.each(interruptions)("a deletion closes the connection after %s", async (_name, act) => {
-        const { delete: remove } = RemoteBrowser;
-        const deleted = spyOn(RemoteBrowser, "delete").mockImplementationOnce(async (...args) => {
-            await remove(...args);
-            await act(client);
-        });
+        const deleted = await afterBrowserWrite("delete", () => act(client));
         try {
             expect(await client.request("deleteRemoteBrowser", id)).toMatchObject({ ok: true });
         } finally {
+            expect(deleted).toHaveBeenCalled();
             deleted.mockRestore();
         }
         expect(connections.size).toBe(0);
@@ -188,8 +197,8 @@ const endings: typeof interruptions = [
 ];
 
 test.each(endings)("no API key is created after %s", async (_name, act) => {
-    const { store, realtime } = handlers;
-    apiKeySocketHandler(client.socket, store, realtime);
+    const { store, repositories, realtime } = handlers;
+    apiKeySocketHandler(client.socket, repositories, realtime);
     const { generate } = passwordHash;
     const hashed = spyOn(passwordHash, "generate").mockImplementationOnce(async (plain) => {
         const hash = await generate(plain);

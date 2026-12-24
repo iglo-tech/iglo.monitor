@@ -94,7 +94,7 @@ async function pushResponse(url, pushToken, server, store, heartbeatData, settin
 
             server.io.to(monitor.user_id).emit("heartbeat", model.toJSON());
 
-            await Monitor.sendStats(heartbeatData, server.io, monitor.id, monitor.user_id, settings);
+            await Monitor.sendStats(heartbeatData, server.io, monitor.id, monitor.user_id, settings, server.runtime);
         });
 
         return jsonResponse(

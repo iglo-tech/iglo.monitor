@@ -123,7 +123,7 @@ describe("compiled import boundaries", () => {
             "src/server/socket-handlers/cloudflared-socket-handler.ts",
             "node-cloudflared-tunnel"
         );
-        await expectDynamicDependency("src/server/model/domain_expiry.ts", "tldts");
+        await expectDynamicDependency("src/server/domain-expiry.ts", "tldts");
         await expectDynamicDependency("src/db/schema/upgrades/001-upstream-baseline.ts", "tldts");
     });
 });

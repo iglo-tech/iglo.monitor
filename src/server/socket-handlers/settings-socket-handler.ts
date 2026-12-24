@@ -1,18 +1,21 @@
 import { sendInfo, sendNotificationList } from "@/server/client";
 import { log } from "@/server/logger";
-import { Notification } from "@/server/notification";
+import { Notification, toNotificationInput } from "@/server/notification";
+import { NotificationRepository } from "@/server/repositories/notifications";
 import { passwordStrength } from "@/server/password-strength";
+import { changePassword, createSession } from "@/server/auth";
+import type { Account } from "@/server/repositories/accounts";
+import { SessionRepository } from "@/server/repositories/sessions";
 import { doubleCheckPassword } from "@/server/server-auth-helpers";
 import { errorMessage } from "@/server/services/error-message";
 import type { StoredValue } from "@/server/services/settings-store";
 import { checkLogin, checkSameLogin } from "@/server/socket-auth";
 import { getWebpushVapidPublicKey } from "@/server/webpush-vapid";
 import TranslatableError from "@/server/translatable-error";
-import User from "@/server/model/user";
 
+import type { RepositoryRuntime } from "@/server/app-runtime";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { Settings } from "@/server/settings";
-import type { SQLiteStore } from "@/server/sqlite-store";
 import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import type { createVersionChecker } from "@/server/check-version";
 import type { NotificationProviderRegistry } from "@/server/notification-provider-registry";
@@ -31,7 +34,7 @@ type SettingsAck = (result: Record<string, unknown>) => void;
 
 export function settingsSocketHandler(
     socket: SettingsSocket,
-    store: SQLiteStore,
+    runtime: RepositoryRuntime,
     server: IgloMonitorServer,
     io: BunRealtimeAdapter,
     settings: Settings,
@@ -62,29 +65,34 @@ export function settingsSocketHandler(
                     throw new TranslatableError("passwordTooWeak");
                 }
 
-                let user;
-                let changed = false;
+                let user: Account | null = null;
                 // The stored hash can change meanwhile. Then the current password is checked against the new one.
-                while (!changed) {
-                    user = await doubleCheckPassword(store, userID, password.currentPassword);
+                while (!user) {
+                    const checked = await doubleCheckPassword(runtime, userID, password.currentPassword);
                     // Another tab may have ended the session. A client that was logged in automatically has none.
-                    if (sessionID && !(await User.hasSession(store, sessionID, userID))) {
+                    if (
+                        sessionID &&
+                        !(await runtime.runPromise(
+                            SessionRepository.use((sessions) => sessions.has(sessionID, userID))
+                        ))
+                    ) {
                         throw new Error("You are not logged in.");
                     }
                     checkSameLogin(socket, userID);
-                    changed = await user.changePassword(store, password.newPassword);
+                    user = await changePassword(runtime, checked, password.newPassword);
                 }
-                await User.revokeAllSessions(store, user.id);
-                const session = await User.createSession(store, user, server.jwtSecret);
+                const { id } = user;
+                await runtime.runPromise(SessionRepository.use((sessions) => sessions.endAll(id)));
+                const session = await createSession(runtime, user, server.jwtSecret);
                 // The password is changed, but a client that has left must not get a new login for the account.
                 const stayed = socket.connected && socket.userID === userID;
                 if (stayed) {
                     socket.sessionID = session.id;
                 } else {
-                    await User.revokeSession(store, session.id, user.id);
+                    await runtime.runPromise(SessionRepository.use((sessions) => sessions.end(session.id, id)));
                 }
 
-                server.disconnectAllSocketClients(user.id, socket.id);
+                server.disconnectAllSocketClients(id, socket.id);
 
                 callback({
                     ok: true,
@@ -142,7 +150,7 @@ export function settingsSocketHandler(
                 // Enabled Auth + Want to Enable Auth => No Check
                 const needsPassword = !(await settings.get("disableAuth")) && Boolean(data.disableAuth);
                 if (needsPassword) {
-                    await doubleCheckPassword(store, userID, currentPassword);
+                    await doubleCheckPassword(runtime, userID, currentPassword);
                 }
 
                 // A refused request must not change anything, so check this before the first effect.
@@ -178,7 +186,7 @@ export function settingsSocketHandler(
                 if (data.serverTimezone) {
                     server.timezone = data.serverTimezone;
                 }
-                const informed = await server.rescheduleMaintenances();
+                const informed = await server.applyTimezoneChange();
 
                 // If Chrome Executable is changed, need to reset the browser
                 if (previousChromeExecutable !== data.chromeExecutable) {
@@ -226,10 +234,16 @@ export function settingsSocketHandler(
                 checkLogin(socket);
                 const { userID } = socket;
 
-                // Saving resets it.
-                const { applyExisting } = notification;
-                let notificationModel = await Notification.save(store, notification, notificationID, userID);
-                await sendNotificationList(store, io, { userID });
+                const input = toNotificationInput(notification);
+                const applyExisting = Boolean(notification.applyExisting);
+                const id = await runtime.runPromise(
+                    NotificationRepository.use((notifications) =>
+                        notificationID
+                            ? notifications.change(notificationID, input, applyExisting, userID)
+                            : notifications.add(input, applyExisting, userID)
+                    )
+                );
+                await sendNotificationList(runtime, io, { userID });
                 if (applyExisting) {
                     await server.sendMonitorList({ userID });
                 }
@@ -238,7 +252,7 @@ export function settingsSocketHandler(
                     ok: true,
                     msg: "Saved.",
                     msgi18n: true,
-                    id: notificationModel.id,
+                    id,
                 });
             } catch (e) {
                 callback({
@@ -249,13 +263,15 @@ export function settingsSocketHandler(
         }
     );
 
-    socket.on("deleteNotification", async (notificationID: number | null, callback: SettingsAck) => {
+    socket.on("deleteNotification", async (notificationID: number, callback: SettingsAck) => {
         try {
             checkLogin(socket);
             const { userID } = socket;
 
-            await Notification.delete(store, notificationID, userID);
-            await sendNotificationList(store, io, { userID });
+            await runtime.runPromise(
+                NotificationRepository.use((notifications) => notifications.delete(notificationID, userID))
+            );
+            await sendNotificationList(runtime, io, { userID });
 
             callback({
                 ok: true,

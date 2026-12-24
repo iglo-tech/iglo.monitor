@@ -3,6 +3,7 @@
 import { checkLogin } from "@/server/socket-auth";
 import { doubleCheckPassword } from "@/server/server-auth-helpers";
 import { log } from "@/server/logger";
+import type { RepositoryRuntime } from "@/server/app-runtime";
 
 const prefix = "cloudflared_";
 
@@ -30,7 +31,7 @@ export function createCloudflaredRuntime(io, settings, loadCloudflared = () => i
         return loading;
     };
 
-    const socketHandler = (socket, store) => {
+    const socketHandler = (socket, runtime: RepositoryRuntime) => {
         socket.on(prefix + "join", async () => {
             try {
                 checkLogin(socket);
@@ -75,7 +76,7 @@ export function createCloudflaredRuntime(io, settings, loadCloudflared = () => i
                 checkLogin(socket);
                 const userID: number | null = socket.userID;
                 if (!(await settings.get("disableAuth"))) {
-                    await doubleCheckPassword(store, userID, currentPassword);
+                    await doubleCheckPassword(runtime, userID, currentPassword);
                 }
                 const cloudflared = await getCloudflared();
                 cloudflared.stop();

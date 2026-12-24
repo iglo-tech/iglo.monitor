@@ -1,5 +1,5 @@
 import { STATUS_CODES } from "node:http";
-import { HttpClientError } from "@/server/http-client";
+import { HttpClientError, proxyAddresses } from "@/server/http-client";
 import { PrivateText } from "@/server/private-text";
 
 const MAX_MESSAGE_LENGTH = 500;
@@ -88,8 +88,21 @@ interface Delivery {
     heartbeat: unknown;
 }
 
+/** The logins for the proxies. A proxy can answer instead of the service and repeat them. */
+const proxyLogins = () =>
+    proxyAddresses().map((proxy) => {
+        // From the text and not from a URL, because it can have a login without being valid.
+        const login = /^(?:[a-z][\w+.-]*:\/\/)?([^]*)@/i.exec(proxy.trim())?.[1] ?? "";
+        const [user, password = ""] = login.split(/:([^]*)/);
+        return { user, password };
+    });
+
 function privateTextOf({ notification, message, monitor, heartbeat }: Delivery) {
     const text = new PrivateText();
+    for (const { user, password } of proxyLogins()) {
+        text.addSetting(user, "", true);
+        text.addSetting(password, "", true);
+    }
     if (typeof notification === "object" && notification !== null) {
         for (const [name, value] of Object.entries(notification)) {
             // The type is the name of the service.
@@ -113,21 +126,28 @@ function privateTextOf({ notification, message, monitor, heartbeat }: Delivery) 
 
 function describe(error: unknown, delivery: Delivery) {
     const privateText = privateTextOf(delivery);
+    const logins = new PrivateText();
+    proxyLogins().forEach(({ user, password }) => logins.addLogin(user, password));
     /** A text from outside in one line, or nothing if it is long, a page or has something private. */
-    const show = (text: unknown) => {
+    const show = (text: unknown, isOwn = false) => {
         if (typeof text !== "string" || text.length > MAX_MESSAGE_LENGTH) {
             return undefined;
         }
         const line = text.replaceAll(/[\s\p{Cc}]+/gu, " ").trim();
-        return line === "" || line.startsWith("<") || AUTHORIZATION.test(line) || privateText.isIn(line)
-            ? undefined
-            : line;
+        const isPrivate = AUTHORIZATION.test(line) || privateText.isIn(line) || (!isOwn && logins.isIn(line));
+        return line === "" || line.startsWith("<") || isPrivate ? undefined : line;
     };
     const showCode = (value: unknown) => {
         const code = field(value, "code");
-        return typeof code === "string" && /^\w{1,50}$/.test(code) && show(code) ? ` (code=${code})` : "";
+        return typeof code === "string" && /^\w{1,50}$/.test(code) && show(code, value instanceof HttpClientError)
+            ? ` (code=${code})`
+            : "";
     };
     const showStatus = () => {
+        // Otherwise it is a part of an answer that a provider threw.
+        if (!(error instanceof Error)) {
+            return "";
+        }
         // The code of a mail server.
         const responseCode = field(error, "responseCode");
         if (typeof responseCode === "number") {
@@ -158,14 +178,19 @@ function describe(error: unknown, delivery: Delivery) {
     const isOwnText = error instanceof DeliveryError || error instanceof HttpClientError;
     const message = typeof error === "string" ? error : field(error, "message");
     const text = isOwnText ? error.message : (show(message) ?? "The delivery failed");
-    const reply = show(findMessage(field(error, "reply") ?? field(field(error, "response"), "data")));
-    return text + showCode(error) + showStatus() + showCause() + (reply ? `: ${reply}` : "");
+    const answer = show(findMessage(field(error, "reply") ?? field(field(error, "response"), "data")));
+    return text + showCode(error) + showStatus() + showCause() + (answer ? `: ${answer}` : "");
 }
 
 function framesOf(error: unknown) {
     const stack = field(error, "stack");
     const message = field(error, "message");
-    if (typeof stack !== "string" || typeof message !== "string" || !stack.includes(message)) {
+    if (
+        !(error instanceof Error) ||
+        typeof stack !== "string" ||
+        typeof message !== "string" ||
+        !stack.includes(message)
+    ) {
         return "";
     }
     const frames = stack.slice(stack.indexOf(message) + message.length).split("\n");

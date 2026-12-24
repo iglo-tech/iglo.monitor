@@ -47,7 +47,8 @@ describe("the coverage list", () => {
     });
 
     test("has every event that the server sends", () => {
-        const sent = eventNames(sources("src/server/**/*.ts"), /\.emit\(\s*(prefix \+ )?"([^"]+)"/g);
+        // `#emitMonitors` sends the event it is given.
+        const sent = eventNames(sources("src/server/**/*.ts"), /\.(?:emit|#emitMonitors)\(\s*(prefix \+ )?"([^"]+)"/g);
         // `disconnect` stays inside the server. Nothing calls the function that sends `importantHeartbeatList`.
         const unsent = new Set(["disconnect", "importantHeartbeatList"]);
         expect(sent.filter((event) => !unsent.has(event))).toEqual([...serverEvents]);

@@ -9,11 +9,14 @@ import type { Connection } from "@/server/bun-websocket-server";
 import { createVersionChecker } from "@/server/check-version";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
-import User from "@/server/model/user";
+import { createSession } from "@/server/auth";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import passwordHash from "@/server/password-hash";
 import { KeyedRateLimiter } from "@/server/rate-limiter";
+import { AccountRepository } from "@/server/repositories/accounts";
+import { SessionRepository } from "@/server/repositories/sessions";
 import { dataPathsIn } from "@/server/services/data-directory";
+import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { authSocketHandler, clearTwoFAState } from "@/server/socket-handlers/auth-socket-handler";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
@@ -37,6 +40,34 @@ export const accounts = {
     other: { id: 2, username: "other", password: `${password} other` },
 };
 
+type Start = (userID: number | null, monitorID: number) => Promise<void>;
+
+/** Stands in for the service that runs the monitors. It changes the database as the service does, but runs no check. */
+export function fakeMonitorLifecycle(store: SQLiteStore, start: Start) {
+    const remove: Start = async (userID, monitorID) => {
+        await store.exec("DELETE FROM monitor WHERE id = ? AND user_id = ? ", [monitorID, userID]);
+    };
+    const startAndAnnounce = async (userID: number | null, monitorID: number, announce?: () => Promise<void>) => {
+        await start(userID, monitorID);
+        await announce?.();
+    };
+    return {
+        start: startAndAnnounce,
+        pause: startAndAnnounce,
+        change: <A>(
+            userID: number | null,
+            monitorID: number,
+            work: (inTurn: Record<"restart" | "remove", () => Promise<void>>) => Promise<A>
+        ) => work({ restart: () => start(userID, monitorID), remove: () => remove(userID, monitorID) }),
+        remove,
+        removeFromGroup: async (userID: number | null, _groupID: number, monitorID: number) => {
+            await remove(userID, monitorID);
+            return [monitorID];
+        },
+        refresh: async () => {},
+    };
+}
+
 /** The login and settings handlers with a real store and real sockets, but without a network. */
 export async function createSocketHandlers() {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-socket-handlers-"));
@@ -52,11 +83,20 @@ export async function createSocketHandlers() {
     }
 
     const settings = makeSettings(store);
+    const repositories = makeRepositories(store);
     const jwtSecret = "test-secret";
     const dataPaths = dataPathsIn(directory);
     const connections = await makeRealtime(store);
     const realtime = connections.adapter;
-    const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPaths, () => {}, undefined, realtime);
+    const server = new IgloMonitorServer(
+        store,
+        settings,
+        defaultAppConfig,
+        dataPaths,
+        () => {},
+        repositories,
+        realtime
+    );
     Object.assign(server, { jwtSecret });
     const versionChecker = createVersionChecker(settings);
     const heartbeatData = new HeartbeatDataPlane(store);
@@ -67,7 +107,7 @@ export async function createSocketHandlers() {
         clearTwoFAState(socket);
         authSocketHandler(
             socket,
-            store,
+            repositories,
             {
                 jwtSecret,
                 monitorTypeList: {},
@@ -85,7 +125,7 @@ export async function createSocketHandlers() {
         );
         settingsSocketHandler(
             socket,
-            store,
+            repositories,
             server,
             realtime,
             settings,
@@ -122,8 +162,11 @@ export async function createSocketHandlers() {
 
         /** Logs in with a stored session, as a browser does with its token. */
         async function loginAs({ id }: { id: number }) {
-            const user = await store.findOne("user", " id = ? ", [id]);
-            const { token } = await User.createSession(store, user, jwtSecret);
+            const user = await repositories.runPromise(AccountRepository.use((accounts) => accounts.find(id)));
+            if (!user) {
+                throw new Error(`There is no account ${id}`);
+            }
+            const { token } = await createSession(repositories, user, jwtSecret);
             return request("loginByToken", token);
         }
 
@@ -133,6 +176,7 @@ export async function createSocketHandlers() {
     return {
         store,
         settings,
+        repositories,
         server,
         realtime,
         heartbeatData,
@@ -141,6 +185,7 @@ export async function createSocketHandlers() {
         async dispose() {
             await connections.dispose();
             await settings.dispose();
+            await repositories.dispose();
             await store.close();
             fs.rmSync(directory, { recursive: true, force: true });
         },
@@ -157,6 +202,17 @@ export function duringPasswordCheck(action: () => Promise<Reply>) {
         await action();
         return valid;
     });
+}
+
+/** Runs `action` once, right after a handler has stored a session. */
+export async function afterSessionStart(
+    { repositories }: Pick<Awaited<ReturnType<typeof createSocketHandlers>>, "repositories">,
+    action: () => Promise<Reply>
+) {
+    const sessions = await repositories.runPromise(SessionRepository);
+    return spyOn(sessions, "start").mockImplementationOnce((userID) =>
+        Effect.tap(sessions.start(userID), () => Effect.promise(action))
+    );
 }
 
 /** What can happen to the login of a socket while one of its events waits. */

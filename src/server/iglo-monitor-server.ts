@@ -9,7 +9,11 @@ import httpClient from "@/server/http-client";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { clientAddress } from "@/server/client-address";
 import { runCommandChecked } from "@/server/process-helper";
+import type { BackgroundJobs } from "@/server/jobs";
+import type { RepositoryRuntime } from "@/server/app-runtime";
 import { rescheduleMaintenances } from "@/server/maintenance-schedule";
+import { Maintenance } from "@/server/maintenance/maintenance";
+import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import Monitor from "@/server/model/monitor";
@@ -23,17 +27,6 @@ dayjs.extend(utc);
 dayjs.extend(timezone);
 
 class IgloMonitorServer {
-    /**
-     * Main monitor list
-     * @type {{}}
-     */
-    monitorList = {};
-
-    monitorLifecycleOperations = new Map<number, Promise<void>>();
-
-    /** No monitor may start any more, also not one that still waits for its previous check to end. */
-    isShuttingDown = false;
-
     domainExpiryRuns = { lookups: new Map<string, Promise<string | null>>(), nextAttempts: new Map<string, number>() };
 
     /**
@@ -41,6 +34,9 @@ class IgloMonitorServer {
      * @type {{}}
      */
     maintenanceList = {};
+
+    /** For each list of monitors that is being read, its account and the monitors of it deleted since it began. */
+    #listsBeingRead = new Set<{ userID: number | null; deleted: Set<number> }>();
 
     maintenanceOperations = new Map<number, Promise<void>>();
 
@@ -57,13 +53,12 @@ class IgloMonitorServer {
      */
     indexHTML = "";
 
-    /**
-     * Use for decode the auth object
-     * @type {null}
-     */
-    jwtSecret = null;
+    /** Signs the tokens of the sessions. */
+    jwtSecret: string | null = null;
 
     timezone: string | null = null;
+
+    backgroundJobs: Pick<BackgroundJobs, "changeTimezone"> | null = null;
 
     constructor(
         store,
@@ -71,7 +66,7 @@ class IgloMonitorServer {
         config: AppConfigValues,
         dataPaths: DataPaths,
         recordError: (error: unknown) => void = () => {},
-        runtime = undefined,
+        runtime?: RepositoryRuntime,
         io = new BunRealtimeAdapter()
     ) {
         this.recordError = recordError;
@@ -79,6 +74,7 @@ class IgloMonitorServer {
         this.settings = settings;
         this.config = config;
         this.dataPaths = dataPaths;
+        this.runtime = runtime;
         this.environmentTimezone = config.timezone;
 
         httpClient.setDefaults({
@@ -150,10 +146,7 @@ class IgloMonitorServer {
      * @returns {Promise<object>} List of monitors
      */
     async sendMonitorList(socket) {
-        const { userID } = socket;
-        let list = await this.getMonitorJSONList(userID);
-        this.io.to(userID).emit("monitorList", list);
-        return list;
+        return await this.#emitMonitors("monitorList", socket.userID, null);
     }
 
     /**
@@ -163,10 +156,27 @@ class IgloMonitorServer {
      * @returns {Promise<void>}
      */
     async sendUpdateMonitorIntoList(socket, ...monitorIDs) {
-        const { userID } = socket;
-        const list = await this.getMonitorJSONList(userID, monitorIDs);
-        if (Object.keys(list).length > 0) {
-            this.io.to(userID).emit("updateMonitorIntoList", list);
+        await this.#emitMonitors("updateMonitorIntoList", socket.userID, monitorIDs);
+    }
+
+    /**
+     * Sends monitors to an account, without those whose deletion it has heard of while they were read. A client would
+     * otherwise show them again.
+     */
+    async #emitMonitors(event: string, userID: number | null, monitorIDs: Array<number> | null) {
+        const reading = { userID, deleted: new Set<number>() };
+        this.#listsBeingRead.add(reading);
+        try {
+            const list = await this.getMonitorJSONList(userID, monitorIDs);
+            for (const monitorID of reading.deleted) {
+                delete list[monitorID];
+            }
+            if (monitorIDs === null || Object.keys(list).length > 0) {
+                this.io.to(userID).emit(event, list);
+            }
+            return list;
+        } finally {
+            this.#listsBeingRead.delete(reading);
         }
     }
 
@@ -178,6 +188,16 @@ class IgloMonitorServer {
      */
     async sendDeleteMonitorFromList(socket, monitorID) {
         this.io.to(socket.userID).emit("deleteMonitorFromList", monitorID);
+    }
+
+    /** Tells an account that its monitor was deleted, and keeps it out of the lists that are still being read. */
+    async sendDeletedMonitor(userID: number | null, monitorID: number) {
+        for (const reading of this.#listsBeingRead) {
+            if (reading.userID === userID) {
+                reading.deleted.add(monitorID);
+            }
+        }
+        await this.sendDeleteMonitorFromList({ userID }, monitorID);
     }
 
     /**
@@ -253,12 +273,19 @@ class IgloMonitorServer {
      * @returns {Promise<void>}
      */
     async loadMaintenanceList() {
-        let maintenanceList = await this.store.findAll("maintenance", " ORDER BY end_date DESC, title", []);
+        const rows = await this.runtime.runPromise(MaintenanceRepository.use(({ list }) => list));
 
-        for (let maintenance of maintenanceList) {
-            this.maintenanceList[maintenance.id] = maintenance;
-            if (maintenance.active && (await maintenance.run(this.store, this, false, true))) {
-                await this.store.saveModel(maintenance);
+        for (const row of rows) {
+            const maintenance = new Maintenance().import(row);
+            this.maintenanceList[row.id] = maintenance;
+            if (maintenance.active && (await maintenance.run(this.runtime, this, false, true))) {
+                // The start also fills in what a row of an old version does not have.
+                const { cron, timezone, duration, last_start_date } = maintenance;
+                await this.runtime.runPromise(
+                    MaintenanceRepository.use((maintenances) =>
+                        maintenances.saveStart(row.id, { cron, timezone, duration, last_start_date })
+                    )
+                );
             }
         }
     }
@@ -378,15 +405,16 @@ class IgloMonitorServer {
         this.checkTimezone(timezone);
         await this.settings.set("serverTimezone", timezone, "general");
         this.timezone = timezone;
-        await this.rescheduleMaintenances();
+        await this.applyTimezoneChange();
     }
 
     /**
-     * Apply a changed server timezone to the running maintenances
+     * Apply a changed server timezone to the background jobs and the running maintenances
      * @returns {Promise<Set<number>>} The owners who got the new list
      */
-    async rescheduleMaintenances() {
-        return await rescheduleMaintenances(this.store, this);
+    async applyTimezoneChange() {
+        await this.backgroundJobs?.changeTimezone();
+        return await rescheduleMaintenances(this.runtime, this);
     }
 
     /**

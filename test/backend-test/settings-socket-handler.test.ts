@@ -11,6 +11,7 @@ import type { BunRealtimeSocket, ConnectionData } from "@/server/bun-websocket-s
 import { createVersionChecker } from "@/server/check-version";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
+import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
@@ -51,6 +52,8 @@ async function save(
     cleanups.push(() => store.close());
     const settings = makeSettings(store);
     cleanups.push(() => settings.dispose());
+    const repositories = makeRepositories(store);
+    cleanups.push(() => repositories.dispose());
     await store.exec("INSERT INTO setting (key, value, type) VALUES ('disableAuth', ?, 'general')", [String(before)]);
 
     const connections = await makeRealtime(store);
@@ -63,7 +66,7 @@ async function save(
         sockets.push(socket);
         settingsSocketHandler(
             socket,
-            store,
+            repositories,
             server,
             realtime,
             settings,
