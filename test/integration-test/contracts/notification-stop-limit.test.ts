@@ -25,6 +25,8 @@ async function stopDuring(name: string, prepare: (server: ContractServer) => Han
     const { server, client } = await ContractServer.startWithAdmin({ programs });
     const { notifications, isReached, close } = prepare(server);
     await server.during(async () => {
+        // Creates the keys of the server for Web push.
+        await client.request("getWebpushVapidPublicKey");
         const ids: Array<number> = [];
         for (const [index, config] of notifications.entries()) {
             const reply = await client.request("addNotification", { name: `Contract ${index}`, ...config }, null);
@@ -61,7 +63,8 @@ async function stopDuring(name: string, prepare: (server: ContractServer) => Han
         for (const index of notifications.keys()) {
             expect(countOf(output, `Cannot send notification to Contract ${index}`)).toBe(1);
         }
-        expect(countOf(output, STOPPED)).toBe(notifications.length);
+        // The log shows the source around an error as well.
+        expect(countOf(output, `error: ${STOPPED}`)).toBe(notifications.length);
         expect(output).toContain("Graceful shutdown successful!");
         expect(checks).toEqual([{ status: 0 }]);
         expect(deliveries).toEqual(notifications.map(() => ({ time: null })));
