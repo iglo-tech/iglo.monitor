@@ -8,10 +8,10 @@ setDefaultTimeout(60_000);
 
 const DOWN = 0;
 const UP = 1;
-/** The product allows no interval below 20 seconds, so the tests store this one. */
-const interval = 0.2;
-/** Enough for several checks at that interval. */
-const quietTime = 800;
+/** The product allows no interval below 20 seconds, so the tests store this one, the shortest that a check uses. */
+const interval = 1;
+/** Longer than that interval, so that a monitor that still runs starts a check in it. */
+const quietTime = 1500;
 
 let server: ContractServer;
 let client: Client;
@@ -370,6 +370,43 @@ test("a server start does not start a monitor that a client changes meanwhile", 
     await Bun.sleep(5000);
     const changed = requests.map(({ path }) => path).filter((path) => !/^\/\d$/u.test(path));
     expect(changed.sort()).toEqual(["/child-new", "/new"]);
+});
+
+test("no check starts while a shutdown waits for another monitor", async () => {
+    const group = await addGroup("Group");
+    expect(await client.request("pauseMonitor", group)).toMatchObject(ok);
+    const alert = Promise.withResolvers<Response>();
+    const { respond } = server.outbound;
+    server.outbound.respond = (request) => {
+        const { host, pathname } = new URL(request.url);
+        const reply = respond(request);
+        if (host === "hook.test") {
+            return alert.promise;
+        }
+        return pathname === "/slow-alert" ? new Response("", { status: 500 }) : reply;
+    };
+    // The shutdown stops the monitors by ID, so it waits for the alert of the first one before it reaches the other.
+    await addChecked("/slow-alert", group);
+    await addChecked("/other", group);
+    expect(await client.request("resumeMonitor", group)).toMatchObject(ok);
+    await until(() => alerts.length > 0, "an alert");
+    await isRequested("/other");
+
+    client.close();
+    const stopping = () => server.output().split("Stopping all monitors").length;
+    const before = stopping();
+    const restarted = server.restart();
+    await until(() => stopping() > before, "the shutdown");
+    // A check that already ran may still send its request.
+    await Bun.sleep(200);
+    requests = [];
+    await Bun.sleep(quietTime);
+    const started = requests;
+    alert.resolve(new Response("ok"));
+    await restarted;
+    client = await server.connect();
+    await client.login();
+    expect(started).toEqual([]);
 });
 
 test("the status and uptime of a group leave out a paused group in it", async () => {

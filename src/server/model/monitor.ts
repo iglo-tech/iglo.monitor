@@ -964,7 +964,11 @@ class Monitor extends SQLiteModel {
          * Get a heartbeat and handle errors7
          * @returns {void}
          */
-        const safeBeat = () => {
+        const safeBeat = async () => {
+            // The shutdown stops the monitors one after the other, so the timer of a later one can still end.
+            if (server.isShuttingDown) {
+                return;
+            }
             const heartbeatAbortController = new AbortController();
             this.activeHeartbeatAbortController = heartbeatAbortController;
             const activeHeartbeat = (async () => {
