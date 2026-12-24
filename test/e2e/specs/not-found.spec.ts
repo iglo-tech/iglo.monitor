@@ -1,6 +1,59 @@
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { login, restoreSqliteSnapshot } from "../util-test";
+
+/** Cuts the connection on demand. The next one reaches the server only when the test lets it. */
+async function controlConnection(page: Page) {
+    const sockets: Array<{ close: () => Promise<void> }> = [];
+    const waiting: Array<() => void> = [];
+    let down = false;
+    await page.routeWebSocket(/\/ws$/, (socket) => {
+        sockets.push(socket);
+        if (!down) {
+            socket.connectToServer();
+            return;
+        }
+        // What the page sends reaches the server before its login, as from the queue of a lost connection.
+        const queued: Array<string | Buffer> = [];
+        socket.onMessage((message) => queued.push(message));
+        waiting.push(() => {
+            const server = socket.connectToServer();
+            socket.onMessage((message) => server.send(message));
+            for (const message of queued.splice(0)) {
+                server.send(message);
+            }
+        });
+    });
+    return {
+        async cut() {
+            down = true;
+            await sockets.at(-1)?.close();
+            await expect.poll(() => waiting.length, { timeout: 15_000 }).toBe(1);
+        },
+        restore: () => {
+            down = false;
+            waiting[0]?.();
+        },
+    };
+}
+
+async function open(page: Page, path: string) {
+    await page.evaluate((to) => {
+        history.pushState({}, "", to);
+        dispatchEvent(new PopStateEvent("popstate"));
+    }, path);
+    await expect(page.locator("main h1")).toBeVisible();
+}
+
+async function addMonitor(page: Page, name: string) {
+    await page.goto("./add");
+    await page.getByTestId("monitor-type-select").selectOption("http");
+    await page.getByTestId("friendly-name-input").fill(name);
+    await page.getByTestId("url-input").fill("http://127.0.0.1:9");
+    await page.getByTestId("save-button").click();
+    await page.waitForURL("**/dashboard/*");
+}
 
 test.describe("Pages of something that does not exist", () => {
     test.beforeEach(async ({ page }) => {
@@ -89,71 +142,61 @@ test.describe("Pages of something that does not exist", () => {
         await expect(message).toBeVisible();
     });
 
-    // The maintenance page asks only after an earlier answer, so there the login is held until it has asked.
-    for (const { path, ready, loginAfter } of [
-        { path: "/edit/1", ready: "friendly-name-input", loginAfter: null },
-        { path: "/maintenance/edit/999999", ready: null, loginAfter: "getMaintenance" },
-    ]) {
-        test(`loads ${path} after the login when it was asked for while the connection was down`, async ({ page }) => {
-            const sockets: Array<{ close: () => Promise<void> }> = [];
-            const waiting: Array<() => void> = [];
-            let down = false;
-            await page.routeWebSocket(/\/ws$/, (socket) => {
-                sockets.push(socket);
-                if (!down) {
-                    socket.connectToServer();
-                    return;
-                }
-                // What the page sends reaches the server before its login, as from the queue of a lost connection.
-                const queued: Array<string | Buffer> = [];
-                socket.onMessage((message) => queued.push(message));
-                waiting.push(() => {
-                    const server = socket.connectToServer();
-                    let asked = loginAfter === null;
-                    const logins: Array<string | Buffer> = [];
-                    socket.onMessage((message) => {
-                        const { event } = JSON.parse(String(message));
-                        if (!asked && event === "loginByToken") {
-                            logins.push(message);
-                            return;
-                        }
-                        server.send(message);
-                        if (event === loginAfter) {
-                            asked = true;
-                            for (const login of logins.splice(0)) {
-                                server.send(login);
-                            }
-                        }
-                    });
-                    for (const message of queued.splice(0)) {
-                        server.send(message);
-                    }
-                });
-            });
-            await page.goto("./add");
-            await page.getByTestId("monitor-type-select").selectOption("http");
-            await page.getByTestId("url-input").fill("http://127.0.0.1:9");
-            await page.getByTestId("save-button").click();
-            await page.waitForURL("**/dashboard/*");
+    test("loads the edit page after the login when it was asked for while the connection was down", async ({
+        page,
+    }) => {
+        const connection = await controlConnection(page);
+        await addMonitor(page, "affected");
 
-            down = true;
-            await sockets.at(-1)?.close();
-            await expect.poll(() => waiting.length, { timeout: 15_000 }).toBe(1);
-            await page.evaluate((to) => {
-                history.pushState({}, "", to);
-                dispatchEvent(new PopStateEvent("popstate"));
-            }, path);
-            await expect(page.locator("main h1")).toBeVisible();
-            waiting[0]?.();
+        await connection.cut();
+        await open(page, "/edit/1");
+        connection.restore();
 
-            if (ready) {
-                await expect(page.getByTestId(ready)).toHaveValue("127.0.0.1");
-                await expect(page.getByRole("status")).toHaveCount(0);
-            } else {
-                await expect(page.getByRole("status")).toHaveText("Maintenance not found.");
-            }
-        });
-    }
+        await expect(page.getByTestId("friendly-name-input")).toHaveValue("affected");
+        await expect(page.getByRole("status")).toHaveCount(0);
+    });
+
+    test("keeps the affected monitors of a maintenance that was opened while the connection was down", async ({
+        page,
+    }) => {
+        const errors: Array<string> = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        const connection = await controlConnection(page);
+        await addMonitor(page, "affected");
+        await page.goto("./add-maintenance");
+        await page.locator("#name").fill("window");
+        await page.locator(".multiselect", { has: page.locator("#affected_monitors") }).click();
+        await page.getByRole("option", { name: "affected" }).click();
+        await page.locator("#strategy").selectOption("manual");
+        await page.locator("#monitor-submit-btn").click();
+        await page.waitForURL("**/maintenance");
+
+        await connection.cut();
+        await open(page, "/maintenance/edit/1");
+        connection.restore();
+
+        const selected = page.locator(".multiselect__tag");
+        await expect(page.locator("#name")).toHaveValue("window");
+        await expect(selected).toHaveText(["affected"]);
+        await page.locator("#monitor-submit-btn").click();
+        await page.waitForURL("**/maintenance");
+        await page.goto("./maintenance/edit/1");
+        await expect(page.locator("#name")).toHaveValue("window");
+        await expect(selected).toHaveText(["affected"]);
+        expect(errors).toEqual([]);
+    });
+
+    test("says that a maintenance is missing when it was asked for while the connection was down", async ({ page }) => {
+        const connection = await controlConnection(page);
+        await page.goto("./add");
+        await expect(page.getByTestId("monitor-type-select")).toBeVisible();
+
+        await connection.cut();
+        await open(page, "/maintenance/edit/999999");
+        connection.restore();
+
+        await expect(page.getByRole("status")).toHaveText("Maintenance not found.");
+    });
 
     test("closes the low interval question when the monitor turns out to be missing", async ({ page }) => {
         const sent: Array<string> = [];
