@@ -66,6 +66,13 @@ export default {
             this.modal.show();
         },
         /**
+         * Close the dialog without an answer
+         * @returns {void}
+         */
+        hide() {
+            this.modal?.hide();
+        },
+        /**
          * @fires string "yes" Notify the parent when Yes is pressed
          * @returns {void}
          */

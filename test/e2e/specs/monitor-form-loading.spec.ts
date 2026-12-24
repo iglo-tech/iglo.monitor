@@ -112,6 +112,8 @@ test.describe("A form that waits for the saved monitor", () => {
         await page.clock.install();
         await page.reload();
         await expect(page.getByRole("link", { name: "Edit", exact: true })).toBeVisible();
+        // The paused clock would stop the page in the middle of sliding in.
+        await expect(page.locator(".slide-fade-enter-active")).toHaveCount(0);
         await page.clock.pauseAt(Date.now() + 60_000);
 
         await openFromDetails(page, "Edit");
@@ -146,5 +148,37 @@ test.describe("A form that waits for the saved monitor", () => {
 
         await expect.poll(() => requests.held.length).toBe(1);
         await expect(editor).not.toHaveAttribute("inert");
+    });
+
+    // The reload after a save does not lock the form, so the question can be open when the monitor turns out to be gone.
+    test("closes the low interval question when the reload after a save finds no monitor", async ({
+        page,
+        context,
+    }) => {
+        await openFromDetails(page, "Edit");
+        await requests.answer();
+        await expect(page.locator("#interval")).toHaveValue("60");
+        await page.getByTestId("save-button").click();
+        await expect.poll(() => requests.held.length).toBe(1);
+
+        await page.locator("#interval").fill("5");
+        await page.getByTestId("save-button").click();
+        const question = page.getByRole("button", { name: "Confirm" });
+        await expect(question).toBeVisible();
+
+        const other = await context.newPage();
+        await other.goto("./dashboard/1");
+        await other.getByRole("button", { name: "Delete" }).click();
+        await other.getByRole("button", { name: "Yes" }).click();
+        await other.waitForURL("**/dashboard");
+        const saves = requests.sent.filter((event) => event === "editMonitor").length;
+
+        await requests.answer();
+
+        await expect(page.getByText("Monitor not found.")).toBeVisible();
+        await expect(question).toBeHidden();
+        await expect(page.locator(".modal-backdrop")).toHaveCount(0);
+        await expect(page.locator("body")).not.toHaveClass(/modal-open/);
+        expect(requests.sent.filter((event) => event === "editMonitor")).toHaveLength(saves);
     });
 });
