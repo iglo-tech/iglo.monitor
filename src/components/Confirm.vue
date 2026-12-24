@@ -52,7 +52,7 @@ export default {
     },
     emits: ["yes", "no"],
     data: () => ({
-        modal: null,
+        modal: /** @type {import("bootstrap").Modal | null} */ (null),
         modalShowing: false,
     }),
     mounted() {
@@ -79,17 +79,7 @@ export default {
          * @returns {void}
          */
         hide() {
-            const hide = () => {
-                this.$refs.modal.removeEventListener("shown.bs.modal", hide);
-                this.modal.hide();
-            };
-
-            // Bootstrap ignores hide() while the dialog fades in.
-            if (this.modalShowing) {
-                this.$refs.modal.addEventListener("shown.bs.modal", hide, { once: true });
-            } else {
-                hide();
-            }
+            this.modal?.hide();
         },
         /**
          * @fires string "yes" Notify the parent when Yes is pressed
@@ -111,6 +101,11 @@ export default {
          * @returns {void}
          */
         emitAfterHide(eventName) {
+            const hide = () => {
+                this.$refs.modal.removeEventListener("shown.bs.modal", hide);
+                this.modal.hide();
+            };
+
             this.$refs.modal.addEventListener(
                 "hidden.bs.modal",
                 () => {
@@ -119,7 +114,11 @@ export default {
                 { once: true }
             );
 
-            this.hide();
+            if (this.modalShowing) {
+                this.$refs.modal.addEventListener("shown.bs.modal", hide, { once: true });
+            } else {
+                hide();
+            }
         },
     },
 };
