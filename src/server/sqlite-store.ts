@@ -8,7 +8,7 @@ import type { SQLQueryBindings } from "bun:sqlite";
 import dayjs from "dayjs";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { filterStoreRow } from "@/db/schema/column-metadata";
+import { filterStoreRow, isAllowedStoreColumn } from "@/db/schema/column-metadata";
 import { hydrateModelFromRow, normalizeRowForStore } from "@/server/sqlite-model-hydration";
 import type { ModelConstructor, ModelRow } from "@/server/sqlite-model-hydration";
 import { runPendingUpgrades } from "@/server/db-migrations";
@@ -205,6 +205,17 @@ class SQLiteStore {
         return table;
     }
 
+    /** Leaves out the columns that somebody else added to the table, so that a save keeps their values. */
+    #withoutExtraColumns(table: string, row: ModelRow): ModelRow {
+        const unknown = Object.keys(row).filter((column) => !isAllowedStoreColumn(table, column));
+        if (unknown.length === 0) {
+            return row;
+        }
+        const existing = new Set(this.#getAll(`PRAGMA table_info("${table}")`).map(({ name }) => name));
+        const extra = new Set(unknown.filter((column) => existing.has(column)));
+        return Object.fromEntries(Object.entries(row).filter(([column]) => !extra.has(column)));
+    }
+
     #saveModel(model: SQLiteModel) {
         const table = this.#tableForModel(model, "save");
 
@@ -216,7 +227,7 @@ class SQLiteStore {
             row[key] = value;
         }
         row = normalizeRowForStore(table, row);
-        row = filterStoreRow(table, row);
+        row = filterStoreRow(table, this.#withoutExtraColumns(table, row));
 
         const columns = Object.keys(row);
         if (model.id) {
