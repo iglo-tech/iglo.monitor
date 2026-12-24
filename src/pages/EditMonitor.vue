@@ -2,7 +2,11 @@
     <transition name="slide-fade" appear>
         <div>
             <h1 class="mb-3">{{ pageName }}</h1>
-            <form @submit.prevent="submit">
+            <template v-if="loadError">
+                <div class="alert alert-danger" role="alert">{{ loadError }}</div>
+                <router-link to="/dashboard" class="btn btn-normal">{{ $t("Dashboard") }}</router-link>
+            </template>
+            <form v-else @submit.prevent="submit">
                 <div class="shadow-box shadow-box-with-fixed-bottom-bar">
                     <div class="row">
                         <div class="col-md-6">
@@ -1941,6 +1945,8 @@ export default {
             minInterval: MIN_INTERVAL_SECOND,
             maxInterval: MAX_INTERVAL_SECOND,
             processing: false,
+            /** Why the saved monitor could not be loaded. There is nothing to edit then. */
+            loadError: null,
             monitor: {
                 notificationIDList: {},
                 // Do not add default value here, please check init() method
@@ -2562,6 +2568,7 @@ message HealthCheckResponse {
          */
         init() {
             const generation = ++this.requestGeneration;
+            this.loadError = null;
             if (this.isAdd) {
                 this.monitor = {
                     ...structuredClone(monitorDefaults),
@@ -2648,7 +2655,7 @@ message HealthCheckResponse {
                             }
                         }
                     } else {
-                        this.$root.toastError(res.msg);
+                        this.loadError = res.msgi18n ? this.$t(res.msg) : res.msg;
                     }
                 });
             }

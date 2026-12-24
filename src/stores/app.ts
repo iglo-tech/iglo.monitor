@@ -31,6 +31,8 @@ export const useAppStore = defineStore("app", {
         allowLoginDialog: false,
         loggedIn: false,
         monitorList: {},
+        /** A monitor that is missing from `monitorList` is unknown until then. */
+        monitorListReceived: false,
         monitorTypeList: {},
         maintenanceList: {},
         apiKeyList: {},

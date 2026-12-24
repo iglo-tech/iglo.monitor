@@ -76,7 +76,7 @@ test("an event about a row of another account changes nothing and tells its owne
         ["resumeMonitor", notOwner],
         ["clearHeartbeats", notOwner],
         ["getMonitorChartData", notOwner],
-        ["getMonitor", refused(expect.any(String))],
+        ["getMonitor", { ok: false, msg: "monitorNotFound", msgi18n: true }],
         ["getMonitorBeats", { ok: true, data: [] }],
         ["getMonitorScreenshot", { ok: false }],
         ["monitorImportantHeartbeatListCount", { ok: true, count: 0 }],

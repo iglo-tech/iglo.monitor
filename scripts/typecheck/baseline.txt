@@ -130,8 +130,8 @@ src/notification-provider-metadata.ts	0	nocheck
 src/pages/Dashboard.vue	1
 src/pages/DashboardHome.vue	30
 src/pages/Details.vue	79
-src/pages/EditMaintenance.vue	79
-src/pages/EditMonitor.vue	553
+src/pages/EditMaintenance.vue	78
+src/pages/EditMonitor.vue	551
 src/pages/ManageMaintenance.vue	18
 src/pages/Settings.vue	33
 src/pages/Setup.vue	8

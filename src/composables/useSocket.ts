@@ -93,6 +93,7 @@ function registerSocketHandlers(store) {
     socket.on("monitorList", (data) => {
         store.assignMonitorUrlParser(data);
         store.monitorList = data;
+        store.monitorListReceived = true;
     });
 
     socket.on("updateMonitorIntoList", (data) => {

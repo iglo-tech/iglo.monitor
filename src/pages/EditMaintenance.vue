@@ -2,7 +2,11 @@
     <transition name="slide-fade" appear>
         <div>
             <h1 class="mb-3">{{ pageName }}</h1>
-            <form @submit.prevent="submit">
+            <template v-if="loadError">
+                <div class="alert alert-danger" role="alert">{{ loadError }}</div>
+                <router-link to="/maintenance" class="btn btn-normal">{{ $t("Maintenance") }}</router-link>
+            </template>
+            <form v-else @submit.prevent="submit">
                 <div class="shadow-box shadow-box-with-fixed-bottom-bar">
                     <div class="row">
                         <div class="col-xl-10">
@@ -425,6 +429,8 @@ export default {
         return {
             timezoneList: timezoneList(),
             processing: false,
+            /** Why the saved maintenance could not be loaded. There is nothing to edit then. */
+            loadError: null,
             requestGeneration: 0,
             maintenance: {},
             affectedMonitors: [],
@@ -628,6 +634,7 @@ export default {
             this.processing = false;
             this.affectedMonitors = [];
 
+            this.loadError = null;
             if (this.isAdd) {
                 // Get current date/time in local timezone
                 const now = new Date();
@@ -694,7 +701,7 @@ export default {
                             }
                         });
                     } else {
-                        this.appStore.toastError(res.msg);
+                        this.loadError = res.msg;
                     }
                 });
             }

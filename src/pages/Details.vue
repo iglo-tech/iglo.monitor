@@ -1,6 +1,9 @@
 <template>
     <transition name="slide-fade" appear>
-        <div v-if="monitor">
+        <div v-if="!monitor && appStore.monitorListReceived">
+            <div class="alert alert-danger" role="alert">{{ $t("monitorNotFound") }}</div>
+        </div>
+        <div v-else-if="monitor">
             <router-link v-if="group !== ''" :to="monitorURL(monitor.parent)">
                 {{ group }}
             </router-link>
@@ -861,15 +864,21 @@ export default {
             const { interval } = this.monitor;
             const { pushURL } = this;
             this.pushMonitor.code = "";
-            this.appStore.getSocket().emit("getPushExample", this.pushMonitor.currentExample, (res) => {
-                if (!res.ok) {
-                    this.appStore.toastRes(res);
-                    return;
-                }
-                this.pushMonitor.code = res.content
-                    .replace("60", interval)
-                    .replace("https://example.com/api/push/key?status=up&msg=OK&ping=", () => pushURL);
-            });
+            this.appStore
+                .getSocket()
+                .emit(
+                    "getPushExample",
+                    this.pushMonitor.currentExample,
+                    (/** @type {{ ok: boolean, content: string }} */ res) => {
+                        if (!res.ok) {
+                            this.appStore.toastRes(res);
+                            return;
+                        }
+                        this.pushMonitor.code = res.content
+                            .replace("60", interval)
+                            .replace("https://example.com/api/push/key?status=up&msg=OK&ping=", () => pushURL);
+                    }
+                );
         },
 
         secondsToHumanReadableFormat(seconds) {
