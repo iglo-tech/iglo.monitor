@@ -592,12 +592,11 @@ class SQLiteStore {
         // outer one would vanish with the savepoint, and one through a finished one would escape its rollback.
         let active = 0;
         let started = 0;
-        // SQLite itself can end a transaction, for example when the disk is full. Later statements would then be
-        // stored one by one, so nothing may run after that.
         const run = <Value>(operation: () => Value, required = false) => {
             if (broken) {
                 throw broken.cause;
             }
+            assertInTransaction(db);
             try {
                 return operation();
             } catch (error) {
@@ -637,7 +636,8 @@ class SQLiteStore {
                         return outcome.result;
                     } finally {
                         active = id;
-                        if (!broken) {
+                        // Without a transaction there is no savepoint to undo, and an error here would hide the first.
+                        if (!broken && db.inTransaction) {
                             if (!commit) {
                                 control(`ROLLBACK TO ${savepoint}`);
                             }
