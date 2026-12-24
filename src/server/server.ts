@@ -513,7 +513,7 @@ async function shutdownFunction() {
         })
     );
     if (!complete) {
-        log.warn("server", "Some clients did not read their reply in time");
+        log.warn("server", "Some clients did not finish their request or read their reply in time");
     }
     server.bunHttpServer?.stop(true);
 

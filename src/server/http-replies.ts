@@ -8,20 +8,21 @@ import * as Option from "effect/Option";
  * false if a client has not read its reply within the limit. The caller closes the connections that are left.
  */
 export const finishReplies = Effect.fnUntraced(function* (
-    httpServer: Pick<Server<unknown>, "stop"> | undefined,
+    httpServer: Pick<Server<unknown>, "stop" | "pendingRequests"> | undefined,
     finishWork: () => PromiseLike<void>,
     limit: Input = "5 seconds"
 ) {
     // Before the work, so that a later request is refused instead of waiting for a server that is about to end.
-    const repliesSent = httpServer?.stop();
+    void httpServer?.stop();
     yield* Effect.promise(finishWork);
-    if (repliesSent === undefined) {
+    if (httpServer === undefined) {
         return true;
     }
-    return Option.isSome(
-        yield* Effect.timeoutOption(
-            Effect.promise(() => repliesSent),
-            limit
-        )
-    );
+    // The promise of `stop` also waits for connections that never sent a request, such as those of a port check.
+    const repliesSent = Effect.gen(function* () {
+        while (httpServer.pendingRequests > 0) {
+            yield* Effect.sleep("10 millis");
+        }
+    });
+    return Option.isSome(yield* Effect.timeoutOption(repliesSent, limit));
 });
