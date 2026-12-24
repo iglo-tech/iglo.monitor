@@ -230,36 +230,32 @@ test.each(["pauseMonitor", "deleteMonitor", "editMonitor"])(
     }
 );
 
-test("changes from two sessions during an alert happen in the order in which they were sent", async () => {
-    statuses["/failing"] = 500;
-    const id = await add("/failing", { notificationIDList: {} });
-    await until(() => stored(id).length === 1, "the first result");
-    statuses["/failing"] = 200;
-    expect(
-        await client.request("editMonitor", payload("/failing", { id, notificationIDList: { [notification]: true } }))
-    ).toMatchObject(ok);
-    await isRequested("/hook");
-    await until(() => stored(id).length === 2, "the second result");
-
+test.each([
+    { sent: ["pauseMonitor", "resumeMonitor"], active: 1, checks: 1 },
+    { sent: ["pauseMonitor", "resumeMonitor", "pauseMonitor"], active: 0, checks: 0 },
+])("changes from two sessions during an alert happen in the order in which they were sent: $sent", async (expected) => {
     statuses["/failing"] = 500;
     const release = hold("/hook");
-    expect(await client.request("resumeMonitor", id)).toMatchObject(ok);
-    await isRequested("/hook", 2);
-    const paused = client.track("pauseMonitor", id);
-    await client.settle();
-    const resumed = second.track("resumeMonitor", id);
-    await second.settle();
-    const pausedAgain = client.track("pauseMonitor", id);
-    await client.settle();
-    expect([paused.length, resumed.length, pausedAgain.length]).toEqual([0, 0, 0]);
+    const id = await add("/failing");
+    await isRequested("/hook");
+    const replies: Array<ReturnType<Client["track"]>> = [];
+    for (const [index, event] of expected.sent.entries()) {
+        const session = index % 2 === 0 ? client : second;
+        replies.push(session.track(event, id));
+        // The server has the change before the other session sends the next one.
+        await session.settle();
+    }
+    expect(replies.map(({ length }) => length)).toEqual(expected.sent.map(() => 0));
     release();
-    await until(() => paused.length > 0 && resumed.length > 0 && pausedAgain.length > 0, "every reply");
-    expect(paused[0].position).toBeLessThan(pausedAgain[0].position);
-    await client.settle();
-    expect(server.row("SELECT active FROM monitor WHERE id = ?", id)).toEqual({ active: 0 });
-    const checks = requests.length;
+    await until(() => replies.every(({ length }) => length > 0), "every reply");
+    for (const [{ envelope }] of replies) {
+        expect(envelope).toMatchObject({ args: [ok] });
+    }
+    expect(server.row("SELECT active FROM monitor WHERE id = ?", id)).toEqual({ active: expected.active });
+    await until(() => stored(id).length > expected.checks, "the check after a resume");
+    // Long enough for a check that should not happen.
     await Bun.sleep(300);
-    expect(requests).toHaveLength(checks);
+    expect(stored(id)).toHaveLength(1 + expected.checks);
 });
 
 test("the certificate and the domain are announced to every session of the account and to no other", async () => {

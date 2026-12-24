@@ -2,8 +2,13 @@ import fs from "node:fs";
 
 const { setTimeout: realSetTimeout, clearTimeout: realClearTimeout } = globalThis;
 const construct: (target: DateConstructor, args: Array<unknown>) => Date = Reflect.construct;
-/** Shorter waits are not schedules, so they run in real time. */
+/**
+ * Shorter waits run in real time, because they are not schedules: moving the clock does not end them. A test cannot
+ * control something that waits less than this.
+ */
 const shortestFakeDelay = 100;
+/** A longer delay does not fit into a timer, which then ends at once. */
+const longestDelay = 2 ** 31 - 1;
 /** Turns of the event loop in which the server does everything that does not wait for an answer from outside. */
 const turns = 100;
 
@@ -16,7 +21,7 @@ class FakeTimer {
 
     constructor(run: () => void, delay: number) {
         this.run = run;
-        this.#delay = delay;
+        this.#delay = delay > longestDelay ? 1 : delay;
         this.refresh();
     }
 

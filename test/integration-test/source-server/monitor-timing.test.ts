@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, 
 import { Database } from "bun:sqlite";
 import { ContractServer, number, record, string, until } from "@/../test/integration-test/contracts/harness";
 import type { Client, Fields } from "@/../test/integration-test/contracts/harness";
-import { monitorPayload } from "@/../test/integration-test/contracts/payloads";
+import { manualMaintenance, monitorPayload } from "@/../test/integration-test/contracts/payloads";
 import { FakeClock } from "@/../test/integration-test/source-server/fake-clock";
 
 setDefaultTimeout(60_000);
@@ -10,7 +10,9 @@ setDefaultTimeout(60_000);
 const DOWN = 0;
 const UP = 1;
 const PENDING = 2;
+const MAINTENANCE = 3;
 const ok = { ok: true };
+const hook = { name: "hook", type: "webhook", webhookContentType: "json", webhookURL: "http://hook.test/" };
 
 // The clock of this server stands still until a test moves it, so every time here is exact.
 const clock = new FakeClock();
@@ -92,6 +94,9 @@ async function expectBeats(id: number, expected: Array<[number, number]>) {
     expect(beats(id)).toEqual(expected);
 }
 
+/** The time so many seconds after the start of the test, as a maintenance takes it. */
+const at = (seconds: number) => new Date(start + seconds * 1000).toISOString().slice(0, 19).replace("T", " ");
+
 const countRequests = () => server.outbound.requests.length;
 
 test("a monitor is checked at once and then in its interval", async () => {
@@ -167,6 +172,86 @@ test("a failed check is repeated in the retry interval until the monitor is down
     await expectBeats(id, [...expected, [160, UP]]);
 });
 
+test("an upside-down monitor retries when the address answers, and is up at once when it fails", async () => {
+    status = 500;
+    const id = await add({ interval: 60, retryInterval: 20, maxretries: 1, upsideDown: true });
+    const expected: Array<[number, number]> = [[0, UP]];
+    await expectBeats(id, expected);
+    for (const [code, seconds, time, result] of [
+        [200, 60, 60, PENDING],
+        [500, 20, 80, UP],
+        [200, 60, 140, PENDING],
+        [200, 20, 160, DOWN],
+        [500, 60, 220, UP],
+    ]) {
+        status = code;
+        await advance(seconds);
+        expected.push([time, result]);
+        await expectBeats(id, expected);
+    }
+});
+
+test("the alert of a monitor that stays down is repeated in its own interval", async () => {
+    const alerts: Array<number> = [];
+    server.outbound.respond = ({ url }) => {
+        if (url === hook.webhookURL) {
+            alerts.push((now - start) / 1000);
+            return new Response("ok");
+        }
+        return new Response("body", { status });
+    };
+    const reply = record(await client.request("addNotification", { ...hook, resendInterval: 2 }, null));
+    status = 500;
+    const id = await add({ interval: 60, notificationIDList: { [number(reply.id)]: true } });
+    const expected: Array<[number, number]> = [[0, DOWN]];
+    await expectBeats(id, expected);
+    for (const time of [60, 120, 180, 240]) {
+        await advance(60);
+        expected.push([time, DOWN]);
+        await expectBeats(id, expected);
+        expect(alerts).toHaveLength(1 + Math.floor(time / 120));
+    }
+    await client.request("deleteNotification", reply.id);
+});
+
+test("a maintenance that starts and ends between checks moves none of them", async () => {
+    const id = await add({ interval: 60 });
+    await expectBeats(id, [[0, UP]]);
+    const maintenance = record(
+        await client.request(
+            "addMaintenance",
+            { ...manualMaintenance, strategy: "single", dateRange: [at(90), at(210)] },
+            { monitors: [{ id }] }
+        )
+    );
+    expect(maintenance).toMatchObject(ok);
+    const expected: Array<[number, number]> = [[0, UP]];
+    for (const [time, result] of [
+        [60, UP],
+        [120, MAINTENANCE],
+        [180, MAINTENANCE],
+        [240, UP],
+    ]) {
+        await advance(60);
+        expected.push([time, result]);
+        await expectBeats(id, expected);
+    }
+    await client.request("deleteMaintenance", maintenance.maintenanceID);
+});
+
+test("the longest interval is 24 days", async () => {
+    const interval = 24 * 24 * 3600;
+    const id = await add({ interval });
+    await expectBeats(id, [[0, UP]]);
+    await advance(interval - 0.001);
+    await expectBeats(id, [[0, UP]]);
+    await advance(0.001);
+    await expectBeats(id, [
+        [0, UP],
+        [interval, UP],
+    ]);
+});
+
 test("a check whose result cannot be stored is repeated one interval after the error", async () => {
     write("CREATE TRIGGER refuse BEFORE INSERT ON heartbeat BEGIN SELECT RAISE(ABORT, 'refused by the test'); END");
     status = 500;
@@ -200,6 +285,29 @@ test.each(["editMonitor", "resumeMonitor"])("%s checks at once, and the old time
     await expectBeats(id, expected);
     await advance(0.001);
     await expectBeats(id, [...expected, [100, UP]]);
+});
+
+test("an interval that changes during a check counts from the check that follows the change", async () => {
+    const finish = hold();
+    const requests = countRequests();
+    const id = await add({ interval: 60, timeout: 50 });
+    await until(() => countRequests() > requests, "the first check");
+    await advance(10);
+    const edited = client.request("editMonitor", monitorPayload({ url: "http://target.test/", interval: 25, id }));
+    await client.settle();
+    finish();
+    expect(await edited).toMatchObject(ok);
+    await expectBeats(id, [[10, UP]]);
+    await advance(24.999);
+    await expectBeats(id, [[10, UP]]);
+    await advance(0.001);
+    const expected: Array<[number, number]> = [
+        [10, UP],
+        [35, UP],
+    ];
+    await expectBeats(id, expected);
+    await advance(25);
+    await expectBeats(id, [...expected, [60, UP]]);
 });
 
 test("a paused monitor is not checked, however long it stays paused", async () => {
@@ -251,7 +359,6 @@ test("a push that waits for the alert of another one counts when the interval en
         await alert.promise;
         return new Response("ok");
     };
-    const hook = { name: "hook", type: "webhook", webhookContentType: "json", webhookURL: "http://hook.test/" };
     const { id: hookID } = record(await client.request("addNotification", hook, null));
     const id = await add({
         type: "push",
