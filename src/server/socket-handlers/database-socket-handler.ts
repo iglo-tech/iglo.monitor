@@ -6,16 +6,16 @@
  * @returns {void}
  */
 import { checkLogin } from "@/server/socket-auth";
-import Database from "@/server/database";
-import type { SQLiteStoreContract } from "@/server/sqlite-store";
+import type { AppRuntime } from "@/server/app-runtime";
+import { KumaDatabase } from "@/server/services/kuma-database";
 
-export const databaseSocketHandler = (socket, store: SQLiteStoreContract, sqlitePath: string) => {
+export const databaseSocketHandler = (socket, runtime: Pick<AppRuntime, "runPromise">) => {
     socket.on("getDatabaseSize", async (callback) => {
         try {
             checkLogin(socket);
             callback({
                 ok: true,
-                size: await Database.getSize(sqlitePath),
+                size: await runtime.runPromise(KumaDatabase.use(({ size }) => size)),
             });
         } catch (error) {
             callback({
@@ -28,7 +28,7 @@ export const databaseSocketHandler = (socket, store: SQLiteStoreContract, sqlite
     socket.on("shrinkDatabase", async (callback) => {
         try {
             checkLogin(socket);
-            await Database.shrink(store);
+            await runtime.runPromise(KumaDatabase.use(({ shrink }) => shrink));
             callback({
                 ok: true,
             });

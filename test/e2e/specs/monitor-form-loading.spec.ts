@@ -1,18 +1,21 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-import { login, restoreSqliteSnapshot } from "../util-test";
+import { login, openFromDetails, restoreSqliteSnapshot } from "../util-test";
 
 /** Holds back every request for a saved monitor until it is sent by hand. */
 async function holdSavedMonitor(page: Page) {
     const held: Array<() => void> = [];
+    const sent: Array<string> = [];
     const sockets: Array<{ close: () => Promise<void> }> = [];
     let holding = false;
     await page.routeWebSocket(/\/ws$/, (socket) => {
         const server = socket.connectToServer();
         sockets.push(socket);
         socket.onMessage((message) => {
-            if (holding && JSON.parse(String(message)).event === "getMonitor") {
+            const { event } = JSON.parse(String(message));
+            sent.push(event);
+            if (holding && event === "getMonitor") {
                 held.push(() => server.send(message));
             } else {
                 server.send(message);
@@ -21,6 +24,7 @@ async function holdSavedMonitor(page: Page) {
     });
     return {
         held,
+        sent,
         sockets,
         hold: () => {
             holding = true;
@@ -57,15 +61,16 @@ test.describe("A form that waits for the saved monitor", () => {
 
     for (const form of ["Edit", "Clone"]) {
         test(`takes no input on ${form}, and keeps the focus when the monitor arrives`, async ({ page }) => {
-            const editor = page.locator("form", { has: page.getByTestId("save-button") });
+            const editor = page.locator("[aria-busy] > div");
             const interval = page.locator("#interval");
             const status = page.getByRole("status");
 
-            await page.getByRole("link", { name: form, exact: true }).click();
+            await openFromDetails(page, form);
+            const sentBefore = requests.sent.length;
             await expect(editor).toHaveAttribute("inert", "");
             await expect(editor.locator("..")).toHaveAttribute("aria-busy", "true");
             await expect(status).toHaveText("Loading...");
-            await expect(editor).toHaveClass(/opacity-50/);
+            await expect(editor).toHaveClass(/opacity-75/);
 
             await interval.click({ force: true });
             await page.keyboard.type("30");
@@ -79,36 +84,47 @@ test.describe("A form that waits for the saved monitor", () => {
             }
             await outside.focus();
 
+            const save = page.getByTestId("save-button");
+            await save.focus();
+            await expect(outside).toBeFocused();
+            await save.click({ force: true });
+            await page.keyboard.press("Enter");
+            await interval.click({ force: true });
+            await page.keyboard.press("Enter");
+            expect(requests.sent.slice(sentBefore)).not.toContain("add");
+            expect(requests.sent.slice(sentBefore)).not.toContain("editMonitor");
+            await outside.focus();
+
             await requests.answer();
 
             await expect(interval).toHaveValue("60");
             await expect(page.locator("#retry-interval")).toHaveValue("30");
             await expect(editor).not.toHaveAttribute("inert");
             await expect(editor.locator("..")).toHaveAttribute("aria-busy", "false");
-            await expect(editor).not.toHaveClass(/opacity-50/);
+            await expect(editor).not.toHaveClass(/opacity-75/);
             await expect(status).toHaveText("");
             await expect(outside).toBeFocused();
         });
     }
 
     test("is locked at once, and dimmed only when the answer takes long", async ({ page }) => {
-        const editor = page.locator("form", { has: page.getByTestId("save-button") });
+        const editor = page.locator("[aria-busy] > div");
         await page.clock.install();
         await page.reload();
         await expect(page.getByRole("link", { name: "Edit", exact: true })).toBeVisible();
         await page.clock.pauseAt(Date.now() + 60_000);
 
-        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        await openFromDetails(page, "Edit");
         await page.clock.runFor(300);
         await expect(editor).toHaveAttribute("inert", "");
-        await expect(editor).not.toHaveClass(/opacity-50/);
+        await expect(editor).not.toHaveClass(/opacity-75/);
 
         await page.clock.runFor(300);
-        await expect(editor).toHaveClass(/opacity-50/);
+        await expect(editor).toHaveClass(/opacity-75/);
     });
 
     test("asks again when the connection is lost while it waits", async ({ page }) => {
-        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        await openFromDetails(page, "Edit");
         await expect.poll(() => requests.held.length).toBe(1);
 
         await requests.sockets.at(-1)?.close();
@@ -117,12 +133,12 @@ test.describe("A form that waits for the saved monitor", () => {
         requests.held.splice(0, 1);
         await requests.answer();
         await expect(page.locator("#interval")).toHaveValue("60");
-        await expect(page.locator("form", { has: page.getByTestId("save-button") })).not.toHaveAttribute("inert");
+        await expect(page.locator("[aria-busy] > div")).not.toHaveAttribute("inert");
     });
 
     test("stays usable while the monitor is loaded again after a save", async ({ page }) => {
-        const editor = page.locator("form", { has: page.getByTestId("save-button") });
-        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        const editor = page.locator("[aria-busy] > div");
+        await openFromDetails(page, "Edit");
         await requests.answer();
         await expect(page.locator("#interval")).toHaveValue("60");
 

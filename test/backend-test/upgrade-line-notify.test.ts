@@ -6,6 +6,7 @@ import { Database as BunDatabase } from "bun:sqlite";
 import { applySqlFile } from "@/db/schema/sql-utils";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
+import { connectAndUpgrade } from "./starting-schemas";
 
 let directory: string;
 let file: string;
@@ -34,7 +35,7 @@ test("a notification whose config cannot be read is LINE Notify only by its name
     db.close();
 
     const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-    await store.connect({ sqlitePath: file, templatePath: file, testMode: true });
+    await connectAndUpgrade(store, file);
     const notifications = await store.getAll("SELECT id, config FROM notification ORDER BY id");
     const links = await store.getAll("SELECT notification_id FROM monitor_notification");
     await store.close();

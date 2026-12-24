@@ -119,6 +119,23 @@ test("records of a table with a column that the application does not know can be
     });
 });
 
+test("a save stores the timezone once, so nothing can refuse it after the settings are stored", async () => {
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        write(server.databasePath, (database) =>
+            database.run(`CREATE TRIGGER once BEFORE UPDATE ON setting
+                WHEN OLD.key = 'serverTimezone' AND OLD.value = NEW.value
+                BEGIN SELECT RAISE(ABORT, 'stored twice'); END`)
+        );
+        const mark = client.mark();
+        expect(await client.request("setSettings", { serverTimezone: "Asia/Tokyo" }, "")).toMatchObject({ ok: true });
+        expect((await client.next(mark, "info"))[0]).toMatchObject({
+            serverTimezone: "Asia/Tokyo",
+            serverTimezoneOffset: "+09:00",
+        });
+    });
+});
+
 test("a new monitor is refused as a whole if an unknown column needs a value", async () => {
     const { server, client } = await ContractServer.startWithAdmin();
     await server.during(async () => {

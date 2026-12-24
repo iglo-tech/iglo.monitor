@@ -1,17 +1,13 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-import { login, restoreSqliteSnapshot } from "../util-test";
+import { login, openAddFormInApp, openFromDetails, restoreSqliteSnapshot } from "../util-test";
 
 const broker = "broker.example.test:9092";
 const node = "http://127.0.0.1:9";
 
 async function addInApp(page: Page, type: string) {
-    // A click can miss its link while smooth scrolling moves the page, and the old form then stays.
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.getByRole("link", { name: "Dashboard" }).first().click();
-    await expect(page).toHaveURL(/\/dashboard$/);
-    await page.getByRole("link", { name: "Add New Monitor" }).click();
+    await openAddFormInApp(page);
     await page.getByTestId("monitor-type-select").selectOption(type);
 }
 
@@ -128,12 +124,12 @@ test.describe("Add form defaults", () => {
         await page.getByTestId("save-button").click();
         await page.waitForURL("**/dashboard/*");
 
-        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        await openFromDetails(page, "Edit");
         await expect(tags(page, "rabbitmqNodes")).toHaveText([node]);
         await expect(page.locator("#rabbitmqUsername")).toHaveValue("rabbit-user");
 
         await page.goBack();
-        await page.getByRole("link", { name: "Clone" }).click();
+        await openFromDetails(page, "Clone");
         await expect(tags(page, "rabbitmqNodes")).toHaveText([node]);
         await expect(page.locator("#rabbitmqUsername")).toHaveValue("rabbit-user");
 
@@ -178,16 +174,16 @@ test.describe("Add form defaults", () => {
     test("keeps the saved status codes on Edit, Clone and the next Add", async ({ page }) => {
         // Saved by an earlier version, which did not swap the code.
         await saveWebsocketMonitor(page, "200-299");
-        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        await openFromDetails(page, "Edit");
         await expect(page.locator("#url")).toHaveValue("ws://127.0.0.1:9");
         await expect(statusCodes(page)).toHaveText(["200-299"]);
         await page.goBack();
-        await page.getByRole("link", { name: "Clone" }).click();
+        await openFromDetails(page, "Clone");
         await expect(page.locator("#url")).toHaveValue("ws://127.0.0.1:9");
         await expect(statusCodes(page)).toHaveText(["200-299"]);
 
         await saveWebsocketMonitor(page, "1000");
-        await page.getByRole("link", { name: "Clone" }).click();
+        await openFromDetails(page, "Clone");
         await expect(page.locator("#url")).toHaveValue("ws://127.0.0.1:9");
         await expect(statusCodes(page)).toHaveText(["1000"]);
 
@@ -210,7 +206,7 @@ test.describe("Add form defaults", () => {
             await page.waitForURL("**/dashboard/*");
 
             for (const form of ["Clone", "Edit"]) {
-                await page.getByRole("link", { name: form, exact: true }).click();
+                await openFromDetails(page, form);
                 await expect(page.getByTestId("monitor-subtype-select")).toHaveValue(subtype);
                 await expect(page.locator("#protocol")).toHaveValue(protocol);
                 if (subtype === "dns") {
@@ -242,12 +238,12 @@ test.describe("Add form defaults", () => {
         await addInApp(page, "push");
         await page.getByTestId("save-button").click();
         await page.waitForURL("**/dashboard/*");
-        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        await openFromDetails(page, "Edit");
         await expect(url).toHaveValue(/\/api\/push\/[A-Za-z0-9]{32}\?/);
         const saved = await url.inputValue();
         await page.goBack();
 
-        await page.getByRole("link", { name: "Clone" }).click();
+        await openFromDetails(page, "Clone");
         await expect(url).toHaveValue(/\/api\/push\/[A-Za-z0-9]{32}\?/);
         await expect(url).not.toHaveValue(saved);
     });
@@ -263,7 +259,7 @@ test.describe("Add form defaults", () => {
         await page.getByTestId("save-button").click();
         await page.waitForURL("**/dashboard/*");
 
-        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        await openFromDetails(page, "Edit");
         await expect(timeout).toHaveValue("30");
         await type.selectOption("ping");
         await expect(timeout).toHaveValue("10");

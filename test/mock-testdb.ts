@@ -2,8 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { sync as rimrafSync } from "rimraf";
-import Database from "@/server/database";
-import { dataPathsIn } from "@/server/services/data-directory";
+import * as Effect from "effect/Effect";
+import { DatabaseTemplate } from "@/server/services/database-template";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 
@@ -19,11 +19,14 @@ class TestDB {
     }
 
     async create() {
-        await Database.connect(this.store, dataPathsIn(this.dataDir), true);
+        const templatePath = await Effect.runPromise(
+            DatabaseTemplate.use(({ prepare }) => prepare).pipe(Effect.provide(DatabaseTemplate.layer))
+        );
+        await this.store.connect({ sqlitePath: path.join(this.dataDir, "kuma.db"), templatePath, testMode: true });
     }
 
     async destroy() {
-        await Database.close(this.store);
+        await this.store.close();
         this.dataDir && rimrafSync(this.dataDir);
     }
 }
