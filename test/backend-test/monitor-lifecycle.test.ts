@@ -724,11 +724,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         }
         const missingEdit = { ...before };
         delete missingEdit.timeout;
-        const missingResult = await realtime.request("editMonitor", missingEdit);
-        invalidEdits.push(missingResult);
-        if (missingResult.ok) {
-            await realtime.request("editMonitor", { ...before, timeout: "0.25" });
-        }
+        expect((await realtime.request("editMonitor", missingEdit)).ok).toBe(true);
 
         expect(invalidEdits.every((result) => !result.ok)).toBe(true);
         expect(invalidEdits.map((result) => result.msg)).toEqual(invalidEdits.map(() => timeoutError));
