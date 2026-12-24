@@ -132,7 +132,7 @@ async function sendInfo(server, settings, versionChecker, socket) {
         serverTimezoneOffset: server.getTimezoneOffset(),
         version: versionChecker.version,
         latestVersion: versionChecker.latestVersion,
-        isContainer: process.env.IGLO_MONITOR_IS_CONTAINER === "1",
+        isContainer: server.config.isContainer,
         dbType: "sqlite",
         runtime: getRuntimeInfo(),
     };

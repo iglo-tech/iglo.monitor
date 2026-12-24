@@ -446,7 +446,7 @@ export function monitorSocketHandler(
                 monitorID,
                 socket.userID,
             ])) as StoredModel<Monitor>;
-            const monitorData = [{ id: monitor.id, active: monitor.active }];
+            const monitorData = [{ id: monitor.id, active: monitor.active, name: monitor.name }];
             const preloadData = await Monitor.preparePreloadData(store, monitorData, server);
             callback({
                 ok: true,

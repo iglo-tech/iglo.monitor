@@ -5,7 +5,10 @@ import readline from "readline";
 
 import { initJWTSecret } from "@/server/server-auth-helpers";
 import User from "@/server/model/user";
-import { args } from "@/server/args";
+import { parseArgs } from "@/server/args";
+import { openDataDirectory } from "./data-directory";
+
+const args = parseArgs(process.argv);
 
 const PASSWORD_DIVERSITY_PATTERNS = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/];
 const PASSWORD_STRENGTH_LEVELS = [
@@ -49,8 +52,8 @@ const main = async () => {
     console.log("Connecting the database");
 
     try {
-        Database.initDataDir(args);
-        await Database.connect(store, false, true);
+        const dataPaths = await openDataDirectory(args);
+        await Database.connect(store, dataPaths, false, true);
         // No need to actually reset the password for testing, just make sure no connection problem. It is ok for now.
         if (!process.env.TEST_BACKEND) {
             const user = await store.findOne("user");

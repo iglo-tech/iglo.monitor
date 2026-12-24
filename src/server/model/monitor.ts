@@ -36,7 +36,6 @@ import { flipStatus } from "@/util/status";
 import { getTotalClientInRoom } from "@/server/client-room";
 import { SQLiteModel } from "@/server/sqlite-model";
 import { Notification } from "@/server/notification";
-import { demoMode } from "@/server/config";
 import { belongsToOtherAccount } from "@/server/account-ownership";
 import {
     CheckError,
@@ -449,7 +448,7 @@ class Monitor extends SQLiteModel {
                 beatInterval = 1;
             }
 
-            if (demoMode) {
+            if (server.config.demoMode) {
                 if (beatInterval < 20) {
                     console.log("beat interval too low, reset to 20s");
                     beatInterval = 20;
@@ -571,7 +570,11 @@ class Monitor extends SQLiteModel {
                         options.baseURL = DockerHost.patchDockerURL(dockerHost.docker_daemon);
                         options.tls = {
                             ...options.tls,
-                            ...(await DockerHost.getHttpsAgentOptions(dockerHost.docker_type, options.baseURL)),
+                            ...(await DockerHost.getHttpsAgentOptions(
+                                dockerHost.docker_type,
+                                options.baseURL,
+                                server.dataPaths.dockerTlsDir
+                            )),
                         };
                         // Bun fetch cannot enable SSL_OP_LEGACY_SERVER_CONNECT for older Docker daemons.
                         log.debug(
@@ -946,7 +949,7 @@ class Monitor extends SQLiteModel {
                         return;
                     }
                     console.trace(e);
-                    writeErrorLog(e, false);
+                    writeErrorLog(server.dataPaths.dataDir, e, false);
                     log.error("monitor", "Please report to https://github.com/iglo-tech/iglo.monitor/issues");
 
                     if (!isStale()) {

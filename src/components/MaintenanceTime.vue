@@ -5,12 +5,12 @@
         </div>
         <div v-else-if="maintenance.timeslotList.length > 0">
             <div class="timeslot">
-                {{ startDateTime }}
+                {{ timeslot.start }}
                 <span class="to">-</span>
-                {{ endDateTime }}
+                {{ timeslot.end }}
             </div>
             <div class="timeslot">
-                UTC{{ maintenance.timezoneOffset }}
+                {{ timeslot.offset }}
                 <span v-if="maintenance.timezone !== 'UTC'">{{ maintenance.timezone }}</span>
             </div>
         </div>
@@ -18,8 +18,7 @@
 </template>
 
 <script>
-import dayjs from "dayjs";
-import { SQL_DATETIME_FORMAT_WITHOUT_SECOND } from "@/constants";
+import { describeTimeslot } from "@/util/timeslot";
 
 export default {
     props: {
@@ -29,11 +28,9 @@ export default {
         },
     },
     computed: {
-        startDateTime() {
-            return dayjs(this.maintenance.timeslotList[0].startDate).format(SQL_DATETIME_FORMAT_WITHOUT_SECOND);
-        },
-        endDateTime() {
-            return dayjs(this.maintenance.timeslotList[0].endDate).format(SQL_DATETIME_FORMAT_WITHOUT_SECOND);
+        timeslot() {
+            const { timeslotList, timezone, strategy } = this.maintenance;
+            return describeTimeslot(timeslotList[0], timezone, strategy);
         },
     },
 };

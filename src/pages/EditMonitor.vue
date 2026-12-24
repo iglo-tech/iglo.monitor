@@ -31,9 +31,10 @@
                                 <label for="type" class="form-label">{{ $t("Monitor Type") }}</label>
                                 <select
                                     id="type"
-                                    v-model="monitor.type"
+                                    :value="monitor.type"
                                     class="form-select"
                                     data-testid="monitor-type-select"
+                                    @change="changeType($event.target.value)"
                                 >
                                     <!-- Unsorted, since HTTP is commonly used -->
                                     <optgroup :label="$t('General Monitor Type')">
@@ -447,7 +448,7 @@
 
                                 <div class="my-3">
                                     <label for="rabbitmqUsername" class="form-label">
-                                        RabbitMQ {{ $t("RabbitMQ Username") }}
+                                        {{ $t("RabbitMQ Username") }}
                                     </label>
                                     <input
                                         id="rabbitmqUsername"
@@ -1007,7 +1008,7 @@
                                     <ActionSelect
                                         id="docker-host"
                                         v-model="monitor.docker_host"
-                                        :action-aria-label="$t('openModalTo', $t('Setup Docker Host'))"
+                                        :action-aria-label="$t('openModalTo', [$t('Setup Docker Host')])"
                                         :options="dockerHostOptionsList"
                                         :disabled="$root.dockerHostList == null || $root.dockerHostList.length === 0"
                                         :icon="'plus'"
@@ -1428,7 +1429,7 @@
                                 <ActionSelect
                                     id="monitorGroupSelector"
                                     v-model="monitor.parent"
-                                    :action-aria-label="$t('openModalTo', 'setup a new monitor group')"
+                                    :action-aria-label="$t('openModalTo', [$t('setup a new monitor group')])"
                                     :options="parentMonitorOptionsList"
                                     :disabled="
                                         processing || (sortedGroupMonitorList.length === 0 && draftGroupName == null)
@@ -2337,14 +2338,6 @@ message HealthCheckResponse {
                 if (!this.monitor.url || this.monitor.url === defaultValueList.http.url) {
                     this.monitor.url = defaultValueList["websocket-upgrade"].url;
                 }
-
-                if (
-                    !this.monitor.accepted_statuscodes ||
-                    (this.monitor.accepted_statuscodes.length === 1 &&
-                        this.monitor.accepted_statuscodes[0] === defaultValueList.http.accepted_statuscodes)
-                ) {
-                    this.monitor.accepted_statuscodes = defaultValueList["websocket-upgrade"].accepted_statuscodes;
-                }
             }
 
             // Change to http (override websocket-upgrade defaults)
@@ -2352,15 +2345,6 @@ message HealthCheckResponse {
             if (["http", "keyword", "real-browser"].includes(newType)) {
                 if (!this.monitor.url || this.monitor.url === defaultValueList["websocket-upgrade"].url) {
                     this.monitor.url = defaultValueList.http.url;
-                }
-
-                if (
-                    !this.monitor.accepted_statuscodes ||
-                    (this.monitor.accepted_statuscodes.length === 1 &&
-                        this.monitor.accepted_statuscodes[0] ===
-                            defaultValueList["websocket-upgrade"].accepted_statuscodes)
-                ) {
-                    this.monitor.accepted_statuscodes = defaultValueList.http.accepted_statuscodes;
                 }
             }
 
@@ -2562,6 +2546,29 @@ message HealthCheckResponse {
         clearTimeout(this.checkDomainDebounce);
     },
     methods: {
+        /**
+         * Set the type that the user chose. Default status codes follow it, to and from WebSocket Upgrade. A watcher
+         * would also run when a saved monitor loads, and change its codes.
+         * @param {string} type Chosen monitor type
+         * @returns {void}
+         */
+        changeType(type) {
+            const wasWebsocket = this.monitor.type === "websocket-upgrade";
+            const isWebsocket = type === "websocket-upgrade";
+            this.monitor.type = type;
+
+            if (wasWebsocket !== isWebsocket) {
+                const before = defaultValueList[wasWebsocket ? "websocket-upgrade" : "http"].accepted_statuscodes;
+                const after = defaultValueList[isWebsocket ? "websocket-upgrade" : "http"].accepted_statuscodes;
+                const codes = this.monitor.accepted_statuscodes;
+
+                // Edit and Clone have no codes until the saved monitor arrives and replaces the whole form.
+                if (codes?.length === 1 && codes[0] === before[0]) {
+                    this.monitor.accepted_statuscodes = [...after];
+                }
+            }
+        },
+
         /**
          * Initialize the edit monitor form
          * @returns {void}

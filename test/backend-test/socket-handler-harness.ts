@@ -2,6 +2,7 @@ import { spyOn } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { defaultAppConfig } from "@/../test/app-config";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { createVersionChecker } from "@/server/check-version";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
@@ -10,6 +11,7 @@ import User from "@/server/model/user";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import passwordHash from "@/server/password-hash";
 import { KeyedRateLimiter } from "@/server/rate-limiter";
+import { dataPathsIn } from "@/server/services/data-directory";
 import { Settings } from "@/server/settings";
 import { authSocketHandler, clearTwoFAState } from "@/server/socket-handlers/auth-socket-handler";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
@@ -74,7 +76,7 @@ export async function createSocketHandlers() {
 
     const settings = new Settings(store);
     const jwtSecret = "test-secret";
-    const server = new IgloMonitorServer(store, settings);
+    const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));
     const realtime = new BunRealtimeAdapter(server, settings);
     const io: Adapter = realtime;
     Object.assign(server, { io, jwtSecret });

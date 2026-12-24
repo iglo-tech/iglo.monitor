@@ -27,6 +27,52 @@ function tags(page: Page, id: string) {
     return multiselect(page, id).locator(".multiselect__tag");
 }
 
+function statusCodes(page: Page) {
+    return tags(page, "acceptedStatusCodes");
+}
+
+async function removeStatusCode(page: Page, code: string) {
+    await statusCodes(page).filter({ hasText: code }).locator(".multiselect__tag-icon").click();
+}
+
+/** Holds back the requests for a saved monitor until the returned function is called. */
+async function holdSavedMonitor(page: Page) {
+    const held: Array<() => void> = [];
+    await page.routeWebSocket(/\/ws$/, (socket) => {
+        const server = socket.connectToServer();
+        socket.onMessage((message) => {
+            if (JSON.parse(String(message)).event === "getMonitor") {
+                held.push(() => server.send(message));
+            } else {
+                server.send(message);
+            }
+        });
+    });
+    return async () => {
+        await expect.poll(() => held.length).toBeGreaterThan(0);
+        for (const send of held.splice(0)) {
+            send();
+        }
+    };
+}
+
+/**
+ * Save a WebSocket monitor that nothing answers. The WebSocket picker offers no HTTP code, so a monitor with
+ * `200-299`, as an earlier version saved it, takes two codes on the HTTP form and one removed after the switch.
+ */
+async function saveWebsocketMonitor(page: Page, code: "1000" | "200-299") {
+    await addInApp(page, code === "1000" ? "websocket-upgrade" : "http");
+    if (code === "200-299") {
+        await addTag(page, "acceptedStatusCodes", "300-399");
+        await page.getByTestId("monitor-type-select").selectOption("websocket-upgrade");
+        await removeStatusCode(page, "300-399");
+    }
+    await page.locator("#url").fill("ws://127.0.0.1:9");
+    await expect(statusCodes(page)).toHaveText([code]);
+    await page.getByTestId("save-button").click();
+    await page.waitForURL("**/dashboard/*");
+}
+
 test.describe("Add form defaults", () => {
     test.beforeEach(async ({ page }) => {
         await restoreSqliteSnapshot();
@@ -89,5 +135,98 @@ test.describe("Add form defaults", () => {
 
         await addInApp(page, "rabbitmq");
         await expect(tags(page, "rabbitmqNodes")).toHaveCount(0);
+    });
+
+    test("swaps the default status code when the type changes to and from WebSocket", async ({ page }) => {
+        const type = page.getByTestId("monitor-type-select");
+
+        await addInApp(page, "http");
+        await expect(statusCodes(page)).toHaveText(["200-299"]);
+        await type.selectOption("websocket-upgrade");
+        await expect(statusCodes(page)).toHaveText(["1000"]);
+        await type.selectOption("http");
+        await expect(statusCodes(page)).toHaveText(["200-299"]);
+        await type.selectOption("websocket-upgrade");
+        await type.selectOption("json-query");
+        await expect(statusCodes(page)).toHaveText(["200-299"]);
+
+        // The next Add form starts from the defaults again, and its swap still works.
+        await type.selectOption("websocket-upgrade");
+        await addInApp(page, "http");
+        await expect(statusCodes(page)).toHaveText(["200-299"]);
+        await type.selectOption("websocket-upgrade");
+        await expect(statusCodes(page)).toHaveText(["1000"]);
+    });
+
+    test("keeps status codes that the user chose", async ({ page }) => {
+        const type = page.getByTestId("monitor-type-select");
+
+        await addInApp(page, "http");
+        await addTag(page, "acceptedStatusCodes", "300-399");
+        await type.selectOption("websocket-upgrade");
+        await expect(statusCodes(page)).toHaveText(["200-299", "300-399"]);
+
+        await removeStatusCode(page, "200-299");
+        await type.selectOption("http");
+        await expect(statusCodes(page)).toHaveText(["300-399"]);
+    });
+
+    test("keeps the saved status codes on Edit, Clone and the next Add", async ({ page }) => {
+        // Saved by an earlier version, which did not swap the code.
+        await saveWebsocketMonitor(page, "200-299");
+        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        await expect(page.locator("#url")).toHaveValue("ws://127.0.0.1:9");
+        await expect(statusCodes(page)).toHaveText(["200-299"]);
+        await page.goBack();
+        await page.getByRole("link", { name: "Clone" }).click();
+        await expect(page.locator("#url")).toHaveValue("ws://127.0.0.1:9");
+        await expect(statusCodes(page)).toHaveText(["200-299"]);
+
+        await saveWebsocketMonitor(page, "1000");
+        await page.getByRole("link", { name: "Clone" }).click();
+        await expect(page.locator("#url")).toHaveValue("ws://127.0.0.1:9");
+        await expect(statusCodes(page)).toHaveText(["1000"]);
+
+        await addInApp(page, "http");
+        await expect(statusCodes(page)).toHaveText(["200-299"]);
+    });
+
+    test("shows the saved type and codes when the user chose a type before they arrived", async ({ page }) => {
+        const type = page.getByTestId("monitor-type-select");
+        const errors: Array<string> = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        page.on("console", (message) => {
+            if (message.type() === "error") {
+                errors.push(message.text());
+            }
+        });
+        const answer = await holdSavedMonitor(page);
+        await page.goto("./add");
+        await saveWebsocketMonitor(page, "200-299");
+
+        for (const form of ["Edit", "Clone"]) {
+            await page.getByRole("link", { name: form, exact: true }).click();
+            await type.selectOption("websocket-upgrade");
+            await type.selectOption("http");
+            await type.selectOption("websocket-upgrade");
+            await type.selectOption("keyword");
+            await answer();
+            await expect(type).toHaveValue("websocket-upgrade");
+            await expect(page.locator("#url")).toHaveValue("ws://127.0.0.1:9");
+            await expect(statusCodes(page)).toHaveText(["200-299"]);
+            await page.goBack();
+        }
+        expect(errors).toEqual([]);
+    });
+
+    test("names the buttons beside Monitor Group and Docker Host, and labels RabbitMQ once", async ({ page }) => {
+        await addInApp(page, "docker");
+        await expect(
+            page.getByRole("button", { name: "open modal to set up a new monitor group", exact: true })
+        ).toBeVisible();
+        await expect(page.getByRole("button", { name: "open modal to Set Up Docker Host", exact: true })).toBeVisible();
+
+        await page.getByTestId("monitor-type-select").selectOption("rabbitmq");
+        await expect(page.locator('label[for="rabbitmqUsername"]')).toHaveText("RabbitMQ Username");
     });
 });

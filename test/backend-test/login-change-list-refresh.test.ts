@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { unusedDataPaths } from "@/../test/app-config";
 import { apiKeySocketHandler } from "@/server/socket-handlers/api-key-socket-handler";
 import { dockerSocketHandler } from "@/server/socket-handlers/docker-socket-handler";
 import { proxySocketHandler } from "@/server/socket-handlers/proxy-socket-handler";
@@ -90,7 +91,7 @@ beforeEach(async () => {
         expect(await tab.loginAs(account)).toEqual({ ok: true });
     }
     proxySocketHandler(client.socket, store, realtime, server);
-    dockerSocketHandler(client.socket, store, realtime);
+    dockerSocketHandler(client.socket, store, realtime, unusedDataPaths.dockerTlsDir);
     remoteBrowserSocketHandler(client.socket, store, realtime, server);
     apiKeySocketHandler(client.socket, store, realtime);
 });

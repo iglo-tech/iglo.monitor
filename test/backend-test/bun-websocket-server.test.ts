@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { defaultAppConfig } from "@/../test/app-config";
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -13,6 +14,7 @@ import { Settings } from "@/server/settings";
 async function upgrade({ peer, headers = {}, trustProxy = false }) {
     const settings = { get: async () => trustProxy };
     const server = {
+        config: defaultAppConfig,
         settings,
         getClientIPwithProxy: IgloMonitorServer.prototype.getClientIPwithProxy,
     };
@@ -71,7 +73,11 @@ describe("Bun WebSocket client source", () => {
         });
 
         try {
-            const server = { settings, getClientIPwithProxy: IgloMonitorServer.prototype.getClientIPwithProxy };
+            const server = {
+                config: defaultAppConfig,
+                settings,
+                getClientIPwithProxy: IgloMonitorServer.prototype.getClientIPwithProxy,
+            };
             const forwardedHeaders = { "x-forwarded-for": "203.0.113.9" };
             await settings.set("trustProxy", true);
             expect(await server.getClientIPwithProxy("127.0.0.1", forwardedHeaders)).toBe("203.0.113.9");

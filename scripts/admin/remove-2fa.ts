@@ -3,7 +3,10 @@ import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import readline from "readline";
 import TwoFA from "@/server/2fa";
-import { args } from "@/server/args";
+import { parseArgs } from "@/server/args";
+import { openDataDirectory } from "./data-directory";
+
+const args = parseArgs(process.argv);
 
 console.log("== iglo.monitor Remove 2FA Tool ==");
 console.log("Loading the database");
@@ -15,8 +18,8 @@ const rl = readline.createInterface({
 
 const main = async () => {
     const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-    Database.initDataDir(args);
-    await Database.connect(store);
+    const dataPaths = await openDataDirectory(args);
+    await Database.connect(store, dataPaths);
 
     try {
         // No need to actually reset the password for testing, just make sure no connection problem. It is ok for now.

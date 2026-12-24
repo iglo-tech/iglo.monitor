@@ -12,8 +12,7 @@ class ServerStartError extends Schema.TaggedError<ServerStartError>()("ServerSta
     cause: Schema.Defect(),
 }) {}
 
-interface AppLifecycle<R, E> {
-    runtime: ManagedRuntime.ManagedRuntime<R, E>;
+export interface ServerPhases {
     /** Resolves when the server listens. A failure stops the process. */
     start: () => Promise<void>;
     /** Work that follows once the server listens. A failure is reported and the server keeps running. */
@@ -24,12 +23,11 @@ interface AppLifecycle<R, E> {
 
 const SIGNAL_EXIT_CODES = { SIGINT: 130, SIGTERM: 143 };
 
-const onSignal = (listener: (signal: string, exitCode: number) => void) =>
-    Effect.sync(() => {
-        for (const [signal, exitCode] of Object.entries(SIGNAL_EXIT_CODES)) {
-            process.once(signal, () => listener(signal, exitCode));
-        }
-    });
+function onSignal(listener: (signal: string, exitCode: number) => void) {
+    for (const [signal, exitCode] of Object.entries(SIGNAL_EXIT_CODES)) {
+        process.once(signal, () => listener(signal, exitCode));
+    }
+}
 
 // The only place that sees every failure, also one that follows an interruption or comes from a
 // finalizer. A stop requested by a signal is a success, not exit code 130.
@@ -42,31 +40,39 @@ const teardown: Teardown = (exit, onExit) => {
     }
 };
 
-/**
- * Runs the server until SIGINT or SIGTERM: builds the services, starts the server, and on a signal or
- * a failed start stops the server first and the services it uses after it.
- */
-export function runApp<R, E>({ runtime, start, afterStart, stop, reportError }: AppLifecycle<R, E>) {
+const exitOnNextSignal = Effect.sync(() => onSignal((_signal, exitCode) => process.exit(exitCode)));
+
+const runServer = ({ start, afterStart, stop, reportError }: ServerPhases) => {
     const run = (phase: () => Promise<void>, message: string) =>
         Effect.tryPromise({ try: phase, catch: (cause) => new ServerStartError({ message, cause }) }).pipe(
             // Reported at once, because stopping takes a while.
             Effect.tapError(({ cause }) => Effect.sync(() => reportError(cause)))
         );
 
-    const app = Effect.gen(function* () {
-        yield* onSignal((signal) => log.info("server", `Called signal: ${signal}`));
-        yield* Effect.addFinalizer(() =>
-            onSignal((_signal, exitCode) => process.exit(exitCode)).pipe(Effect.andThen(Effect.promise(stop)))
-        );
+    return Effect.gen(function* () {
+        yield* Effect.addFinalizer(() => Effect.andThen(exitOnNextSignal, Effect.promise(stop)));
         // Not acquireRelease: starting many monitors takes a while, and a signal must not wait for it.
         yield* run(start, "The server did not start");
         yield* Effect.ignore(run(afterStart, "The server listens but did not start all of its work"));
         return yield* Effect.never;
     }).pipe(Effect.scoped);
+};
 
+/**
+ * Runs the server until SIGINT or SIGTERM: builds the services, starts the server, and on a signal or
+ * a failed start stops the server first and the services it uses after it. Call it before anything uses the
+ * services, so that a signal is handled in the same way from the beginning. `phases` resolves once the parts of
+ * the server that are not services exist.
+ */
+export function runApp<R, E>(runtime: ManagedRuntime.ManagedRuntime<R, E>, phases: Promise<ServerPhases>) {
+    // Before `runMain` adds its own listeners, because its stop can end the process at once.
+    onSignal((signal) => log.info("server", `Called signal: ${signal}`));
     BunRuntime.runMain(
-        Effect.flatMap(runtime.contextEffect, (context) => Effect.provideContext(app, context)).pipe(
-            Effect.ensuring(runtime.disposeEffect)
+        runtime.contextEffect.pipe(
+            Effect.flatMap((context) =>
+                Effect.promise(() => phases).pipe(Effect.flatMap(runServer), Effect.provideContext(context))
+            ),
+            Effect.ensuring(Effect.andThen(exitOnNextSignal, runtime.disposeEffect))
         ),
         { disableErrorReporting: true, teardown }
     );

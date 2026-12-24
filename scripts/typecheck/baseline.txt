@@ -131,13 +131,12 @@ src/pages/Dashboard.vue	1
 src/pages/DashboardHome.vue	31
 src/pages/Details.vue	79
 src/pages/EditMaintenance.vue	79
-src/pages/EditMonitor.vue	565
+src/pages/EditMonitor.vue	563
 src/pages/ManageMaintenance.vue	18
 src/pages/Settings.vue	33
 src/pages/Setup.vue	8
 src/router.ts	0	nocheck
 src/server/2fa.ts	0	nocheck
-src/server/args.ts	0	nocheck
 src/server/auth.ts	0	nocheck
 src/server/bun-http-server.ts	0	nocheck
 src/server/bun-response.ts	0	nocheck
@@ -145,7 +144,6 @@ src/server/bun-websocket-server.ts	0	nocheck
 src/server/check-version.ts	0	nocheck
 src/server/client-room.ts	2
 src/server/client.ts	0	nocheck
-src/server/config.ts	0	nocheck
 src/server/database.ts	0	nocheck
 src/server/docker.ts	0	nocheck
 src/server/encoding.ts	0	nocheck
