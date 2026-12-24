@@ -156,34 +156,53 @@ test.describe("Pages of something that does not exist", () => {
         await expect(page.getByText("Monitor not found.")).toHaveCount(0);
     });
 
-    test("keeps the affected monitors of a maintenance that was opened while the connection was down", async ({
-        page,
-    }) => {
-        const errors: Array<string> = [];
-        page.on("pageerror", (error) => errors.push(error.message));
+    for (const { form, title, saved } of [
+        { form: "edit", title: "window", saved: 1 },
+        { form: "clone", title: "Clone of window", saved: 2 },
+    ]) {
+        test(`keeps the affected monitors on ${form} of a maintenance opened while the connection was down`, async ({
+            page,
+        }) => {
+            const errors: Array<string> = [];
+            page.on("pageerror", (error) => errors.push(error.message));
+            const connection = await controlConnection(page);
+            await addMonitor(page, "affected");
+            await page.goto("./add-maintenance");
+            await page.locator("#name").fill("window");
+            await page.locator(".multiselect", { has: page.locator("#affected_monitors") }).click();
+            await page.getByRole("option", { name: "affected" }).click();
+            await page.locator("#strategy").selectOption("manual");
+            await page.locator("#monitor-submit-btn").click();
+            await page.waitForURL("**/maintenance");
+
+            await connection.cut();
+            await open(page, `/maintenance/${form}/1`);
+            connection.restore();
+
+            const selected = page.locator(".multiselect__tag");
+            await expect(page.locator("#name")).toHaveValue(title);
+            await expect(selected).toHaveText(["affected"]);
+            await page.locator("#monitor-submit-btn").click();
+            await page.waitForURL("**/maintenance");
+            await page.goto(`./maintenance/edit/${saved}`);
+            await expect(page.locator("#name")).toHaveValue(title);
+            await expect(selected).toHaveText(["affected"]);
+            expect(errors).toEqual([]);
+        });
+    }
+
+    test("keeps what was typed on a new maintenance while the connection was down", async ({ page }) => {
         const connection = await controlConnection(page);
         await addMonitor(page, "affected");
-        await page.goto("./add-maintenance");
-        await page.locator("#name").fill("window");
-        await page.locator(".multiselect", { has: page.locator("#affected_monitors") }).click();
-        await page.getByRole("option", { name: "affected" }).click();
-        await page.locator("#strategy").selectOption("manual");
-        await page.locator("#monitor-submit-btn").click();
-        await page.waitForURL("**/maintenance");
 
         await connection.cut();
-        await open(page, "/maintenance/edit/1");
+        await open(page, "/add-maintenance");
+        await page.locator("#name").fill("typed while down");
         connection.restore();
 
-        const selected = page.locator(".multiselect__tag");
-        await expect(page.locator("#name")).toHaveValue("window");
-        await expect(selected).toHaveText(["affected"]);
-        await page.locator("#monitor-submit-btn").click();
-        await page.waitForURL("**/maintenance");
-        await page.goto("./maintenance/edit/1");
-        await expect(page.locator("#name")).toHaveValue("window");
-        await expect(selected).toHaveText(["affected"]);
-        expect(errors).toEqual([]);
+        await page.locator(".multiselect", { has: page.locator("#affected_monitors") }).click();
+        await page.getByRole("option", { name: "affected" }).click();
+        await expect(page.locator("#name")).toHaveValue("typed while down");
     });
 
     test("says that a maintenance is missing when it was asked for while the connection was down", async ({ page }) => {

@@ -613,8 +613,7 @@ export default {
             }
         },
         "$route.fullPath"() {
-            this.loaded = false;
-            this.load();
+            this.start();
         },
 
         neverEnd(value) {
@@ -624,12 +623,25 @@ export default {
         },
     },
     mounted() {
-        this.load();
+        this.start();
     },
     beforeUnmount() {
         this.requestGeneration++;
     },
     methods: {
+        /**
+         * Show the page of the route. A new maintenance needs nothing from the server, so it is filled in once, at
+         * once, and a later load keeps what was typed.
+         * @returns {void}
+         */
+        start() {
+            this.loaded = false;
+            if (this.isAdd) {
+                this.init();
+            }
+            this.load();
+        },
+
         /**
          * Load the choices and then the maintenance, once the login has brought the monitor list. An earlier request
          * would be refused, and the maintenance would lack the monitors that have no choice yet.
@@ -671,7 +683,11 @@ export default {
                         })
                         .map((monitor) => ({ id: monitor.id, pathName: monitor.pathName }));
                 }
-                this.init();
+                if (this.isAdd) {
+                    this.loaded = true;
+                } else {
+                    this.init();
+                }
             });
         },
 
@@ -722,7 +738,6 @@ export default {
                     daysOfMonth: [],
                     timezoneOption: "SAME_AS_SERVER",
                 };
-                this.loaded = true;
             } else if (this.isEdit || this.isClone) {
                 const maintenanceID = this.$route.params.id;
                 this.appStore.getSocket().emit("getMaintenance", maintenanceID, (res) => {
