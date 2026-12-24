@@ -1709,52 +1709,12 @@ class Monitor extends SQLiteModel {
             });
         }
 
-        // Validate JSON fields to prevent invalid JSON from being stored in database
-        if (this.kafkaProducerBrokers) {
-            try {
-                parseJsonSetting(this.kafkaProducerBrokers);
-            } catch (e) {
-                throw new Error(`Kafka Producer Brokers must be valid JSON: ${e.message}`);
-            }
-        }
-
-        if (this.kafkaProducerSaslOptions) {
-            try {
-                parseJsonSetting(this.kafkaProducerSaslOptions);
-            } catch (e) {
-                throw new Error(`Kafka Producer SASL Options must be valid JSON: ${e.message}`);
-            }
-        }
-
-        if (this.rabbitmqNodes) {
-            try {
-                parseJsonSetting(this.rabbitmqNodes);
-            } catch (e) {
-                throw new Error(`RabbitMQ Nodes must be valid JSON: ${e.message}`);
-            }
-        }
-
-        if (this.conditions) {
-            try {
-                parseJsonSetting(this.conditions);
-            } catch (e) {
-                throw new Error(`Conditions must be valid JSON: ${e.message}`);
-            }
-        }
-
+        // The lists and objects that are stored as JSON are checked by checkJsonSettings.
         if (this.headers) {
             try {
                 parseJsonSetting(this.headers);
             } catch (e) {
                 throw new Error(`Headers must be valid JSON: ${e.message}`);
-            }
-        }
-
-        if (this.accepted_statuscodes_json) {
-            try {
-                parseJsonSetting(this.accepted_statuscodes_json);
-            } catch (e) {
-                throw new Error(`Accepted status codes must be valid JSON: ${e.message}`);
             }
         }
 
