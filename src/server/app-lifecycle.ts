@@ -91,8 +91,19 @@ export function runApp<R, E>(runtime: ManagedRuntime.ManagedRuntime<R, E>, phase
         stopRequested = true;
         log.info("server", `Called signal: ${signal}`);
     });
-    // A failed start stops the server without a signal. The first one must not cut that short.
-    const exitOnNextSignal = Effect.sync(() => (stopRequested ? exitOnSignal() : onSignal(exitOnSignal)));
+    let isCleaningUp = false;
+    const exitOnNextSignal = Effect.sync(() => {
+        if (isCleaningUp) {
+            return;
+        }
+        isCleaningUp = true;
+        // A failed start stops the server without a signal. The first one must not cut that short.
+        if (stopRequested) {
+            exitOnSignal();
+        } else {
+            onSignal(exitOnSignal);
+        }
+    });
     BunRuntime.runMain(
         runtime.contextEffect.pipe(
             Effect.catch(reportMissingServices),
