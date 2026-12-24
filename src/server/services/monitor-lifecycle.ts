@@ -114,6 +114,7 @@ export class MonitorLifecycle extends Context.Service<
                 if (isShuttingDown) {
                     return;
                 }
+                // Bug #455: a deleted monitor has no row, so this throws.
                 monitors.set(monitor.id, monitor);
                 yield* startLoaded(monitor, firstDelay);
             });
