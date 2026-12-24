@@ -145,6 +145,36 @@ describe("a message", () => {
         ]);
     });
 
+    test("must have a text or a number as its ID, if it has one", async () => {
+        const realtime = await start();
+        const calls: Array<unknown> = [];
+        realtime.adapter.initialize = (socket) => {
+            socket.on("ask", (value: unknown, reply?: (answer: unknown) => void) => {
+                calls.push(value);
+                reply?.("answer");
+            });
+        };
+        const { ws, sent, receive } = await connect(realtime);
+        const ids = ["1", 1, -1.5];
+        for (const id of ids) {
+            await receive({ type: "event", event: "ask", args: ["valid"], id });
+        }
+        await receive({ type: "event", event: "ask", args: ["valid"] });
+        expect(calls.splice(0)).toEqual(["valid", "valid", "valid", "valid"]);
+        expect(sent.splice(0)).toEqual(ids.map((id) => ({ type: "reply", id, args: ["answer"] })));
+
+        for (const type of ["event", "reply"]) {
+            for (const id of [null, true, [], ["1"], {}, { id: "1" }]) {
+                await receive({ type, event: "ask", args: ["invalid"], id });
+                expect(sent.splice(0)).toEqual([{ type: "error", message: "Invalid WebSocket message envelope" }]);
+            }
+        }
+        await realtime.receive(ws, '{"type":"event","event":"ask","args":["invalid"],"id":1e999}');
+        expect(sent).toEqual([{ type: "error", message: "Invalid WebSocket message envelope" }]);
+        expect(calls).toEqual([]);
+        expect(realtime.logs).toEqual([]);
+    });
+
     test("whose listener fails gets a fixed text, and the log says why", async () => {
         const realtime = await start();
         realtime.adapter.initialize = (socket) => {

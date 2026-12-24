@@ -23,14 +23,15 @@ const maintenanceEvents = new Set(["clearEvents", "clearHeartbeats", "clearStati
 const LISTENER_FAILED = "The server could not process the request. See the server log for details.";
 
 const Message = Schema.fromJsonString(Schema.Unknown);
+const MessageID = Schema.Union([Schema.String, Schema.Finite]);
 const ClientEvent = Schema.Struct({
     type: Schema.Literal("event"),
     event: Schema.String,
     args: Schema.optional(Schema.Unknown),
-    id: Schema.optional(Schema.Unknown),
+    id: Schema.optional(MessageID),
 });
 type ClientEvent = typeof ClientEvent.Type;
-const Identified = Schema.Struct({ id: Schema.optional(Schema.Unknown) });
+const Identified = Schema.Struct({ id: Schema.optional(MessageID) });
 
 const decodeMessage = Schema.decodeUnknownOption(Message);
 const decodeEvent = Schema.decodeUnknownOption(ClientEvent);
