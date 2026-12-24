@@ -165,6 +165,18 @@ export class PrivateText {
         }
     }
 
+    /** A login of which no part may appear anywhere, whatever its length. This hides every text with one of them. */
+    addLogin(user: string, password: string) {
+        const [name, secret] = [user, password].map((part) => part.replaceAll(/(?:%[\da-f]{2})+/gi, decodePercent));
+        const header = Buffer.from(`${name}:${secret}`).toString("base64").replaceAll("=", "");
+        for (const part of [user, password, name, secret, ...(name || secret ? [header] : [])]) {
+            const value = withoutSpaces(decode(part)).toLowerCase();
+            if (value !== "") {
+                this.#anywhere.add(value);
+            }
+        }
+    }
+
     /** Text of which no longer piece may appear. */
     addText(text: string) {
         // The pieces and not the lengths add up, because one setting comes here as a whole and in parts.

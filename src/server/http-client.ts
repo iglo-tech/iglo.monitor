@@ -97,8 +97,20 @@ function addDefaultScheme(input: string): string {
     return name && !RESERVED_SCHEMES.has(name) ? `http://${input.trim()}` : input;
 }
 
-/** The address of a proxy. Without a scheme it is an HTTP proxy, also if it has a login or an IP address. */
-const completeProxy = (proxy: string) => (URL.parse(proxy)?.host ? proxy : `http://${proxy.trim()}`);
+/** The address of the notification proxy. Without a scheme it is an HTTP proxy. */
+function parseProxy(proxy: string) {
+    const hasScheme = proxy.includes("://") || URL.parse(proxy)?.host;
+    const url = URL.parse(hasScheme ? proxy : `http://${proxy.trim()}`);
+    // With an "@" behind the host, the host is a part of a login that is not encoded.
+    if (!url?.host || (url.pathname + url.search + url.hash).includes("@")) {
+        throw new HttpClientError(
+            "The notification proxy must be a URL, for example http://proxy.example:3128, with an encoded login",
+            null,
+            "ERR_INVALID_PROXY_URL"
+        );
+    }
+    return url;
+}
 
 function resolveRequestUrl(options: HttpClientOptions): URL {
     const input = addDefaultScheme(options.url || options.baseURL || "");
@@ -356,7 +368,7 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
     const signal = interruption && limit ? AbortSignal.any([interruption, limit]) : (interruption ?? limit);
     const transport = buildFetchTransportOptions(options);
     if (isNotification && typeof transport.proxy === "string") {
-        transport.proxy = completeProxy(transport.proxy);
+        transport.proxy = parseProxy(transport.proxy).href;
     }
     const body = method === "GET" || method === "HEAD" ? undefined : normalizedBody;
     const maxRedirects = Number.isInteger(options.maxRedirects) ? options.maxRedirects : undefined;
@@ -408,11 +420,15 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
     return result;
 }
 
+const variable = (name: string) => process.env[name] || process.env[name.toUpperCase()];
+
 /** The proxies that the request of a notification can go through. */
-const proxyAddresses = () =>
-    ["notification_proxy", "http_proxy", "https_proxy"]
-        .flatMap((name) => [process.env[name], process.env[name.toUpperCase()]])
-        .filter((address) => address !== undefined);
+function proxyAddresses() {
+    const proxy = variable("notification_proxy");
+    return (proxy ? [proxy] : [variable("http_proxy"), variable("https_proxy")]).filter(
+        (address) => address !== undefined
+    );
+}
 
 const request = (options: HttpClientOptions) => send(options, false);
 
@@ -439,5 +455,5 @@ function isCancel(error: unknown) {
     return ("name" in error && error.name === "AbortError") || ("code" in error && error.code === "ECONNABORTED");
 }
 
-export { HttpClientError, completeProxy, proxyAddresses, request, get, post, put, isCancel, setDefaults };
+export { HttpClientError, parseProxy, proxyAddresses, request, get, post, put, isCancel, setDefaults };
 export default { request, get, post, put, isCancel, HttpClientError, setDefaults };

@@ -88,22 +88,21 @@ interface Delivery {
     heartbeat: unknown;
 }
 
-/** The logins for the proxies, which can repeat them in an answer. */
-function addProxyLogins(text: PrivateText) {
-    for (const proxy of proxyAddresses()) {
+/** The logins for the proxies. A proxy can answer instead of the service and repeat them. */
+const proxyLogins = () =>
+    proxyAddresses().map((proxy) => {
         // From the text and not from a URL, because it can have a login without being valid.
         const login = /^(?:[a-z][\w+.-]*:\/\/)?([^]*)@/i.exec(proxy.trim())?.[1] ?? "";
         const [user, password = ""] = login.split(/:([^]*)/);
-        for (const value of [user, password]) {
-            text.addSetting(value, "", true);
-            text.addShortValue(value);
-        }
-    }
-}
+        return { user, password };
+    });
 
 function privateTextOf({ notification, message, monitor, heartbeat }: Delivery) {
     const text = new PrivateText();
-    addProxyLogins(text);
+    for (const { user, password } of proxyLogins()) {
+        text.addSetting(user, "", true);
+        text.addSetting(password, "", true);
+    }
     if (typeof notification === "object" && notification !== null) {
         for (const [name, value] of Object.entries(notification)) {
             // The type is the name of the service.
@@ -172,8 +171,10 @@ function describe(error: unknown, delivery: Delivery) {
     const isOwnText = error instanceof DeliveryError || error instanceof HttpClientError;
     const message = typeof error === "string" ? error : field(error, "message");
     const text = isOwnText ? error.message : (show(message) ?? "The delivery failed");
-    const reply = show(findMessage(field(error, "reply") ?? field(field(error, "response"), "data")));
-    return text + showCode(error) + showStatus() + showCause() + (reply ? `: ${reply}` : "");
+    const logins = new PrivateText();
+    proxyLogins().forEach(({ user, password }) => logins.addLogin(user, password));
+    const answer = show(findMessage(field(error, "reply") ?? field(field(error, "response"), "data")));
+    return text + showCode(error) + showStatus() + showCause() + (answer && !logins.isIn(answer) ? `: ${answer}` : "");
 }
 
 function framesOf(error: unknown) {

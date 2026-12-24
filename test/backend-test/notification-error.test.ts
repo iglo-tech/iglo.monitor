@@ -305,6 +305,43 @@ test.each([
     delete process.env.notification_proxy;
 });
 
+const replyOf = (text: Json) => describeError(new DeliveryError("Refused", { message: text }));
+
+describe("a short login for the proxy", () => {
+    afterEach(() => {
+        delete process.env.notification_proxy;
+        delete process.env.HTTPS_PROXY;
+    });
+
+    test.each([
+        ["me:abc", "denied: abc"],
+        ["me:abc", "denied: ABC"],
+        ["me:abc", "no me here"],
+        ["me:x%2Fy", "denied: x/y"],
+        ["me:x%2Fy", "denied: x%2Fy"],
+        ["u:p", "denied: dTpw"],
+        ["u", "denied: dTo="],
+        [":abc", "denied: abc"],
+    ])("%s hides the answer %s", (login, text) => {
+        process.env.notification_proxy = `http://${login}@proxy.test:3128`;
+        expect(replyOf(text)).toBe("Refused");
+        process.env.notification_proxy = `${login}@proxy.test:3128`;
+        expect(replyOf(text)).toBe("Refused");
+        delete process.env.notification_proxy;
+        expect(replyOf(text)).toBe(`Refused: ${text}`);
+        process.env.HTTPS_PROXY = `http://${login}@proxy.test:3128`;
+        expect(replyOf(text)).toBe("Refused");
+    });
+
+    test("does not hide another answer", () => {
+        process.env.notification_proxy = "http://me:abc@proxy.test:3128";
+        expect(replyOf("no such channel")).toBe("Refused: no such channel");
+        process.env.notification_proxy = "http://proxy.test:3128";
+        process.env.HTTPS_PROXY = "http://me:abc@proxy.test:3128";
+        expect(replyOf("denied: abc")).toBe("Refused: denied: abc");
+    });
+});
+
 const listenSmtp = (answer: (line: string) => string | undefined) =>
     new Promise<net.Server>((resolve) => {
         const server = net.createServer((socket) => {
