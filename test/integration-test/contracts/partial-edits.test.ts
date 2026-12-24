@@ -80,6 +80,7 @@ test("null clears a field or is refused by name, and changes nothing else", asyn
     const id = await add(fields);
     const cleared = new Set<unknown>([null, 0, "[]", "null"]);
     const before = row(id);
+    const refusals: Fields = {};
     for (const field of Object.keys(fields).filter((name) => name !== "notificationIDList")) {
         const reply = record(await edit(id, { [field]: null }));
         const columns = differences(before, row(id));
@@ -88,11 +89,31 @@ test("null clears a field or is refused by name, and changes nothing else", asyn
             expect([field, values.length, cleared.has(values[0] ?? null)]).toEqual([field, 1, true]);
         } else {
             expect(columns).toEqual([]);
-            expect(reply.msg).not.toMatch(/constraint|is not an object|is not a function|undefined/);
+            refusals[field] = reply.msg;
         }
         expect(await edit(id, fields)).toEqual(saved(id));
         expect(row(id)).toEqual(before);
     }
+    const required = [
+        "wsSubprotocol",
+        "method",
+        "packetSize",
+        "mqttCheckType",
+        "screenshot_delay",
+        "ping_count",
+        "ping_per_request_timeout",
+    ];
+    expect(refusals).toEqual({
+        ...Object.fromEntries(required.map((field) => [field, `${field} must not be null`])),
+        url: "Monitor URL must use HTTP or HTTPS",
+        accepted_statuscodes: "accepted_statuscodes must be a list",
+        interval: "Interval must be an integer between 1 and 2073600 seconds",
+        retryInterval: "Retry interval must be an integer between 1 and 2073600 seconds",
+        maxretries: "Retries must be an integer between 0 and 100",
+        timeout: "Timeout must be 0 or a finite number between 0.1 and 2073600 seconds",
+        maxredirects: "Max redirects must be an integer between 0 and 100",
+        responseMaxLength: "Response max length must be an integer between 0 and 1048576 bytes",
+    });
 });
 
 test("the notifications and the group stay if they are left out", async () => {
