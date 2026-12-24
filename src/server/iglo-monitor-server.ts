@@ -388,10 +388,10 @@ class IgloMonitorServer {
 
     /**
      * Apply a changed server timezone to the running maintenances
-     * @returns {Promise<void>}
+     * @returns {Promise<Set<number>>} The owners who got the new list
      */
     async rescheduleMaintenances() {
-        await rescheduleMaintenances(this.store, this);
+        return await rescheduleMaintenances(this.store, this);
     }
 
     /**

@@ -154,7 +154,7 @@ export function settingsSocketHandler(
                 if (data.serverTimezone) {
                     server.timezone = data.serverTimezone;
                 }
-                await server.rescheduleMaintenances();
+                const informed = await server.rescheduleMaintenances();
 
                 // If Chrome Executable is changed, need to reset the browser
                 if (previousChromeExecutable !== data.chromeExecutable) {
@@ -178,7 +178,9 @@ export function settingsSocketHandler(
                 });
 
                 await sendInfo(server, settings, versionChecker, socket);
-                await server.sendMaintenanceList({ userID });
+                if (userID === null || !informed.has(userID)) {
+                    await server.sendMaintenanceList({ userID });
+                }
             } catch (e) {
                 callback({
                     ok: false,

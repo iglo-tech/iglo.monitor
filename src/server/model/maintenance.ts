@@ -609,7 +609,11 @@ class Maintenance extends SQLiteModel {
                 let runningTimeslot = await this.getRunningTimeslot(server);
 
                 if (runningTimeslot) {
-                    let duration = dayjs(runningTimeslot.endDate).diff(dayjs(), "second") * 1000;
+                    const duration = dayjs(runningTimeslot.endDate).diff(dayjs());
+                    // It ended during the checks. Without a duration it would start for its full length.
+                    if (duration <= 0) {
+                        return false;
+                    }
                     log.debug("maintenance", "Maintenance id: " + this.id + " Remaining duration: " + duration + "ms");
                     return Boolean(await startEvent(duration, !recovery, !recovery, runningTimeslot.startDate));
                 }
@@ -657,11 +661,16 @@ class Maintenance extends SQLiteModel {
                 end = dayjs(timeslot.endDate);
             }
         } else {
-            start = dayjs(this.modelMeta.job.nextRun(current.add(-this.duration, "second").toDate()));
+            // Windows can overlap. All are equally long, so the one that started last also ends last.
+            const [lastRun] = this.modelMeta.job.previousRuns(1, current.add(1, "millisecond").toDate());
+            if (!lastRun) {
+                return null;
+            }
+            start = dayjs(lastRun);
             end = start.add(this.duration, "second");
         }
 
-        if (!current.isAfter(start) || !current.isBefore(end) || !(await this.isWindowDue(server, start))) {
+        if (current.isBefore(start) || !current.isBefore(end) || !(await this.isWindowDue(server, start))) {
             return null;
         }
         const range = await this.getDateRange(server);

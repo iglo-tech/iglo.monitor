@@ -48,37 +48,50 @@ export async function queueMaintenanceOperation<Result>(
 /**
  * Starts a maintenance again if its jobs were made for another timezone than it has now, like a start of the server
  * does. One with a timezone of its own stays as it is. A failure is logged, so that it stops nothing else.
- * @returns The owner if it was started again
+ * @returns The owner if it was started again, also if that failed
  */
-export async function rescheduleMaintenance(store: SQLiteStore, server: MaintenanceServer, id: number) {
+export async function rescheduleMaintenance(
+    store: SQLiteStore,
+    server: MaintenanceServer,
+    id: number
+): Promise<number | null> {
+    let owner: number | null = null;
     try {
-        return await queueMaintenanceOperation(server, id, async () => {
+        await queueMaintenanceOperation(server, id, async () => {
             // An earlier operation may have replaced, paused or deleted it.
             const maintenance = server.maintenanceList[id];
             if (!maintenance?.active || (await maintenance.getTimezone(server)) === maintenance.modelMeta.timezone) {
-                return null;
+                return;
             }
+            owner = maintenance.user_id;
             if (await maintenance.run(store, server, false, true)) {
                 const { last_start_date } = maintenance;
                 await store.saveModel(store.createModel("maintenance").import({ id, last_start_date }));
             }
-            return maintenance.user_id;
         });
     } catch (error) {
         log.error("maintenance", `Could not reschedule maintenance ${id}: ${readableError(error).message}`);
-        return null;
     }
+    return owner;
 }
 
-/** Call this after every change of the server timezone. It tells the owners about their rescheduled maintenances. */
+/**
+ * Call this after every change of the server timezone. It tells the owners about their rescheduled maintenances.
+ * @returns The owners who got the new list
+ */
 export async function rescheduleMaintenances(store: SQLiteStore, server: MaintenanceServer) {
     const ids = Object.keys(server.maintenanceList).map(Number);
     const owners = await Promise.all(ids.map((id) => rescheduleMaintenance(store, server, id)));
+    const informed = new Set<number>();
     for (const owner of new Set(owners)) {
         if (owner !== null) {
-            await server.sendMaintenanceListByUserID(owner).catch((error: unknown) => {
-                log.error("maintenance", `Could not publish maintenance list: ${readableError(error).message}`);
-            });
+            await server.sendMaintenanceListByUserID(owner).then(
+                () => informed.add(owner),
+                (error: unknown) => {
+                    log.error("maintenance", `Could not publish maintenance list: ${readableError(error).message}`);
+                }
+            );
         }
     }
+    return informed;
 }
