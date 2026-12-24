@@ -297,7 +297,8 @@ The handlers of unexpected errors use `makeRecordError`: it never fails and also
 | A request                                       | `OutgoingHttp`: it has the proxy, the timeout, the redirect rule and the interruption |
 | A failure with our own text                     | `yield* failWith(text, reply)`: only a text written in the code; an answer is `reply` |
 | A call of a library                             | `tryDelivery((signal) => ...)`                                                        |
-| The address of a monitor, a template, our links | `addressOf`, `renderTemplate` and `linkTo` in `message.ts`                            |
+| Another status than 2xx that is no failure yet  | the option `isAccepted` of `OutgoingHttp`, see `google-chat.ts`                       |
+| The address of a monitor, a template, our links | `addressOf`, `renderTemplate`, `linkTo` and `linkToApp` in `message.ts`               |
 
 Never put a setting or an answer of a service into a text or a log line yourself, and never make a `DeliveryFailed`
 yourself. `failWith`, `failDelivery` and `tryDelivery` clean the text with `notification-error.ts` before they make the
@@ -327,9 +328,11 @@ of a provider.
 
 Any other wrong behaviour stays, with an issue of its own. A comment `Bug #...` next to the recording marks it.
 
-A stop waits for the alerts of running checks. The runtime interrupts what is still on its way when it is disposed, and
-the sender learns that the message was not delivered. A wait between attempts, such as the one of Google Chat, uses
-`Effect.sleep`, so that it ends with the interruption.
+A stop waits for the alerts of running checks, but at most 10 seconds from its start (`Notifications.endAtStop`). Then
+every delivery fails with one text, which does not say that the message was lost: the service can have accepted it. A
+delivery that would start later fails without a request. The end is an interruption, so a provider needs nothing for it
+as long as it waits with `Effect.sleep`, sends with `OutgoingHttp` and gives the signal of `tryDelivery` to its library.
+A library without a signal goes on until the process ends, but nobody waits for it.
 
 ## Modules we do not use
 
