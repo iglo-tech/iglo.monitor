@@ -28,6 +28,12 @@ let answer: Promise<unknown>;
 
 beforeAll(async () => {
     ({ server, client } = await ContractServer.startWithAdmin({ env: clock.env }));
+    // The first check loads modules before it sets its timer, and the clock must not move before that. The deletion
+    // waits for the whole check.
+    server.outbound.respond = () => new Response("body");
+    const id = await add();
+    await until(() => beats(id).length > 0, "the first check of the server");
+    expect(await client.request("deleteMonitor", id, false)).toMatchObject(ok);
 });
 
 beforeEach(() => {
@@ -170,6 +176,38 @@ test("a failed check is repeated in the retry interval until the monitor is down
     status = 200;
     await advance(60);
     await expectBeats(id, [...expected, [160, UP]]);
+});
+
+test("an answer in between makes a monitor use all of its retries again", async () => {
+    status = 500;
+    const id = await add({ interval: 60, retryInterval: 20, maxretries: 1 });
+    const expected: Array<[number, number]> = [[0, PENDING]];
+    await expectBeats(id, expected);
+    for (const [code, seconds, time, result] of [
+        [200, 20, 20, UP],
+        [500, 60, 80, PENDING],
+        [500, 20, 100, DOWN],
+    ]) {
+        status = code;
+        await advance(seconds);
+        expected.push([time, result]);
+        await expectBeats(id, expected);
+    }
+});
+
+test("a monitor of an old database without a retry interval is repeated in its interval", async () => {
+    status = 500;
+    const id = await add({ interval: 60, maxretries: 1, active: false });
+    write(`UPDATE monitor SET retry_interval = 0 WHERE id = ${id}`);
+    expect(await client.request("resumeMonitor", id)).toMatchObject(ok);
+    await expectBeats(id, [[0, PENDING]]);
+    await advance(59.999);
+    await expectBeats(id, [[0, PENDING]]);
+    await advance(0.001);
+    await expectBeats(id, [
+        [0, PENDING],
+        [60, DOWN],
+    ]);
 });
 
 test("an upside-down monitor retries when the address answers, and is up at once when it fails", async () => {
@@ -336,6 +374,17 @@ test("a push monitor that hears nothing goes down after one interval, and is jud
     ]);
 });
 
+test("a push monitor that hears nothing is judged again in the retry interval until it is down", async () => {
+    const id = await add({ type: "push", pushToken: "retried", interval: 60, retryInterval: 20, maxretries: 1 });
+    await advance(60);
+    await expectBeats(id, [[60, PENDING]]);
+    await advance(20);
+    await expectBeats(id, [
+        [60, PENDING],
+        [80, DOWN],
+    ]);
+});
+
 test("a push monitor goes down between one and two seconds after the interval that follows a push", async () => {
     const id = await add({ type: "push", pushToken: "heard", interval: 60 });
     await advance(30);
@@ -383,14 +432,17 @@ test("a push that waits for the alert of another one counts when the interval en
     await client.request("deleteNotification", hookID);
 });
 
-test("a server that starts checks its monitors one after the other, 300 to 1000 ms apart", async () => {
-    const ids = [];
-    for (let n = 0; n < 4; n++) {
-        ids.push(await add({ interval: 3600 }));
+test("a server that starts checks its active monitors one after the other, 300 to 1000 ms apart", async () => {
+    const all = [];
+    for (let n = 0; n < 5; n++) {
+        all.push(await add({ interval: 3600 }));
     }
-    for (const id of ids) {
+    for (const id of all) {
         await expectBeats(id, [[0, UP]]);
     }
+    const [paused] = all.splice(2, 1);
+    const ids = all;
+    expect(await client.request("pauseMonitor", paused)).toMatchObject(ok);
     client.close();
     const last = number(server.row("SELECT max(id) AS id FROM heartbeat")?.id);
     const restarted = server.restart();

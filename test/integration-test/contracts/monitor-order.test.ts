@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { ContractServer, number, record, until } from "./harness";
 import type { Client, Fields } from "./harness";
 import { stubCertificate } from "./outbound-stub";
@@ -8,6 +9,7 @@ setDefaultTimeout(60_000);
 
 const DOWN = 0;
 const UP = 1;
+const PENDING = 2;
 const ok = { ok: true };
 const inactive: [number, unknown] = [404, { ok: false, msg: "Monitor not found or not active." }];
 
@@ -55,6 +57,14 @@ afterEach(async () => {
 
 afterAll(() => server?.dispose());
 
+/** Runs SQL while the server runs. */
+function write(sql: string) {
+    const database = new Database(server.databasePath, { strict: true });
+    database.run("PRAGMA busy_timeout = 5000");
+    database.run(sql);
+    database.close();
+}
+
 /** Keeps the requests to a path waiting. */
 function hold(path: string) {
     const gate = Promise.withResolvers<void>();
@@ -63,6 +73,18 @@ function hold(path: string) {
         held.delete(path);
         gate.resolve();
     };
+}
+
+/** Restarts the server. Afterwards the only session is a new one of the account. */
+async function restart(between?: () => void) {
+    for (const each of [client, second, stranger]) {
+        each.close();
+    }
+    await server.restart(between);
+    client = await server.connect();
+    await client.login();
+    second = client;
+    stranger = client;
 }
 
 const isRequested = (path: string, times = 1) =>
@@ -258,6 +280,54 @@ test.each([
     expect(stored(id)).toHaveLength(1 + expected.checks);
 });
 
+test.each([
+    { sent: ["resumeMonitor", "pauseMonitor", "resumeMonitor"], refused: 0, checks: 2 },
+    { sent: ["pauseMonitor", "resumeMonitor", "pauseMonitor"], refused: 1, checks: 1 },
+])("a change that fails does not hold up the one after it: $sent", async ({ sent, refused, checks }) => {
+    statuses["/failing"] = 500;
+    const release = hold("/hook");
+    const id = await add("/failing");
+    await isRequested("/hook");
+    // The first one waits for the alert, so the other two wait behind it.
+    const first = client.track(sent[0], id);
+    await client.settle();
+    write(
+        `CREATE TRIGGER refuse BEFORE UPDATE OF active ON monitor WHEN NEW.active = ${refused}
+         BEGIN SELECT RAISE(ABORT, 'refused by the test'); END`
+    );
+    const [failing, last] = sent.slice(1).map((event) => client.track(event, id));
+    await client.settle();
+    expect([first.length, failing.length, last.length]).toEqual([0, 0, 0]);
+    release();
+    await until(() => failing.length > 0 && last.length > 0, "every reply");
+    write("DROP TRIGGER refuse");
+    expect(first[0].envelope).toMatchObject({ args: [ok] });
+    expect(failing[0].envelope).toMatchObject({ args: [{ ok: false }] });
+    expect(last[0].envelope).toMatchObject({ args: [ok] });
+    expect(server.row("SELECT active FROM monitor WHERE id = ?", id)).toEqual({ active: 1 - refused });
+    await until(() => stored(id).length >= checks, `${checks} results`);
+});
+
+test("an alert that is slow holds up no other monitor", async () => {
+    statuses["/failing"] = 500;
+    const release = hold("/hook");
+    const failing = await add("/failing");
+    await isRequested("/hook");
+    const mark = client.mark();
+    const other = await add("/other");
+    await client.next(mark, "heartbeat", isBeat(other));
+    await add("", { type: "push", pushToken: "other" });
+    expect(await push("other")).toEqual([200, ok]);
+    const waiting = client.track("pauseMonitor", failing);
+    await client.settle();
+    expect(await client.request("pauseMonitor", other)).toMatchObject(ok);
+    expect(waiting).toEqual([]);
+    expect(client.since(mark, "heartbeat").filter(({ args }) => isBeat(failing)(args))).toEqual([]);
+    release();
+    await client.next(mark, "heartbeat", isBeat(failing));
+    await until(() => waiting.length > 0, "a reply to the pause");
+});
+
 test("the certificate and the domain are announced to every session of the account and to no other", async () => {
     const respond = server.outbound.respond;
     server.outbound.respond = (request) => {
@@ -282,7 +352,20 @@ test("the certificate and the domain are announced to every session of the accou
     await secure.stop(true);
 });
 
-// Last, because it closes the connections.
+// The last two, because they close the connections.
+test("an edit and a server start go on with the retries that a monitor has used", async () => {
+    statuses["/failing"] = 500;
+    const values = { maxretries: 2, retryInterval: 3600 };
+    const id = await add("/failing", values);
+    await until(() => stored(id).length > 0, "the first result");
+    expect(await client.request("editMonitor", payload("/failing", { ...values, id }))).toMatchObject(ok);
+    await until(() => stored(id).length > 1, "the result after the edit");
+    expect(stored(id)).toEqual([PENDING, PENDING]);
+    await restart();
+    await until(() => stored(id).length > 2, "the result after the start");
+    expect(stored(id)).toEqual([PENDING, PENDING, DOWN]);
+});
+
 test("a shutdown drops the result of a running check, and waits for an alert that is going out", async () => {
     // The server stops the monitors by ID, so it reaches the check first, before that has its answer.
     statuses["/running"] = 500;
@@ -294,11 +377,8 @@ test("a shutdown drops the result of a running check, and waits for an alert tha
     const alerting = await add("/failing");
     await isRequested("/hook");
 
-    for (const each of [client, second, stranger]) {
-        each.close();
-    }
     let isStopped = false;
-    const restarted = server.restart(() => {
+    const restarted = restart(() => {
         isStopped = true;
         expect(stored(alerting)).toEqual([DOWN]);
         expect(stored(running)).toEqual([]);
@@ -314,8 +394,4 @@ test("a shutdown drops the result of a running check, and waits for an alert tha
     releaseAlert();
     await restarted;
     expect(isStopped).toBe(true);
-    client = await server.connect();
-    await client.login();
-    second = client;
-    stranger = client;
 });
