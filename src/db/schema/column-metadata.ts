@@ -155,18 +155,15 @@ export function normalizeMonitorColumnValue(column: string, value: unknown) {
     return value;
 }
 
-export function validateColumnTypeFragment(type: unknown) {
-    if (typeof type !== "string" || type.trim() === "") {
-        throw new Error("Column type must be a non-empty string");
+/** Why this text must not become a column type in a statement, or null. */
+export function findColumnTypeProblem(type: string) {
+    if (type.trim() === "") {
+        return "Column type must be a non-empty string";
     }
-
     if (/[;]|--|\/\*/.test(type)) {
-        throw new Error("Column type contains disallowed SQL fragments");
+        return "Column type contains disallowed SQL fragments";
     }
-
-    if (!/^[A-Za-z0-9_()'"[\],\s.-]+$/.test(type)) {
-        throw new Error("Column type contains disallowed characters");
-    }
+    return /^[A-Za-z0-9_()'"[\],\s.-]+$/.test(type) ? null : "Column type contains disallowed characters";
 }
 
 export function isAllowedStoreColumn(table: string, column: string) {
@@ -176,18 +173,8 @@ export function isAllowedStoreColumn(table: string, column: string) {
 
 export { monitorPropertyColumns, monitorBooleanColumns, monitorSnakePrecedenceColumns };
 
-export function filterStoreRow<T>(table: string, row: Record<string, T>) {
+/** The first name that is no column of the table, or undefined. A table that is not mapped takes every name. */
+export function findUnknownColumn(table: string, names: Array<string>) {
     const allowed = tableColumns[table];
-    if (!allowed) {
-        return row;
-    }
-
-    const filtered: Record<string, T> = {};
-    for (const [key, value] of Object.entries(row)) {
-        if (!allowed.includes(key)) {
-            throw new Error(`Refusing to store unknown column ${table}.${key}`);
-        }
-        filtered[key] = value;
-    }
-    return filtered;
+    return allowed && names.find((name) => !allowed.includes(name));
 }

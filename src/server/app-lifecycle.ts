@@ -17,8 +17,11 @@ class ServerStartError extends Schema.TaggedError<ServerStartError>()("ServerSta
 export interface ServerPhases {
     /** Resolves when the server listens. A failure stops the process. */
     start: () => Promise<void>;
-    /** Work that follows once the server listens. A failure is reported and the server keeps running. */
-    afterStart: () => Promise<void>;
+    /**
+     * Work that follows once the server listens. A failure is reported and the server keeps running. `stopping` aborts
+     * before `stop` begins, which does not wait for this work, so nothing may be started after that.
+     */
+    afterStart: (stopping: AbortSignal) => Promise<void>;
     stop: () => Promise<void>;
     reportError: (error: unknown) => void;
 }
@@ -60,7 +63,7 @@ const reportMissingServices = <E>(error: E): Effect.Effect<never, ConfigurationE
     error instanceof DataDirectoryError ? failWithoutErrorLog(error) : Effect.fail(error);
 
 const runServer = ({ start, afterStart, stop, reportError }: ServerPhases, exitOnNextSignal: Effect.Effect<void>) => {
-    const run = (phase: () => Promise<void>, message: string) =>
+    const run = (phase: (stopping: AbortSignal) => Promise<void>, message: string) =>
         Effect.tryPromise({
             try: phase,
             catch: (cause) => new ServerStartError({ message, cause }),

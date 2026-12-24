@@ -459,3 +459,21 @@ test("the server lists games and push examples, and measures and shrinks the dat
     expect(await client.request("shrinkDatabase")).toEqual({ ok: true });
     expect(server.row("PRAGMA freelist_count")).toEqual({ freelist_count: 0 });
 });
+
+test.each([
+    ["addNotification", "deleteNotification", "notification", { name: "Hook", type: "webhook", isDefault: true }],
+    ["addDockerHost", "deleteDockerHost", "docker_host", { name: "Host", dockerType: "tcp", dockerDaemon: "tcp://d" }],
+    ["addRemoteBrowser", "deleteRemoteBrowser", "remote_browser", { name: "Browser", url: "ws://browser.test" }],
+    ["addProxy", "deleteProxy", "proxy", { protocol: "http", host: "proxy.test", port: 8080 }],
+])("%s stores only a form, not another value", async (add, remove, table, values) => {
+    const id = number(record(await client.request(add, values, null)).id);
+    const stored = server.query(`SELECT * FROM ${table}`);
+    for (const form of ["text", "", 5, 0, true, false, null, [], [values]]) {
+        for (const target of [id, null]) {
+            const reply = await client.request(add, form, target);
+            expect([form, target, reply]).toEqual([form, target, { ok: false, msg: expect.any(String) }]);
+        }
+    }
+    expect(server.query(`SELECT * FROM ${table}`)).toEqual(stored);
+    expect(await client.request(remove, id)).toEqual(deleted);
+});

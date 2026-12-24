@@ -6,6 +6,7 @@ import type { Client, Fields } from "./harness";
 import { stubCertificate } from "./outbound-stub";
 import type { OutboundRequest } from "./outbound-stub";
 import { monitorPayload } from "./payloads";
+import { RecordingProxy } from "./recording-proxy";
 
 setDefaultTimeout(60_000);
 
@@ -452,8 +453,42 @@ describe("HTTP monitors", () => {
     });
 });
 
+const answerBehindProxy = ({ url }: Request) =>
+    url.endsWith("/token")
+        ? Response.json({ access_token: "token", token_type: "Bearer" })
+        : new Response("ok", { headers: { Connection: "close" } });
+
+test.each(["http", "https"] as const)("a check through an %s proxy sends all its requests there", async (protocol) => {
+    const secure = Bun.serve({ hostname: "127.0.0.1", port: 0, tls: stubCertificate, fetch: answerBehindProxy });
+    const plain = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: answerBehindProxy });
+    const proxy = new RecordingProxy(protocol, { secure, plain });
+    const login = { auth: true, username: "user", password: "proxy-password", active: true };
+    const values = { protocol, host: "127.0.0.1", port: await proxy.listen(), ...login };
+    const { id: proxyId } = record(await client.request("addProxy", values, null));
+    server.outbound.requests.length = 0;
+
+    const { heartbeat, mark, id } = await firstBeat({
+        url: "https://behind-proxy.test/",
+        proxyId,
+        expiryNotification: true,
+        authMethod: "oauth2-cc",
+        oauth_token_url: "http://token.test/token",
+        oauth_auth_method: "client_secret_basic",
+        oauth_client_id: "id",
+        oauth_client_secret: "secret",
+    });
+    expect(heartbeat).toMatchObject({ status: UP, msg: "200 - OK" });
+    await client.next(mark, "certInfo", ([monitorID]) => monitorID === id);
+    const page = "CONNECT behind-proxy.test:443 true";
+    expect(proxy.requests).toEqual(["POST http://token.test/token true", page, page]);
+    expect(server.outbound.requests).toEqual([]);
+    proxy.stop();
+    await Promise.all([secure.stop(true), plain.stop(true)]);
+});
+
 test("a group reports the worst state of its active children", async () => {
-    const group = await add({ type: "group", name: "Group" });
+    // Its first check must end before the others, or its result is taken for one of them.
+    const { id: group } = await firstBeat({ type: "group", name: "Group" });
     await firstBeat({ type: "manual", name: "Good", manual_status: UP, parent: group });
     const states: Array<[Fields | null, number, string]> = [
         [null, UP, "All children up and running"],

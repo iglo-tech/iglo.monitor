@@ -26,6 +26,14 @@ test("an unknown strategy is named until another one is chosen", () => {
     expect(messages({})).toEqual([]);
 });
 
+test("a strategy that is no text is named too, and nothing breaks on it", () => {
+    const strategy = { 0: 114, 1: 101 };
+    expect(messages({ strategy, timeRange: null, dateRange: ["x", null] }, true)).toEqual([
+        "unreadableStrategy [object Object]",
+        "unreadableDate startDateTime x",
+    ]);
+});
+
 test("unreadable times are named only where the strategy uses them, until they are set", () => {
     expect(messages({ strategy: "recurring-weekday", timeRange: null }, true)).toEqual(["unreadableTimes"]);
     expect(messages({ strategy: "recurring-weekday", timeRange: times }, true)).toEqual([]);
