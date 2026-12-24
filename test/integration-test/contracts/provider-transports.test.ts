@@ -104,11 +104,11 @@ test("Apprise runs the program with the message, the target and the title", asyn
     };
     await sendAll("apprise", { appriseURL: "json://target.test", title: "Title; $(id)" }, takeRun);
     expect(runs).toEqual(
-        textsFor("apprise").map((text) => ["-vv", "-b", text, "json://target.test", "-t", "Title; $(id)", ""])
+        textsFor("apprise").map((text) => ["-vv", "-b", text, "-t", "Title; $(id)", "--", "json://target.test", ""])
     );
     expect(await send("apprise", { appriseURL: "json://target.test", title: "" })).toMatchObject({ ok: true });
     takeRun();
-    expect(runs.at(-1)).toEqual(["-vv", "-b", "Contract Testing", "json://target.test", ""]);
+    expect(runs.at(-1)).toEqual(["-vv", "-b", "Contract Testing", "--", "json://target.test", ""]);
     const replies = [await send("apprise", { appriseURL: "refused" }), await send("apprise", { appriseURL: "silent" })];
     expect(replies).toMatchInlineSnapshot(`
       [

@@ -73,8 +73,69 @@ describe("Apprise", () => {
     });
 
     test("a reason that repeats the target is left out", async () => {
-        fakeApprise('echo "WARNING - Cannot send to $3" >&2; exit 1');
+        // The target is the last argument.
+        fakeApprise('for last in "$@"; do :; done; echo "WARNING - Cannot send to $last" >&2; exit 1');
         expect(await failureOf(apprise())).toBe("Error: Apprise failed with exit code 1");
+    });
+
+    test("the target is passed after the end of the options", async () => {
+        const log = path.join(directory, "arguments");
+        fakeApprise(`printf '%s\\n' "$@" > '${log}'`);
+        await apprise();
+        expect(fs.readFileSync(log, "utf8").trim().split("\n").slice(-2)).toEqual([
+            "--",
+            "json://user:hunter2secret@target.test",
+        ]);
+    });
+
+    test("an error that is logged fails the delivery also with exit code 0", async () => {
+        fakeApprise('echo "ERROR - Unparseable URL"; exit 0');
+        expect(await failureOf(apprise())).toBe("Error: Apprise reported an error: ERROR - Unparseable URL");
+    });
+
+    test("an error late in a long output is noticed", async () => {
+        fakeApprise('yes "DEBUG - still busy" | head -c 30000000; echo; echo "ERROR - gave up"');
+        expect(await failureOf(apprise())).toContain("Apprise reported an error: ERROR - gave up");
+    });
+
+    test("an error late in a long line is noticed", async () => {
+        fakeApprise(String.raw`head -c 1000000 /dev/zero | tr "\0" x; echo " ERROR"`);
+        expect(await failureOf(apprise())).toBe("Error: Apprise reported an error");
+    });
+
+    test("a helper that is left after the program ends is ended", async () => {
+        fakeApprise(`sleep 60 >/dev/null 2>&1 & echo "$$ $!" > '${pids}'`);
+        expect(await apprise()).toBe("Sent Successfully.");
+        await expectNothingLeft();
+    });
+
+    test("a helper in its own session cannot hold the delivery past the time limit", async () => {
+        // The program ends only when the helper has left its group.
+        fs.rmSync(pids, { force: true });
+        fakeApprise(
+            `setsid sh -c 'echo $$ > "${pids}"; exec sleep 60' & while [ ! -s '${pids}' ]; do sleep 0.05; done`
+        );
+        setDefaults({ timeout: 2000 });
+        const startedAt = Date.now();
+        try {
+            expect(await apprise()).toBe("Sent Successfully.");
+            expect(Date.now() - startedAt).toBeLessThan(20_000);
+        } finally {
+            // Out of reach of the app, so the test ends it.
+            process.kill(Number(fs.readFileSync(pids, "utf8")), "SIGKILL");
+        }
+    }, 30_000);
+
+    test("an exit of the server ends a program that still delivers", async () => {
+        fakeApprise(HANGING());
+        fs.rmSync(pids, { force: true });
+        const server = Bun.spawn([process.execPath, path.join(import.meta.dir, "apprise-exit-process.ts"), pids], {
+            // Without `noOrphans` of `bunfig.toml`, which would end the program without the app's doing.
+            env: { ...process.env, BUN_FEATURE_FLAG_NO_ORPHANS: "0" },
+            cwd: directory,
+        });
+        expect(await server.exited).toBe(0);
+        await expectNothingLeft();
     });
 
     test("success is the exit code 0", async () => {
@@ -94,7 +155,8 @@ describe("Apprise", () => {
 
     test("the time limit ends the program and its helpers", async () => {
         fakeApprise(HANGING());
-        setDefaults({ timeout: 500 });
+        // Enough for the program to start and write its processes down, also on a busy machine.
+        setDefaults({ timeout: 4000 });
         expect(await failureOf(apprise())).toContain("Apprise did not finish in time");
         await expectNothingLeft();
     });

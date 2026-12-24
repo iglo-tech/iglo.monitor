@@ -12,11 +12,13 @@ class Apprise extends NotificationProvider {
     async send(notification, msg, monitorJSON = null, heartbeatJSON = null) {
         const okMsg = "Sent Successfully.";
 
-        const args = ["-vv", "-b", String(msg), String(notification.appriseURL)];
+        const args = ["-vv", "-b", String(msg)];
         if (notification.title) {
             args.push("-t");
             args.push(String(notification.title));
         }
+        // Nothing after `--` is read as an option.
+        args.push("--", String(notification.appriseURL));
         await runApprise(args);
         return okMsg;
     }

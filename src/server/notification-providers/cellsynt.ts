@@ -27,10 +27,10 @@ class Cellsynt extends NotificationProvider {
         try {
             let config = this.getAxiosConfigWithProxy(data);
             const resp = await httpClient.post("https://se-1.cellsynt.net/sms.php", null, config);
-            const answer = String(resp.data ?? "");
-            if (answer.startsWith("OK:")) {
+            if (typeof resp.data === "string" && resp.data.startsWith("OK:")) {
                 return okMsg;
             }
+            const answer = String(resp.data ?? "");
             throw new DeliveryError(
                 answer.includes("Error:") ? "Cellsynt reported an error" : "Cellsynt did not confirm the message",
                 answer
