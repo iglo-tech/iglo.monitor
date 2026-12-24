@@ -123,6 +123,10 @@
                 </span>
             </p>
 
+            <div v-if="monitor.unreadableSettings" class="alert alert-danger rounded-3" role="alert">
+                {{ $t("unreadableSettings", [unreadableSettingNames]) }}
+            </div>
+
             <div class="functions">
                 <div class="btn-group" role="group">
                     <button v-if="monitor.active" class="btn btn-normal" @click="pauseDialog">
@@ -470,6 +474,7 @@ import "prismjs/components/prism-css";
 import { PrismEditor } from "vue-prism-editor";
 import "vue-prism-editor/dist/prismeditor.min.css";
 import ScreenshotDialog from "@/components/ScreenshotDialog.vue";
+import { describeSettings } from "@/util/unreadable-settings";
 
 export default {
     components: {
@@ -511,6 +516,10 @@ export default {
         };
     },
     computed: {
+        unreadableSettingNames() {
+            return describeSettings(this.monitor.unreadableSettings, (key) => this.$t(key));
+        },
+
         monitor() {
             let id = this.$route.params.id;
             return this.$root.monitorList[id];
