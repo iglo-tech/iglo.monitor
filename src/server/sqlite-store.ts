@@ -6,7 +6,7 @@ import type { StoredModel } from "@/server/sqlite-model";
 import { Database as BunDatabase, SQLiteError } from "bun:sqlite";
 import type { SQLQueryBindings } from "bun:sqlite";
 import dayjs from "dayjs";
-import { filterStoreRow, isAllowedStoreColumn } from "@/db/schema/column-metadata";
+import { findUnknownColumn, isAllowedStoreColumn } from "@/db/schema/column-metadata";
 import { expectedTableColumns } from "@/db/schema/expected-schema";
 import { hydrateModelFromRow, normalizeRowForStore } from "@/server/sqlite-model-hydration";
 import type { ModelConstructor, ModelRow } from "@/server/sqlite-model-hydration";
@@ -42,7 +42,10 @@ export type StoreTransaction = SQLiteTransaction & Pick<SQLiteStore, "createMode
 /** The statements of `transact`. They run at once, on the connection that holds the transaction. */
 export interface SynchronousTransaction {
     exec(sql: string, params?: Array<unknown>): void;
+    /** A table that does not exist has no rows. */
     getAll(sql: string, params?: Array<unknown>): Array<ModelRow>;
+    /** Like `getAll`, but fails if a table does not exist. */
+    query(sql: string, params?: Array<unknown>): Array<ModelRow>;
     /** Runs the body in a savepoint, so that its writes can be undone without ending the transaction. */
     nested<Result>(body: TransactionBody<Result>): Result;
 }
@@ -241,9 +244,13 @@ class SQLiteStore {
             row[key] = value;
         }
         row = normalizeRowForStore(table, row);
-        row = filterStoreRow(table, this.#withoutExtraColumns(table, row));
+        row = this.#withoutExtraColumns(table, row);
 
         const columns = Object.keys(row);
+        const unknown = findUnknownColumn(table, columns);
+        if (unknown !== undefined) {
+            throw new Error(`Refusing to store unknown column ${table}.${unknown}`);
+        }
         if (model.id) {
             if (columns.length > 0) {
                 const assignments = columns.map((column) => `"${column}" = ?`).join(", ");
@@ -293,11 +300,15 @@ class SQLiteStore {
             .run(...(params as Array<SQLQueryBindings>));
     }
 
+    #query(sql: string, params: Array<unknown> = []) {
+        return this.#database()
+            .query<ModelRow, Array<SQLQueryBindings>>(normalizeSql(sql))
+            .all(...(params as Array<SQLQueryBindings>));
+    }
+
     #getAll(sql: string, params: Array<unknown> = []) {
         try {
-            return this.#database()
-                .query<ModelRow, Array<SQLQueryBindings>>(normalizeSql(sql))
-                .all(...(params as Array<SQLQueryBindings>));
+            return this.#query(sql, params);
         } catch (error) {
             if (isMissingTableError(error)) {
                 return [];
@@ -643,6 +654,7 @@ class SQLiteStore {
             return {
                 exec: (sql, params) => statement(sql, () => this.#exec(sql, params)),
                 getAll: (sql, params) => statement(sql, () => this.#getAll(sql, params)),
+                query: (sql, params) => statement(sql, () => this.#query(sql, params)),
                 nested: (nestedBody) => {
                     assertActive();
                     const nestedID = ++started;

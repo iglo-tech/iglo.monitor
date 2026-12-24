@@ -12,6 +12,8 @@ import { UP } from "@/constants";
 
 type OAuthAccessToken = Awaited<ReturnType<typeof getOAuthClientCredentialsToken>>;
 
+type ProxyStore = Parameters<typeof resolveCoreHttpProxy>[0];
+
 type HttpRequestOptions = {
     url?: string;
     method?: string;
@@ -80,7 +82,7 @@ type HttpMonitor = {
     handleTlsInfo(tlsInfo: unknown, providerRegistry: unknown, settings: unknown, store: unknown): Promise<void>;
 };
 
-async function assertFetchHttpTransportSupported(monitor: HttpMonitor, options: HttpRequestOptions, store: unknown) {
+async function assertFetchHttpTransportSupported(monitor: HttpMonitor, options: HttpRequestOptions, store: ProxyStore) {
     if (monitor.auth_method === "ntlm") {
         throw new CheckError("NTLM monitor authentication is not supported by the Bun fetch HTTP client");
     }
@@ -189,7 +191,7 @@ async function makeOAuthClientCredentialsRequest(
     return oAuthAccessToken;
 }
 
-async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, store: unknown, server: HttpServer) {
+async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, store: ProxyStore, server: HttpServer) {
     // Do not do any queries/high loading things before the "model.ping"
     let startTime = dayjs().valueOf();
     const deadline = startTime + monitor.timeout * 1000;
