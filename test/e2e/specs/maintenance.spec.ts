@@ -156,6 +156,34 @@ test.describe("Maintenance", () => {
         await expect(row.locator(".start-error")).toHaveText("This maintenance does not run: CronPattern: refused");
     });
 
+    test.describe("in a browser in another timezone than the maintenance", () => {
+        test.use({ timezoneId: "Europe/Warsaw" });
+
+        test("lists a window in the timezone of the maintenance", async ({ page }) => {
+            const monitorName = "Timezone target";
+            await page.goto("./dashboard");
+            await login(page);
+            await createManualMonitor(page, monitorName);
+
+            await page.goto("./add-maintenance");
+            await page.locator("#name").fill("Tokyo window");
+            await page.locator("#strategy").selectOption("cron");
+            await page.locator("#cron").fill("30 22 * * *");
+            await page.locator("#duration").fill("60");
+            await page.locator("#timezone").selectOption("Asia/Tokyo");
+            const dateRange = page.locator("input[type='datetime-local']");
+            await dateRange.first().fill("");
+            await dateRange.last().fill("");
+            await selectAffectedMonitor(page, monitorName);
+            await page.locator("#monitor-submit-btn").click();
+            await page.waitForURL("/maintenance");
+
+            const slots = page.locator(".item").filter({ hasText: "Tokyo window" }).locator(".timeslot");
+            await expect(slots.first()).toHaveText(/^\s*[\d-]+ 22:30\s*-\s*[\d-]+ 23:30\s*$/);
+            await expect(slots.last()).toHaveText(/^\s*UTC\+09:00\s+Asia\/Tokyo\s*$/);
+        });
+    });
+
     test("saves, reloads, edits, and deletes every supported strategy", async ({ page }) => {
         test.setTimeout(120_000);
         const monitorName = "Maintenance lifecycle target";
