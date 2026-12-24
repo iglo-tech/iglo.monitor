@@ -96,3 +96,36 @@ export function redactHttpErrorUrls(error: Error, keepPath: boolean): Error {
         return genericCopy(error, keepPath);
     }
 }
+
+/** An address in quotes, which can have spaces in it, or up to the next space. */
+const ADDRESS = /(?<=(["'`]))([a-z][a-z\d+.-]{0,30}):\/\/((?:\\.|[^\n\\])*?)\1|([a-z][a-z\d+.-]{0,30}):\/\/(\S*)/gi;
+const WEB_SCHEME = /^(?:https?|wss?)$/i;
+const HIDDEN_LOGIN = "[hidden]";
+const PLAIN_HOST = /^(?:\[[^\]]*\]|[^:@]*)(?::\d*)?$/;
+
+function withoutLogin(scheme: string, address: string) {
+    const end = address.search(/[/?#]/);
+    const authority = end === -1 ? address : address.slice(0, end);
+    // A page often has an "@" in its path.
+    const isInAuthority = WEB_SCHEME.test(scheme) && (authority.includes("@") || PLAIN_HOST.test(authority));
+    const at = (isInAuthority ? authority : address).lastIndexOf("@");
+    // What is cut can also have the host in it, if the login has special characters that are not encoded.
+    return at > authority.length || address.slice(0, at) === HIDDEN_LOGIN
+        ? HIDDEN_LOGIN + address.slice(at)
+        : address.slice(at + 1);
+}
+
+/** A text for the log: no address in it has a login, and no HTTP address has a query or a fragment. */
+export function redactAddresses(text: string): string {
+    if (!text.includes("://")) {
+        return text;
+    }
+    const withoutLogins = text.replaceAll(
+        ADDRESS,
+        (_match, quote: string | undefined, quotedScheme: string, quoted: string, scheme: string, address: string) =>
+            quote === undefined
+                ? `${scheme}://${withoutLogin(scheme, address)}`
+                : `${quotedScheme}://${withoutLogin(quotedScheme, quoted)}${quote}`
+    );
+    return redactHttpUrls(withoutLogins, true);
+}

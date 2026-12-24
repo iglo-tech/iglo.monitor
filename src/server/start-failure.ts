@@ -21,9 +21,7 @@ const failConfiguration = ({ message }: Error) =>
         Effect.fail(new ConfigurationError({ message }))
     );
 
-const printDetails = (error: Error) =>
-    // oxlint-disable-next-line no-console -- The JSON format prints an error as {}, see #306.
-    Effect.sync(() => console.error(error));
+const printDetails = (error: Error) => Effect.sync(() => writeAlways("server", "error", error));
 
 /** For a problem with the data directory itself, where there is no `error.log` yet. */
 export const failWithoutErrorLog = (error: DataDirectoryError) =>

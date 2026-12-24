@@ -5,6 +5,7 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { checkError } from "@/server/connection-error";
 import { DataDirectory, dataPathsIn } from "@/server/services/data-directory";
 import { ErrorLog, makeRecordError } from "@/server/services/error-log";
 import { layerLoggingWith } from "@/server/services/logging";
@@ -53,6 +54,16 @@ test("append fails when the file cannot be written, and record only mentions it"
 
     await ErrorLog.use(({ record }) => record("lost")).pipe(Effect.provide(layer), Effect.runPromise);
     expect(printed).toEqual([["", "info", "Cannot write to error.log"]]);
+});
+
+test("has no login of an address, and only our own words of a check error", async () => {
+    const error = new Error("Cannot open redis://user:pass@cache.test/1", { cause: checkError`Answer: ${"private"}` });
+    await ErrorLog.use(({ append }) => append(error)).pipe(Effect.provide(layerIn(directory)), Effect.runPromise);
+
+    const content = fs.readFileSync(path.join(directory, "error.log"), "utf8");
+    expect(content).toContain("Cannot open redis://cache.test/1");
+    expect(content).toContain("Answer: [hidden]");
+    expect(content).not.toMatch(/user:pass|private/);
 });
 
 describe("the function for the handlers of unexpected errors", () => {

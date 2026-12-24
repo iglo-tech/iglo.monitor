@@ -1,7 +1,7 @@
 /* oxlint-disable typescript/await-thenable -- Bun's types do not say that a `rejects` matcher returns a promise. */
 import { expect, spyOn, test } from "bun:test";
 import httpClient, { request } from "@/server/http-client";
-import { redactHttpErrorUrls } from "@/server/http-error-url";
+import { redactAddresses, redactHttpErrorUrls } from "@/server/http-error-url";
 
 test("keeps the transport code and redacts URLs in the message, stack and path", async () => {
     const url = "https://fixture-user:fixture-password@example.test:443/status?token=fixture-query";
@@ -145,3 +145,47 @@ test.each([
     },
     180_000
 );
+
+const redacted: Array<[string, string]> = [
+    ["postgres://user:pass@db.test:5432/app?sslmode=disable", "postgres://db.test:5432/app?sslmode=disable"],
+    ["redis://:pass@cache.test", "redis://cache.test"],
+    ["mongodb+srv://user:pass@one.test,two.test/app", "mongodb+srv://one.test,two.test/app"],
+    ["AMQP://token@queue.test,", "AMQP://queue.test,"],
+    ["wss://user:pass@socket.test/@room?id=1", "wss://socket.test/@room?id=1"],
+    ["https://user:pass@page.test/@name?key=1#part.", "https://page.test/@name."],
+    ["[postgres://user:p@ss:w@db.test]", "[postgres://db.test]"],
+    ['"postgres://user:my pass@db.test/app" is not valid', '"postgres://db.test/app" is not valid'],
+    ['{"a":"redis://u:p@one.test","b":"redis://u:p@two.test"}', '{"a":"redis://one.test","b":"redis://two.test"}'],
+    // The driver and we cannot tell where such a login ends.
+    ["postgres://user:p/a?s#s@db.test/app", "postgres://[hidden]@db.test/app"],
+];
+test.each(redacted)("a log entry has %p as %p, and it stays like that", (text, expected) => {
+    expect(redactAddresses(`Cannot open ${text}`)).toBe(`Cannot open ${expected}`);
+    expect(redactAddresses(`Cannot open ${expected}`)).toBe(`Cannot open ${expected}`);
+});
+
+test.each([
+    "Listening on:  http://127.0.0.1:3001",
+    "Connection to redis://cache.test:6379 failed, ask admin@mail.test",
+    "The proxy refused the connection (HTTP 407)",
+    "Unexpected answer: [hidden]",
+    "http://[::1]:8080/path and [malformed URL]",
+])("a log entry keeps %p", (text) => {
+    expect(redactAddresses(text)).toBe(text);
+});
+
+test.each([
+    ["letters", "a".repeat(1_000_000)],
+    ["letters before an address", `${"a".repeat(1_000_000)}://`],
+    ["schemes", "a://".repeat(250_000)],
+    ["open quotes", "\"a://'b://`c://".repeat(70_000)],
+    ["one open quote", `"a://${"b".repeat(1_000_000)}`],
+    ["backslashes", `"a://${"\\".repeat(1_000_001)}`],
+    ["@ in an address", `a://${"@".repeat(1_000_000)}`],
+    ["many logins", "postgres://u:p@h ".repeat(60_000)],
+    ["web addresses", `http://${"@/:[".repeat(250_000)}`],
+])("cleans a long hostile log entry quickly: %s", (_name, text) => {
+    const start = performance.now();
+    redactAddresses(text);
+    expect(performance.now() - start).toBeLessThan(5000);
+});
