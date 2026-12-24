@@ -1406,4 +1406,5 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     ["PushByTechulus", { success: true, responses: [] }],
     ["Splunk/minimal", { result: "failure", message: "Missing fields: message_type" }],
     ["Kook", { code: 40_100, message: "no such bot", data: [] }],
+    ["bale", { ok: false, error_code: 403, description: "no such chat" }],
 ];

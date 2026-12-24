@@ -10827,3 +10827,10 @@ exports[`the reply after a failure that the provider recognizes Kook 42 1`] = `
   "ok": false,
 }
 `;
+
+exports[`the reply after a failure that the provider recognizes bale 43 1`] = `
+{
+  "msg": "Bale did not accept the message: no such chat",
+  "ok": false,
+}
+`;
