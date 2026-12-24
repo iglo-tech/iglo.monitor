@@ -4,7 +4,7 @@
         <span role="status" class="text-muted">{{ slow ? $t("Loading...") : "" }}</span>
     </div>
     <div :aria-busy="loading">
-        <div :inert="loading" :class="{ 'opacity-50': slow }">
+        <div :inert="loading" :class="{ 'opacity-75': slow }">
             <slot />
         </div>
     </div>
