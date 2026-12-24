@@ -2748,28 +2748,28 @@ exports[`the reply to a test message PushDeer/minimal 1`] = `
 exports[`the reply to a test message PushPlus 1`] = `
 {
   "accepted": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "PushPlus did not accept the message",
+    "ok": false,
   },
   "an empty body": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "PushPlus did not accept the message",
+    "ok": false,
   },
   "an empty list": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "PushPlus did not accept the message",
+    "ok": false,
   },
   "an empty object": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "PushPlus did not accept the message",
+    "ok": false,
   },
   "an empty text": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "PushPlus did not accept the message",
+    "ok": false,
   },
   "created": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "PushPlus did not accept the message",
+    "ok": false,
   },
   "delivered": {
     "msg": "Sent Successfully.",
@@ -2780,8 +2780,8 @@ exports[`the reply to a test message PushPlus 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "PushPlus did not accept the message",
+    "ok": false,
   },
   "refused": {
     "msg": "Request failed with status code 403 (HTTP 403 Forbidden from www.pushplus.plus): refused by the service",
@@ -2973,28 +2973,28 @@ exports[`the reply to a test message SendGrid/minimal 1`] = `
 exports[`the reply to a test message ServerChan 1`] = `
 {
   "accepted": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "ServerChan did not accept the message",
+    "ok": false,
   },
   "an empty body": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "ServerChan did not accept the message",
+    "ok": false,
   },
   "an empty list": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "ServerChan did not accept the message",
+    "ok": false,
   },
   "an empty object": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "ServerChan did not accept the message",
+    "ok": false,
   },
   "an empty text": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "ServerChan did not accept the message",
+    "ok": false,
   },
   "created": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "ServerChan did not accept the message",
+    "ok": false,
   },
   "delivered": {
     "msg": "Sent Successfully.",
@@ -3005,8 +3005,8 @@ exports[`the reply to a test message ServerChan 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "ServerChan did not accept the message",
+    "ok": false,
   },
   "refused": {
     "msg": "Request failed with status code 403 (HTTP 403 Forbidden from sctapi.ftqq.com): refused by the service",
@@ -3018,28 +3018,28 @@ exports[`the reply to a test message ServerChan 1`] = `
 exports[`the reply to a test message ServerChan/v3 1`] = `
 {
   "accepted": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "ServerChan did not accept the message",
+    "ok": false,
   },
   "an empty body": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "ServerChan did not accept the message",
+    "ok": false,
   },
   "an empty list": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "ServerChan did not accept the message",
+    "ok": false,
   },
   "an empty object": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "ServerChan did not accept the message",
+    "ok": false,
   },
   "an empty text": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "ServerChan did not accept the message",
+    "ok": false,
   },
   "created": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "ServerChan did not accept the message",
+    "ok": false,
   },
   "delivered": {
     "msg": "Sent Successfully.",
@@ -3050,8 +3050,8 @@ exports[`the reply to a test message ServerChan/v3 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "ServerChan did not accept the message",
+    "ok": false,
   },
   "refused": {
     "msg": "Request failed with status code 403 (HTTP 403 Forbidden from 123.push.ft07.com): refused by the service",
@@ -4368,28 +4368,28 @@ exports[`the reply to a test message Splunk/unresolved 1`] = `
 exports[`the reply to a test message SpugPush 1`] = `
 {
   "accepted": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "SpugPush did not accept the message",
+    "ok": false,
   },
   "an empty body": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "SpugPush did not accept the message",
+    "ok": false,
   },
   "an empty list": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "SpugPush did not accept the message",
+    "ok": false,
   },
   "an empty object": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "SpugPush did not accept the message",
+    "ok": false,
   },
   "an empty text": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "SpugPush did not accept the message",
+    "ok": false,
   },
   "created": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "SpugPush did not accept the message",
+    "ok": false,
   },
   "delivered": {
     "msg": "Sent Successfully.",
@@ -4400,8 +4400,8 @@ exports[`the reply to a test message SpugPush 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "SpugPush did not accept the message",
+    "ok": false,
   },
   "refused": {
     "msg": "Request failed with status code 403 (HTTP 403 Forbidden from push.spug.cc): refused by the service",
@@ -10681,6 +10681,76 @@ exports[`the reply after a failure that the provider recognizes SMSEagle 27 1`] 
 exports[`the reply after a failure that the provider recognizes GoogleChat 28 1`] = `
 {
   "msg": "Request failed with status code 429 (HTTP 429 Too Many Requests from googlechat.test)",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes Bark/v1 29 1`] = `
+{
+  "msg": "Bark did not accept the message: no such device",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes PushByTechulus 30 1`] = `
+{
+  "msg": "Techulus Push did not accept the message: no device",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes PushByTechulus 31 1`] = `
+{
+  "msg": "Techulus Push did not accept the message",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes PushByTechulus 32 1`] = `
+{
+  "msg": "Sent Successfully.",
+  "ok": true,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes PushPlus 33 1`] = `
+{
+  "msg": "PushPlus did not accept the message: no such user",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes ServerChan 34 1`] = `
+{
+  "msg": "ServerChan did not accept the message: no such sender",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes ServerChan 35 1`] = `
+{
+  "msg": "Sent Successfully.",
+  "ok": true,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes SpugPush 36 1`] = `
+{
+  "msg": "SpugPush did not accept the message: no such template",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes gorush 37 1`] = `
+{
+  "msg": "Gorush sent the message to no device. Check its platforms.",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes gorush 38 1`] = `
+{
+  "msg": "Gorush could not send the message: Unregistered",
   "ok": false,
 }
 `;

@@ -1,5 +1,7 @@
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import type { HttpClientResponse } from "@/server/http-client";
 import { CurrentDelivery, failWith } from "@/server/notifications/delivery-failed";
 import type { DeliveryFailed } from "@/server/notifications/delivery-failed";
 import type { Message } from "@/server/notifications/message";
@@ -51,6 +53,11 @@ export function defineProvider<A, I>(
         ),
     };
 }
+
+const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+
+/** The answer of a service. The HTTP client leaves JSON as text if it has another content type. */
+export const answerOf = ({ data }: HttpClientResponse) => Option.getOrElse(parseJson(data), () => data);
 
 /** Reads the JSON object that an owner can enter as additional headers. */
 export const parseHeaders = (text: unknown) =>

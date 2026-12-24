@@ -287,8 +287,8 @@ const recorded = {
     "SendGrid/minimal": {
         config: { sendgridApiKey: "key", sendgridFromEmail: "from@mail.test", sendgridToEmail: "to@mail.test" },
     },
-    ServerChan: { config: { serverChanSendKey: "key" } },
-    "ServerChan/v3": { config: { serverChanSendKey: "sctp123tkey" } },
+    ServerChan: { config: { serverChanSendKey: "key" }, answer: json({ code: 0 }) },
+    "ServerChan/v3": { config: { serverChanSendKey: "sctp123tkey" }, answer: json({ code: 0 }) },
     SevenIO: { config: { sevenioApiKey: "key", sevenioReceiver: "100", sevenioSender: "sender" } },
     "SevenIO/minimal": { config: { sevenioApiKey: "key", sevenioReceiver: 100 } },
     SIGNL4: { config: { webhookURL: "https://signl4.test/hook" } },
@@ -1385,4 +1385,16 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     ["SMSEagle", () => Response.json([{ status: "queued" }], { status: 201 })],
     // Without a retry it does not wait.
     ["GoogleChat", () => new Response("", { status: 429 })],
+    // Version 1 of the server answers with a text.
+    ["Bark/v1", '{"code":400,"data":null,"message":"no such device","timestamp":1}'],
+    ["PushByTechulus", { success: false, message: "no device" }],
+    ["PushByTechulus", { success: true, responses: [{ success: false, message: "no token" }] }],
+    ["PushByTechulus", { success: true, responses: [{ success: false }, { success: true }] }],
+    ["PushPlus", { code: 903, msg: "no such user", data: null }],
+    ["ServerChan", { code: 40_001, message: "no such sender" }],
+    // JSON with another content type.
+    ["ServerChan", '{"code":0}'],
+    ["SpugPush", { code: 404, msg: "no such template" }],
+    ["gorush", { success: "ok", counts: 0, logs: [] }],
+    ["gorush", { success: "ok", counts: 1, logs: [{ type: "failed-push", error: "Unregistered" }] }],
 ];
