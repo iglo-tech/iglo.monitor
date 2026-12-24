@@ -2,11 +2,13 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { sessionEvents } from "./events";
 import { ContractServer, credentials, until } from "./harness";
 import type { Fields } from "./harness";
-import { listenerFailed } from "./payloads";
+import { LISTENER_FAILED } from "./payloads";
 
 /** Events whose arguments are missing or refer to nothing. */
 
 setDefaultTimeout(60_000);
+
+const listenerFailed = { type: "error", message: expect.stringContaining(LISTENER_FAILED) };
 
 const refused = (msg: unknown) => ({ ok: false, msg });
 

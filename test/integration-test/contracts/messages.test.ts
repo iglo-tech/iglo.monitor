@@ -2,11 +2,13 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import type { openEvents, sessionEvents } from "./events";
 import { ContractServer, credentials, until } from "./harness";
 import type { Client, Json } from "./harness";
-import { listenerFailed, manualMaintenance, monitorPayload } from "./payloads";
+import { LISTENER_FAILED, manualMaintenance, monitorPayload } from "./payloads";
 
 /** What each event sends and stores, whether its IDs are numbers or text, and whether the message has an ID. */
 
 setDefaultTimeout(60_000);
+
+const listenerFailed = { type: "error", message: expect.stringContaining(LISTENER_FAILED) };
 
 const done = (msg: string) => ({ ok: true, msg, msgi18n: true });
 const saved = (id: number) => ({ ...done("Saved."), id });
