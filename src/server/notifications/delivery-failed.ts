@@ -46,6 +46,18 @@ export const failWithNumber = <const B extends string, const A extends string>(
     after: A & FixedText<A>
 ) => failDelivery(new DeliveryError(`${before}${value}${after}`));
 
+/** Like `failWith`. The text is `otherwise` if the answer is left out of it, or has no text. */
+export const failWithAnswer = <const T extends string, const U extends string>(
+    text: T & FixedText<T>,
+    reply: unknown,
+    otherwise: U & FixedText<U>
+) =>
+    CurrentDelivery.use((delivery) => {
+        const error = new DeliveryError(text, reply);
+        const isLeftOut = describeDeliveryError(error, delivery).message === text;
+        return failDelivery(isLeftOut ? new DeliveryError(otherwise) : error);
+    });
+
 /** Runs a call of a library. The signal aborts when the delivery is interrupted. */
 export const tryDelivery = <A>(run: (signal: AbortSignal) => PromiseLike<A>) =>
     Effect.tryPromise(run).pipe(Effect.catch(({ cause }) => failDelivery(cause)));

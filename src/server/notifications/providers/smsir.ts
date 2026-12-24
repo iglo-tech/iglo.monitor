@@ -1,0 +1,60 @@
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Schema from "effect/Schema";
+import { OutgoingHttp } from "@/server/notifications/outgoing-http";
+import { anySetting, defineProvider } from "@/server/notifications/provider";
+
+const Settings = Schema.Struct({ smsirApiKey: anySetting, smsirNumber: Schema.String, smsirTemplate: anySetting });
+
+/** A limit of SMS.ir. */
+const MAX_MESSAGE_LENGTH = 20;
+
+/** Without spaces the text keeps more of its meaning than cut off. */
+function shorten(text: string) {
+    const short = text.length > MAX_MESSAGE_LENGTH ? text.replaceAll(/\s/g, "") : text;
+    return short.length > MAX_MESSAGE_LENGTH ? `${short.slice(0, MAX_MESSAGE_LENGTH - 1 - "...".length)}...` : short;
+}
+
+/** SMS.ir takes a 09xxxxxxxxx number without its zero. */
+function formatMobile(mobile: string) {
+    const isLocal =
+        mobile.length === 11 &&
+        mobile.startsWith("09") &&
+        // As a stored number was always read.
+        String(Number.parseInt(mobile)) === mobile.slice(1);
+    return isLocal ? mobile.slice(1) : mobile;
+}
+
+export default defineProvider(
+    "smsir",
+    Settings,
+    Effect.fnUntraced(function* (settings, { text }) {
+        const http = yield* OutgoingHttp;
+        const headers = {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "X-API-Key": String(settings.smsirApiKey),
+        };
+        // Without a radix: a stored value can be hexadecimal.
+        const templateId = Number.parseInt(String(settings.smsirTemplate));
+        const value = shorten(text);
+        // All numbers at once. The first that failed decides, after all have ended.
+        const results = yield* Effect.forEach(
+            settings.smsirNumber.split(",").map(formatMobile),
+            (mobile) =>
+                Effect.exit(
+                    http.post(
+                        "https://api.sms.ir/v1/send/verify",
+                        { mobile, templateId, parameters: [{ name: "uptkumaalert", value }] },
+                        { headers }
+                    )
+                ),
+            { concurrency: "unbounded" }
+        );
+        const failure = results.find(Exit.isFailure);
+        if (failure) {
+            return yield* Effect.failCause(failure.cause);
+        }
+        return "Sent Successfully.";
+    })
+);

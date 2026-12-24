@@ -1,0 +1,41 @@
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { DOWN, UP } from "@/constants";
+import { addressOf } from "@/server/notifications/message";
+import type { Message } from "@/server/notifications/message";
+import { OutgoingHttp } from "@/server/notifications/outgoing-http";
+import { anySetting, defineProvider } from "@/server/notifications/provider";
+
+const Settings = Schema.Struct({ sevenioReceiver: anySetting, sevenioSender: anySetting, sevenioApiKey: anySetting });
+
+/** Alerts have a text of their own. */
+function textOf({ text, monitor, heartbeat }: Message) {
+    if (!heartbeat) {
+        return text;
+    }
+    const address = addressOf(monitor);
+    const about = `Your service ${monitor?.name} ${address === "" ? "" : `(${address}) `}`;
+    const at = `at ${heartbeat.localDateTime} (${heartbeat.timezone}).`;
+    if (heartbeat.status === DOWN) {
+        return `${about}went down ${at} Error: ${heartbeat.msg}`;
+    }
+    return heartbeat.status === UP ? `${about}went back up ${at}` : text;
+}
+
+export default defineProvider(
+    "SevenIO",
+    Settings,
+    Effect.fnUntraced(function* (settings, message) {
+        const http = yield* OutgoingHttp;
+        yield* http.post(
+            "https://gateway.seven.io/api/sms",
+            {
+                to: settings.sevenioReceiver,
+                from: settings.sevenioSender || "iglo.monitor",
+                text: textOf(message),
+            },
+            { headers: { "Content-Type": "application/json", "X-API-Key": String(settings.sevenioApiKey) } }
+        );
+        return "Sent Successfully.";
+    })
+);

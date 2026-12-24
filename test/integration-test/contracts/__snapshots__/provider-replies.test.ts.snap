@@ -3243,11 +3243,11 @@ exports[`the reply to a test message SIGNL4 1`] = `
 exports[`the reply to a test message SMSEagle 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty body": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty list": {
@@ -3255,15 +3255,15 @@ exports[`the reply to a test message SMSEagle 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty text": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "delivered": {
@@ -3275,7 +3275,7 @@ exports[`the reply to a test message SMSEagle 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "refused": {
@@ -3513,11 +3513,11 @@ exports[`the reply to a test message SMSEagle/v1-voice 1`] = `
 exports[`the reply to a test message SMSEagle/v2-ring 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty body": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty list": {
@@ -3525,15 +3525,15 @@ exports[`the reply to a test message SMSEagle/v2-ring 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty text": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "delivered": {
@@ -3545,7 +3545,7 @@ exports[`the reply to a test message SMSEagle/v2-ring 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "refused": {
@@ -3558,11 +3558,11 @@ exports[`the reply to a test message SMSEagle/v2-ring 1`] = `
 exports[`the reply to a test message SMSEagle/v2-tts 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty body": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty list": {
@@ -3570,15 +3570,15 @@ exports[`the reply to a test message SMSEagle/v2-tts 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty text": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "delivered": {
@@ -3590,7 +3590,7 @@ exports[`the reply to a test message SMSEagle/v2-tts 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "refused": {
@@ -3603,11 +3603,11 @@ exports[`the reply to a test message SMSEagle/v2-tts 1`] = `
 exports[`the reply to a test message SMSEagle/v2-voice 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty body": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty list": {
@@ -3615,15 +3615,15 @@ exports[`the reply to a test message SMSEagle/v2-voice 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty text": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "delivered": {
@@ -3635,7 +3635,7 @@ exports[`the reply to a test message SMSEagle/v2-voice 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "refused": {
@@ -3963,11 +3963,11 @@ exports[`the reply to a test message SMSEagle/v1-old 1`] = `
 exports[`the reply to a test message SMSEagle/v2-old 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty body": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty list": {
@@ -3975,15 +3975,15 @@ exports[`the reply to a test message SMSEagle/v2-old 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty text": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "delivered": {
@@ -3995,7 +3995,7 @@ exports[`the reply to a test message SMSEagle/v2-old 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "refused": {
@@ -4008,11 +4008,11 @@ exports[`the reply to a test message SMSEagle/v2-old 1`] = `
 exports[`the reply to a test message SMSEagle/v2-contact 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty body": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty list": {
@@ -4020,15 +4020,15 @@ exports[`the reply to a test message SMSEagle/v2-contact 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty text": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "delivered": {
@@ -4040,7 +4040,7 @@ exports[`the reply to a test message SMSEagle/v2-contact 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "refused": {
@@ -4053,11 +4053,11 @@ exports[`the reply to a test message SMSEagle/v2-contact 1`] = `
 exports[`the reply to a test message SMSEagle/v2-voice-minimal 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty body": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty list": {
@@ -4065,15 +4065,15 @@ exports[`the reply to a test message SMSEagle/v2-voice-minimal 1`] = `
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "an empty text": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "delivered": {
@@ -4085,7 +4085,7 @@ exports[`the reply to a test message SMSEagle/v2-voice-minimal 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "<unclear error of the engine>",
+    "msg": "SMSEagle API returned an error",
     "ok": false,
   },
   "refused": {
@@ -5538,27 +5538,27 @@ exports[`the reply to a test message bale 1`] = `
 exports[`the reply to a test message clicksendsms 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "ClickSend did not confirm the message",
     "ok": false,
   },
   "an empty body": {
-    "msg": "<unclear error of the engine>",
+    "msg": "ClickSend did not confirm the message",
     "ok": false,
   },
   "an empty list": {
-    "msg": "<unclear error of the engine>",
+    "msg": "ClickSend did not confirm the message",
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "ClickSend did not confirm the message",
     "ok": false,
   },
   "an empty text": {
-    "msg": "<unclear error of the engine>",
+    "msg": "ClickSend did not confirm the message",
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "ClickSend did not confirm the message",
     "ok": false,
   },
   "delivered": {
@@ -5570,7 +5570,7 @@ exports[`the reply to a test message clicksendsms 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "<unclear error of the engine>",
+    "msg": "ClickSend did not confirm the message",
     "ok": false,
   },
   "refused": {
@@ -8156,7 +8156,7 @@ exports[`the reply to a test message octopush/v1 1`] = `
     "ok": true,
   },
   "an empty body": {
-    "msg": "<unclear error of the engine>",
+    "msg": "Octopush did not confirm the message",
     "ok": false,
   },
   "an empty list": {
@@ -8168,7 +8168,7 @@ exports[`the reply to a test message octopush/v1 1`] = `
     "ok": true,
   },
   "an empty text": {
-    "msg": "<unclear error of the engine>",
+    "msg": "Octopush did not confirm the message",
     "ok": false,
   },
   "created": {
@@ -8184,7 +8184,7 @@ exports[`the reply to a test message octopush/v1 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "<unclear error of the engine>",
+    "msg": "Octopush did not confirm the message",
     "ok": false,
   },
   "refused": {
@@ -8201,7 +8201,7 @@ exports[`the reply to a test message octopush/v1-low-cost 1`] = `
     "ok": true,
   },
   "an empty body": {
-    "msg": "<unclear error of the engine>",
+    "msg": "Octopush did not confirm the message",
     "ok": false,
   },
   "an empty list": {
@@ -8213,7 +8213,7 @@ exports[`the reply to a test message octopush/v1-low-cost 1`] = `
     "ok": true,
   },
   "an empty text": {
-    "msg": "<unclear error of the engine>",
+    "msg": "Octopush did not confirm the message",
     "ok": false,
   },
   "created": {
@@ -8229,7 +8229,7 @@ exports[`the reply to a test message octopush/v1-low-cost 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "<unclear error of the engine>",
+    "msg": "Octopush did not confirm the message",
     "ok": false,
   },
   "refused": {
@@ -8242,27 +8242,27 @@ exports[`the reply to a test message octopush/v1-low-cost 1`] = `
 exports[`the reply to a test message promosms 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PromoSMS did not confirm the message",
     "ok": false,
   },
   "an empty body": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PromoSMS did not confirm the message",
     "ok": false,
   },
   "an empty list": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PromoSMS did not confirm the message",
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PromoSMS did not confirm the message",
     "ok": false,
   },
   "an empty text": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PromoSMS did not confirm the message",
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PromoSMS did not confirm the message",
     "ok": false,
   },
   "delivered": {
@@ -8274,7 +8274,7 @@ exports[`the reply to a test message promosms 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PromoSMS did not confirm the message",
     "ok": false,
   },
   "refused": {
@@ -8287,27 +8287,27 @@ exports[`the reply to a test message promosms 1`] = `
 exports[`the reply to a test message promosms/long 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PromoSMS did not confirm the message",
     "ok": false,
   },
   "an empty body": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PromoSMS did not confirm the message",
     "ok": false,
   },
   "an empty list": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PromoSMS did not confirm the message",
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PromoSMS did not confirm the message",
     "ok": false,
   },
   "an empty text": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PromoSMS did not confirm the message",
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PromoSMS did not confirm the message",
     "ok": false,
   },
   "delivered": {
@@ -8319,7 +8319,7 @@ exports[`the reply to a test message promosms/long 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PromoSMS did not confirm the message",
     "ok": false,
   },
   "refused": {

@@ -33,6 +33,11 @@ import { httpProviders } from "@/../test/integration-test/contracts/providers";
 
 /** The last commit with the old code of every provider. */
 const OLD = "d9f6c59e";
+/** A provider that changed after that commit, before it was rewritten. */
+const OLD_BY_TYPE = new Map([["SMSEagle", "c3a62e14"]]);
+/** The old code crashed on these answers. The new code fails too, with a text of ours, after the same requests. */
+const OLD_CRASHES =
+    /(?:In|evaluating) '(?:resp\.data\.filter\(|resp\.data\.response|resp\.data\.data|"error_code" in response\.data)/;
 const RANDOM_COMBINATIONS = 400;
 
 // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The comparison sets every setting to every kind of value.
@@ -266,6 +271,7 @@ const started = performance.now();
 const totals = { cases: 0, requests: 0, delivered: 0 };
 /** Both fail before a request, with another text. That is fine if the setting could never work. */
 const refusals = new Map<string, number>();
+const crashes = new Map<string, number>();
 const differences: Array<string> = [];
 /** Values that only the new code refuses, because the schema of the settings does not have their type. */
 const describeValue = (type: string, key: string, value: unknown) =>
@@ -276,15 +282,24 @@ const wrongTypes = new Set<string>();
 const SCHEMA_REFUSAL = "Error: A setting of the notification has the wrong type";
 
 try {
-    await $`git archive ${OLD} src package.json tsconfig.json | tar -x -C ${directory}`;
-    fs.symlinkSync(path.resolve("node_modules"), path.join(directory, "node_modules"));
-    // oxlint-disable-next-line typescript/no-unsafe-assignment -- The old module has the same exports.
-    const old: {
-        NotificationProviderRegistry: new (
-            settings: ConstructorParameters<typeof NotificationProviderRegistry>[0]
-        ) => Registry;
-        sendNotification: typeof sendNotification;
-    } = await import(path.join(directory, "src/server/notification-provider-registry.ts"));
+    const loadOld = async (commit: string) => {
+        const target = path.join(directory, commit);
+        fs.mkdirSync(target);
+        await $`git archive ${commit} src package.json tsconfig.json | tar -x -C ${target}`;
+        fs.symlinkSync(path.resolve("node_modules"), path.join(target, "node_modules"));
+        // oxlint-disable-next-line typescript/no-unsafe-assignment -- The old module has the same exports.
+        const loaded: {
+            NotificationProviderRegistry: new (
+                settings: ConstructorParameters<typeof NotificationProviderRegistry>[0]
+            ) => Registry;
+            sendNotification: typeof sendNotification;
+        } = await import(path.join(target, "src/server/notification-provider-registry.ts"));
+        return loaded;
+    };
+    const old = new Map<string, Awaited<ReturnType<typeof loadOld>>>();
+    for (const commit of [OLD, ...OLD_BY_TYPE.values()]) {
+        old.set(commit, await loadOld(commit));
+    }
     const allConfigurations: Array<{ name: string; config: Settings; reply?: Reply }> = [
         ...[...httpProviders].map(([name, { config, answer: reply }]) => ({ name, config, reply })),
         ...otherConfigurations.map(([name, config]) => ({ name, config })),
@@ -318,18 +333,21 @@ try {
                 )
             )
         );
-        const codes: Array<{ registry: Registry; send: typeof sendNotification }> = [
-            { registry: new old.NotificationProviderRegistry(settings), send: old.sendNotification },
-            {
-                registry: new NotificationProviderRegistry(settings, undefined, runtime),
-                send: sendNotification,
-            },
-        ];
+        const newCode = {
+            registry: new NotificationProviderRegistry(settings, undefined, runtime),
+            send: sendNotification,
+        };
+        const codes = new Map(
+            [...old].map(([commit, code]) => [
+                commit,
+                [{ registry: new code.NotificationProviderRegistry(settings), send: code.sendNotification }, newCode],
+            ])
+        );
 
         /** `changed` names the only setting that is not as configured. */
         const compare = async (type: string, config: Settings, message: Message, changed?: string) => {
             const results: Array<{ outcome: { reply: unknown } | { error: string }; requests: Array<unknown> }> = [];
-            for (const { registry, send } of codes) {
+            for (const { registry, send } of codes.get(OLD_BY_TYPE.get(type) ?? OLD) ?? []) {
                 sent = [];
                 const { text, monitor: m, heartbeat: h } = structuredClone(message);
                 const outcome = await send(registry, { type, ...structuredClone(config) }, text, m, h).then(
@@ -356,6 +374,16 @@ try {
             ) {
                 const change = `${type}: ${before.outcome.error} -> ${after.outcome.error}`;
                 refusals.set(change, (refusals.get(change) ?? 0) + 1);
+                return;
+            }
+            if (
+                "error" in before.outcome &&
+                "error" in after.outcome &&
+                OLD_CRASHES.test(before.outcome.error) &&
+                Bun.deepEquals(before.requests, after.requests, true)
+            ) {
+                const change = `${type}: ${before.outcome.error} -> ${after.outcome.error}`;
+                crashes.set(change, (crashes.get(change) ?? 0) + 1);
                 return;
             }
             if (isRefusedBySchema) {
@@ -426,6 +454,9 @@ for (const difference of differences.slice(0, 10)) {
 }
 for (const [change, count] of refusals) {
     print(`Refused with another text, ${count} times: ${change}`);
+}
+for (const [change, count] of crashes) {
+    print(`Another text for a crash of the old code, ${count} times: ${change}`);
 }
 for (const value of refusedValues) {
     print(`Only the new code refuses ${value}`);
