@@ -47,11 +47,17 @@ const testStore = Effect.acquireRelease(
         })
 );
 
+/** JSON has no Infinity, but a number that is too large is read as one. */
+const toStored = (value: KeepPeriod) =>
+    JSON.stringify(value, (_key, item: unknown) => (item === Infinity ? "too large" : item)).replaceAll(
+        '"too large"',
+        "1e999"
+    );
+
 /** Runs the job at NOW against a real database and reports what it left behind. */
 const runJob = (options: { keepPeriod: KeepPeriod; important?: boolean; oldRows?: number; failOn?: string }) =>
     Effect.gen(function* () {
         const { store } = yield* testStore;
-        const settings = new Map<string, KeepPeriod>([["keepDataPeriodDays", options.keepPeriod]]);
         let resets = 0;
 
         yield* Effect.promise(async () => {
@@ -85,18 +91,23 @@ const runJob = (options: { keepPeriod: KeepPeriod; important?: boolean; oldRows?
             options.failOn !== undefined && operation.includes(options.failOn)
                 ? Promise.reject(new Error("disk I/O error"))
                 : null;
+        const sqlite = Sqlite.layerFromStore({
+            exec: (sql, params) => failing(sql) ?? store.exec(sql, params),
+            getAll: (sql, params) => failing(sql) ?? store.getAll(sql, params),
+            transact: (body, signal) => store.transact(body, signal),
+        });
         const services = Layer.mergeAll(
-            Sqlite.layerFromStore({
-                exec: (sql, params) => failing(sql) ?? store.exec(sql, params),
-                getAll: (sql, params) => store.getAll(sql, params),
-                transact: (body, signal) => store.transact(body, signal),
-            }),
-            SettingsStore.layerFromSettings({
-                get: async (key) => (await failing("read setting")) ?? settings.get(key),
-                set: async (key, value) => void settings.set(key, value),
-            }),
+            sqlite,
+            SettingsStore.layer.pipe(Layer.provide(sqlite)),
             HeartbeatCache.layerFromDataPlane({ reset: () => resets++ })
         );
+
+        if (options.keepPeriod !== undefined) {
+            const value = toStored(options.keepPeriod);
+            yield* Effect.promise(() =>
+                store.exec("INSERT INTO setting (key, value) VALUES ('keepDataPeriodDays', ?)", [value])
+            );
+        }
 
         yield* TestClock.setTime(NOW);
         const result = yield* DataRetention.use((retention) => retention.clearOldData).pipe(
@@ -106,13 +117,16 @@ const runJob = (options: { keepPeriod: KeepPeriod; important?: boolean; oldRows?
 
         const heartbeats = yield* Effect.promise(() => heartbeatAges(1));
         const stoppedMonitorAges = yield* Effect.promise(() => heartbeatAges(2));
+        const keepPeriod: unknown = yield* Effect.promise(() =>
+            store.getCell("SELECT value FROM setting WHERE key = 'keepDataPeriodDays'")
+        );
         const days = yield* Effect.promise(() => store.getAll("SELECT timestamp FROM stat_daily ORDER BY id"));
         return {
             result,
             heartbeats,
             stoppedMonitorAges,
             dailyStats: decodeDays(days).map((row) => (NOW / 1000 - row.timestamp) / DAY_SECONDS),
-            keepPeriod: settings.get("keepDataPeriodDays"),
+            keepPeriod: JSON.parse(String(keepPeriod)),
             resets,
         };
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise);
@@ -215,7 +229,7 @@ describe("DataRetention.clearOldData", () => {
 
     test.each([
         ["important = 0", "SqliteError"],
-        ["read setting", "SettingsError"],
+        ["FROM setting", "SettingsError"],
     ])("a failure in %p fails the job with %s", async (failOn, tag) => {
         const outcome = await runJob({ keepPeriod: 30, failOn });
 

@@ -1,14 +1,14 @@
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { describe, expect, test } from "bun:test";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
-import { Settings } from "@/server/settings";
+import { makeSettings } from "@/../test/settings";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 
 const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
 const server = {
     store,
-    settings: new Settings(store),
+    settings: makeSettings(store),
     config: defaultAppConfig,
     dataPaths: unusedDataPaths,
     getUserAgent: () => "registry types test",

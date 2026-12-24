@@ -14,7 +14,7 @@ import Maintenance from "@/server/model/maintenance";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
-import { Settings } from "@/server/settings";
+import { makeSettings } from "@/../test/settings";
 import { maintenanceSocketHandler } from "@/server/socket-handlers/maintenance-socket-handler";
 
 dayjs.extend(utc);
@@ -29,7 +29,7 @@ describe("maintenance validation and timer lifecycle", () => {
 
     beforeEach(() => {
         runtimeStore = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-        runtimeSettings = new Settings(runtimeStore);
+        runtimeSettings = makeSettings(runtimeStore);
         runtimeServer = new IgloMonitorServer(runtimeStore, runtimeSettings, defaultAppConfig, unusedDataPaths);
         originals = {
             begin: runtimeStore.begin,
@@ -49,7 +49,7 @@ describe("maintenance validation and timer lifecycle", () => {
         runtimeServer.sendMaintenanceList = originals.sendMaintenanceList;
         runtimeServer.sendMaintenanceListByUserID = originals.sendMaintenanceListByUserID;
         runtimeServer.getTimezone = originals.getTimezone;
-        runtimeSettings.stopCacheCleaner();
+        await runtimeSettings.dispose();
         await runtimeStore.close();
     });
 

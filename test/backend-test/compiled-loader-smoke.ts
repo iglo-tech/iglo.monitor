@@ -6,13 +6,13 @@ import { createCloudflaredRuntime } from "@/server/socket-handlers/cloudflared-s
 import { getWebpushVapidPublicKey } from "@/server/webpush-vapid";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
-import { Settings } from "@/server/settings";
+import { makeSettings } from "@/../test/settings";
 
 const settings = { get: async () => null };
 const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
 const server = {
     store,
-    settings: new Settings(store),
+    settings: makeSettings(store),
     config: defaultAppConfig,
     dataPaths: unusedDataPaths,
     getUserAgent: () => "iglo.monitor compiled loader smoke",

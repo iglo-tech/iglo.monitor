@@ -5,6 +5,7 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import type { SQLiteStoreContract, SynchronousTransaction } from "@/server/sqlite-store";
+import { log } from "@/server/logger";
 import { errorMessage } from "@/server/services/error-message";
 
 export class SqliteError extends Schema.TaggedError<SqliteError>()("SqliteError", {
@@ -17,7 +18,12 @@ export const toSqliteError = (cause: unknown) => new SqliteError({ message: erro
 type Store = Pick<SQLiteStoreContract, "exec" | "getAll" | "transact">;
 
 /** The transaction that the current fiber runs in, with the store it belongs to. */
-const CurrentTransaction = Context.Reference<{ store: Store; transaction: SynchronousTransaction } | null>(
+interface RunningTransaction {
+    store: Store;
+    transaction: SynchronousTransaction;
+    afterCommit: Array<() => void>;
+}
+const CurrentTransaction = Context.Reference<RunningTransaction | null>(
     "iglo.monitor/services/Sqlite/CurrentTransaction",
     { defaultValue: () => null }
 );
@@ -37,6 +43,14 @@ const runWithoutWaiting = <A, E, R>(effect: Effect.Effect<A, E, R>, context: Con
     );
 };
 
+function runAfterCommit(callback: () => void) {
+    try {
+        callback();
+    } catch (error) {
+        log.error("sqlite", `The work after a commit failed: ${errorMessage(error)}`);
+    }
+}
+
 /** Access to `kuma.db`. A row that does not match its schema is a defect, so name only columns that the database guarantees. */
 export class Sqlite extends Context.Service<
     Sqlite,
@@ -52,6 +66,17 @@ export class Sqlite extends Context.Service<
          * transaction it becomes a part of that one. The effect must not wait for anything else (docs/effect.md).
          */
         transaction<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E | SqliteError, R>;
+        /**
+         * Runs the callback in one step with the commit of the whole transaction, so no other code sees the new rows
+         * before it. It does not run if the writes are undone, and runs at once outside a transaction. Its failure is
+         * only logged, because the writes stay.
+         *
+         * Two limits, for the next service that uses it: callbacks run in the order they were added, so one added before
+         * a nested save still reads what that save has yet to drop from its cache; and a thrown value that cannot be
+         * turned into text breaks the logging of the failure.
+         */
+        afterCommit(callback: () => void): Effect.Effect<void>;
+        readonly inTransaction: Effect.Effect<boolean>;
     }
 >()("iglo.monitor/services/Sqlite") {
     /** Interop with the Promise-based store until #115 replaces it. */
@@ -85,20 +110,41 @@ export class Sqlite extends Context.Service<
                 ).pipe(Effect.flatMap((rows) => Effect.orDie(Schema.decodeUnknownEffect(Schema.Array(row))(rows)))),
             transaction: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
                 Effect.flatMap(Effect.context<R>(), (context) => {
+                    const afterCommit: RunningTransaction["afterCommit"] = [];
                     const body = (transaction: SynchronousTransaction) => {
                         const exit = runWithoutWaiting(
-                            Effect.provideService(effect, CurrentTransaction, { store, transaction }),
+                            Effect.provideService(effect, CurrentTransaction, { store, transaction, afterCommit }),
                             context
                         );
-                        return { commit: Exit.isSuccess(exit), result: exit };
+                        return {
+                            commit: Exit.isSuccess(exit),
+                            result: exit,
+                            afterCommit: () => afterCommit.forEach(runAfterCommit),
+                        };
                     };
-                    return Effect.flatten(
-                        run(
-                            (transaction) => transaction.nested(body),
-                            (signal) => store.transact(body, signal)
-                        )
+                    // Inside another transaction, the callbacks wait for the commit of that one.
+                    return Effect.tap(
+                        Effect.flatten(
+                            run(
+                                (transaction) => transaction.nested(body),
+                                (signal) => store.transact(body, signal)
+                            )
+                        ),
+                        () =>
+                            Effect.map(CurrentTransaction, (outer) => {
+                                outer?.afterCommit.push(...afterCommit);
+                            })
                     );
                 }),
+            afterCommit: (callback) =>
+                Effect.map(CurrentTransaction, (current) => {
+                    if (current === null) {
+                        runAfterCommit(callback);
+                    } else {
+                        current.afterCommit.push(callback);
+                    }
+                }),
+            inTransaction: Effect.map(CurrentTransaction, (current) => current !== null),
         });
     };
 }
