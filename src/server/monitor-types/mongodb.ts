@@ -4,6 +4,7 @@ import { CheckError, checkError } from "@/server/connection-error";
 import { parseJsonSetting } from "@/server/json-setting";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
+import type { Document, MongoClientOptions } from "mongodb";
 import { MongoClient } from "mongodb";
 import { evaluateJsonata } from "@/server/json-query";
 
@@ -51,10 +52,31 @@ const SWITCHES = [
     "serializeFunctions",
 ];
 
+// The driver reads these only when it connects, and then its errors repeat the value.
+const REPEATED_OPTIONS = [
+    "proxyHost",
+    "tlsCAFile",
+    "tlsCRLFile",
+    "tlsCertificateKeyFile",
+    "localAddress",
+    "localPort",
+    "secureProtocol",
+    "minDHSize",
+    "checkServerIdentity",
+    "keepAliveInitialDelay",
+    "connectionType",
+];
+// Some errors repeat only the start of a longer value.
+const REPEATED_LENGTH = 20;
+
+function readOptions(connectionString: unknown) {
+    const query = new URLSearchParams(String(connectionString).split("?").slice(1).join("?"));
+    return Array.from(query, ([name, value]) => ({ name: name.toLowerCase(), value }));
+}
+
 /** Names from these lists, so that no part of the connection string is repeated. */
 function describeRefusal(connectionString: unknown, reason: string) {
-    const query = new URLSearchParams(String(connectionString).split("?").slice(1).join("?"));
-    const values = new Map(Array.from(query, ([name, value]) => [name.toLowerCase(), value]));
+    const values = new Map(readOptions(connectionString).map(({ name, value }) => [name, value]));
     if (reason.includes("unsupported options")) {
         const removed = REMOVED_OPTIONS.filter((name) => values.has(name.toLowerCase()));
         return removed.length > 0
@@ -71,7 +93,7 @@ function describeRefusal(connectionString: unknown, reason: string) {
 }
 
 /** The driver repeats parts of a connection string that it cannot read, so its error is replaced. */
-function createClient(connectionString, options) {
+function createClient(connectionString: string, options: MongoClientOptions): MongoClient {
     try {
         return new MongoClient(connectionString, options);
     } catch (error) {
@@ -81,6 +103,69 @@ function createClient(connectionString, options) {
                 "or mongodb+srv:// without a port, with supported options only. " +
                 "Special characters in the user name and password must be percent-encoded.";
         throw new CheckError(`The connection string is not valid. ${reason}`);
+    }
+}
+
+/** The option that keeps the driver from connecting, if its error repeats the value. */
+function findRepeatedOption(connectionString: unknown, reason: string) {
+    const text = reason.toLowerCase();
+    const options = readOptions(connectionString).filter(({ value }) => value !== "");
+    return REPEATED_OPTIONS.find((known) =>
+        options.some(
+            ({ name, value }) =>
+                name === known.toLowerCase() &&
+                (text.includes(value.slice(0, REPEATED_LENGTH).toLowerCase()) || text.includes(`"options.${name}"`))
+        )
+    );
+}
+
+/** The code of the system, such as ENOENT. The driver wraps an error of the network up to two times. */
+function systemCode(error: unknown): string | undefined {
+    let current = error;
+    for (let depth = 0; depth < 3 && current instanceof Error; depth++) {
+        if ("code" in current && typeof current.code === "string" && /^E[A-Z_]+$/.test(current.code)) {
+            return current.code;
+        }
+        current = current.cause;
+    }
+    return undefined;
+}
+
+async function connect(client: MongoClient, connectionString: unknown) {
+    try {
+        await client.connect();
+    } catch (error) {
+        const option = findRepeatedOption(connectionString, String(error?.message));
+        if (option === undefined) {
+            throw error;
+        }
+        const code = systemCode(error);
+        throw new CheckError(
+            `Cannot connect with the option ${option} of the connection string${code === undefined ? "" : ` (${code})`}`
+        );
+    }
+}
+
+/**
+ * The driver has no time limit for a single command. The limit of the server is not enough, because its answer can come
+ * too late or never.
+ */
+async function runCommand(client: MongoClient, command: Document, timeout: number) {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), timeout);
+    try {
+        return await client.db().command({ ...command, maxTimeMS: timeout }, { signal: abort.signal });
+    } catch (error) {
+        if (abort.signal.aborted) {
+            // Not a part of the public types. Without it, close() tells the server that the session has ended, and a
+            // silent server keeps it waiting for a multiple of the timeout.
+            const { topology }: { topology?: { close: () => void } } = client;
+            topology?.close();
+            throw new CheckError("MongoDB monitor timed out");
+        }
+        throw error;
+    } finally {
+        clearTimeout(timer);
     }
 }
 
@@ -94,6 +179,9 @@ class MongodbMonitorType extends MonitorType {
         let command = { ping: 1 };
         if (monitor.databaseQuery) {
             command = parseJsonSetting(monitor.databaseQuery);
+            if (typeof command !== "object" || command === null || Array.isArray(command)) {
+                throw new CheckError('The command must be a JSON object, such as {"ping": 1}');
+            }
         }
 
         let result = await this.runMongodbCommand(
@@ -143,12 +231,12 @@ class MongodbMonitorType extends MonitorType {
             socketTimeoutMS: timeout,
         });
         try {
-            await client.connect();
+            await connect(client, connectionString);
             const remaining = deadline - Date.now();
             if (remaining <= 0) {
                 throw new CheckError("MongoDB monitor timed out");
             }
-            return await client.db().command({ ...command, maxTimeMS: remaining }, { socketTimeoutMS: remaining });
+            return await runCommand(client, command, remaining);
         } finally {
             await client.close();
         }

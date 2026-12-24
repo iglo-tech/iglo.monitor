@@ -58,10 +58,34 @@ function encodeReply(requestID: number, isQuery: boolean, reply: BSON.Document) 
     return Buffer.concat([header, body]);
 }
 
-/** A server that answers every command of a monitor with `reply`. `wireVersion` tells its version: 8 is 4.2, 9 is 4.4. */
-async function startServer({ reply = { ok: 1 }, wireVersion = 21 }: { reply?: BSON.Document; wireVersion?: number }) {
+type ServerOptions = {
+    reply?: BSON.Document;
+    /** 8 is MongoDB 4.2, 9 is 4.4. */
+    wireVersion?: number;
+    helloDelay?: number;
+    /** `Infinity` never answers a command. */
+    replyDelay?: number;
+    /** Answers nothing any more, on any connection, once a command has arrived. */
+    freezes?: boolean;
+};
+
+/** A server that answers every command of a monitor with `reply`. */
+async function startServer({
+    reply = { ok: 1 },
+    wireVersion = 21,
+    helloDelay = 0,
+    replyDelay = 0,
+    freezes = false,
+}: ServerOptions = {}) {
     const commands: Array<BSON.Document> = [];
-    const hello = { ok: 1, isWritablePrimary: true, minWireVersion: 0, maxWireVersion: wireVersion };
+    const hello = {
+        ok: 1,
+        isWritablePrimary: true,
+        minWireVersion: 0,
+        maxWireVersion: wireVersion,
+        // Without sessions, the driver has nothing to end when it closes.
+        logicalSessionTimeoutMinutes: 30,
+    };
     const port = await listen((socket) => {
         let pending = Buffer.alloc(0);
         socket.on("data", (chunk) => {
@@ -74,14 +98,21 @@ async function startServer({ reply = { ok: 1 }, wireVersion = 21 }: { reply?: BS
                 if (!isHello) {
                     commands.push(command);
                 }
-                socket.write(encodeReply(message.readInt32LE(4), isQuery, isHello ? hello : reply));
+                const answer = encodeReply(message.readInt32LE(4), isQuery, isHello ? hello : reply);
+                const isFrozen = freezes && commands.length > 0;
+                const delay = isFrozen ? Infinity : isHello ? helloDelay : replyDelay;
+                if (delay === 0) {
+                    socket.write(answer);
+                } else if (delay < Infinity) {
+                    setTimeout(() => socket.destroyed || socket.write(answer), delay);
+                }
             }
         });
     });
     return { port, commands };
 }
 
-type Settings = { databaseQuery?: string; jsonPath?: string; expectedValue?: string };
+type Settings = { timeout?: number; databaseQuery?: string; jsonPath?: string; expectedValue?: string };
 
 async function check(connectionString: string, values: Settings = {}) {
     const heartbeat = { status: 0, msg: "" };
@@ -104,7 +135,7 @@ async function failure(...args: Parameters<typeof check>) {
 
 describe("MongodbMonitorType with a fake server", () => {
     test("sends a ping to the database of the connection string, with the rest of the timeout as its limit", async () => {
-        const { port, commands } = await startServer({});
+        const { port, commands } = await startServer();
         expect(await check(`mongodb://127.0.0.1:${port}/shop`)).toEqual({
             status: UP,
             msg: "Command executed successfully",
@@ -163,8 +194,68 @@ describe("MongodbMonitorType with a fake server", () => {
         expect(message).not.toMatch(/s3cret|useNewUrlParser/);
     });
 
+    test.each([
+        ["keepAliveInitialDelay", "s3cretValue"],
+        ["localAddress", "s3cretValue"],
+        ["localPort", "s3cretValue-that-is-longer-than-what-an-error-repeats"],
+        ["proxyHost", "S3cretValue.invalid"],
+        ["tls=true&tlsCAFile", "/missing/s3cretValue.pem"],
+        ["tls=true&tlsCRLFile", "/missing/s3cretValue.pem"],
+        ["tls=true&tlsCertificateKeyFile", "/missing/s3cretValue.pem"],
+        ["tls=true&secureProtocol", "s3cretValue"],
+    ])("names the option that keeps it from connecting, but not its value: %s", async (option, value) => {
+        const { port } = await startServer();
+        const message = await failure(`mongodb://127.0.0.1:${port}/shop?${option}=${value}`, { timeout: 1 });
+        expect(message).toContain(
+            `Cannot connect with the option ${option.split("&").at(-1)} of the connection string`
+        );
+        expect(message).not.toMatch(/s3cret|missing/i);
+    });
+
+    test("shows why a proxy cannot be reached", async () => {
+        const message = await failure("mongodb://db.invalid/shop?proxyHost=127.0.0.1&proxyPort=1", { timeout: 1 });
+        expect(message).toContain("option proxyHost of the connection string (ECONNREFUSED)");
+    });
+
+    test("counts the time to connect as a part of the timeout", async () => {
+        // The answer arrives within the timeout after the command was sent, but not after the check started.
+        const { port } = await startServer({ helloDelay: 600, replyDelay: 1650 });
+        expect(await failure(`mongodb://127.0.0.1:${port}/shop`, { timeout: 2 })).toContain(
+            "MongoDB monitor timed out"
+        );
+    });
+
+    test.each([
+        ["never answers the command", { replyDelay: Infinity }],
+        ["is slow to log in and never answers the command", { helloDelay: 900, replyDelay: Infinity }],
+        ["freezes", { freezes: true }],
+        ["is slow to log in and freezes", { helloDelay: 900, freezes: true }],
+    ])(
+        "ends in time and disconnects if the server %s",
+        async (_case, options) => {
+            const { port, commands } = await startServer(options);
+            const start = performance.now();
+            expect(await failure(`mongodb://127.0.0.1:${port}/shop`, { timeout: 3 })).toContain(
+                "MongoDB monitor timed out"
+            );
+            // Longer if the time to log in does not count (4.8 s), or if the close waits for a frozen server.
+            expect(performance.now() - start).toBeWithin(2900, 4500);
+            expect(commands[0]).toMatchObject({ ping: 1 });
+            const deadline = Date.now() + 3000;
+            while (sockets.size > 0 && Date.now() < deadline) {
+                await Bun.sleep(20);
+            }
+            expect(sockets.size).toBe(0);
+        },
+        15_000
+    );
+
+    test.each(["5", "null", "[]", '"ping"'])("needs an object as its command, not %s", async (databaseQuery) => {
+        expect(await failure("mongodb://127.0.0.1:1/shop", { databaseQuery })).toContain("must be a JSON object");
+    });
+
     test("connects through a SOCKS proxy", async () => {
-        const { port, commands } = await startServer({});
+        const { port, commands } = await startServer();
         const proxy = await listen((socket) => {
             socket.once("data", () => {
                 socket.write(Buffer.from([5, 0]));
