@@ -81,7 +81,8 @@ beforeEach(async () => {
         },
         run,
         run,
-        run
+        run,
+        async () => {}
     );
 });
 
