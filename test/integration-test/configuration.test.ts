@@ -27,8 +27,6 @@ const unset = {
     IGLO_MONITOR_SSL_KEY: undefined,
     IGLO_MONITOR_SSL_CERT: undefined,
     IGLO_MONITOR_SSL_KEY_PASSPHRASE: undefined,
-    IGLO_MONITOR_HIDE_LOG: undefined,
-    IGLO_MONITOR_LOG_FORMAT: undefined,
     IGLO_MONITOR_WS_ORIGIN_CHECK: undefined,
     IGLO_MONITOR_IS_CONTAINER: undefined,
     IGLO_MONITOR_CLOUDFLARED_TOKEN: undefined,
