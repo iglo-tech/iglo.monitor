@@ -5,7 +5,13 @@ import { parseJsonSetting } from "@/server/json-setting";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import type { Document, MongoClientOptions } from "mongodb";
-import { MongoClient } from "mongodb";
+import {
+    MongoClient,
+    MongoCompatibilityError,
+    MongoNetworkError,
+    MongoServerError,
+    MongoServerSelectionError,
+} from "mongodb";
 import { evaluateJsonata } from "@/server/json-query";
 
 // Version 4 of the driver accepted these options, most of them without an effect.
@@ -24,72 +30,31 @@ const REMOVED_OPTIONS = [
     "loggerLevel",
     "promiseLibrary",
 ];
-// Version 4 of the driver also accepted values such as 1, 0, yes and no here.
-const SWITCHES = [
-    "directConnection",
-    "loadBalanced",
-    "retryReads",
-    "retryWrites",
-    "tls",
-    "ssl",
-    "tlsInsecure",
-    "tlsAllowInvalidCertificates",
-    "tlsAllowInvalidHostnames",
-    "journal",
-    "j",
-    "fsync",
-    "bsonRegExp",
-    "checkKeys",
-    "enableUtf8Validation",
-    "forceServerObjectId",
-    "ignoreUndefined",
-    "monitorCommands",
-    "noDelay",
-    "promoteBuffers",
-    "promoteLongs",
-    "promoteValues",
-    "raw",
-    "serializeFunctions",
-];
+// The driver has its own names for these switches.
+const SWITCH_NAMES = new Map([
+    ["tls/ssl", "tls or ssl"],
+    ["writeConcern", "journal, j or fsync"],
+    ["rejectUnauthorized", "tlsAllowInvalidCertificates"],
+    ["checkServerIdentity", "tlsAllowInvalidHostnames"],
+]);
 
-// The driver reads these only when it connects, and then its errors repeat the value.
-const REPEATED_OPTIONS = [
-    "proxyHost",
-    "tlsCAFile",
-    "tlsCRLFile",
-    "tlsCertificateKeyFile",
-    "localAddress",
-    "localPort",
-    "secureProtocol",
-    "minDHSize",
-    "checkServerIdentity",
-    "keepAliveInitialDelay",
-    "connectionType",
-];
-// Some errors repeat only the start of a longer value.
-const REPEATED_LENGTH = 20;
-
-function readOptions(connectionString: unknown) {
-    const query = new URLSearchParams(String(connectionString).split("?").slice(1).join("?"));
-    return Array.from(query, ([name, value]) => ({ name: name.toLowerCase(), value }));
-}
-
-/** Names from these lists, so that no part of the connection string is repeated. */
-function describeRefusal(connectionString: unknown, reason: string) {
-    const values = new Map(readOptions(connectionString).map(({ name, value }) => [name, value]));
+/** The names come from the lists above or from the driver, so that no part of the connection string is repeated. */
+function describeRefusal(connectionString: string, reason: string) {
     if (reason.includes("unsupported options")) {
-        const removed = REMOVED_OPTIONS.filter((name) => values.has(name.toLowerCase()));
+        const removed = REMOVED_OPTIONS.filter((name) => new RegExp(`[?&]${name}=`, "i").test(connectionString));
         return removed.length > 0
             ? `The MongoDB driver no longer supports these options: ${removed.join(", ")}`
             : undefined;
     }
-    if (reason.endsWith('must be either "true" or "false"')) {
-        const switches = SWITCHES.filter((name) => !/^(true|false)$/.test(values.get(name.toLowerCase()) ?? "true"));
-        return switches.length > 0 ? `These options must be true or false: ${switches.join(", ")}` : undefined;
-    }
-    // The driver refuses unknown options first, so this is the name of one that it knows.
+    // The driver refuses unknown options first, so these are names that it knows.
     const [, repeated] = /^URI option "(\w+)" cannot appear more than once/.exec(reason) ?? [];
-    return repeated === undefined ? undefined : `This option appears more than once: ${repeated}`;
+    if (repeated !== undefined) {
+        return `This option appears more than once: ${repeated}`;
+    }
+    const [, notSwitch] = /^([\w/]+) must be either "true" or "false"$/.exec(reason) ?? [];
+    return notSwitch === undefined
+        ? undefined
+        : `This option must be true or false: ${SWITCH_NAMES.get(notSwitch) ?? notSwitch}`;
 }
 
 /** The driver repeats parts of a connection string that it cannot read, so its error is replaced. */
@@ -106,24 +71,22 @@ function createClient(connectionString: string, options: MongoClientOptions): Mo
     }
 }
 
-/** The option that keeps the driver from connecting, if its error repeats the value. */
-function findRepeatedOption(connectionString: unknown, reason: string) {
-    const text = reason.toLowerCase();
-    const options = readOptions(connectionString).filter(({ value }) => value !== "");
-    return REPEATED_OPTIONS.find((known) =>
-        options.some(
-            ({ name, value }) =>
-                name === known.toLowerCase() &&
-                (text.includes(value.slice(0, REPEATED_LENGTH).toLowerCase()) || text.includes(`"options.${name}"`))
-        )
+/** Errors about the server or the network. The text of any other error can repeat a value of the connection string. */
+function isAboutServer(error: unknown) {
+    return (
+        error instanceof MongoNetworkError ||
+        error instanceof MongoServerError ||
+        error instanceof MongoCompatibilityError ||
+        // A lookup of mongodb+srv://
+        (error instanceof Error && "syscall" in error && String(error.syscall).startsWith("query"))
     );
 }
 
-/** The code of the system, such as ENOENT. The driver wraps an error of the network up to two times. */
-function systemCode(error: unknown): string | undefined {
+/** The code of an error, such as ENOENT. The driver wraps an error in one of its own. */
+function codeOf(error: unknown): string | undefined {
     let current = error;
-    for (let depth = 0; depth < 3 && current instanceof Error; depth++) {
-        if ("code" in current && typeof current.code === "string" && /^E[A-Z_]+$/.test(current.code)) {
+    for (let depth = 0; depth < 2 && current instanceof Error; depth++) {
+        if ("code" in current && typeof current.code === "string" && /^[A-Z][A-Z_]+$/.test(current.code)) {
             return current.code;
         }
         current = current.cause;
@@ -131,18 +94,26 @@ function systemCode(error: unknown): string | undefined {
     return undefined;
 }
 
-async function connect(client: MongoClient, connectionString: unknown) {
+async function connect(client: MongoClient) {
     try {
         await client.connect();
     } catch (error) {
-        const option = findRepeatedOption(connectionString, String(error?.message));
-        if (option === undefined) {
+        const cause: unknown = error instanceof MongoServerSelectionError ? (error.cause ?? error) : error;
+        const code = codeOf(cause);
+        // An error of the network with a code repeats these two.
+        const { proxyHost, servername } = client.options;
+        const isOwnAddress = code === undefined || (proxyHost === undefined && servername === undefined);
+        if (cause instanceof MongoServerSelectionError || (isAboutServer(cause) && isOwnAddress)) {
             throw error;
         }
-        const code = systemCode(error);
-        throw new CheckError(
-            `Cannot connect with the option ${option} of the connection string${code === undefined ? "" : ` (${code})`}`
-        );
+        const suffix = code === undefined ? "" : ` (${code})`;
+        if (cause instanceof MongoNetworkError && proxyHost !== undefined) {
+            throw new CheckError(`Cannot connect through the proxy of the connection string${suffix}`);
+        }
+        // The runtime writes this name.
+        const [, name] = /^The "options\.(\w+)" property must be /.exec(String(error?.message)) ?? [];
+        const options = name === undefined ? "options" : `option ${name}`;
+        throw new CheckError(`Cannot connect with the ${options} of the connection string${suffix}`);
     }
 }
 
@@ -231,7 +202,7 @@ class MongodbMonitorType extends MonitorType {
             socketTimeoutMS: timeout,
         });
         try {
-            await connect(client, connectionString);
+            await connect(client);
             const remaining = deadline - Date.now();
             if (remaining <= 0) {
                 throw new CheckError("MongoDB monitor timed out");

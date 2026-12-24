@@ -176,9 +176,10 @@ describe("MongodbMonitorType with a fake server", () => {
         ],
         ["KEEPALIVE=true&s3cretName=s3cret", "no longer supports these options: keepAlive"],
         ["sslValidate=false", "no longer supports these options: sslValidate"],
-        ["retryWrites=1&tls=false", "These options must be true or false: retryWrites"],
-        ["j=s3cret", "These options must be true or false: j"],
-        ["ssl=yes&directConnection=true", "These options must be true or false: ssl"],
+        ["retryWrites=1&tls=false", "This option must be true or false: retryWrites"],
+        ["j=s3cret", "This option must be true or false: journal, j or fsync"],
+        ["ssl=yes&directConnection=true", "This option must be true or false: tls or ssl"],
+        ["tlsAllowInvalidCertificates=1", "This option must be true or false: tlsAllowInvalidCertificates"],
         ["w=1&w=s3cret", "This option appears more than once: w"],
         ["s3cretName=1", "with supported options only"],
         ["s3cretName=1&s3cretName=2", "with supported options only"],
@@ -195,26 +196,29 @@ describe("MongodbMonitorType with a fake server", () => {
     });
 
     test.each([
-        ["keepAliveInitialDelay", "s3cretValue"],
-        ["localAddress", "s3cretValue"],
-        ["localPort", "s3cretValue-that-is-longer-than-what-an-error-repeats"],
-        ["proxyHost", "S3cretValue.invalid"],
-        ["tls=true&tlsCAFile", "/missing/s3cretValue.pem"],
-        ["tls=true&tlsCRLFile", "/missing/s3cretValue.pem"],
-        ["tls=true&tlsCertificateKeyFile", "/missing/s3cretValue.pem"],
-        ["tls=true&secureProtocol", "s3cretValue"],
-    ])("names the option that keeps it from connecting, but not its value: %s", async (option, value) => {
+        ["keepAliveInitialDelay=s3cret", "the option keepAliveInitialDelay of the connection string"],
+        ["localPort=s3cret-that-is-longer-than-what-an-error-repeats", "the option localPort of the connection string"],
+        ["localAddress=s3cret", "the options of the connection string (ERR_INVALID_IP_ADDRESS)"],
+        ["tls=true&tlsCAFile=/missing/s3cret.pem", "the options of the connection string (ENOENT)"],
+        ["tls=true&tlsCAFile=/missing/s3cret.pem#s3cret", "the options of the connection string (ENOENT)"],
+        ["tls=true&tlsCAFile=/missing/s3cret.pem \t", "the options of the connection string (ENOENT)"],
+        ["tls=true&TLSCAFILE=/missing/s3%63ret.pem", "the options of the connection string (ENOENT)"],
+        ["tls=true&tlsCertificateKeyFile=/missing/s3cret.pem", "the options of the connection string (ENOENT)"],
+        ["tls=true&secureProtocol=s3cret", "the options of the connection string (ERR_TLS_INVALID_PROTOCOL_METHOD)"],
+        ["proxyHost=s3cret.invalid", "Cannot connect through the proxy of the connection string ("],
+    ])("shows no value of an option that keeps it from connecting: %s", async (query, reason) => {
         const { port } = await startServer();
-        const message = await failure(`mongodb://127.0.0.1:${port}/shop?${option}=${value}`, { timeout: 1 });
-        expect(message).toContain(
-            `Cannot connect with the option ${option.split("&").at(-1)} of the connection string`
-        );
+        const message = await failure(`mongodb://127.0.0.1:${port}/shop?${query}`, { timeout: 1 });
+        expect(message).toContain(reason);
         expect(message).not.toMatch(/s3cret|missing/i);
     });
 
-    test("shows why a proxy cannot be reached", async () => {
-        const message = await failure("mongodb://db.invalid/shop?proxyHost=127.0.0.1&proxyPort=1", { timeout: 1 });
-        expect(message).toContain("option proxyHost of the connection string (ECONNREFUSED)");
+    test.each([
+        ["", "connect ECONNREFUSED 127.0.0.1:1"],
+        ["localAddress=127.0.0.1", "connect ECONNREFUSED 127.0.0.1:1"],
+        ["proxyHost=127.0.0.1&proxyPort=1", "Cannot connect through the proxy of the connection string (ECONNREFUSED)"],
+    ])("shows why the server or the proxy cannot be reached: %s", async (query, reason) => {
+        expect(await failure(`mongodb://127.0.0.1:1/shop?${query}`, { timeout: 1 })).toContain(reason);
     });
 
     test("counts the time to connect as a part of the timeout", async () => {
