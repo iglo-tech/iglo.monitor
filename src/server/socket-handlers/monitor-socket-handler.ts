@@ -12,7 +12,7 @@ import { checkLogin } from "@/server/socket-auth";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { Settings } from "@/server/settings";
 import type { StoredModel } from "@/server/sqlite-model";
-import type { SQLiteStore } from "@/server/sqlite-store";
+import type { SQLiteStore, StoreTransaction } from "@/server/sqlite-store";
 import { usesDockerTls } from "@/util/docker-url";
 
 type MonitorSocket = {
@@ -32,6 +32,9 @@ type MonitorPayload = Record<string, unknown> & {
 };
 
 type MonitorAction = (userID: number | null, monitorID: number) => Promise<void>;
+
+/** The store or a transaction. */
+type Reader = Pick<SQLiteStore, "getCell">;
 
 const HTTP_URL_MONITOR_TYPES = new Set(["http", "keyword", "json-query"]);
 
@@ -57,14 +60,14 @@ function validateMonitorUrl(monitor: MonitorPayload): void {
  * Whether the account may use a row. A missing row counts as one of another account: that account could create it
  * before the monitor is saved. IDs are never used again, so the answer stays true for a row that exists.
  */
-async function canUse(store: SQLiteStore, table: OwnedTable, id: unknown, userID: number | null) {
+async function canUse(store: Reader, table: OwnedTable, id: unknown, userID: number | null) {
     const exists = await store.getCell(`SELECT 1 FROM "${table}" WHERE id = ?`, [id]);
     return userID !== null && exists !== null && !(await belongsToOtherAccount(store, table, id, userID));
 }
 
 /** Refuses a monitor that would use something missing or of another account. An edited monitor has an ID. */
 async function checkReferences(
-    store: SQLiteStore,
+    store: Reader,
     monitor: MonitorPayload,
     userID: number | null,
     monitorID: number | null
@@ -108,7 +111,7 @@ async function clearUnusedIgnoreTls(store: SQLiteStore, monitor: MonitorPayload)
 }
 
 /** Old databases may link a monitor to a deleted notification. Such a monitor can still be saved. */
-async function hasDeadLink(store: SQLiteStore, monitorID: number | null, notificationID: number) {
+async function hasDeadLink(store: Reader, monitorID: number | null, notificationID: number) {
     const link = await store.getCell(
         `SELECT 1 FROM monitor_notification WHERE monitor_id = ? AND notification_id = ?
          AND notification_id NOT IN (SELECT id FROM notification)`,
@@ -140,7 +143,7 @@ async function checkMonitorOwner(store: SQLiteStore, monitorID: number, userID: 
  * @returns {Promise<void>}
  */
 async function updateMonitorNotification(
-    store: SQLiteStore,
+    store: StoreTransaction,
     monitorID: number,
     notificationIDList: Record<string, unknown> | undefined
 ) {
@@ -234,9 +237,12 @@ export function monitorSocketHandler(
 
             model.validate();
 
-            await saveMonitor(store, model, monitor.parent);
-
-            await updateMonitorNotification(store, model.id, notificationIDList);
+            await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
+                // Again, because something may be gone since the first check.
+                await checkReferences(transaction, { ...monitor, notificationIDList }, userID, null);
+                await transaction.saveModel(model);
+                await updateMonitorNotification(transaction, model.id, notificationIDList);
+            });
 
             await server.sendUpdateMonitorIntoList({ userID }, model.id);
 
@@ -407,13 +413,15 @@ export function monitorSocketHandler(
 
                 model.validate();
 
-                await saveMonitor(store, model, monitor.parent);
-
-                if (removeGroupChildren) {
-                    await Monitor.unlinkAllChildren(store, monitorID);
-                }
-
-                await updateMonitorNotification(store, model.id, monitor.notificationIDList);
+                await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
+                    // Again, because something may be gone since the first check.
+                    await checkReferences(transaction, monitor, userID, monitorID);
+                    await transaction.saveModel(model);
+                    if (removeGroupChildren) {
+                        await Monitor.unlinkAllChildren(transaction, monitorID);
+                    }
+                    await updateMonitorNotification(transaction, model.id, monitor.notificationIDList);
+                });
 
                 if (await Monitor.isActive(model.id, model.active, store)) {
                     await startMonitorInternal(userID, model.id);

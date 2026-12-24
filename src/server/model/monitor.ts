@@ -1757,7 +1757,7 @@ class Monitor extends SQLiteModel {
     }
 
     /**
-     * Gets monitor notification of multiple monitor
+     * Gets monitor notification of multiple monitor, without links of old databases to deleted notifications
      * @param {Array} monitorIDs IDs of monitor to get
      * @returns {Promise<LooseObject<any>>} object
      */
@@ -1766,6 +1766,7 @@ class Monitor extends SQLiteModel {
             `
             SELECT monitor_notification.monitor_id, monitor_notification.notification_id
             FROM monitor_notification
+            JOIN notification ON notification.id = monitor_notification.notification_id
             WHERE monitor_notification.monitor_id IN (${monitorIDs.map(() => "?").join(",")})
         `,
             monitorIDs

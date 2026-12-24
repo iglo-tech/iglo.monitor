@@ -41,7 +41,7 @@ export type SQLiteTransaction = Pick<SQLiteStoreContract, "exec" | "getAll" | "g
     rollback(): Promise<void>;
 };
 
-type StoreTransaction = SQLiteTransaction & Pick<SQLiteStore, "createModel" | "saveModel" | "deleteModel">;
+export type StoreTransaction = SQLiteTransaction & Pick<SQLiteStore, "createModel" | "saveModel" | "deleteModel">;
 
 /** The statements of `transact`. They run at once, on the connection that holds the transaction. */
 export interface SynchronousTransaction {
