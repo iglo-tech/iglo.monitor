@@ -133,6 +133,45 @@ test.describe("Maintenance", () => {
         expect(consoleErrors).toEqual([]);
     });
 
+    test("shows why a maintenance does not run", async ({ page }) => {
+        const monitorName = "Start error target";
+        await page.goto("./dashboard");
+        await login(page);
+        await createManualMonitor(page, monitorName);
+        await page.goto("./add-maintenance");
+        await page.locator("#name").fill("Refused pattern");
+        // Without a schedule the row looks the same at any time, and no start or end sends a new list, which would
+        // replace the reason that this test puts into the page.
+        await page.locator("#strategy").selectOption("manual");
+        await selectAffectedMonitor(page, monitorName);
+        await page.locator("#monitor-submit-btn").click();
+        await page.waitForURL("/maintenance");
+
+        const row = page.locator(".item").filter({ hasText: "Refused pattern" });
+        await expect(row).toBeVisible();
+        await expect(row.locator(".start-error")).toHaveCount(0);
+        // The server only refuses a pattern that is stored already, so the page gets the reason here.
+        await page.evaluate(() => {
+            const { appStore } = window.app._vnode.component.proxy;
+            Object.values(appStore.maintenanceList)[0].startError = "CronPattern: refused";
+        });
+        await expect(row.locator(".start-error")).toHaveText("This maintenance does not run: CronPattern: refused");
+
+        await page.setViewportSize({ width: 390, height: 844 });
+        // The page switches to the phone layout only after it has handled the resize.
+        await expect(page.locator(".bottom-nav")).toBeVisible();
+        await page.evaluate(() => {
+            const { appStore } = window.app._vnode.component.proxy;
+            Object.values(appStore.maintenanceList)[0].startError = `CronPattern: ${"1,".repeat(100)}5L`;
+        });
+        await expect(row.locator(".start-error")).toContainText("1,5L");
+        const [scrollWidth, clientWidth] = await page.evaluate(() => {
+            const { scrollWidth: content, clientWidth: visible } = document.documentElement;
+            return [content, visible];
+        });
+        expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+    });
+
     test.describe("in a browser in another timezone than the maintenance", () => {
         test.use({ timezoneId: "Europe/Warsaw" });
 
@@ -162,7 +201,6 @@ test.describe("Maintenance", () => {
     });
 
     test("saves, reloads, edits, and deletes every supported strategy", async ({ page }) => {
-        test.setTimeout(120_000);
         const monitorName = "Maintenance lifecycle target";
         await page.goto("./dashboard");
         await login(page);

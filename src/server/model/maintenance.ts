@@ -5,7 +5,7 @@ import { parseTimeObject, parseTimeFromTimeObject } from "@/util/time";
 import { log } from "@/server/logger";
 import { SQL_DATETIME_FORMAT } from "@/constants";
 import dayjs from "dayjs";
-import Cron from "croner";
+import { Cron } from "croner";
 
 class Maintenance extends SQLiteModel {
     constructor() {
@@ -56,13 +56,19 @@ class Maintenance extends SQLiteModel {
             status: await this.getStatus(server),
         };
 
+        if (this.modelMeta.startError) {
+            obj.startError = this.modelMeta.startError;
+        }
+
         if (this.strategy === "manual") {
             // Do nothing, no timeslots
         } else if (this.strategy === "single") {
-            obj.timeslotList.push({
-                startDate: this.start_date,
-                endDate: this.end_date,
-            });
+            if (!this.getDateError()) {
+                obj.timeslotList.push({
+                    startDate: this.start_date,
+                    endDate: this.end_date,
+                });
+            }
         } else {
             // Should be cron or recurring here
             if (this.modelMeta.job) {
@@ -142,8 +148,8 @@ class Maintenance extends SQLiteModel {
         let end = dayjs(endJob.nextRun(start.toDate()));
         endJob.stop();
 
-        // Croner skips to the next day when a clock change moves the start past the end, or when the host and this
-        // timezone both skip the hour of the end. A clock change alone moves the end by two hours at most.
+        // Croner skips to the next day when a clock change moves the start past the end. A clock change alone moves the
+        // end by two hours at most.
         // An old row can have equal start and end times, which means a whole day.
         const duration = this.calcDuration();
         if (duration > 0 && end.diff(start, "second") > duration + 2 * 3600) {
@@ -154,6 +160,22 @@ class Maintenance extends SQLiteModel {
             startDate: start.toISOString(),
             endDate: end.toISOString(),
         };
+    }
+
+    /**
+     * Find a date that this maintenance needs and nobody can read. New dates are checked before they are stored, but a
+     * row can also be imported or changed by hand.
+     * @returns {string|null} What is wrong, or null
+     */
+    getDateError() {
+        const isReadable = (value) => (value ? dayjs.utc(value).isValid() : this.strategy !== "single");
+        if (this.strategy === "manual") {
+            return null;
+        }
+        if (!isReadable(this.start_date)) {
+            return "Invalid start date";
+        }
+        return isReadable(this.end_date) ? null : "Invalid end date";
     }
 
     /**
@@ -402,7 +424,7 @@ class Maintenance extends SQLiteModel {
      * @returns {void}
      */
     static validateCron(cron) {
-        let job = new Cron(cron, () => {});
+        let job = new Cron(cron, { sloppyRanges: true }, () => {});
         job.stop();
     }
 
@@ -433,6 +455,16 @@ class Maintenance extends SQLiteModel {
         }
         const generation = this.modelMeta.generation;
 
+        const dateError = this.getDateError();
+        if (dateError) {
+            this.modelMeta.startError = dateError;
+            log.error("maintenance", `Maintenance id: ${this.id} does not run: ${dateError}`);
+            if (throwError) {
+                throw new Error(dateError);
+            }
+            return false;
+        }
+
         if (this.end_date && dayjs().isAfter(dayjs.tz(this.end_date, await this.getTimezone(server)))) {
             return false;
         }
@@ -456,6 +488,7 @@ class Maintenance extends SQLiteModel {
             const timezone = await this.getTimezone(server);
             const now = dayjs();
             const start = dayjs.tz(this.start_date, timezone);
+            const end = dayjs.tz(this.end_date, timezone);
             const notify = async () => {
                 if (!this.active || this.modelMeta.generation !== generation) {
                     return;
@@ -464,7 +497,7 @@ class Maintenance extends SQLiteModel {
             };
 
             if (now.isBefore(start)) {
-                this.modelMeta.job = new Cron(this.start_date, { timezone }, async () => {
+                this.modelMeta.job = new Cron(start.toISOString(), { timezone: "UTC" }, async () => {
                     if (!this.active || this.modelMeta.generation !== generation) {
                         return;
                     }
@@ -473,7 +506,7 @@ class Maintenance extends SQLiteModel {
                     await notify();
                 });
             }
-            this.modelMeta.endJob = new Cron(this.end_date, { timezone }, async () => {
+            this.modelMeta.endJob = new Cron(end.toISOString(), { timezone: "UTC" }, async () => {
                 if (!this.active || this.modelMeta.generation !== generation) {
                     return;
                 }
@@ -563,6 +596,8 @@ class Maintenance extends SQLiteModel {
                         this.cron,
                         {
                             timezone: await this.getTimezone(server),
+                            // Stored patterns such as "5/15 * * * *" were valid before Croner 10.
+                            sloppyRanges: true,
                         },
                         startEvent
                     );
@@ -578,6 +613,7 @@ class Maintenance extends SQLiteModel {
                 }
             } catch (e) {
                 this.stop();
+                this.modelMeta.startError = e.message;
                 log.error("maintenance", "Error in maintenance id: " + this.id);
                 log.error("maintenance", "Cron: " + this.cron);
                 log.error("maintenance", e);
@@ -675,6 +711,7 @@ class Maintenance extends SQLiteModel {
             delete this.modelMeta.durationTimeout;
         }
         delete this.modelMeta.status;
+        delete this.modelMeta.startError;
     }
 
     /**
@@ -721,6 +758,11 @@ class Maintenance extends SQLiteModel {
 
         if (this.strategy === "manual") {
             return "under-maintenance";
+        }
+
+        // It must not silence alerts at a time that nobody chose.
+        if (this.getDateError()) {
+            return "unknown";
         }
 
         // Check if the maintenance is started

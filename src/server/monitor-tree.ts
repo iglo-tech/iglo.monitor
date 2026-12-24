@@ -1,6 +1,4 @@
-import type { SQLiteTransaction } from "@/server/sqlite-store";
-import type { SQLiteModel } from "@/server/sqlite-model";
-import type { SQLiteStore } from "@/server/sqlite-store";
+import type { SQLiteStore, SQLiteTransaction, StoreTransaction } from "@/server/sqlite-store";
 
 /**
  * SQL for the IDs of a monitor and every group above it. A stored loop ends it, because UNION drops repeated rows.
@@ -17,13 +15,18 @@ export const lineage = (start: string) => `(
 
 /**
  * Saves a monitor with the parent that the client sent. The check and the save are one transaction, so that two edits
- * at once cannot complete a loop.
+ * at once cannot complete a loop. `save` must use only the transaction, which holds the write lock.
  */
-export async function saveMonitor(store: SQLiteStore, model: SQLiteModel, parent: unknown) {
+export async function saveMonitor(
+    store: SQLiteStore,
+    monitorID: unknown,
+    parent: unknown,
+    save: (transaction: StoreTransaction) => Promise<void>
+) {
     const transaction = await store.begin();
     try {
-        await checkParent(transaction, model.id, parent);
-        await transaction.saveModel(model);
+        await checkParent(transaction, monitorID, parent);
+        await save(transaction);
         await transaction.commit();
     } catch (error) {
         await transaction.rollback();

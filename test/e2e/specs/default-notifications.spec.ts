@@ -1,8 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 
-import { login, restoreSqliteSnapshot } from "../util-test";
+import { login, openAddFormInApp, restoreSqliteSnapshot, openFromDetails } from "../util-test";
 import { dataDir } from "../../../config/playwright.config";
 
 const defaultName = "Default alerts";
@@ -38,6 +38,26 @@ function storedNotifications(monitorName: string): string[] {
     return JSON.parse(result.stdout) as string[];
 }
 
+/** Changes rows the way an old version may have left them, without foreign key checks. */
+function changeDatabase(sql: string) {
+    const script = [
+        'import { Database } from "bun:sqlite";',
+        "const db = new Database(process.argv[1]);",
+        'db.run("PRAGMA foreign_keys = OFF");',
+        "db.run(process.argv[2]);",
+        "db.close();",
+    ].join(" ");
+    const result = spawnSync("bun", ["-e", script, path.join(dataDir, "kuma.db"), sql], { encoding: "utf8" });
+    expect(result.status, result.stderr).toBe(0);
+}
+
+async function deleteOpenNotification(page: Page) {
+    const modal = page.locator(".modal.show").filter({ has: page.locator("#notification-type") });
+    await modal.getByRole("button", { name: "Delete" }).click();
+    await page.locator(".modal.show").filter({ hasText: "Are you sure" }).getByRole("button", { name: "Yes" }).click();
+    await expect(modal).toBeHidden();
+}
+
 async function fillManualMonitor(page: Page, name: string) {
     await page.getByTestId("monitor-type-select").selectOption("manual");
     await page.getByTestId("friendly-name-input").fill(name);
@@ -49,13 +69,9 @@ async function save(page: Page) {
 }
 
 const routes: Record<string, (page: Page) => Promise<unknown>> = {
-    "in-app navigation": async (page) => {
-        await page.getByRole("link", { name: "Dashboard" }).first().click();
-        await page.getByRole("link", { name: "Add New Monitor" }).click();
-    },
+    "in-app navigation": openAddFormInApp,
     reload: async (page) => {
-        await page.getByRole("link", { name: "Dashboard" }).first().click();
-        await page.getByRole("link", { name: "Add New Monitor" }).click();
+        await openAddFormInApp(page);
         await page.reload();
     },
     "direct URL": (page) => page.goto("./add"),
@@ -107,7 +123,7 @@ test.describe("Default notifications on new monitors", () => {
         await save(page);
         expect(storedNotifications("none")).toEqual([]);
 
-        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        await openFromDetails(page, "Edit");
         await expect(page.getByLabel(defaultName)).not.toBeChecked();
         await expect(page.getByLabel(optionalName)).not.toBeChecked();
     });
@@ -120,7 +136,7 @@ test.describe("Default notifications on new monitors", () => {
         await save(page);
         const details = page.url();
 
-        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        await openFromDetails(page, "Edit");
         await expect(page.getByLabel(optionalName)).toBeChecked();
         await expect(page.getByLabel(defaultName)).not.toBeChecked();
         await page.getByTestId("save-button").click();
@@ -128,7 +144,7 @@ test.describe("Default notifications on new monitors", () => {
         expect(storedNotifications("source")).toEqual([optionalName]);
 
         await page.goto(details);
-        await page.getByRole("link", { name: "Clone" }).click();
+        await openFromDetails(page, "Clone");
         await expect(page.getByLabel(optionalName)).toBeChecked();
         await expect(page.getByLabel(defaultName)).not.toBeChecked();
         await page.getByTestId("friendly-name-input").fill("cloned");
@@ -138,5 +154,165 @@ test.describe("Default notifications on new monitors", () => {
         await page.goto("./settings/notifications");
         await addNotification(page, "Applied alerts", "Apply on all existing monitors");
         expect(storedNotifications("source")).toEqual(["Applied alerts", optionalName]);
+    });
+
+    test("saves a new monitor whose selected notification is deleted in another tab", async ({ page, context }) => {
+        await page.goto("./add");
+        await expect(page.getByLabel(defaultName)).toBeChecked();
+        await page.getByLabel(optionalName).check();
+        await fillManualMonitor(page, "deleted elsewhere");
+
+        const otherTab = await context.newPage();
+        await otherTab.goto("./settings/notifications");
+        await otherTab
+            .locator(".notification-list li")
+            .filter({ hasText: defaultName })
+            .getByText("Edit", { exact: true })
+            .click();
+        await deleteOpenNotification(otherTab);
+
+        await expect(page.getByLabel(defaultName)).toHaveCount(0);
+        await save(page);
+        expect(storedNotifications("deleted elsewhere")).toEqual([optionalName]);
+    });
+
+    test("saves an edited monitor whose notification is deleted in the dialog of the form", async ({ page }) => {
+        await page.goto("./add");
+        await page.getByLabel(optionalName).check();
+        await fillManualMonitor(page, "deleted here");
+        await save(page);
+        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        const choice = page.locator(".form-switch", { hasText: defaultName });
+        await expect(choice.getByRole("checkbox")).toBeChecked();
+        await choice.getByRole("link", { name: "Edit" }).click();
+        await deleteOpenNotification(page);
+        await expect(choice).toHaveCount(0);
+
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+        expect(storedNotifications("deleted here")).toEqual([optionalName]);
+    });
+
+    test("clones a monitor of an old database that has a link to a deleted notification", async ({ page }) => {
+        await page.goto("./add");
+        await fillManualMonitor(page, "old");
+        await save(page);
+        changeDatabase(
+            "INSERT INTO monitor_notification (monitor_id, notification_id) SELECT id, 999 FROM monitor WHERE name = 'old'"
+        );
+        await page.getByRole("link", { name: "Clone" }).click();
+        await expect(page.getByLabel(defaultName)).toBeChecked();
+        await page.getByTestId("friendly-name-input").fill("cloned");
+        await save(page);
+        expect(storedNotifications("cloned")).toEqual([defaultName]);
+    });
+
+    test("keeps a notification without an owner on edit and clone, although the form does not show it", async ({
+        page,
+    }) => {
+        await page.goto("./add");
+        await fillManualMonitor(page, "source");
+        await save(page);
+        const details = page.url();
+        changeDatabase(`UPDATE notification SET user_id = NULL WHERE name = '${defaultName}'`);
+
+        await page.goto(details);
+        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        await expect(page.getByLabel(optionalName)).toBeVisible();
+        await expect(page.getByLabel(defaultName)).toHaveCount(0);
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+        expect(storedNotifications("source")).toEqual([defaultName]);
+
+        await page.goto(details);
+        await page.getByRole("link", { name: "Clone" }).click();
+        await expect(page.getByTestId("friendly-name-input")).toHaveValue(/source/);
+        await page.getByTestId("friendly-name-input").fill("cloned");
+        await save(page);
+        expect(storedNotifications("cloned")).toEqual([defaultName]);
+    });
+
+    test("keeps the notifications if a reconnect brings another list, and then none", async ({ page }) => {
+        await page.goto("./add");
+        await page.getByLabel(optionalName).check();
+        await fillManualMonitor(page, "reconnected");
+        await save(page);
+
+        const names = [defaultName, optionalName];
+        const connections: Array<WebSocketRoute> = [];
+        await page.routeWebSocket(/./, (socket) => {
+            const connection = connections.push(socket);
+            const server = socket.connectToServer();
+            server.onMessage((data) => {
+                const isList = String(data).includes('"event":"notificationList"');
+                if (isList && connection === 2) {
+                    socket.send(JSON.stringify({ ...JSON.parse(String(data)), args: [[]] }));
+                } else if (!isList || connection === 1) {
+                    socket.send(data);
+                }
+            });
+        });
+        await page.goto(page.url().replace("dashboard", "edit"));
+        for (const name of names) {
+            await expect(page.getByLabel(name)).toBeChecked();
+        }
+
+        await connections[0].close();
+        await expect(page.getByLabel(optionalName)).toHaveCount(0);
+        await connections[1].close();
+        await expect.poll(() => connections.length).toBe(3);
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+        expect(storedNotifications("reconnected")).toEqual(names);
+    });
+
+    test("keeps a notification that was applied to all monitors when one is dragged into a group", async ({ page }) => {
+        await page.goto("./add");
+        await fillManualMonitor(page, "dragged");
+        await save(page);
+        await page.goto("./add");
+        await page.getByTestId("monitor-type-select").selectOption("group");
+        await page.getByTestId("friendly-name-input").fill("target group");
+        await save(page);
+        await page.goto("./settings/notifications");
+        await addNotification(page, "Applied alerts", "Apply on all existing monitors");
+
+        const list = page.getByTestId("monitor-list");
+        await list.getByText("dragged").dragTo(list.getByText("target group"));
+        await expect(list.getByText("dragged")).toBeHidden();
+        await expect(page.getByText("Saved.", { exact: true }).last()).toBeVisible();
+        expect(storedNotifications("dragged")).toEqual(["Applied alerts", defaultName]);
+    });
+
+    test("keeps a notification that was applied to all monitors while the form was open", async ({ page, context }) => {
+        await page.goto("./add");
+        await fillManualMonitor(page, "open form");
+        await save(page);
+        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        await expect(page.getByLabel(defaultName)).toBeChecked();
+        await page.getByLabel(defaultName).uncheck();
+        await page.getByLabel(optionalName).check();
+        await page.getByLabel(optionalName).uncheck();
+
+        const otherTab = await context.newPage();
+        await otherTab.goto("./settings/notifications");
+        await addNotification(otherTab, "Applied alerts", "Apply on all existing monitors");
+        await otherTab
+            .locator(".notification-list li")
+            .filter({ hasText: optionalName })
+            .getByText("Edit", { exact: true })
+            .click();
+        const modal = otherTab.locator(".modal.show");
+        await modal.locator(".form-check").filter({ hasText: "Apply on all" }).getByRole("checkbox").check();
+        await modal.getByRole("button", { name: "Save" }).click();
+        await expect(modal).toBeHidden();
+        expect(storedNotifications("open form")).toEqual(["Applied alerts", defaultName, optionalName]);
+
+        await expect(page.getByLabel("Applied alerts")).toBeChecked();
+        await expect(page.getByLabel(defaultName)).not.toBeChecked();
+        await expect(page.getByLabel(optionalName)).not.toBeChecked();
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+        expect(storedNotifications("open form")).toEqual(["Applied alerts"]);
     });
 });

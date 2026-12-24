@@ -8,7 +8,9 @@ import os from "node:os";
 import path from "node:path";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { createBunFetchHandler, restoreSqliteSnapshot, takeSqliteSnapshot } from "@/server/bun-http-server";
-import Database from "@/server/database";
+import * as Effect from "effect/Effect";
+import { KumaDatabase } from "@/server/services/kuma-database";
+import { makeDatabaseConnection } from "@/server/services/database-connection";
 import { makeMaintenanceGate } from "../maintenance-gate";
 import { scheduleBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { incrementalVacuum } from "@/server/jobs/incremental-vacuum";
@@ -74,6 +76,25 @@ function readMarker(filePath) {
     } finally {
         db.close();
     }
+}
+
+/** The connection as the runtime of the server owns it, over a store that the test watches. */
+function connectionTo(store, dataPaths) {
+    const connection = makeDatabaseConnection({
+        store,
+        sqlitePath: dataPaths.sqlitePath,
+        template: Effect.die(new Error("The database exists")),
+        upgrade: Effect.void,
+        testMode: true,
+    });
+    return {
+        isOpen: () => store.isOpen(),
+        open: () => Effect.runPromise(connection.open),
+        close: () => Effect.runPromise(connection.close),
+        runtime: {
+            runPromise: (effect) => Effect.runPromise(Effect.provideService(effect, KumaDatabase, connection)),
+        },
+    };
 }
 
 function useTemporaryDatabase() {
@@ -142,7 +163,8 @@ describe("database lifecycle wiring", () => {
             },
         };
         const sql = [];
-        databaseSocketHandler(socket, { exec: async (statement) => sql.push(statement) }, "unused");
+        const store = { exec: async (statement) => sql.push(statement) };
+        databaseSocketHandler(socket, connectionTo(store, { sqlitePath: "unused" }).runtime);
         let response;
 
         await handlers.shrinkDatabase((result) => {
@@ -202,9 +224,10 @@ describe("database lifecycle wiring", () => {
         const store = {
             exec: async (sql) => calls.push(["exec", sql]),
             close: async () => calls.push(["close"]),
+            isOpen: () => true,
         };
 
-        await Database.close(store);
+        await connectionTo(store, { sqlitePath: "unused" }).close();
 
         expect(calls).toEqual([["exec", "PRAGMA wal_checkpoint(TRUNCATE)"], ["close"]]);
     });
@@ -317,6 +340,7 @@ describe("database maintenance coordination", () => {
             server: { indexHTML: "", io: {} },
             store,
             dataPaths,
+            appRuntime: connectionTo(store, dataPaths).runtime,
             databaseMaintenance: coordinator,
             disableFrameSameOrigin: false,
             development: false,
@@ -325,7 +349,7 @@ describe("database maintenance coordination", () => {
         const active = callbacks.get("incremental-vacuum")();
         await activeStarted.promise;
         const snapshot = takeSqliteSnapshot(
-            store,
+            connectionTo(store, dataPaths),
             dataPaths,
             coordinator,
             { stop: async () => {}, reload: async () => {} },
@@ -364,7 +388,7 @@ describe("database maintenance coordination", () => {
 
         await expect(
             takeSqliteSnapshot(
-                store,
+                connectionTo(store, dataPaths),
                 dataPaths,
                 coordinator,
                 {
@@ -420,13 +444,19 @@ describe("database maintenance coordination", () => {
             };
 
             await monitorStarted.promise;
-            const outcome = takeSqliteSnapshot(store, dataPaths, coordinator, runtime, (source, destination) => {
-                events.push("copy");
-                if (copyFails) {
-                    throw new Error("copy failed");
+            const outcome = takeSqliteSnapshot(
+                connectionTo(store, dataPaths),
+                dataPaths,
+                coordinator,
+                runtime,
+                (source, destination) => {
+                    events.push("copy");
+                    if (copyFails) {
+                        throw new Error("copy failed");
+                    }
+                    fs.cpSync(source, destination);
                 }
-                fs.cpSync(source, destination);
-            }).then(
+            ).then(
                 () => null,
                 (error) => error
             );
@@ -465,7 +495,7 @@ describe("database maintenance coordination", () => {
         const coordinator = makeMaintenanceGate();
         const runtimeCalls = [];
 
-        await restoreSqliteSnapshot(null, store, dataPaths, coordinator, {
+        await restoreSqliteSnapshot(null, store, connectionTo(store, dataPaths), dataPaths, coordinator, {
             stop: async () => runtimeCalls.push("stop"),
             reload: async () => runtimeCalls.push("reload"),
         });
@@ -486,7 +516,7 @@ describe("database maintenance coordination", () => {
         const runtimeCalls = [];
 
         await expect(
-            restoreSqliteSnapshot(null, store, dataPaths, coordinator, {
+            restoreSqliteSnapshot(null, store, connectionTo(store, dataPaths), dataPaths, coordinator, {
                 stop: async () => runtimeCalls.push("stop"),
                 reload: async () => runtimeCalls.push("reload"),
             })
@@ -511,12 +541,12 @@ describe("database maintenance coordination", () => {
         const coordinator = makeMaintenanceGate();
         const runtimeCalls = [];
 
-        const error = await restoreSqliteSnapshot(null, store, dataPaths, coordinator, {
+        const error = await restoreSqliteSnapshot(null, store, connectionTo(store, dataPaths), dataPaths, coordinator, {
             stop: async () => runtimeCalls.push("stop"),
             reload: async () => runtimeCalls.push("reload"),
         }).catch((caught) => caught);
 
-        expect(error).toBe(checkpointError);
+        expect(error.cause).toBe(checkpointError);
         expect(readMarker(databasePath)).toBe("current");
         expect(store.isOpen()).toBe(true);
         expect(store.calls).toEqual([["exec", "PRAGMA wal_checkpoint(TRUNCATE)"]]);
@@ -535,7 +565,7 @@ describe("database maintenance coordination", () => {
         const events = [];
 
         const take = takeSqliteSnapshot(
-            store,
+            connectionTo(store, dataPaths),
             dataPaths,
             coordinator,
             {
@@ -551,7 +581,7 @@ describe("database maintenance coordination", () => {
             }
         );
         await copyStarted.promise;
-        const restore = restoreSqliteSnapshot(null, store, dataPaths, coordinator, {
+        const restore = restoreSqliteSnapshot(null, store, connectionTo(store, dataPaths), dataPaths, coordinator, {
             stop: async () => events.push("restore-stop"),
             reload: async () => events.push("restore-reload"),
         });
@@ -612,6 +642,7 @@ describe("database maintenance coordination", () => {
                 server,
                 store,
                 dataPaths,
+                appRuntime: connectionTo(store, dataPaths).runtime,
                 databaseMaintenance: coordinator,
                 disableFrameSameOrigin: false,
                 development: true,
@@ -663,6 +694,7 @@ describe("database maintenance coordination", () => {
             },
             store,
             dataPaths,
+            appRuntime: connectionTo(store, dataPaths).runtime,
             databaseMaintenance: coordinator,
             disableFrameSameOrigin: false,
             development: true,

@@ -1,12 +1,15 @@
 import fs from "node:fs";
 import { createSecureContext } from "node:tls";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import { AppConfig } from "@/server/services/app-config";
 import type { AppConfigValues, OptionValue } from "@/server/services/app-config";
 import { errorMessage } from "@/server/services/error-message";
 
-class ListenerTlsError extends Schema.TaggedError<ListenerTlsError>()("ListenerTlsError", {
+export class ListenerTlsError extends Schema.TaggedError<ListenerTlsError>()("ListenerTlsError", {
     message: Schema.String,
     cause: Schema.optional(Schema.Defect()),
 }) {}
@@ -67,3 +70,17 @@ export const readListenerTls = Effect.fn("readListenerTls")(function* (options: 
     );
     return { key, cert, passphrase };
 });
+
+/** The certificate and key of the listener, read once when the server starts. */
+export class ListenerTls extends Context.Service<
+    ListenerTls,
+    { readonly options: { key: string; cert: string; passphrase: string | undefined } | undefined }
+>()("iglo.monitor/ListenerTls") {
+    static readonly layer = Layer.effect(
+        ListenerTls,
+        Effect.gen(function* () {
+            const { tls } = yield* AppConfig;
+            return { options: yield* readListenerTls(tls) };
+        })
+    );
+}

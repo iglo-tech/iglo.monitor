@@ -505,6 +505,7 @@
     "maintenanceStatus-scheduled": "Scheduled",
     "maintenanceStatus-ended": "Ended",
     "maintenanceStatus-unknown": "Unknown",
+    "maintenanceStartError": "This maintenance does not run: {0}",
     "Display Timezone": "Display Timezone",
     "Server Timezone": "Server Timezone",
     "IconUrl": "Icon URL",

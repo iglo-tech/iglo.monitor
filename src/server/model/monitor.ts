@@ -49,7 +49,6 @@ import { DockerHost } from "@/server/docker";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
 import { version } from "@/package-meta";
-import { writeErrorLog } from "@/server/error-log";
 
 // Timer and wall-clock rounding can put a scheduled heartbeat just before its deadline.
 const RESEND_SCHEDULER_TOLERANCE_MS = 100;
@@ -979,7 +978,7 @@ class Monitor extends SQLiteModel {
                         return;
                     }
                     console.trace(e);
-                    writeErrorLog(server.dataPaths.dataDir, e, false);
+                    server.recordError(e);
                     log.error("monitor", "Please report to https://github.com/iglo-tech/iglo.monitor/issues");
 
                     if (!isStale()) {
@@ -1814,7 +1813,7 @@ class Monitor extends SQLiteModel {
     }
 
     /**
-     * Gets monitor notification of multiple monitor
+     * Gets monitor notification of multiple monitor, without links of old databases to deleted notifications
      * @param {Array} monitorIDs IDs of monitor to get
      * @returns {Promise<LooseObject<any>>} object
      */
@@ -1823,6 +1822,7 @@ class Monitor extends SQLiteModel {
             `
             SELECT monitor_notification.monitor_id, monitor_notification.notification_id
             FROM monitor_notification
+            JOIN notification ON notification.id = monitor_notification.notification_id
             WHERE monitor_notification.monitor_id IN (${monitorIDs.map(() => "?").join(",")})
         `,
             monitorIDs

@@ -122,6 +122,8 @@ function registerSocketHandlers(store) {
 
     socket.on("notificationList", (data) => {
         store.notificationList = data;
+        store.notificationListIsCurrent = true;
+        data.forEach(({ id }) => store.seenNotificationIDs.add(id));
     });
 
     socket.on("proxyList", (data) => {
@@ -214,6 +216,7 @@ function registerSocketHandlers(store) {
         console.log("Connected to the socket server");
         store.socket.connectCount++;
         store.socket.connected = true;
+        store.notificationListIsCurrent = false;
         store.showReverseProxyGuide = false;
 
         if (store.socket.connectCount >= 2) {

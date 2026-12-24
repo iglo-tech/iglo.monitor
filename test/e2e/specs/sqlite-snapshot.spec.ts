@@ -136,7 +136,6 @@ test.describe("SQLite E2E snapshot isolation", () => {
     });
 
     test("serializes 100 concurrent restores without backend errors", async () => {
-        test.setTimeout(120_000);
         const errorsBefore = readErrorLog();
         const responses = [];
 

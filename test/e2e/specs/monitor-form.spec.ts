@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { expect, test } from "@playwright/test";
 import dns2 from "dns2";
-import { login, restoreSqliteSnapshot, screenshot } from "../util-test";
+import { login, restoreSqliteSnapshot, screenshot, openFromDetails } from "../util-test";
 import { url as serverUrl } from "../../../config/playwright.config";
 
 async function startDnsFixture() {
@@ -221,7 +221,7 @@ test.describe("Monitor Form", () => {
         await page.getByTestId("save-button").click();
         await page.waitForURL("/dashboard/*");
 
-        await page.getByRole("link", { name: "Edit" }).click();
+        await openFromDetails(page, "Edit");
         await page.waitForURL("/edit/*");
 
         await expect(page.getByLabel("Save HTTP Success Response for Notifications")).toBeHidden();

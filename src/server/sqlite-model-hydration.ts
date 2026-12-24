@@ -133,7 +133,7 @@ export function normalizeRowForStore(table: string, row: ModelRow): ModelRow {
                     result[snake] = value;
                 }
             } else {
-                // Keep unknown keys so filterStoreRow can fail loudly.
+                // Keep unknown keys. The store leaves out real columns, and filterStoreRow refuses the rest.
                 result[key] = value;
             }
         }
