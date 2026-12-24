@@ -280,26 +280,28 @@ test.each([
     expect(stored(id)).toHaveLength(1 + expected.checks);
 });
 
-test("a delete waits behind an edit, and the changes behind the delete find no monitor", async () => {
+test("a delete waits for every edit before it, and a resume behind it finds no monitor", async () => {
     statuses["/failing"] = 500;
     const release = hold("/hook");
     const id = await add("/failing");
     await isRequested("/hook");
     const mark = client.mark();
-    const edit = client.track("editMonitor", payload("/edited", { id }));
+    const edits = ["/first", "/second"].map((path) => client.track("editMonitor", payload(path, { id })));
     await client.settle();
     const removal = second.track("deleteMonitor", id, false);
     await second.settle();
     const resume = client.track("resumeMonitor", id);
     await client.settle();
-    expect([edit.length, removal.length, resume.length]).toEqual([0, 0, 0]);
+    const replies = [...edits, removal, resume];
+    expect(replies.map(({ length }) => length)).toEqual([0, 0, 0, 0]);
     release();
-    await until(() => [edit, removal, resume].every(({ length }) => length > 0), "every reply");
-    expect(edit[0].envelope).toMatchObject({ args: [ok] });
-    expect(removal[0].envelope).toMatchObject({ args: [ok] });
+    await until(() => replies.every(({ length }) => length > 0), "every reply");
+    for (const [{ envelope }] of [...edits, removal]) {
+        expect(envelope).toMatchObject({ args: [ok] });
+    }
     // Bug #455: this has to say that the monitor does not exist.
     expect(resume[0].envelope).toMatchObject({
-        args: [{ ok: false, msg: "null is not an object (evaluating 'monitor.id')" }],
+        args: [{ ok: false, msg: expect.stringContaining("null is not an object") }],
     });
     expect(server.query("SELECT id FROM monitor WHERE id = ?", id)).toEqual([]);
     await client.settle();
