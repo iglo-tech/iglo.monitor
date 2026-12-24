@@ -10,7 +10,8 @@ let server: ContractServer;
 let admin: Client;
 let other: Client;
 
-const refused = (msg: string) => ({ ok: false, msg });
+// A key of the translations is marked as one.
+const refused = (msg: string) => ({ ok: false, msg, ...(msg === "notificationNotFound" && { msgi18n: true }) });
 const docker = (host: unknown, values: Fields = {}) =>
     monitorPayload({ type: "docker", docker_container: "web", docker_host: number(host), interval: 3600, ...values });
 
@@ -111,7 +112,7 @@ test("a monitor cannot be saved with a parent or notification of another account
     const stored = rows();
     const cases: Array<[Fields, string]> = [
         [{ parent: group }, "Invalid Monitor Group"],
-        [{ notificationIDList: { [ownHook]: true, [adminHook]: true } }, "notification not found"],
+        [{ notificationIDList: { [ownHook]: true, [adminHook]: true } }, "notificationNotFound"],
     ];
     for (const [values, msg] of cases) {
         expect(await other.request("add", push(values))).toEqual(refused(msg));
@@ -133,7 +134,7 @@ test("a monitor cannot be saved with an ID that does not exist yet", async () =>
         [{ docker_host: next("docker_host") }, "docker host not found"],
         [{ parent: next("monitor") }, "Invalid Monitor Group"],
         [{ parent: String(next("monitor")) }, "Invalid Monitor Group"],
-        [{ notificationIDList: { [next("notification")]: true } }, "notification not found"],
+        [{ notificationIDList: { [next("notification")]: true } }, "notificationNotFound"],
     ];
     for (const [values, msg] of cases) {
         expect(await other.request("add", push(values))).toEqual(refused(msg));
@@ -184,7 +185,7 @@ test("a link of an old database to a deleted notification is not sent, and is re
     expect(links(id)).toEqual([{ notification_id: hook }]);
     expect(links(await add(admin, push({ notificationIDList: monitor.notificationIDList })))).toEqual(links(id));
     const unlinked = push({ notificationIDList: { [deleted]: true } });
-    expect(await admin.request("add", unlinked)).toEqual(refused("notification not found"));
+    expect(await admin.request("add", unlinked)).toEqual(refused("notificationNotFound"));
 });
 
 test("a monitor keeps its link to a notification without an owner when it is edited or cloned", async () => {

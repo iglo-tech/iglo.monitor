@@ -339,7 +339,7 @@ describe("monitor lifecycle", () => {
         const name = "Partial";
         expect(
             await client.request("add", monitorPayload({ name, type: "manual", notificationIDList: { 999_999: true } }))
-        ).toEqual({ ok: false, msg: "notification not found" });
+        ).toEqual({ ok: false, msg: "notificationNotFound", msgi18n: true });
         expect(server.query("SELECT name FROM monitor WHERE name = ?", name)).toEqual([]);
     });
 });

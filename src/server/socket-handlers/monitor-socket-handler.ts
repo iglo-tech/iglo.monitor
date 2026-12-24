@@ -152,7 +152,8 @@ async function checkReferences(
             !(await canUse(store, "notification", notificationID, userID)) &&
             !(await hasDeadLink(store, monitorID, notificationID))
         ) {
-            throw new Error("notification not found");
+            // The same answer for a notification of another account, so it gives nothing away.
+            throw Object.assign(new Error("notificationNotFound"), { msgi18n: true });
         }
     }
 }
@@ -333,6 +334,7 @@ export function monitorSocketHandler(
             callback({
                 ok: false,
                 msg: (e as MonitorError).message,
+                msgi18n: (e as MonitorError).msgi18n,
             });
         }
     });
@@ -410,6 +412,7 @@ export function monitorSocketHandler(
             callback({
                 ok: false,
                 msg: (e as MonitorError).message,
+                msgi18n: (e as MonitorError).msgi18n,
             });
         }
     });

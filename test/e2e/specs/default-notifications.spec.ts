@@ -1,12 +1,13 @@
-import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page, type WebSocketRoute } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 
-import { login, openAddFormInApp, restoreSqliteSnapshot, openFromDetails } from "../util-test";
+import { expectAfterPassword, login, openAddFormInApp, restoreSqliteSnapshot, openFromDetails } from "../util-test";
 import { dataDir } from "../../../config/playwright.config";
 
 const defaultName = "Default alerts";
 const optionalName = "Optional alerts";
+const otherName = "Other account alerts";
 
 async function addNotification(page: Page, name: string, ...switches: string[]) {
     const modal = page.locator(".modal").filter({ has: page.locator("#notification-type") });
@@ -66,6 +67,25 @@ async function fillManualMonitor(page: Page, name: string) {
 async function save(page: Page) {
     await page.getByTestId("save-button").click();
     await page.waitForURL("**/dashboard/*");
+}
+
+/** A second account with a default notification of its own, which logs in from another tab. */
+async function logInOtherAccount(context: BrowserContext) {
+    changeDatabase(
+        "INSERT INTO user (username, password, active) SELECT 'other', password, 1 FROM user WHERE username = 'admin'"
+    );
+    changeDatabase(
+        `INSERT INTO notification (name, config, active, is_default, user_id) SELECT '${otherName}', config, active, 1, (SELECT id FROM user WHERE username = 'other') FROM notification WHERE name = '${defaultName}'`
+    );
+    const otherTab = await context.newPage();
+    await otherTab.goto("./settings/security");
+    await otherTab.locator("#logout-btn").click();
+    await otherTab.getByPlaceholder("Username").fill("other");
+    await otherTab.getByPlaceholder("Password", { exact: true }).fill("admin123");
+    await otherTab.getByLabel("Remember me").check();
+    await otherTab.getByRole("button", { name: "Log in" }).click();
+    await expectAfterPassword(otherTab.locator("#logout-btn"));
+    await otherTab.close();
 }
 
 const routes: Record<string, (page: Page) => Promise<unknown>> = {
@@ -314,5 +334,69 @@ test.describe("Default notifications on new monitors", () => {
         await page.getByTestId("save-button").click();
         await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
         expect(storedNotifications("open form")).toEqual(["Applied alerts"]);
+    });
+
+    for (const form of ["Add", "Clone"]) {
+        test(`selects the default notification of an account that logs in while ${form} is open`, async ({
+            page,
+            context,
+        }) => {
+            const connections: Array<WebSocketRoute> = [];
+            await page.routeWebSocket(/./, (socket) => {
+                connections.push(socket);
+                socket.connectToServer();
+            });
+            await page.goto("./add");
+            if (form === "Clone") {
+                await fillManualMonitor(page, "source");
+                await save(page);
+                await openFromDetails(page, "Clone");
+            } else {
+                await page.getByTestId("monitor-type-select").selectOption("manual");
+            }
+            await expect(page.getByLabel(defaultName)).toBeChecked();
+
+            await logInOtherAccount(context);
+            await connections.at(-1)!.close();
+            await expect(page.getByLabel(defaultName)).toHaveCount(0);
+            await expect(page.getByLabel(otherName)).toBeChecked();
+
+            await page.getByTestId("friendly-name-input").fill("after the change");
+            await save(page);
+            expect(storedNotifications("after the change")).toEqual([otherName]);
+        });
+    }
+
+    test("keeps a choice made after the account change over a reconnect", async ({ page, context }) => {
+        const connections: Array<WebSocketRoute> = [];
+        await page.routeWebSocket(/./, (socket) => {
+            connections.push(socket);
+            socket.connectToServer();
+        });
+        await page.goto("./add");
+        await fillManualMonitor(page, "unticked");
+        await expect(page.getByLabel(defaultName)).toBeChecked();
+
+        await logInOtherAccount(context);
+        await connections.at(-1)!.close();
+        await page.getByLabel(otherName).uncheck();
+        const before = connections.length;
+        await connections.at(-1)!.close();
+        await expect.poll(() => connections.length).toBeGreaterThan(before);
+        await expect(page.getByLabel(otherName)).not.toBeChecked();
+
+        await save(page);
+        expect(storedNotifications("unticked")).toEqual([]);
+    });
+
+    test("says what to do when a selected notification is gone", async ({ page }) => {
+        await page.goto("./add");
+        await fillManualMonitor(page, "refused");
+        await expect(page.getByLabel(defaultName)).toBeChecked();
+        changeDatabase(`DELETE FROM notification WHERE name = '${defaultName}'`);
+        await page.getByTestId("save-button").click();
+        await expect(
+            page.getByText("A selected notification no longer exists. Choose the notifications again and save.")
+        ).toBeVisible();
     });
 });

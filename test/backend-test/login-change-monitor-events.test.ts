@@ -329,7 +329,7 @@ test("a reference is refused if there is no user ID", async () => {
     // The handler reads no user ID, but the login check that follows still sees one.
     Object.defineProperty(client.socket, "userID", { get: () => (reads++ === 0 ? null : admin.id) });
     const reply = await client.request("add", structuredClone(payload));
-    expect(reply).toEqual({ ok: false, msg: "notification not found" });
+    expect(reply).toEqual({ ok: false, msg: "notificationNotFound", msgi18n: true });
     expect(await monitors()).toHaveLength(2);
 });
 
