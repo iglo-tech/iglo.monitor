@@ -81,6 +81,14 @@ describe.each(events)("%s", (event, prepareArguments) => {
     });
 });
 
+test.each([
+    ["disabled", "UPDATE user SET active = 0 WHERE id = ?"],
+    ["deleted", "DELETE FROM user WHERE id = ?"],
+])("the 2FA status of a %s account is not shown", async (_name, change) => {
+    await handlers.store.exec(change, [admin.id]);
+    expect(await client.request("twoFAStatus")).toEqual({ ok: false, msg: "You are not logged in." });
+});
+
 /** Runs `action` once, while the handler waits for its first write. */
 function beforeWrite(action: () => Promise<void>) {
     const { store } = handlers;

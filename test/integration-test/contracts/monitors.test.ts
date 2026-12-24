@@ -280,7 +280,14 @@ describe("monitor lifecycle", () => {
 
         const nested = await add({ name: "Nested", type: "group", parent: root });
         const deepLeaf = await add({ name: "Deep leaf", parent: nested });
+        const deleting = client.mark();
         expect(await client.request("deleteMonitor", root, true)).toEqual(deleted);
+        await client.settle();
+        expect(client.since(deleting, "deleteMonitorFromList").map(({ args: [id] }) => id)).toEqual([
+            deepLeaf,
+            nested,
+            root,
+        ]);
         expect(
             server.query("SELECT id FROM monitor WHERE id IN (?, ?, ?, ?) ORDER BY id", root, leaf, nested, deepLeaf)
         ).toEqual([{ id: leaf }]);
