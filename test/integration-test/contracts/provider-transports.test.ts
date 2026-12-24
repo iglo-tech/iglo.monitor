@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { createDecipheriv, createECDH, hkdfSync, randomBytes } from "node:crypto";
+import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { generateSecretKey, getPublicKey, nip19, nip59, verifyEvent } from "nostr-tools";
@@ -8,7 +8,7 @@ import { ContractServer, number, record, string, until } from "./harness";
 import type { Client, Fields, Json } from "./harness";
 import { stubCertificate } from "./outbound-stub";
 import { monitorPayload } from "./payloads";
-import { domainAnswers, stable } from "./provider-recording";
+import { domainAnswers, recordings, stable } from "./provider-recording";
 
 setDefaultTimeout(60_000);
 
@@ -16,10 +16,15 @@ let server: ContractServer;
 let client: Client;
 /** The server under test reads the certificate of a monitor without its proxy, so the monitor needs a local address. */
 let secure: Bun.Server<undefined>;
+let since = 0;
 
 beforeAll(async () => {
+    since = Date.now();
     ({ server, client } = await ContractServer.startWithAdmin({
-        programs: { apprise: 'printf "%s\n" "$@" > "$HOME/apprise.log"; echo Sent' },
+        programs: {
+            apprise:
+                'printf "%s\n" "$@" > "$HOME/apprise.log"; case "$*" in *refused*) echo "ERROR: refused";; *silent*) ;; *) echo Sent;; esac',
+        },
     }));
     secure = Bun.serve({ hostname: "127.0.0.1", port: 0, tls: stubCertificate, fetch: () => new Response("ok") });
     server.outbound.respond = ({ url }) => domainAnswers.get(url)?.() ?? new Response("", { status: 503 });
@@ -85,7 +90,7 @@ test("Apprise runs the program with the message, the target and the title", asyn
     const runs: Array<Array<string>> = [];
     const takeRun = () => {
         const log = fs.readFileSync(path.join(server.dataDir, "apprise.log"), "utf8");
-        runs.push(stable(log).split("\n"));
+        runs.push(stable(log, since).split("\n"));
     };
     await sendAll("apprise", { appriseURL: "json://target.test", title: "Title; $(id)" }, takeRun);
     expect(runs).toEqual(
@@ -94,6 +99,19 @@ test("Apprise runs the program with the message, the target and the title", asyn
     expect(await send("apprise", { appriseURL: "json://target.test", title: "" })).toMatchObject({ ok: true });
     takeRun();
     expect(runs.at(-1)).toEqual(["-vv", "-b", "Contract Testing", "json://target.test", ""]);
+    const replies = [await send("apprise", { appriseURL: "refused" }), await send("apprise", { appriseURL: "silent" })];
+    expect(replies).toMatchInlineSnapshot(`
+      [
+        {
+          "msg": "Apprise reported an error: ERROR: refused",
+          "ok": false,
+        },
+        {
+          "msg": "ERROR: maybe apprise not found",
+          "ok": false,
+        },
+      ]
+    `);
 });
 
 /** Undoes the encoding of a header or a body. */
@@ -126,9 +144,9 @@ function read(message: string) {
     return {
         headers: head
             .filter((line) => !/^(Message-ID|Date|Content-Transfer-Encoding):/.test(line))
-            .map((line) => stable(decodeHeader(line)))
+            .map((line) => stable(decodeHeader(line), since))
             .sort(),
-        body: stable(decoded).split(/\r?\n/),
+        body: stable(decoded, since).split(/\r?\n/),
     };
 }
 
@@ -136,6 +154,8 @@ const envelope = (...recipients: Array<string>) => [
     "MAIL FROM:<from@mail.test>",
     ...recipients.map((recipient) => `RCPT TO:<${recipient}>`),
 ];
+
+const recorded = recordings(import.meta.path);
 
 describe("SMTP", () => {
     const commands: Array<string> = [];
@@ -207,25 +227,44 @@ describe("SMTP", () => {
         ],
         ["no template", { ...addresses, customSubject: " ", customBody: "" }, envelope("to@mail.test")],
         [
+            "the settings of the form",
+            {
+                ...addresses,
+                smtpSecure: false,
+                smtpIgnoreTLSError: false,
+                htmlBody: false,
+                smtpUsername: "",
+                smtpPassword: "",
+                smtpCC: "",
+                smtpBCC: "",
+                customSubject: "",
+                customBody: "",
+                telegramServerUrl: "https://api.telegram.org",
+            },
+            envelope("to@mail.test"),
+        ],
+        [
             "only a recipient in copy",
             { smtpFrom: "from@mail.test", smtpBCC: "bcc@mail.test" },
             envelope("bcc@mail.test"),
         ],
     ];
 
-    test.each(cases)("sends one mail for each message with %s", async (name, config, expected) => {
-        commands.length = 0;
-        messages.length = 0;
-        const envelopes: Array<Array<string>> = [];
-        const takeEnvelope = () => {
-            envelopes.push(commands.splice(0).filter((line) => /^(AUTH|MAIL|RCPT)/.test(line)));
-        };
-        await sendAll("smtp", { ...server(), ...config }, takeEnvelope);
-        expect(envelopes).toEqual(Array.from({ length: 5 }, () => expected));
-        const [test, down, up, certificate, domain] = messages.map(read);
-        expect(messages).toHaveLength(5);
-        expect({ test, down, up, certificate, domain }).toMatchSnapshot(name);
-    });
+    for (const [name, config, expected] of cases) {
+        recorded.test("SMTP", `sends one mail for each message with ${name}`, async () => {
+            commands.length = 0;
+            messages.length = 0;
+            const envelopes: Array<Array<string>> = [];
+            const takeEnvelope = () => {
+                envelopes.push(commands.splice(0).filter((line) => /^(AUTH|MAIL|RCPT)/.test(line)));
+            };
+            await sendAll("smtp", { ...server(), ...config }, takeEnvelope);
+            expect(envelopes).toEqual(Array.from({ length: 5 }, () => expected));
+            const [test, down, up, certificate, domain] = messages.map(read);
+            expect(messages).toHaveLength(5);
+            return { test, down, up, certificate, domain };
+        });
+    }
 
     test("accepts the port as text", async () => {
         const config = { ...server(), ...addresses, smtpPort: String(port) };
@@ -240,6 +279,7 @@ describe("SMTP", () => {
 
 test("Nostr publishes an encrypted direct message for each recipient", async () => {
     const received: Array<Event> = [];
+    let isAccepting = true;
     const relay = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,
@@ -249,7 +289,7 @@ test("Nostr publishes an encrypted direct message for each recipient", async () 
                 const [kind, event]: [string, Event] = JSON.parse(String(text));
                 if (kind === "EVENT") {
                     received.push(event);
-                    socket.send(JSON.stringify(["OK", event.id, true, ""]));
+                    socket.send(JSON.stringify(["OK", event.id, isAccepting, isAccepting ? "" : "blocked: no"]));
                 }
             },
         },
@@ -264,15 +304,38 @@ test("Nostr publishes an encrypted direct message for each recipient", async () 
     expect(await send("nostr", config)).toEqual({ ok: true, msg: "1/1 relays connected." });
     received.length = 0;
     await sendAll("nostr", config);
+    const delivered = received.splice(0);
+    isAccepting = false;
+    const replies = {
+        refused: await send("nostr", config),
+        "a private key as the recipient": await send("nostr", { ...config, recipients: config.sender }),
+        "no key as the sender": await send("nostr", { ...config, sender: "sender" }),
+    };
     await relay.stop(true);
+    expect(replies).toMatchInlineSnapshot(`
+      {
+        "a private key as the recipient": {
+          "msg": "Recipient 1 is not an npub",
+          "ok": false,
+        },
+        "no key as the sender": {
+          "msg": "Failed to decode the private key of the sender",
+          "ok": false,
+        },
+        "refused": {
+          "msg": "Failed to connect to any relays.",
+          "ok": false,
+        },
+      }
+    `);
     const texts = textsFor("nostr");
-    expect(received).toHaveLength(2 * texts.length);
-    for (const [index, event] of received.entries()) {
+    expect(delivered).toHaveLength(2 * texts.length);
+    for (const [index, event] of delivered.entries()) {
         const recipient = recipients[index % 2];
         expect(verifyEvent(event)).toBe(true);
         expect([event.kind, event.tags]).toEqual([1059, [["p", getPublicKey(recipient)]]]);
         const message = nip59.unwrapEvent(event, recipient);
-        expect({ ...message, content: stable(message.content) }).toMatchObject({
+        expect({ ...message, content: stable(message.content, since) }).toMatchObject({
             kind: 14,
             pubkey: getPublicKey(sender),
             content: texts[Math.floor(index / 2)],
@@ -329,9 +392,27 @@ test("Web push sends an encrypted message that is signed with the key of the ser
     expect(headers).toMatchObject({ "content-encoding": "aes128gcm", "content-type": "application/octet-stream" });
     const [, token, key] = headers.authorization.match(/^vapid t=(\S+), k=(\S+)$/) ?? [];
     expect(key).toBe(string(serverKey));
-    const claims = record(JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()));
-    expect(claims).toEqual({ aud: origin, exp: expect.any(Number), sub: "https://github.com/iglo-tech/iglo.monitor" });
-    expect(texts.map((text) => stable(JSON.stringify(text)))).toEqual(
+    const [header, payload, signature] = token.split(".");
+    const point = Buffer.from(key, "base64url");
+    const publicKey = createPublicKey({
+        format: "jwk",
+        key: {
+            kty: "EC",
+            crv: "P-256",
+            x: point.subarray(1, 33).toString("base64url"),
+            y: point.subarray(33).toString("base64url"),
+        },
+    });
+    const signed = Buffer.from(`${header}.${payload}`);
+    const verifyKey = { key: publicKey, dsaEncoding: "ieee-p1363" } as const;
+    expect(verify("sha256", signed, verifyKey, Buffer.from(signature, "base64url"))).toBe(true);
+    const { exp, ...claims } = record(JSON.parse(Buffer.from(payload, "base64url").toString()));
+    expect(claims).toEqual({ aud: origin, sub: "https://github.com/iglo-tech/iglo.monitor" });
+    const halfDay = 12 * 3600;
+    expect(exp).toBeWithin(Math.floor(since / 1000) + halfDay, Math.floor(Date.now() / 1000) + halfDay + 1);
+    expect(texts.map((text) => stable(JSON.stringify(text), since))).toEqual(
         textsFor("Webpush").map((body) => JSON.stringify({ title: "iglo.monitor", body }))
     );
 });
+
+recorded.testNames();

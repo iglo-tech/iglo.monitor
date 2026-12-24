@@ -1,6 +1,6 @@
 // Bun Snapshot v1, https://bun.sh/docs/test/snapshots
 
-exports[`SMTP sends one mail for each message with an HTML template: an HTML template 1`] = `
+exports[`SMTP sends one mail for each message with an HTML template 1`] = `
 {
   "certificate": {
     "body": [
@@ -75,7 +75,7 @@ exports[`SMTP sends one mail for each message with an HTML template: an HTML tem
 }
 `;
 
-exports[`SMTP sends one mail for each message with a text template: a text template 1`] = `
+exports[`SMTP sends one mail for each message with a text template 1`] = `
 {
   "certificate": {
     "body": [
@@ -140,7 +140,7 @@ exports[`SMTP sends one mail for each message with a text template: a text templ
 }
 `;
 
-exports[`SMTP sends one mail for each message with no template: no template 1`] = `
+exports[`SMTP sends one mail for each message with no template 1`] = `
 {
   "certificate": {
     "body": [
@@ -169,7 +169,7 @@ exports[`SMTP sends one mail for each message with no template: no template 1`] 
   "down": {
     "body": [
       "[smtp] [🔴 Down] broken",
-      "Time (UTC): <local time>",
+      "Time (UTC): <UTC time>",
     ],
     "headers": [
       "Content-Type: text/plain; charset=utf-8",
@@ -194,7 +194,7 @@ exports[`SMTP sends one mail for each message with no template: no template 1`] 
   "up": {
     "body": [
       "[smtp] [✅ Up] fixed",
-      "Time (UTC): <local time>",
+      "Time (UTC): <UTC time>",
     ],
     "headers": [
       "Content-Type: text/plain; charset=utf-8",
@@ -207,7 +207,74 @@ exports[`SMTP sends one mail for each message with no template: no template 1`] 
 }
 `;
 
-exports[`SMTP sends one mail for each message with only a recipient in copy: only a recipient in copy 1`] = `
+exports[`SMTP sends one mail for each message with the settings of the form 1`] = `
+{
+  "certificate": {
+    "body": [
+      "[smtp][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+    ],
+    "headers": [
+      "Content-Type: text/plain; charset=utf-8",
+      "From: Monitor <from@mail.test>",
+      "MIME-Version: 1.0",
+      "Subject: [smtp][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+      "To: to@mail.test",
+    ],
+  },
+  "domain": {
+    "body": [
+      "Domain name example.com will expire in 5 days",
+    ],
+    "headers": [
+      "Content-Type: text/plain; charset=utf-8",
+      "From: Monitor <from@mail.test>",
+      "MIME-Version: 1.0",
+      "Subject: Domain name example.com will expire in 5 days",
+      "To: to@mail.test",
+    ],
+  },
+  "down": {
+    "body": [
+      "[smtp] [🔴 Down] broken",
+      "Time (UTC): <UTC time>",
+    ],
+    "headers": [
+      "Content-Type: text/plain; charset=utf-8",
+      "From: Monitor <from@mail.test>",
+      "MIME-Version: 1.0",
+      "Subject: [smtp] [🔴 Down] broken",
+      "To: to@mail.test",
+    ],
+  },
+  "test": {
+    "body": [
+      "Contract Testing",
+    ],
+    "headers": [
+      "Content-Type: text/plain; charset=utf-8",
+      "From: Monitor <from@mail.test>",
+      "MIME-Version: 1.0",
+      "Subject: Contract Testing",
+      "To: to@mail.test",
+    ],
+  },
+  "up": {
+    "body": [
+      "[smtp] [✅ Up] fixed",
+      "Time (UTC): <UTC time>",
+    ],
+    "headers": [
+      "Content-Type: text/plain; charset=utf-8",
+      "From: Monitor <from@mail.test>",
+      "MIME-Version: 1.0",
+      "Subject: [smtp] [✅ Up] fixed",
+      "To: to@mail.test",
+    ],
+  },
+}
+`;
+
+exports[`SMTP sends one mail for each message with only a recipient in copy 1`] = `
 {
   "certificate": {
     "body": [
@@ -234,7 +301,7 @@ exports[`SMTP sends one mail for each message with only a recipient in copy: onl
   "down": {
     "body": [
       "[smtp] [🔴 Down] broken",
-      "Time (UTC): <local time>",
+      "Time (UTC): <UTC time>",
     ],
     "headers": [
       "Content-Type: text/plain; charset=utf-8",
@@ -257,7 +324,7 @@ exports[`SMTP sends one mail for each message with only a recipient in copy: onl
   "up": {
     "body": [
       "[smtp] [✅ Up] fixed",
-      "Time (UTC): <local time>",
+      "Time (UTC): <UTC time>",
     ],
     "headers": [
       "Content-Type: text/plain; charset=utf-8",

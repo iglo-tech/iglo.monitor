@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { createHmac } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { ContractServer, projectRoot, record, string } from "./harness";
+import { ContractServer, projectRoot, record } from "./harness";
 import type { Client, Fields } from "./harness";
+import type { OutboundRequest } from "./outbound-stub";
 import { monitorPayload } from "./payloads";
-import { defaultAnswer, notificationOf, shape } from "./provider-recording";
-import { failureAnswers, httpProviders, otherProviders } from "./providers";
+import { defaultAnswer, inFixedOrder, notificationOf, recordings, shapes } from "./provider-recording";
+import { httpProviders, otherProviders } from "./providers";
 
 setDefaultTimeout(60_000);
 
@@ -17,7 +17,6 @@ const pushToken = "providers";
 beforeAll(async () => {
     ({ server, client } = await ContractServer.startWithAdmin({ env: { TZ: "Asia/Tokyo" } }));
     await client.request("setSettings", { primaryBaseURL: "https://monitor.test" }, "");
-    await client.request("getWebpushVapidPublicKey");
     // One monitor and one notification for all providers, so that their IDs do not depend on the order of the tests.
     await client.request("addNotification", { name: "Contract", type: "webhook" }, null);
     await client.request("add", monitor);
@@ -54,15 +53,14 @@ async function deliver(name: string, config: Fields) {
     const { requests } = server.outbound;
     requests.length = 0;
     const taken = () => requests.splice(0);
-    const tested = await sendTest(name, config);
-    const test = taken();
-    const before = lastDelivery();
-    await alert("down");
-    const isDelivered = lastDelivery() !== before;
-    const down = taken();
-    await alert("up");
-    const up = taken();
-    return { tested, isDelivered, sent: { test, down, up } };
+    const deliverAlert = async (status: keyof typeof alerts) => {
+        const before = lastDelivery();
+        await alert(status);
+        expect([status, lastDelivery()]).not.toEqual([status, before]);
+        return taken();
+    };
+    expect(await sendTest(name, config)).toMatchObject({ ok: true });
+    return { test: taken(), down: await deliverAlert("down"), up: await deliverAlert("up") };
 }
 
 test("every provider that the frontend offers has a recorded configuration", () => {
@@ -73,115 +71,33 @@ test("every provider that the frontend offers has a recorded configuration", () 
     expect([...new Set(recorded)].sort()).toEqual([...offered].sort());
 });
 
-describe("the requests for a test message, a down alert and an up alert", () => {
-    for (const [name, { config, answer }] of httpProviders) {
-        test(name, async () => {
+const recorded = recordings(import.meta.path);
+const messages = "the requests for a test message, a down alert and an up alert";
+
+describe(messages, () => {
+    for (const [name, { config, answer, isParallel }] of httpProviders) {
+        recorded.test(messages, name, async () => {
             server.outbound.respond = answer ?? defaultAnswer;
-            const { tested, isDelivered, sent } = await deliver(name, config);
+            const since = Date.now();
+            const { test, down, up } = await deliver(name, config);
             if (name === "matrix") {
                 // A homeserver drops a message whose transaction ID it has seen.
-                const ids = [sent.test, sent.down, sent.up].map(([{ url }]) => url.split("/").at(-1));
+                const ids = [test, down, up].map(([{ url }]) => url.split("/").at(-1));
                 expect(new Set(ids).size).toBe(3);
             }
-            expect(tested).toEqual({ ok: true, msg: expect.anything() });
-            expect(isDelivered).toBe(true);
-            expect({
-                test: sent.test.map(shape),
-                down: sent.down.map(shape),
-                up: sent.up.map(shape),
-            }).toMatchSnapshot();
+            const shape = (requests: Array<OutboundRequest>) =>
+                shapes(isParallel ? inFixedOrder(requests) : requests, since);
+            return { test: shape(test), down: shape(down), up: shape(up) };
         });
     }
 });
 
-/** Sends the test message of every provider and returns what the app says about each. */
-const replies = async () =>
-    Object.fromEntries(
-        await Promise.all(
-            [...httpProviders].map(async ([name, { config }]) => [name, record(await sendTest(name, config))] as const)
-        )
-    );
-
-describe("the reply to a test message", () => {
-    test("after a delivery", async () => {
-        const messages: Array<[string, unknown]> = [];
-        for (const [name, { config, answer }] of httpProviders) {
-            server.outbound.respond = answer ?? defaultAnswer;
-            messages.push([name, record(await sendTest(name, config)).msg]);
-        }
-        expect(Object.fromEntries(messages)).toMatchSnapshot();
-    });
-
-    test("after a refused request", async () => {
-        server.outbound.respond = () => new Response("refused by the service", { status: 403 });
-        const refused = await replies();
-        expect(Object.keys(refused).filter((name) => refused[name].ok !== false)).toEqual([]);
-        expect(Object.fromEntries(Object.entries(refused).map(([name, { msg }]) => [name, msg]))).toMatchSnapshot();
-    });
-
-    test("after an answer that says nothing", async () => {
-        const failed: Record<string, Array<string>> = {};
-        for (const body of ["", "{}", "[]"]) {
-            server.outbound.respond = () => new Response(body, { headers: { "Content-Type": "application/json" } });
-            const answered = await replies();
-            failed[`body ${JSON.stringify(body)}`] = Object.keys(answered).filter((name) => answered[name].ok !== true);
-        }
-        expect(failed).toMatchSnapshot();
-    });
-
-    test.each(failureAnswers)("after a failure that %s reports with status 200", async (name, body) => {
-        const provider = httpProviders.get(name);
-        if (!provider) {
-            throw new Error(`${name} has no recorded configuration`);
-        }
-        server.outbound.respond = () => (typeof body === "string" ? new Response(body) : Response.json(body));
-        expect(await sendTest(name, provider.config)).toMatchSnapshot();
-    });
-});
-
-/** Encodes the signs that encodeURIComponent keeps as well. */
-const encode = (text: string) =>
-    encodeURIComponent(text).replaceAll(/[!*'()]/g, (sign) => `%${sign.charCodeAt(0).toString(16).toUpperCase()}`);
-
-/** Sends a test message and returns its first request. */
-const firstRequest = async (name: string) => {
-    const provider = httpProviders.get(name);
-    if (!provider?.answer) {
-        throw new Error(`${name} has no recorded answer`);
-    }
-    server.outbound.respond = provider.answer;
-    server.outbound.requests.length = 0;
-    expect(await sendTest(name, provider.config)).toMatchObject({ ok: true });
-    return server.outbound.requests[0];
-};
-
-describe("signatures", () => {
-    test("AliyunSMS signs the sorted parameters", async () => {
-        const parameters = new URLSearchParams((await firstRequest("AliyunSMS")).body);
-        const signature = parameters.get("Signature");
-        parameters.delete("Signature");
-        const sorted = [...parameters].sort(([a], [b]) => (a < b ? -1 : 1));
-        const query = sorted.map(([key, value]) => `${encode(key)}=${encode(value)}`).join("&");
-        const text = `POST&%2F&${encodeURIComponent(query)}`;
-        expect(signature).toBe(createHmac("sha1", "secret&").update(text).digest("base64"));
-    });
-
-    test("DingDing signs the time", async () => {
-        const { searchParams } = new URL((await firstRequest("DingDing")).url);
-        const time = searchParams.get("timestamp");
-        const expected = createHmac("sha256", "secret").update(`${time}\nsecret`).digest("base64");
-        expect(searchParams.get("sign")).toBe(expected);
-    });
-
-    test("Nextcloud Talk signs a random value and the message", async () => {
-        const { headers, body } = await firstRequest("nextcloudtalk");
-        const random = headers["x-nextcloud-talk-bot-random"];
-        expect(random).toMatch(/^[0-9a-f]{64}$/);
-        const message = string(record(JSON.parse(body)).message);
-        expect(headers["x-nextcloud-talk-bot-signature"]).toBe(
-            createHmac("sha256", "secret").update(`${random}${message}`).digest("hex")
-        );
-    });
+test("a refused alert does not count as delivered", async () => {
+    server.outbound.respond = () => new Response("", { status: 500 });
+    await configure("webhook", { webhookURL: "https://webhook.test/hook" });
+    const before = lastDelivery();
+    await alert("down");
+    expect(lastDelivery()).toBe(before);
 });
 
 test.each([
@@ -199,3 +115,39 @@ test.each([
     await alert("down");
     expect(await primaryBaseURL()).toBe("https://old.test");
 });
+
+test.each(["discord", "fluxer"])("%s says how long the monitor was down", async (name) => {
+    const provider = httpProviders.get(name);
+    const durationOf = async (seconds: number) => {
+        await configure(name, record(provider?.config));
+        await alert("down");
+        const time = new Date(Date.now() - seconds * 1000).toISOString().replace("T", " ").replace("Z", "");
+        server.execute("UPDATE heartbeat SET time = ? WHERE status = 0", time);
+        server.outbound.requests.length = 0;
+        await alert("up");
+        const message = server.outbound.requests.at(-1);
+        return message?.body.match(/"Downtime Duration","value":"([^"]*)"/)?.[1];
+    };
+    server.outbound.respond = defaultAnswer;
+    expect(await durationOf(2 * 3600 + 3 * 60 + 5)).toBe("2h 3m");
+    expect(await durationOf(3 * 3600 + 10)).toBe("3h");
+    expect(await durationOf(4 * 60 + 5)).toMatch(/^4m [5-9]s$/);
+});
+
+test.each([
+    ["promosms", "text", 159],
+    ["promosms/long", "text", 639],
+    ["SMSPartner", "message", 639],
+    ["Teltonika", "message", 159],
+])("%s cuts a long message", async (name, field, length) => {
+    const { config, answer } = httpProviders.get(name) ?? { config: {} };
+    server.outbound.respond = answer ?? defaultAnswer;
+    await configure(name, config);
+    server.outbound.requests.length = 0;
+    const response = await fetch(`${server.url}/api/push/${pushToken}?status=down&msg=${"x".repeat(1000)}`);
+    expect(await response.json()).toEqual({ ok: true });
+    const text = server.outbound.requests.at(-1)?.body.match(new RegExp(`"${field}":"([^"]*)"`))?.[1];
+    expect(text).toHaveLength(length);
+});
+
+recorded.testNames();

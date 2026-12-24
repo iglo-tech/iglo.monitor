@@ -1,3 +1,4 @@
+import { formSettings } from "./provider-forms";
 import type { Fields, Json } from "./harness";
 import type { OutboundRequest } from "./outbound-stub";
 
@@ -5,6 +6,8 @@ type Provider = {
     config: Fields;
     /** What the service answers. Without it: 200 with a body that satisfies most providers. */
     answer?: (request: OutboundRequest) => Response;
+    /** It sends several requests at the same time. */
+    isParallel?: boolean;
 };
 
 const json =
@@ -22,6 +25,9 @@ const template =
  * A name with a suffix after `/` is another configuration of the same provider. `minimal` leaves out what the form
  * does not require.
  */
+/** Answers for settings of the form that need another answer than the first configuration. */
+const formAnswers = new Map<string, Pick<Provider, "answer">>([["SMSEagle", { answer: () => new Response("OK") }]]);
+
 const recorded = {
     AlertNow: { config: { alertNowWebhookURL: "https://alertnow.test/hook" } },
     AliyunSMS: {
@@ -118,6 +124,9 @@ const recorded = {
     Elks: { config: { elksUsername: "user", elksAuthToken: "token", elksFromNumber: "sender", elksToNumber: "+100" } },
     Feishu: { config: { feishuWebHookUrl: "https://feishu.test/hook" } },
     FlashDuty: { config: { flashdutyIntegrationKey: "key", flashdutySeverity: "Warning" } },
+    "FlashDuty/address": {
+        config: { flashdutyIntegrationKey: "https://flashduty.test/hook", flashdutySeverity: "Critical" },
+    },
     FreeMobile: { config: { freemobileUser: "user", freemobilePass: "pass" } },
     GoAlert: { config: { goAlertBaseURL: "https://goalert.test", goAlertToken: "token" } },
     GoogleChat: { config: { googleChatWebhookURL: "https://googlechat.test/hook" } },
@@ -129,10 +138,26 @@ const recorded = {
             googleChatTemplate: template,
         },
     },
+    "GoogleChat/empty-template": {
+        config: {
+            googleChatWebhookURL: "https://googlechat.test/hook",
+            googleChatUseTemplate: true,
+            googleChatTemplate: "",
+        },
+    },
+    "GoogleChat/unused-template": {
+        config: {
+            googleChatWebhookURL: "https://googlechat.test/hook",
+            googleChatUseTemplate: false,
+            googleChatTemplate: template,
+        },
+    },
     GoogleSheets: { config: { googleSheetsWebhookUrl: "https://sheets.test/hook" } },
     GrafanaOncall: { config: { GrafanaOncallURL: "https://oncall.test/hook" } },
     HaloPSA: { config: { halowebhookurl: "https://halo.test/hook", haloUsername: "user", haloPassword: "pass" } },
     "HaloPSA/minimal": { config: { halowebhookurl: "https://halo.test/hook" } },
+    "HaloPSA/user": { config: { halowebhookurl: "https://halo.test/hook", haloUsername: "user" } },
+    "HaloPSA/password": { config: { halowebhookurl: "https://halo.test/hook", haloPassword: "pass" } },
     HeiiOnCall: { config: { heiiOnCallApiKey: "key", heiiOnCallTriggerId: "trigger" } },
     HomeAssistant: {
         config: {
@@ -144,6 +169,13 @@ const recorded = {
     "HomeAssistant/minimal": {
         config: { homeAssistantUrl: "https://home.test", longLivedAccessToken: "token" },
     },
+    "HomeAssistant/persistent": {
+        config: {
+            homeAssistantUrl: "https://home.test",
+            longLivedAccessToken: "token",
+            notificationService: "persistent_notification",
+        },
+    },
     JiraServiceManagement: {
         config: { jsmEmail: "user@mail.test", jsmApiToken: "token", jsmCloudId: "cloud", jsmPriority: 2 },
         answer: json({ id: "alert" }),
@@ -153,6 +185,8 @@ const recorded = {
         answer: json({ id: "alert" }),
     },
     Keep: { config: { webhookURL: "https://keep.test/", webhookAPIKey: "key" } },
+    "Keep/no-slash": { config: { webhookURL: "https://keep.test", webhookAPIKey: "key" } },
+    "Keep/path": { config: { webhookURL: "https://keep.test/base/", webhookAPIKey: "key" } },
     Kook: { config: { kookBotToken: "token", kookGuildID: "guild" } },
     OneBot: {
         config: { httpAddr: "onebot.test", accessToken: "token", msgType: "group", recieverId: "42" },
@@ -160,6 +194,7 @@ const recorded = {
     "OneBot/private": {
         config: { httpAddr: "https://onebot.test/", accessToken: "token", msgType: "private", recieverId: "42" },
     },
+    "OneBot/path": { config: { httpAddr: "https://onebot.test/base/", accessToken: "token", recieverId: "42" } },
     OneChat: { config: { accessToken: "token", botId: "bot", recieverId: "receiver" } },
     Onesender: {
         config: {
@@ -215,6 +250,7 @@ const recorded = {
         },
     },
     "PushByTechulus/minimal": { config: { pushAPIKey: "key" } },
+    "PushByTechulus/not-urgent": { config: { pushAPIKey: "key", pushTimeSensitive: false } },
     PushDeer: {
         config: { pushdeerKey: "key", pushdeerServer: "https://pushdeer.test/" },
         answer: json({ content: { result: ['{"success":"ok"}'] } }),
@@ -250,6 +286,7 @@ const recorded = {
         config: { sendgridApiKey: "key", sendgridFromEmail: "from@mail.test", sendgridToEmail: "to@mail.test" },
     },
     ServerChan: { config: { serverChanSendKey: "key" } },
+    "ServerChan/v3": { config: { serverChanSendKey: "sctp123tkey" } },
     SevenIO: { config: { sevenioApiKey: "key", sevenioReceiver: "100", sevenioSender: "sender" } },
     "SevenIO/minimal": { config: { sevenioApiKey: "key", sevenioReceiver: 100 } },
     SIGNL4: { config: { webhookURL: "https://signl4.test/hook" } },
@@ -359,6 +396,58 @@ const recorded = {
         },
         answer: json([{ status: "queued" }]),
     },
+    "SMSEagle/v1-plain": {
+        config: {
+            smseagleUrl: "https://smseagle.test",
+            smseagleToken: "token",
+            smseagleApiType: "smseagle-apiv1",
+            smseagleRecipient: "100",
+            smseagleEncoding: true,
+            smseaglePriority: 1,
+        },
+        answer: () => new Response("OK"),
+    },
+    "SMSEagle/v1-plain-minimal": {
+        config: {
+            smseagleUrl: "https://smseagle.test",
+            smseagleToken: "token",
+            smseagleApiType: "smseagle-apiv1",
+            smseagleRecipientType: "smseagle-sms",
+            smseagleRecipient: "100",
+        },
+        answer: () => new Response("OK"),
+    },
+    "SMSEagle/v1-tts": {
+        config: {
+            smseagleUrl: "https://smseagle.test",
+            smseagleToken: "token",
+            smseagleApiType: "smseagle-apiv1",
+            smseagleRecipientType: "smseagle-to",
+            smseagleRecipient: "100",
+            smseagleMsgType: "smseagle-tts",
+        },
+        answer: () => new Response("OK"),
+    },
+    "SMSEagle/v2-contact": {
+        config: {
+            smseagleUrl: "https://smseagle.test",
+            smseagleToken: "token",
+            smseagleApiType: "smseagle-apiv2",
+            smseagleMsgType: "smseagle-sms",
+            smseagleRecipientContact: "1,2",
+        },
+        answer: json([{ status: "queued" }, { status: "failed" }]),
+    },
+    "SMSEagle/v2-voice-minimal": {
+        config: {
+            smseagleUrl: "https://smseagle.test",
+            smseagleToken: "token",
+            smseagleApiType: "smseagle-apiv2",
+            smseagleMsgType: "smseagle-tts-advanced",
+            smseagleRecipientTo: "100",
+        },
+        answer: json([{ status: "queued" }, { status: "failed" }]),
+    },
     SMSManager: { config: { smsmanagerApiKey: "key", numbers: "+100;200", messageType: "economy" } },
     SMSPartner: {
         config: { smspartnerApikey: "key", smspartnerPhoneNumber: "100", smspartnerSenderName: "sender" },
@@ -416,6 +505,15 @@ const recorded = {
             vkteamsChatId: "chat",
         },
     },
+    "VKTeams/plain-template": {
+        config: {
+            vkteamsBotToken: "token",
+            vkteamsChatId: "chat",
+            vkteamsUseTemplate: true,
+            vkteamsTemplate: template,
+            vkteamsTemplateFormat: "plain",
+        },
+    },
     "VKTeams/template": {
         config: {
             vkteamsBotToken: "token",
@@ -425,9 +523,29 @@ const recorded = {
             vkteamsTemplateFormat: "HTML",
         },
     },
+    "VKTeams/old-template": {
+        config: {
+            vkteamsBotToken: "token",
+            vkteamsChatId: "chat",
+            vkteamsUseTemplate: true,
+            vkteamsTemplate: template,
+        },
+    },
+    "VKTeams/empty-template": {
+        config: { vkteamsBotToken: "token", vkteamsChatId: "chat", vkteamsUseTemplate: true, vkteamsTemplate: "" },
+    },
+    "VKTeams/unused-template": {
+        config: {
+            vkteamsBotToken: "token",
+            vkteamsChatId: "chat",
+            vkteamsUseTemplate: false,
+            vkteamsTemplate: template,
+        },
+    },
     WPush: { config: { wpushAPIkey: "key", wpushChannel: "wechat" }, answer: json({ code: 0 }) },
     WeCom: { config: { weComBotKey: "key", weComMentionedMobileList: "100,200" } },
     "WeCom/minimal": { config: { weComBotKey: "key" } },
+    "WeCom/no-numbers": { config: { weComBotKey: "key", weComMentionedMobileList: " , " } },
     Whatsapp360messenger: {
         config: {
             Whatsapp360messengerAuthToken: "token",
@@ -443,11 +561,34 @@ const recorded = {
             Whatsapp360messengerTemplate:
                 "{% if monitorJSON %}{{ monitorJSON['name'] }} at {{ monitorJSON['url'] }}: {% endif %}{{ msg }}",
         },
+        isParallel: true,
     },
     "Whatsapp360messenger/group": {
         config: {
             Whatsapp360messengerAuthToken: "token",
             Whatsapp360messengerGroupId: "group-1, group-2",
+        },
+        isParallel: true,
+    },
+    "Whatsapp360messenger/groups": {
+        config: {
+            Whatsapp360messengerAuthToken: "token",
+            Whatsapp360messengerRecipient: "",
+            Whatsapp360messengerGroupIds: [" group-1 ", "", { id: 2 }, { id: "" }, { name: "group" }, null, 3],
+            Whatsapp360messengerGroupId: "old",
+            Whatsapp360messengerUseTemplate: true,
+            Whatsapp360messengerTemplate: "",
+        },
+        isParallel: true,
+    },
+    "Whatsapp360messenger/unused-template": {
+        config: {
+            Whatsapp360messengerAuthToken: "token",
+            Whatsapp360messengerRecipient: "100",
+            Whatsapp360messengerGroupIds: "",
+            Whatsapp360messengerGroupId: " ",
+            Whatsapp360messengerUseTemplate: false,
+            Whatsapp360messengerTemplate: template,
         },
     },
     YZJ: { config: { yzjWebHookUrl: "https://yzj.test/hook", yzjToken: "token" } },
@@ -508,6 +649,29 @@ const recorded = {
             discordSuppressNotifications: true,
         },
     },
+    "discord/empty-template": {
+        config: {
+            discordWebhookUrl: "https://discord.test/hook",
+            discordMessageFormat: "custom",
+            discordMessageTemplate: " ",
+        },
+    },
+    "discord/silent-template": {
+        config: {
+            discordWebhookUrl: "https://discord.test/hook",
+            discordMessageFormat: "custom",
+            discordMessageTemplate: template,
+            discordSuppressNotifications: true,
+        },
+    },
+    "discord/unused-template": {
+        config: {
+            discordWebhookUrl: "https://discord.test/hook",
+            discordMessageFormat: "normal",
+            discordUseMessageTemplate: true,
+            discordMessageTemplate: template,
+        },
+    },
     "discord/old-template": {
         config: {
             discordWebhookUrl: "https://discord.test/hook",
@@ -546,6 +710,24 @@ const recorded = {
             evolutionCustomMessage: template,
         },
     },
+    "evolution/empty-template": {
+        config: {
+            evolutionAuthToken: "token",
+            evolutionInstanceName: "instance",
+            evolutionRecipient: "100",
+            evolutionUseCustomMessage: true,
+            evolutionCustomMessage: " ",
+        },
+    },
+    "evolution/unused-template": {
+        config: {
+            evolutionAuthToken: "token",
+            evolutionInstanceName: "instance",
+            evolutionRecipient: "100",
+            evolutionUseCustomMessage: false,
+            evolutionCustomMessage: template,
+        },
+    },
     fluxer: { config: { fluxerWebhookUrl: "https://fluxer.test/hook", fluxerUsername: "Monitor" } },
     "fluxer/prefix": {
         config: {
@@ -558,6 +740,21 @@ const recorded = {
     },
     "fluxer/minimalist": {
         config: { fluxerWebhookUrl: "https://fluxer.test/hook", fluxerMessageFormat: "minimalist" },
+    },
+    "fluxer/empty-template": {
+        config: {
+            fluxerWebhookUrl: "https://fluxer.test/hook",
+            fluxerMessageFormat: "custom",
+            fluxerMessageTemplate: " ",
+        },
+    },
+    "fluxer/unused-template": {
+        config: {
+            fluxerWebhookUrl: "https://fluxer.test/hook",
+            fluxerMessageFormat: "normal",
+            fluxerUseMessageTemplate: true,
+            fluxerMessageTemplate: template,
+        },
     },
     "fluxer/template": {
         config: {
@@ -586,6 +783,7 @@ const recorded = {
     "gotify/minimal": {
         config: { gotifyserverurl: "https://gotify.test", gotifyapplicationToken: "token" },
     },
+    "gotify/path": { config: { gotifyserverurl: "https://gotify.test/base/", gotifyapplicationToken: "token" } },
     gtxmessaging: { config: { gtxMessagingApiKey: "key", gtxMessagingFrom: "sender", gtxMessagingTo: "100" } },
     line: { config: { lineChannelAccessToken: "token", lineUserID: "user" } },
     lunasea: { config: { lunaseaTarget: "user", lunaseaUserID: "user", lunaseaDevice: "device" } },
@@ -612,7 +810,19 @@ const recorded = {
         },
     },
     "mattermost/minimal": { config: { mattermostWebhookUrl: "https://mattermost.test/hook" } },
+    "mattermost/one-icon": {
+        config: { mattermostWebhookUrl: "https://mattermost.test/hook", mattermosticonemo: ":bell:" },
+    },
     max: { config: { maxApiUrl: "https://max.test", maxBotToken: "token", maxChatID: "chat" } },
+    "max/plain-template": {
+        config: {
+            maxBotToken: "token",
+            maxChatID: "chat",
+            maxUseTemplate: true,
+            maxTemplate: template,
+            maxTemplateFormat: "plain",
+        },
+    },
     "max/template": {
         config: {
             maxBotToken: "token",
@@ -621,6 +831,15 @@ const recorded = {
             maxTemplate: template,
             maxTemplateFormat: "markdown",
         },
+    },
+    "max/old-template": {
+        config: { maxBotToken: "token", maxChatID: "chat", maxUseTemplate: true, maxTemplate: template },
+    },
+    "max/empty-template": {
+        config: { maxBotToken: "token", maxChatID: "chat", maxUseTemplate: true, maxTemplate: "" },
+    },
+    "max/unused-template": {
+        config: { maxBotToken: "token", maxChatID: "chat", maxUseTemplate: false, maxTemplate: template },
     },
     nextcloudtalk: {
         config: {
@@ -668,6 +887,27 @@ const recorded = {
             ntfyCustomMessage: template,
         },
     },
+    "ntfy/empty-template": {
+        config: {
+            ntfyserverurl: "https://ntfy.test",
+            ntfytopic: "topic",
+            ntfyPriority: 3,
+            ntfyUseTemplate: true,
+            ntfyCustomTitle: " ",
+            ntfyCustomMessage: "",
+        },
+    },
+    "ntfy/unused-template": {
+        config: {
+            ntfyserverurl: "https://ntfy.test",
+            ntfytopic: "topic",
+            ntfyPriority: 2,
+            ntfyPriorityDown: 1,
+            ntfyUseTemplate: false,
+            ntfyCustomTitle: template,
+            ntfyCustomMessage: template,
+        },
+    },
     octopush: {
         config: {
             octopushVersion: "2",
@@ -688,6 +928,17 @@ const recorded = {
             octopushDMSMSType: "sms_premium",
         },
         answer: json({ error_code: "000" }),
+    },
+    "octopush/v1-low-cost": {
+        config: {
+            octopushVersion: "1",
+            octopushDMLogin: "login",
+            octopushDMAPIKey: "key",
+            octopushDMPhoneNumber: "100",
+            octopushDMSenderName: "sender",
+            octopushDMSMSType: "sms_low_cost",
+        },
+        answer: () => Response.json({ error_code: "000" }),
     },
     promosms: {
         config: {
@@ -773,6 +1024,12 @@ const recorded = {
             slackIncludeGroupName: true,
         },
     },
+    "slack/without-group": {
+        config: { slackwebhookURL: "https://slack.test/hook", slackIncludeGroupName: false },
+    },
+    "slack/rich-without-group": {
+        config: { slackwebhookURL: "https://slack.test/hook", slackrichmessage: true, slackIncludeGroupName: false },
+    },
     "slack/minimal": { config: { slackwebhookURL: "https://slack.test/hook" } },
     "slack/template": {
         config: {
@@ -797,6 +1054,14 @@ const recorded = {
         answer: json({ id: 1 }),
     },
     smsir: { config: { smsirApiKey: "key", smsirNumber: "09123456789", smsirTemplate: "42" } },
+    "smsir/many": {
+        config: {
+            smsirApiKey: "key",
+            smsirNumber: "09123456789,9120000000,0912345678,19123456789,09123abcdef",
+            smsirTemplate: "42",
+        },
+        isParallel: true,
+    },
     squadcast: { config: { squadcastWebhookURL: "https://squadcast.test/hook" } },
     stackfield: { config: { stackfieldwebhookURL: "https://stackfield.test/hook" } },
     teams: { config: { webhookUrl: "https://teams.test/hook", teamsEnableTags: true } },
@@ -818,6 +1083,25 @@ const recorded = {
             telegramChatID: "chat",
             telegramUseTemplate: true,
             telegramTemplateParseMode: "MarkdownV2",
+            telegramTemplate: template,
+        },
+    },
+    "telegram/escaped-values": {
+        config: {
+            telegramBotToken: "token",
+            telegramChatID: "chat",
+            telegramUseTemplate: true,
+            telegramTemplateParseMode: "MarkdownV2",
+            telegramTemplate:
+                "{{ heartbeatJSON.timezoneOffset }} {{ monitorJSON.tags | map: 'color' | join: ' ' }} {{ msg }}",
+        },
+    },
+    "telegram/html-template": {
+        config: {
+            telegramBotToken: "token",
+            telegramChatID: "chat",
+            telegramUseTemplate: true,
+            telegramTemplateParseMode: "HTML",
             telegramTemplate: template,
         },
     },
@@ -887,7 +1171,7 @@ const recorded = {
         config: { wahaApiUrl: "https://waha.test/", wahaApiKey: "key", wahaSession: "default", wahaChatId: "100" },
     },
     webhook: { config: { webhookURL: "https://webhook.test/hook", webhookContentType: "json" } },
-    "webhook/form": {
+    "webhook/form-data": {
         config: {
             webhookURL: "https://webhook.test/hook",
             webhookContentType: "form-data",
@@ -914,27 +1198,59 @@ const recorded = {
             webhookAdditionalHeaders: '{"Content-Type": "application/x-contract", "Authorization": "Bearer token"}',
         },
     },
+    "webhook/empty-content-type": {
+        config: {
+            webhookURL: "https://webhook.test/hook",
+            webhookContentType: "json",
+            webhookAdditionalHeaders: '{"Content-Type": " ", "X-Contract": "yes"}',
+        },
+    },
+    "webhook/template-content-type": {
+        config: {
+            webhookURL: "https://webhook.test/hook",
+            webhookContentType: "custom",
+            webhookCustomBody: "{{ msg }}",
+            webhookAdditionalHeaders: '{"content-type": "text/x-contract"}',
+        },
+    },
     whapi: { config: { whapiApiUrl: "https://whapi.test/", whapiAuthToken: "token", whapiRecipient: "100" } },
     "whapi/minimal": { config: { whapiAuthToken: "token", whapiRecipient: "100" } },
 } satisfies Record<string, Provider>;
 
-export const httpProviders = new Map<string, Provider>(Object.entries(recorded));
+const providers = new Map<string, Provider>(Object.entries(recorded));
+
+/** Each configuration above, and as `name/form` what the form stores. */
+export const httpProviders = new Map([
+    ...providers,
+    ...[...formSettings].map(([name, config]): [string, Provider] => [
+        `${name}/form`,
+        { ...providers.get(name), ...formAnswers.get(name), config },
+    ]),
+]);
 
 /** Providers that do not use the shared HTTP client. Each has its own test. */
 export const otherProviders = ["Webpush", "apprise", "nostr", "smtp"];
 
-/** Failures that a service reports with status 200, as the provider reads them. */
-export const failureAnswers: Array<[name: string, body: Json]> = [
+/** Failures that a provider reads in an answer. Without a status of its own, the answer has status 200. */
+export const failureAnswers: Array<[name: string, body: Json | ((request: OutboundRequest) => Response)]> = [
     ["AliyunSMS", { Code: "isv.OUT_OF_SERVICE", Message: "no credit" }],
     ["Cellsynt", "Error: no credit"],
     ["DingDing", { errcode: 310_000, errmsg: "no permission" }],
     ["PushDeer", { code: 80_501, error: "no such key" }],
+    ["PushDeer", { content: { result: [] } }],
     ["PushDeer", { content: { result: ['{"success":"failed","reason":"no device"}'] } }],
     ["SMSEagle", [{ status: "failed", message: "no modem" }]],
     ["SMSEagle/v1", "wrong login"],
     ["SMSPartner", { success: false, message: "no credit" }],
     ["SMSPlanet", { errorMsg: "no credit", errorCode: 101 }],
     ["Teltonika", { success: false, errors: [{ error: "no login" }] }],
+    [
+        "Teltonika",
+        ({ url }) =>
+            Response.json(
+                url.endsWith("/login") ? { success: true, data: { token: "token" } } : { success: false, errors: [] }
+            ),
+    ],
     ["VK", { error: { error_code: 5, error_msg: "no permission" } }],
     ["VKTeams", { ok: false, description: "no such chat" }],
     ["WPush", { code: 1, message: "no such key" }],
@@ -947,5 +1263,6 @@ export const failureAnswers: Array<[name: string, body: Json]> = [
     ["serwersms", { success: false }],
     ["smsc", { error: "no credit", error_code: 3 }],
     ["smsir", { status: 10, message: "no such key" }],
+    ["threema", () => new Response("", { status: 402 })],
     ["telegram", { ok: false, description: "no such chat" }],
 ];

@@ -1,10 +1,10 @@
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout } from "bun:test";
 import { ContractServer, number, record, until } from "./harness";
 import type { Client, Fields } from "./harness";
 import type { OutboundRequest } from "./outbound-stub";
 import { stubCertificate } from "./outbound-stub";
 import { monitorPayload } from "./payloads";
-import { defaultAnswer, domainAnswers, notificationOf, shape } from "./provider-recording";
+import { defaultAnswer, domainAnswers, inFixedOrder, notificationOf, recordings, shapes } from "./provider-recording";
 import { httpProviders } from "./providers";
 
 setDefaultTimeout(60_000);
@@ -16,7 +16,8 @@ let secure: Bun.Server<undefined>;
 let webStatus = 200;
 /** An alert is due again for a limit below the last one. */
 let limit = 1_000_000;
-const monitors = { certificate: 0, domain: 0, web: 0 };
+const pushToken = "service";
+const monitors = { certificate: 0, domain: 0, web: 0, port: 0, group: 0 };
 
 /** The requests of the monitors themselves. */
 const answers = new Map<string, () => Response | Promise<Response>>([
@@ -42,7 +43,6 @@ beforeAll(async () => {
     ({ server, client } = await ContractServer.startWithAdmin({ env: { TZ: "Asia/Tokyo" } }));
     secure = Bun.serve({ hostname: "127.0.0.1", port: 0, tls: stubCertificate, fetch: () => new Response("ok") });
     useAnswer(defaultAnswer);
-    await client.request("setSettings", { primaryBaseURL: "https://monitor.test" }, "");
     await client.request("addNotification", { name: "Contract", type: "webhook" }, null);
     const common = { interval: 3600, active: false, notificationIDList: { 1: true } };
     const parent = await add({ type: "group", name: "Group", active: false });
@@ -59,6 +59,10 @@ beforeAll(async () => {
         domainExpiryNotification: true,
     });
     monitors.web = await add({ ...common, name: "Web & <shop>", url: "http://monitored.test/page?a=1&b=2", parent });
+    monitors.port = await add({ ...common, name: "Port", type: "port", hostname: "127.0.0.1", port: 1, url: null });
+    // A group has no address: the form leaves its default behind, and the host of the type chosen before.
+    monitors.group = await add({ ...common, name: "Services", type: "group", url: "https://", hostname: "old.test" });
+    await add({ name: "Service", type: "push", interval: 3600, pushToken, parent: monitors.group });
     for (const [name, color, value] of [
         ["team", "#2563EB", "web"],
         ["prod", "#DC2626", ""],
@@ -96,54 +100,125 @@ async function check(monitor: number, isDone: () => boolean) {
 
 async function alert(monitor: number, type: string) {
     const before = count(type);
-    return (await check(monitor, () => count(type) > before)).map(shape);
+    return check(monitor, () => count(type) > before);
 }
 
-describe("the requests for a certificate and a domain that expire", () => {
-    for (const [name, { config, answer }] of httpProviders) {
-        test(name, async () => {
-            useAnswer(answer ?? defaultAnswer);
-            await configure(name, config);
-            const certificate = await alert(monitors.certificate, "certificate");
-            const domain = await alert(monitors.domain, "domain:%");
-            expect({ certificate, domain }).toMatchSnapshot();
+const recorded = recordings(import.meta.path);
+
+/** Records what each of these providers sends in `send`. */
+function describeRequests(
+    title: string,
+    isIncluded: (name: string) => boolean,
+    send: () => Promise<Record<string, Array<OutboundRequest>>>,
+    primaryBaseURL = "https://monitor.test"
+) {
+    describe(title, () => {
+        beforeAll(async () => {
+            expect(await client.request("setSettings", { primaryBaseURL }, "")).toMatchObject({ ok: true });
         });
-    }
+
+        for (const [name, { config, answer, isParallel }] of httpProviders) {
+            // What the form adds to the settings does not depend on the kind of message.
+            if (name.endsWith("/form") || !isIncluded(name)) {
+                continue;
+            }
+            recorded.test(title, name, async () => {
+                useAnswer(answer ?? defaultAnswer);
+                const since = Date.now();
+                await configure(name, config);
+                const sent = Object.entries(await send());
+                return Object.fromEntries(
+                    sent.map(([message, requests]) => [
+                        message,
+                        shapes(isParallel ? inFixedOrder(requests) : requests, since),
+                    ])
+                );
+            });
+        }
+    });
+}
+
+const sendExpiry = async () => ({
+    certificate: await alert(monitors.certificate, "certificate"),
+    domain: await alert(monitors.domain, "domain:%"),
 });
+
+describeRequests("the requests for a certificate and a domain that expire", () => true, sendExpiry);
 
 /** Replaces the response time, which is different in every run. */
 const hidePing = (text: string) =>
     text
         .replaceAll(/("(?:ping|responseTime)": ?|%22ping%22%3A)\d+/g, "$1123456")
-        .replaceAll(/\b\d+( ?ms)\b/g, "123456$1");
+        .replaceAll(/\b\d+( ?ms)\b/g, "123456$1")
+        // Notifery takes it as a duration.
+        .replaceAll(/("duration": ?)\d+(?=\})/g, "$1123456");
 
 /** Providers that send the address, the tags, the group or the ID of a monitor, or all of it. */
 const describesMonitor =
-    /^(alerta|discord|fluxer|Google|mattermost|ntfy|PagerDuty|PagerTree|SevenIO|SIGNL4|slack|Splunk|squadcast|teams|telegram|webhook|Whatsapp360|ZohoCliq)/;
+    /^(alerta|discord|FlashDuty|fluxer|Google|mattermost|ntfy|PagerDuty|PagerTree|SevenIO|SIGNL4|slack|Splunk|squadcast|teams|telegram|webhook|Whatsapp360|ZohoCliq)/;
 
-const lastDelivery = () =>
-    server.row("SELECT last_notification_at AS time FROM monitor_notification WHERE monitor_id = ?", monitors.web).time;
+const lastDelivery = (monitor: number) =>
+    server.row("SELECT last_notification_at AS time FROM monitor_notification WHERE monitor_id = ?", monitor).time;
 
-/** Lets the web monitor get this status, and returns the requests of its alert. */
-async function deliver(status: number) {
-    webStatus = status;
-    const before = lastDelivery();
-    const requests = await check(monitors.web, () => lastDelivery() !== before);
-    await client.request("pauseMonitor", monitors.web);
-    return requests.map(({ url, body, ...request }) => shape({ ...request, url: hidePing(url), body: hidePing(body) }));
+/** Lets a monitor check at once, and returns the requests of the alert that follows. */
+async function deliver(monitor: number) {
+    const before = lastDelivery(monitor);
+    const requests = await check(monitor, () => lastDelivery(monitor) !== before);
+    await client.request("pauseMonitor", monitor);
+    return requests.map(({ url, body, ...request }) => ({ ...request, url: hidePing(url), body: hidePing(body) }));
 }
 
-describe("the requests for a web monitor in a group with tags that goes down and up", () => {
-    for (const [name, { config, answer }] of httpProviders) {
-        if (!describesMonitor.test(name)) {
-            continue;
-        }
-        test(name, async () => {
-            useAnswer(answer ?? defaultAnswer);
-            await configure(name, config);
-            const down = await deliver(503);
-            const up = await deliver(200);
-            expect({ down, up }).toMatchSnapshot();
-        });
+/** Lets the web monitor get this status, and returns the requests of its alert. */
+function deliverWeb(status: number) {
+    webStatus = status;
+    return deliver(monitors.web);
+}
+
+describeRequests(
+    "the requests for a web monitor in a group with tags that goes down and up",
+    (name) => describesMonitor.test(name),
+    async () => ({ down: await deliverWeb(503), up: await deliverWeb(200) })
+);
+
+/** Lets the only monitor in the group get this status, and returns the requests of the alert for the group. */
+async function deliverGroup(status: "down" | "up") {
+    const response = await fetch(`${server.url}/api/push/${pushToken}?status=${status}&msg=${status}`);
+    expect(await response.json()).toEqual({ ok: true });
+    return deliver(monitors.group);
+}
+
+describeRequests(
+    "the requests for a port and a group that go down",
+    (name) => describesMonitor.test(name),
+    async () => {
+        // The port is always down. Without its heartbeats it goes down again.
+        expect(await client.request("clearHeartbeats", monitors.port)).toEqual({ ok: true });
+        const port = await deliver(monitors.port);
+        const group = await deliverGroup("down");
+        await deliverGroup("up");
+        return { port, group };
     }
-});
+);
+
+// A group answers in 0 or 1 ms, and most providers take 0 for a missing time. These two do not.
+describeRequests(
+    "the requests for a group that goes up",
+    (name) => /^(discord|fluxer)/.test(name),
+    async () => {
+        await deliverGroup("down");
+        return { group: await deliverGroup("up") };
+    }
+);
+
+/** Providers that link to the page of a monitor. */
+const linksToMonitor =
+    /^(AlertNow|FlashDuty|GoogleChat|HeiiOnCall|PagerDuty|PagerTree|Splunk|notifery|pushover|rocket\.chat|slack|stackfield|teams)$/;
+
+describeRequests(
+    "the requests without an address of the server",
+    (name) => linksToMonitor.test(name),
+    async () => ({ down: await deliverWeb(503), up: await deliverWeb(200), ...(await sendExpiry()) }),
+    ""
+);
+
+recorded.testNames();
