@@ -91,9 +91,10 @@ interface Delivery {
 /** The logins for the proxies, which can repeat them in an answer. */
 function addProxyLogins(text: PrivateText) {
     for (const proxy of proxyAddresses()) {
-        const url = URL.parse(proxy);
-        // Without a host it is not an address, so all of it can be private.
-        for (const value of url?.host ? [url.username, url.password] : [proxy]) {
+        // From the text and not from a URL, because it can have a login without being valid.
+        const login = /^(?:[a-z][\w+.-]*:\/\/)?([^]*)@/i.exec(proxy.trim())?.[1] ?? "";
+        const [user, password = ""] = login.split(/:([^]*)/);
+        for (const value of [user, password]) {
             text.addSetting(value, "", true);
             text.addShortValue(value);
         }

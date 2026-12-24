@@ -38,7 +38,7 @@ describe.each([
         "notification_proxy",
         { notification_proxy: notificationProxy.proxyUrl, NOTIFICATION_PROXY: "http://127.0.0.1:1" },
     ],
-    ["NOTIFICATION_PROXY", { NOTIFICATION_PROXY: notificationProxy.proxyUrl }],
+    ["NOTIFICATION_PROXY without a scheme", { NOTIFICATION_PROXY: notificationProxy.proxyUrl.replace("http://", "") }],
 ])("the proxy in %s", (_name, env) => {
     let server: ContractServer;
     let client: Client;

@@ -6,7 +6,7 @@ import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 import path from "node:path";
-import httpClient from "@/server/http-client";
+import httpClient, { completeProxy } from "@/server/http-client";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 
@@ -698,4 +698,14 @@ describe("fetch HTTP client", () => {
             "abcde... (truncated)"
         );
     });
+});
+
+test.each([
+    ["proxy.test:3128", "http://proxy.test:3128"],
+    ["127.0.0.1:3128", "http://127.0.0.1:3128"],
+    ["user:pass@proxy.test:3128", "http://user:pass@proxy.test:3128"],
+    ["https://proxy.test", "https://proxy.test"],
+    ["http:proxy.test:3128", "http:proxy.test:3128"],
+])("the proxy address %s", (proxy, complete) => {
+    expect(completeProxy(proxy)).toBe(complete);
 });

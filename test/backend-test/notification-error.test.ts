@@ -233,8 +233,8 @@ describe("a proxy that repeats the login", () => {
         ["webhook", (origin) => ({ type: "webhook", webhookURL: origin, webhookContentType: "json" })],
     ];
 
-    async function refusalOf(notification: Fields) {
-        const address = `http://${USER}:${encodeURIComponent(PASSWORD)}@127.0.0.1:${portOf(proxy)}`;
+    async function refusalOf(notification: Fields, scheme = "http://") {
+        const address = `${scheme}${USER}:${encodeURIComponent(PASSWORD)}@127.0.0.1:${portOf(proxy)}`;
         process.env.notification_proxy = address;
         const error = await failureOf(notification, testRegistry("https://monitor.test", address));
         expect(printed(error)).not.toContain(USER);
@@ -271,11 +271,38 @@ describe("a proxy that repeats the login", () => {
             expect(message).not.toContain("denied");
         });
 
+        test("has an address without a scheme", async () => {
+            [status, reply] = [407, repeated];
+            expect(await refusalOf(configure("http://service.test/hook"), "")).toContain(
+                "The proxy refused the request"
+            );
+            expect(await refusalOf(configure("https://service.test/hook"), "")).toContain(
+                "The proxy refused the connection"
+            );
+        });
+
         test("answers without the login", async () => {
             [status, reply] = [502, "no route"];
             expect(await refusalOf(configure("http://service.test/hook"))).toContain("no route");
         });
     });
+});
+
+test.each([
+    "operator:pass#word@host.invalid:3128",
+    "http://operator:pass#word@host.invalid:3128",
+    "operator:12#word@host.invalid:3128",
+    "http://operator@:3128",
+])("a proxy address that is not valid: %s", async (address) => {
+    process.env.notification_proxy = address;
+    const providers = testRegistry("https://monitor.test", address);
+    for (const type of ["PagerTree", "webhook"]) {
+        const settings = { pagertreeIntegrationUrl: "http://service.test/", webhookURL: "http://service.test/" };
+        const error = printed(await failureOf({ type, ...settings }, providers));
+        expect(error).not.toContain("operator");
+        expect(error).not.toContain("word");
+    }
+    delete process.env.notification_proxy;
 });
 
 const listenSmtp = (answer: (line: string) => string | undefined) =>

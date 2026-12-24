@@ -97,6 +97,9 @@ function addDefaultScheme(input: string): string {
     return name && !RESERVED_SCHEMES.has(name) ? `http://${input.trim()}` : input;
 }
 
+/** The address of a proxy. Without a scheme it is an HTTP proxy, also if it has a login or an IP address. */
+const completeProxy = (proxy: string) => (URL.parse(proxy)?.host ? proxy : `http://${proxy.trim()}`);
+
 function resolveRequestUrl(options: HttpClientOptions): URL {
     const input = addDefaultScheme(options.url || options.baseURL || "");
     const url = URL.parse(input, options.baseURL);
@@ -352,6 +355,9 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
     const { interruption } = options;
     const signal = interruption && limit ? AbortSignal.any([interruption, limit]) : (interruption ?? limit);
     const transport = buildFetchTransportOptions(options);
+    if (isNotification && typeof transport.proxy === "string") {
+        transport.proxy = completeProxy(transport.proxy);
+    }
     const body = method === "GET" || method === "HEAD" ? undefined : normalizedBody;
     const maxRedirects = Number.isInteger(options.maxRedirects) ? options.maxRedirects : undefined;
 
@@ -433,5 +439,5 @@ function isCancel(error: unknown) {
     return ("name" in error && error.name === "AbortError") || ("code" in error && error.code === "ECONNABORTED");
 }
 
-export { HttpClientError, proxyAddresses, request, get, post, put, isCancel, setDefaults };
+export { HttpClientError, completeProxy, proxyAddresses, request, get, post, put, isCancel, setDefaults };
 export default { request, get, post, put, isCancel, HttpClientError, setDefaults };
