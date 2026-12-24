@@ -154,9 +154,11 @@ test("a paused group stops the checks and alerts of everything below it, and res
     expect(requests.filter(({ path }) => path === "/paused")).toEqual([]);
 });
 
-test("a server start leaves the monitors below a paused group asleep", async () => {
+test("a server start leaves the monitors below a paused group asleep, also when one is edited there", async () => {
     const top = await addGroup("Top");
-    const child = await addChecked("/child", await addGroup("Inner", top));
+    const inner = await addGroup("Inner", top);
+    const child = await addChecked("/child", inner);
+    const other = await addChecked("/other", inner);
     expect(await client.request("pauseMonitor", top)).toMatchObject(ok);
     client.close();
     await server.restart();
@@ -164,9 +166,13 @@ test("a server start leaves the monitors below a paused group asleep", async () 
     await client.login();
     // The start spreads the first checks over up to a second for each monitor.
     await Bun.sleep(2000);
-    await expectQuiet(child);
+    await expectQuiet(child, other);
+    await edit({ ...checked("/edited", inner), id: child });
+    await expectQuiet(child, other);
     expect(await client.request("resumeMonitor", top)).toMatchObject(ok);
-    await isRequested("/child");
+    await isRequested("/edited");
+    await isRequested("/other");
+    expect(requests.filter(({ path }) => path === "/child")).toEqual([]);
 });
 
 test("a monitor added to a paused group or edited in it waits, and moving it decides whether it runs", async () => {
