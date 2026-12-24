@@ -148,9 +148,9 @@ describe("a message", () => {
         const realtime = await start();
         realtime.adapter.initialize = (socket) => {
             socket.on("throw", () => {
-                throw new Error("private reason");
+                throw new Error("no disk space");
             });
-            socket.on("reject", () => Promise.reject(new Error("private rejection")));
+            socket.on("reject", () => Promise.reject(new Error("no memory")));
         };
         const { sent, receive } = await connect(realtime);
         await receive({ type: "event", event: "throw", args: [], id: "1" });
@@ -160,8 +160,8 @@ describe("a message", () => {
             { type: "error", message: FAILED },
         ]);
         expect(realtime.logs).toEqual([
-            expect.stringMatching(/^socket error The event throw failed Error: private reason/),
-            expect.stringMatching(/^socket error The event reject failed Error: private rejection/),
+            expect.stringMatching(/^socket error The event throw failed: no disk space\n\s+at /),
+            expect.stringMatching(/^socket error The event reject failed: no memory\n\s+at /),
         ]);
     });
 });
@@ -181,6 +181,52 @@ function holdListeners(realtime: Realtime, events: Array<string>) {
     };
     return { order, release: (event: string) => releases.get(event)?.resolve() };
 }
+
+describe("the log of an event that fails", () => {
+    const secret = "synthetic-Secret-1";
+    const encoded = Buffer.from(secret).toString("base64");
+    test.each([
+        ["a text", [secret], `The value is "${secret}"`],
+        ["an object", [{ login: { password: secret } }], `Refused: ${secret}`],
+        ["a list in an object", [{ tokens: [["other"], [secret]] }], `Refused: ${secret.toUpperCase()}`],
+        ["a name in an object", [{ [secret]: true }], `Unknown name ${secret}`],
+        ["an escaped text", ['a"b'], String.raw`The value is "a\"b"`],
+        ["an encoded text", [secret], `Refused: ${encoded}`],
+        ["a short text", ["x7"], 'The value is "x7"'],
+        ["one letter", ["q"], "The value is q"],
+        ["a number", [123_456], "Wrong code 123456"],
+        ["several lines", [`one\n    at ${secret}`], `The value is one\n    at ${secret}`],
+        ["very many values", [Array.from({ length: 500_000 }, () => "z"), secret], "Something else"],
+        ["a very long text", ["k".repeat(20_000)], "k".repeat(20_000)],
+    ])("leaves out %s that the client sent", async (_name, args, message) => {
+        const realtime = await start();
+        realtime.adapter.initialize = (socket) => {
+            socket.on("fail", () => {
+                throw new Error(message);
+            });
+        };
+        const { sent, receive } = await connect(realtime);
+        await receive({ type: "event", event: "fail", args, id: "1" });
+        expect(sent).toEqual([{ type: "error", id: "1", message: FAILED }]);
+        expect(realtime.logs).toEqual([
+            expect.stringMatching(/^socket error The event fail failed: The text of the error is hidden\.\n\s+at /),
+        ]);
+        expect(realtime.logs.join("\n")).not.toContain(message);
+        expect(realtime.logs.join("\n")).not.toContain(secret);
+    });
+
+    test("leaves out a value that stands where the function for the reply belongs", async () => {
+        const realtime = await start();
+        realtime.adapter.initialize = (socket) => {
+            socket.on("ask", (reply: () => void) => reply());
+        };
+        const { receive } = await connect(realtime);
+        await receive({ type: "event", event: "ask", args: [secret] });
+        expect(realtime.logs).toHaveLength(1);
+        expect(realtime.logs[0]).toStartWith("socket error The event ask failed");
+        expect(realtime.logs[0]).not.toContain(secret);
+    });
+});
 
 describe("the database gate", () => {
     test.each(["clearEvents", "clearHeartbeats", "clearStatistics"])(
@@ -250,6 +296,24 @@ describe("the database gate", () => {
         expect(events.slice(3)).toEqual(["connection 2 starts", "connection 2 ends"]);
     });
 
+    test("the first message of a new connection waits for maintenance and gets its reply", async () => {
+        const realtime = await start();
+        realtime.adapter.initialize = (socket) => {
+            socket.on("ask", (reply: (answer: string) => void) => reply("answer"));
+        };
+        const maintenance = Promise.withResolvers<void>();
+        const maintained = realtime.gate.maintain(() => maintenance.promise);
+        await Bun.sleep(5);
+        const { ws, sent } = connection();
+        const opened = realtime.open(ws);
+        const received = realtime.receive(ws, JSON.stringify({ type: "event", event: "ask", args: [], id: "1" }));
+        await Bun.sleep(5);
+        expect(sent).toEqual([]);
+        maintenance.resolve();
+        await Promise.all([maintained, opened, received]);
+        expect(sent).toEqual([{ type: "reply", id: "1", args: ["answer"] }]);
+    });
+
     test("the end of the server waits for a listener that has started", async () => {
         const realtime = await makeRealtime(store);
         const { order, release } = holdListeners(realtime, ["one"]);
@@ -308,4 +372,14 @@ test("an event reaches the clients in the room, until they leave it or close", a
     expect(disconnects).toBe(1);
     expect([...adapter.rooms.keys()]).toEqual([one.socket.id, three.socket.id, 2]);
     expect([...adapter.sockets.sockets.values()]).toEqual([one.socket, three.socket]);
+});
+
+test("a connection that has closed does not join a room", async () => {
+    const realtime = await start();
+    const { adapter } = realtime;
+    const { ws, socket } = await connect(realtime);
+    adapter.remove(ws);
+    socket.join(1);
+    expect([...adapter.rooms.keys()]).toEqual([]);
+    expect([...socket.rooms]).toEqual([]);
 });

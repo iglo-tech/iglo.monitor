@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import type { ServerWebSocket } from "bun";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { describeListenerFailure } from "@/server/listener-failure";
 
 /** What the server knows about a client from the request that opened its connection. */
 export interface ConnectionData {
@@ -23,9 +24,9 @@ type Frame =
 
 type Listener = Parameters<EventEmitter["on"]>[1];
 
+/** Its message goes to the log, so it has nothing in it that the client sent. */
 export class ListenerError extends Schema.TaggedError<ListenerError>()("ListenerError", {
     message: Schema.String,
-    cause: Schema.Defect(),
 }) {}
 
 /** A client. The events that it sends go to the listeners that the handlers register with `on`. */
@@ -77,14 +78,20 @@ export class BunRealtimeSocket extends EventEmitter {
      * it.
      */
     dispatch(event: string, args: ReadonlyArray<unknown>) {
-        return Effect.forEach(
-            this.listeners(event),
-            (listener) =>
-                Effect.tryPromise({
-                    try: async () => listener.apply(this, args),
-                    catch: (cause) => new ListenerError({ message: `The event ${event} failed`, cause }),
-                }),
-            { concurrency: "unbounded", discard: true }
+        // The listeners exist once the connection is prepared, which can be after this call.
+        return Effect.suspend(() =>
+            Effect.forEach(
+                this.listeners(event),
+                (listener) =>
+                    Effect.tryPromise({
+                        try: async () => listener.apply(this, args),
+                        catch: (cause) =>
+                            new ListenerError({
+                                message: `The event ${event} failed: ${describeListenerFailure(cause, args)}`,
+                            }),
+                    }),
+                { concurrency: "unbounded", discard: true }
+            )
         ).pipe(Effect.uninterruptible);
     }
 
@@ -93,9 +100,12 @@ export class BunRealtimeSocket extends EventEmitter {
         super.emit("disconnect");
     }
 
+    /** Only an open connection can be in a room. */
     join(room: Room) {
-        this.rooms.add(room);
-        this.#adapter.join(this, room);
+        if (this.#adapter.sockets.sockets.has(this.id)) {
+            this.rooms.add(room);
+            this.#adapter.join(this, room);
+        }
     }
 
     leave(room: Room) {

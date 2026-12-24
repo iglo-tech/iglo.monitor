@@ -133,7 +133,7 @@ export class Realtime extends Context.Service<
                         yield* (maintenanceEvents.has(event.event) ? gate.maintain(work) : gate.run(work)).pipe(
                             Effect.catchTag("ListenerError", (error) => {
                                 socket.send({ type: "error", id: event.id, message: LISTENER_FAILED });
-                                return Effect.logError(error.message, error.cause);
+                                return Effect.logError(error.message);
                             })
                         );
                     },

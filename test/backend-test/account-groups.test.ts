@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import * as Effect from "effect/Effect";
+import User from "@/server/model/user";
 import { createCloudflaredRuntime } from "@/server/socket-handlers/cloudflared-socket-handler";
 import { accounts, createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
@@ -144,4 +145,15 @@ test("a logout while the tunnel is loaded does not join its group", async () => 
     await Effect.runPromise(client.socket.dispatch("cloudflared_join", []));
     expect(load).toHaveBeenCalled();
     expect([...client.socket.rooms]).toEqual([client.socket.id]);
+});
+
+test.each(["login", "loginByToken"])("a connection that closes during %s is cleaned up", async (event) => {
+    const client = await handlers.connect();
+    const user = await handlers.store.findOne("user", " id = ? ", [admin.id]);
+    const { token } = await User.createSession(handlers.store, user, "test-secret");
+    const login = client.request(event, event === "login" ? admin : token);
+    client.close();
+    expect(await login).toMatchObject({ ok: true });
+    expect([...handlers.realtime.rooms.keys()]).toEqual([]);
+    expect(handlers.realtime.sockets.sockets.size).toBe(0);
 });
