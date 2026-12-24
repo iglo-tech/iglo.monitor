@@ -1,6 +1,6 @@
 // @ts-nocheck
 
-import { log } from "@/server/logger";
+import { log, logSettings } from "@/server/logger";
 import tls from "tls";
 import dayjs from "dayjs";
 import crypto, { X509Certificate } from "node:crypto";
@@ -101,7 +101,7 @@ export function checkCertificate(socket) {
     log.debug("cert", "Parsing Certificate Info");
     const parsedInfo = parseCertificateInfo(info);
 
-    if (process.env.TIMELOGGER === "1") {
+    if (logSettings.printTimings) {
         log.debug("monitor", "Cert Info Query Time: " + (dayjs().valueOf() - certInfoStartTime) + "ms");
     }
 

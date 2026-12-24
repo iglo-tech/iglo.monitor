@@ -3,6 +3,7 @@ import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { runApp } from "@/server/app-lifecycle";
 import type { ServerPhases } from "@/server/app-lifecycle";
+import { ErrorLog } from "@/server/services/error-log";
 
 // Runs the lifecycle with a service whose disposal is slow or fails. Arguments: the phase in which it waits for
 // a signal, and how the disposal ends.
@@ -23,8 +24,10 @@ const service = Layer.effectDiscard(
     )
 );
 
+const errorLog = Layer.succeed(ErrorLog, { append: () => Effect.void, record: () => Effect.void });
+
 const phases = Promise.withResolvers<ServerPhases>();
-const runtime = ManagedRuntime.make(service);
+const runtime = ManagedRuntime.make(Layer.merge(service, errorLog));
 runApp(runtime, phases.promise);
 await runtime.runPromise(Effect.void);
 

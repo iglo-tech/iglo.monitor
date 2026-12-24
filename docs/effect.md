@@ -40,14 +40,22 @@ Importing `{ Effect } from "effect"` loads every module, which costs memory and 
 - [`app-runtime.ts`](../src/server/app-runtime.ts) is the only composition root: one `ManagedRuntime`. Add new layers
   there. Only the scripts in `scripts/admin/` make a small runtime of their own.
 - [`app-lifecycle.ts`](../src/server/app-lifecycle.ts) runs the process: see [exit codes](#exit-codes).
-- The layers are built **before** the server creates its data directory (`DataDirectory.create`) and opens and migrates
-  the database. Until #110 moves the connection into a layer, a layer must not query `kuma.db` while it is built, nor
-  start work that does.
+- **Order of the start:** the layers are built before anything else of the server exists, one after another: the
+  configuration, the data directory with `error.log`, the HTTPS settings, the database, and then everything that uses it.
+  A mistake in the options therefore stops the start before the database is upgraded.
+- **The database** is opened, upgraded and closed by [`KumaDatabase`](../src/server/services/kuma-database.ts). A layer
+  that depends on `Sqlite` or `KumaDatabase` can query while it is built. It must not listen or start checks there: a
+  later layer can still fail.
+- `recordStartFailure` writes to `error.log` why one of these layers could not be built. Put a new layer that the server
+  cannot start without inside it.
+- **Another database file** gets a service of its own around `makeDatabaseConnection`, with its own store, template and
+  upgrades. It knows nothing of `kuma.db`.
+- **The snapshot routes of the end-to-end tests** close and open the same connection with `KumaDatabase`, inside
+  `maintain`. The rescue commands in `scripts/admin/` build the same layer in a runtime of their own.
 - **Promise code calling Effect:** pass it the `AppRuntime` and call
   `runtime.runPromise(DataRetention.use((retention) => retention.clearOldData))`. Do this only at the edge that is not
   rewritten yet. `Effect.runPromise`, `runSync` and `runFork` appear only in tests,
-  except for the transaction in `services/sqlite.ts` and the upgrades that `SQLiteStore.connect` runs until #110 opens
-  the connection in a layer.
+  except for the transaction in `services/sqlite.ts`.
 - **Effect calling Promise code:** wrap the old instance in a service with a `layerFrom...` constructor that turns
   rejections into a tagged error, as [`services/sqlite.ts`](../src/server/services/sqlite.ts) does. Expose only the
   methods you need. The rewrite of that module replaces the layer; its users do not change.
@@ -155,7 +163,8 @@ const rename = Effect.fn("Things.rename")(function* (id: number, name: string) {
 - **Large writes:** timers, heartbeats and sockets stall until a transaction ends, and transactions one after another give
   them no turn either. Split the work into batches of bounded size, with `yield* Effect.yieldNow` between them.
 - **Models:** SQL written by hand skips `normalizeRowForStore` and `filterStoreRow`, which `saveModel` applies. A
-  conversion has to keep that mapping of names and values.
+  conversion has to keep that mapping of names and values. `saveModel` also leaves out a column that the table has but
+  the application does not know, so write only the columns you change.
 
 Modules that still use `store.begin()` keep their own rules: every call that does not go through that transaction object
 waits until it ends, so code between `begin()` and `commit()` must not call an Effect service, nor anything else that uses
@@ -184,19 +193,33 @@ Reconsider it when the Promise store is gone (#112, #114, #115).
 - `acquireRelease` cannot be interrupted while it acquires. If acquiring can take long, register
   `Effect.addFinalizer` first and then do the interruptible work, as `app-lifecycle.ts` does.
 - Pass the `signal` that `Effect.tryPromise` provides to `fetch` and other calls that accept one. Without it,
-  interruption abandons the promise but does not stop its work.
+  interruption abandons the promise but does not stop its work. If the work uses the database and has no signal, make it
+  `Effect.uninterruptible`, or disposal closes the database while it still runs.
 
 ### Exit codes
 
 The same rules hold from the moment the services are built. `server.ts` calls `runApp` before it uses a service.
 
-| Event                                                      | Result                                                |
-| ---------------------------------------------------------- | ----------------------------------------------------- |
-| SIGINT or SIGTERM                                          | Stops the server, disposes the services, exits with 0 |
-| Another signal while stopping, the same or a different one | Exits at once: 130 for SIGINT, 143 for SIGTERM        |
-| The server cannot start listening                          | Logs the cause, stops what had started, exits with 1  |
-| Later start work fails (monitors, jobs, tunnel)            | Logs the cause and keeps running                      |
-| Building a service, stopping or a finalizer fails          | Logs the cause, exits with 1                          |
+| Event                                                                         | Result                                                  |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------- |
+| SIGINT or SIGTERM                                                             | Stops the server, disposes the services, exits with 0   |
+| Another signal while stopping, the same or a different one                    | Exits at once: 130 for SIGINT, 143 for SIGTERM          |
+| A configuration error                                                         | Prints the reason, stops what had started, exits with 1 |
+| The server cannot start listening for another reason                          | Logs the cause, stops what had started, exits with 1    |
+| Later start work fails (monitors, jobs, tunnel)                               | Logs the cause and keeps running                        |
+| Building a service fails for another reason, or stopping or a finalizer fails | Logs the cause, exits with 1                            |
+
+`Graceful shutdown successful!` is the last line, after the database is closed, and appears only with exit code 0. A
+signal before the server exists ends the build of the services and closes what they have opened.
+
+A stop first ends the monitors. Then `DatabaseMaintenance.finish` lets nothing new in and waits for the requests that run
+and for maintenance, including its recovery from a failure. Only then the listener is closed and the services are
+disposed. The wait has no limit of its own: it lasts as long as the slowest request, and an outgoing HTTP call gives up
+after 5 minutes by default. A second signal ends it at once.
+
+A configuration error is a `ListenerTlsError` or a `DataDirectoryError`. It prints one line at once,
+`The server did not start: <reason>`, which `IGLO_MONITOR_HIDE_LOG` does not hide. The details with the full cause go
+to `error.log`, or to the console if that file cannot be written.
 
 ## Config
 
@@ -212,18 +235,24 @@ These reads stay outside:
 | `NODE_ENV` in `runtime-flags.ts`                                             | The build replaces the literal. `Config` would let the environment open the `/_e2e` routes of the executable |
 | The defaults set in `runtime-flags.ts`                                       | Child processes inherit them                                                                                 |
 | `process-helper.ts`                                                          | Passes the environment on to child processes                                                                 |
-| `logger.ts`, `time-logger.ts`, `TIMELOGGER` in `tls-cert.ts`                 | Until the logging part of #111                                                                               |
+| `logger.ts`                                                                  | It prints before the services exist. It reads the environment once, when it loads                            |
 | Windows browser paths, `notification_proxy`, the test hooks of `tls-cert.ts` | Until the rewrite of these modules (#113, #117)                                                              |
 
-Two groups of embedded files are also still read outside a service. #116 moves the frontend files, which
-`iglo-monitor-server.ts` and `bun-http-server.ts` read from `embedded-assets.ts`. #110 moves the template of `kuma.db`,
-which `database.ts` reads from `database-template.ts`. The registration by the generated entry stays.
+Embedded files have two owners. [`DatabaseTemplate`](../src/server/services/database-template.ts) provides the template
+of `kuma.db`; the generated entry registers its path. `iglo-monitor-server.ts` and `bun-http-server.ts` still read the
+frontend files from `embedded-assets.ts`, until #116.
 
 ## Logging
 
 Use `Effect.logDebug`, `logInfo`, `logWarning` and `logError`. Name the module once per operation with
 `Effect.annotateLogs(logModule("clearOldData"))`. [`services/logging.ts`](../src/server/services/logging.ts) sends them
-to the existing logger, so the format, the JSON mode and `IGLO_MONITOR_HIDE_LOG` keep working. Never log secrets.
+to `writeLog` in [`logger.ts`](../src/server/logger.ts), so the format, the JSON mode and `IGLO_MONITOR_HIDE_LOG` are the
+same for both. The synchronous `log` in `logger.ts` is for modules that are not rewritten yet, until #118. Never log
+secrets.
+
+[`ErrorLog`](../src/server/services/error-log.ts) writes unexpected errors to `error.log` in the data directory. Use
+`record` for an error that is printed as well. `append` fails with `ErrorLogError` if the file cannot be written.
+The handlers of unexpected errors use `makeRecordError`: it never fails and also works after the runtime is disposed.
 
 ## Time and tests
 

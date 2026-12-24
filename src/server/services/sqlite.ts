@@ -12,7 +12,7 @@ export class SqliteError extends Schema.TaggedError<SqliteError>()("SqliteError"
     cause: Schema.Defect(),
 }) {}
 
-const toSqliteError = (cause: unknown) => new SqliteError({ message: errorMessage(cause), cause });
+export const toSqliteError = (cause: unknown) => new SqliteError({ message: errorMessage(cause), cause });
 
 type Store = Pick<SQLiteStoreContract, "exec" | "getAll" | "transact">;
 
@@ -54,7 +54,7 @@ export class Sqlite extends Context.Service<
         transaction<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E | SqliteError, R>;
     }
 >()("iglo.monitor/services/Sqlite") {
-    /** Interop with the Promise-based store until #110 replaces it. */
+    /** Interop with the Promise-based store until #115 replaces it. */
     static readonly layerFromStore = (store: Store) => {
         const run = <A>(
             inside: (transaction: SynchronousTransaction) => A,

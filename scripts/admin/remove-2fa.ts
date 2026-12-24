@@ -1,10 +1,9 @@
-import Database from "@/server/database";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import readline from "readline";
 import TwoFA from "@/server/2fa";
 import { parseArgs } from "@/server/args";
-import { openDataDirectory } from "./data-directory";
+import { makeDatabaseRuntime } from "./database";
 
 const args = parseArgs(process.argv);
 
@@ -18,10 +17,10 @@ const rl = readline.createInterface({
 
 const main = async () => {
     const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-    const dataPaths = await openDataDirectory(args);
-    await Database.connect(store, dataPaths);
+    const database = makeDatabaseRuntime(args, store);
 
     try {
+        await database.context();
         // No need to actually reset the password for testing, just make sure no connection problem. It is ok for now.
         if (!process.env.TEST_BACKEND) {
             const user = await store.findOne("user");
@@ -40,12 +39,16 @@ const main = async () => {
         }
     } catch (e) {
         console.error("Error: " + e.message);
+        process.exitCode = 1;
     }
 
-    await Database.close(store);
+    const opened = store.isOpen();
+    await database.dispose();
     rl.close();
 
-    console.log("Finished.");
+    if (opened) {
+        console.log("Finished.");
+    }
 };
 
 /**
