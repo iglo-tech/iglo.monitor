@@ -249,9 +249,39 @@ test("Web push gives up on a push service that does not answer", async () => {
                 auth: crypto.randomBytes(16).toString("base64url"),
             },
         };
-        expect(await failureOf(send({ type: "Webpush", subscription }, settings))).toContain("Socket timeout");
+        expect(await failureOf(send({ type: "Webpush", subscription }, settings))).toContain(
+            "The delivery did not finish in time"
+        );
     } finally {
         process.env.NODE_TLS_REJECT_UNAUTHORIZED = trusted ?? "1";
         await service.stop(true);
+    }
+});
+
+test("Web push gives up on a proxy that does not answer", async () => {
+    const received: Array<string> = [];
+    const proxy = Bun.listen({
+        hostname: "127.0.0.1",
+        port: 0,
+        socket: { data: (_socket, data) => void received.push(data.toString()) },
+    });
+    const before = process.env.notification_proxy;
+    process.env.notification_proxy = `http://127.0.0.1:${proxy.port}`;
+    try {
+        setDefaults({ timeout: 500 });
+        const keys = webpush.generateVAPIDKeys();
+        const settings = { webpushPublicVapidKey: keys.publicKey, webpushPrivateVapidKey: keys.privateKey };
+        const browser = crypto.createECDH("prime256v1");
+        const subscription = {
+            endpoint: "https://push.test/push",
+            keys: { p256dh: browser.generateKeys("base64url"), auth: crypto.randomBytes(16).toString("base64url") },
+        };
+        expect(await failureOf(send({ type: "Webpush", subscription }, settings))).toContain(
+            "The delivery did not finish in time"
+        );
+        expect(received.join("")).toContain("CONNECT push.test:443");
+    } finally {
+        process.env.notification_proxy = before ?? "";
+        proxy.stop(true);
     }
 });

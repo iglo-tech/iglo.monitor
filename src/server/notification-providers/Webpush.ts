@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import { defaultTimeout, parseProxy } from "@/server/http-client";
 import webpush from "web-push";
@@ -25,14 +26,30 @@ class Webpush extends NotificationProvider {
             });
 
             const { proxy } = this.getAxiosConfigWithProxy();
-            await webpush.sendNotification(notification.subscription, data, {
-                timeout: defaultTimeout(),
+            const limit = defaultTimeout();
+            const delivery = webpush.sendNotification(notification.subscription, data, {
+                timeout: limit,
                 ...(proxy && { proxy: this.proxyOptions(proxy) }),
             });
+            await this.within(limit, delivery);
 
             return okMsg;
         } catch (error) {
             this.throwGeneralAxiosError(error);
+        }
+    }
+
+    /**
+     * The `timeout` of the library ends a silent connection. It is not a total limit, and it does not start before a
+     * proxy has opened its tunnel.
+     */
+    async within(limit, delivery) {
+        const { promise: expired, reject } = Promise.withResolvers();
+        const timer = setTimeout(() => reject(new DeliveryError("The delivery did not finish in time")), limit);
+        try {
+            await Promise.race([delivery, expired]);
+        } finally {
+            clearTimeout(timer);
         }
     }
 
