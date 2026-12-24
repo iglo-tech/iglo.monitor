@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { UP } from "@/constants";
-import { linkTo, targetOf } from "@/server/notifications/message";
+import { incidentIdOf, linkTo, targetOf } from "@/server/notifications/message";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { anySetting, defineProvider } from "@/server/notifications/provider";
 
@@ -15,7 +15,8 @@ const Settings = Schema.Struct({
 export default defineProvider(
     "PagerDuty",
     Settings,
-    Effect.fnUntraced(function* (settings, { text, monitor, heartbeat }) {
+    Effect.fnUntraced(function* (settings, message) {
+        const { text, monitor, heartbeat } = message;
         const http = yield* OutgoingHttp;
         const isUp = heartbeat?.status === UP;
         if (isUp && settings.pagerdutyAutoResolve === "0") {
@@ -34,7 +35,7 @@ export default defineProvider(
                 },
                 routing_key: settings.pagerdutyIntegrationKey,
                 event_action: isUp ? settings.pagerdutyAutoResolve : "trigger",
-                dedup_key: `iglo.monitor/${monitor?.id || "test"}`,
+                dedup_key: incidentIdOf(message),
                 ...(link !== undefined && { client: "iglo.monitor", client_url: link }),
             },
             { headers: { "Content-Type": "application/json" } }

@@ -46,31 +46,31 @@ describe("the link in a PagerTree alert", () => {
     });
 });
 
-describe.each<[string, StoredNotification, string]>([["Splunk", { splunkRestURL: url }, "entity_id"]])(
-    "the incident of a %s message",
-    (type, settings, field) => {
-        async function idOf(text: string, about: typeof monitor | null = null) {
-            requests.length = 0;
-            const provider = await testRegistry().get(type);
-            await provider?.send({ type, ...settings }, text, about, about && { status: 0, msg: text });
-            return String(requests[0][field]);
-        }
-
-        test("is the monitor", async () => {
-            expect(await idOf("one", monitor)).toBe("iglo.monitor/7");
-            expect(await idOf("two", monitor)).toBe("iglo.monitor/7");
-        });
-
-        test("is the text without a monitor", async () => {
-            expect(await idOf("shop.test expires in 5 days")).toBe("iglo.monitor/shop.test expires in 5 days");
-        });
-
-        test("stays short and stable for a long text", async () => {
-            const long = "x".repeat(2000);
-            const id = await idOf(`${long} in 5 days`);
-            expect(id.length).toBeLessThanOrEqual(255);
-            expect(await idOf(`${long} in 5 days`)).toBe(id);
-            expect(await idOf(`${long} in 4 days`)).not.toBe(id);
-        });
+describe.each<[string, StoredNotification, string]>([
+    ["PagerDuty", { pagerdutyIntegrationUrl: url }, "dedup_key"],
+    ["Splunk", { splunkRestURL: url }, "entity_id"],
+])("the incident of a %s message", (type, settings, field) => {
+    async function idOf(text: string, about: typeof monitor | null = null) {
+        requests.length = 0;
+        const provider = await testRegistry().get(type);
+        await provider?.send({ type, ...settings }, text, about, about && { status: 0, msg: text });
+        return String(requests[0][field]);
     }
-);
+
+    test("is the monitor", async () => {
+        expect(await idOf("one", monitor)).toBe("iglo.monitor/7");
+        expect(await idOf("two", monitor)).toBe("iglo.monitor/7");
+    });
+
+    test("is the text without a monitor", async () => {
+        expect(await idOf("shop.test expires in 5 days")).toBe("iglo.monitor/shop.test expires in 5 days");
+    });
+
+    test("stays short and stable for a long text", async () => {
+        const long = "x".repeat(2000);
+        const id = await idOf(`${long} in 5 days`);
+        expect(id.length).toBeLessThanOrEqual(255);
+        expect(await idOf(`${long} in 5 days`)).toBe(id);
+        expect(await idOf(`${long} in 4 days`)).not.toBe(id);
+    });
+});

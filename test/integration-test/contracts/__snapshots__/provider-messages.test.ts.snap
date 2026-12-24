@@ -2216,7 +2216,7 @@ exports[`the requests for a certificate and a domain that expire PagerDuty: cert
 [
   {
     "body": {
-      "dedup_key": "iglo.monitor/test",
+      "dedup_key": "iglo.monitor/[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
       "event_action": "trigger",
       "payload": {
         "severity": "critical",
@@ -2239,7 +2239,7 @@ exports[`the requests for a certificate and a domain that expire PagerDuty: doma
 [
   {
     "body": {
-      "dedup_key": "iglo.monitor/test",
+      "dedup_key": "iglo.monitor/Domain name example.com will expire in 5 days",
       "event_action": "trigger",
       "payload": {
         "severity": "critical",
@@ -2262,7 +2262,7 @@ exports[`the requests for a certificate and a domain that expire PagerDuty/minim
 [
   {
     "body": {
-      "dedup_key": "iglo.monitor/test",
+      "dedup_key": "iglo.monitor/[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
       "event_action": "trigger",
       "payload": {
         "severity": "warning",
@@ -2285,7 +2285,7 @@ exports[`the requests for a certificate and a domain that expire PagerDuty/minim
 [
   {
     "body": {
-      "dedup_key": "iglo.monitor/test",
+      "dedup_key": "iglo.monitor/Domain name example.com will expire in 5 days",
       "event_action": "trigger",
       "payload": {
         "severity": "warning",
@@ -2308,7 +2308,7 @@ exports[`the requests for a certificate and a domain that expire PagerDuty/unres
 [
   {
     "body": {
-      "dedup_key": "iglo.monitor/test",
+      "dedup_key": "iglo.monitor/[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
       "event_action": "trigger",
       "payload": {
         "severity": "warning",
@@ -2331,7 +2331,7 @@ exports[`the requests for a certificate and a domain that expire PagerDuty/unres
 [
   {
     "body": {
-      "dedup_key": "iglo.monitor/test",
+      "dedup_key": "iglo.monitor/Domain name example.com will expire in 5 days",
       "event_action": "trigger",
       "payload": {
         "severity": "warning",
@@ -23728,7 +23728,7 @@ exports[`the requests without an address of the server PagerDuty: certificate 1`
 [
   {
     "body": {
-      "dedup_key": "iglo.monitor/test",
+      "dedup_key": "iglo.monitor/[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
       "event_action": "trigger",
       "payload": {
         "severity": "critical",
@@ -23751,7 +23751,7 @@ exports[`the requests without an address of the server PagerDuty: domain 1`] = `
 [
   {
     "body": {
-      "dedup_key": "iglo.monitor/test",
+      "dedup_key": "iglo.monitor/Domain name example.com will expire in 5 days",
       "event_action": "trigger",
       "payload": {
         "severity": "critical",
