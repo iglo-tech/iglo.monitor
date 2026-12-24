@@ -11,7 +11,6 @@ import { KumaDatabase } from "@/server/services/kuma-database";
 import type { DataPaths } from "@/server/services/data-directory";
 import type { SQLiteStoreContract } from "@/server/sqlite-store";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
-import { initBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { handleApiRequest } from "@/server/routers/api-router";
 import { applyCommonHeaders, htmlResponse, jsonResponse, redirectResponse, textResponse } from "@/server/bun-response";
@@ -63,7 +62,7 @@ function validateSqliteSnapshot(snapshotPath) {
 }
 
 async function stopRuntimeForSnapshot(server, settings, heartbeatData, backgroundJobs) {
-    stopBackgroundJobs(backgroundJobs);
+    backgroundJobs.stop();
     for (const maintenance of Object.values(server.maintenanceList)) {
         maintenance.stop();
     }
@@ -96,7 +95,7 @@ async function reloadRuntimeAfterSnapshot(
             databaseMaintenance.runUnlessAborted(signal, operation)
         );
     }
-    await initBackgroundJobs(store, databaseMaintenance, await server.getTimezone(), appRuntime, backgroundJobs);
+    await backgroundJobs.start();
 }
 
 function createSnapshotMonitorRuntime(server, heartbeatData, databaseMaintenance) {
@@ -203,7 +202,7 @@ async function restoreSqliteSnapshot(
     runtime = null,
     settings,
     heartbeatData,
-    backgroundJobs = [],
+    backgroundJobs,
     snapshotState = { phase: "idle" },
     appRuntime
 ) {
@@ -519,7 +518,7 @@ function createBunFetchHandler({
     dataPaths,
     databaseMaintenance,
     heartbeatData,
-    backgroundJobs = [],
+    backgroundJobs,
     appRuntime,
     disableFrameSameOrigin,
     settings,

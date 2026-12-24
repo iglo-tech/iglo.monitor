@@ -28,7 +28,7 @@ import { AccountRepository } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { readMonitorTree } from "@/server/monitor-tree";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
-import { initBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
+import { BackgroundJobs, scheduleBackgroundJobs } from "@/server/jobs";
 import { loginRateLimiter, twoFaRateLimiter } from "@/server/rate-limiter";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { databaseSocketHandler } from "@/server/socket-handlers/database-socket-handler";
@@ -115,7 +115,11 @@ const server = new IgloMonitorServer(store, settings, config, dataPaths, recordE
 const databaseMaintenance = new DatabaseMaintenanceCoordinator(appRuntime);
 const versionChecker = createVersionChecker(settings, config.pretendUpdateExists);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const backgroundJobs = [];
+const backgroundJobs = new BackgroundJobs(
+    () => server.getTimezone(),
+    (timezone) => scheduleBackgroundJobs(store, databaseMaintenance, timezone, appRuntime)
+);
+server.backgroundJobs = backgroundJobs;
 const runHeartbeatWrite = (signal, operation) => databaseMaintenance.runUnlessAborted(signal, operation);
 server.io.setDatabaseMaintenanceCoordinator(databaseMaintenance);
 server.io.setMaintenanceEvents(["clearEvents", "clearHeartbeats", "clearStatistics"]);
@@ -267,13 +271,20 @@ async function startServer() {
 
 /**
  * Start the monitors and everything else that needs a listening server
+ * @param {AbortSignal} stopping Aborts when the server stops, after which nothing starts any more
  * @returns {Promise<void>}
  */
-async function startBackgroundWork() {
-    await startMonitors();
+async function startBackgroundWork(stopping: AbortSignal) {
+    await startMonitors(stopping);
+    if (stopping.aborted) {
+        return;
+    }
 
     // Put this here. Start background jobs after the db and server is ready to prevent clear up during db migration.
-    await initBackgroundJobs(store, databaseMaintenance, await server.getTimezone(), appRuntime, backgroundJobs);
+    await backgroundJobs.start();
+    if (stopping.aborted) {
+        return;
+    }
 
     versionChecker.start();
 
@@ -470,9 +481,10 @@ async function pauseMonitorInternal(userID, monitorID) {
 
 /**
  * Resume active monitors
+ * @param {AbortSignal} stopping Aborts when the server stops
  * @returns {Promise<void>}
  */
-async function startMonitors() {
+async function startMonitors(stopping: AbortSignal) {
     let list = await store.find("monitor", " active = 1 ");
 
     for (let monitor of list) {
@@ -480,6 +492,9 @@ async function startMonitors() {
     }
 
     for (const { id } of list) {
+        if (stopping.aborted) {
+            return;
+        }
         try {
             await runMonitorLifecycleOperation(id, async () => {
                 const monitor = server.monitorList[id];
@@ -513,7 +528,7 @@ async function shutdownFunction() {
     }
     await server.getLoadedMonitorType("real-browser")?.resetChrome();
     await sleep(2000);
-    stopBackgroundJobs(backgroundJobs);
+    backgroundJobs.stop();
     versionChecker.stop();
 
     // Maintenance needs the services to recover, and a reply may go through the tunnel.

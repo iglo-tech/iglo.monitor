@@ -8,6 +8,7 @@ import utc from "dayjs/plugin/utc";
 import httpClient from "@/server/http-client";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { runCommandChecked } from "@/server/process-helper";
+import type { BackgroundJobs } from "@/server/jobs";
 import { rescheduleMaintenances } from "@/server/maintenance-schedule";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
@@ -60,6 +61,8 @@ class IgloMonitorServer {
     jwtSecret: string | null = null;
 
     timezone: string | null = null;
+
+    backgroundJobs: Pick<BackgroundJobs, "changeTimezone"> | null = null;
 
     constructor(
         store,
@@ -388,14 +391,15 @@ class IgloMonitorServer {
         this.checkTimezone(timezone);
         await this.settings.set("serverTimezone", timezone, "general");
         this.timezone = timezone;
-        await this.rescheduleMaintenances();
+        await this.applyTimezoneChange();
     }
 
     /**
-     * Apply a changed server timezone to the running maintenances
+     * Apply a changed server timezone to the background jobs and the running maintenances
      * @returns {Promise<Set<number>>} The owners who got the new list
      */
-    async rescheduleMaintenances() {
+    async applyTimezoneChange() {
+        await this.backgroundJobs?.changeTimezone();
         return await rescheduleMaintenances(this.store, this);
     }
 
