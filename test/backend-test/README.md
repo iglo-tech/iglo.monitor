@@ -89,7 +89,7 @@ bun test ./test/backend-test/monitor-lifecycle.test.ts --test-name-pattern "copi
 ```
 
 Another case checks that a SQLite restore retires an idle browser. The rest use an executable that stalls before the
-Playwright handshake, and a loopback remote WebSocket that never answers: settings and test callbacks, SQLite
-restore, and `SIGTERM` must not return while the process tree or socket is still live. After a remote-browser test, edit
-or delete, the socket has up to 1 s to close, because the reply and the close arrive on different sockets. The SQLite
-cases run only against source.
+Playwright handshake, and a loopback remote WebSocket that never answers: settings and Chromium test callbacks, SQLite
+restore, and `SIGTERM` must not return while the process tree or socket is still live. After a remote-browser test,
+edit or delete, the socket has up to 1 s to close, because the reply and the close arrive on different sockets. The
+SQLite cases run only against source.

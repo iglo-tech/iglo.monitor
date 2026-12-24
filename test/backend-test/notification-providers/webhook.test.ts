@@ -34,6 +34,7 @@ test.each([
     ["another content type", { "Content-Type": "application/vnd.api+json" }, "application/vnd.api+json"],
     ["a content type in lower case", { "content-type": "text/plain" }, "text/plain"],
     ["an empty content type", { "Content-Type": "" }, "application/json"],
+    ["a content type of spaces", { "Content-Type": "   " }, "application/json"],
 ])("a JSON webhook with %s sends the JSON", async (_name, headers, contentType) => {
     await sendNotification(
         registry,
