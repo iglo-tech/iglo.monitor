@@ -167,14 +167,12 @@ class NotificationProviderRegistry {
     }
 
     #adapt(name: string, provider: LegacyProvider | Provider | undefined): LoadedProvider {
-        const adapted =
-            typeof provider === "function"
-                ? new provider(this.settings)
-                : { name: provider?.type, send: this.#sendWith(provider) };
-        if (adapted.name !== name || typeof adapted.send !== "function") {
+        const loaded = typeof provider === "function" ? new provider(this.settings) : provider;
+        const loadedName = loaded && ("type" in loaded ? loaded.type : loaded.name);
+        if (loadedName !== name || typeof loaded?.send !== "function") {
             throw new Error(`Invalid notification provider factory for "${name}": expected name "${name}" and send()`);
         }
-        return adapted;
+        return "type" in loaded ? { name, send: this.#sendWith(loaded) } : loaded;
     }
 
     #sendWith(provider: Provider): Send {
@@ -184,8 +182,8 @@ class NotificationProviderRegistry {
             }
             const exit = await this.runtime.runPromiseExit(
                 Notifications.use((service) => service.send(provider, notification, { text, monitor, heartbeat })).pipe(
-                    // The cause has the details for `describeDeliveryError`.
-                    Effect.mapError(({ cause }) => cause)
+                    // Its text is ready for the owner.
+                    Effect.mapError(({ message, stack }) => Object.assign(new DeliveryError(message), { stack }))
                 )
             );
             if (Exit.isSuccess(exit)) {

@@ -6,9 +6,11 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
-import { DeliveryFailed } from "@/server/notifications/delivery-failed";
+import { CurrentDelivery, failDelivery, failWith } from "@/server/notifications/delivery-failed";
+import type { DeliveryFailed } from "@/server/notifications/delivery-failed";
 import { Notifications } from "@/server/notifications/notifications";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
+import webhook from "@/server/notifications/providers/webhook";
 import { defineProvider, parseHeaders, textSetting } from "@/server/notifications/provider";
 import type { ProviderServices } from "@/server/notifications/provider";
 import { AppConfig } from "@/server/services/app-config";
@@ -35,12 +37,29 @@ const makeRuntime = (proxy?: string) =>
         )
     );
 
-const providerThat = (send: Effect.Effect<string, DeliveryFailed, ProviderServices>) =>
+const providerThat = (send: Effect.Effect<string, DeliveryFailed, ProviderServices | CurrentDelivery>) =>
     defineProvider("contract", Schema.Struct({ url: textSetting }), () => send);
-const deliver = (send: Effect.Effect<string, DeliveryFailed, ProviderServices>, settings: unknown = {}) =>
-    Notifications.use((notifications) => notifications.send(providerThat(send), settings, message));
-/** The text that the provider or the service gave as the reason. */
-const reasonOf = ({ cause }: DeliveryFailed) => String(cause);
+const deliver = (
+    send: Effect.Effect<string, DeliveryFailed, ProviderServices | CurrentDelivery>,
+    settings: unknown = {}
+) => Notifications.use((notifications) => notifications.send(providerThat(send), settings, message));
+/** What is reachable from a value through any property, also a hidden one. */
+function everythingIn(value: unknown, seen = new Set<unknown>()): Array<string> {
+    if (typeof value === "function" || seen.has(value)) {
+        return [];
+    }
+    if (typeof value !== "object" || value === null) {
+        return [String(value)];
+    }
+    seen.add(value);
+    const own = Object.entries(Object.getOwnPropertyDescriptors(value)).flatMap(([name, property]) => [
+        name,
+        ...everythingIn(property.value, seen),
+    ]);
+    return [...own, Bun.inspect(value, { depth: 20 })];
+}
+
+const delivery = { notification: {}, message: message.text, monitor: null, heartbeat: null };
 
 describe("Notifications", () => {
     const runtime = makeRuntime();
@@ -51,8 +70,8 @@ describe("Notifications", () => {
     });
 
     test("fails with the reason of the provider", async () => {
-        const failure = await runtime.runPromise(Effect.flip(deliver(DeliveryFailed.because("no credit"))));
-        expect(reasonOf(failure)).toContain("no credit");
+        const failure = await runtime.runPromise(Effect.flip(deliver(failWith("no credit"))));
+        expect(failure.message).toContain("no credit");
     });
 
     test("does not send with a setting of a wrong type, and does not repeat its value", async () => {
@@ -62,9 +81,44 @@ describe("Notifications", () => {
             return "Sent.";
         });
         const failure = await runtime.runPromise(Effect.flip(deliver(send, { url: ["private"] })));
-        expect(reasonOf(failure)).toContain("A setting of the notification has the wrong type");
+        expect(failure.message).toContain("A setting of the notification has the wrong type");
         expect(Bun.inspect(failure)).not.toContain("private");
         expect(isSent).toBe(false);
+    });
+
+    test("keeps nothing private in the error, also not in a cause", async () => {
+        const reason = Object.assign(new Error("private-token refused", { cause: new Error("private-cause") }), {
+            code: "ERR_REFUSED",
+            response: {
+                status: 403,
+                url: "https://service.test/private-token",
+                headers: { "x-private": "private-header" },
+                data: "private-token is not known",
+            },
+        });
+        const failure = await runtime.runPromise(
+            Effect.flip(deliver(failDelivery(reason), { url: "https://service.test/private-token" }))
+        );
+        expect(failure.message).toStartWith(
+            "The delivery failed (code=ERR_REFUSED) (HTTP 403 Forbidden from service.test)"
+        );
+        expect(everythingIn(failure).join("\n")).not.toMatch(/private-(token|header)|x-private/);
+        expect(everythingIn(reason).join("\n")).toContain("private-header");
+    });
+
+    test("keeps nothing of a refused request in the error of a webhook", async () => {
+        const service = Bun.serve({
+            hostname: "127.0.0.1",
+            port: 0,
+            fetch: () => new Response("private-token is not known", { status: 403, headers: { "x-private": "1" } }),
+        });
+        const settings = { type: "webhook", webhookURL: `${service.url.href}private-token?key=private-key` };
+        const failure = await runtime.runPromise(
+            Effect.flip(Notifications.use((notifications) => notifications.send(webhook, settings, message)))
+        );
+        await service.stop(true);
+        expect(failure.message).toContain("HTTP 403 Forbidden");
+        expect(everythingIn(failure).join("\n")).not.toContain("private");
     });
 
     test("keeps a bug of a provider a bug", async () => {
@@ -124,16 +178,22 @@ test("the client sends through the proxy for notifications", async () => {
         },
     });
     const runtime = makeRuntime(proxy.url.href);
-    const answer = await runtime.runPromise(OutgoingHttp.use((http) => http.get("http://service.test/hook")));
+    const answer = await runtime.runPromise(
+        OutgoingHttp.use((http) => http.get("http://service.test/hook")).pipe(
+            Effect.provideService(CurrentDelivery, delivery)
+        )
+    );
     await runtime.dispose();
     await proxy.stop(true);
     expect(answer.data).toBe("answer");
     expect(requests).toEqual(["GET http://service.test/hook"]);
 });
 
+const parse = (text: string) => parseHeaders(text).pipe(Effect.provideService(CurrentDelivery, delivery));
+
 test("additional headers have to be JSON", async () => {
-    expect(await Effect.runPromise(parseHeaders('{"X-A": 1}'))).toEqual([["X-A", 1]]);
-    expect(reasonOf(await Effect.runPromise(Effect.flip(parseHeaders("X-A: 1"))))).toContain(
+    expect(await Effect.runPromise(parse('{"X-A": 1}'))).toEqual([["X-A", 1]]);
+    expect((await Effect.runPromise(Effect.flip(parse("X-A: 1")))).message).toBe(
         "Additional Headers is not a valid JSON"
     );
 });

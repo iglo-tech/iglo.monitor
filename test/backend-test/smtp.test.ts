@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import dns from "node:dns";
 import { once } from "node:events";
 import net from "node:net";
 import tls from "node:tls";
+import SMTPConnection from "nodemailer/lib/smtp-connection";
 import { UP } from "@/constants";
 import { describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { SMTPMonitorType } from "@/server/monitor-types/smtp";
@@ -192,6 +193,25 @@ describe("Email notification", () => {
         expect(await failure(send(port, { smtpSecure: true }))).toContain("self signed certificate");
         expect(await send(port, { smtpSecure: true, smtpIgnoreTLSError: true })).toBe("Sent Successfully.");
         expect(commands).toContain("TLS DATA");
+    });
+
+    // Older versions did not always store "secure". A test cannot listen on port 465, so it looks at the connection.
+    test.each([
+        ["port 465", { smtpPort: 465 }, true],
+        ["port 465 as text", { smtpPort: "465" }, true],
+        ["port 587", { smtpPort: 587 }, false],
+        ["port 465, but switched off", { smtpPort: 465, smtpSecure: false }, false],
+    ])("chooses TLS from the port if nothing is stored: %s", async (_name, options, isSecure) => {
+        const { smtpHost, smtpFrom, smtpTo } = settingsFor(0);
+        const connections: Array<boolean> = [];
+        const connect = spyOn(SMTPConnection.prototype, "connect").mockImplementation(function (this: SMTPConnection) {
+            connections.push(this.secureConnection);
+            this.emit("error", new Error("Not connected"));
+        });
+        cleanups.push(() => connect.mockRestore());
+        const settings = { smtpHost, smtpFrom, smtpTo, ...options };
+        expect(await failure(sendDirectly("smtp", settings, "Testing"))).toContain("Not connected");
+        expect(connections).toEqual([isSecure]);
     });
 
     test.each([

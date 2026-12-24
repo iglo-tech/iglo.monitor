@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { DeliveryFailed } from "@/server/notifications/delivery-failed";
+import { CurrentDelivery, failWith } from "@/server/notifications/delivery-failed";
+import type { DeliveryFailed } from "@/server/notifications/delivery-failed";
 import type { Message } from "@/server/notifications/message";
 import type { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import type { SettingsStore } from "@/server/services/settings-store";
@@ -24,28 +25,29 @@ export const textSetting = Schema.optional(Schema.NullOr(Schema.String));
 export function defineProvider<A, I>(
     type: string,
     settings: Schema.Codec<A, I>,
-    send: (settings: A, message: Message) => Effect.Effect<string, DeliveryFailed, ProviderServices>
+    send: (settings: A, message: Message) => Effect.Effect<string, DeliveryFailed, ProviderServices | CurrentDelivery>
 ): Provider {
     const decode = Schema.decodeUnknownEffect(settings);
     return {
         type,
-        send: Effect.fn(`Provider.${type}`)(function* (stored: unknown, message: Message) {
-            const decoded = yield* decode(stored).pipe(
-                // The error can repeat the value.
-                Effect.mapError(() => DeliveryFailed.because("A setting of the notification has the wrong type"))
-            );
-            return yield* send(decoded, message);
-        }),
+        send: Effect.fn(`Provider.${type}`)(
+            function* (stored: unknown, message: Message) {
+                const decoded = yield* decode(stored).pipe(
+                    // The error can repeat the value.
+                    Effect.catch(() => failWith("A setting of the notification has the wrong type"))
+                );
+                return yield* send(decoded, message);
+            },
+            (delivery, notification, { text, monitor, heartbeat }) =>
+                Effect.provideService(delivery, CurrentDelivery, { notification, message: text, monitor, heartbeat })
+        ),
     };
 }
 
 /** Reads the JSON object that an owner can enter as additional headers. */
 export const parseHeaders = (text: unknown) =>
-    Effect.try({
-        try: () => {
-            const headers: unknown = JSON.parse(String(text));
-            const entries: Array<[string, unknown]> = Object.entries(headers ?? {});
-            return entries;
-        },
-        catch: () => DeliveryFailed.because("Additional Headers is not a valid JSON"),
-    });
+    Effect.try(() => {
+        const headers: unknown = JSON.parse(String(text));
+        const entries: Array<[string, unknown]> = Object.entries(headers ?? {});
+        return entries;
+    }).pipe(Effect.catch(() => failWith("Additional Headers is not a valid JSON")));

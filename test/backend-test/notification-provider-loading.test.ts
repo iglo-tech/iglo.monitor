@@ -1,6 +1,7 @@
 // @ts-nocheck
 
 import { describe, test, expect } from "bun:test";
+import * as Effect from "effect/Effect";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -107,6 +108,16 @@ describe("notification provider compile-safe loading", () => {
                 "test"
             )
         ).rejects.toThrow("Notification type is not supported");
+    });
+
+    test.each([
+        ["has no send()", { type: "test" }],
+        ["has another type", { type: "other", send: () => Effect.succeed("Sent.") }],
+        ["is missing", undefined],
+    ])("refuses a rewritten provider that %s when it is loaded", async (_name, provider) => {
+        const providers = new NotificationProviderRegistry(settings, { test: async () => ({ default: provider }) });
+        await expect(providers.get("test")).rejects.toThrow('Invalid notification provider factory for "test"');
+        expect(providers.getLoadedProviders()).toEqual([]);
     });
 
     test("Notification.send uses the provider registry passed by its runtime", async () => {

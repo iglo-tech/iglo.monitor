@@ -1,16 +1,36 @@
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { DeliveryError } from "@/server/notification-error";
+import { DeliveryError, describeDeliveryError } from "@/server/notification-error";
 
 /**
- * A message was not delivered. The cause can contain private settings, so nothing prints it: the caller of the
- * provider turns it into the text that the owner sees, see `notification-error.ts`.
+ * A message was not delivered. It has only the text for the owner, never the error of the library or the answer of the
+ * service. `failDelivery` and its helpers are the only way to make one, and they clean the text first.
  */
 export class DeliveryFailed extends Schema.TaggedError<DeliveryFailed>()("DeliveryFailed", {
     message: Schema.String,
-    cause: Schema.Defect(),
-}) {
-    static readonly from = (cause: unknown) => new DeliveryFailed({ message: "The delivery failed", cause });
+}) {}
 
-    /** With a fixed text of ours. What the service answered goes into `reply`. */
-    static readonly because = (text: string, reply?: unknown) => DeliveryFailed.from(new DeliveryError(text, reply));
-}
+/**
+ * What is private in the current delivery: the stored settings and the content of the message. Each delivery has its own.
+ *
+ * @effect-leakable-service
+ */
+export class CurrentDelivery extends Context.Service<CurrentDelivery, Parameters<typeof describeDeliveryError>[1]>()(
+    "iglo.monitor/notifications/CurrentDelivery"
+) {}
+
+/** Fails for any reason. See `notification-error.ts` for what the owner sees of it. */
+export const failDelivery = (reason: unknown) =>
+    CurrentDelivery.use((delivery) => {
+        const { message, stack } = describeDeliveryError(reason, delivery);
+        // The stack has only our text and the places in the code.
+        return Effect.fail(Object.assign(new DeliveryFailed({ message }), { stack }));
+    });
+
+/** Fails with a fixed text of ours. What the service answered goes into `reply`. */
+export const failWith = (text: string, reply?: unknown) => failDelivery(new DeliveryError(text, reply));
+
+/** Runs a call of a library. The signal aborts when the delivery is interrupted. */
+export const tryDelivery = <A>(run: (signal: AbortSignal) => PromiseLike<A>) =>
+    Effect.tryPromise(run).pipe(Effect.catch(({ cause }) => failDelivery(cause)));

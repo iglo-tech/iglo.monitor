@@ -290,12 +290,13 @@ The handlers of unexpected errors use `makeRecordError`: it never fails and also
 | ----------------------------------------------- | ------------------------------------------------------------------------------------- |
 | A provider                                      | `export default defineProvider(type, Settings, Effect.fnUntraced(function* ...))`     |
 | A request                                       | `OutgoingHttp`: it has the proxy, the timeout, the redirect rule and the interruption |
-| A failure with our own text                     | `DeliveryFailed.because(text, reply)`: what the service answered goes into `reply`    |
-| A failure of a library                          | `Effect.tryPromise({ try: (signal) => ..., catch: DeliveryFailed.from })`             |
+| A failure with our own text                     | `yield* failWith(text, reply)`: what the service answered goes into `reply`           |
+| A call of a library                             | `tryDelivery((signal) => ...)`                                                        |
 | The address of a monitor, a template, our links | `addressOf`, `renderTemplate` and `linkTo` in `message.ts`                            |
 
-Never put a setting or an answer of a service into a text yourself. `notification-error.ts` makes the text for the owner
-and removes what is private.
+Never put a setting or an answer of a service into a text or a log line yourself, and never make a `DeliveryFailed`
+yourself. `failWith`, `failDelivery` and `tryDelivery` clean the text with `notification-error.ts` before they make the
+error. It has only that text, and not the error of the library as its cause.
 
 **A batch changes the structure, not the behaviour.** Per provider:
 
@@ -311,6 +312,9 @@ and removes what is private.
    check the new recording against the old code first.
 5. Run `bun run test:contracts`. The recordings stay as they are, with one exception: where they say
    `<unclear error of the engine>`, the provider misread an answer. Give it a clear text and update the recording.
+
+6. Compare with the documentation of the service when a message counts as delivered. If the service can answer 2xx and
+   still refuse it, file an issue.
 
 Any other wrong behaviour stays, with an issue of its own. A comment `Bug #...` next to the recording marks it.
 

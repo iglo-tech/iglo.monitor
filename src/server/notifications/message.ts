@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import { Liquid } from "liquidjs";
 import { DOWN } from "@/constants";
-import { DeliveryFailed } from "@/server/notifications/delivery-failed";
+import { failDelivery, tryDelivery } from "@/server/notifications/delivery-failed";
 import { SettingsStore } from "@/server/services/settings-store";
 import * as Schema from "effect/Schema";
 import { getMonitorRelativeURL } from "@/util/monitor-url";
@@ -99,14 +99,13 @@ export function renderText(template: string, { text, monitor, heartbeat }: Messa
     });
 }
 
-export const renderTemplate = (template: string, message: Message) =>
-    Effect.tryPromise({ try: () => renderText(template, message), catch: DeliveryFailed.from });
+export const renderTemplate = (template: string, message: Message) => tryDelivery(() => renderText(template, message));
 
 /** The address of the page of a monitor, if the server knows its own address and the message has a monitor. */
 export const linkTo = Effect.fn("linkTo")(function* (monitor: MonitorDetails | null) {
     const settings = yield* SettingsStore;
     const baseURL = yield* settings
         .get("primaryBaseURL", Schema.Unknown)
-        .pipe(Effect.mapError((error) => DeliveryFailed.from(error._tag === "SettingsError" ? error.cause : error)));
+        .pipe(Effect.catch((error) => failDelivery(error._tag === "SettingsError" ? error.cause : error)));
     return baseURL && monitor ? `${String(baseURL)}${getMonitorRelativeURL(String(monitor.id))}` : undefined;
 });

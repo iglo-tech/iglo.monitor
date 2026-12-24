@@ -258,6 +258,15 @@ describe("SMTP", () => {
             { smtpFrom: "from@mail.test", smtpBCC: "bcc@mail.test" },
             envelope("bcc@mail.test"),
         ],
+        [
+            "addresses that are objects and lists",
+            {
+                smtpFrom: { name: "Monitor", address: "from@mail.test" },
+                smtpTo: [{ name: "Ops", address: "ops@mail.test" }, "to@mail.test"],
+                smtpCC: { name: "Team", address: "cc@mail.test" },
+            },
+            envelope("ops@mail.test", "to@mail.test", "cc@mail.test"),
+        ],
     ];
 
     for (const [name, config, expected] of cases) {
