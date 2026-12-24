@@ -142,10 +142,10 @@ export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000
         try {
             socket = tls.connect(
                 {
+                    ...(tunnel ? { socket: tunnel } : { port }),
+                    host: address,
                     // An address must not be sent as the server name. The certificate is then checked for the host.
-                    ...(tunnel
-                        ? { socket: tunnel, host: address, servername: isIP(address) ? "" : hostname }
-                        : { host: hostname, port, servername: hostname }),
+                    servername: isIP(address) ? "" : hostname,
                     rejectUnauthorized: false,
                 },
                 () => {
