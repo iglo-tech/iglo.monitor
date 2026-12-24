@@ -152,12 +152,6 @@ function everyField(n: 1 | 2) {
     };
 }
 
-/** What `getMonitor` and the list event return for `everyField`: they leave out the SNMP v3 user name. */
-function returned(n: 1 | 2) {
-    const { snmpV3Username: _, ...fields } = everyField(n);
-    return fields;
-}
-
 describe("every monitor field", () => {
     // Fields that the server adds to what a client sent.
     const derived = {
@@ -178,7 +172,7 @@ describe("every monitor field", () => {
         const fields = everyField(1);
         const { reply, before } = await client.exchange("add", monitorPayload({ active: false, ...fields }));
         id = number(record(reply).monitorID);
-        const expected = { ...derived, ...returned(1), id, path: [fields.name], pathName: fields.name };
+        const expected = { ...derived, ...fields, id, path: [fields.name], pathName: fields.name };
         expect(before).toEqual([{ event: "updateMonitorIntoList", args: [{ [id]: expected }] }]);
         expect(await get(id)).toEqual(expected);
         expect(server.query("SELECT * FROM monitor WHERE id = ?", id)).toMatchSnapshot(
@@ -203,7 +197,7 @@ describe("every monitor field", () => {
         expect(reply).toEqual({ ...saved, monitorID: id });
         const expected = {
             ...derived,
-            ...returned(2),
+            ...fields,
             id,
             path: [fields.name],
             pathName: fields.name,
@@ -243,11 +237,28 @@ describe("every monitor field", () => {
             ok: false,
             msg: "Monitor URL must use HTTP or HTTPS",
         });
-        const { snmpV3Username, ...cleared } = empty;
-        expect(await get(id)).toMatchObject({ ...cleared, ...unset });
-        expect(server.row("SELECT snmp_v3_username FROM monitor WHERE id = ?", id)).toEqual({
-            snmp_v3_username: snmpV3Username,
-        });
+        expect(await get(id)).toMatchObject({ ...empty, ...unset });
+    });
+
+    test("is kept by a clone", async () => {
+        const fields = everyField(1);
+        const original = await add(fields);
+        // The clone form sends what `getMonitor` returns without these.
+        const notCloned = new Set([
+            "id",
+            "includeSensitiveData",
+            "maintenance",
+            "childrenIDs",
+            "forceInactive",
+            "path",
+            "pathName",
+            "tags",
+        ]);
+        const form = Object.fromEntries(Object.entries(await get(original)).filter(([name]) => !notCloned.has(name)));
+        const reply = await client.request("add", { ...form, name: "Clone" });
+        expect(reply).toEqual({ ...added, monitorID: expect.any(Number) });
+        const clone = number(record(reply).monitorID);
+        expect(await get(clone)).toMatchObject({ ...fields, name: "Clone" });
     });
 });
 
