@@ -332,7 +332,7 @@ test.each(addresses)("address %#", async (type, configure, reason) => {
 const browser = new RealBrowserMonitorType(
     {},
     {},
-    { allowAnyExecutable: false, installChromium: false, screenshotDir: unusedDataPaths.screenshotDir }
+    { allowAnyExecutable: false, installChromium: false, searchPath: "", screenshotDir: unusedDataPaths.screenshotDir }
 );
 const testBrowser = async (address: string) => {
     await browser.testRemoteBrowser(address);

@@ -136,6 +136,7 @@ describe("remote browsers", () => {
             new RealBrowserMonitorType(store, settings, {
                 allowAnyExecutable: false,
                 installChromium: false,
+                searchPath: "",
                 screenshotDir: unusedDataPaths.screenshotDir,
             }),
             { browserOwners: connections }

@@ -20,6 +20,7 @@ interface BrowserOptions {
     screenshotDir: string;
     allowAnyExecutable: boolean;
     installChromium: boolean;
+    searchPath: string;
 }
 
 const BROWSER_CLEANUP_GRACE_MS = 100;
@@ -107,8 +108,8 @@ if (process.platform === "win32") {
 const CHROMIUM_NOT_FOUND = "Chromium not found, please specify Chromium executable path in the settings page.";
 
 /** Playwright needs the path of a file: it does not search `PATH` for a name. */
-function executableFile(executable) {
-    return Bun.which(executable, { PATH: process.env.PATH ?? "" });
+function executableFile(executable: string, searchPath: string) {
+    return Bun.which(executable, { PATH: searchPath });
 }
 
 /**
@@ -529,7 +530,7 @@ async function prepareChromeExecutable(
             executablePath = "/usr/bin/chromium";
             await installChromiumViaApt(executablePath, deadline);
         } else {
-            executablePath = findChrome(allowedList);
+            executablePath = findChrome(allowedList, options.searchPath);
         }
     } else {
         // User specified a path
@@ -539,7 +540,7 @@ async function prepareChromeExecutable(
                 "This Chromium executable path is not allowed by default. If you are sure this is safe, please add an environment variable IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC=1 to allow it."
             );
         }
-        const file = executableFile(executablePath);
+        const file = executableFile(executablePath, options.searchPath);
         // Playwright names a missing path in its own error, which says less about a bare name.
         if (!file && !/[/\\]/.test(executablePath)) {
             throw new CheckError(CHROMIUM_NOT_FOUND);
@@ -590,17 +591,18 @@ async function installChromiumViaApt(executablePath, deadline) {
 /**
  * Find the chrome executable
  * @param {string[]} executables Executables to search through
+ * @param {string} searchPath Directories in which a name is looked up, as in PATH
  * @returns {string} Path of the executable
  * @throws {Error} Could not find executable
  */
-function findChrome(executables) {
+function findChrome(executables, searchPath) {
     // Use the last working executable, so we don't have to search for it again
-    if (lastAutoDetectChromeExecutable && executableFile(lastAutoDetectChromeExecutable)) {
+    if (lastAutoDetectChromeExecutable && executableFile(lastAutoDetectChromeExecutable, searchPath)) {
         return lastAutoDetectChromeExecutable;
     }
 
     for (const executable of executables) {
-        const file = executableFile(executable);
+        const file = executableFile(executable, searchPath);
         if (file) {
             lastAutoDetectChromeExecutable = file;
             return file;

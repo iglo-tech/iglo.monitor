@@ -42,6 +42,7 @@ beforeEach(() => {
         screenshotDir: os.tmpdir(),
         allowAnyExecutable: false,
         installChromium: false,
+        searchPath: "",
     });
 });
 
@@ -195,7 +196,7 @@ describe("Chromium executable", () => {
         directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-chromium-"));
         executable = path.join(directory, "chromium");
         fs.writeFileSync(executable, "#!/bin/sh\n", { mode: 0o755 });
-        process.env.PATH = directory;
+        browserRuntime.options.searchPath = directory;
         chromium.launch.mockRejectedValue(new Error("not launched"));
     });
 
@@ -210,6 +211,13 @@ describe("Chromium executable", () => {
     ])("launches a browser %s by the path of its file", async (_case, setting) => {
         await expect(testChrome(setting)).rejects.toThrow("not launched");
         expect(chromium.launch.mock.calls[0][0].executablePath).toBe(executable);
+    });
+
+    test.skipIf(process.platform !== "linux")("an empty search path does not fall back to PATH", async () => {
+        browserRuntime.options.searchPath = "";
+        process.env.PATH = directory;
+        await expect(testChrome("chromium")).rejects.toThrow("Chromium not found");
+        expect(chromium.launch).not.toHaveBeenCalled();
     });
 
     test.skipIf(process.platform !== "linux")("says that Chromium is missing for a name not on PATH", async () => {

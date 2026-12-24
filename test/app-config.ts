@@ -14,6 +14,7 @@ export const defaultAppConfig: AppConfigValues = {
     cloudflaredToken: undefined,
     bypassWebSocketOriginCheck: false,
     allowAnyChromeExecutable: false,
+    searchPath: "",
     isContainer: false,
     hasContainerServices: false,
     warnAboutDebugInspector: false,

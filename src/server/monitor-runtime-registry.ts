@@ -14,7 +14,7 @@ import { defaultStringOperators } from "@/server/monitor-conditions/operators";
 type MonitorRuntimeServer = {
     store: SQLiteStore;
     settings: Settings;
-    config: Pick<AppConfigValues, "allowAnyChromeExecutable" | "hasContainerServices">;
+    config: Pick<AppConfigValues, "allowAnyChromeExecutable" | "hasContainerServices" | "searchPath">;
     dataPaths: Pick<DataPaths, "screenshotDir">;
     getUserAgent: () => string;
 };
@@ -73,6 +73,7 @@ const optionalMonitorDefinitions = {
                     screenshotDir: server.dataPaths.screenshotDir,
                     allowAnyExecutable: server.config.allowAnyChromeExecutable,
                     installChromium: server.config.hasContainerServices,
+                    searchPath: server.config.searchPath,
                 }
             ),
     },

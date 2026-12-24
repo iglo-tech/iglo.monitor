@@ -45,7 +45,8 @@ const cases: Array<[string, Arguments, Record<string, string>, Partial<AppConfig
     ["port 0, which lets the system choose", { port: "0" }, { PORT: "81" }, { port: 0 }],
     ["a port without a value as not set", { port: true }, { PORT: "81" }, { port: 81 }],
     ["DATA_DIR before the argument", { "data-dir": "a" }, { DATA_DIR: "b" }, { dataDir: "b" }],
-    ["empty variables as not set", {}, { DATA_DIR: "", TZ: "", IGLO_MONITOR_IS_CONTAINER: "" }, {}],
+    ["empty variables as not set", {}, { DATA_DIR: "", TZ: "", PATH: "", IGLO_MONITOR_IS_CONTAINER: "" }, {}],
+    ["the search path", {}, { PATH: "/opt/a:/opt/b" }, { searchPath: "/opt/a:/opt/b" }],
     ["the timezone", {}, { TZ: "Europe/Warsaw" }, { timezone: "Europe/Warsaw" }],
 ];
 
