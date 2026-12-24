@@ -16292,7 +16292,7 @@ exports[`the requests for a test message, a down alert and an up alert Bark/form
         "accept": "*/*",
         "user-agent": "iglo.monitor/<version>",
       },
-      "request": "GET https://bark.test/key/iglo.monitor%20Monitor%20Down/%5BContract%5D%20%5B%F0%9F%94%B4%20Down%5D%20broken?icon=https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png&group=group&sound=telegraph",
+      "request": "GET https://bark.test/key/iglo.monitor%20Monitor%20Down/%5BContract%5D%20%5B%F0%9F%94%B4%20Down%5D%20broken?icon=https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png&group=group&sound=alarm",
     },
   ],
   "test": [
@@ -16301,7 +16301,7 @@ exports[`the requests for a test message, a down alert and an up alert Bark/form
         "accept": "*/*",
         "user-agent": "iglo.monitor/<version>",
       },
-      "request": "GET https://bark.test/key/iglo.monitor%20Message/Contract%20Testing?icon=https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png&group=group&sound=telegraph",
+      "request": "GET https://bark.test/key/iglo.monitor%20Message/Contract%20Testing?icon=https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png&group=group&sound=alarm",
     },
   ],
   "up": [
@@ -16310,7 +16310,7 @@ exports[`the requests for a test message, a down alert and an up alert Bark/form
         "accept": "*/*",
         "user-agent": "iglo.monitor/<version>",
       },
-      "request": "GET https://bark.test/key/iglo.monitor%20Monitor%20Up/%5BContract%5D%20%5B%E2%9C%85%20Up%5D%20fixed?icon=https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png&group=group&sound=telegraph",
+      "request": "GET https://bark.test/key/iglo.monitor%20Monitor%20Up/%5BContract%5D%20%5B%E2%9C%85%20Up%5D%20fixed?icon=https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png&group=group&sound=alarm",
     },
   ],
 }

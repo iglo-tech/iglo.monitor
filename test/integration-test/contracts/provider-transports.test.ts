@@ -271,6 +271,29 @@ describe("SMTP", () => {
         expect(await send("smtp", config)).toEqual({ ok: true, msg: "Sent Successfully." });
     });
 
+    test("logs in with only a user name or only a password", async () => {
+        const config = { ...server(), ...addresses };
+        commands.length = 0;
+        const replies = {
+            "only a user name": await send("smtp", { ...config, smtpUsername: "user" }),
+            "only a password": await send("smtp", { ...config, smtpPassword: "pass" }),
+            logins: commands.filter((line) => line.startsWith("AUTH")),
+        };
+        expect(replies).toMatchInlineSnapshot(`
+          {
+            "logins": [],
+            "only a password": {
+              "msg": "Missing credentials for "PLAIN" (code=EAUTH)",
+              "ok": false,
+            },
+            "only a user name": {
+              "msg": "Missing credentials for "PLAIN" (code=EAUTH)",
+              "ok": false,
+            },
+          }
+        `);
+    });
+
     test("refuses additional headers that are not JSON", async () => {
         const config = { ...server(), ...addresses, smtpAdditionalHeaders: "X-Contract: yes" };
         expect(await send("smtp", config)).toEqual({ ok: false, msg: "Additional Headers is not a valid JSON" });

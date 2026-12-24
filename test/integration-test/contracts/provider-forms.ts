@@ -21,7 +21,7 @@ const providers = {
     },
     Bark: {
         apiVersion: "v1",
-        barkSound: "telegraph",
+        barkSound: "alarm",
         barkEndpoint: "https://bark.test/key",
         barkGroup: "group",
     },
