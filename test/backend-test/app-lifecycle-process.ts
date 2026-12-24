@@ -6,7 +6,7 @@ import type { ServerPhases } from "@/server/app-lifecycle";
 import { ErrorLog } from "@/server/services/error-log";
 
 // Runs the lifecycle with a service whose disposal is slow or fails. Arguments: the phase in which it waits for
-// a signal, and how the disposal ends.
+// a signal, or "failed" for a start that fails, and how the disposal ends.
 const [phase, disposal] = process.argv.slice(2);
 
 const service = Layer.effectDiscard(
@@ -31,16 +31,19 @@ const runtime = ManagedRuntime.make(Layer.merge(service, errorLog));
 runApp(runtime, phases.promise);
 await runtime.runPromise(Effect.void);
 
-if (phase === "listening") {
+if (phase === "starting") {
+    console.log("ready");
+} else {
     phases.resolve({
-        start: () => Promise.resolve(),
+        start: () => (phase === "failed" ? Promise.reject(new Error("port in use")) : Promise.resolve()),
         afterStart: () => {
             console.log("ready");
             return Promise.resolve();
         },
-        stop: () => Promise.resolve(),
+        stop: async () => {
+            console.log("stopping");
+            await Bun.sleep(disposal === "slow" ? 500 : 0);
+        },
         reportError: console.error,
     });
-} else {
-    console.log("ready");
 }

@@ -188,7 +188,7 @@ src/server/monitor-types/system-service.ts	0	nocheck
 src/server/monitor-types/tailscale-ping.ts	0	nocheck
 src/server/monitor-types/tcp.ts	0	nocheck
 src/server/monitor-types/websocket-upgrade.ts	0	nocheck
-src/server/notification-provider-registry.ts	0	nocheck
+src/server/notification-provider-registry.ts	92
 src/server/notification-providers/360messenger.ts	0	nocheck
 src/server/notification-providers/46elks.ts	0	nocheck
 src/server/notification-providers/HaloPSA.ts	0	nocheck
@@ -245,7 +245,6 @@ src/server/notification-providers/promosms.ts	0	nocheck
 src/server/notification-providers/pumble.ts	0	nocheck
 src/server/notification-providers/pushbullet.ts	0	nocheck
 src/server/notification-providers/pushdeer.ts	0	nocheck
-src/server/notification-providers/pushover.ts	0	nocheck
 src/server/notification-providers/pushplus.ts	0	nocheck
 src/server/notification-providers/pushy.ts	0	nocheck
 src/server/notification-providers/resend.ts	0	nocheck
@@ -263,7 +262,6 @@ src/server/notification-providers/smseagle.ts	0	nocheck
 src/server/notification-providers/smsir.ts	0	nocheck
 src/server/notification-providers/smsmanager.ts	0	nocheck
 src/server/notification-providers/smspartner.ts	0	nocheck
-src/server/notification-providers/smtp.ts	0	nocheck
 src/server/notification-providers/splunk.ts	0	nocheck
 src/server/notification-providers/spugpush.ts	0	nocheck
 src/server/notification-providers/squadcast.ts	0	nocheck
@@ -278,7 +276,6 @@ src/server/notification-providers/twilio.ts	0	nocheck
 src/server/notification-providers/vk.ts	0	nocheck
 src/server/notification-providers/vkteams.ts	0	nocheck
 src/server/notification-providers/waha.ts	0	nocheck
-src/server/notification-providers/webhook.ts	0	nocheck
 src/server/notification-providers/wecom.ts	0	nocheck
 src/server/notification-providers/whapi.ts	0	nocheck
 src/server/notification-providers/wpush.ts	0	nocheck
