@@ -18,7 +18,6 @@ import { recordStartFailure } from "@/server/start-failure";
 
 interface LegacyInstances {
     store: Parameters<typeof KumaDatabase.layerFromStore>[0];
-    settings: Parameters<typeof SettingsStore.layerFromSettings>[0];
     heartbeatData: Parameters<typeof HeartbeatCache.layerFromDataPlane>[0];
 }
 
@@ -27,11 +26,7 @@ interface LegacyInstances {
  * process and the instances that are not rewritten yet; a rewrite replaces its `layerFrom...` line with a
  * real layer.
  */
-export function makeAppRuntime(args: Arguments, { store, settings, heartbeatData }: LegacyInstances) {
-    const interop = Layer.mergeAll(
-        SettingsStore.layerFromSettings(settings),
-        HeartbeatCache.layerFromDataPlane(heartbeatData)
-    );
+export function makeAppRuntime(args: Arguments, { store, heartbeatData }: LegacyInstances) {
     const foundation = Layer.mergeAll(ErrorLog.layer, DatabaseMaintenance.layer, DatabaseTemplate.layer).pipe(
         Layer.provideMerge(DataDirectory.layer),
         Layer.provideMerge(AppConfig.layerFromArgs(args)),
@@ -45,7 +40,8 @@ export function makeAppRuntime(args: Arguments, { store, settings, heartbeatData
     );
     return ManagedRuntime.make(
         Layer.mergeAll(DataRetention.layer, Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer))).pipe(
-            Layer.provide(interop),
+            Layer.provide(HeartbeatCache.layerFromDataPlane(heartbeatData)),
+            Layer.provideMerge(SettingsStore.layer),
             Layer.provideMerge(database),
             Layer.provideMerge(foundation)
         )

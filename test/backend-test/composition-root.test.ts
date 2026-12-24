@@ -10,7 +10,7 @@ import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { Settings } from "@/server/settings";
+import { makeSettings } from "@/../test/settings";
 import { UP } from "@/constants";
 
 const runtimes = [];
@@ -23,7 +23,7 @@ async function createRuntime(name, timezone, trustProxy) {
         templatePath: path.join(process.cwd(), "out/kuma.db"),
         testMode: true,
     });
-    const settings = new Settings(store);
+    const settings = makeSettings(store);
     const server = new IgloMonitorServer(store, settings, defaultAppConfig, unusedDataPaths);
     const heartbeatData = new HeartbeatDataPlane(store);
     const emissions = [];
@@ -60,7 +60,7 @@ async function createRuntime(name, timezone, trustProxy) {
 }
 
 async function disposeRuntime(runtime) {
-    runtime.settings.stopCacheCleaner();
+    await runtime.settings.dispose();
     if (runtime.store.isOpen()) {
         await runtime.store.close();
     }
@@ -182,7 +182,7 @@ describe("explicit composition root", () => {
         expect(first.server.notificationProviderRegistry.getLoadedProviders()).toEqual(["smtp"]);
         expect(second.server.notificationProviderRegistry.getLoadedProviders()).toEqual(["smtp"]);
 
-        first.settings.stopCacheCleaner();
+        await first.settings.dispose();
         await first.store.close();
         expect(second.store.isOpen()).toBe(true);
         expect(await second.settings.get("apiKey")).toBe("second-token");

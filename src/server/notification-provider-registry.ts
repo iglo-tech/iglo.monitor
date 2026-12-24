@@ -5,9 +5,9 @@ import { DeliveryError, describeDeliveryError } from "@/server/notification-erro
 import type { HeartbeatDetails, MonitorDetails } from "@/server/notifications/message";
 import { Notifications } from "@/server/notifications/notifications";
 import type { Provider } from "@/server/notifications/provider";
-import type { SettingsStore } from "@/server/services/settings-store";
+import type { StoredValue } from "@/server/services/settings-store";
 
-type Settings = Pick<Parameters<typeof SettingsStore.layerFromSettings>[0], "get">;
+type Settings = { get(key: string): Promise<StoredValue> };
 /** The settings of a notification. Each provider reads its own. */
 export interface StoredNotification {
     readonly type?: unknown;

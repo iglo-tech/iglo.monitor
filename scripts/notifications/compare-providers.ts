@@ -12,6 +12,7 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Redacted from "effect/Redacted";
@@ -298,11 +299,11 @@ try {
     ] as const) {
         // The old code reads the variable for every message.
         process.env.notification_proxy = proxy ?? "";
-        const settings = { get: () => Promise.resolve(baseURL), set: () => Promise.resolve(), setSettings: () => {} };
+        const settings = { get: () => Promise.resolve(baseURL) };
         const runtime = ManagedRuntime.make(
             Notifications.layer.pipe(
                 Layer.provide(OutgoingHttp.layer),
-                Layer.provide(SettingsStore.layerFromSettings(settings)),
+                Layer.provide(Layer.mock(SettingsStore, { read: () => Effect.succeed(baseURL) })),
                 Layer.provide(
                     Layer.succeed(AppConfig, {
                         ...defaultAppConfig,

@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
@@ -10,11 +11,11 @@ import { defaultAppConfig } from "@/../test/app-config";
 
 /** The providers with what they need of the server. `primaryBaseURL` is its only setting. */
 export function testRegistry(primaryBaseURL: string | null = null) {
-    const settings = { get: () => Promise.resolve(primaryBaseURL), set: () => Promise.resolve() };
+    const settings = { get: () => Promise.resolve(primaryBaseURL) };
     const runtime = ManagedRuntime.make(
         Notifications.layer.pipe(
             Layer.provide(OutgoingHttp.layer),
-            Layer.provide(SettingsStore.layerFromSettings(settings)),
+            Layer.provide(Layer.mock(SettingsStore, { read: () => Effect.succeed(primaryBaseURL) })),
             Layer.provide(Layer.succeed(AppConfig, defaultAppConfig))
         )
     );

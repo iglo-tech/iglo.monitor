@@ -11,7 +11,7 @@ import passwordHash from "@/server/password-hash";
 import jwt from "@/server/jwt";
 import { initJWTSecret } from "@/server/server-auth-helpers";
 import { checkLogin } from "@/server/socket-auth";
-import { Settings } from "@/server/settings";
+import { makeSettings } from "@/../test/settings";
 
 const directories = [];
 
@@ -42,8 +42,8 @@ describe("auth and settings storage injection", () => {
     test("keeps auth, persistent sessions, 2FA, and settings isolated per store", async () => {
         const first = await createStore();
         const second = await createStore();
-        const firstSettings = new Settings(first);
-        const secondSettings = new Settings(second);
+        const firstSettings = makeSettings(first);
+        const secondSettings = makeSettings(second);
         const password = "correct horse battery staple";
         const hash = await passwordHash.generate(password);
 
@@ -79,8 +79,8 @@ describe("auth and settings storage injection", () => {
             expect(jwt.verify(jwt.sign({ user: "admin" }, jwtSecret), jwtSecret)).toEqual({ user: "admin" });
             expect(await second.getCell("SELECT value FROM setting WHERE `key` = ?", ["jwtSecret"])).toBeNull();
         } finally {
-            firstSettings.stopCacheCleaner();
-            secondSettings.stopCacheCleaner();
+            await firstSettings.dispose();
+            await secondSettings.dispose();
             await first.close();
             await second.close();
         }

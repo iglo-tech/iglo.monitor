@@ -295,7 +295,6 @@ src/server/runtime.ts	0	nocheck
 src/server/server-auth-helpers.ts	0	nocheck
 src/server/server-urls.ts	0	nocheck
 src/server/server.ts	0	nocheck
-src/server/settings.ts	0	nocheck
 src/server/shared-helpers.ts	0	nocheck
 src/server/socket-auth.ts	1
 src/server/socket-handlers/api-key-socket-handler.ts	0	nocheck

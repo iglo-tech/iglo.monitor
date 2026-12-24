@@ -17,10 +17,7 @@ import { AppConfig } from "@/server/services/app-config";
 import { SettingsStore } from "@/server/services/settings-store";
 import { defaultAppConfig } from "@/../test/app-config";
 
-const settingsStore = SettingsStore.layerFromSettings({
-    get: () => Promise.resolve(null),
-    set: () => Promise.resolve(),
-});
+const settingsStore = Layer.mock(SettingsStore, { read: () => Effect.succeed(null) });
 const message = { text: "Contract Testing", monitor: null, heartbeat: null };
 
 const makeRuntime = (proxy?: string) =>
@@ -156,7 +153,7 @@ test("a message on its way counts as not delivered when the runtime is disposed"
         },
     });
     const runtime = makeRuntime();
-    const settings = { get: () => Promise.resolve(null), set: () => Promise.resolve() };
+    const settings = { get: () => Promise.resolve(null) };
     const webhook = await new NotificationProviderRegistry(settings, undefined, runtime).get("webhook");
     const failure = webhook?.send({ type: "webhook", webhookURL: service.url.href }, "Contract Testing").catch(String);
     await reached.promise;

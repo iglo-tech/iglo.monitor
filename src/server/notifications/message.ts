@@ -3,7 +3,6 @@ import { Liquid } from "liquidjs";
 import { DOWN } from "@/constants";
 import { failDelivery, tryDelivery } from "@/server/notifications/delivery-failed";
 import { SettingsStore } from "@/server/services/settings-store";
-import * as Schema from "effect/Schema";
 import { getMonitorRelativeURL } from "@/util/monitor-url";
 
 /** What `Monitor.toJSON` returns, with the fields that providers read. Templates and webhooks get all of them. */
@@ -104,8 +103,6 @@ export const renderTemplate = (template: string, message: Message) => tryDeliver
 /** The address of the page of a monitor, if the server knows its own address and the message has a monitor. */
 export const linkTo = Effect.fn("linkTo")(function* (monitor: MonitorDetails | null) {
     const settings = yield* SettingsStore;
-    const baseURL = yield* settings
-        .get("primaryBaseURL", Schema.Unknown)
-        .pipe(Effect.catch((error) => failDelivery(error._tag === "SettingsError" ? error.cause : error)));
+    const baseURL = yield* settings.read("primaryBaseURL").pipe(Effect.catch(({ cause }) => failDelivery(cause)));
     return baseURL && monitor ? `${String(baseURL)}${getMonitorRelativeURL(String(monitor.id))}` : undefined;
 });
