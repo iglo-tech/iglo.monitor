@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 
@@ -36,6 +36,26 @@ function storedNotifications(monitorName: string): string[] {
     const result = spawnSync("bun", ["-e", script, path.join(dataDir, "kuma.db"), monitorName], { encoding: "utf8" });
     expect(result.status, result.stderr).toBe(0);
     return JSON.parse(result.stdout) as string[];
+}
+
+/** Changes rows the way an old version may have left them, without foreign key checks. */
+function changeDatabase(sql: string) {
+    const script = [
+        'import { Database } from "bun:sqlite";',
+        "const db = new Database(process.argv[1]);",
+        'db.run("PRAGMA foreign_keys = OFF");',
+        "db.run(process.argv[2]);",
+        "db.close();",
+    ].join(" ");
+    const result = spawnSync("bun", ["-e", script, path.join(dataDir, "kuma.db"), sql], { encoding: "utf8" });
+    expect(result.status, result.stderr).toBe(0);
+}
+
+async function deleteOpenNotification(page: Page) {
+    const modal = page.locator(".modal.show").filter({ has: page.locator("#notification-type") });
+    await modal.getByRole("button", { name: "Delete" }).click();
+    await page.locator(".modal.show").filter({ hasText: "Are you sure" }).getByRole("button", { name: "Yes" }).click();
+    await expect(modal).toBeHidden();
 }
 
 async function fillManualMonitor(page: Page, name: string) {
@@ -134,5 +154,115 @@ test.describe("Default notifications on new monitors", () => {
         await page.goto("./settings/notifications");
         await addNotification(page, "Applied alerts", "Apply on all existing monitors");
         expect(storedNotifications("source")).toEqual(["Applied alerts", optionalName]);
+    });
+
+    test("saves a new monitor whose selected notification is deleted in another tab", async ({ page, context }) => {
+        await page.goto("./add");
+        await expect(page.getByLabel(defaultName)).toBeChecked();
+        await page.getByLabel(optionalName).check();
+        await fillManualMonitor(page, "deleted elsewhere");
+
+        const otherTab = await context.newPage();
+        await otherTab.goto("./settings/notifications");
+        await otherTab
+            .locator(".notification-list li")
+            .filter({ hasText: defaultName })
+            .getByText("Edit", { exact: true })
+            .click();
+        await deleteOpenNotification(otherTab);
+
+        await expect(page.getByLabel(defaultName)).toHaveCount(0);
+        await save(page);
+        expect(storedNotifications("deleted elsewhere")).toEqual([optionalName]);
+    });
+
+    test("saves an edited monitor whose notification is deleted in the dialog of the form", async ({ page }) => {
+        await page.goto("./add");
+        await page.getByLabel(optionalName).check();
+        await fillManualMonitor(page, "deleted here");
+        await save(page);
+        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        const choice = page.locator(".form-switch", { hasText: defaultName });
+        await expect(choice.getByRole("checkbox")).toBeChecked();
+        await choice.getByRole("link", { name: "Edit" }).click();
+        await deleteOpenNotification(page);
+        await expect(choice).toHaveCount(0);
+
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+        expect(storedNotifications("deleted here")).toEqual([optionalName]);
+    });
+
+    test("clones a monitor of an old database that has a link to a deleted notification", async ({ page }) => {
+        await page.goto("./add");
+        await fillManualMonitor(page, "old");
+        await save(page);
+        changeDatabase(
+            "INSERT INTO monitor_notification (monitor_id, notification_id) SELECT id, 999 FROM monitor WHERE name = 'old'"
+        );
+        await page.getByRole("link", { name: "Clone" }).click();
+        await expect(page.getByLabel(defaultName)).toBeChecked();
+        await page.getByTestId("friendly-name-input").fill("cloned");
+        await save(page);
+        expect(storedNotifications("cloned")).toEqual([defaultName]);
+    });
+
+    test("keeps a notification without an owner on edit and clone, although the form does not show it", async ({
+        page,
+    }) => {
+        await page.goto("./add");
+        await fillManualMonitor(page, "source");
+        await save(page);
+        const details = page.url();
+        changeDatabase(`UPDATE notification SET user_id = NULL WHERE name = '${defaultName}'`);
+
+        await page.goto(details);
+        await page.getByRole("link", { name: "Edit", exact: true }).click();
+        await expect(page.getByLabel(optionalName)).toBeVisible();
+        await expect(page.getByLabel(defaultName)).toHaveCount(0);
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+        expect(storedNotifications("source")).toEqual([defaultName]);
+
+        await page.goto(details);
+        await page.getByRole("link", { name: "Clone" }).click();
+        await expect(page.getByTestId("friendly-name-input")).toHaveValue(/source/);
+        await page.getByTestId("friendly-name-input").fill("cloned");
+        await save(page);
+        expect(storedNotifications("cloned")).toEqual([defaultName]);
+    });
+
+    test("keeps the notifications if a reconnect brings another list, and then none", async ({ page }) => {
+        await page.goto("./add");
+        await page.getByLabel(optionalName).check();
+        await fillManualMonitor(page, "reconnected");
+        await save(page);
+
+        const names = [defaultName, optionalName];
+        const connections: Array<WebSocketRoute> = [];
+        await page.routeWebSocket(/./, (socket) => {
+            const connection = connections.push(socket);
+            const server = socket.connectToServer();
+            server.onMessage((data) => {
+                const isList = String(data).includes('"event":"notificationList"');
+                if (isList && connection === 2) {
+                    socket.send(JSON.stringify({ ...JSON.parse(String(data)), args: [[]] }));
+                } else if (!isList || connection === 1) {
+                    socket.send(data);
+                }
+            });
+        });
+        await page.goto(page.url().replace("dashboard", "edit"));
+        for (const name of names) {
+            await expect(page.getByLabel(name)).toBeChecked();
+        }
+
+        await connections[0].close();
+        await expect(page.getByLabel(optionalName)).toHaveCount(0);
+        await connections[1].close();
+        await expect.poll(() => connections.length).toBe(3);
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+        expect(storedNotifications("reconnected")).toEqual(names);
     });
 });
