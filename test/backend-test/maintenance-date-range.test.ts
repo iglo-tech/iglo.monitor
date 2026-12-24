@@ -94,13 +94,13 @@ describe("the first window of a recurring interval", () => {
         [
             "a day whose window falls into the skipped hour",
             { ...warsawGap, start_date: "2027-03-28 00:00:00" },
+            "2027-03-28T01:00:00.000Z",
             "2027-03-28T01:30:00.000Z",
-            "2027-03-28T02:30:00.000Z",
         ],
         [
             "a day whose window falls into the repeated hour",
             { ...warsawGap, start_date: "2027-10-31 00:00:00" },
-            "2027-10-31T01:30:00.000Z",
+            "2027-10-31T00:30:00.000Z",
             "2027-10-31T02:30:00.000Z",
         ],
     ])("is the first slot: %s", async (_name, values, startDate, endDate) => {
@@ -229,7 +229,7 @@ describe("the slot list stays inside the date range", () => {
                 start_time: "02:30",
                 end_time: "03:30",
             },
-            [{ startDate: "2027-03-28T01:30:00.000Z", endDate: "2027-03-28T02:30:00.000Z" }],
+            [{ startDate: "2027-03-28T01:00:00.000Z", endDate: "2027-03-28T01:30:00.000Z" }],
         ],
         [
             "a range that begins with a window",

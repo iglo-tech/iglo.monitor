@@ -22,9 +22,8 @@ import { Settings } from "@/server/settings";
 
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { listenWithBunServe } from "@/server/bun-http-server";
-import { readListenerTls } from "@/server/listener-tls";
+import { ListenerTls } from "@/server/listener-tls";
 import { initJWTSecret } from "@/server/server-auth-helpers";
-import Database from "@/server/database";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { initBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { loginRateLimiter, twoFaRateLimiter } from "@/server/rate-limiter";
@@ -69,6 +68,9 @@ log.debug("server", redactArgs(args));
 
 setEnvironmentDefaults();
 
+log.info("server", "Env: " + nodeEnv);
+log.info("server", "iglo.monitor Version:", version);
+
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
@@ -78,18 +80,18 @@ const appRuntime = makeAppRuntime(args, { store, heartbeatData });
 const settings = new Settings(appRuntime);
 const phases = Promise.withResolvers();
 runApp(appRuntime, phases.promise);
-const { config, dataPaths, recordError } = await appRuntime
+const { config, dataPaths, tls, recordError } = await appRuntime
     .runPromise(
         Effect.all({
             config: AppConfig,
             dataPaths: DataDirectory.useSync(({ paths }) => paths),
+            tls: ListenerTls.useSync(({ options }) => options),
             recordError: makeRecordError,
         })
     )
     // `runApp` reports the failure and ends the process.
     .catch(() => new Promise(() => {}));
 
-log.info("server", "Env: " + nodeEnv);
 log.debug("server", "Inside Container: " + config.isContainer);
 
 if (config.bypassWebSocketOriginCheck) {
@@ -99,8 +101,6 @@ if (config.bypassWebSocketOriginCheck) {
 if (config.warnAboutDebugInspector) {
     log.warn("server", "IGLO_MONITOR_DEBUG_INSPECTOR is not supported under Bun. Start Bun with --inspect instead.");
 }
-
-log.info("server", "iglo.monitor Version:", version);
 
 log.info("server", "Loading modules");
 
@@ -140,11 +140,8 @@ const authState = { needSetup: false, setupInProgress: false };
  */
 async function startServer() {
     await server.loadFrontendAssets();
-    await appRuntime.runPromise(DataDirectory.use(({ create }) => create));
 
-    const tls = await appRuntime.runPromise(readListenerTls(config.tls));
-
-    await initDatabase(config.testMode).catch((cause: unknown) => {
+    await initDatabase().catch((cause: unknown) => {
         throw new Error("Failed to prepare your database: " + errorMessage(cause), { cause });
     });
 
@@ -200,7 +197,7 @@ async function startServer() {
         clearSocketHandler(socket, heartbeatData, io, server, restartMonitor);
 
         cloudflared.socketHandler(socket, store);
-        databaseSocketHandler(socket, store, dataPaths.sqlitePath);
+        databaseSocketHandler(socket, appRuntime);
         proxySocketHandler(socket, store, io, server);
         dockerSocketHandler(socket, store, io, dataPaths.dockerTlsDir);
         maintenanceSocketHandler(socket, store, server);
@@ -285,16 +282,10 @@ async function checkOwner(userID, monitorID) {
 }
 
 /**
- * Initialize the database
- * @param {boolean} testMode Should the connection be
- * started in test mode?
+ * Read what the server needs from the database, and create the session secret of a new one
  * @returns {Promise<void>}
  */
-async function initDatabase(testMode = false) {
-    log.debug("server", "Connecting to the database");
-    await Database.connect(store, dataPaths, testMode);
-    log.info("server", "Connected to the database");
-
+async function initDatabase() {
     let jwtSecretModel = await store.findOne("setting", " `key` = ? ", ["jwtSecret"]);
 
     if (!jwtSecretModel) {
@@ -432,7 +423,7 @@ async function startMonitors() {
 
 /**
  * Shutdown the application
- * Stops all monitors and closes the database connection.
+ * Stops all monitors. The database is closed afterwards, with the other services.
  * @returns {Promise<void>}
  */
 async function shutdownFunction() {
@@ -449,16 +440,15 @@ async function shutdownFunction() {
     await sleep(2000);
     stopBackgroundJobs(backgroundJobs);
     versionChecker.stop();
-    if (store.isOpen()) {
-        await databaseMaintenance.maintain(() => Database.close(store));
-    }
+
+    // Requests that run still need the listener for their reply, and maintenance needs the services to recover.
+    await databaseMaintenance.finish();
 
     await cloudflared.stop();
 
     if (server.bunHttpServer) {
         server.bunHttpServer.stop(true);
     }
-    log.info("server", "Graceful shutdown successful!");
 }
 
 // Catch unexpected errors here

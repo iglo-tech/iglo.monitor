@@ -7,7 +7,7 @@ import { Database as SQLiteDatabase } from "bun:sqlite";
 import { isDev } from "@/server/runtime-flags";
 import { log } from "@/server/logger";
 import { printServerUrls } from "@/server/server-urls";
-import Database from "@/server/database";
+import { KumaDatabase } from "@/server/services/kuma-database";
 import type { DataPaths } from "@/server/services/data-directory";
 import type { SQLiteStoreContract } from "@/server/sqlite-store";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
@@ -119,8 +119,21 @@ function createSnapshotMonitorRuntime(server, heartbeatData, databaseMaintenance
     };
 }
 
+/** The connection that the runtime owns, as the snapshot routes use it. */
+interface SnapshotConnection {
+    isOpen(): boolean;
+    open(): Promise<void>;
+    close(): Promise<void>;
+}
+
+const snapshotConnection = (store: SQLiteStoreContract, appRuntime): SnapshotConnection => ({
+    isOpen: () => store.isOpen(),
+    open: () => appRuntime.runPromise(KumaDatabase.use(({ open }) => open)),
+    close: () => appRuntime.runPromise(KumaDatabase.use(({ close }) => close)),
+});
+
 async function takeSqliteSnapshot(
-    store: SQLiteStoreContract,
+    connection: SnapshotConnection,
     dataPaths: DataPaths,
     databaseMaintenance: DatabaseMaintenanceCoordinator,
     runtime,
@@ -135,7 +148,7 @@ async function takeSqliteSnapshot(
             try {
                 runtimeStopped = true;
                 await runtime.stop();
-                await Database.close(store);
+                await connection.close();
                 snapshotState.phase = "copying";
                 try {
                     await copySnapshot(dataPaths.sqlitePath, `${dataPaths.sqlitePath}.e2e-snapshot`);
@@ -148,14 +161,14 @@ async function takeSqliteSnapshot(
 
             const recoveryErrors = [];
             try {
-                if (!store.isOpen()) {
-                    await Database.connect(store, dataPaths);
+                if (!connection.isOpen()) {
+                    await connection.open();
                 }
             } catch (recoveryError) {
                 recoveryErrors.push(recoveryError);
             }
 
-            if (runtimeStopped && store.isOpen()) {
+            if (runtimeStopped && connection.isOpen()) {
                 snapshotState.phase = "rehydrating";
                 try {
                     await runtime.reload();
@@ -183,6 +196,7 @@ async function takeSqliteSnapshot(
 async function restoreSqliteSnapshot(
     server,
     store: SQLiteStoreContract,
+    connection: SnapshotConnection,
     dataPaths: DataPaths,
     databaseMaintenance: DatabaseMaintenanceCoordinator,
     runtime = null,
@@ -226,11 +240,11 @@ async function restoreSqliteSnapshot(
             runtimeStopped = true;
             await runtime.stop();
             snapshotState.phase = "restoring";
-            await Database.close(store);
+            await connection.close();
             fs.renameSync(dataPaths.sqlitePath, backupPath);
             backupCreated = true;
             fs.renameSync(restorePath, dataPaths.sqlitePath);
-            await Database.connect(store, dataPaths);
+            await connection.open();
 
             snapshotState.phase = "rehydrating";
             await runtime.reload();
@@ -249,9 +263,9 @@ async function restoreSqliteSnapshot(
             }
 
             let canRollback = true;
-            if (backupCreated && store.isOpen()) {
+            if (backupCreated && connection.isOpen()) {
                 try {
-                    await Database.close(store);
+                    await connection.close();
                 } catch (recoveryError) {
                     recoveryErrors.push(recoveryError);
                     canRollback = false;
@@ -268,15 +282,15 @@ async function restoreSqliteSnapshot(
                 }
             }
 
-            if (!store.isOpen()) {
+            if (!connection.isOpen()) {
                 try {
-                    await Database.connect(store, dataPaths);
+                    await connection.open();
                 } catch (recoveryError) {
                     recoveryErrors.push(recoveryError);
                 }
             }
 
-            if (store.isOpen()) {
+            if (connection.isOpen()) {
                 try {
                     await runtime.reload();
                 } catch (recoveryError) {
@@ -457,7 +471,14 @@ async function handleDevRequest(
     }
 
     if (request.method === "GET" && url.pathname === "/_e2e/take-sqlite-snapshot") {
-        await takeSqliteSnapshot(store, dataPaths, databaseMaintenance, snapshotRuntime, fs.cpSync, snapshotState);
+        await takeSqliteSnapshot(
+            snapshotConnection(store, appRuntime),
+            dataPaths,
+            databaseMaintenance,
+            snapshotRuntime,
+            fs.cpSync,
+            snapshotState
+        );
 
         return textResponse("Snapshot taken.", { disableFrameSameOrigin });
     }
@@ -466,6 +487,7 @@ async function handleDevRequest(
         await restoreSqliteSnapshot(
             server,
             store,
+            snapshotConnection(store, appRuntime),
             dataPaths,
             databaseMaintenance,
             null,

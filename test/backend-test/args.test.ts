@@ -13,7 +13,7 @@ const cases: Array<[string, Array<string>, Record<string, string | boolean>]> = 
     ["the last of repeated options", ["--port=1", "--port=2"], { port: "2" }],
     ["a negative number as a value", ["--port", "-1"], { port: "-1" }],
     ["nothing from words and short options", ["start", "-p", "3001"], {}],
-    ["false as text, which counts as set", ["--demo=false"], { demo: "false" }],
+    ["false as text", ["--demo=false"], { demo: "false" }],
 ];
 
 describe("parseArgs()", () => {

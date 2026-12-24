@@ -3,16 +3,19 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import type { Arguments } from "@/server/args";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { DataRetention } from "@/server/jobs/clear-old-data";
+import { ListenerTls } from "@/server/listener-tls";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
+import { DatabaseTemplate } from "@/server/services/database-template";
 import { ErrorLog } from "@/server/services/error-log";
 import { HeartbeatCache } from "@/server/services/heartbeat-cache";
+import { KumaDatabase } from "@/server/services/kuma-database";
 import { layerLogging } from "@/server/services/logging";
 import { SettingsStore } from "@/server/services/settings-store";
-import { Sqlite } from "@/server/services/sqlite";
+import { recordStartFailure } from "@/server/start-failure";
 
 interface LegacyInstances {
-    store: Parameters<typeof Sqlite.layerFromStore>[0];
+    store: Parameters<typeof KumaDatabase.layerFromStore>[0];
     heartbeatData: Parameters<typeof HeartbeatCache.layerFromDataPlane>[0];
 }
 
@@ -22,16 +25,24 @@ interface LegacyInstances {
  * real layer.
  */
 export function makeAppRuntime(args: Arguments, { store, heartbeatData }: LegacyInstances) {
-    const sqlite = Sqlite.layerFromStore(store);
-    const settings = SettingsStore.layer.pipe(Layer.provide(sqlite));
-    const interop = Layer.mergeAll(sqlite, settings, HeartbeatCache.layerFromDataPlane(heartbeatData));
+    const foundation = Layer.mergeAll(ErrorLog.layer, DatabaseMaintenance.layer, DatabaseTemplate.layer).pipe(
+        Layer.provideMerge(DataDirectory.layer),
+        Layer.provideMerge(AppConfig.layerFromArgs(args)),
+        Layer.provideMerge(layerLogging)
+    );
+    // Each one is built after the one below it: a wrong certificate stops the start before the database is upgraded.
+    const database = KumaDatabase.layerFromStore(store).pipe(
+        Layer.provideMerge(ListenerTls.layer),
+        Layer.provideMerge(Layer.effectDiscard(DataDirectory.use(({ create }) => create))),
+        recordStartFailure
+    );
     return ManagedRuntime.make(
-        Layer.mergeAll(
-            DataRetention.layer.pipe(Layer.provide(interop)),
-            settings,
-            ErrorLog.layer.pipe(Layer.provideMerge(DataDirectory.layer)),
-            DatabaseMaintenance.layer
-        ).pipe(Layer.provideMerge(AppConfig.layerFromArgs(args)), Layer.provideMerge(layerLogging))
+        DataRetention.layer.pipe(
+            Layer.provide(HeartbeatCache.layerFromDataPlane(heartbeatData)),
+            Layer.provideMerge(SettingsStore.layer),
+            Layer.provideMerge(database),
+            Layer.provideMerge(foundation)
+        )
     );
 }
 

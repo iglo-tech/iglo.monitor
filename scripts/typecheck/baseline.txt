@@ -9,7 +9,7 @@ src/components/ActionInput.vue	1
 src/components/ActionSelect.vue	5
 src/components/AppIcon.vue	3
 src/components/CertificateInfoRow.vue	12
-src/components/Confirm.vue	11
+src/components/Confirm.vue	5
 src/components/CopyableInput.vue	8
 src/components/CountUp.vue	3
 src/components/CreateGroupDialog.vue	5
@@ -23,7 +23,7 @@ src/components/Login.vue	6
 src/components/MonitorList.vue	61
 src/components/MonitorListFilter.vue	20
 src/components/MonitorListFilterDropdown.vue	1
-src/components/MonitorListItem.vue	21
+src/components/MonitorListItem.vue	13
 src/components/NotificationDialog.vue	35
 src/components/PingChart.vue	50
 src/components/ProxyDialog.vue	24
@@ -118,10 +118,6 @@ src/composables/useLang.ts	0	nocheck
 src/composables/useMobile.ts	0	nocheck
 src/composables/useSocket.ts	0	nocheck
 src/composables/useTheme.ts	0	nocheck
-src/db/schema/column-metadata.ts	0	nocheck
-src/db/schema/expected-schema.ts	0	nocheck
-src/db/schema/gamedig-v4-to-v5-map.ts	0	nocheck
-src/db/schema/sql-utils.ts	0	nocheck
 src/i18n.ts	0	nocheck
 src/layouts/Layout.vue	50
 src/main.ts	0	nocheck
@@ -131,7 +127,7 @@ src/pages/Dashboard.vue	1
 src/pages/DashboardHome.vue	30
 src/pages/Details.vue	79
 src/pages/EditMaintenance.vue	79
-src/pages/EditMonitor.vue	553
+src/pages/EditMonitor.vue	552
 src/pages/ManageMaintenance.vue	18
 src/pages/Settings.vue	33
 src/pages/Setup.vue	8
@@ -144,7 +140,6 @@ src/server/bun-websocket-server.ts	0	nocheck
 src/server/check-version.ts	0	nocheck
 src/server/client-room.ts	2
 src/server/client.ts	0	nocheck
-src/server/database.ts	0	nocheck
 src/server/docker.ts	0	nocheck
 src/server/encoding.ts	0	nocheck
 src/server/hash.ts	2
