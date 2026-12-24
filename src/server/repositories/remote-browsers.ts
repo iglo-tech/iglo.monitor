@@ -25,8 +25,8 @@ export interface RemoteBrowserEntry {
 const browsers = storedTable("remote_browser", ["url", "name"]);
 
 /** The remote browsers of each account. */
-export class RemoteBrowsers extends Context.Service<
-    RemoteBrowsers,
+export class RemoteBrowserRepository extends Context.Service<
+    RemoteBrowserRepository,
     {
         list(userID: number | null): Effect.Effect<ReadonlyArray<RemoteBrowserEntry>, SqliteError>;
         add(input: RemoteBrowserInput, userID: number | null): Effect.Effect<number, SqliteError>;
@@ -38,17 +38,20 @@ export class RemoteBrowsers extends Context.Service<
         /** Its monitors use the local browser afterwards. */
         delete(id: number, userID: number | null): Effect.Effect<void, RemoteBrowserNotFound | SqliteError>;
     }
->()("iglo.monitor/repositories/RemoteBrowsers") {
+>()("iglo.monitor/repositories/RemoteBrowserRepository") {
     static readonly layer = Layer.effect(
-        RemoteBrowsers,
+        RemoteBrowserRepository,
         Effect.gen(function* () {
             const sqlite = yield* Sqlite;
 
-            return RemoteBrowsers.of({
-                list: Effect.fn("RemoteBrowsers.list")((userID: number | null) =>
+            return RemoteBrowserRepository.of({
+                list: Effect.fn("RemoteBrowserRepository.list")((userID: number | null) =>
                     browsers.find(sqlite, "user_id = ?", [userID])
                 ),
-                add: Effect.fn("RemoteBrowsers.add")(function* (input: RemoteBrowserInput, userID: number | null) {
+                add: Effect.fn("RemoteBrowserRepository.add")(function* (
+                    input: RemoteBrowserInput,
+                    userID: number | null
+                ) {
                     const [{ id }] = yield* sqlite.query(
                         IdRow,
                         "INSERT INTO remote_browser (user_id, name, url) VALUES (?, ?, ?) RETURNING id",
@@ -56,7 +59,7 @@ export class RemoteBrowsers extends Context.Service<
                     );
                     return id;
                 }),
-                change: Effect.fn("RemoteBrowsers.change")(function* (
+                change: Effect.fn("RemoteBrowserRepository.change")(function* (
                     requested: number,
                     input: RemoteBrowserInput,
                     userID: number | null
@@ -71,7 +74,7 @@ export class RemoteBrowsers extends Context.Service<
                     }
                     return browser.id;
                 }),
-                delete: Effect.fn("RemoteBrowsers.delete")(function* (id: number, userID: number | null) {
+                delete: Effect.fn("RemoteBrowserRepository.delete")(function* (id: number, userID: number | null) {
                     const own = "SELECT 1 AS found FROM remote_browser WHERE id = ? AND user_id = ?";
                     if (!(yield* findsRow(sqlite, own, [id, userID]))) {
                         return yield* new RemoteBrowserNotFound({ message: "Remote Browser not found" });

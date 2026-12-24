@@ -1,7 +1,7 @@
 import { sendInfo, sendNotificationList } from "@/server/client";
 import { log } from "@/server/logger";
 import { Notification, toNotificationInput } from "@/server/notification";
-import { Notifications } from "@/server/repositories/notifications";
+import { NotificationRepository } from "@/server/repositories/notifications";
 import { passwordStrength } from "@/server/password-strength";
 import { doubleCheckPassword } from "@/server/server-auth-helpers";
 import { errorMessage } from "@/server/services/error-message";
@@ -232,7 +232,7 @@ export function settingsSocketHandler(
                 const applyExisting = Boolean(notification.applyExisting);
                 const input = toNotificationInput(notification);
                 const id = await runtime.runPromise(
-                    Notifications.use((notifications) =>
+                    NotificationRepository.use((notifications) =>
                         notificationID
                             ? notifications.change(notificationID, input, applyExisting, userID)
                             : notifications.add(input, applyExisting, userID)
@@ -264,7 +264,7 @@ export function settingsSocketHandler(
             const { userID } = socket;
 
             await runtime.runPromise(
-                Notifications.use((notifications) => notifications.delete(notificationID, userID))
+                NotificationRepository.use((notifications) => notifications.delete(notificationID, userID))
             );
             await sendNotificationList(runtime, io, { userID });
 

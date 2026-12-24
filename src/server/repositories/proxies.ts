@@ -57,8 +57,8 @@ const valuesOf = (proxy: ProxyDefinition) => [
 ];
 
 /** The proxies of each account. An account has at most one default, so a new default replaces the old one. */
-export class Proxies extends Context.Service<
-    Proxies,
+export class ProxyRepository extends Context.Service<
+    ProxyRepository,
     {
         list(userID: number | null): Effect.Effect<ReadonlyArray<ProxyEntry>, SqliteError>;
         /** With `applyExisting`, all monitors of the account use the proxy afterwards. */
@@ -78,9 +78,9 @@ export class Proxies extends Context.Service<
         /** The proxy that each monitor of every account uses. */
         readonly ofMonitors: Effect.Effect<ReadonlyArray<MonitorProxy>, SqliteError>;
     }
->()("iglo.monitor/repositories/Proxies") {
+>()("iglo.monitor/repositories/ProxyRepository") {
     static readonly layer = Layer.effect(
-        Proxies,
+        ProxyRepository,
         Effect.gen(function* () {
             const sqlite = yield* Sqlite;
             const notFound = new ProxyNotFound({ message: "proxy not found" });
@@ -111,21 +111,22 @@ export class Proxies extends Context.Service<
                     })
                 );
 
-            return Proxies.of({
-                list: Effect.fn("Proxies.list")((userID: number | null) =>
+            return ProxyRepository.of({
+                list: Effect.fn("ProxyRepository.list")((userID: number | null) =>
                     proxies.find(sqlite, "user_id = ?", [userID])
                 ),
-                add: Effect.fn("Proxies.add")((proxy: ProxyDefinition, applyExisting: boolean, userID: number | null) =>
-                    save(
-                        `INSERT INTO proxy (protocol, host, port, auth, username, password, active, "default", user_id)
+                add: Effect.fn("ProxyRepository.add")(
+                    (proxy: ProxyDefinition, applyExisting: boolean, userID: number | null) =>
+                        save(
+                            `INSERT INTO proxy (protocol, host, port, auth, username, password, active, "default", user_id)
                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-                        [...valuesOf(proxy), userID],
-                        proxy,
-                        applyExisting,
-                        userID
-                    )
+                            [...valuesOf(proxy), userID],
+                            proxy,
+                            applyExisting,
+                            userID
+                        )
                 ),
-                change: Effect.fn("Proxies.change")(
+                change: Effect.fn("ProxyRepository.change")(
                     (id: number, proxy: ProxyDefinition, applyExisting: boolean, userID: number | null) =>
                         save(
                             `UPDATE proxy SET protocol = ?, host = ?, port = ?, auth = ?, username = ?, password = ?,
@@ -136,7 +137,7 @@ export class Proxies extends Context.Service<
                             userID
                         )
                 ),
-                delete: Effect.fn("Proxies.delete")((id: number, userID: number | null) =>
+                delete: Effect.fn("ProxyRepository.delete")((id: number, userID: number | null) =>
                     sqlite.transaction(
                         Effect.gen(function* () {
                             const own = "SELECT 1 AS found FROM proxy WHERE id = ? AND user_id = ?";

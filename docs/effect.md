@@ -176,6 +176,8 @@ A repository is the service that owns the SQL of one table, or of a table with i
 `src/server/repositories/`. [`docker-hosts.ts`](../src/server/repositories/docker-hosts.ts) is the pattern to copy, with
 [its tests](../test/backend-test/repositories.test.ts).
 
+- **Name:** the thing in one row, then `Repository`: `DockerHostRepository`. Plain names such as `Notifications` are for
+  the services that do something with it.
 - **Shape:** one service per table with methods named after what the user does (`list`, `add`, `change`, `delete`), built
   on `Sqlite`. Every method that touches the rows of an account takes the account. "Not found" is a tagged error, also for
   a row of another account. Add the layer to `repositories` in `app-runtime.ts`.
@@ -224,7 +226,7 @@ For that to work, a repository keeps these rules:
   catches it inside, the transaction goes on and commits the rest.
 - **A value read before the transaction may be old.** Read again inside what the decision depends on.
 
-Socket handlers that are not rewritten yet get the runtime and call `runtime.runPromise(DockerHosts.use(...))`. The error
+Socket handlers that are not rewritten yet get the runtime and call `runtime.runPromise(DockerHostRepository.use(...))`. The error
 that rejects has the message that the client gets. The checks of the monitors cannot reach the services before #113 and
 read these tables with SQL of their own, also with named columns.
 

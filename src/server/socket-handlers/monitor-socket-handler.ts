@@ -9,7 +9,7 @@ import jwt from "@/server/jwt";
 import { log } from "@/server/logger";
 import Monitor from "@/server/model/monitor";
 import { saveMonitor } from "@/server/monitor-tree";
-import { Tags } from "@/server/repositories/tags";
+import { TagRepository } from "@/server/repositories/tags";
 import type { MonitorTagNotFound, TagInput } from "@/server/repositories/tags";
 import type { RepositoryRuntime } from "@/server/app-runtime";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
@@ -670,7 +670,7 @@ export function monitorSocketHandler(
         try {
             checkLogin(socket);
 
-            const tags = await runtime.runPromise(Tags.use(({ list }) => list));
+            const tags = await runtime.runPromise(TagRepository.use(({ list }) => list));
 
             callback({
                 ok: true,
@@ -688,7 +688,7 @@ export function monitorSocketHandler(
         try {
             checkLogin(socket);
 
-            const tag = await runtime.runPromise(Tags.use((tags) => tags.add(input)));
+            const tag = await runtime.runPromise(TagRepository.use((tags) => tags.add(input)));
 
             callback({
                 ok: true,
@@ -707,7 +707,7 @@ export function monitorSocketHandler(
             checkLogin(socket);
 
             const tag = await runtime.runPromise(
-                Tags.use((tags) => tags.change(input.id, input)).pipe(
+                TagRepository.use((tags) => tags.change(input.id, input)).pipe(
                     Effect.catchTag("TagNotFound", () => Effect.succeed(null))
                 )
             );
@@ -739,7 +739,7 @@ export function monitorSocketHandler(
             checkLogin(socket);
 
             const deleted = await runtime.runPromise(
-                Tags.use((tags) => tags.delete(tagID)).pipe(
+                TagRepository.use((tags) => tags.delete(tagID)).pipe(
                     Effect.as(true),
                     Effect.catchTag("TagNotFound", () => Effect.succeed(false))
                 )
@@ -772,7 +772,7 @@ export function monitorSocketHandler(
             const { userID } = socket;
             await checkMonitorOwner(store, monitorID, userID);
 
-            await runtime.runPromise(Tags.use((tags) => tags.addToMonitor({ tagID, monitorID, value })));
+            await runtime.runPromise(TagRepository.use((tags) => tags.addToMonitor({ tagID, monitorID, value })));
 
             await server.sendUpdateMonitorIntoList({ userID }, monitorID);
 
@@ -793,11 +793,11 @@ export function monitorSocketHandler(
     async function changeTagUse(
         userID: number | null,
         monitorID: number,
-        change: (tags: Tags["Service"]) => Effect.Effect<void, MonitorTagNotFound | SqliteError>
+        change: (tags: TagRepository["Service"]) => Effect.Effect<void, MonitorTagNotFound | SqliteError>
     ) {
         const send = Effect.promise(() => server.sendUpdateMonitorIntoList({ userID }, monitorID));
         await runtime.runPromise(
-            Tags.use(change).pipe(
+            TagRepository.use(change).pipe(
                 Effect.tapErrorTag("MonitorTagNotFound", () => send),
                 Effect.andThen(send)
             )

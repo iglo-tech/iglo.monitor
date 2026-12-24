@@ -1,6 +1,6 @@
 import { sendRemoteBrowserList } from "@/server/client";
 import { checkLogin } from "@/server/socket-auth";
-import { RemoteBrowsers } from "@/server/repositories/remote-browsers";
+import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
 import { errorMessage } from "@/server/services/error-message";
 import type { RemoteBrowserInput } from "@/server/repositories/remote-browsers";
 import type { RepositoryRuntime } from "@/server/app-runtime";
@@ -29,7 +29,7 @@ export const remoteBrowserSocketHandler = (
 
                 const { userID } = socket;
                 const id = await runtime.runPromise(
-                    RemoteBrowsers.use((browsers) =>
+                    RemoteBrowserRepository.use((browsers) =>
                         remoteBrowserID
                             ? browsers.change(remoteBrowserID, remoteBrowser, userID)
                             : browsers.add(remoteBrowser, userID)
@@ -60,7 +60,9 @@ export const remoteBrowserSocketHandler = (
             checkLogin(socket);
 
             const { userID } = socket;
-            await runtime.runPromise(RemoteBrowsers.use((browsers) => browsers.delete(remoteBrowserID, userID)));
+            await runtime.runPromise(
+                RemoteBrowserRepository.use((browsers) => browsers.delete(remoteBrowserID, userID))
+            );
             await server.getLoadedMonitorType("real-browser")?.resetRemoteBrowser(remoteBrowserID, userID);
             await sendRemoteBrowserList(runtime, io, { userID });
 

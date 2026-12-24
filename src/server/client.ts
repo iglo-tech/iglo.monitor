@@ -10,11 +10,11 @@
  * @param {Socket} socket Socket.io socket instance
  * @returns {Promise<object[]>} The list
  */
-import { ApiKeys } from "@/server/repositories/api-keys";
-import { DockerHosts } from "@/server/repositories/docker-hosts";
-import { Notifications } from "@/server/repositories/notifications";
-import { Proxies } from "@/server/repositories/proxies";
-import { RemoteBrowsers } from "@/server/repositories/remote-browsers";
+import { ApiKeyRepository } from "@/server/repositories/api-keys";
+import { DockerHostRepository } from "@/server/repositories/docker-hosts";
+import { NotificationRepository } from "@/server/repositories/notifications";
+import { ProxyRepository } from "@/server/repositories/proxies";
+import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
 import { TimeLogger } from "@/server/time-logger";
 import { getRuntimeInfo } from "@/server/runtime";
 
@@ -22,7 +22,7 @@ async function sendNotificationList(runtime, io, socket) {
     const { userID } = socket;
     const timeLogger = new TimeLogger();
 
-    const list = await runtime.runPromise(Notifications.use((notifications) => notifications.list(userID)));
+    const list = await runtime.runPromise(NotificationRepository.use((notifications) => notifications.list(userID)));
     io.to(userID).emit("notificationList", list);
 
     timeLogger.print("Send Notification List");
@@ -83,7 +83,7 @@ async function sendProxyList(runtime, io, socket) {
     const { userID } = socket;
     const timeLogger = new TimeLogger();
 
-    const list = await runtime.runPromise(Proxies.use((proxies) => proxies.list(userID)));
+    const list = await runtime.runPromise(ProxyRepository.use((proxies) => proxies.list(userID)));
     io.to(userID).emit("proxyList", list);
 
     timeLogger.print("Send Proxy List");
@@ -100,7 +100,7 @@ async function sendAPIKeyList(runtime, io, socket) {
     const { userID } = socket;
     const timeLogger = new TimeLogger();
 
-    const list = await runtime.runPromise(ApiKeys.use((keys) => keys.list(userID)));
+    const list = await runtime.runPromise(ApiKeyRepository.use((keys) => keys.list(userID)));
     io.to(userID).emit("apiKeyList", list);
 
     timeLogger.print("Sent API Key List");
@@ -139,7 +139,7 @@ async function sendDockerHostList(runtime, io, socket) {
     const { userID } = socket;
     const timeLogger = new TimeLogger();
 
-    const list = await runtime.runPromise(DockerHosts.use((hosts) => hosts.list(userID)));
+    const list = await runtime.runPromise(DockerHostRepository.use((hosts) => hosts.list(userID)));
     io.to(userID).emit("dockerHostList", list);
 
     timeLogger.print("Send Docker Host List");
@@ -156,7 +156,7 @@ async function sendRemoteBrowserList(runtime, io, socket) {
     const { userID } = socket;
     const timeLogger = new TimeLogger();
 
-    const list = await runtime.runPromise(RemoteBrowsers.use((browsers) => browsers.list(userID)));
+    const list = await runtime.runPromise(RemoteBrowserRepository.use((browsers) => browsers.list(userID)));
     io.to(userID).emit("remoteBrowserList", list);
 
     timeLogger.print("Send Remote Browser List");

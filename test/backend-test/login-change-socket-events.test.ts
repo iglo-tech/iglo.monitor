@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { unusedDataPaths } from "@/../test/app-config";
 import { RealBrowserMonitorType } from "@/server/monitor-types/real-browser-monitor-type";
 import passwordHash from "@/server/password-hash";
-import { RemoteBrowsers } from "@/server/repositories/remote-browsers";
+import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
 import { apiKeySocketHandler } from "@/server/socket-handlers/api-key-socket-handler";
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
 import { remoteBrowserSocketHandler } from "@/server/socket-handlers/remote-browser-socket-handler";
@@ -134,7 +134,9 @@ describe("remote browsers", () => {
 
     beforeEach(async () => {
         const { store, repositories, settings, server, realtime } = handlers;
-        id = await repositories.runPromise(RemoteBrowsers.use((browsers) => browsers.add(remoteBrowser, admin.id)));
+        id = await repositories.runPromise(
+            RemoteBrowserRepository.use((browsers) => browsers.add(remoteBrowser, admin.id))
+        );
         const key = `remote:${admin.id}:${id}:${remoteBrowser.url}`;
         connections = new Map();
         connections.set(key, {

@@ -3,7 +3,7 @@ import passwordHash from "@/server/password-hash";
 import { checkLogin, checkSameClient } from "@/server/socket-auth";
 import { log } from "@/server/logger";
 import { sendAPIKeyList } from "@/server/client";
-import { ApiKeys } from "@/server/repositories/api-keys";
+import { ApiKeyRepository } from "@/server/repositories/api-keys";
 import { errorMessage } from "@/server/services/error-message";
 import type { ApiKeyInput, ApiKeyNotFound } from "@/server/repositories/api-keys";
 import type { SqliteError } from "@/server/services/sqlite";
@@ -23,10 +23,10 @@ const changeKey = (
     runtime: RepositoryRuntime,
     io: Pick<BunRealtimeAdapter, "to">,
     userID: number | null,
-    change: (keys: ApiKeys["Service"]) => Effect.Effect<void, ApiKeyNotFound | SqliteError>
+    change: (keys: ApiKeyRepository["Service"]) => Effect.Effect<void, ApiKeyNotFound | SqliteError>
 ) =>
     runtime.runPromise(
-        ApiKeys.use(change).pipe(
+        ApiKeyRepository.use(change).pipe(
             Effect.tapErrorTag("ApiKeyNotFound", () => Effect.promise(() => sendAPIKeyList(runtime, io, { userID })))
         )
     );
@@ -49,7 +49,7 @@ export const apiKeySocketHandler = (
             clearKey = clearKey.slice(0, 40);
             let hashedKey = await passwordHash.generate(clearKey);
             checkSameClient(socket, userID);
-            const keyID = await runtime.runPromise(ApiKeys.use((keys) => keys.add(key, hashedKey, userID)));
+            const keyID = await runtime.runPromise(ApiKeyRepository.use((keys) => keys.add(key, hashedKey, userID)));
 
             log.debug("apikeys", "Added API Key");
 

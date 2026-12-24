@@ -28,8 +28,8 @@ export interface DockerHostEntry {
 const hosts = storedTable("docker_host", ["user_id", "docker_daemon", "docker_type", "name"]);
 
 /** The Docker hosts of each account. */
-export class DockerHosts extends Context.Service<
-    DockerHosts,
+export class DockerHostRepository extends Context.Service<
+    DockerHostRepository,
     {
         list(userID: number | null): Effect.Effect<ReadonlyArray<DockerHostEntry>, SqliteError>;
         add(input: DockerHostInput, userID: number | null): Effect.Effect<number, SqliteError>;
@@ -41,16 +41,16 @@ export class DockerHosts extends Context.Service<
         /** Its monitors keep running without a host. */
         delete(id: number, userID: number | null): Effect.Effect<void, DockerHostNotFound | SqliteError>;
     }
->()("iglo.monitor/repositories/DockerHosts") {
+>()("iglo.monitor/repositories/DockerHostRepository") {
     static readonly layer = Layer.effect(
-        DockerHosts,
+        DockerHostRepository,
         Effect.gen(function* () {
             const sqlite = yield* Sqlite;
 
             const notFound = new DockerHostNotFound({ message: "docker host not found" });
 
-            return DockerHosts.of({
-                list: Effect.fn("DockerHosts.list")(function* (userID: number | null) {
+            return DockerHostRepository.of({
+                list: Effect.fn("DockerHostRepository.list")(function* (userID: number | null) {
                     const rows = yield* hosts.find(sqlite, "user_id = ?", [userID]);
                     return rows.map((row) => ({
                         id: row.id,
@@ -60,7 +60,7 @@ export class DockerHosts extends Context.Service<
                         name: row.name,
                     }));
                 }),
-                add: Effect.fn("DockerHosts.add")(function* (input: DockerHostInput, userID: number | null) {
+                add: Effect.fn("DockerHostRepository.add")(function* (input: DockerHostInput, userID: number | null) {
                     const [{ id }] = yield* sqlite.query(
                         IdRow,
                         "INSERT INTO docker_host (user_id, docker_daemon, docker_type, name) VALUES (?, ?, ?, ?) RETURNING id",
@@ -68,7 +68,7 @@ export class DockerHosts extends Context.Service<
                     );
                     return id;
                 }),
-                change: Effect.fn("DockerHosts.change")(function* (
+                change: Effect.fn("DockerHostRepository.change")(function* (
                     requested: number,
                     input: DockerHostInput,
                     userID: number | null
@@ -81,7 +81,7 @@ export class DockerHosts extends Context.Service<
                     );
                     return host === undefined ? yield* notFound : host.id;
                 }),
-                delete: Effect.fn("DockerHosts.delete")(function* (id: number, userID: number | null) {
+                delete: Effect.fn("DockerHostRepository.delete")(function* (id: number, userID: number | null) {
                     const own = "SELECT 1 AS found FROM docker_host WHERE id = ? AND user_id = ?";
                     if (!(yield* findsRow(sqlite, own, [id, userID]))) {
                         return yield* notFound;
