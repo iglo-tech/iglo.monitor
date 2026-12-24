@@ -1,10 +1,10 @@
 // @ts-nocheck
 
-import { beforeAll, describe, expect, jest, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, jest, test } from "bun:test";
 import grpc from "@grpc/grpc-js";
 import protoLoader from "@grpc/proto-loader";
 import dgram from "node:dgram";
-import { EventEmitter } from "node:events";
+import { EventEmitter, once } from "node:events";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -87,6 +87,8 @@ async function createHangingTcpServer() {
     const sockets = new Set();
     const server = net.createServer((socket) => {
         sockets.add(socket);
+        // A socket that nobody reads does not notice that the client has closed it.
+        socket.resume();
         requestArrived.resolve();
         socket.on("close", () => {
             sockets.delete(socket);
@@ -222,12 +224,17 @@ async function expectProviderStop(monitor, check, fixture) {
         jest.useRealTimers();
         expect(await settleWithin(stopping, 2_000)).toBe(true);
         expect(await result).toBeInstanceOf(Error);
+        await settleWithin(Promise.all([...fixture.sockets].map((socket) => once(socket, "close"))), 2_000);
+        expect(fixture.sockets.size).toBe(0);
     } finally {
         jest.useRealTimers();
     }
 }
 
 describe("monitor provider timeout cleanup", () => {
+    // A test that runs into its limit does not reach its own cleanup before the next one starts.
+    afterEach(() => jest.useRealTimers());
+
     test("SNMP enforces one deadline for 100 retries and closes the live UDP session", async () => {
         const fixture = await createHangingUdpServer();
         try {
