@@ -36,7 +36,8 @@ const writes = {
     /** The statement that saves or deletes the row itself, not its use by monitors. */
     statement: (act: () => Promise<object>) => {
         const { store } = handlers;
-        const { exec, getAll } = SQLiteStore.prototype;
+        const { exec } = SQLiteStore.prototype;
+        const transact: SQLiteStore["transact"] = store.transact.bind(store);
         let isWritten = false;
         const actAfter = async (sql: string) => {
             if (!isWritten && /^(INSERT INTO|DELETE FROM|UPDATE api_key)/.test(sql)) {
@@ -49,10 +50,23 @@ const writes = {
                 await exec.call(store, sql, params);
                 await actAfter(sql);
             }),
-            spyOn(store, "getAll").mockImplementation(async (sql, params) => {
-                const rows: Awaited<ReturnType<typeof getAll>> = await getAll.call(store, sql, params);
-                await actAfter(sql);
-                return rows;
+            spyOn(store, "transact").mockImplementation(async (body, signal) => {
+                const statements: Array<string> = [];
+                const outcome = await transact(
+                    (transaction) =>
+                        body({
+                            ...transaction,
+                            query: (sql, params) => {
+                                statements.push(sql);
+                                return transaction.query(sql, params);
+                            },
+                        }),
+                    signal
+                );
+                for (const sql of statements) {
+                    await actAfter(sql);
+                }
+                return outcome;
             }),
         ];
         return { mockRestore: () => spies.forEach((spy) => spy.mockRestore()) };
