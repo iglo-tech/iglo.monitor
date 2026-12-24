@@ -25,9 +25,11 @@ const cases: Array<[string, Arguments, Record<string, string>, Partial<AppConfig
     [
         "another value as container services only",
         {},
-        { IGLO_MONITOR_IS_CONTAINER: "0" },
+        { IGLO_MONITOR_IS_CONTAINER: "true" },
         { hasContainerServices: true },
     ],
+    ["the value 0 as no container", {}, { IGLO_MONITOR_IS_CONTAINER: "0" }, {}],
+    ["the value false as no container", {}, { IGLO_MONITOR_IS_CONTAINER: "false" }, {}],
     [
         "the argument that allows every browser",
         { "allow-all-chrome-exec": true },

@@ -356,13 +356,13 @@ describe("environment", () => {
     );
 
     test.concurrent(
-        "any value of IGLO_MONITOR_IS_CONTAINER starts the container services",
+        "IGLO_MONITOR_IS_CONTAINER starts the container services",
         async () => {
             const { directory } = createDataDirectory();
             const file = path.join(directory, "sudo-arguments");
             const PATH = withPrograms(directory, { sudo: `echo "$@" > "${file}.tmp" && mv "${file}.tmp" "${file}"` });
             await using _server = startServer(directory, {
-                env: { ...unset, PATH, IGLO_MONITOR_IS_CONTAINER: "0" },
+                env: { ...unset, PATH, IGLO_MONITOR_IS_CONTAINER: "1" },
             });
 
             expect(await waitForFile(file)).toBe("service nscd start\n");

@@ -31,7 +31,7 @@ export interface AppConfigValues {
     readonly searchPath: string;
     /** Only the value 1 is reported to clients as a container. */
     readonly isContainer: boolean;
-    /** Any value makes the server manage nscd and install Chromium. */
+    /** Any value but false and 0 makes the server manage nscd and install Chromium. */
     readonly hasContainerServices: boolean;
     readonly warnAboutDebugInspector: boolean;
     readonly logResponseBodyMonitorID: string | undefined;
@@ -108,7 +108,7 @@ export class AppConfig extends Context.Service<AppConfig, AppConfigValues>()("ig
                     ),
                     searchPath: env.PATH ?? "",
                     isContainer: env.IGLO_MONITOR_IS_CONTAINER === "1",
-                    hasContainerServices: env.IGLO_MONITOR_IS_CONTAINER !== undefined,
+                    hasContainerServices: isSwitchedOn(env.IGLO_MONITOR_IS_CONTAINER),
                     warnAboutDebugInspector: env.IGLO_MONITOR_DEBUG_INSPECTOR === "1",
                     logResponseBodyMonitorID: env.IGLO_MONITOR_LOG_RESPONSE_BODY_MONITOR_ID,
                     pretendUpdateExists: env.TEST_CHECK_VERSION === "1",
