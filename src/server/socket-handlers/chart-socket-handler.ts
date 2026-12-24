@@ -41,7 +41,9 @@ export function chartSocketHandler(
         { event: "getMonitorChartData", argumentCount: 2 },
         Effect.fnUntraced(
             function* (userID, [monitorID, sentPeriod]) {
-                yield* Effect.logDebug(`Get Monitor Chart Data: ${String(monitorID)} User ID: ${userID}`);
+                // Not every value that a client sends can be turned into text.
+                const id = yield* legacyRequest(() => String(monitorID));
+                yield* Effect.logDebug(`Get Monitor Chart Data: ${id} User ID: ${userID}`);
                 const period = decodePeriod(sentPeriod);
                 if (Option.isNone(period)) {
                     return yield* new RequestRefused({ message: "Invalid period." });

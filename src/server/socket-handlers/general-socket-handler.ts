@@ -3,6 +3,7 @@ import type { createVersionChecker } from "@/server/check-version";
 import { sendInfo } from "@/server/client";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { getPushExample, pushExampleTypes } from "@/server/push-examples";
+import { logModule } from "@/server/services/logging";
 import type { Settings } from "@/server/settings";
 import { legacyRequest, onNotice, onRequest } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
@@ -37,6 +38,8 @@ export function generalSocketHandler(
         socket,
         { event: "initServerTimezone", module: "initServerTimezone" },
         Effect.fnUntraced(function* (_userID, [timezone]) {
+            const name = yield* legacyRequest(() => String(timezone));
+            yield* Effect.annotateLogs(Effect.logDebug(`Timezone: ${name}`), logModule("generalSocketHandler"));
             yield* legacyRequest(() => settings.set("initServerTimezone", true));
             yield* legacyRequest(() => server.setTimezone(timezone));
             yield* legacyRequest(() => sendInfo(server, settings, versionChecker, socket));

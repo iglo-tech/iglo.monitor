@@ -595,6 +595,10 @@ describe("heartbeat data plane", () => {
             chartResponse = response;
         });
         expect(chartResponse.ok).toBe(true);
+        await handlers.getMonitorChartData({ toString: null, valueOf: null }, 24, (response) => {
+            chartResponse = response;
+        });
+        expect(chartResponse).toEqual({ ok: false, msg: "No default value" });
         await runtime.dispose();
 
         await data.clearAll(1);
