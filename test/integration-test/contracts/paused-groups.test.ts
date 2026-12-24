@@ -401,7 +401,7 @@ test("no check starts while a shutdown waits for another monitor", async () => {
     await Bun.sleep(200);
     requests = [];
     await Bun.sleep(quietTime);
-    const started = requests;
+    const started = [...requests];
     alert.resolve(new Response("ok"));
     await restarted;
     client = await server.connect();
