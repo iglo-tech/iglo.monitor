@@ -90,3 +90,20 @@ test("no background job starts once the server stops, also while the monitors ar
     expect(await server.exit()).toBe(0);
     expect(fs.readFileSync(file, "utf8")).toBe("");
 });
+
+test("the background jobs run again after a snapshot is restored", async () => {
+    const { directory } = createDataDirectory();
+    const file = path.join(directory, "jobs");
+    fs.writeFileSync(file, "");
+    const lines = () => fs.readFileSync(file, "utf8").trim().split("\n");
+    // Only a development server has snapshots.
+    await using server = startServer(directory, {
+        env: { ...environmentFor(file), NODE_ENV: "development", TZ: "UTC" },
+    });
+    const url = `http://127.0.0.1:${await server.listening()}/_e2e`;
+    const started = each("start", "UTC");
+    await until(() => lines().length >= started.length, "the jobs did not start");
+    expect((await fetch(`${url}/take-sqlite-snapshot`)).status).toBe(200);
+    expect((await fetch(`${url}/restore-sqlite-snapshot`)).status).toBe(200);
+    expect(lines()).toEqual([...started, ...each("stop", "UTC"), ...started]);
+});
