@@ -4,6 +4,10 @@ import type { Arguments } from "@/server/args";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { DataRetention } from "@/server/jobs/clear-old-data";
 import { ListenerTls } from "@/server/listener-tls";
+import { ApiKeys } from "@/server/repositories/api-keys";
+import { DockerHosts } from "@/server/repositories/docker-hosts";
+import { RemoteBrowsers } from "@/server/repositories/remote-browsers";
+import { Tags } from "@/server/repositories/tags";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
 import { DatabaseTemplate } from "@/server/services/database-template";
@@ -18,6 +22,9 @@ interface LegacyInstances {
     store: Parameters<typeof KumaDatabase.layerFromStore>[0];
     heartbeatData: Parameters<typeof HeartbeatCache.layerFromDataPlane>[0];
 }
+
+/** The tables of `kuma.db` that have left the models. */
+export const repositories = Layer.mergeAll(ApiKeys.layer, DockerHosts.layer, RemoteBrowsers.layer, Tags.layer);
 
 /**
  * The composition root of the Effect services. The server entry calls it once, with the arguments of the
@@ -40,11 +47,15 @@ export function makeAppRuntime(args: Arguments, { store, heartbeatData }: Legacy
         DataRetention.layer.pipe(
             Layer.provide(HeartbeatCache.layerFromDataPlane(heartbeatData)),
             Layer.provideMerge(SettingsStore.layer),
+            Layer.provideMerge(repositories),
             Layer.provideMerge(database),
             Layer.provideMerge(foundation)
         )
     );
 }
+
+/** What a socket handler needs to call a repository. */
+export type RepositoryRuntime = ManagedRuntime.ManagedRuntime<Layer.Success<typeof repositories>, unknown>;
 
 /** What Promise-based code needs to call a service: `runtime.runPromise(DataRetention.use(...))`. */
 export type AppRuntime = ReturnType<typeof makeAppRuntime>;

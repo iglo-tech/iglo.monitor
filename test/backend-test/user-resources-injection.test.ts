@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
-import APIKey from "@/server/model/api_key";
+import { makeRepositories } from "@/../test/repositories";
 import {
     sendAPIKeyList,
     sendDockerHostList,
@@ -12,11 +12,12 @@ import {
     sendRemoteBrowserList,
 } from "@/server/client";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { DockerHost } from "@/server/docker";
+import { ApiKeys } from "@/server/repositories/api-keys";
+import { DockerHosts } from "@/server/repositories/docker-hosts";
+import { RemoteBrowsers } from "@/server/repositories/remote-browsers";
 import { Notification } from "@/server/notification";
 import { Proxy } from "@/server/proxy";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
-import { RemoteBrowser } from "@/server/remote-browser";
 
 const directories = [];
 
@@ -40,17 +41,20 @@ afterEach(async () => {
     }
 });
 
+const addKey = (name: string) => ApiKeys.use((keys) => keys.add({ name, active: true, expires: null }, "hash", 1));
+
 describe("user resource storage injection", () => {
     test("keeps API keys and user resources isolated, including list emissions", async () => {
         const first = await createStore();
         const second = await createStore();
+        const repositories = makeRepositories(first);
         const emissions = [];
         const io = { to: () => ({ emit: (event, payload) => emissions.push([event, payload]) }) };
         const socket = { userID: 1 };
 
         try {
-            const key = await APIKey.save(first, { key: "hash", name: "first", active: true, expires: null }, 1);
-            await APIKey.save(second, { key: "hash", name: "second", active: true, expires: null }, 1);
+            const key = await repositories.runPromise(addKey("first"));
+            await makeRepositories(second).runPromise(addKey("second"));
             const proxy = await Proxy.save(
                 first,
                 { protocol: "http", host: "proxy.example", port: 8080, auth: false, active: true, default: false },
@@ -63,34 +67,30 @@ describe("user resource storage injection", () => {
                 null,
                 1
             );
-            const docker = await DockerHost.save(
-                first,
-                { name: "docker", dockerDaemon: "/var/run/docker.sock", dockerType: "socket" },
-                null,
-                1
+            const docker = await repositories.runPromise(
+                DockerHosts.use((hosts) =>
+                    hosts.add({ name: "docker", dockerDaemon: "/var/run/docker.sock", dockerType: "socket" }, 1)
+                )
             );
-            const browser = await RemoteBrowser.save(
-                first,
-                { name: "browser", url: "https://browser.example" },
-                null,
-                1
+            const browser = await repositories.runPromise(
+                RemoteBrowsers.use((browsers) => browsers.add({ name: "browser", url: "https://browser.example" }, 1))
             );
 
             await Promise.all([
-                sendAPIKeyList(first, io, socket),
+                sendAPIKeyList(repositories, io, socket),
                 sendProxyList(first, io, socket),
                 sendNotificationList(first, io, socket),
-                sendDockerHostList(first, io, socket),
-                sendRemoteBrowserList(first, io, socket),
+                sendDockerHostList(repositories, io, socket),
+                sendRemoteBrowserList(repositories, io, socket),
             ]);
 
             expect(emissions).toEqual(
                 expect.arrayContaining([
-                    ["apiKeyList", [expect.objectContaining({ id: key.id, name: "first" })]],
+                    ["apiKeyList", [expect.objectContaining({ id: key, name: "first" })]],
                     ["proxyList", [expect.objectContaining({ id: proxy.id, host: "proxy.example" })]],
                     ["notificationList", [expect.objectContaining({ id: notification.id, name: "mail" })]],
-                    ["dockerHostList", [expect.objectContaining({ id: docker.id, name: "docker" })]],
-                    ["remoteBrowserList", [expect.objectContaining({ id: browser.id, name: "browser" })]],
+                    ["dockerHostList", [expect.objectContaining({ id: docker, name: "docker" })]],
+                    ["remoteBrowserList", [expect.objectContaining({ id: browser, name: "browser" })]],
                 ])
             );
             expect(await second.count("api_key")).toBe(1);
@@ -120,23 +120,9 @@ describe("user resource storage injection", () => {
                 null,
                 1
             );
-            const docker = await DockerHost.save(
-                store,
-                { name: "docker", dockerDaemon: "/socket", dockerType: "socket" },
-                null,
-                1
-            );
-            const browser = await RemoteBrowser.save(
-                store,
-                { name: "browser", url: "https://browser.example" },
-                null,
-                1
-            );
 
             await expect(resolveCoreHttpProxy(store, "http", proxy.id, 2, false)).rejects.toThrow("unavailable");
             await expect(Notification.delete(store, notification.id, 2)).rejects.toThrow("not found");
-            await expect(DockerHost.delete(store, docker.id, 2)).rejects.toThrow("not found");
-            await expect(RemoteBrowser.delete(store, browser.id, 2)).rejects.toThrow("not found");
             await expect(Proxy.delete(store, proxy.id, 2)).rejects.toThrow("not found");
         } finally {
             await store.close();

@@ -168,6 +168,7 @@ async function startServer() {
         const { afterLogin } = authSocketHandler(
             socket,
             store,
+            appRuntime,
             server,
             io,
             settings,
@@ -185,6 +186,7 @@ async function startServer() {
         monitorSocketHandler(
             socket,
             store,
+            appRuntime,
             server,
             settings,
             heartbeatData,
@@ -201,10 +203,10 @@ async function startServer() {
         cloudflared.socketHandler(socket, store);
         databaseSocketHandler(socket, appRuntime);
         proxySocketHandler(socket, store, io, server);
-        dockerSocketHandler(socket, store, io, dataPaths.dockerTlsDir);
+        dockerSocketHandler(socket, appRuntime, io, dataPaths.dockerTlsDir);
         maintenanceSocketHandler(socket, store, server);
-        apiKeySocketHandler(socket, store, io);
-        remoteBrowserSocketHandler(socket, store, io, server);
+        apiKeySocketHandler(socket, appRuntime, io);
+        remoteBrowserSocketHandler(socket, appRuntime, io, server);
         generalSocketHandler(socket, server, settings, versionChecker);
         chartSocketHandler(socket, store, heartbeatData);
 

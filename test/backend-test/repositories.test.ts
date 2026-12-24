@@ -1,0 +1,271 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
+import * as TestClock from "effect/testing/TestClock";
+import { makeRepositories } from "@/../test/repositories";
+import { ApiKeys } from "@/server/repositories/api-keys";
+import { DockerHosts } from "@/server/repositories/docker-hosts";
+import { RemoteBrowsers } from "@/server/repositories/remote-browsers";
+import { Tags } from "@/server/repositories/tags";
+import { Sqlite } from "@/server/services/sqlite";
+import { SQLiteStore } from "@/server/sqlite-store";
+
+const owner = 1;
+const other = 2;
+const host = { name: "Host", dockerType: "tcp", dockerDaemon: "tcp://docker.test:2375" };
+const browser = { name: "Browser", url: "ws://browser.test" };
+const tag = { name: "Tag", color: "#111111" };
+const key = { name: "Key", active: true, expires: null };
+
+let directory: string;
+let store: SQLiteStore;
+let runtime: ReturnType<typeof makeRepositories>;
+
+type Services = ApiKeys | DockerHosts | RemoteBrowsers | Sqlite | Tags;
+const run = <A, E>(effect: Effect.Effect<A, E, Services>) => runtime.runPromise(effect);
+
+/** The tag and message of an expected failure, or null. */
+const failure = async <A, E extends { _tag: string; message: string }>(effect: Effect.Effect<A, E, Services>) => {
+    const result = await run(Effect.result(effect));
+    return Result.isFailure(result) ? [result.failure._tag, result.failure.message] : null;
+};
+
+beforeEach(async () => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-repositories-"));
+    store = new SQLiteStore({ modelMapping: {} });
+    await store.connect({
+        sqlitePath: path.join(directory, "kuma.db"),
+        templatePath: path.join(process.cwd(), "out/kuma.db"),
+        testMode: true,
+    });
+    await store.exec(
+        `INSERT INTO user (id, username, password, active) VALUES (${owner}, 'owner', 'x', 1), (${other}, 'other', 'x', 1)`
+    );
+    await store.exec(`INSERT INTO monitor (id, name, user_id) VALUES (1, 'first', ${owner}), (2, 'second', ${owner})`);
+    runtime = makeRepositories(store);
+});
+
+afterEach(async () => {
+    await runtime.dispose();
+    await store.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+});
+
+test("Docker hosts are listed, changed and deleted only for their account", async () => {
+    const hosts = DockerHosts.use;
+    const id = await run(hosts(({ add }) => add(host, owner)));
+    await store.exec("UPDATE monitor SET docker_host = ? WHERE id = 1", [id]);
+    expect(await run(hosts(({ list }) => list(other)))).toEqual([]);
+    const missing = ["DockerHostNotFound", "docker host not found"];
+    expect(await failure(hosts(({ change }) => change(id, host, other)))).toEqual(missing);
+    expect(await failure(hosts((service) => service.delete(id, other)))).toEqual(missing);
+    expect(await store.getCell("SELECT docker_host FROM monitor WHERE id = 1")).toBe(id);
+
+    expect(await run(hosts(({ change }) => change(id, { ...host, name: "New" }, owner)))).toBe(id);
+    expect(await run(hosts(({ list }) => list(owner)))).toEqual([{ ...host, id, userID: owner, name: "New" }]);
+    await run(hosts((service) => service.delete(id, owner)));
+    expect(await run(hosts(({ list }) => list(owner)))).toEqual([]);
+    expect(await store.getCell("SELECT docker_host FROM monitor WHERE id = 1")).toBeNull();
+});
+
+test("remote browsers are listed, changed and deleted only for their account", async () => {
+    const browsers = RemoteBrowsers.use;
+    const id = await run(browsers(({ add }) => add(browser, owner)));
+    await store.exec("UPDATE monitor SET remote_browser = ? WHERE id = 1", [id]);
+    expect(await run(browsers(({ list }) => list(other)))).toEqual([]);
+    expect(await failure(browsers(({ change }) => change(id, browser, other)))).toEqual([
+        "RemoteBrowserNotFound",
+        "Remote browser not found",
+    ]);
+    expect(await failure(browsers((service) => service.delete(id, other)))).toEqual([
+        "RemoteBrowserNotFound",
+        "Remote Browser not found",
+    ]);
+    expect(await store.getCell("SELECT remote_browser FROM monitor WHERE id = 1")).toBe(id);
+
+    expect(await run(browsers(({ change }) => change(id, { ...browser, name: "New" }, owner)))).toBe(id);
+    expect(await run(browsers(({ list }) => list(owner)))).toEqual([{ ...browser, id, name: "New" }]);
+    await run(browsers((service) => service.delete(id, owner)));
+    expect(await run(browsers(({ list }) => list(owner)))).toEqual([]);
+    expect(await store.getCell("SELECT remote_browser FROM monitor WHERE id = 1")).toBeNull();
+});
+
+const keys = ApiKeys.use;
+
+const statusesAt = (time: string) =>
+    run(
+        Effect.gen(function* () {
+            yield* TestClock.setTime(Date.parse(time));
+            const list = yield* keys((service) => service.list(owner));
+            return list.map(({ status }) => status);
+        }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+describe("API keys", () => {
+    test("are listed without their hash, and changed and deleted only for their account", async () => {
+        const id = await run(keys(({ add }) => add(key, "hash", owner)));
+        const [listed] = await run(keys(({ list }) => list(owner)));
+        expect(Object.keys(listed).sort()).toEqual(
+            ["active", "createdDate", "expires", "id", "name", "status", "userID"].sort()
+        );
+        expect(await store.getCell("SELECT key FROM api_key")).toBe("hash");
+        const missing = ["ApiKeyNotFound", "You do not own this API key."];
+        expect(await failure(keys(({ setActive }) => setActive(id, false, other)))).toEqual(missing);
+        expect(await failure(keys((service) => service.delete(id, other)))).toEqual(missing);
+        expect(await run(keys(({ list }) => list(owner)))).toMatchObject([{ id, active: 1, status: "active" }]);
+
+        await run(keys(({ setActive }) => setActive(id, false, owner)));
+        expect(await run(keys(({ list }) => list(owner)))).toMatchObject([{ active: 0, status: "inactive" }]);
+        await run(keys(({ setActive }) => setActive(id, true, owner)));
+        expect(await run(keys(({ list }) => list(owner)))).toMatchObject([{ active: 1, status: "active" }]);
+        await run(keys((service) => service.delete(id, owner)));
+        expect(await run(keys(({ list }) => list(owner)))).toEqual([]);
+    });
+
+    test("expire at their date, and never if nobody can read it", async () => {
+        const expiries = ["2026-06-01T12:00:00Z", null, "not a date", new Uint8Array([1, 2]), 5];
+        for (const expires of expiries) {
+            await run(keys(({ add }) => add({ ...key, expires }, "hash", owner)));
+        }
+        expect(await statusesAt("2026-06-01T12:00:00Z")).toEqual(["active", "active", "active", "active", "expired"]);
+        expect(await statusesAt("2026-06-01T12:00:01Z")).toEqual(["expired", "active", "active", "active", "expired"]);
+    });
+});
+
+const uses = () => store.getAll("SELECT tag_id, monitor_id, value FROM monitor_tag ORDER BY id");
+
+test("tags are changed for all accounts, and their use by a monitor by value", async () => {
+    const tags = Tags.use;
+    const added = await run(tags(({ add }) => add(tag)));
+    const { id: tagID } = added;
+    expect(added).toEqual({ ...tag, id: tagID });
+    expect(await run(tags(({ change }) => change(tagID, { ...tag, name: "New" })))).toEqual({
+        ...tag,
+        id: tagID,
+        name: "New",
+    });
+    expect(await run(tags(({ list }) => list))).toEqual([{ ...tag, id: tagID, name: "New" }]);
+
+    for (const value of ["one", null]) {
+        await run(tags(({ addToMonitor }) => addToMonitor({ tagID, monitorID: 1, value })));
+    }
+    const unused = ["MonitorTagNotFound", "The monitor does not have this tag."];
+    const elsewhere = { tagID, monitorID: 2, value: "one" };
+    expect(await failure(tags(({ changeOnMonitor }) => changeOnMonitor(elsewhere)))).toEqual(unused);
+    expect(await failure(tags(({ deleteFromMonitor }) => deleteFromMonitor(elsewhere)))).toEqual(unused);
+    await run(tags(({ deleteFromMonitor }) => deleteFromMonitor({ tagID, monitorID: 1, value: null })));
+    expect(await uses()).toEqual([{ tag_id: tagID, monitor_id: 1, value: "one" }]);
+    await run(tags(({ changeOnMonitor }) => changeOnMonitor({ tagID, monitorID: 1, value: "two" })));
+    expect(await uses()).toEqual([{ tag_id: tagID, monitor_id: 1, value: "two" }]);
+
+    await run(tags((service) => service.delete(tagID)));
+    expect(await uses()).toEqual([]);
+    for (const refused of [
+        await failure(tags((service) => service.delete(tagID))),
+        await failure(tags(({ change }) => change(tagID, tag))),
+        await failure(tags(({ change }) => change(undefined, tag))),
+    ]) {
+        expect(refused).toEqual(["TagNotFound", "tagNotFound"]);
+    }
+});
+
+interface Table {
+    table: string;
+    add: Effect.Effect<unknown, { _tag: string; message: string }, Services>;
+    change: Effect.Effect<unknown, { _tag: string; message: string }, Services>;
+    list: Effect.Effect<ReadonlyArray<{ id: number }>, { _tag: string; message: string }, Services>;
+    /** Stores a row that the application would not write. */
+    odd: string;
+    listedOdd: object;
+}
+
+const tables: Array<Table> = [
+    {
+        table: "docker_host",
+        add: DockerHosts.use(({ add }) => add(host, owner)),
+        change: DockerHosts.use(({ change }) => change(1, host, owner)),
+        list: DockerHosts.use(({ list }) => list(owner)),
+        odd: "INSERT INTO docker_host (id, user_id, docker_type, name) VALUES (7, 1, 5, x'00')",
+        listedOdd: { dockerDaemon: null, dockerType: "5", name: new Uint8Array([0]) },
+    },
+    {
+        table: "remote_browser",
+        add: RemoteBrowsers.use(({ add }) => add(browser, owner)),
+        change: RemoteBrowsers.use(({ change }) => change(1, browser, owner)),
+        list: RemoteBrowsers.use(({ list }) => list(owner)),
+        odd: "INSERT INTO remote_browser (id, user_id, name, url) VALUES (7, 1, '', x'00')",
+        listedOdd: { name: "", url: new Uint8Array([0]) },
+    },
+    {
+        table: "api_key",
+        add: ApiKeys.use(({ add }) => add(key, "hash", owner)),
+        change: ApiKeys.use(({ setActive }) => setActive(1, true, owner)),
+        list: ApiKeys.use(({ list }) => list(owner)),
+        odd: "INSERT INTO api_key (id, user_id, key, name, active, created_date) VALUES (7, 1, '', x'00', 'yes', 'x')",
+        listedOdd: { active: "yes", createdDate: "x", name: new Uint8Array([0]), status: "active" },
+    },
+    {
+        table: "tag",
+        add: Tags.use(({ add }) => add(tag)),
+        change: Tags.use(({ change }) => change(1, tag)),
+        list: Tags.use(({ list }) => list),
+        odd: "INSERT INTO tag (id, name, color) VALUES (7, '', x'00')",
+        listedOdd: { name: "", color: new Uint8Array([0]) },
+    },
+];
+
+describe.each(tables)("the table $table", ({ table, add, change, list, odd, listedOdd }) => {
+    test("keeps the columns of another program to itself, and their values survive a change", async () => {
+        await store.exec(`ALTER TABLE ${table} ADD COLUMN extra TEXT DEFAULT 'kept'`);
+        await run(add);
+        await run(change);
+        const [listed, ...others] = await run(list);
+        expect(others).toEqual([]);
+        expect(listed).not.toHaveProperty("extra");
+        expect(await store.getCell(`SELECT extra FROM ${table}`)).toBe("kept");
+    });
+
+    test("lists odd values as they are, and leaves out only a row without a readable ID", async () => {
+        await run(add);
+        await store.exec(odd);
+        await store.exec(odd.replace("(7,", "(9007199254740993,"));
+        await store.exec(odd.replace("(7,", "(8,"));
+        const rows = await run(list);
+        expect(rows.map(({ id }) => id)).toEqual([1, 7, 8]);
+        expect(rows[1]).toMatchObject(listedOdd);
+    });
+
+    test("reports a write that the database refuses", async () => {
+        await store.exec(
+            `CREATE TRIGGER refused BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'injected failure'); END`
+        );
+        expect(await failure(add)).toEqual(["SqliteError", expect.stringContaining("injected failure")]);
+        expect(await run(list)).toEqual([]);
+    });
+
+    test("takes part in the transaction of its caller", async () => {
+        const seen: Array<number> = [];
+        const both = (last: Effect.Effect<unknown, { _tag: string; message: string }, Services>) =>
+            Sqlite.use((sqlite) =>
+                sqlite.transaction(
+                    Effect.gen(function* () {
+                        yield* add;
+                        const rows = yield* list;
+                        yield* sqlite.afterCommit(() => seen.push(rows.length));
+                        yield* last;
+                    })
+                )
+            );
+        const missing = DockerHosts.use(({ change: edit }) => edit(99, host, owner));
+        expect(await failure(both(missing))).toEqual(["DockerHostNotFound", "docker host not found"]);
+        expect(await run(list)).toEqual([]);
+        expect(seen).toEqual([]);
+
+        await run(both(Effect.void));
+        expect(await run(list)).toHaveLength(1);
+        expect(seen).toEqual([1]);
+    });
+});

@@ -10,6 +10,9 @@
  * @param {Socket} socket Socket.io socket instance
  * @returns {Promise<Model[]>} List of notifications
  */
+import { ApiKeys } from "@/server/repositories/api-keys";
+import { DockerHosts } from "@/server/repositories/docker-hosts";
+import { RemoteBrowsers } from "@/server/repositories/remote-browsers";
 import { TimeLogger } from "@/server/time-logger";
 import { getRuntimeInfo } from "@/server/runtime";
 
@@ -103,18 +106,13 @@ async function sendProxyList(store, io, socket) {
  * @param {Socket} socket Socket.io socket instance
  * @returns {Promise<void>}
  */
-async function sendAPIKeyList(store, io, socket) {
+async function sendAPIKeyList(runtime, io, socket) {
     const { userID } = socket;
     const timeLogger = new TimeLogger();
 
-    let result = [];
-    const list = await store.find("api_key", "user_id=?", [userID]);
+    const list = await runtime.runPromise(ApiKeys.use((keys) => keys.list(userID)));
+    io.to(userID).emit("apiKeyList", list);
 
-    for (let model of list) {
-        result.push(model.toPublicJSON());
-    }
-
-    io.to(userID).emit("apiKeyList", result);
     timeLogger.print("Sent API Key List");
 
     return list;
@@ -145,20 +143,14 @@ async function sendInfo(server, settings, versionChecker, socket) {
 /**
  * Send list of docker hosts to client
  * @param {Socket} socket Socket.io socket instance
- * @returns {Promise<Model[]>} List of docker hosts
+ * @returns {Promise<object[]>} The list
  */
-async function sendDockerHostList(store, io, socket) {
+async function sendDockerHostList(runtime, io, socket) {
     const { userID } = socket;
     const timeLogger = new TimeLogger();
 
-    let result = [];
-    let list = await store.find("docker_host", " user_id = ? ", [userID]);
-
-    for (let model of list) {
-        result.push(model.toJSON());
-    }
-
-    io.to(userID).emit("dockerHostList", result);
+    const list = await runtime.runPromise(DockerHosts.use((hosts) => hosts.list(userID)));
+    io.to(userID).emit("dockerHostList", list);
 
     timeLogger.print("Send Docker Host List");
 
@@ -168,20 +160,14 @@ async function sendDockerHostList(store, io, socket) {
 /**
  * Send list of docker hosts to client
  * @param {Socket} socket Socket.io socket instance
- * @returns {Promise<Model[]>} List of docker hosts
+ * @returns {Promise<object[]>} The list
  */
-async function sendRemoteBrowserList(store, io, socket) {
+async function sendRemoteBrowserList(runtime, io, socket) {
     const { userID } = socket;
     const timeLogger = new TimeLogger();
 
-    let result = [];
-    let list = await store.find("remote_browser", " user_id = ? ", [userID]);
-
-    for (let model of list) {
-        result.push(model.toJSON());
-    }
-
-    io.to(userID).emit("remoteBrowserList", result);
+    const list = await runtime.runPromise(RemoteBrowsers.use((browsers) => browsers.list(userID)));
+    io.to(userID).emit("remoteBrowserList", list);
 
     timeLogger.print("Send Remote Browser List");
 

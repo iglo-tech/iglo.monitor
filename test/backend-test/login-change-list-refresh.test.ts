@@ -33,11 +33,30 @@ const writes = {
             await SQLiteStore.prototype.deleteModel.call(handlers.store, model);
             await act();
         }),
-    exec: (act: () => Promise<object>) =>
-        spyOn(handlers.store, "exec").mockImplementationOnce(async (sql, params) => {
-            await SQLiteStore.prototype.exec.call(handlers.store, sql, params);
-            await act();
-        }),
+    /** The statement that saves or deletes the row itself, not its use by monitors. */
+    statement: (act: () => Promise<object>) => {
+        const { store } = handlers;
+        const { exec, getAll } = SQLiteStore.prototype;
+        let isWritten = false;
+        const actAfter = async (sql: string) => {
+            if (!isWritten && /^(INSERT INTO|DELETE FROM|UPDATE api_key)/.test(sql)) {
+                isWritten = true;
+                await act();
+            }
+        };
+        const spies = [
+            spyOn(store, "exec").mockImplementation(async (sql, params) => {
+                await exec.call(store, sql, params);
+                await actAfter(sql);
+            }),
+            spyOn(store, "getAll").mockImplementation(async (sql, params) => {
+                const rows: Awaited<ReturnType<typeof getAll>> = await getAll.call(store, sql, params);
+                await actAfter(sql);
+                return rows;
+            }),
+        ];
+        return { mockRestore: () => spies.forEach((spy) => spy.mockRestore()) };
+    },
     settings: (act: () => Promise<object>) => {
         const { settings } = handlers;
         const setSettings: typeof settings.setSettings = settings.setSettings.bind(settings);
@@ -55,21 +74,21 @@ const remoteBrowser = { name: "browser", url: "ws://127.0.0.1:1" };
 const events: Array<[string, string, keyof typeof writes, Array<unknown>]> = [
     ["addProxy", "proxyList", "save", [proxy, null]],
     ["deleteProxy", "proxyList", "remove", [id]],
-    ["addDockerHost", "dockerHostList", "save", [dockerHost, null]],
-    ["deleteDockerHost", "dockerHostList", "remove", [id]],
-    ["addRemoteBrowser", "remoteBrowserList", "save", [remoteBrowser, null]],
-    ["deleteRemoteBrowser", "remoteBrowserList", "remove", [id]],
+    ["addDockerHost", "dockerHostList", "statement", [dockerHost, null]],
+    ["deleteDockerHost", "dockerHostList", "statement", [id]],
+    ["addRemoteBrowser", "remoteBrowserList", "statement", [remoteBrowser, null]],
+    ["deleteRemoteBrowser", "remoteBrowserList", "statement", [id]],
     ["addNotification", "notificationList", "save", [{ name: "mail", type: "smtp" }, null]],
     ["deleteNotification", "notificationList", "remove", [id]],
-    ["deleteAPIKey", "apiKeyList", "exec", [id]],
-    ["disableAPIKey", "apiKeyList", "exec", [id]],
-    ["enableAPIKey", "apiKeyList", "exec", [id]],
+    ["deleteAPIKey", "apiKeyList", "statement", [id]],
+    ["disableAPIKey", "apiKeyList", "statement", [id]],
+    ["enableAPIKey", "apiKeyList", "statement", [id]],
     ["setSettings", "maintenanceList", "settings", [{ disableAuth: false }, ""]],
 ];
 
 beforeEach(async () => {
     handlers = await createSocketHandlers();
-    const { store, server, realtime } = handlers;
+    const { store, repositories, server, realtime } = handlers;
     for (const sql of [
         "INSERT INTO proxy (id, user_id, protocol, host, port, auth) VALUES (?, ?, 'http', '127.0.0.1', 8080, 0)",
         "INSERT INTO docker_host (id, user_id, name, docker_type, docker_daemon) VALUES (?, ?, 'docker', 'tcp', '')",
@@ -91,9 +110,9 @@ beforeEach(async () => {
         expect(await tab.loginAs(account)).toEqual({ ok: true });
     }
     proxySocketHandler(client.socket, store, realtime, server);
-    dockerSocketHandler(client.socket, store, realtime, unusedDataPaths.dockerTlsDir);
-    remoteBrowserSocketHandler(client.socket, store, realtime, server);
-    apiKeySocketHandler(client.socket, store, realtime);
+    dockerSocketHandler(client.socket, repositories, realtime, unusedDataPaths.dockerTlsDir);
+    remoteBrowserSocketHandler(client.socket, repositories, realtime, server);
+    apiKeySocketHandler(client.socket, repositories, realtime);
 });
 
 afterEach(() => handlers.dispose());
@@ -165,7 +184,7 @@ describe.each(interruptions)("after %s", (_name, interrupt) => {
 
     test("addAPIKey does not send the key", async () => {
         const key = { name: "key", active: true, expires: null };
-        const { reply, counts } = await send("addAPIKey", "apiKeyList", "save", [key]);
+        const { reply, counts } = await send("addAPIKey", "apiKeyList", "statement", [key]);
         expect(reply).toEqual({ ok: false, msg: "You are not logged in." });
         expect(counts).toEqual({ admin: 1, other: 0 });
     });

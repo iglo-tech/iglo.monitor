@@ -586,7 +586,10 @@ class Monitor extends SQLiteModel {
                         throw new CheckError("Failed to load docker host config");
                     }
 
-                    const dockerHost = await store.load("docker_host", this.docker_host);
+                    const dockerHost = await store.getRow(
+                        "SELECT docker_type, docker_daemon FROM docker_host WHERE id = ?",
+                        [this.docker_host]
+                    );
 
                     if (!dockerHost) {
                         throw new CheckError("Failed to load docker host config");

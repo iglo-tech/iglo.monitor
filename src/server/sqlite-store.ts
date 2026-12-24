@@ -6,7 +6,7 @@ import type { StoredModel } from "@/server/sqlite-model";
 import { Database as BunDatabase, SQLiteError } from "bun:sqlite";
 import type { SQLQueryBindings } from "bun:sqlite";
 import dayjs from "dayjs";
-import { filterStoreRow, isAllowedStoreColumn } from "@/db/schema/column-metadata";
+import { findUnknownColumn, isAllowedStoreColumn } from "@/db/schema/column-metadata";
 import { expectedTableColumns } from "@/db/schema/expected-schema";
 import { hydrateModelFromRow, normalizeRowForStore } from "@/server/sqlite-model-hydration";
 import type { ModelConstructor, ModelRow } from "@/server/sqlite-model-hydration";
@@ -241,9 +241,13 @@ class SQLiteStore {
             row[key] = value;
         }
         row = normalizeRowForStore(table, row);
-        row = filterStoreRow(table, this.#withoutExtraColumns(table, row));
+        row = this.#withoutExtraColumns(table, row);
 
         const columns = Object.keys(row);
+        const unknown = findUnknownColumn(table, columns);
+        if (unknown !== undefined) {
+            throw new Error(`Refusing to store unknown column ${table}.${unknown}`);
+        }
         if (model.id) {
             if (columns.length > 0) {
                 const assignments = columns.map((column) => `"${column}" = ?`).join(", ");

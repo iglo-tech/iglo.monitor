@@ -1,45 +1,59 @@
-// @ts-nocheck
-
-/**
- * Handlers for docker hosts
- * @param {Socket} socket Socket.io instance
- * @returns {void}
- */
 import { sendDockerHostList } from "@/server/client";
 import { checkLogin } from "@/server/socket-auth";
 import { DockerHost } from "@/server/docker";
+import { DockerHosts } from "@/server/repositories/docker-hosts";
+import { errorMessage } from "@/server/services/error-message";
+import type { DockerHostInput } from "@/server/repositories/docker-hosts";
+import type { RepositoryRuntime } from "@/server/app-runtime";
+import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { log } from "@/server/logger";
 
-export const dockerSocketHandler = (socket, store, io, dockerTlsDir: string) => {
-    socket.on("addDockerHost", async (dockerHost, dockerHostID, callback) => {
+type DockerSocket = {
+    userID: number | null;
+    on(event: string, listener: (...args: Array<never>) => Promise<void>): void;
+};
+
+type Ack = (reply: { ok: boolean; msg?: string; msgi18n?: boolean; id?: number }) => void;
+
+export const dockerSocketHandler = (
+    socket: DockerSocket,
+    runtime: RepositoryRuntime,
+    io: Pick<BunRealtimeAdapter, "to">,
+    dockerTlsDir: string
+) => {
+    socket.on("addDockerHost", async (dockerHost: DockerHostInput, dockerHostID: number | null, callback: Ack) => {
         try {
             checkLogin(socket);
             const { userID } = socket;
 
-            let dockerHostModel = await DockerHost.save(store, dockerHost, dockerHostID, userID);
-            await sendDockerHostList(store, io, { userID });
+            const id = await runtime.runPromise(
+                DockerHosts.use((hosts) =>
+                    dockerHostID ? hosts.change(dockerHostID, dockerHost, userID) : hosts.add(dockerHost, userID)
+                )
+            );
+            await sendDockerHostList(runtime, io, { userID });
 
             callback({
                 ok: true,
                 msg: "Saved.",
                 msgi18n: true,
-                id: dockerHostModel.id,
+                id,
             });
         } catch (e) {
             callback({
                 ok: false,
-                msg: e.message,
+                msg: errorMessage(e),
             });
         }
     });
 
-    socket.on("deleteDockerHost", async (dockerHostID, callback) => {
+    socket.on("deleteDockerHost", async (dockerHostID: number, callback: Ack) => {
         try {
             checkLogin(socket);
             const { userID } = socket;
 
-            await DockerHost.delete(store, dockerHostID, userID);
-            await sendDockerHostList(store, io, { userID });
+            await runtime.runPromise(DockerHosts.use((hosts) => hosts.delete(dockerHostID, userID)));
+            await sendDockerHostList(runtime, io, { userID });
 
             callback({
                 ok: true,
@@ -49,12 +63,12 @@ export const dockerSocketHandler = (socket, store, io, dockerTlsDir: string) => 
         } catch (e) {
             callback({
                 ok: false,
-                msg: e.message,
+                msg: errorMessage(e),
             });
         }
     });
 
-    socket.on("testDockerHost", async (dockerHost, callback) => {
+    socket.on("testDockerHost", async (dockerHost: DockerHostInput, callback: Ack) => {
         try {
             checkLogin(socket);
 
@@ -76,7 +90,7 @@ export const dockerSocketHandler = (socket, store, io, dockerTlsDir: string) => 
 
             callback({
                 ok: false,
-                msg: e.message,
+                msg: errorMessage(e),
             });
         }
     });

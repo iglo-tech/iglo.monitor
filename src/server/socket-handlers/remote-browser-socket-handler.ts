@@ -1,49 +1,68 @@
-// @ts-nocheck
-
-/**
- * Handlers for docker hosts
- * @param {Socket} socket Socket.io instance
- * @returns {void}
- */
 import { sendRemoteBrowserList } from "@/server/client";
 import { checkLogin } from "@/server/socket-auth";
-import { RemoteBrowser } from "@/server/remote-browser";
+import { RemoteBrowsers } from "@/server/repositories/remote-browsers";
+import { errorMessage } from "@/server/services/error-message";
+import type { RemoteBrowserInput } from "@/server/repositories/remote-browsers";
+import type { RepositoryRuntime } from "@/server/app-runtime";
+import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
+import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { log } from "@/server/logger";
 
-export const remoteBrowserSocketHandler = (socket, store, io, server) => {
-    socket.on("addRemoteBrowser", async (remoteBrowser, remoteBrowserID, callback) => {
-        try {
-            checkLogin(socket);
+type RemoteBrowserSocket = {
+    userID: number | null;
+    on(event: string, listener: (...args: Array<never>) => Promise<void>): void;
+};
 
-            const { userID } = socket;
-            let remoteBrowserModel = await RemoteBrowser.save(store, remoteBrowser, remoteBrowserID, userID);
-            if (remoteBrowserID) {
-                await server.getLoadedMonitorType("real-browser")?.resetRemoteBrowser(remoteBrowserID, userID);
+type Ack = (reply: { ok: boolean; msg?: string; msgi18n?: boolean; id?: number }) => void;
+
+export const remoteBrowserSocketHandler = (
+    socket: RemoteBrowserSocket,
+    runtime: RepositoryRuntime,
+    io: Pick<BunRealtimeAdapter, "to">,
+    server: Pick<IgloMonitorServer, "getLoadedMonitorType" | "getMonitorType">
+) => {
+    socket.on(
+        "addRemoteBrowser",
+        async (remoteBrowser: RemoteBrowserInput, remoteBrowserID: number | null, callback: Ack) => {
+            try {
+                checkLogin(socket);
+
+                const { userID } = socket;
+                const id = await runtime.runPromise(
+                    RemoteBrowsers.use((browsers) =>
+                        remoteBrowserID
+                            ? browsers.change(remoteBrowserID, remoteBrowser, userID)
+                            : browsers.add(remoteBrowser, userID)
+                    )
+                );
+                if (remoteBrowserID) {
+                    await server.getLoadedMonitorType("real-browser")?.resetRemoteBrowser(remoteBrowserID, userID);
+                }
+                await sendRemoteBrowserList(runtime, io, { userID });
+
+                callback({
+                    ok: true,
+                    msg: "Saved.",
+                    msgi18n: true,
+                    id,
+                });
+            } catch (e) {
+                callback({
+                    ok: false,
+                    msg: errorMessage(e),
+                });
             }
-            await sendRemoteBrowserList(store, io, { userID });
-
-            callback({
-                ok: true,
-                msg: "Saved.",
-                msgi18n: true,
-                id: remoteBrowserModel.id,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: e.message,
-            });
         }
-    });
+    );
 
-    socket.on("deleteRemoteBrowser", async (dockerHostID, callback) => {
+    socket.on("deleteRemoteBrowser", async (remoteBrowserID: number, callback: Ack) => {
         try {
             checkLogin(socket);
 
             const { userID } = socket;
-            await RemoteBrowser.delete(store, dockerHostID, userID);
-            await server.getLoadedMonitorType("real-browser")?.resetRemoteBrowser(dockerHostID, userID);
-            await sendRemoteBrowserList(store, io, { userID });
+            await runtime.runPromise(RemoteBrowsers.use((browsers) => browsers.delete(remoteBrowserID, userID)));
+            await server.getLoadedMonitorType("real-browser")?.resetRemoteBrowser(remoteBrowserID, userID);
+            await sendRemoteBrowserList(runtime, io, { userID });
 
             callback({
                 ok: true,
@@ -53,12 +72,12 @@ export const remoteBrowserSocketHandler = (socket, store, io, server) => {
         } catch (e) {
             callback({
                 ok: false,
-                msg: e.message,
+                msg: errorMessage(e),
             });
         }
     });
 
-    socket.on("testRemoteBrowser", async (remoteBrowser, callback) => {
+    socket.on("testRemoteBrowser", async (remoteBrowser: { url: string }, callback: Ack) => {
         try {
             checkLogin(socket);
 
@@ -80,7 +99,7 @@ export const remoteBrowserSocketHandler = (socket, store, io, server) => {
 
             callback({
                 ok: false,
-                msg: e.message,
+                msg: errorMessage(e),
             });
         }
     });
