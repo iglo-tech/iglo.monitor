@@ -58,6 +58,15 @@ export const failWithAnswer = <const T extends string, const U extends string>(
         return failDelivery(isLeftOut ? new DeliveryError(otherwise) : error);
     });
 
+/** For a token that the service issued during the delivery. It is private like a setting. */
+export const hidingIssued =
+    (issuedToken: string) =>
+    <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        Effect.updateService(effect, CurrentDelivery, (delivery) => ({
+            ...delivery,
+            notification: Object.assign({}, delivery.notification, { issuedToken }),
+        }));
+
 /** Runs a call of a library. The signal aborts when the delivery is interrupted. */
 export const tryDelivery = <A>(run: (signal: AbortSignal) => PromiseLike<A>) =>
     Effect.tryPromise(run).pipe(Effect.catch(({ cause }) => failDelivery(cause)));

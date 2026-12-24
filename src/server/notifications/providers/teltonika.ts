@@ -4,7 +4,7 @@
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { failWith } from "@/server/notifications/delivery-failed";
+import { failWith, hidingIssued } from "@/server/notifications/delivery-failed";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { anySetting, defineProvider } from "@/server/notifications/provider";
 
@@ -54,21 +54,24 @@ export default defineProvider(
             return yield* failWith("The router did not give a token");
         }
 
-        const sent = yield* http.post(
-            `${url.origin}/api/messages/actions/send`,
-            {
-                data: {
-                    modem: settings.teltonikaModem,
-                    number: settings.teltonikaPhoneNumber,
-                    // A message of the gateway has at most 160 characters.
-                    message: text.slice(0, 159),
+        const token = String(session.data.token);
+        return yield* Effect.gen(function* () {
+            const sent = yield* http.post(
+                `${url.origin}/api/messages/actions/send`,
+                {
+                    data: {
+                        modem: settings.teltonikaModem,
+                        number: settings.teltonikaPhoneNumber,
+                        // A message of the gateway has at most 160 characters.
+                        message: text.slice(0, 159),
+                    },
                 },
-            },
-            { headers: { ...headers, Authorization: `Bearer ${String(session.data.token)}` }, tls }
-        );
-        if (!isSuccess(sent.data)) {
-            return yield* failWith("The router reported an error", sent.data);
-        }
-        return "Sent Successfully.";
+                { headers: { ...headers, Authorization: `Bearer ${token}` }, tls }
+            );
+            if (!isSuccess(sent.data)) {
+                return yield* failWith("The router reported an error", sent.data);
+            }
+            return "Sent Successfully.";
+        }).pipe(hidingIssued(token));
     })
 );

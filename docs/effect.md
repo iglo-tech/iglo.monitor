@@ -298,6 +298,7 @@ The handlers of unexpected errors use `makeRecordError`: it never fails and also
 | A failure with our own text                     | `yield* failWith(text, reply)`: only a text written in the code; an answer is `reply` |
 | Our own text with a number of the answer        | `yield* failWithNumber(before, value, after)`: both texts written in the code         |
 | Our own text if the answer is hidden or empty   | `yield* failWithAnswer(text, reply, otherwise)`: `text` shows the answer              |
+| A token that the service issued                 | `effect.pipe(hidingIssued(token))`: no error text has it                              |
 | A call of a library                             | `tryDelivery((signal) => ...)`                                                        |
 | The address of a monitor, a template, our links | `addressOf`, `renderTemplate` and `linkTo` in `message.ts`                            |
 
