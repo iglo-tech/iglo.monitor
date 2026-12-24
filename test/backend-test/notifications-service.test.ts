@@ -176,7 +176,7 @@ test("a message on its way counts as not delivered when the runtime is disposed"
     const failure = webhook?.send({ type: "webhook", webhookURL: service.url.href }, "Contract Testing").catch(String);
     await reached.promise;
     await runtime.dispose();
-    expect(await failure).toContain("The server stopped before the message was delivered");
+    expect(await failure).toContain("The server stopped before the service confirmed the message");
     // The request ends too, instead of going on without anyone who waits for it.
     await closed.promise;
     await service.stop(true);

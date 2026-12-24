@@ -188,7 +188,7 @@ src/server/monitor-types/system-service.ts	0	nocheck
 src/server/monitor-types/tailscale-ping.ts	0	nocheck
 src/server/monitor-types/tcp.ts	0	nocheck
 src/server/monitor-types/websocket-upgrade.ts	0	nocheck
-src/server/notification-provider-registry.ts	92
+src/server/notification-provider-registry.ts	91
 src/server/notification-providers/360messenger.ts	0	nocheck
 src/server/notification-providers/46elks.ts	0	nocheck
 src/server/notification-providers/HaloPSA.ts	0	nocheck
@@ -213,7 +213,6 @@ src/server/notification-providers/flashduty.ts	0	nocheck
 src/server/notification-providers/fluxer.ts	0	nocheck
 src/server/notification-providers/freemobile.ts	0	nocheck
 src/server/notification-providers/goalert.ts	0	nocheck
-src/server/notification-providers/google-chat.ts	0	nocheck
 src/server/notification-providers/google-sheets.ts	0	nocheck
 src/server/notification-providers/gorush.ts	0	nocheck
 src/server/notification-providers/gotify.ts	0	nocheck
