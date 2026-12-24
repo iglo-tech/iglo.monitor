@@ -29,6 +29,9 @@ class IgloMonitorServer {
 
     monitorLifecycleOperations = new Map<number, Promise<void>>();
 
+    /** No monitor may start any more, also not one that still waits for its previous check to end. */
+    isShuttingDown = false;
+
     domainExpiryRuns = { lookups: new Map<string, Promise<string | null>>(), nextAttempts: new Map<string, number>() };
 
     /**

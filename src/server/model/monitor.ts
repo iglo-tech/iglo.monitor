@@ -3,7 +3,7 @@
 import { parseJsonSetting } from "@/server/json-setting";
 import utc from "dayjs/plugin/utc";
 import httpClient from "@/server/http-client";
-import { areGroupsActive, getMonitorsInLoop, lineage } from "@/server/monitor-tree";
+import { areGroupsActive, lineage, readMonitorTree } from "@/server/monitor-tree";
 import dayjs from "dayjs";
 import { log } from "@/server/logger";
 import {
@@ -997,6 +997,13 @@ class Monitor extends SQLiteModel {
 
         // Delay Push Type
         if (this.type === "push") {
+            // Marked before its first check, so that a group that resumes earlier gives it a full interval too.
+            if (!(await Monitor.isParentActive(this.id, store))) {
+                this.isAsleep = true;
+            }
+            if (isStale()) {
+                return;
+            }
             this.scheduleHeartbeat(() => {
                 safeBeat();
             }, this.interval * 1000);
@@ -1604,6 +1611,26 @@ class Monitor extends SQLiteModel {
     }
 
     /**
+     * Get which of the monitors are under maintenance, themselves or through a group above them
+     * @param {number[]} monitorIDs IDs of monitors to check
+     * @param {object} tree Groups of the monitors
+     * @returns {Promise<Set<number>>} IDs of the monitors under maintenance
+     */
+    static async getMonitorsUnderMaintenance(store, monitorIDs, tree, server) {
+        const links = await store.getAll("SELECT monitor_id, maintenance_id FROM monitor_maintenance");
+        const running = new Set();
+        for (const id of new Set(links.map((link) => link.maintenance_id))) {
+            if (await server.getMaintenance(id)?.isUnderMaintenance(server)) {
+                running.add(id);
+            }
+        }
+        const maintained = new Set(
+            links.filter((link) => running.has(link.maintenance_id)).map((link) => link.monitor_id)
+        );
+        return new Set(monitorIDs.filter((id) => [id, ...tree.groupIDs(id)].some((group) => maintained.has(group))));
+    }
+
+    /**
      * Make sure monitor interval is between bounds
      * @returns {void}
      * @throws Interval is outside of range
@@ -1832,21 +1859,11 @@ class Monitor extends SQLiteModel {
 
         if (monitorData.length > 0) {
             const monitorIDs = monitorData.map((monitor) => monitor.id);
-            inLoop = await getMonitorsInLoop(store, monitorIDs);
+            const tree = await readMonitorTree(store);
+            inLoop = new Set(monitorIDs.filter((id) => tree.isInLoop(id)));
             const notifications = await Monitor.getMonitorNotification(store, monitorIDs);
             const tags = await Monitor.getMonitorTag(store, monitorIDs);
-            const maintenanceStatuses = await Promise.all(
-                monitorData.map((monitor) => Monitor.isUnderMaintenance(store, monitor.id, server))
-            );
-            const childrenIDs = await Promise.all(
-                monitorData.map((monitor) => Monitor.getAllChildrenIDs(monitor.id, store))
-            );
-            const parentActiveStatuses = await Promise.all(
-                monitorData.map((monitor) => Monitor.isParentActive(monitor.id, store))
-            );
-            const paths = await Promise.all(
-                monitorData.map((monitor) => Monitor.getAllPath(monitor.id, monitor.name, store))
-            );
+            const maintained = await Monitor.getMonitorsUnderMaintenance(store, monitorIDs, tree, server);
 
             notifications.forEach((row) => {
                 if (!notificationsMap.has(row.monitor_id)) {
@@ -1868,25 +1885,14 @@ class Monitor extends SQLiteModel {
                 });
             });
 
-            monitorData.forEach((monitor, index) => {
-                maintenanceStatusMap.set(monitor.id, maintenanceStatuses[index]);
-            });
-
-            monitorData.forEach((monitor, index) => {
-                childrenIDsMap.set(monitor.id, childrenIDs[index]);
-            });
-
-            monitorData.forEach((monitor, index) => {
-                activeStatusMap.set(monitor.id, monitor.active === 1 && parentActiveStatuses[index]);
-            });
-
-            monitorData.forEach((monitor, index) => {
-                forceInactiveMap.set(monitor.id, !parentActiveStatuses[index]);
-            });
-
-            monitorData.forEach((monitor, index) => {
-                pathsMap.set(monitor.id, paths[index]);
-            });
+            for (const { id, active, name } of monitorData) {
+                const isRunnable = tree.isRunnable(id);
+                maintenanceStatusMap.set(id, maintained.has(id));
+                childrenIDsMap.set(id, tree.descendantIDs(id));
+                activeStatusMap.set(id, active === 1 && isRunnable);
+                forceInactiveMap.set(id, !isRunnable);
+                pathsMap.set(id, [...tree.groupNames(id), name]);
+            }
         }
 
         return {
@@ -1933,47 +1939,12 @@ class Monitor extends SQLiteModel {
     }
 
     /**
-     * Gets the full path
-     * @param {number} monitorID ID of the monitor to get
-     * @param {string} name of the monitor to get
-     * @returns {Promise<string[]>} Full path (includes groups and the name) of the monitor
-     */
-    static async getAllPath(monitorID, name, store) {
-        const path = [name];
-
-        if (this.parent === null) {
-            return path;
-        }
-
-        let parent = await Monitor.getParent(monitorID, store);
-        while (parent !== null) {
-            path.unshift(parent.name);
-            parent = await Monitor.getParent(parent.id, store);
-        }
-
-        return path;
-    }
-
-    /**
      * Gets recursive all child ids
      * @param {number} monitorID ID of the monitor to get
      * @returns {Promise<Array>} IDs of all children
      */
     static async getAllChildrenIDs(monitorID, store): Promise<Array<number>> {
-        const childs = await Monitor.getChildren(monitorID, store);
-
-        if (childs === null) {
-            return [];
-        }
-
-        let childrenIDs = [];
-
-        for (const child of childs) {
-            childrenIDs.push(child.id);
-            childrenIDs = childrenIDs.concat(await Monitor.getAllChildrenIDs(child.id, store));
-        }
-
-        return childrenIDs;
+        return (await readMonitorTree(store)).descendantIDs(monitorID);
     }
 
     /**

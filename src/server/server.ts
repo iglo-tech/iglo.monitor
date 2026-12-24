@@ -25,7 +25,7 @@ import { listenWithBunServe } from "@/server/bun-http-server";
 import { readListenerTls } from "@/server/listener-tls";
 import { initJWTSecret } from "@/server/server-auth-helpers";
 import Database from "@/server/database";
-import Monitor from "@/server/model/monitor";
+import { readMonitorTree } from "@/server/monitor-tree";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { initBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { loginRateLimiter, twoFaRateLimiter } from "@/server/rate-limiter";
@@ -349,13 +349,17 @@ async function runMonitor(monitorID, firstDelay = 0) {
     // Reload only after the old scheduler has stopped, so an in-flight notification cannot
     // update the database between this read and installing the new runtime object.
     const monitor = await store.findOne("monitor", " id = ? ", [monitorID]);
+    const wasDeleted = runningMonitor && server.monitorList[monitorID] !== runningMonitor;
+    if (server.isShuttingDown || wasDeleted) {
+        return;
+    }
     server.monitorList[monitor.id] = monitor;
     await monitor.start(io, heartbeatData, server, runHeartbeatWrite, firstDelay);
 }
 
 /**
  * Tell the clients and the scheduler that a group above these monitors was paused, resumed, edited or removed.
- * The caller must not hold a lifecycle lock.
+ * A monitor that has to run again starts once its last check has ended. This does not wait for it.
  * @param {number} userID ID of user who owns the monitors
  * @param {number[]} monitorIDs IDs of the monitors below the group
  * @returns {Promise<void>}
@@ -366,29 +370,25 @@ async function refreshMonitors(userID, monitorIDs) {
     }
     await server.sendUpdateMonitorIntoList({ userID }, ...monitorIDs);
 
-    const woken = [];
+    const tree = await readMonitorTree(store);
     let firstDelay = 0;
     for (const monitorID of monitorIDs) {
-        const isParentActive = await Monitor.isParentActive(monitorID, store);
         const monitor = server.monitorList[monitorID];
         if (monitor?.isStop !== false) {
             continue;
         }
-        if (!isParentActive) {
+        if (!tree.isRunnable(monitorID)) {
             monitor.isAsleep = true;
         } else if (monitor.isAsleep) {
             const delay = firstDelay;
-            woken.push(
-                runMonitorLifecycleOperation(monitorID, async () => {
-                    if (server.monitorList[monitorID]?.isAsleep) {
-                        await runMonitor(monitorID, delay);
-                    }
-                })
-            );
+            runMonitorLifecycleOperation(monitorID, async () => {
+                if (server.monitorList[monitorID]?.isAsleep) {
+                    await runMonitor(monitorID, delay);
+                }
+            }).catch((error: unknown) => log.error("monitor", error));
             firstDelay += getStartDelay();
         }
     }
-    await Promise.all(woken);
 }
 
 /**
@@ -463,9 +463,15 @@ async function startMonitors() {
         server.monitorList[monitor.id] = monitor;
     }
 
-    for (let monitor of list) {
+    for (const { id } of list) {
         try {
-            await monitor.start(io, heartbeatData, server, runHeartbeatWrite);
+            await runMonitorLifecycleOperation(id, async () => {
+                const monitor = server.monitorList[id];
+                // A client may have paused, edited or deleted it since. Then it has stopped, runs already or is gone.
+                if (monitor && monitor.isStop === undefined) {
+                    await runMonitor(id);
+                }
+            });
         } catch (e) {
             log.error("monitor", e);
         }
@@ -480,6 +486,7 @@ async function startMonitors() {
  */
 async function shutdownFunction() {
     log.info("server", "Shutdown requested");
+    server.isShuttingDown = true;
 
     await server.stop();
 

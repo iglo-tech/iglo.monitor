@@ -194,18 +194,89 @@ test.each(["moved out", "deleted", "changed into another type"])(
     async (change) => {
         const top = await addGroup("Top");
         const inner = await addGroup("Inner", top);
-        const child = await addChecked("/child", inner);
-        const paused = change === "moved out" ? top : inner;
-        expect(await client.request("pauseMonitor", paused)).toMatchObject(ok);
-        await expectQuiet(child);
-        if (change === "moved out") {
-            await edit({ id: inner, type: "group", name: "Inner", parent: null });
-        } else if (change === "deleted") {
-            expect(await client.request("deleteMonitor", inner, false)).toMatchObject(ok);
-        } else {
-            await edit({ id: inner, type: "manual", name: "Inner", parent: top });
-        }
+        // With its normal interval it does not look again by itself during the test.
+        const child = await add(checked("/child", inner));
         await isRequested("/child");
+        const paused = change === "moved out" ? top : inner;
+        const pausing = await client.exchange("pauseMonitor", paused);
+        expect(merged(pausing.before)).toMatchObject({ [child]: { active: false, forceInactive: true } });
+        await expectQuiet(child);
+        const { reply, before } =
+            change === "deleted"
+                ? await client.exchange("deleteMonitor", inner, false)
+                : await client.exchange(
+                      "editMonitor",
+                      change === "moved out"
+                          ? monitorPayload({ id: inner, type: "group", name: "Inner", parent: null })
+                          : monitorPayload({ id: inner, type: "manual", name: "Inner", parent: top })
+                  );
+        expect(reply).toMatchObject(ok);
+        expect(merged(before)).toMatchObject({ [child]: { active: true, forceInactive: false } });
+        await isRequested("/child");
+    }
+);
+
+/** Adds a monitor below a new group, whose request gets no answer until the returned function is called. */
+async function addSlow() {
+    const group = await addGroup("Group");
+    const child = await add({ ...checked("/slow", group), active: false, timeout: 40 });
+    const { promise: answer, resolve } = Promise.withResolvers<void>();
+    const respond = server.outbound.respond;
+    server.outbound.respond = async (request) => {
+        const response = await respond(request);
+        if (request.url === target("/slow")) {
+            await answer;
+        }
+        return response;
+    };
+    expect(await client.request("resumeMonitor", child)).toMatchObject(ok);
+    await isRequested("/slow");
+    return { group, child, answer: resolve };
+}
+
+const slowRequests = () => requests.filter(({ path }) => path === "/slow").length;
+
+test("resuming a group does not wait for a check that still runs, and starts the monitor once after it", async () => {
+    const { group, child, answer } = await addSlow();
+    // The reply would arrive only after the answer.
+    for (const event of ["pauseMonitor", "resumeMonitor", "pauseMonitor", "resumeMonitor"]) {
+        expect(await client.request(event, group)).toMatchObject(ok);
+    }
+    await Bun.sleep(quietTime);
+    expect(slowRequests()).toBe(1);
+    answer();
+    await until(() => slowRequests() > 1, "the next check");
+    await Bun.sleep(quietTime);
+    expect(slowRequests()).toBe(2);
+    expect(server.query("SELECT status FROM heartbeat WHERE monitor_id = ?", child)).toEqual([{ status: UP }]);
+});
+
+test.each(["deleted", "stopped with the server"])(
+    "a monitor that waits for its last check does not start again when it is %s",
+    async (end) => {
+        const { group, child, answer } = await addSlow();
+        expect(await client.request("pauseMonitor", group)).toMatchObject(ok);
+        expect(await client.request("resumeMonitor", group)).toMatchObject(ok);
+        if (end === "deleted") {
+            const deletion = client.request("deleteMonitor", child, false);
+            await Bun.sleep(quietTime);
+            answer();
+            expect(await deletion).toMatchObject(ok);
+            await Bun.sleep(quietTime);
+            expect(slowRequests()).toBe(1);
+        } else {
+            client.close();
+            let atExit = 0;
+            const restart = server.restart(() => {
+                atExit = slowRequests();
+            });
+            await Bun.sleep(quietTime);
+            answer();
+            await restart;
+            client = await server.connect();
+            await client.login();
+            expect(atExit).toBe(1);
+        }
     }
 );
 
@@ -258,6 +329,47 @@ test("a push below a paused group is refused, and gets a full interval after the
     await Bun.sleep(2000);
     expect(server.query("SELECT status FROM heartbeat WHERE monitor_id = ?", id)).toEqual([{ status: UP }]);
     expect(await push()).toEqual([200, { ok: true }]);
+});
+
+test("a push monitor started below a paused group gets a full interval when the group resumes", async () => {
+    const group = await addGroup("Group");
+    expect(await client.request("pauseMonitor", group)).toMatchObject(ok);
+    const id = await add({ type: "push", pushToken: "started-asleep", parent: group, active: false });
+    store("UPDATE monitor SET interval = 3 WHERE id = ?", id);
+    expect(await client.request("resumeMonitor", id)).toMatchObject(ok);
+    // The first interval of the monitor would end soon after the group resumes.
+    await Bun.sleep(2000);
+    expect(await client.request("resumeMonitor", group)).toMatchObject(ok);
+    await Bun.sleep(2000);
+    expect(server.query("SELECT status FROM heartbeat WHERE monitor_id = ?", id)).toEqual([]);
+    await until(() => server.query("SELECT id FROM heartbeat WHERE monitor_id = ?", id).length > 0, "a missed push");
+});
+
+test("a server start does not start a monitor that a client changes meanwhile", async () => {
+    // The start waits 300 to 1000 ms after each of these, so it reaches the others after the changes.
+    for (const path of ["/1", "/2", "/3", "/4", "/5"]) {
+        await add({ ...checked(path, null), interval: 3600 });
+    }
+    const group = await addGroup("Group");
+    const child = await addChecked("/child-old", group);
+    const edited = await addChecked("/old", null);
+    const paused = await addChecked("/paused", null);
+    const deleted = await addChecked("/deleted", null);
+    expect(await client.request("pauseMonitor", group)).toMatchObject(ok);
+    client.close();
+    await server.restart();
+    client = await server.connect();
+    await client.login();
+    requests = [];
+    await edit({ ...checked("/child-new", group), id: child });
+    expect(await client.request("resumeMonitor", group)).toMatchObject(ok);
+    await edit({ ...checked("/new", null), id: edited });
+    expect(await client.request("pauseMonitor", paused)).toMatchObject(ok);
+    expect(await client.request("deleteMonitor", deleted, false)).toMatchObject(ok);
+    await isRequested("/5");
+    await Bun.sleep(5000);
+    const changed = requests.map(({ path }) => path).filter((path) => !/^\/\d$/u.test(path));
+    expect(changed.sort()).toEqual(["/child-new", "/new"]);
 });
 
 test("the status and uptime of a group leave out a paused group in it", async () => {

@@ -4,7 +4,7 @@ import { DOWN } from "@/constants";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import DomainExpiry from "@/server/model/domain_expiry";
 import Monitor from "@/server/model/monitor";
-import { areGroupsActive } from "@/server/monitor-tree";
+import { areGroupsActive, readMonitorTree } from "@/server/monitor-tree";
 import { Notification } from "@/server/notification";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 
@@ -92,6 +92,21 @@ test("a pause between storing the result and alerting sends no alert", async () 
     expect(sent).toEqual([]);
 });
 
+test("a pause during the first of several notices does not stop the others", async () => {
+    const { store } = handlers;
+    await store.exec("INSERT INTO notification (id, name, user_id, config) VALUES (2, 'second', 1, '{}')");
+    await store.exec("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (?, 2)", [child]);
+    restore.push(
+        spyOn(Notification, "send").mockImplementation(async (_registry: unknown, _config: unknown, msg: string) => {
+            await pauseGroup();
+            sent.push(msg);
+            return "sent";
+        })
+    );
+    await check();
+    expect(sent).toHaveLength(2);
+});
+
 test("a pause during the domain lookup sends no expiry notice", async () => {
     monitor.domainExpiryNotification = 1;
     const notices = spyOn(DomainExpiry, "sendNotifications").mockResolvedValue();
@@ -168,4 +183,29 @@ test("a monitor in a stored loop has no group, and one below the loop has only t
     expect(await Promise.all([10, 11, 12].map((id) => areGroupsActive(store, id)))).toEqual([true, true, true]);
     await store.exec("UPDATE monitor SET active = 0 WHERE id = 10");
     expect(await Promise.all([10, 11, 12].map((id) => areGroupsActive(store, id)))).toEqual([true, true, false]);
+});
+
+test("the tree ends at a stored loop", async () => {
+    const { store } = handlers;
+    // 10 and 11 are in a loop, 12 is below it, and 13 below 12.
+    const parents = [
+        [10, null],
+        [11, 10],
+        [12, 10],
+        [13, 12],
+    ];
+    for (const [id, parent] of parents) {
+        await store.exec("INSERT INTO monitor (id, name, user_id, type, parent) VALUES (?, ?, 1, 'group', ?)", [
+            id,
+            `m${id}`,
+            parent,
+        ]);
+    }
+    await store.exec("UPDATE monitor SET parent = 11 WHERE id = 10");
+    const tree = await readMonitorTree(store);
+    const read = (id: number) => [tree.isInLoop(id), tree.groupNames(id), tree.descendantIDs(id)];
+    expect(read(10)).toEqual([true, [], [12, 13]]);
+    expect(read(11)).toEqual([true, [], []]);
+    expect(read(12)).toEqual([false, ["m10"], [13]]);
+    expect(read(13)).toEqual([false, ["m10", "m12"], []]);
 });
