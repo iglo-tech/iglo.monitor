@@ -4,9 +4,10 @@ import { parseJsonSetting } from "@/server/json-setting";
 import { describeJsonSettings, findSettingsError } from "@/server/monitor-json-settings";
 import utc from "dayjs/plugin/utc";
 import httpClient from "@/server/http-client";
-import { getMonitorsInLoop, lineage } from "@/server/monitor-tree";
+import { areGroupsActive, lineage, readMonitorTree } from "@/server/monitor-tree";
 import dayjs from "dayjs";
 import { log } from "@/server/logger";
+import { dockerURL } from "@/util/docker-url";
 import {
     UP,
     DOWN,
@@ -423,13 +424,15 @@ class Monitor extends SQLiteModel {
     /**
      * Start monitor
      * @param {Server} io Socket server instance
+     * @param {number} firstDelay Milliseconds before the first check
      * @returns {Promise<void>}
      */
-    async start(io, heartbeatData, server, runHeartbeatWrite = (_signal, operation) => operation()) {
+    async start(io, heartbeatData, server, runHeartbeatWrite = (_signal, operation) => operation(), firstDelay = 0) {
         const store = heartbeatData.store;
         this.normalizeRuntimeConfig();
         this.clearHeartbeatTimer();
         this.isStop = false;
+        this.isAsleep = false;
         const generation = (this.heartbeatGeneration || 0) + 1;
         this.heartbeatGeneration = generation;
 
@@ -437,9 +440,30 @@ class Monitor extends SQLiteModel {
         let retries = 0;
         const isStale = () => this.isStop || this.heartbeatGeneration !== generation;
 
+        // Below a paused group a monitor checks nothing. It only looks again after its interval, so it cannot stay
+        // asleep if nobody wakes it.
+        const fallsAsleep = async () => {
+            if (await Monitor.isParentActive(this.id, store)) {
+                return false;
+            }
+            if (!isStale()) {
+                this.isAsleep = true;
+                this.scheduleHeartbeat(safeBeat, this.interval * 1000);
+            }
+            return true;
+        };
+
         const beat = async (signal) => {
-            if (isStale()) {
+            if (isStale() || (await fallsAsleep()) || isStale()) {
                 return;
+            }
+            if (this.isAsleep) {
+                this.isAsleep = false;
+                if (this.type === "push") {
+                    // Nobody could push during the pause, so the next push gets a full interval.
+                    this.scheduleHeartbeat(safeBeat, this.interval * 1000);
+                    return;
+                }
             }
             let beatInterval = this.interval;
 
@@ -556,9 +580,6 @@ class Monitor extends SQLiteModel {
                         headers: {
                             Accept: "*/*",
                         },
-                        tls: {
-                            rejectUnauthorized: !this.getIgnoreTls(),
-                        },
                     };
 
                     if (await belongsToOtherAccount(store, "docker_host", this.docker_host, this.user_id)) {
@@ -575,14 +596,14 @@ class Monitor extends SQLiteModel {
                         options.socketPath = dockerHost.docker_daemon;
                         options.url = "http://localhost" + options.url;
                     } else if (dockerHost.docker_type === "tcp") {
-                        options.baseURL = DockerHost.patchDockerURL(dockerHost.docker_daemon);
+                        options.baseURL = dockerURL(dockerHost.docker_daemon);
                         options.tls = {
-                            ...options.tls,
                             ...(await DockerHost.getHttpsAgentOptions(
                                 dockerHost.docker_type,
                                 options.baseURL,
                                 server.dataPaths.dockerTlsDir
                             )),
+                            rejectUnauthorized: !this.getIgnoreTls(),
                         };
                         // Bun fetch cannot enable SSL_OP_LEGACY_SERVER_CONNECT for older Docker daemons.
                         log.debug(
@@ -758,7 +779,7 @@ class Monitor extends SQLiteModel {
                     const { default: DomainExpiry } = await import("@/server/model/domain_expiry");
                     const supportInfo = await DomainExpiry.checkSupport(this, server.settings);
                     const domainExpiryDate = await DomainExpiry.checkExpiry(supportInfo.domain, server);
-                    if (domainExpiryDate) {
+                    if (domainExpiryDate && (await Monitor.isParentActive(this.id, store))) {
                         DomainExpiry.sendNotifications(
                             server,
                             supportInfo.domain,
@@ -897,6 +918,9 @@ class Monitor extends SQLiteModel {
                         );
                     }
 
+                    if ((await fallsAsleep()) || isStale()) {
+                        return null;
+                    }
                     const calculator = await heartbeatData.commitWrite(model);
                     if (isStale()) {
                         return null;
@@ -948,7 +972,11 @@ class Monitor extends SQLiteModel {
          * Get a heartbeat and handle errors7
          * @returns {void}
          */
-        const safeBeat = () => {
+        const safeBeat = async () => {
+            // The shutdown stops the monitors one after the other, so the timer of a later one can still end.
+            if (server.isShuttingDown) {
+                return;
+            }
             const heartbeatAbortController = new AbortController();
             this.activeHeartbeatAbortController = heartbeatAbortController;
             const activeHeartbeat = (async () => {
@@ -981,9 +1009,18 @@ class Monitor extends SQLiteModel {
 
         // Delay Push Type
         if (this.type === "push") {
+            // Marked before its first check, so that a group that resumes earlier gives it a full interval too.
+            if (!(await Monitor.isParentActive(this.id, store))) {
+                this.isAsleep = true;
+            }
+            if (isStale()) {
+                return;
+            }
             this.scheduleHeartbeat(() => {
                 safeBeat();
             }, this.interval * 1000);
+        } else if (firstDelay > 0) {
+            this.scheduleHeartbeat(safeBeat, firstDelay);
         } else {
             safeBeat();
         }
@@ -1073,6 +1110,7 @@ class Monitor extends SQLiteModel {
     async stop() {
         this.clearHeartbeatTimer();
         this.isStop = true;
+        this.isAsleep = false;
         this.heartbeatGeneration = (this.heartbeatGeneration || 0) + 1;
         this.activeHeartbeatAbortController?.abort(new Error("Monitor stopped"));
 
@@ -1149,18 +1187,6 @@ class Monitor extends SQLiteModel {
         await store.saveModel(tlsInfoModel);
 
         return checkCertificateResult;
-    }
-
-    /**
-     * Checks if the monitor is active based on itself and its parents
-     * @param {number} monitorID ID of monitor to send
-     * @param {boolean} active is active
-     * @returns {Promise<boolean>} Is the monitor active?
-     */
-    static async isActive(monitorID, active, store) {
-        const parentActive = await Monitor.isParentActive(monitorID, store);
-
-        return active === 1 && parentActive;
     }
 
     /**
@@ -1368,6 +1394,9 @@ class Monitor extends SQLiteModel {
      * @returns {Promise<{attempted: boolean, sent: boolean}>} Notification delivery result
      */
     static async sendNotification(isFirstBeat, monitor, model, store, server, notificationsToSend) {
+        if (!(await Monitor.isParentActive(monitor.id, store))) {
+            return { attempted: false, sent: false };
+        }
         if (isFirstBeat && model.status !== DOWN) {
             return { attempted: false, sent: false };
         }
@@ -1438,7 +1467,7 @@ class Monitor extends SQLiteModel {
             try {
                 await Notification.send(
                     server.notificationProviderRegistry,
-                    JSON.parse(notification.config),
+                    parseJsonSetting(notification.config),
                     msg,
                     monitor.toJSON(preloadData, false),
                     heartbeatJSON
@@ -1511,6 +1540,10 @@ class Monitor extends SQLiteModel {
         providerRegistry,
         store
     ) {
+        if (!(await Monitor.isParentActive(this.id, store))) {
+            return;
+        }
+
         let row = await store.getRow(
             "SELECT * FROM notification_sent_history WHERE type = ? AND monitor_id = ? AND days <= ?",
             ["certificate", this.id, targetDays]
@@ -1530,7 +1563,7 @@ class Monitor extends SQLiteModel {
                 log.debug("monitor", "Sending to " + notification.name);
                 await Notification.send(
                     providerRegistry,
-                    JSON.parse(notification.config),
+                    parseJsonSetting(notification.config),
                     `[${this.name}][${this.url}] ${certType} certificate ${certCN} will expire in ${daysRemaining} days`
                 );
                 sent = true;
@@ -1587,6 +1620,26 @@ class Monitor extends SQLiteModel {
         }
 
         return false;
+    }
+
+    /**
+     * Get which of the monitors are under maintenance, themselves or through a group above them
+     * @param {number[]} monitorIDs IDs of monitors to check
+     * @param {object} tree Groups of the monitors
+     * @returns {Promise<Set<number>>} IDs of the monitors under maintenance
+     */
+    static async getMonitorsUnderMaintenance(store, monitorIDs, tree, server) {
+        const links = await store.getAll("SELECT monitor_id, maintenance_id FROM monitor_maintenance");
+        const running = new Set();
+        for (const id of new Set(links.map((link) => link.maintenance_id))) {
+            if (await server.getMaintenance(id)?.isUnderMaintenance(server)) {
+                running.add(id);
+            }
+        }
+        const maintained = new Set(
+            links.filter((link) => running.has(link.maintenance_id)).map((link) => link.monitor_id)
+        );
+        return new Set(monitorIDs.filter((id) => [id, ...tree.groupIDs(id)].some((group) => maintained.has(group))));
     }
 
     /**
@@ -1779,21 +1832,11 @@ class Monitor extends SQLiteModel {
 
         if (monitorData.length > 0) {
             const monitorIDs = monitorData.map((monitor) => monitor.id);
-            inLoop = await getMonitorsInLoop(store, monitorIDs);
+            const tree = await readMonitorTree(store);
+            inLoop = new Set(monitorIDs.filter((id) => tree.isInLoop(id)));
             const notifications = await Monitor.getMonitorNotification(store, monitorIDs);
             const tags = await Monitor.getMonitorTag(store, monitorIDs);
-            const maintenanceStatuses = await Promise.all(
-                monitorData.map((monitor) => Monitor.isUnderMaintenance(store, monitor.id, server))
-            );
-            const childrenIDs = await Promise.all(
-                monitorData.map((monitor) => Monitor.getAllChildrenIDs(monitor.id, store))
-            );
-            const parentActiveStatuses = await Promise.all(
-                monitorData.map((monitor) => Monitor.isParentActive(monitor.id, store))
-            );
-            const paths = await Promise.all(
-                monitorData.map((monitor) => Monitor.getAllPath(monitor.id, monitor.name, store))
-            );
+            const maintained = await Monitor.getMonitorsUnderMaintenance(store, monitorIDs, tree, server);
 
             notifications.forEach((row) => {
                 if (!notificationsMap.has(row.monitor_id)) {
@@ -1815,25 +1858,14 @@ class Monitor extends SQLiteModel {
                 });
             });
 
-            monitorData.forEach((monitor, index) => {
-                maintenanceStatusMap.set(monitor.id, maintenanceStatuses[index]);
-            });
-
-            monitorData.forEach((monitor, index) => {
-                childrenIDsMap.set(monitor.id, childrenIDs[index]);
-            });
-
-            monitorData.forEach((monitor, index) => {
-                activeStatusMap.set(monitor.id, monitor.active === 1 && parentActiveStatuses[index]);
-            });
-
-            monitorData.forEach((monitor, index) => {
-                forceInactiveMap.set(monitor.id, !parentActiveStatuses[index]);
-            });
-
-            monitorData.forEach((monitor, index) => {
-                pathsMap.set(monitor.id, paths[index]);
-            });
+            for (const { id, active, name } of monitorData) {
+                const isRunnable = tree.isRunnable(id);
+                maintenanceStatusMap.set(id, maintained.has(id));
+                childrenIDsMap.set(id, tree.descendantIDs(id));
+                activeStatusMap.set(id, active === 1 && isRunnable);
+                forceInactiveMap.set(id, !isRunnable);
+                pathsMap.set(id, [...tree.groupNames(id), name]);
+            }
         }
 
         return {
@@ -1880,47 +1912,12 @@ class Monitor extends SQLiteModel {
     }
 
     /**
-     * Gets the full path
-     * @param {number} monitorID ID of the monitor to get
-     * @param {string} name of the monitor to get
-     * @returns {Promise<string[]>} Full path (includes groups and the name) of the monitor
-     */
-    static async getAllPath(monitorID, name, store) {
-        const path = [name];
-
-        if (this.parent === null) {
-            return path;
-        }
-
-        let parent = await Monitor.getParent(monitorID, store);
-        while (parent !== null) {
-            path.unshift(parent.name);
-            parent = await Monitor.getParent(parent.id, store);
-        }
-
-        return path;
-    }
-
-    /**
      * Gets recursive all child ids
      * @param {number} monitorID ID of the monitor to get
      * @returns {Promise<Array>} IDs of all children
      */
-    static async getAllChildrenIDs(monitorID, store) {
-        const childs = await Monitor.getChildren(monitorID, store);
-
-        if (childs === null) {
-            return [];
-        }
-
-        let childrenIDs = [];
-
-        for (const child of childs) {
-            childrenIDs.push(child.id);
-            childrenIDs = childrenIDs.concat(await Monitor.getAllChildrenIDs(child.id, store));
-        }
-
-        return childrenIDs;
+    static async getAllChildrenIDs(monitorID, store): Promise<Array<number>> {
+        return (await readMonitorTree(store)).descendantIDs(monitorID);
     }
 
     /**
@@ -1979,14 +1976,7 @@ class Monitor extends SQLiteModel {
      * @returns {Promise<boolean>} Is the parent monitor active?
      */
     static async isParentActive(monitorID, store) {
-        const parent = await Monitor.getParent(monitorID, store);
-
-        if (parent === null) {
-            return true;
-        }
-
-        const parentActive = await Monitor.isParentActive(parent.id, store);
-        return parent.active === 1 && parentActive;
+        return areGroupsActive(store, monitorID);
     }
 
     /**
