@@ -9,7 +9,7 @@ const UNSUPPORTED_OPTIONS = ["httpAgent", "httpsAgent", "transport", "agent"] as
 
 type TransportOptions = Pick<BunFetchRequestInit, "proxy" | "tls">;
 
-type HttpClientOptions = Partial<ClientDefaults> &
+export type HttpClientOptions = Partial<ClientDefaults> &
     TransportOptions &
     // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- These options are only refused, never read, until #117 owns the outgoing client.
     Partial<Record<(typeof UNSUPPORTED_OPTIONS)[number], unknown>> & {
@@ -22,6 +22,8 @@ type HttpClientOptions = Partial<ClientDefaults> &
         body?: unknown;
         data?: unknown;
         signal?: AbortSignal | null;
+        /** Ends the request as well, but does not replace the timeout. */
+        interruption?: AbortSignal;
         socketPath?: string;
         cert?: Bun.TLSOptions["cert"];
         key?: Bun.TLSOptions["key"];
@@ -31,7 +33,7 @@ type HttpClientOptions = Partial<ClientDefaults> &
         validateStatus?: (status: number) => boolean;
     };
 
-type HttpClientResponse = {
+export type HttpClientResponse = {
     data: unknown;
     status: number;
     statusText: string;
@@ -346,7 +348,9 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
     const url = resolveRequestUrl(options);
     const normalizedBody = normalizeBody(options.data ?? options.body, headers);
     const timeout = options.timeout ?? defaultOptions.timeout;
-    const signal = options.signal || timeoutSignal(timeout);
+    const limit = options.signal || timeoutSignal(timeout);
+    const { interruption } = options;
+    const signal = interruption && limit ? AbortSignal.any([interruption, limit]) : (interruption ?? limit);
     const transport = buildFetchTransportOptions(options);
     const body = method === "GET" || method === "HEAD" ? undefined : normalizedBody;
     const maxRedirects = Number.isInteger(options.maxRedirects) ? options.maxRedirects : undefined;
@@ -397,7 +401,7 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
 const request = (options: HttpClientOptions) => send(options, false);
 
 // Callers without types pass a stored setting of any kind. `resolveRequestUrl` refuses what is not a URL.
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Parsed on use, until #117 rewrites the providers.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Parsed on use, until #117 has rewritten all providers.
 const untypedUrl = (url: unknown) => url as string;
 
 // For notification providers: a redirect must not drop the payload, and errors omit URL paths, which often

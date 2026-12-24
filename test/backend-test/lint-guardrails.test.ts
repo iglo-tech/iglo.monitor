@@ -13,6 +13,7 @@ const GLOBAL = "iglo(no-global-state)";
 const ASYNC = "iglo(no-raw-async)";
 const THROW = "iglo(no-throw)";
 const ENV = "iglo(no-process-env)";
+const IMPORT = "eslint(no-restricted-imports)";
 
 /** Path, source, and the guardrail findings the source must produce. */
 const fixtures: Array<[string, string, Array<string>]> = [
@@ -187,6 +188,27 @@ const fixtures: Array<[string, string, Array<string>]> = [
     ],
     ["src/server/done/imported.ts", 'import { env } from "node:process";\nexport const a = () => env.A;\n', [ENV]],
     ["src/server/legacy.ts", "export async function load() {\n    throw new Error(process.env.A);\n}\n", []],
+    // The text of an error of a notification provider.
+    [
+        "src/server/notifications/providers/own-error.ts",
+        'import { DeliveryError } from "@/server/notification-error";\nexport const fail = (text: string) => new DeliveryError(text);\n',
+        [IMPORT],
+    ],
+    [
+        "src/server/notifications/providers/tagged-error.ts",
+        'import { DeliveryFailed } from "@/server/notifications/delivery-failed";\nexport const fail = (message: string) => new DeliveryFailed({ message });\n',
+        [IMPORT],
+    ],
+    [
+        "src/server/notifications/providers/root.ts",
+        'import { Effect } from "effect";\nexport const a = [Effect];\n',
+        [IMPORT],
+    ],
+    [
+        "src/server/notifications/providers/helper.ts",
+        'import { failWith } from "@/server/notifications/delivery-failed";\nexport const fail = () => failWith("no credit");\n',
+        [],
+    ],
     // The Vue frontend does not use Effect, even once its directory is strict.
     ["src/pages/strict.ts", "export async function load() {\n    throw new Error(process.env.A);\n}\n", []],
 ];
@@ -219,7 +241,9 @@ function findings(report: string, file: string): Array<string> {
     return report
         .split("\n")
         .filter((line) => line.startsWith(`${file}:`))
-        .flatMap((line) => Array.from(line.matchAll(/iglo\([\w-]+\)/g), (match) => match[0]));
+        .flatMap((line) =>
+            Array.from(line.matchAll(/iglo\([\w-]+\)|eslint\(no-restricted-imports\)/g), (match) => match[0])
+        );
 }
 
 beforeAll(async () => {

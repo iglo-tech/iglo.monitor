@@ -21,6 +21,7 @@ export const defaultAppConfig: AppConfigValues = {
     logResponseBodyMonitorID: undefined,
     pretendUpdateExists: false,
     timezone: undefined,
+    notificationProxy: undefined,
 };
 
 /** For servers whose test does not touch the data directory. Writing below a file fails. */

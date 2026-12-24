@@ -8,8 +8,7 @@
                 back-to="/dashboard"
                 :back-label="$t('Dashboard')"
             />
-            <template v-else>
-                <h1 class="mb-3">{{ pageName }}</h1>
+            <LockedWhileLoading v-else :title="pageName" :loading="isLoading">
                 <form @submit.prevent="submit">
                     <div class="shadow-box shadow-box-with-fixed-bottom-bar">
                         <div v-if="unreadableSettings.length > 0" class="alert alert-danger rounded-3" role="alert">
@@ -38,7 +37,9 @@
                                     class="form-text"
                                 >
                                     <template #accountSettings>
-                                        <router-link to="/settings/general">{{ $t("account settings") }}</router-link>
+                                        <router-link to="/settings/general">
+                                            {{ $t("account settings") }}
+                                        </router-link>
                                     </template>
                                     <template #docs>
                                         <a
@@ -451,7 +452,9 @@
                                 <template v-if="monitor.type === 'rabbitmq'">
                                     <!-- RabbitMQ Nodes List -->
                                     <div class="my-3">
-                                        <label for="rabbitmqNodes" class="form-label">{{ $t("RabbitMQ Nodes") }}</label>
+                                        <label for="rabbitmqNodes" class="form-label">
+                                            {{ $t("RabbitMQ Nodes") }}
+                                        </label>
                                         <VueMultiselect
                                             id="rabbitmqNodes"
                                             v-model="monitor.rabbitmqNodes"
@@ -778,7 +781,9 @@
                                 </div>
 
                                 <div v-if="monitor.type === 'snmp'" class="my-3">
-                                    <label for="snmp_oid" class="form-label">{{ $t("OID (Object Identifier)") }}</label>
+                                    <label for="snmp_oid" class="form-label">
+                                        {{ $t("OID (Object Identifier)") }}
+                                    </label>
                                     <input
                                         id="snmp_oid"
                                         v-model="monitor.snmpOid"
@@ -1166,7 +1171,9 @@
                                         </i18n-t>
                                         <br />
 
-                                        <label for="expectedValue" class="form-label">{{ $t("Expected Value") }}</label>
+                                        <label for="expectedValue" class="form-label">
+                                            {{ $t("Expected Value") }}
+                                        </label>
                                         <input
                                             id="expectedValue"
                                             v-model="monitor.expectedValue"
@@ -1204,7 +1211,9 @@
                                     </div>
 
                                     <div class="my-3">
-                                        <label for="radius_secret" class="form-label">{{ $t("RadiusSecret") }}</label>
+                                        <label for="radius_secret" class="form-label">
+                                            {{ $t("RadiusSecret") }}
+                                        </label>
                                         <HiddenInput
                                             id="radius_secret"
                                             v-model="monitor.radiusSecret"
@@ -1453,7 +1462,9 @@
                                         </i18n-t>
                                     </div>
                                     <div class="my-3">
-                                        <label for="expectedValue" class="form-label">{{ $t("Expected Value") }}</label>
+                                        <label for="expectedValue" class="form-label">
+                                            {{ $t("Expected Value") }}
+                                        </label>
                                         <input
                                             id="expectedValue"
                                             v-model="monitor.expectedValue"
@@ -1555,7 +1566,9 @@
                                             class="form-check-input"
                                             type="radio"
                                         />
-                                        <label class="form-check-label" for="proxy-disable">{{ $t("No Proxy") }}</label>
+                                        <label class="form-check-label" for="proxy-disable">
+                                            {{ $t("No Proxy") }}
+                                        </label>
                                     </div>
 
                                     <div
@@ -1575,7 +1588,9 @@
 
                                         <label class="form-check-label" :for="`proxy-${proxy.id}`">
                                             {{ proxy.host }}:{{ proxy.port }} ({{ proxy.protocol }})
-                                            <a href="#" @click="$refs.proxyDialog.show(proxy.id)">{{ $t("Edit") }}</a>
+                                            <a href="#" @click="$refs.proxyDialog.show(proxy.id)">
+                                                {{ $t("Edit") }}
+                                            </a>
                                         </label>
 
                                         <span v-if="proxy.default === true" class="badge bg-primary ms-2">
@@ -1734,7 +1749,9 @@
                                     </div>
                                     <!-- Proto service name data -->
                                     <div class="my-3">
-                                        <label for="protobuf" class="form-label">{{ $t("Proto Service Name") }}</label>
+                                        <label for="protobuf" class="form-label">
+                                            {{ $t("Proto Service Name") }}
+                                        </label>
                                         <input
                                             id="name"
                                             v-model="monitor.grpcServiceName"
@@ -1799,7 +1816,7 @@
                         </div>
                     </div>
                 </form>
-            </template>
+            </LockedWhileLoading>
 
             <NotificationDialog ref="notificationDialog" @added="addedNotification" />
             <DockerHostDialog ref="dockerHostDialog" @added="addedDockerHost" />
@@ -1832,6 +1849,7 @@ import DockerHostDialog from "@/components/DockerHostDialog.vue";
 import RemoteBrowserDialog from "@/components/RemoteBrowserDialog.vue";
 import ProxyDialog from "@/components/ProxyDialog.vue";
 import TagsManager from "@/components/TagsManager.vue";
+import LockedWhileLoading from "@/components/LockedWhileLoading.vue";
 import NotFoundState from "@/components/NotFoundState.vue";
 import { withoutDeletedNotifications, withoutHiddenFields } from "@/util/monitor-payload";
 import { MAX_INTERVAL_SECOND, MIN_INTERVAL_SECOND, TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD } from "@/constants";
@@ -2006,6 +2024,7 @@ export default {
         DockerHostDialog,
         RemoteBrowserDialog,
         TagsManager,
+        LockedWhileLoading,
         NotFoundState,
         VueMultiselect,
         EditMonitorConditions,
@@ -2024,6 +2043,8 @@ export default {
             processing: false,
             /** Why the saved monitor could not be loaded. There is nothing to edit then. */
             loadError: null,
+            /** The route whose saved monitor is on the form. */
+            loadedPath: /** @type {string | null} */ (null),
             monitor: {
                 notificationIDList: {},
                 // Do not add default value here, please check init() method
@@ -2087,6 +2108,20 @@ export default {
 
         showDomainExpiryNotification() {
             return this.monitor.type in TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD;
+        },
+
+        /**
+         * Whether the list of this login has arrived. A request before the login is refused.
+         * @this {{ appStore: { monitorListReceived: boolean } }}
+         * @returns {boolean} Whether it has arrived
+         */
+        monitorListReceived() {
+            return this.appStore.monitorListReceived;
+        },
+
+        /** Whether Edit or Clone still waits for the saved monitor, which would replace anything entered before. */
+        isLoading() {
+            return (this.isEdit || this.isClone) && this.loadedPath !== this.$route.fullPath;
         },
 
         pageName() {
@@ -2382,12 +2417,14 @@ message HealthCheckResponse {
         },
 
         "$route.fullPath"() {
+            // What is on the form belongs to the route before, also when this one was visited earlier.
+            this.loadedPath = null;
             this.init();
         },
 
-        // A request that was sent before the login, as after a lost connection, is refused. The list follows a login.
-        "appStore.monitorListReceived"(/** @type {boolean} */ received) {
-            if (received && this.loadError) {
+        // The list follows a login, also the one after a lost connection, which loses what was asked for.
+        monitorListReceived(/** @type {boolean} */ received) {
+            if (received && this.isLoading) {
                 this.init();
             }
         },
@@ -2485,7 +2522,8 @@ message HealthCheckResponse {
                 } else if (this.monitor.type === "globalping" && this.monitor.subtype === "ping") {
                     this.monitor.port = "80";
                 } else {
-                    this.monitor.port = undefined;
+                    // The server keeps a field that is left out.
+                    this.monitor.port = null;
                 }
             }
 
@@ -2544,7 +2582,7 @@ message HealthCheckResponse {
                 }
             }
 
-            if (!oldSubtype && this.monitor.port === undefined) {
+            if (!oldSubtype && !this.monitor.port) {
                 if (newSubtype === "dns") {
                     this.monitor.port = "53";
                 }
@@ -2656,7 +2694,6 @@ message HealthCheckResponse {
                 const after = defaultValueList[isWebsocket ? "websocket-upgrade" : "http"].accepted_statuscodes;
                 const codes = this.monitor.accepted_statuscodes;
 
-                // Edit and Clone have no codes until the saved monitor arrives and replaces the whole form.
                 if (codes?.length === 1 && codes[0] === before[0]) {
                     this.monitor.accepted_statuscodes = [...after];
                 }
@@ -2707,7 +2744,8 @@ message HealthCheckResponse {
                 }
 
                 Object.assign(this.monitor.notificationIDList, this.defaultNotificationIDList());
-            } else if (this.isEdit || this.isClone) {
+            } else if ((this.isEdit || this.isClone) && this.monitorListReceived) {
+                // Before the list, its watcher asks.
                 this.$root.getSocket().emit("getMonitor", this.$route.params.id, (res) => {
                     if (generation !== this.requestGeneration) {
                         return;
@@ -2716,7 +2754,6 @@ message HealthCheckResponse {
                         if (this.isClone) {
                             // Reset push token for cloned monitors
                             if (res.monitor.type === "push") {
-                                // Not left to the type watcher, which does not run when Push was already chosen.
                                 res.monitor.pushToken = genSecret(pushTokenLength);
                             }
                         }
@@ -2779,9 +2816,11 @@ message HealthCheckResponse {
                                 this.monitor.timeout = ~~(this.monitor.interval * 8) / 10;
                             }
                         }
+                        this.loadedPath = this.$route.fullPath;
                     } else {
                         this.loadError = res.msgi18n ? this.$t(res.msg) : res.msg;
-                        // Save may have asked about the interval while the answer was on its way.
+                        this.loadedPath = null;
+                        // Save may have asked about the interval while the reload after an earlier save was running.
                         const refs = /** @type {{ confirmLowIntervalValue: { hide: () => void } }} */ (this.$refs);
                         refs.confirmLowIntervalValue.hide();
                     }

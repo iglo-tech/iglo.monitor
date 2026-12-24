@@ -10,6 +10,11 @@ const baselineOverrides = process.env.IGLO_LINT_NO_BASELINE
     ? []
     : Object.entries(baseline).map(([rule, { files }]) => ({ files, rules: { [rule]: "off" as const } }));
 
+const packageRoots = ["effect", "@effect/platform-bun"].map((name) => ({
+    name,
+    message: "Import the module by its path, such as effect/Effect. See docs/effect.md.",
+}));
+
 const backendRoots = ["src/server", "src/db"];
 
 // The rewritten files and directories are the ones the typecheck ratchet holds to strict (docs/typecheck.md). The
@@ -41,15 +46,7 @@ export default defineConfig({
         "typescript/no-unnecessary-type-assertion": "off",
         // Namespace imports by path keep the executable small; the package roots load everything (docs/effect.md).
         "import/no-namespace": ["error", { ignore: ["effect/**", "@effect/**"] }],
-        "no-restricted-imports": [
-            "error",
-            {
-                paths: ["effect", "@effect/platform-bun"].map((name) => ({
-                    name,
-                    message: "Import the module by its path, such as effect/Effect. See docs/effect.md.",
-                })),
-            },
-        ],
+        "no-restricted-imports": ["error", { paths: packageRoots }],
         // There is no React here; the rule reads Vue composables (useX) as React hooks.
         "react/rules-of-hooks": "off",
         "iglo/no-reexport": "error",
@@ -81,6 +78,29 @@ export default defineConfig({
         // The one reader of NODE_ENV, which must stay a literal for the build, and the defaults that child processes
         // inherit. Everything else is in the config service.
         { files: ["src/server/runtime-flags.ts"], rules: { "iglo/no-process-env": "off" } },
+        // The text of these errors is shown as it is. `failWith` accepts only a text that is written in the code.
+        {
+            files: ["src/server/notifications/providers/**"],
+            rules: {
+                "no-restricted-imports": [
+                    "error",
+                    {
+                        paths: [
+                            ...packageRoots,
+                            {
+                                name: "@/server/notification-error",
+                                message: "Fail with `failWith`. See docs/effect.md.",
+                            },
+                            {
+                                name: "@/server/notifications/delivery-failed",
+                                importNames: ["DeliveryFailed"],
+                                message: "Fail with `failWith`. See docs/effect.md.",
+                            },
+                        ],
+                    },
+                ],
+            },
+        },
         ...baselineOverrides,
     ],
 });

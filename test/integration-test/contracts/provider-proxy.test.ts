@@ -24,8 +24,7 @@ async function sentDirectly(server: ContractServer, client: Client, names: Array
         expect(await client.request("testNotification", notificationOf(name, config))).toMatchObject({ ok: true });
         const counts = [notificationProxy.requests.length, server.outbound.requests.length];
         // No provider sends some of its requests through one proxy and some through the other.
-        // Bug #436: SMSEagle sends nothing with settings from an older version.
-        expect([name, counts.filter((count) => count > 0).length]).toEqual([name, name === "SMSEagle/old" ? 0 : 1]);
+        expect([name, counts.filter((count) => count > 0).length]).toEqual([name, 1]);
         if (counts[1] > 0) {
             direct.push(name);
         }
