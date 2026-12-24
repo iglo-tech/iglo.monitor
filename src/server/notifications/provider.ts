@@ -24,6 +24,14 @@ export const textSetting = Schema.optional(Schema.NullOr(Schema.String));
 /** Fails because of a stored value that can never work. The text does not repeat the value. */
 export const failWrongType = () => failWith("A setting of the notification has the wrong type");
 
+/** A template of the owner, without the whitespace around it. It is empty if there is none. */
+export const templateSetting = (value: unknown) => {
+    if (typeof value === "string") {
+        return Effect.succeed(value.trim());
+    }
+    return value === undefined || value === null ? Effect.succeed("") : failWrongType();
+};
+
 /** `settings` has to accept every stored value that can be delivered, also those of old versions. */
 export function defineProvider<A, I>(
     type: string,

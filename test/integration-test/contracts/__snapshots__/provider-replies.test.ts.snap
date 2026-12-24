@@ -2658,27 +2658,27 @@ exports[`the reply to a test message PushByTechulus/not-urgent 1`] = `
 exports[`the reply to a test message PushDeer 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PushDeer did not confirm the message",
     "ok": false,
   },
   "an empty body": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PushDeer did not confirm the message",
     "ok": false,
   },
   "an empty list": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PushDeer did not confirm the message",
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PushDeer did not confirm the message",
     "ok": false,
   },
   "an empty text": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PushDeer did not confirm the message",
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PushDeer did not confirm the message",
     "ok": false,
   },
   "delivered": {
@@ -2690,7 +2690,7 @@ exports[`the reply to a test message PushDeer 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PushDeer did not confirm the message",
     "ok": false,
   },
   "refused": {
@@ -2703,27 +2703,27 @@ exports[`the reply to a test message PushDeer 1`] = `
 exports[`the reply to a test message PushDeer/minimal 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PushDeer did not confirm the message",
     "ok": false,
   },
   "an empty body": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PushDeer did not confirm the message",
     "ok": false,
   },
   "an empty list": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PushDeer did not confirm the message",
     "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PushDeer did not confirm the message",
     "ok": false,
   },
   "an empty text": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PushDeer did not confirm the message",
     "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PushDeer did not confirm the message",
     "ok": false,
   },
   "delivered": {
@@ -2735,7 +2735,7 @@ exports[`the reply to a test message PushDeer/minimal 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "<unclear error of the engine>",
+    "msg": "PushDeer did not confirm the message",
     "ok": false,
   },
   "refused": {
