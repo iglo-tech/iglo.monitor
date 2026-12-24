@@ -466,6 +466,8 @@ class Maintenance extends SQLiteModel {
             return false;
         }
         const generation = this.modelMeta.generation;
+        let timezone = await this.getTimezone(server);
+        this.modelMeta.timezone = timezone;
 
         const scheduleError = this.getScheduleError();
         if (scheduleError) {
@@ -477,7 +479,7 @@ class Maintenance extends SQLiteModel {
             return false;
         }
 
-        if (this.end_date && dayjs().isAfter(dayjs.tz(this.end_date, await this.getTimezone(server)))) {
+        if (this.end_date && dayjs().isAfter(dayjs.tz(this.end_date, timezone))) {
             return false;
         }
 
@@ -488,6 +490,8 @@ class Maintenance extends SQLiteModel {
             await this.generateCron();
             if (!this.timezone) {
                 this.timezone = "UTC";
+                timezone = this.timezone;
+                this.modelMeta.timezone = timezone;
             }
             if (this.cron && !recovery) {
                 await store.saveModel(this);
@@ -497,7 +501,6 @@ class Maintenance extends SQLiteModel {
         if (this.strategy === "manual") {
             // Do nothing, because it is controlled by the user
         } else if (this.strategy === "single") {
-            const timezone = await this.getTimezone(server);
             const now = dayjs();
             const start = dayjs.tz(this.start_date, timezone);
             const end = dayjs.tz(this.end_date, timezone);
@@ -581,7 +584,6 @@ class Maintenance extends SQLiteModel {
 
                 // Create Cron
                 if (this.strategy === "recurring-interval") {
-                    const timezone = await this.getTimezone(server);
                     const { start } = await this.getDateRange(server);
                     // Croner only looks for runs after startAt, so a window that opens with the range needs an earlier one.
                     const startAt = start?.subtract(1, "millisecond").toISOString();
@@ -607,7 +609,7 @@ class Maintenance extends SQLiteModel {
                     this.modelMeta.job = new Cron(
                         this.cron,
                         {
-                            timezone: await this.getTimezone(server),
+                            timezone,
                             // Stored patterns such as "5/15 * * * *" were valid before Croner 10.
                             sloppyRanges: true,
                         },
@@ -619,7 +621,11 @@ class Maintenance extends SQLiteModel {
                 let runningTimeslot = await this.getRunningTimeslot(server);
 
                 if (runningTimeslot) {
-                    let duration = dayjs(runningTimeslot.endDate).diff(dayjs(), "second") * 1000;
+                    const duration = dayjs(runningTimeslot.endDate).diff(dayjs());
+                    // It ended during the checks. Without a duration it would start for its full length.
+                    if (duration <= 0) {
+                        return false;
+                    }
                     log.debug("maintenance", "Maintenance id: " + this.id + " Remaining duration: " + duration + "ms");
                     return Boolean(await startEvent(duration, !recovery, !recovery, runningTimeslot.startDate));
                 }
@@ -667,11 +673,16 @@ class Maintenance extends SQLiteModel {
                 end = dayjs(timeslot.endDate);
             }
         } else {
-            start = dayjs(this.modelMeta.job.nextRun(current.add(-this.duration, "second").toDate()));
+            // Windows can overlap. All are equally long, so the one that started last also ends last.
+            const [lastRun] = this.modelMeta.job.previousRuns(1, current.add(1, "millisecond").toDate());
+            if (!lastRun) {
+                return null;
+            }
+            start = dayjs(lastRun);
             end = start.add(this.duration, "second");
         }
 
-        if (!current.isAfter(start) || !current.isBefore(end) || !(await this.isWindowDue(server, start))) {
+        if (current.isBefore(start) || !current.isBefore(end) || !(await this.isWindowDue(server, start))) {
             return null;
         }
         const range = await this.getDateRange(server);
