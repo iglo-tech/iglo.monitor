@@ -118,6 +118,22 @@ test.each(requests)("%s stores nothing if a notification is deleted after the ch
     begin.mockRestore();
 });
 
+test.each(requests)("%s judges the Docker host as it is when the monitor is stored", async (event, monitor) => {
+    const { store } = handlers;
+    await store.exec(
+        `INSERT INTO docker_host (id, user_id, name, docker_type, docker_daemon)
+         VALUES (1, ${admin.id}, 'd', 'tcp', 'https://127.0.0.1:9')`
+    );
+    const begin = spyOn(store, "begin").mockImplementationOnce(async () => {
+        await store.exec("UPDATE docker_host SET docker_daemon = 'http://127.0.0.1:9'");
+        return await store.begin();
+    });
+    const docker = { ...monitor, type: "docker", docker_host: 1, docker_container: "web", ignoreTls: true };
+    expect(await client.request(event, docker)).toMatchObject({ ok: true });
+    begin.mockRestore();
+    expect(await store.getAll("SELECT ignore_tls FROM monitor WHERE type = 'docker'")).toEqual([{ ignore_tls: 0 }]);
+});
+
 test.each(requests)("%s stores nothing while another program uses the database", async (event, monitor) => {
     const { store } = handlers;
     const file = String((await store.getRow("PRAGMA database_list"))?.file);

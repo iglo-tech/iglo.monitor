@@ -435,6 +435,18 @@ describe("monitor lifecycle", () => {
         expect(countMonitors()).toEqual(before);
     });
 
+    test("a missing or deleted monitor is not found", async () => {
+        const id = await add({ name: "gone" });
+        expect(await client.request("deleteMonitor", id, false)).toEqual(deleted);
+        for (const missing of [id, 999_999]) {
+            expect(await client.request("getMonitor", missing)).toEqual({
+                ok: false,
+                msg: "monitorNotFound",
+                msgi18n: true,
+            });
+        }
+    });
+
     test("a monitor is not stored if its notification is gone", async () => {
         const name = "Partial";
         expect(
@@ -442,6 +454,48 @@ describe("monitor lifecycle", () => {
         ).toEqual({ ok: false, msg: "notification not found" });
         expect(server.query("SELECT name FROM monitor WHERE name = ?", name)).toEqual([]);
     });
+});
+
+const docker = (values: Fields) =>
+    monitorPayload({ type: "docker", docker_container: "web", active: false, ...values });
+
+async function saveHost(dockerType: string, dockerDaemon: string, id: number | null) {
+    return number(record(await client.request("addDockerHost", { name: "Host", dockerType, dockerDaemon }, id)).id);
+}
+
+test("a Docker monitor ignores TLS errors only if its host used TLS when the monitor was saved", async () => {
+    const plain = await add(docker({ docker_host: null, ignoreTls: true }));
+    expect(await get(plain)).toMatchObject({ ignoreTls: false });
+
+    for (const [type, address, isKept] of [
+        ["tcp", "https://docker.test:2376", true],
+        ["tcp", " https://docker.test:2376", true],
+        ["tcp", "HTTPS://docker.test:2376", true],
+        ["tcp", "ht\ttps://docker.test:2376", true],
+        ["tcp", "https://docker.test:70000", false],
+        ["tcp", "http://docker.test:2375", false],
+        ["tcp", "tcp://docker.test:2375", false],
+        ["socket", "/var/run/docker.sock", false],
+        ["socket", "https://docker.test:2376", false],
+    ] as const) {
+        const host = await saveHost(type, address, null);
+        const values = docker({ docker_host: host, ignoreTls: true });
+        const id = await add(values);
+        expect(await client.request("editMonitor", { ...values, id: plain })).toMatchObject({ ok: true });
+        await saveHost("tcp", "https://docker.test:2376", host);
+        for (const monitor of [id, plain]) {
+            expect([type, address, (await get(monitor)).ignoreTls]).toEqual([type, address, isKept]);
+        }
+
+        expect(await client.request("editMonitor", { ...values, id: plain, ignoreTls: "false" })).toEqual({
+            ok: false,
+            msg: "ignoreTls must be true or false",
+        });
+        expect(await client.request("editMonitor", { ...values, id: plain, ignoreTls: false })).toMatchObject({
+            ok: true,
+        });
+        expect(await get(plain)).toMatchObject({ ignoreTls: false });
+    }
 });
 
 test("tags can be created, changed, put on a monitor and removed", async () => {

@@ -94,7 +94,8 @@ export async function createSocketHandlers() {
 
     const settings = new Settings(store);
     const jwtSecret = "test-secret";
-    const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));
+    const dataPaths = dataPathsIn(directory);
+    const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPaths);
     const realtime = new BunRealtimeAdapter(server, settings);
     const io: Adapter = realtime;
     Object.assign(server, { io, jwtSecret });
@@ -176,6 +177,7 @@ export async function createSocketHandlers() {
         server,
         realtime,
         heartbeatData,
+        dataPaths,
         connect,
         async dispose() {
             settings.stopCacheCleaner();

@@ -418,7 +418,7 @@ const migrateStatusPageAnalytics = Effect.gen(function* () {
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
 const isLineNotify = Effect.fnUntraced(function* ({ name, config }: typeof NotificationRow.Type) {
-    const parsed = yield* Effect.orElseSucceed(decodeJson(config), () => null);
+    const parsed: unknown = yield* Effect.orElseSucceed(decodeJson(config), () => null);
     if (Predicate.isObject(parsed)) {
         const type = "type" in parsed && typeof parsed.type === "string" ? parsed.type.toLowerCase().trim() : "";
         if (

@@ -31,6 +31,8 @@ export const useAppStore = defineStore("app", {
         allowLoginDialog: false,
         loggedIn: false,
         monitorList: {},
+        /** A monitor that is missing from `monitorList` is unknown until then. */
+        monitorListReceived: false,
         monitorTypeList: {},
         maintenanceList: {},
         apiKeyList: {},
@@ -285,6 +287,7 @@ export const useAppStore = defineStore("app", {
             this.socket.token = null;
             this.loggedIn = false;
             this.username = null;
+            this.monitorListReceived = false;
             this.notificationListIsCurrent = false;
             this.clearData();
         },

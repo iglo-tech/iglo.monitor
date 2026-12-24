@@ -15,6 +15,7 @@ import type { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle
 import type { Settings } from "@/server/settings";
 import type { StoredModel } from "@/server/sqlite-model";
 import type { SQLiteStore, StoreTransaction } from "@/server/sqlite-store";
+import { usesDockerTls } from "@/util/docker-url";
 
 type MonitorSocket = {
     userID: number | null;
@@ -165,6 +166,19 @@ async function checkReferences(
     }
 }
 
+/** A choice that the form hides, because the Docker host has no TLS, must not count once the host gets TLS. */
+async function clearUnusedIgnoreTls(transaction: StoreTransaction, model: StoredModel<Monitor>) {
+    if (model.type !== "docker") {
+        return;
+    }
+    const host = await transaction.getRow("SELECT docker_type, docker_daemon FROM docker_host WHERE id = ?", [
+        model.docker_host ?? null,
+    ]);
+    if (host === null || !usesDockerTls(String(host.docker_type), String(host.docker_daemon))) {
+        model.ignoreTls = false;
+    }
+}
+
 /** Old databases may link a monitor to a deleted notification. Such a monitor can still be saved. */
 async function hasDeadLink(store: Reader, monitorID: number | null, notificationID: number) {
     const link = await store.getCell(
@@ -300,6 +314,7 @@ export function monitorSocketHandler(
             await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
                 // Again, because something may be gone since the first check.
                 await checkReferences(transaction, { ...monitor, notificationIDList }, userID, null);
+                await clearUnusedIgnoreTls(transaction, model);
                 await transaction.saveModel(model);
                 await updateMonitorNotification(transaction, model.id, notificationIDList);
             });
@@ -480,6 +495,7 @@ export function monitorSocketHandler(
                 await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
                     // Again, because something may be gone since the first check.
                     await checkReferences(transaction, monitor, userID, monitorID);
+                    await clearUnusedIgnoreTls(transaction, model);
                     await transaction.saveModel(model);
                     if (removeGroupChildren) {
                         await Monitor.unlinkAllChildren(transaction, monitorID);
@@ -537,7 +553,12 @@ export function monitorSocketHandler(
             let monitor = (await store.findOne("monitor", " id = ? AND user_id = ? ", [
                 monitorID,
                 socket.userID,
-            ])) as StoredModel<Monitor>;
+            ])) as StoredModel<Monitor> | null;
+            // The same answer for a monitor of another account, which the account must not learn about.
+            if (!monitor) {
+                callback({ ok: false, msg: "monitorNotFound", msgi18n: true });
+                return;
+            }
             const monitorData = [{ id: monitor.id, active: monitor.active, name: monitor.name }];
             const preloadData = await Monitor.preparePreloadData(store, monitorData, server);
             callback({
