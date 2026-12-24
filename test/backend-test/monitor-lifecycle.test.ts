@@ -1654,6 +1654,8 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                             ...paused,
                             url: `${targetUrl}/first`,
                             screenshot_delay: 100,
+                            // The next check must not start before the delete, which would close Chromium with it.
+                            interval: 3600,
                         })
                     ).ok
                 ).toBe(true);
