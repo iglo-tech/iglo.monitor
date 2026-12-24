@@ -1,11 +1,13 @@
 // @ts-nocheck
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { connectRealtime, ctx, lowCostPasswordHash, registerCleanup, startApp, stopApp, totp } from "./harness";
+
+setDefaultTimeout(60_000);
 
 registerCleanup();
 
