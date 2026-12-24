@@ -55,7 +55,14 @@ class IgloMonitorServer {
      */
     jwtSecret = null;
 
-    constructor(store, settings, config: AppConfigValues, dataPaths: DataPaths) {
+    constructor(
+        store,
+        settings,
+        config: AppConfigValues,
+        dataPaths: DataPaths,
+        recordError: (error: unknown) => void = () => {}
+    ) {
+        this.recordError = recordError;
         this.store = store;
         this.settings = settings;
         this.config = config;

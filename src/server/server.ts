@@ -42,10 +42,10 @@ import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handle
 import { authSocketHandler, clearTwoFAState } from "@/server/socket-handlers/auth-socket-handler";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
-import { writeErrorLog } from "@/server/error-log";
 import { makeAppRuntime } from "@/server/app-runtime";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
+import { makeRecordError } from "@/server/services/error-log";
 import { errorMessage } from "@/server/services/error-message";
 import { runApp } from "@/server/app-lifecycle";
 
@@ -78,8 +78,14 @@ const heartbeatData = new HeartbeatDataPlane(store);
 const appRuntime = makeAppRuntime(args, { store, settings, heartbeatData });
 const phases = Promise.withResolvers();
 runApp(appRuntime, phases.promise);
-const { config, dataPaths } = await appRuntime
-    .runPromise(Effect.all({ config: AppConfig, dataPaths: DataDirectory.useSync(({ paths }) => paths) }))
+const { config, dataPaths, recordError } = await appRuntime
+    .runPromise(
+        Effect.all({
+            config: AppConfig,
+            dataPaths: DataDirectory.useSync(({ paths }) => paths),
+            recordError: makeRecordError,
+        })
+    )
     // `runApp` reports the failure and ends the process.
     .catch(() => new Promise(() => {}));
 
@@ -101,7 +107,7 @@ log.info("server", "Loading modules");
 log.debug("server", "Importing 2FA Modules");
 
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const server = new IgloMonitorServer(store, settings, config, dataPaths);
+const server = new IgloMonitorServer(store, settings, config, dataPaths, recordError);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const databaseMaintenance = new DatabaseMaintenanceCoordinator(appRuntime);
 const versionChecker = createVersionChecker(settings, config.pretendUpdateExists);
@@ -453,7 +459,7 @@ async function shutdownFunction() {
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 let unexpectedErrorHandler = (error, promise) => {
     console.trace(error);
-    writeErrorLog(dataPaths.dataDir, error, false);
+    recordError(error);
     console.error("If you keep encountering errors, please report to https://github.com/iglo-tech/iglo.monitor/issues");
 };
 process.addListener("unhandledRejection", unexpectedErrorHandler);

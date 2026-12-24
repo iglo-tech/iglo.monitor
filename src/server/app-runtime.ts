@@ -5,6 +5,7 @@ import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { DataRetention } from "@/server/jobs/clear-old-data";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
+import { ErrorLog } from "@/server/services/error-log";
 import { HeartbeatCache } from "@/server/services/heartbeat-cache";
 import { layerLogging } from "@/server/services/logging";
 import { SettingsStore } from "@/server/services/settings-store";
@@ -30,7 +31,7 @@ export function makeAppRuntime(args: Arguments, { store, settings, heartbeatData
     return ManagedRuntime.make(
         Layer.mergeAll(
             DataRetention.layer.pipe(Layer.provide(interop)),
-            DataDirectory.layer,
+            ErrorLog.layer.pipe(Layer.provideMerge(DataDirectory.layer)),
             DatabaseMaintenance.layer
         ).pipe(Layer.provideMerge(AppConfig.layerFromArgs(args)), Layer.provideMerge(layerLogging))
     );

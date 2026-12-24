@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 import type { AppConfigValues, OptionValue } from "@/server/services/app-config";
 import { errorMessage } from "@/server/services/error-message";
 
-class ListenerTlsError extends Schema.TaggedError<ListenerTlsError>()("ListenerTlsError", {
+export class ListenerTlsError extends Schema.TaggedError<ListenerTlsError>()("ListenerTlsError", {
     message: Schema.String,
     cause: Schema.optional(Schema.Defect()),
 }) {}

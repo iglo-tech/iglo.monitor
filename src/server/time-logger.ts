@@ -1,12 +1,11 @@
-import dayjs from "dayjs";
-import { isDev } from "@/server/runtime-flags";
+import { logSettings } from "@/server/logger";
 
 export class TimeLogger {
-    startTime = dayjs().valueOf();
+    readonly #startTime = Date.now();
 
     print(name: string) {
-        if (isDev && process.env.TIMELOGGER === "1") {
-            console.log(name + ": " + (dayjs().valueOf() - this.startTime) + "ms");
+        if (logSettings.printTimings) {
+            console.log(`${name}: ${Date.now() - this.#startTime}ms`);
         }
     }
 }
