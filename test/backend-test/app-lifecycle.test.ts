@@ -61,6 +61,38 @@ describe.each(["starting", "listening"])("a signal while %s", (phase) => {
     );
 });
 
+describe("a signal while a failed start is cleaned up", () => {
+    test.concurrent.each(["SIGTERM", "SIGINT"] as const)(
+        "%s lets the cleanup finish and exits with 1",
+        async (signal) => {
+            const { code, text } = await run("failed", "slow", [["disposing", signal]]);
+
+            expect(code).toBe(1);
+            expect(text).toContain(`Called signal: ${signal}`);
+            expect(text).toContain("disposed");
+        },
+        20_000
+    );
+
+    test.concurrent.each([
+        ["SIGTERM", "SIGINT", 130],
+        ["SIGINT", "SIGTERM", 143],
+        ["SIGTERM", "SIGTERM", 143],
+    ] as const)(
+        "%s and then %s exits at once with %p",
+        async (first, second, expected) => {
+            const { code, text } = await run("failed", "slow", [
+                ["disposing", first],
+                [`Called signal: ${first}`, second],
+            ]);
+
+            expect(code).toBe(expected);
+            expect(text).not.toContain("disposed");
+        },
+        20_000
+    );
+});
+
 /** Runs the lifecycle in its own process, because it owns the signal handlers and the exit code. */
 async function runLifecycle(
     phases: Partial<Record<"start" | "afterStart" | "stop" | "layer", string>>,
