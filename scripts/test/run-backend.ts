@@ -19,6 +19,7 @@ const runners = new Set(["bun:test", "@playwright/test"]);
 const helpers = new Set([
     "config/playwright.config.ts",
     "test/backend-test/socket-handler-harness.ts",
+    "test/e2e/tag-helpers.ts",
     "test/e2e/util-test.ts",
     "test/integration-test/auth-security/harness.ts",
     "test/integration-test/maintenance/harness.ts",
