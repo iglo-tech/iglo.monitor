@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import * as Effect from "effect/Effect";
 import { Liquid } from "liquidjs";
 import { DOWN, UP } from "@/constants";
@@ -80,6 +81,13 @@ export function targetOf({ type, hostname, port, url }: MonitorDetails) {
         return port ? `${hostname}:${port}` : hostname;
     }
     return hostname ?? url;
+}
+
+/** What an incident of a service is for: a monitor, or a message without one, so that another message gets its own. */
+export function incidentIdOf({ text, monitor }: Message) {
+    const id = `iglo.monitor/${monitor ? monitor.id : text}`;
+    // PagerDuty takes 255 characters, and Splunk On-Call 512.
+    return id.length <= 255 ? id : `iglo.monitor/${createHash("sha256").update(text).digest("hex")}`;
 }
 
 /** A title for a service that shows the text of the message below it. */

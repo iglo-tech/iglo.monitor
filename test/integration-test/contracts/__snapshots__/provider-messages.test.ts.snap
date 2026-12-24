@@ -3900,8 +3900,8 @@ exports[`the requests for a certificate and a domain that expire Splunk: certifi
 [
   {
     "body": {
-      "entity_display_name": "iglo.monitor Alert: undefined",
-      "entity_id": "iglo.monitor/undefined",
+      "entity_display_name": "iglo.monitor Alert: [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+      "entity_id": "iglo.monitor/[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
       "message_type": "CRITICAL",
       "routing_key": "key",
       "state_message": "[iglo.monitor Alert] [iglo.monitor Test Button] [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
@@ -3920,8 +3920,8 @@ exports[`the requests for a certificate and a domain that expire Splunk: domain 
 [
   {
     "body": {
-      "entity_display_name": "iglo.monitor Alert: undefined",
-      "entity_id": "iglo.monitor/undefined",
+      "entity_display_name": "iglo.monitor Alert: Domain name example.com will expire in 5 days",
+      "entity_id": "iglo.monitor/Domain name example.com will expire in 5 days",
       "message_type": "CRITICAL",
       "routing_key": "key",
       "state_message": "[iglo.monitor Alert] [iglo.monitor Test Button] Domain name example.com will expire in 5 days",
@@ -3940,8 +3940,8 @@ exports[`the requests for a certificate and a domain that expire Splunk/minimal:
 [
   {
     "body": {
-      "entity_display_name": "iglo.monitor Alert: undefined",
-      "entity_id": "iglo.monitor/undefined",
+      "entity_display_name": "iglo.monitor Alert: [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+      "entity_id": "iglo.monitor/[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
       "state_message": "[iglo.monitor Alert] [iglo.monitor Test Button] [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
     },
     "headers": {
@@ -3958,8 +3958,8 @@ exports[`the requests for a certificate and a domain that expire Splunk/minimal:
 [
   {
     "body": {
-      "entity_display_name": "iglo.monitor Alert: undefined",
-      "entity_id": "iglo.monitor/undefined",
+      "entity_display_name": "iglo.monitor Alert: Domain name example.com will expire in 5 days",
+      "entity_id": "iglo.monitor/Domain name example.com will expire in 5 days",
       "state_message": "[iglo.monitor Alert] [iglo.monitor Test Button] Domain name example.com will expire in 5 days",
     },
     "headers": {
@@ -3976,8 +3976,8 @@ exports[`the requests for a certificate and a domain that expire Splunk/unresolv
 [
   {
     "body": {
-      "entity_display_name": "iglo.monitor Alert: undefined",
-      "entity_id": "iglo.monitor/undefined",
+      "entity_display_name": "iglo.monitor Alert: [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+      "entity_id": "iglo.monitor/[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
       "message_type": "WARNING",
       "state_message": "[iglo.monitor Alert] [iglo.monitor Test Button] [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
     },
@@ -3995,8 +3995,8 @@ exports[`the requests for a certificate and a domain that expire Splunk/unresolv
 [
   {
     "body": {
-      "entity_display_name": "iglo.monitor Alert: undefined",
-      "entity_id": "iglo.monitor/undefined",
+      "entity_display_name": "iglo.monitor Alert: Domain name example.com will expire in 5 days",
+      "entity_id": "iglo.monitor/Domain name example.com will expire in 5 days",
       "message_type": "WARNING",
       "state_message": "[iglo.monitor Alert] [iglo.monitor Test Button] Domain name example.com will expire in 5 days",
     },
@@ -24097,8 +24097,8 @@ exports[`the requests without an address of the server Splunk: certificate 1`] =
 [
   {
     "body": {
-      "entity_display_name": "iglo.monitor Alert: undefined",
-      "entity_id": "iglo.monitor/undefined",
+      "entity_display_name": "iglo.monitor Alert: [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+      "entity_id": "iglo.monitor/[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
       "message_type": "CRITICAL",
       "routing_key": "key",
       "state_message": "[iglo.monitor Alert] [iglo.monitor Test Button] [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
@@ -24117,8 +24117,8 @@ exports[`the requests without an address of the server Splunk: domain 1`] = `
 [
   {
     "body": {
-      "entity_display_name": "iglo.monitor Alert: undefined",
-      "entity_id": "iglo.monitor/undefined",
+      "entity_display_name": "iglo.monitor Alert: Domain name example.com will expire in 5 days",
+      "entity_id": "iglo.monitor/Domain name example.com will expire in 5 days",
       "message_type": "CRITICAL",
       "routing_key": "key",
       "state_message": "[iglo.monitor Alert] [iglo.monitor Test Button] Domain name example.com will expire in 5 days",

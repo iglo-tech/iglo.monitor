@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { UP } from "@/constants";
 import { failWith } from "@/server/notifications/delivery-failed";
-import { linkTo, targetOf } from "@/server/notifications/message";
+import { incidentIdOf, linkTo, targetOf } from "@/server/notifications/message";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { anySetting, answerOf, defineProvider } from "@/server/notifications/provider";
 
@@ -18,7 +18,8 @@ const isRefused = Schema.is(Schema.Struct({ result: Schema.Literal("failure") })
 export default defineProvider(
     "Splunk",
     Settings,
-    Effect.fnUntraced(function* (settings, { text, monitor, heartbeat }) {
+    Effect.fnUntraced(function* (settings, message) {
+        const { text, monitor, heartbeat } = message;
         const http = yield* OutgoingHttp;
         const isUp = heartbeat?.status === UP;
         if (isUp && settings.splunkAutoResolve === "0") {
@@ -32,9 +33,10 @@ export default defineProvider(
             {
                 message_type: isUp ? settings.splunkAutoResolve : settings.splunkSeverity,
                 state_message: `[${title}] [${target}] ${heartbeat ? heartbeat.msg : text}`,
-                entity_display_name: `iglo.monitor Alert: ${monitor?.name}`,
+                // The service takes 1024 characters. The message above has the whole text.
+                entity_display_name: `iglo.monitor Alert: ${monitor ? monitor.name : text}`.slice(0, 1024),
                 routing_key: settings.pagerdutyIntegrationKey,
-                entity_id: `iglo.monitor/${monitor?.id}`,
+                entity_id: incidentIdOf(message),
                 // An annotation with a URL and the title "Monitor".
                 ...(link !== undefined && { "vo_annotate.u.Monitor": link }),
             },
