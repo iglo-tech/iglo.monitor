@@ -1,9 +1,10 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { UP } from "@/constants";
+import { failWith } from "@/server/notifications/delivery-failed";
 import { targetOf } from "@/server/notifications/message";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
-import { anySetting, defineProvider } from "@/server/notifications/provider";
+import { anySetting, answerOf, defineProvider } from "@/server/notifications/provider";
 
 const Settings = Schema.Struct({
     splunkRestURL: anySetting,
@@ -11,6 +12,8 @@ const Settings = Schema.Struct({
     splunkAutoResolve: anySetting,
     pagerdutyIntegrationKey: anySetting,
 });
+
+const isRefused = Schema.is(Schema.Struct({ result: Schema.Literal("failure") }));
 
 export default defineProvider(
     "Splunk",
@@ -23,7 +26,7 @@ export default defineProvider(
         }
         const title = heartbeat ? `iglo.monitor Monitor ${isUp ? "✅ Up" : "🔴 Down"}` : "iglo.monitor Alert";
         const target = monitor ? targetOf(monitor) : "iglo.monitor Test Button";
-        const { statusText } = yield* http.post(
+        const response = yield* http.post(
             settings.splunkRestURL,
             {
                 message_type: isUp ? settings.splunkAutoResolve : settings.splunkSeverity,
@@ -34,6 +37,10 @@ export default defineProvider(
             },
             { headers: { "Content-Type": "application/json" } }
         );
-        return `Splunk notification succeed: ${statusText}`;
+        const answer = answerOf(response);
+        if (isRefused(answer)) {
+            return yield* failWith("Splunk On-Call did not accept the message", answer);
+        }
+        return `Splunk notification succeed: ${response.statusText}`;
     })
 );

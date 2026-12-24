@@ -10813,3 +10813,10 @@ exports[`the reply after a failure that the provider recognizes PushByTechulus 4
   "ok": true,
 }
 `;
+
+exports[`the reply after a failure that the provider recognizes Splunk/minimal 41 1`] = `
+{
+  "msg": "Splunk On-Call did not accept the message: Missing fields: message_type",
+  "ok": false,
+}
+`;
