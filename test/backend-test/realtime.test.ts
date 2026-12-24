@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import { makeRealtime } from "@/../test/realtime";
 import { ListenerError } from "@/server/bun-websocket-server";
@@ -288,6 +290,17 @@ describe("the log of an event that fails", () => {
         );
     });
 
+    test("leaves out a very long line of the stack", async () => {
+        const [log] = await logsOf(() => {
+            const place = "(/app/src/server/server.ts:1:2)";
+            const stack = `Error: Refused\n    at ${"x".repeat(500)} ${place}\n    at start ${place.replace("1:2", "3:4")}`;
+            throw Object.assign(new Error("Refused"), { stack });
+        });
+        expect(log).toBe(
+            "socket error The event fail failed: Error, its text is hidden.\n    at src/server/server.ts:3:4"
+        );
+    });
+
     test("leaves out a thrown value that is no error", async () => {
         const logs = await logsOf(({ password }) => {
             throw password;
@@ -319,6 +332,20 @@ test("unexpected failures of socket events are logged, also in error.log", async
     const line = realtime.logs[0]?.replace("socket error ", "");
     expect(fs.readFileSync(path.join(directory, "error.log"), "utf8")).toMatch(/^\[[\d :-]+\] A message failed/);
     expect(fs.readFileSync(path.join(directory, "error.log"), "utf8")).toEndWith(`] ${line}\n`);
+});
+
+test("an event that is interrupted waits for its listener", async () => {
+    const realtime = await start();
+    const { order, release } = holdListeners(realtime, ["one"]);
+    const { socket } = await connect(realtime);
+    const running = Effect.runFork(socket.dispatch("one", []));
+    await Bun.sleep(5);
+    const interrupted = Effect.runPromise(Fiber.interrupt(running)).then(() => order.push("interrupted"));
+    await Bun.sleep(5);
+    expect(order).toEqual(["one starts"]);
+    release("one");
+    await interrupted;
+    expect(order).toEqual(["one starts", "one ends", "interrupted"]);
 });
 
 describe("the database gate", () => {
