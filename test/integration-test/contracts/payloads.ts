@@ -1,3 +1,4 @@
+import { expect } from "bun:test";
 import type { Fields } from "./harness";
 
 /** What the Add Monitor form sends for the fields that every monitor type has. */
@@ -162,4 +163,18 @@ export const manualMaintenance = {
     daysOfMonth: [],
     durationMinutes: 60,
     cron: "0 10 * * *",
+};
+
+interface ErrorFrame {
+    type: "error";
+    message: unknown;
+}
+
+/**
+ * The answer to an event whose listener fails, or whose message has no ID. The text is that of the engine, with a part
+ * of the source code. Issue #114 replaces it with a fixed text.
+ */
+export const listenerFailed: ErrorFrame = {
+    type: "error",
+    message: expect.stringContaining("not a function"),
 };
