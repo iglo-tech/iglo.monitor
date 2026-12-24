@@ -595,10 +595,31 @@ describe("heartbeat data plane", () => {
             chartResponse = response;
         });
         expect(chartResponse.ok).toBe(true);
-        await handlers.getMonitorChartData({ toString: null, valueOf: null }, 24, (response) => {
+        const uptime = spyOn(data.uptime, "get");
+        const query = spyOn(store, "getAll");
+        for (const [id, period, msg] of [
+            [{ toString: null, valueOf: null }, 24, "Invalid arguments."],
+            [[1], 24, "Invalid arguments."],
+            [1, {}, "Invalid arguments."],
+            [1, null, "Invalid period."],
+        ]) {
+            await handlers.getMonitorChartData(id, period, (response) => {
+                chartResponse = response;
+            });
+            expect(chartResponse).toEqual({ ok: false, msg });
+        }
+        expect(query).not.toHaveBeenCalled();
+        await handlers.getMonitorChartData(null, 24, (response) => {
             chartResponse = response;
         });
-        expect(chartResponse).toEqual({ ok: false, msg: "No default value" });
+        expect(chartResponse).toEqual({ ok: false, msg: "You do not own this monitor." });
+        expect(uptime).not.toHaveBeenCalled();
+        await handlers.getMonitorChartData("1", "24", (response) => {
+            chartResponse = response;
+        });
+        expect(chartResponse.ok).toBe(true);
+        query.mockRestore();
+        uptime.mockRestore();
         await runtime.dispose();
 
         await data.clearAll(1);

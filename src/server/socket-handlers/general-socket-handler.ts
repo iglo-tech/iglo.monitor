@@ -1,14 +1,20 @@
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import type { createVersionChecker } from "@/server/check-version";
 import { sendInfo } from "@/server/client";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { getPushExample, pushExampleTypes } from "@/server/push-examples";
 import { logModule } from "@/server/services/logging";
 import type { Settings } from "@/server/settings";
-import { legacyRequest, onNotice, onRequest } from "@/server/socket-session";
+import { legacyRequest, NoArguments, onNotice, onRequest } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
 
 type GeneralSocket = Parameters<typeof onRequest>[1] & { readonly id: string };
+
+const TimezoneArguments = Schema.Tuple([Schema.String]);
+/** Without a path, the server looks for the program. */
+const ChromeArguments = Schema.Tuple([Schema.NullOr(Schema.String)]);
+const PushExampleArguments = Schema.Tuple([Schema.String]);
 
 const compare = (a: string, b: string) => {
     if (a === b) {
@@ -36,10 +42,9 @@ export function generalSocketHandler(
     onNotice(
         runtime,
         socket,
-        { event: "initServerTimezone", module: "initServerTimezone" },
+        { event: "initServerTimezone", args: TimezoneArguments, module: "initServerTimezone" },
         Effect.fnUntraced(function* (_userID, [timezone]) {
-            const name = yield* legacyRequest(() => String(timezone));
-            yield* Effect.annotateLogs(Effect.logDebug(`Timezone: ${name}`), logModule("generalSocketHandler"));
+            yield* Effect.annotateLogs(Effect.logDebug(`Timezone: ${timezone}`), logModule("generalSocketHandler"));
             yield* legacyRequest(() => settings.set("initServerTimezone", true));
             yield* legacyRequest(() => server.setTimezone(timezone));
             yield* legacyRequest(() => sendInfo(server, settings, versionChecker, socket));
@@ -49,18 +54,18 @@ export function generalSocketHandler(
     onNotice(
         runtime,
         socket,
-        { event: "disconnectOtherSocketClients", module: "disconnectAllSocketClients" },
+        { event: "disconnectOtherSocketClients", args: NoArguments, module: "disconnectAllSocketClients" },
         (userID) => legacyRequest(() => server.disconnectAllSocketClients(userID, socket.id))
     );
 
-    onRequest(runtime, socket, { event: "getGameList", argumentCount: 0 }, () =>
+    onRequest(runtime, socket, { event: "getGameList", args: NoArguments }, () =>
         Effect.map(gameList, (list) => ({ gameList: list }))
     );
 
     onRequest(
         runtime,
         socket,
-        { event: "testChrome", argumentCount: 1 },
+        { event: "testChrome", args: ChromeArguments },
         Effect.fnUntraced(function* (_userID, [executable]) {
             const browser = yield* legacyRequest(() => server.getMonitorType("real-browser"));
             const version: string = yield* legacyRequest(() => browser.testChrome(executable));
@@ -68,14 +73,18 @@ export function generalSocketHandler(
         })
     );
 
-    onRequest(runtime, socket, { event: "getPushExample", argumentCount: 1 }, (_userID, [type]) =>
-        Effect.map(
-            legacyRequest(() => getPushExample(type)),
-            (content) => ({ content })
-        )
+    onRequest(
+        runtime,
+        socket,
+        { event: "getPushExample", args: PushExampleArguments, invalid: "Unknown push example." },
+        (_userID, [type]) =>
+            Effect.map(
+                legacyRequest(() => getPushExample(type)),
+                (content) => ({ content })
+            )
     );
 
-    onRequest(runtime, socket, { event: "getPushExampleList", argumentCount: 0 }, () =>
+    onRequest(runtime, socket, { event: "getPushExampleList", args: NoArguments }, () =>
         Effect.succeed({ list: pushExampleTypes() })
     );
 }

@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Schema from "effect/Schema";
 import { layerLoggingWith } from "@/server/services/logging";
 import { legacyRequest, onNotice, onRequest, RequestRefused } from "@/server/socket-session";
 
@@ -38,8 +39,9 @@ function start(userID: number | null = 1) {
     return { runtime, socket, logs, send, request };
 }
 
-const ask = { event: "ask", argumentCount: 1 };
-const notice = { event: "ask", module: "asked" };
+const args = Schema.Tuple([Schema.String]);
+const ask = { event: "ask", args };
+const notice = { event: "ask", args, module: "asked" };
 const refuse = () => Effect.fail(new RequestRefused({ message: "No." }));
 
 describe("an event with a reply", () => {
@@ -73,6 +75,33 @@ describe("an event with a reply", () => {
         expect(runs).toBe(0);
     });
 
+    test("refuses other arguments before its work, but only after the login", async () => {
+        for (const [userID, invalid, msg] of [
+            [1, undefined, "Invalid arguments."],
+            [1, "Unknown value.", "Unknown value."],
+            [null, undefined, "You are not logged in."],
+        ] as const) {
+            const { runtime, socket, request } = start(userID);
+            let runs = 0;
+            onRequest(runtime, socket, { ...ask, invalid }, () => Effect.sync(() => ({ runs: (runs += 1) })));
+            for (const value of [null, 1, {}, ["value"]]) {
+                expect(await request(value)).toEqual([[{ ok: false, msg }]]);
+            }
+            expect(runs).toBe(0);
+        }
+    });
+
+    test("cannot be registered without a schema", () => {
+        const { runtime, socket } = start();
+        const register = () => {
+            // @ts-expect-error -- The arguments of an event must have a schema.
+            onRequest(runtime, socket, { event: "ask" }, () => Effect.succeed({}));
+            // @ts-expect-error -- The same for an event without a reply.
+            onNotice(runtime, socket, { event: "ask", module: "asked" }, () => Effect.void);
+        };
+        expect(register).toBeFunction();
+    });
+
     test("keeps the account that it started with", async () => {
         const { runtime, socket, request } = start();
         onRequest(runtime, socket, ask, (userID) => Effect.as(Effect.sleep("5 millis"), { userID }));
@@ -85,11 +114,11 @@ describe("an event with a reply", () => {
         const { runtime, socket, send } = start();
         let runs = 0;
         onRequest(runtime, socket, ask, () => Effect.sync(() => ({ runs: (runs += 1) })));
-        for (const args of [["value"], [], ["value", "secret"]]) {
-            const error: unknown = await send(...args).catch((error_: unknown) => error_);
+        for (const sent of [["value"], [], ["value", "secret"]]) {
+            const error: unknown = await send(...sent).catch((error_: unknown) => error_);
             expect(error).toMatchObject({ message: "There is no function for the reply to ask" });
         }
-        expect(runs).toBe(3);
+        expect(runs).toBe(2);
     });
 
     test("fails without a reply if its code has a bug", async () => {
@@ -104,10 +133,20 @@ describe("an event without a reply", () => {
     test("does its work", async () => {
         const { runtime, socket, send, logs } = start();
         const seen: Array<unknown> = [];
-        onNotice(runtime, socket, notice, (userID, args) => Effect.sync(() => seen.push([userID, ...args])));
+        onNotice(runtime, socket, notice, (userID, [value]) => Effect.sync(() => seen.push([userID, value])));
         await send("value");
         expect(seen).toEqual([[1, "value"]]);
         expect(logs).toEqual([]);
+    });
+
+    test("logs that its arguments are invalid, and does no work", async () => {
+        const { runtime, socket, send, logs } = start();
+        let runs = 0;
+        onNotice(runtime, socket, notice, () => Effect.sync(() => (runs += 1)));
+        await send(null);
+        await send();
+        expect(logs).toEqual(["asked warn Invalid arguments.", "asked warn Invalid arguments."]);
+        expect(runs).toBe(0);
     });
 
     test("logs an error, also that the client is not logged in", async () => {
@@ -117,7 +156,7 @@ describe("an event without a reply", () => {
         ] as const) {
             const { runtime, socket, send, logs } = start(userID);
             onNotice(runtime, socket, notice, refuse);
-            await send();
+            await send("value");
             expect(logs).toEqual([`asked warn ${message}`]);
         }
     });

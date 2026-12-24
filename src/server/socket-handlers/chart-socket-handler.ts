@@ -1,5 +1,4 @@
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { logModule } from "@/server/services/logging";
 import { Sqlite } from "@/server/services/sqlite";
@@ -20,7 +19,9 @@ interface ChartData {
 }
 
 const MonitorRow = Schema.Struct({ id: Schema.Number });
-const decodePeriod = Schema.decodeUnknownOption(Schema.Union([Schema.Number, Schema.String]));
+/** SQLite compares a number with its text, so "5" is the monitor 5. `null` is no monitor and no period. */
+const NumberOrText = Schema.NullOr(Schema.Union([Schema.Number, Schema.String]));
+const ChartArguments = Schema.Tuple([NumberOrText, NumberOrText]);
 
 /** How many points of which length cover this number of hours. */
 function resolution(hours: number) {
@@ -38,14 +39,11 @@ export function chartSocketHandler(
     onRequest(
         runtime,
         socket,
-        { event: "getMonitorChartData", argumentCount: 2 },
+        { event: "getMonitorChartData", args: ChartArguments },
         Effect.fnUntraced(
-            function* (userID, [monitorID, sentPeriod]) {
-                // Not every value that a client sends can be turned into text.
-                const id = yield* legacyRequest(() => String(monitorID));
-                yield* Effect.logDebug(`Get Monitor Chart Data: ${id} User ID: ${userID}`);
-                const period = decodePeriod(sentPeriod);
-                if (Option.isNone(period)) {
+            function* (userID, [monitorID, period]) {
+                yield* Effect.logDebug(`Get Monitor Chart Data: ${monitorID} User ID: ${userID}`);
+                if (period === null) {
                     return yield* new RequestRefused({ message: "Invalid period." });
                 }
                 const sqlite = yield* Sqlite;
@@ -58,7 +56,7 @@ export function chartSocketHandler(
                     return yield* new RequestRefused({ message: "You do not own this monitor." });
                 }
                 const calculator = yield* legacyRequest(() => heartbeatData.uptime.get(monitor.id));
-                const [count, unit] = resolution(Number(period.value));
+                const [count, unit] = resolution(Number(period));
                 return { data: yield* legacyRequest(() => calculator.getDataArray(count, unit)) };
             },
             Effect.annotateLogs(logModule("monitor"))
