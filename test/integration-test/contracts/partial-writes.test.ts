@@ -100,22 +100,12 @@ describe("applying to all monitors", () => {
         const proxies = () => server.query('SELECT id, "default" AS chosen FROM proxy ORDER BY id');
 
         expect(await refusing("INSERT ON proxy", "addProxy", values, null)).toEqual(failed);
-        // Bug #424: no proxy is the default any more.
-        expect(proxies()).toEqual([{ id: original, chosen: 0 }]);
+        expect(proxies()).toEqual([{ id: original, chosen: 1 }]);
 
-        await client.request("addProxy", values, original);
         const secondUse = "UPDATE ON monitor WHEN EXISTS (SELECT 1 FROM monitor WHERE proxy_id IS NOT NULL)";
         expect(await refusing(secondUse, "addProxy", { ...values, applyExisting: true }, null)).toEqual(failed);
-        // Bug #424: the new proxy stays, and one of the monitors uses it.
-        const [, added] = proxies();
-        expect(proxies()).toEqual([
-            { id: original, chosen: 0 },
-            { id: added?.id, chosen: 1 },
-        ]);
-        expect(server.query("SELECT proxy_id FROM monitor ORDER BY proxy_id")).toEqual([
-            { proxy_id: null },
-            { proxy_id: number(added?.id) },
-        ]);
+        expect(proxies()).toEqual([{ id: original, chosen: 1 }]);
+        expect(server.query("SELECT proxy_id FROM monitor")).toEqual([{ proxy_id: null }, { proxy_id: null }]);
     });
 });
 
@@ -152,8 +142,8 @@ describe("deleting", () => {
         expect(used()).toBe(id);
         expect(await refusing(`DELETE ON ${table}`, remove, id)).toEqual(failed);
         expect(server.query(`SELECT id FROM ${table}`)).toEqual([{ id }]);
-        // Bug #427: the monitor has lost it.
-        expect(used()).toBeNull();
+        // Bug #427: the monitor has lost its Docker host or remote browser.
+        expect(used()).toBe(table === "proxy" ? id : null);
         expect(await client.request(remove, id)).toMatchObject({ ok: true });
     });
 
