@@ -506,7 +506,12 @@ export function monitorSocketHandler(
             let monitor = (await store.findOne("monitor", " id = ? AND user_id = ? ", [
                 monitorID,
                 socket.userID,
-            ])) as StoredModel<Monitor>;
+            ])) as StoredModel<Monitor> | null;
+            // The same answer for a monitor of another account, which the account must not learn about.
+            if (!monitor) {
+                callback({ ok: false, msg: "monitorNotFound", msgi18n: true });
+                return;
+            }
             const monitorData = [{ id: monitor.id, active: monitor.active, name: monitor.name }];
             const preloadData = await Monitor.preparePreloadData(store, monitorData, server);
             callback({

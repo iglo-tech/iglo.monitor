@@ -317,7 +317,9 @@ describe("frame protection", () => {
     test.concurrent.each([
         ["stays on by default", [], {}, "SAMEORIGIN"],
         ["is removed by the argument", ["--disable-frame-sameorigin"], {}, null],
-        ["is removed by any value of the variable", [], { IGLO_MONITOR_DISABLE_FRAME_SAMEORIGIN: "0" }, null],
+        ["is removed by the variable", [], { IGLO_MONITOR_DISABLE_FRAME_SAMEORIGIN: "1" }, null],
+        ["stays on if the argument is false", ["--disable-frame-sameorigin=false"], {}, "SAMEORIGIN"],
+        ["stays on if the variable is 0", [], { IGLO_MONITOR_DISABLE_FRAME_SAMEORIGIN: "0" }, "SAMEORIGIN"],
     ] as const)(
         "%s",
         async (_name, args, env, header) => {
@@ -354,13 +356,13 @@ describe("environment", () => {
     );
 
     test.concurrent(
-        "any value of IGLO_MONITOR_IS_CONTAINER starts the container services",
+        "IGLO_MONITOR_IS_CONTAINER starts the container services",
         async () => {
             const { directory } = createDataDirectory();
             const file = path.join(directory, "sudo-arguments");
             const PATH = withPrograms(directory, { sudo: `echo "$@" > "${file}.tmp" && mv "${file}.tmp" "${file}"` });
             await using _server = startServer(directory, {
-                env: { ...unset, PATH, IGLO_MONITOR_IS_CONTAINER: "0" },
+                env: { ...unset, PATH, IGLO_MONITOR_IS_CONTAINER: "1" },
             });
 
             expect(await waitForFile(file)).toBe("service nscd start\n");
