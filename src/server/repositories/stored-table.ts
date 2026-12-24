@@ -17,12 +17,11 @@ export function storedTable<const Column extends string>(table: string, columns:
     );
     const names = ["id", ...columns].map((name) => `"${name}"`).join(", ");
 
-    return {
-        /** The rows in the order of their IDs. One that cannot be read is logged and left out. */
-        find: Effect.fnUntraced(function* (sqlite: Sqlite["Service"], condition = "TRUE", params: Array<unknown> = []) {
+    const select = (limit: string) =>
+        Effect.fnUntraced(function* (sqlite: Sqlite["Service"], condition = "TRUE", params: Array<unknown> = []) {
             const stored = yield* sqlite.getAll(
                 AnyRow,
-                `SELECT ${names} FROM "${table}" WHERE ${condition} ORDER BY id`,
+                `SELECT ${names} FROM "${table}" WHERE ${condition} ORDER BY id${limit}`,
                 params
             );
             const [rows, errors] = yield* Effect.partition(stored, (row) => decode(row));
@@ -33,7 +32,15 @@ export function storedTable<const Column extends string>(table: string, columns:
                 { discard: true }
             ).pipe(Effect.annotateLogs(logModule("db")));
             return rows;
-        }),
+        });
+    const selectFirst = select(" LIMIT 1");
+
+    return {
+        /** The rows in the order of their IDs. One that cannot be read is logged and left out. */
+        find: select(""),
+        /** The first row. If that one cannot be read it is logged and nothing is found, never the row after it. */
+        findFirst: (sqlite: Sqlite["Service"], condition?: string, params?: Array<unknown>) =>
+            Effect.map(selectFirst(sqlite, condition, params), (rows) => rows.at(0)),
     };
 }
 
