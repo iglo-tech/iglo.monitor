@@ -72,4 +72,13 @@ test("Grafana OnCall needs an address", async () => {
     });
 });
 
+test("360messenger needs a recipient or a group", async () => {
+    const config = httpProviders.get("Whatsapp360messenger")?.config;
+    const empty = { ...config, Whatsapp360messengerRecipient: " ", Whatsapp360messengerGroupIds: [] };
+    expect(await sendTest("Whatsapp360messenger", empty)).toEqual({
+        ok: false,
+        msg: "No recipient or group specified",
+    });
+});
+
 recorded.testNames();

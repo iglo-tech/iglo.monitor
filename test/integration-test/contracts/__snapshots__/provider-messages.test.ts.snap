@@ -130,6 +130,45 @@ exports[`the requests for a certificate and a domain that expire Bark 1`] = `
 }
 `;
 
+exports[`the requests for a certificate and a domain that expire Bark/v2-minimal 1`] = `
+{
+  "certificate": [
+    {
+      "body": {
+        "body": "[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+        "group": "iglo.monitor",
+        "icon": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "sound": "telegraph",
+        "title": "iglo.monitor Message",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://bark.test/key",
+    },
+  ],
+  "domain": [
+    {
+      "body": {
+        "body": "Domain name example.com will expire in 5 days",
+        "group": "iglo.monitor",
+        "icon": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "sound": "telegraph",
+        "title": "iglo.monitor Message",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://bark.test/key",
+    },
+  ],
+}
+`;
+
 exports[`the requests for a certificate and a domain that expire Bark/v1 1`] = `
 {
   "certificate": [
@@ -1208,7 +1247,7 @@ exports[`the requests for a certificate and a domain that expire HaloPSA 1`] = `
   "certificate": [
     {
       "body": {
-        "iglo_monitor_version": "1.0.0-beta.7",
+        "iglo_monitor_version": "<version>",
         "message": "[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
         "monitor": "No Monitor",
         "monitor_id": null,
@@ -1228,7 +1267,7 @@ exports[`the requests for a certificate and a domain that expire HaloPSA 1`] = `
   "domain": [
     {
       "body": {
-        "iglo_monitor_version": "1.0.0-beta.7",
+        "iglo_monitor_version": "<version>",
         "message": "Domain name example.com will expire in 5 days",
         "monitor": "No Monitor",
         "monitor_id": null,
@@ -1253,7 +1292,7 @@ exports[`the requests for a certificate and a domain that expire HaloPSA/minimal
   "certificate": [
     {
       "body": {
-        "iglo_monitor_version": "1.0.0-beta.7",
+        "iglo_monitor_version": "<version>",
         "message": "[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
         "monitor": "No Monitor",
         "monitor_id": null,
@@ -1272,7 +1311,7 @@ exports[`the requests for a certificate and a domain that expire HaloPSA/minimal
   "domain": [
     {
       "body": {
-        "iglo_monitor_version": "1.0.0-beta.7",
+        "iglo_monitor_version": "<version>",
         "message": "Domain name example.com will expire in 5 days",
         "monitor": "No Monitor",
         "monitor_id": null,
@@ -1296,7 +1335,7 @@ exports[`the requests for a certificate and a domain that expire HaloPSA/user 1`
   "certificate": [
     {
       "body": {
-        "iglo_monitor_version": "1.0.0-beta.7",
+        "iglo_monitor_version": "<version>",
         "message": "[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
         "monitor": "No Monitor",
         "monitor_id": null,
@@ -1315,7 +1354,7 @@ exports[`the requests for a certificate and a domain that expire HaloPSA/user 1`
   "domain": [
     {
       "body": {
-        "iglo_monitor_version": "1.0.0-beta.7",
+        "iglo_monitor_version": "<version>",
         "message": "Domain name example.com will expire in 5 days",
         "monitor": "No Monitor",
         "monitor_id": null,
@@ -1339,7 +1378,7 @@ exports[`the requests for a certificate and a domain that expire HaloPSA/passwor
   "certificate": [
     {
       "body": {
-        "iglo_monitor_version": "1.0.0-beta.7",
+        "iglo_monitor_version": "<version>",
         "message": "[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
         "monitor": "No Monitor",
         "monitor_id": null,
@@ -1358,7 +1397,7 @@ exports[`the requests for a certificate and a domain that expire HaloPSA/passwor
   "domain": [
     {
       "body": {
-        "iglo_monitor_version": "1.0.0-beta.7",
+        "iglo_monitor_version": "<version>",
         "message": "Domain name example.com will expire in 5 days",
         "monitor": "No Monitor",
         "monitor_id": null,
@@ -2388,6 +2427,41 @@ exports[`the requests for a certificate and a domain that expire PushByTechulus/
 }
 `;
 
+exports[`the requests for a certificate and a domain that expire PushByTechulus/cleared 1`] = `
+{
+  "certificate": [
+    {
+      "body": {
+        "body": "[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+        "timeSensitive": true,
+        "title": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://push.techulus.com/api/v1/notify/key",
+    },
+  ],
+  "domain": [
+    {
+      "body": {
+        "body": "Domain name example.com will expire in 5 days",
+        "timeSensitive": true,
+        "title": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://push.techulus.com/api/v1/notify/key",
+    },
+  ],
+}
+`;
+
 exports[`the requests for a certificate and a domain that expire PushByTechulus/not-urgent 1`] = `
 {
   "certificate": [
@@ -3347,6 +3421,83 @@ exports[`the requests for a certificate and a domain that expire SMSEagle/v1-tts
 }
 `;
 
+exports[`the requests for a certificate and a domain that expire SMSEagle/old 1`] = `
+{
+  "certificate": [],
+  "domain": [],
+}
+`;
+
+exports[`the requests for a certificate and a domain that expire SMSEagle/v1-old 1`] = `
+{
+  "certificate": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/x-www-form-urlencoded",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&duration=10&message=%5BCertificate%5D%5Bhttps%3A%2F%2Flocalhost%3A<port>%2F%5D+self-signed+certificate+contract-stub.test+will+expire+in+<days>+days",
+    },
+  ],
+  "domain": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/x-www-form-urlencoded",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&duration=10&message=Domain+name+example.com+will+expire+in+5+days",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a certificate and a domain that expire SMSEagle/v2-old 1`] = `
+{
+  "certificate": [
+    {
+      "body": {
+        "duration": 10,
+        "encoding": "standard",
+        "priority": 0,
+        "text": "[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+        "to": [
+          "100",
+        ],
+      },
+      "headers": {
+        "accept": "*/*",
+        "access-token": "token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://smseagle.test/api/v2/messages/sms",
+    },
+  ],
+  "domain": [
+    {
+      "body": {
+        "duration": 10,
+        "encoding": "standard",
+        "priority": 0,
+        "text": "Domain name example.com will expire in 5 days",
+        "to": [
+          "100",
+        ],
+      },
+      "headers": {
+        "accept": "*/*",
+        "access-token": "token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://smseagle.test/api/v2/messages/sms",
+    },
+  ],
+}
+`;
+
 exports[`the requests for a certificate and a domain that expire SMSEagle/v2-contact 1`] = `
 {
   "certificate": [
@@ -3518,6 +3669,35 @@ exports[`the requests for a certificate and a domain that expire SMSPlanet 1`] =
   "domain": [
     {
       "body": "from=sender&msg=Domain+name+example.com+will+expire+in+5+days&to=%2B48100&to=200",
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api2.smsplanet.pl/sms",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a certificate and a domain that expire SMSPlanet/lines 1`] = `
+{
+  "certificate": [
+    {
+      "body": "from=undefined&msg=%5BCertificate%5D%5Bhttps%3A%2F%2Flocalhost%3A<port>%2F%5D+self-signed+certificate+contract-stub.test+will+expire+in+<days>+days&to=%2B48100&to=200&to=300",
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer token",
+        "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api2.smsplanet.pl/sms",
+    },
+  ],
+  "domain": [
+    {
+      "body": "from=undefined&msg=Domain+name+example.com+will+expire+in+5+days&to=%2B48100&to=200&to=300",
       "headers": {
         "accept": "*/*",
         "authorization": "Bearer token",
@@ -4326,6 +4506,41 @@ exports[`the requests for a certificate and a domain that expire Whatsapp360mess
 }
 `;
 
+exports[`the requests for a certificate and a domain that expire Whatsapp360messenger/unconditional-template 1`] = `
+{
+  "certificate": [
+    {
+      "body": {
+        "phonenumber": "100",
+        "text": "{{ monitorJSON['name'] }} at {{ monitorJSON['url'] }}: [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days!",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.360messenger.com/v2/sendMessage",
+    },
+  ],
+  "domain": [
+    {
+      "body": {
+        "phonenumber": "100",
+        "text": "{{ monitorJSON['name'] }} at {{ monitorJSON['url'] }}: Domain name example.com will expire in 5 days!",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.360messenger.com/v2/sendMessage",
+    },
+  ],
+}
+`;
+
 exports[`the requests for a certificate and a domain that expire Whatsapp360messenger/group 1`] = `
 {
   "certificate": [
@@ -4949,6 +5164,149 @@ exports[`the requests for a certificate and a domain that expire discord/minimal
 }
 `;
 
+exports[`the requests for a certificate and a domain that expire discord/minimalist-leftovers 1`] = `
+{
+  "certificate": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "content": "Test: [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+  "domain": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "content": "Test: Domain name example.com will expire in 5 days",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a certificate and a domain that expire discord/template-leftovers 1`] = `
+{
+  "certificate": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "content": "Monitor Name not available (testing.hostname) is ⚠️ Test: [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days [ ]",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+  "domain": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "content": "Monitor Name not available (testing.hostname) is ⚠️ Test: Domain name example.com will expire in 5 days [ ]",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a certificate and a domain that expire discord/old-unused-template 1`] = `
+{
+  "certificate": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "content": "[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+  "domain": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "content": "Domain name example.com will expire in 5 days",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+}
+`;
+
 exports[`the requests for a certificate and a domain that expire discord/empty-template 1`] = `
 {
   "certificate": [
@@ -5467,6 +5825,149 @@ exports[`the requests for a certificate and a domain that expire fluxer/minimali
       "body": {
         "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
         "content": "Test: Domain name example.com will expire in 5 days",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a certificate and a domain that expire fluxer/minimalist-avatar 1`] = `
+{
+  "certificate": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "content": "Test: [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+  "domain": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "content": "Test: Domain name example.com will expire in 5 days",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a certificate and a domain that expire fluxer/template-avatar 1`] = `
+{
+  "certificate": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "content": "Monitor Name not available (testing.hostname) is ⚠️ Test: [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days [ ]",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+  "domain": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "content": "Monitor Name not available (testing.hostname) is ⚠️ Test: Domain name example.com will expire in 5 days [ ]",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a certificate and a domain that expire fluxer/old-unused-template 1`] = `
+{
+  "certificate": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "content": "[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+  "domain": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "content": "Domain name example.com will expire in 5 days",
         "username": "iglo.monitor",
       },
       "headers": {
@@ -7081,6 +7582,49 @@ exports[`the requests for a certificate and a domain that expire pushover/minima
 }
 `;
 
+exports[`the requests for a certificate and a domain that expire pushover/down-sound 1`] = `
+{
+  "certificate": [
+    {
+      "body": {
+        "expire": "3600",
+        "html": 1,
+        "message": "[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+        "retry": "30",
+        "sound": "siren",
+        "token": "token",
+        "user": "user",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.pushover.net/1/messages.json",
+    },
+  ],
+  "domain": [
+    {
+      "body": {
+        "expire": "3600",
+        "html": 1,
+        "message": "Domain name example.com will expire in 5 days",
+        "retry": "30",
+        "sound": "siren",
+        "token": "token",
+        "user": "user",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.pushover.net/1/messages.json",
+    },
+  ],
+}
+`;
+
 exports[`the requests for a certificate and a domain that expire pushy 1`] = `
 {
   "certificate": [
@@ -8390,7 +8934,7 @@ exports[`the requests for a certificate and a domain that expire telegram/escape
         },
         "parse_mode": "MarkdownV2",
         "protect_content": false,
-        "text": "  \\[Certificate\\]\\[https://localhost:<port>/\\] self\\-signed certificate contract\\-stub\\.test will expire in <days> days",
+        "text": " [testing\\.hostname]  \\[Certificate\\]\\[https://localhost:<port>/\\] self\\-signed certificate contract\\-stub\\.test will expire in <days> days",
       },
       "headers": {
         "accept": "*/*",
@@ -8410,7 +8954,7 @@ exports[`the requests for a certificate and a domain that expire telegram/escape
         },
         "parse_mode": "MarkdownV2",
         "protect_content": false,
-        "text": "  Domain name example\\.com will expire in 5 days",
+        "text": " [testing\\.hostname]  Domain name example\\.com will expire in 5 days",
       },
       "headers": {
         "accept": "*/*",
@@ -9092,7 +9636,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
   "down": [
     {
       "body": {
-        "alert_key": "<random>",
+        "alert_key": "4",
         "description": "[iglo.monitor Monitor 🔴 Down] [Web & <shop>] Request failed with status code 503",
         "event_status": "Warning",
         "labels": {
@@ -9114,7 +9658,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
   "up": [
     {
       "body": {
-        "alert_key": "<random>",
+        "alert_key": "4",
         "description": "[iglo.monitor Monitor ✅ Up] [Web & <shop>] 200 - OK",
         "event_status": "Ok",
         "labels": {
@@ -9141,7 +9685,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
   "down": [
     {
       "body": {
-        "alert_key": "<random>",
+        "alert_key": "4",
         "description": "[iglo.monitor Monitor 🔴 Down] [Web & <shop>] Request failed with status code 503",
         "event_status": "Critical",
         "labels": {
@@ -9163,7 +9707,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
   "up": [
     {
       "body": {
-        "alert_key": "<random>",
+        "alert_key": "4",
         "description": "[iglo.monitor Monitor ✅ Up] [Web & <shop>] 200 - OK",
         "event_status": "Ok",
         "labels": {
@@ -10709,6 +11253,41 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
 }
 `;
 
+exports[`the requests for a web monitor in a group with tags that goes down and up Whatsapp360messenger/unconditional-template 1`] = `
+{
+  "down": [
+    {
+      "body": {
+        "phonenumber": "100",
+        "text": "Web & <shop> at http://monitored.test/page?a=1&b=2: [Web & <shop>] [🔴 Down] Request failed with status code 503!",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.360messenger.com/v2/sendMessage",
+    },
+  ],
+  "up": [
+    {
+      "body": {
+        "phonenumber": "100",
+        "text": "Web & <shop> at http://monitored.test/page?a=1&b=2: [Web & <shop>] [✅ Up] 200 - OK!",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.360messenger.com/v2/sendMessage",
+    },
+  ],
+}
+`;
+
 exports[`the requests for a web monitor in a group with tags that goes down and up Whatsapp360messenger/group 1`] = `
 {
   "down": [
@@ -11397,6 +11976,209 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
 }
 `;
 
+exports[`the requests for a web monitor in a group with tags that goes down and up discord/minimalist-leftovers 1`] = `
+{
+  "down": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "content": "🔴 Web & <shop> is down.",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "content": "🟢 Web & <shop> is up.",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a web monitor in a group with tags that goes down and up discord/template-leftovers 1`] = `
+{
+  "down": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "content": "Web & <shop> (http://monitored.test/page?a=1&b=2) is 🔴 Down: [Web & <shop>] [🔴 Down] Request failed with status code 503 [http 0]",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "content": "Web & <shop> (http://monitored.test/page?a=1&b=2) is ✅ Up: [Web & <shop>] [✅ Up] 200 - OK [http 1]",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a web monitor in a group with tags that goes down and up discord/old-unused-template 1`] = `
+{
+  "down": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "embeds": [
+          {
+            "color": 16711680,
+            "fields": [
+              {
+                "name": "Service Name",
+                "value": "Web & <shop>",
+              },
+              {
+                "name": "Service URL",
+                "value": "http://monitored.test/page?a=1&b=2",
+              },
+              {
+                "name": "Went Offline",
+                "value": "<t:<seconds>:F>",
+              },
+              {
+                "name": "Time (Asia/Tokyo)",
+                "value": "<Tokyo time>",
+              },
+              {
+                "name": "Error",
+                "value": "Request failed with status code 503",
+              },
+            ],
+            "timestamp": "<UTC time in ms>",
+            "title": "❌ Your service Web & <shop> went down. ❌",
+          },
+        ],
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "embeds": [
+          {
+            "color": 65280,
+            "fields": [
+              {
+                "name": "Service Name",
+                "value": "Web & <shop>",
+              },
+              {
+                "name": "Service URL",
+                "value": "http://monitored.test/page?a=1&b=2",
+              },
+              {
+                "name": "Went Offline",
+                "value": "<t:<seconds>:F>",
+              },
+              {
+                "name": "Downtime Duration",
+                "value": "<duration>",
+              },
+              {
+                "name": "Time (Asia/Tokyo)",
+                "value": "<Tokyo time>",
+              },
+              {
+                "name": "Ping",
+                "value": "123456 ms",
+              },
+            ],
+            "timestamp": "<UTC time in ms>",
+            "title": "✅ Your service Web & <shop> is up! ✅",
+          },
+        ],
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+}
+`;
+
 exports[`the requests for a web monitor in a group with tags that goes down and up discord/empty-template 1`] = `
 {
   "down": [
@@ -11959,6 +12741,207 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "body": {
         "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
         "content": "🟢 Web & <shop> is up.",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a web monitor in a group with tags that goes down and up fluxer/minimalist-avatar 1`] = `
+{
+  "down": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "content": "🔴 Web & <shop> is down.",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "content": "🟢 Web & <shop> is up.",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a web monitor in a group with tags that goes down and up fluxer/template-avatar 1`] = `
+{
+  "down": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "content": "Web & <shop> (http://monitored.test/page?a=1&b=2) is 🔴 Down: [Web & <shop>] [🔴 Down] Request failed with status code 503 [http 0]",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "content": "Web & <shop> (http://monitored.test/page?a=1&b=2) is ✅ Up: [Web & <shop>] [✅ Up] 200 - OK [http 1]",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a web monitor in a group with tags that goes down and up fluxer/old-unused-template 1`] = `
+{
+  "down": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "embeds": [
+          {
+            "color": 16711680,
+            "fields": [
+              {
+                "name": "Service Name",
+                "value": "Web & <shop>",
+              },
+              {
+                "name": "Service URL",
+                "value": "http://monitored.test/page?a=1&b=2",
+              },
+              {
+                "name": "Went Offline",
+                "value": "<t:<seconds>:F>",
+              },
+              {
+                "name": "Time (Asia/Tokyo)",
+                "value": "<Tokyo time>",
+              },
+              {
+                "name": "Error",
+                "value": "Request failed with status code 503",
+              },
+            ],
+            "title": "❌ Your service Web & <shop> went down. ❌",
+          },
+        ],
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+  "up": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "embeds": [
+          {
+            "color": 65280,
+            "fields": [
+              {
+                "name": "Service Name",
+                "value": "Web & <shop>",
+              },
+              {
+                "name": "Service URL",
+                "value": "http://monitored.test/page?a=1&b=2",
+              },
+              {
+                "name": "Went Offline",
+                "value": "<t:<seconds>:F>",
+              },
+              {
+                "name": "Downtime Duration",
+                "value": "<duration>",
+              },
+              {
+                "name": "Time (Asia/Tokyo)",
+                "value": "<Tokyo time>",
+              },
+              {
+                "name": "Ping",
+                "value": "123456 ms",
+              },
+            ],
+            "title": "✅ Your service Web & <shop> is up! ✅",
+          },
+        ],
         "username": "iglo.monitor",
       },
       "headers": {
@@ -13921,7 +14904,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         },
         "parse_mode": "MarkdownV2",
         "protect_content": false,
-        "text": "\\+09:00 \\#2563EB \\#DC2626 \\[Web & <shop\\>\\] \\[🔴 Down\\] Request failed with status code 503",
+        "text": "\\+09:00 [] \\#2563EB \\#DC2626 \\[Web & <shop\\>\\] \\[🔴 Down\\] Request failed with status code 503",
       },
       "headers": {
         "accept": "*/*",
@@ -13941,7 +14924,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         },
         "parse_mode": "MarkdownV2",
         "protect_content": false,
-        "text": "\\+09:00 \\#2563EB \\#DC2626 \\[Web & <shop\\>\\] \\[✅ Up\\] 200 \\- OK",
+        "text": "\\+09:00 [] \\#2563EB \\#DC2626 \\[Web & <shop\\>\\] \\[✅ Up\\] 200 \\- OK",
       },
       "headers": {
         "accept": "*/*",
@@ -14898,7 +15881,7 @@ exports[`the requests for a port and a group that go down FlashDuty 1`] = `
   "group": [
     {
       "body": {
-        "alert_key": "<random>",
+        "alert_key": "6",
         "description": "[iglo.monitor Monitor 🔴 Down] [Services] Child monitors down: Service",
         "event_status": "Warning",
         "labels": {
@@ -14918,7 +15901,7 @@ exports[`the requests for a port and a group that go down FlashDuty 1`] = `
   "port": [
     {
       "body": {
-        "alert_key": "<random>",
+        "alert_key": "5",
         "description": "[iglo.monitor Monitor 🔴 Down] [Port] Connection failed",
         "event_status": "Warning",
         "labels": {
@@ -14943,7 +15926,7 @@ exports[`the requests for a port and a group that go down FlashDuty/address 1`] 
   "group": [
     {
       "body": {
-        "alert_key": "<random>",
+        "alert_key": "6",
         "description": "[iglo.monitor Monitor 🔴 Down] [Services] Child monitors down: Service",
         "event_status": "Critical",
         "labels": {
@@ -14963,7 +15946,7 @@ exports[`the requests for a port and a group that go down FlashDuty/address 1`] 
   "port": [
     {
       "body": {
-        "alert_key": "<random>",
+        "alert_key": "5",
         "description": "[iglo.monitor Monitor 🔴 Down] [Port] Connection failed",
         "event_status": "Critical",
         "labels": {
@@ -15649,7 +16632,7 @@ exports[`the requests for a port and a group that go down PagerTree 1`] = `
           "ping_count": 1,
           "ping_numeric": true,
           "ping_per_request_timeout": 2,
-          "port": null,
+          "port": 53,
           "protocol": null,
           "proxyId": null,
           "rabbitmqNodes": [],
@@ -15856,7 +16839,7 @@ exports[`the requests for a port and a group that go down PagerTree/minimal 1`] 
           "ping_count": 1,
           "ping_numeric": true,
           "ping_per_request_timeout": 2,
-          "port": null,
+          "port": 53,
           "protocol": null,
           "proxyId": null,
           "rabbitmqNodes": [],
@@ -16136,7 +17119,7 @@ exports[`the requests for a port and a group that go down SIGNL4 1`] = `
           "ping_count": 1,
           "ping_numeric": true,
           "ping_per_request_timeout": 2,
-          "port": null,
+          "port": 53,
           "protocol": null,
           "proxyId": null,
           "rabbitmqNodes": [],
@@ -16522,6 +17505,41 @@ exports[`the requests for a port and a group that go down Whatsapp360messenger/t
       "body": {
         "phonenumber": "300",
         "text": "Port at : [Port] [🔴 Down] Connection failed",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.360messenger.com/v2/sendMessage",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a port and a group that go down Whatsapp360messenger/unconditional-template 1`] = `
+{
+  "group": [
+    {
+      "body": {
+        "phonenumber": "100",
+        "text": "Services at https://: [Services] [🔴 Down] Child monitors down: Service!",
+      },
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer token",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://api.360messenger.com/v2/sendMessage",
+    },
+  ],
+  "port": [
+    {
+      "body": {
+        "phonenumber": "100",
+        "text": "Port at : [Port] [🔴 Down] Connection failed!",
       },
       "headers": {
         "accept": "application/json",
@@ -17202,6 +18220,201 @@ exports[`the requests for a port and a group that go down discord/minimalist 1`]
 }
 `;
 
+exports[`the requests for a port and a group that go down discord/minimalist-leftovers 1`] = `
+{
+  "group": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "content": "🔴 Services is down.",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+  "port": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "content": "🔴 Port is down.",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a port and a group that go down discord/template-leftovers 1`] = `
+{
+  "group": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "content": "Services () is 🔴 Down: [Services] [🔴 Down] Child monitors down: Service [group 0]",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+  "port": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "content": "Port (127.0.0.1:1) is 🔴 Down: [Port] [🔴 Down] Connection failed [port 0]",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a port and a group that go down discord/old-unused-template 1`] = `
+{
+  "group": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "embeds": [
+          {
+            "color": 16711680,
+            "fields": [
+              {
+                "name": "Service Name",
+                "value": "Services",
+              },
+              {
+                "name": "Went Offline",
+                "value": "<t:<seconds>:F>",
+              },
+              {
+                "name": "Time (Asia/Tokyo)",
+                "value": "<Tokyo time>",
+              },
+              {
+                "name": "Error",
+                "value": "Child monitors down: Service",
+              },
+            ],
+            "timestamp": "<UTC time in ms>",
+            "title": "❌ Your service Services went down. ❌",
+          },
+        ],
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+  "port": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "embeds": [
+          {
+            "color": 16711680,
+            "fields": [
+              {
+                "name": "Service Name",
+                "value": "Port",
+              },
+              {
+                "name": "Service URL",
+                "value": "127.0.0.1:1",
+              },
+              {
+                "name": "Went Offline",
+                "value": "<t:<seconds>:F>",
+              },
+              {
+                "name": "Time (Asia/Tokyo)",
+                "value": "<Tokyo time>",
+              },
+              {
+                "name": "Error",
+                "value": "Connection failed",
+              },
+            ],
+            "timestamp": "<UTC time in ms>",
+            "title": "❌ Your service Port went down. ❌",
+          },
+        ],
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+}
+`;
+
 exports[`the requests for a port and a group that go down discord/empty-template 1`] = `
 {
   "group": [
@@ -17736,6 +18949,199 @@ exports[`the requests for a port and a group that go down fluxer/minimalist 1`] 
       "body": {
         "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
         "content": "🔴 Port is down.",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a port and a group that go down fluxer/minimalist-avatar 1`] = `
+{
+  "group": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "content": "🔴 Services is down.",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+  "port": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "content": "🔴 Port is down.",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a port and a group that go down fluxer/template-avatar 1`] = `
+{
+  "group": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "content": "Services () is 🔴 Down: [Services] [🔴 Down] Child monitors down: Service [group 0]",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+  "port": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "content": "Port (127.0.0.1:1) is 🔴 Down: [Port] [🔴 Down] Connection failed [port 0]",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a port and a group that go down fluxer/old-unused-template 1`] = `
+{
+  "group": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "embeds": [
+          {
+            "color": 16711680,
+            "fields": [
+              {
+                "name": "Service Name",
+                "value": "Services",
+              },
+              {
+                "name": "Went Offline",
+                "value": "<t:<seconds>:F>",
+              },
+              {
+                "name": "Time (Asia/Tokyo)",
+                "value": "<Tokyo time>",
+              },
+              {
+                "name": "Error",
+                "value": "Child monitors down: Service",
+              },
+            ],
+            "title": "❌ Your service Services went down. ❌",
+          },
+        ],
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+  "port": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "embeds": [
+          {
+            "color": 16711680,
+            "fields": [
+              {
+                "name": "Service Name",
+                "value": "Port",
+              },
+              {
+                "name": "Service URL",
+                "value": "127.0.0.1:1",
+              },
+              {
+                "name": "Went Offline",
+                "value": "<t:<seconds>:F>",
+              },
+              {
+                "name": "Time (Asia/Tokyo)",
+                "value": "<Tokyo time>",
+              },
+              {
+                "name": "Error",
+                "value": "Connection failed",
+              },
+            ],
+            "title": "❌ Your service Port went down. ❌",
+          },
+        ],
         "username": "iglo.monitor",
       },
       "headers": {
@@ -19449,7 +20855,7 @@ exports[`the requests for a port and a group that go down telegram/escaped-value
         },
         "parse_mode": "MarkdownV2",
         "protect_content": false,
-        "text": "\\+09:00  \\[Services\\] \\[🔴 Down\\] Child monitors down: Service",
+        "text": "\\+09:00 [old\\.test]  \\[Services\\] \\[🔴 Down\\] Child monitors down: Service",
       },
       "headers": {
         "accept": "*/*",
@@ -19469,7 +20875,7 @@ exports[`the requests for a port and a group that go down telegram/escaped-value
         },
         "parse_mode": "MarkdownV2",
         "protect_content": false,
-        "text": "\\+09:00  \\[Port\\] \\[🔴 Down\\] Connection failed",
+        "text": "\\+09:00 [127\\.0\\.0\\.1]  \\[Port\\] \\[🔴 Down\\] Connection failed",
       },
       "headers": {
         "accept": "*/*",
@@ -19638,7 +21044,7 @@ exports[`the requests for a port and a group that go down webhook 1`] = `
           "ping_count": 1,
           "ping_numeric": true,
           "ping_per_request_timeout": 2,
-          "port": null,
+          "port": 53,
           "protocol": null,
           "proxyId": null,
           "rabbitmqNodes": [],
@@ -19779,7 +21185,7 @@ exports[`the requests for a port and a group that go down webhook/form-data 1`] 
         "--<boundary>",
         "Content-Disposition: form-data; name="data"",
         "",
-        "{"heartbeat":{"monitorID":6,"status":0,"time":"<UTC time in ms>","msg":"Child monitors down: Service","important":true,"retries":1,"timezone":"Asia/Tokyo","timezoneOffset":"+09:00","localDateTime":"<Tokyo time>"},"monitor":{"id":6,"name":"Services","description":null,"path":["Services"],"pathName":"Services","parent":null,"childrenIDs":[7],"url":"https://","wsIgnoreSecWebsocketAcceptHeader":false,"wsSubprotocol":"","method":"GET","hostname":"old.test","port":null,"location":null,"protocol":null,"maxretries":0,"weight":2000,"active":true,"forceInactive":false,"type":"group","subtype":null,"timeout":5,"interval":3600,"retryInterval":60,"retryOnlyOnStatusCodeFailure":false,"keyword":null,"invertKeyword":false,"expiryNotification":false,"domainExpiryNotification":false,"ignoreTls":false,"upsideDown":false,"packetSize":56,"maxredirects":0,"accepted_statuscodes":["200-299"],"dns_resolve_type":null,"dns_resolve_server":null,"dns_last_result":null,"docker_container":null,"docker_host":null,"proxyId":null,"notificationIDList":{"1":true},"tags":[],"maintenance":false,"mqttCheckType":"keyword","grpcEnableTls":false,"game":null,"gamedigGivenPortOnly":true,"system_service_name":null,"kafkaProducerBrokers":[],"kafkaProducerSsl":false,"kafkaProducerAllowAutoTopicCreation":false,"screenshot_delay":0,"cacheBust":false,"remote_browser":null,"snmpVersion":"2c","rabbitmqNodes":[],"conditions":[],"expectedTlsAlert":null,"ping_numeric":true,"ping_count":1,"ping_per_request_timeout":2,"saveResponse":false,"saveErrorResponse":true,"responseMaxLength":1024,"includeSensitiveData":false},"msg":"[Services] [🔴 Down] Child monitors down: Service"}",
+        "{"heartbeat":{"monitorID":6,"status":0,"time":"<UTC time in ms>","msg":"Child monitors down: Service","important":true,"retries":1,"timezone":"Asia/Tokyo","timezoneOffset":"+09:00","localDateTime":"<Tokyo time>"},"monitor":{"id":6,"name":"Services","description":null,"path":["Services"],"pathName":"Services","parent":null,"childrenIDs":[7],"url":"https://","wsIgnoreSecWebsocketAcceptHeader":false,"wsSubprotocol":"","method":"GET","hostname":"old.test","port":53,"location":null,"protocol":null,"maxretries":0,"weight":2000,"active":true,"forceInactive":false,"type":"group","subtype":null,"timeout":5,"interval":3600,"retryInterval":60,"retryOnlyOnStatusCodeFailure":false,"keyword":null,"invertKeyword":false,"expiryNotification":false,"domainExpiryNotification":false,"ignoreTls":false,"upsideDown":false,"packetSize":56,"maxredirects":0,"accepted_statuscodes":["200-299"],"dns_resolve_type":null,"dns_resolve_server":null,"dns_last_result":null,"docker_container":null,"docker_host":null,"proxyId":null,"notificationIDList":{"1":true},"tags":[],"maintenance":false,"mqttCheckType":"keyword","grpcEnableTls":false,"game":null,"gamedigGivenPortOnly":true,"system_service_name":null,"kafkaProducerBrokers":[],"kafkaProducerSsl":false,"kafkaProducerAllowAutoTopicCreation":false,"screenshot_delay":0,"cacheBust":false,"remote_browser":null,"snmpVersion":"2c","rabbitmqNodes":[],"conditions":[],"expectedTlsAlert":null,"ping_numeric":true,"ping_count":1,"ping_per_request_timeout":2,"saveResponse":false,"saveErrorResponse":true,"responseMaxLength":1024,"includeSensitiveData":false},"msg":"[Services] [🔴 Down] Child monitors down: Service"}",
         "--<boundary>--",
         "",
       ],
@@ -19847,7 +21253,7 @@ exports[`the requests for a port and a group that go down webhook/get 1`] = `
         "accept": "*/*",
         "user-agent": "iglo.monitor/<version>",
       },
-      "request": "GET https://webhook.test/hook?key=1&msg=%5BServices%5D+%5B%F0%9F%94%B4+Down%5D+Child+monitors+down%3A+Service&heartbeat=%7B%22monitorID%22%3A6%2C%22status%22%3A0%2C%22time%22%3A%22<UTC time in ms>%22%2C%22msg%22%3A%22Child+monitors+down%3A+Service%22%2C%22important%22%3Atrue%2C%22retries%22%3A1%2C%22timezone%22%3A%22Asia%2FTokyo%22%2C%22timezoneOffset%22%3A%22%2B09%3A00%22%2C%22localDateTime%22%3A%22<Tokyo time>%22%7D&monitor=%7B%22id%22%3A6%2C%22name%22%3A%22Services%22%2C%22description%22%3Anull%2C%22path%22%3A%5B%22Services%22%5D%2C%22pathName%22%3A%22Services%22%2C%22parent%22%3Anull%2C%22childrenIDs%22%3A%5B7%5D%2C%22url%22%3A%22https%3A%2F%2F%22%2C%22wsIgnoreSecWebsocketAcceptHeader%22%3Afalse%2C%22wsSubprotocol%22%3A%22%22%2C%22method%22%3A%22GET%22%2C%22hostname%22%3A%22old.test%22%2C%22port%22%3Anull%2C%22location%22%3Anull%2C%22protocol%22%3Anull%2C%22maxretries%22%3A0%2C%22weight%22%3A2000%2C%22active%22%3Atrue%2C%22forceInactive%22%3Afalse%2C%22type%22%3A%22group%22%2C%22subtype%22%3Anull%2C%22timeout%22%3A5%2C%22interval%22%3A3600%2C%22retryInterval%22%3A60%2C%22retryOnlyOnStatusCodeFailure%22%3Afalse%2C%22keyword%22%3Anull%2C%22invertKeyword%22%3Afalse%2C%22expiryNotification%22%3Afalse%2C%22domainExpiryNotification%22%3Afalse%2C%22ignoreTls%22%3Afalse%2C%22upsideDown%22%3Afalse%2C%22packetSize%22%3A56%2C%22maxredirects%22%3A0%2C%22accepted_statuscodes%22%3A%5B%22200-299%22%5D%2C%22dns_resolve_type%22%3Anull%2C%22dns_resolve_server%22%3Anull%2C%22dns_last_result%22%3Anull%2C%22docker_container%22%3Anull%2C%22docker_host%22%3Anull%2C%22proxyId%22%3Anull%2C%22notificationIDList%22%3A%7B%221%22%3Atrue%7D%2C%22tags%22%3A%5B%5D%2C%22maintenance%22%3Afalse%2C%22mqttCheckType%22%3A%22keyword%22%2C%22grpcEnableTls%22%3Afalse%2C%22game%22%3Anull%2C%22gamedigGivenPortOnly%22%3Atrue%2C%22system_service_name%22%3Anull%2C%22kafkaProducerBrokers%22%3A%5B%5D%2C%22kafkaProducerSsl%22%3Afalse%2C%22kafkaProducerAllowAutoTopicCreation%22%3Afalse%2C%22screenshot_delay%22%3A0%2C%22cacheBust%22%3Afalse%2C%22remote_browser%22%3Anull%2C%22snmpVersion%22%3A%222c%22%2C%22rabbitmqNodes%22%3A%5B%5D%2C%22conditions%22%3A%5B%5D%2C%22expectedTlsAlert%22%3Anull%2C%22ping_numeric%22%3Atrue%2C%22ping_count%22%3A1%2C%22ping_per_request_timeout%22%3A2%2C%22saveResponse%22%3Afalse%2C%22saveErrorResponse%22%3Atrue%2C%22responseMaxLength%22%3A1024%2C%22includeSensitiveData%22%3Afalse%7D",
+      "request": "GET https://webhook.test/hook?key=1&msg=%5BServices%5D+%5B%F0%9F%94%B4+Down%5D+Child+monitors+down%3A+Service&heartbeat=%7B%22monitorID%22%3A6%2C%22status%22%3A0%2C%22time%22%3A%22<UTC time in ms>%22%2C%22msg%22%3A%22Child+monitors+down%3A+Service%22%2C%22important%22%3Atrue%2C%22retries%22%3A1%2C%22timezone%22%3A%22Asia%2FTokyo%22%2C%22timezoneOffset%22%3A%22%2B09%3A00%22%2C%22localDateTime%22%3A%22<Tokyo time>%22%7D&monitor=%7B%22id%22%3A6%2C%22name%22%3A%22Services%22%2C%22description%22%3Anull%2C%22path%22%3A%5B%22Services%22%5D%2C%22pathName%22%3A%22Services%22%2C%22parent%22%3Anull%2C%22childrenIDs%22%3A%5B7%5D%2C%22url%22%3A%22https%3A%2F%2F%22%2C%22wsIgnoreSecWebsocketAcceptHeader%22%3Afalse%2C%22wsSubprotocol%22%3A%22%22%2C%22method%22%3A%22GET%22%2C%22hostname%22%3A%22old.test%22%2C%22port%22%3A53%2C%22location%22%3Anull%2C%22protocol%22%3Anull%2C%22maxretries%22%3A0%2C%22weight%22%3A2000%2C%22active%22%3Atrue%2C%22forceInactive%22%3Afalse%2C%22type%22%3A%22group%22%2C%22subtype%22%3Anull%2C%22timeout%22%3A5%2C%22interval%22%3A3600%2C%22retryInterval%22%3A60%2C%22retryOnlyOnStatusCodeFailure%22%3Afalse%2C%22keyword%22%3Anull%2C%22invertKeyword%22%3Afalse%2C%22expiryNotification%22%3Afalse%2C%22domainExpiryNotification%22%3Afalse%2C%22ignoreTls%22%3Afalse%2C%22upsideDown%22%3Afalse%2C%22packetSize%22%3A56%2C%22maxredirects%22%3A0%2C%22accepted_statuscodes%22%3A%5B%22200-299%22%5D%2C%22dns_resolve_type%22%3Anull%2C%22dns_resolve_server%22%3Anull%2C%22dns_last_result%22%3Anull%2C%22docker_container%22%3Anull%2C%22docker_host%22%3Anull%2C%22proxyId%22%3Anull%2C%22notificationIDList%22%3A%7B%221%22%3Atrue%7D%2C%22tags%22%3A%5B%5D%2C%22maintenance%22%3Afalse%2C%22mqttCheckType%22%3A%22keyword%22%2C%22grpcEnableTls%22%3Afalse%2C%22game%22%3Anull%2C%22gamedigGivenPortOnly%22%3Atrue%2C%22system_service_name%22%3Anull%2C%22kafkaProducerBrokers%22%3A%5B%5D%2C%22kafkaProducerSsl%22%3Afalse%2C%22kafkaProducerAllowAutoTopicCreation%22%3Afalse%2C%22screenshot_delay%22%3A0%2C%22cacheBust%22%3Afalse%2C%22remote_browser%22%3Anull%2C%22snmpVersion%22%3A%222c%22%2C%22rabbitmqNodes%22%3A%5B%5D%2C%22conditions%22%3A%5B%5D%2C%22expectedTlsAlert%22%3Anull%2C%22ping_numeric%22%3Atrue%2C%22ping_count%22%3A1%2C%22ping_per_request_timeout%22%3A2%2C%22saveResponse%22%3Afalse%2C%22saveErrorResponse%22%3Atrue%2C%22responseMaxLength%22%3A1024%2C%22includeSensitiveData%22%3Afalse%7D",
     },
   ],
   "port": [
@@ -19930,7 +21336,7 @@ exports[`the requests for a port and a group that go down webhook/minimal 1`] = 
           "ping_count": 1,
           "ping_numeric": true,
           "ping_per_request_timeout": 2,
-          "port": null,
+          "port": 53,
           "protocol": null,
           "proxyId": null,
           "rabbitmqNodes": [],
@@ -20067,7 +21473,7 @@ exports[`the requests for a port and a group that go down webhook/content-type 1
 {
   "group": [
     {
-      "body": "{"heartbeat":{"monitorID":6,"status":0,"time":"<UTC time in ms>","msg":"Child monitors down: Service","important":true,"retries":1,"timezone":"Asia/Tokyo","timezoneOffset":"+09:00","localDateTime":"<Tokyo time>"},"monitor":{"id":6,"name":"Services","description":null,"path":["Services"],"pathName":"Services","parent":null,"childrenIDs":[7],"url":"https://","wsIgnoreSecWebsocketAcceptHeader":false,"wsSubprotocol":"","method":"GET","hostname":"old.test","port":null,"location":null,"protocol":null,"maxretries":0,"weight":2000,"active":true,"forceInactive":false,"type":"group","subtype":null,"timeout":5,"interval":3600,"retryInterval":60,"retryOnlyOnStatusCodeFailure":false,"keyword":null,"invertKeyword":false,"expiryNotification":false,"domainExpiryNotification":false,"ignoreTls":false,"upsideDown":false,"packetSize":56,"maxredirects":0,"accepted_statuscodes":["200-299"],"dns_resolve_type":null,"dns_resolve_server":null,"dns_last_result":null,"docker_container":null,"docker_host":null,"proxyId":null,"notificationIDList":{"1":true},"tags":[],"maintenance":false,"mqttCheckType":"keyword","grpcEnableTls":false,"game":null,"gamedigGivenPortOnly":true,"system_service_name":null,"kafkaProducerBrokers":[],"kafkaProducerSsl":false,"kafkaProducerAllowAutoTopicCreation":false,"screenshot_delay":0,"cacheBust":false,"remote_browser":null,"snmpVersion":"2c","rabbitmqNodes":[],"conditions":[],"expectedTlsAlert":null,"ping_numeric":true,"ping_count":1,"ping_per_request_timeout":2,"saveResponse":false,"saveErrorResponse":true,"responseMaxLength":1024,"includeSensitiveData":false},"msg":"[Services] [🔴 Down] Child monitors down: Service"}",
+      "body": "{"heartbeat":{"monitorID":6,"status":0,"time":"<UTC time in ms>","msg":"Child monitors down: Service","important":true,"retries":1,"timezone":"Asia/Tokyo","timezoneOffset":"+09:00","localDateTime":"<Tokyo time>"},"monitor":{"id":6,"name":"Services","description":null,"path":["Services"],"pathName":"Services","parent":null,"childrenIDs":[7],"url":"https://","wsIgnoreSecWebsocketAcceptHeader":false,"wsSubprotocol":"","method":"GET","hostname":"old.test","port":53,"location":null,"protocol":null,"maxretries":0,"weight":2000,"active":true,"forceInactive":false,"type":"group","subtype":null,"timeout":5,"interval":3600,"retryInterval":60,"retryOnlyOnStatusCodeFailure":false,"keyword":null,"invertKeyword":false,"expiryNotification":false,"domainExpiryNotification":false,"ignoreTls":false,"upsideDown":false,"packetSize":56,"maxredirects":0,"accepted_statuscodes":["200-299"],"dns_resolve_type":null,"dns_resolve_server":null,"dns_last_result":null,"docker_container":null,"docker_host":null,"proxyId":null,"notificationIDList":{"1":true},"tags":[],"maintenance":false,"mqttCheckType":"keyword","grpcEnableTls":false,"game":null,"gamedigGivenPortOnly":true,"system_service_name":null,"kafkaProducerBrokers":[],"kafkaProducerSsl":false,"kafkaProducerAllowAutoTopicCreation":false,"screenshot_delay":0,"cacheBust":false,"remote_browser":null,"snmpVersion":"2c","rabbitmqNodes":[],"conditions":[],"expectedTlsAlert":null,"ping_numeric":true,"ping_count":1,"ping_per_request_timeout":2,"saveResponse":false,"saveErrorResponse":true,"responseMaxLength":1024,"includeSensitiveData":false},"msg":"[Services] [🔴 Down] Child monitors down: Service"}",
       "headers": {
         "accept": "*/*",
         "authorization": "Bearer token",
@@ -20160,7 +21566,7 @@ exports[`the requests for a port and a group that go down webhook/empty-content-
           "ping_count": 1,
           "ping_numeric": true,
           "ping_per_request_timeout": 2,
-          "port": null,
+          "port": 53,
           "protocol": null,
           "proxyId": null,
           "rabbitmqNodes": [],
@@ -20545,6 +21951,113 @@ exports[`the requests for a group that goes up discord/minimalist 1`] = `
 }
 `;
 
+exports[`the requests for a group that goes up discord/minimalist-leftovers 1`] = `
+{
+  "group": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "content": "🟢 Services is up.",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a group that goes up discord/template-leftovers 1`] = `
+{
+  "group": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "content": "Services () is ✅ Up: [Services] [✅ Up] All children up and running [group 1]",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a group that goes up discord/old-unused-template 1`] = `
+{
+  "group": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://discord.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "embeds": [
+          {
+            "color": 65280,
+            "fields": [
+              {
+                "name": "Service Name",
+                "value": "Services",
+              },
+              {
+                "name": "Went Offline",
+                "value": "<t:<seconds>:F>",
+              },
+              {
+                "name": "Downtime Duration",
+                "value": "<duration>",
+              },
+              {
+                "name": "Time (Asia/Tokyo)",
+                "value": "<Tokyo time>",
+              },
+              {
+                "name": "Ping",
+                "value": "123456 ms",
+              },
+            ],
+            "timestamp": "<UTC time in ms>",
+            "title": "✅ Your service Services is up! ✅",
+          },
+        ],
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://discord.test/hook",
+    },
+  ],
+}
+`;
+
 exports[`the requests for a group that goes up discord/empty-template 1`] = `
 {
   "group": [
@@ -20846,6 +22359,112 @@ exports[`the requests for a group that goes up fluxer/minimalist 1`] = `
 }
 `;
 
+exports[`the requests for a group that goes up fluxer/minimalist-avatar 1`] = `
+{
+  "group": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "content": "🟢 Services is up.",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a group that goes up fluxer/template-avatar 1`] = `
+{
+  "group": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "content": "Services () is ✅ Up: [Services] [✅ Up] All children up and running [group 1]",
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests for a group that goes up fluxer/old-unused-template 1`] = `
+{
+  "group": [
+    {
+      "headers": {
+        "accept": "*/*",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "GET https://fluxer.test/hook",
+    },
+    {
+      "body": {
+        "avatar_url": "https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png",
+        "embeds": [
+          {
+            "color": 65280,
+            "fields": [
+              {
+                "name": "Service Name",
+                "value": "Services",
+              },
+              {
+                "name": "Went Offline",
+                "value": "<t:<seconds>:F>",
+              },
+              {
+                "name": "Downtime Duration",
+                "value": "<duration>",
+              },
+              {
+                "name": "Time (Asia/Tokyo)",
+                "value": "<Tokyo time>",
+              },
+              {
+                "name": "Ping",
+                "value": "123456 ms",
+              },
+            ],
+            "title": "✅ Your service Services is up! ✅",
+          },
+        ],
+        "username": "iglo.monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://fluxer.test/hook",
+    },
+  ],
+}
+`;
+
 exports[`the requests for a group that goes up fluxer/empty-template 1`] = `
 {
   "group": [
@@ -20981,6 +22600,146 @@ exports[`the requests for a group that goes up fluxer/template 1`] = `
 }
 `;
 
+exports[`the requests for a host without a dot slack 1`] = `
+{
+  "intranet": [
+    {
+      "body": {
+        "attachments": [
+          {
+            "blocks": [
+              {
+                "text": {
+                  "text": "Intranet",
+                  "type": "plain_text",
+                },
+                "type": "header",
+              },
+              {
+                "fields": [
+                  {
+                    "text": 
+"*Message*
+[Intranet] [🔴 Down] Request failed with status code 503 <!channel>"
+,
+                    "type": "mrkdwn",
+                  },
+                  {
+                    "text": 
+"*Time (Asia/Tokyo)*
+<Tokyo time>"
+,
+                    "type": "mrkdwn",
+                  },
+                ],
+                "type": "section",
+              },
+              {
+                "elements": [
+                  {
+                    "text": {
+                      "text": "Visit iglo.monitor",
+                      "type": "plain_text",
+                    },
+                    "type": "button",
+                    "url": "https://monitor.test/dashboard/9",
+                    "value": "iglo.monitor",
+                  },
+                ],
+                "type": "actions",
+              },
+            ],
+            "color": "#e01e5a",
+          },
+        ],
+        "channel": "#alerts",
+        "icon_emoji": ":up:",
+        "text": "[Intranet] [🔴 Down] Request failed with status code 503 <!channel>",
+        "username": "Monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://slack.test/hook",
+    },
+  ],
+  "localhost": [
+    {
+      "body": {
+        "attachments": [
+          {
+            "blocks": [
+              {
+                "text": {
+                  "text": "Localhost",
+                  "type": "plain_text",
+                },
+                "type": "header",
+              },
+              {
+                "fields": [
+                  {
+                    "text": 
+"*Message*
+[Localhost] [🔴 Down] ECONNREFUSED: Unable to connect. Is the computer able to access the url? <!channel>"
+,
+                    "type": "mrkdwn",
+                  },
+                  {
+                    "text": 
+"*Time (Asia/Tokyo)*
+<Tokyo time>"
+,
+                    "type": "mrkdwn",
+                  },
+                ],
+                "type": "section",
+              },
+              {
+                "elements": [
+                  {
+                    "text": {
+                      "text": "Visit iglo.monitor",
+                      "type": "plain_text",
+                    },
+                    "type": "button",
+                    "url": "https://monitor.test/dashboard/8",
+                    "value": "iglo.monitor",
+                  },
+                  {
+                    "text": {
+                      "text": "Visit site",
+                      "type": "plain_text",
+                    },
+                    "type": "button",
+                    "url": "http://localhost:1/",
+                    "value": "Site",
+                  },
+                ],
+                "type": "actions",
+              },
+            ],
+            "color": "#e01e5a",
+          },
+        ],
+        "channel": "#alerts",
+        "icon_emoji": ":up:",
+        "text": "[Localhost] [🔴 Down] ECONNREFUSED: Unable to connect. Is the computer able to access the url? <!channel>",
+        "username": "Monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://slack.test/hook",
+    },
+  ],
+}
+`;
+
 exports[`the requests without an address of the server AlertNow 1`] = `
 {
   "certificate": [
@@ -21095,7 +22854,7 @@ exports[`the requests without an address of the server FlashDuty 1`] = `
   "down": [
     {
       "body": {
-        "alert_key": "<random>",
+        "alert_key": "4",
         "description": "[iglo.monitor Monitor 🔴 Down] [Web & <shop>] Request failed with status code 503",
         "event_status": "Warning",
         "labels": {
@@ -21117,7 +22876,7 @@ exports[`the requests without an address of the server FlashDuty 1`] = `
   "up": [
     {
       "body": {
-        "alert_key": "<random>",
+        "alert_key": "4",
         "description": "[iglo.monitor Monitor ✅ Up] [Web & <shop>] 200 - OK",
         "event_status": "Ok",
         "labels": {
@@ -22790,6 +24549,60 @@ exports[`the requests without an address of the server teams 1`] = `
         "user-agent": "iglo.monitor/<version>",
       },
       "request": "POST https://teams.test/hook",
+    },
+  ],
+}
+`;
+
+exports[`the requests without any address slack 1`] = `
+{
+  "port": [
+    {
+      "body": {
+        "attachments": [
+          {
+            "blocks": [
+              {
+                "text": {
+                  "text": "Port",
+                  "type": "plain_text",
+                },
+                "type": "header",
+              },
+              {
+                "fields": [
+                  {
+                    "text": 
+"*Message*
+[Port] [🔴 Down] Connection failed <!channel>"
+,
+                    "type": "mrkdwn",
+                  },
+                  {
+                    "text": 
+"*Time (Asia/Tokyo)*
+<Tokyo time>"
+,
+                    "type": "mrkdwn",
+                  },
+                ],
+                "type": "section",
+              },
+            ],
+            "color": "#e01e5a",
+          },
+        ],
+        "channel": "#alerts",
+        "icon_emoji": ":up:",
+        "text": "[Port] [🔴 Down] Connection failed <!channel>",
+        "username": "Monitor",
+      },
+      "headers": {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": "iglo.monitor/<version>",
+      },
+      "request": "POST https://slack.test/hook",
     },
   ],
 }

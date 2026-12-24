@@ -1,13 +1,19 @@
 import { expect, test } from "bun:test";
-import { createHmac } from "node:crypto";
+import { createHmac, X509Certificate } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { record, string } from "./harness";
+import { projectRoot, record, string } from "./harness";
 import type { Fields } from "./harness";
+import { stubCertificate } from "./outbound-stub";
 import type { OutboundRequest } from "./outbound-stub";
 
 const HOUR = 3_600_000;
 const TOKYO = 9 * HOUR;
+const { version } = record(JSON.parse(fs.readFileSync(path.join(projectRoot, "package.json"), "utf8")));
+const certificateEnd = Date.parse(new X509Certificate(stubCertificate.cert).validTo);
+
+/** The ports of the local servers that a test starts. They are different in every run. */
+export const localPorts = new Set<number>();
 
 /**
  * Replaces what is different in every run, but only if it is right: a time has to lie between `since` and now. A value
@@ -17,6 +23,8 @@ export function stable(text: string, since: number) {
     const now = Date.now();
     // Some times are cut to the second.
     const isCurrent = (time: number) => time > since - 1000 && time <= now;
+    const isUntilExpiry = (days: string) =>
+        [since, now].some((time) => Math.abs((certificateEnd - time) / (24 * HOUR) - Number(days)) <= 1);
     const isElapsed = (seconds: string) => Number(seconds) * 1000 <= now - since + 1000;
     const nameTime = (match: string, unit: string) => {
         const time = Date.parse(`${match.replaceAll("%3A", ":").replace(/ |\+|%20/, "T")}Z`);
@@ -51,9 +59,14 @@ export function stable(text: string, since: number) {
                 ? "<UTC date>"
                 : match
         )
-        .replaceAll(/(will(\+|%20| )expire\2in\2)\d{4,}/g, "$1<days>")
-        .replaceAll(/(localhost(?::|%3A))\d+/g, "$1<port>")
-        .replaceAll(/iglo\.monitor\/\d+\.\d+\.\d+[\w.-]*/g, "iglo.monitor/<version>");
+        .replaceAll(
+            /(will(?:\+|%20| )expire(?:\+|%20| )in(?:\+|%20| ))(\d{4,})/g,
+            (match, start: string, days: string) => (isUntilExpiry(days) ? `${start}<days>` : match)
+        )
+        .replaceAll(/(localhost(?::|%3A))(\d+)/g, (match, host: string, port: string) =>
+            localPorts.has(Number(port)) ? `${host}<port>` : match
+        )
+        .replaceAll(string(version), "<version>");
 }
 
 const sign = (algorithm: string, key: string, text: string) => createHmac(algorithm, key).update(text);
@@ -98,7 +111,11 @@ function withoutRandom(request: OutboundRequest) {
         const hidden = text
             .replace(/(random_id=)\d+/, "$1<random>")
             .replace(/(SignatureNonce=)0\.\d+(?:e-\d+)?(?=&)/, "$1<random>")
-            .replace(/("alert_key": ?")(?!1")\w+/, "$1<random>")
+            // FlashDuty gets a random key only without a monitor, and then this name.
+            .replace(
+                /("alert_key": ?")(?!undefined"|null")[\da-z]+(?=".*"check": ?"https:\/\/flashcat\.cloud")/,
+                "$1<random>"
+            )
             .replace(/(\/send\/m\.room\.message\/)(?:[\w-]|%2B|%2F){20}(?![\w%-])/, "$1<random>");
         return signature === undefined
             ? hidden
