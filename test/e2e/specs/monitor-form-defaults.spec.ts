@@ -73,6 +73,25 @@ async function saveWebsocketMonitor(page: Page, code: "1000" | "200-299") {
     await page.waitForURL("**/dashboard/*");
 }
 
+const ignoreDockerTls = (page: Page) =>
+    page.getByRole("checkbox", { name: "Ignore TLS/SSL error for connection", exact: true });
+
+async function saveDockerHost(page: Page, type: "socket" | "tcp", address: string) {
+    const modal = page.locator(".modal.show");
+    await modal.locator("#docker-name").fill(address);
+    await modal.locator("#docker-type").selectOption(type);
+    await modal.locator("#docker-daemon").fill(address);
+    await modal.getByRole("button", { name: "Save" }).click();
+    await expect(modal).toBeHidden();
+}
+
+/** Adds a Docker host in the form of a monitor and selects it. */
+async function addDockerHost(page: Page, type: "socket" | "tcp", address: string) {
+    await page.getByRole("button", { name: "open modal to Set Up Docker Host", exact: true }).click();
+    await saveDockerHost(page, type, address);
+    await page.locator("#docker-host").selectOption({ label: address.trim() });
+}
+
 test.describe("Add form defaults", () => {
     test.beforeEach(async ({ page }) => {
         await restoreSqliteSnapshot();
@@ -281,5 +300,103 @@ test.describe("Add form defaults", () => {
 
         await page.getByTestId("monitor-type-select").selectOption("rabbitmq");
         await expect(page.locator('label[for="rabbitmqUsername"]')).toHaveText("RabbitMQ Username");
+    });
+
+    test("offers to ignore TLS errors only for a Docker host that uses TLS", async ({ page }) => {
+        await addInApp(page, "docker");
+        for (const [type, address, isOffered] of [
+            ["tcp", "https://127.0.0.1:2376", true],
+            ["tcp", "tcp://127.0.0.1:2375", false],
+            ["tcp", " https://127.0.0.1:2377", true],
+            ["socket", "/var/run/docker.sock", false],
+        ] as const) {
+            await addDockerHost(page, type, address);
+            await expect(ignoreDockerTls(page)).toBeVisible({ visible: isOffered });
+        }
+    });
+
+    for (const [type, address] of [
+        ["socket", "/var/run/docker.sock"],
+        ["tcp", "http://127.0.0.1:9"],
+    ] as const) {
+        test(`does not keep a hidden choice to ignore TLS errors for ${address}`, async ({ page }) => {
+            await addInApp(page, "http");
+            await page.getByRole("checkbox", { name: "Ignore TLS/SSL errors for HTTPS websites" }).check();
+            await page.getByTestId("monitor-type-select").selectOption("docker");
+            await page.locator("#docker_container").fill("web");
+            await addDockerHost(page, type, address);
+            await expect(ignoreDockerTls(page)).toBeHidden();
+            await page.getByTestId("save-button").click();
+            await page.waitForURL("**/dashboard/*");
+            const monitorURL = page.url();
+
+            // The host gets TLS afterwards, so the monitor now offers the choice.
+            await page.goto("./settings/docker-hosts");
+            await page.locator(".dockerHost-list").getByRole("link", { name: "Edit" }).click();
+            await saveDockerHost(page, "tcp", "https://127.0.0.1:9");
+            await page.goto(monitorURL.replace("/dashboard/", "/edit/"));
+            await expect(ignoreDockerTls(page)).toBeVisible();
+            await expect(ignoreDockerTls(page)).not.toBeChecked();
+        });
+    }
+
+    test("a page that has not received the Docker hosts yet keeps the choice to ignore TLS errors", async ({
+        page,
+    }) => {
+        let isHostListLate = false;
+        await page.routeWebSocket(/\/ws$/, (socket) => {
+            const server = socket.connectToServer();
+            server.onMessage((message) => {
+                if (!isHostListLate || JSON.parse(String(message)).event !== "dockerHostList") {
+                    socket.send(message);
+                }
+            });
+        });
+        const open = async (path: string, isLate: boolean) => {
+            isHostListLate = isLate;
+            await page.goto(path);
+        };
+        const expectChoiceKept = async (id: string) => {
+            await open(`./edit/${id}`, false);
+            await expect(ignoreDockerTls(page)).toBeChecked();
+        };
+        const save = async () => {
+            await page.getByTestId("save-button").click();
+            await page.waitForURL("**/dashboard/*");
+            return new URL(page.url()).pathname.split("/").pop()!;
+        };
+
+        await open("./add", false);
+        await page.getByTestId("monitor-type-select").selectOption("group");
+        await page.getByTestId("friendly-name-input").fill("target group");
+        await save();
+        await addInApp(page, "docker");
+        await page.getByTestId("friendly-name-input").fill("container");
+        await page.locator("#docker_container").fill("web");
+        await addDockerHost(page, "tcp", "https://127.0.0.1:9");
+        await ignoreDockerTls(page).check();
+        const id = await save();
+
+        await open(`./edit/${id}`, true);
+        await expect(page.getByTestId("friendly-name-input")).toHaveValue("container");
+        await expect(ignoreDockerTls(page)).toBeHidden();
+        await page.getByTestId("friendly-name-input").fill("renamed");
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText("Saved.")).toBeVisible();
+        await expectChoiceKept(id);
+        await expect(page.getByTestId("friendly-name-input")).toHaveValue("renamed");
+
+        await open(`./clone/${id}`, true);
+        await expect(page.getByTestId("friendly-name-input")).toHaveValue(/renamed/u);
+        await page.getByTestId("friendly-name-input").fill("copy");
+        const copy = await save();
+        expect(copy).not.toBe(id);
+        await expectChoiceKept(copy);
+
+        await open("./dashboard", true);
+        const list = page.getByTestId("monitor-list");
+        await list.getByText("renamed").dragTo(list.getByText("target group"));
+        await expect(page.getByText("Saved.")).toBeVisible();
+        await expectChoiceKept(id);
     });
 });
