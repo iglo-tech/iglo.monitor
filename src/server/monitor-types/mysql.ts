@@ -10,6 +10,13 @@ import { defaultStringOperators } from "@/server/monitor-conditions/operators";
 import { ConditionExpressionGroup } from "@/server/monitor-conditions/expression";
 import { evaluateExpressionGroup } from "@/server/monitor-conditions/evaluator";
 
+const fullLoginNeedsTls =
+    "The server asks for a full login, which needs TLS or the public key of the server. " +
+    "This can start after a restart of the MySQL server, because it then forgets earlier logins. A wrong password also leads here. " +
+    "The safer fix is TLS: add ssl={} to the connection string, such as mysql://user@host:3306/database?ssl={}. " +
+    'If the server uses its own certificate authority, add its certificate: ssl={"ca":"..."}. ' +
+    "Without TLS, the option allowPublicKeyRetrieval=true accepts the key of the server without verifying it.";
+
 const addressOptions = ["user", "password", "host", "port", "database"];
 
 /**
@@ -103,6 +110,9 @@ class MysqlMonitorType extends MonitorType {
             // Re-throw condition errors as-is, wrap database errors
             if (error.message.includes("did not meet the specified conditions")) {
                 throw error;
+            }
+            if (error.code === "PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED") {
+                throw new CheckError(`Database connection/query failed: ${fullLoginNeedsTls}`);
             }
             const reason = describeConnectionError(error, secretsOfMonitor(monitor));
             throw new CheckError(`Database connection/query failed: ${reason}`);

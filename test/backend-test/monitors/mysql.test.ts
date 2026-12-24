@@ -246,8 +246,9 @@ describe("MysqlMonitorType with a fake server", () => {
         );
         const values = { radiusPassword: "s3cret" };
         const message = await failure(`mysql://user@${address}/`, values);
-        expect(message).toContain("Connect over TLS (`ssl` option)");
-        expect(message).toContain("set `allowPublicKeyRetrieval` to `true`");
+        expect(message).toContain("The safer fix is TLS: add ssl={}");
+        expect(message).toContain("allowPublicKeyRetrieval=true accepts the key of the server without verifying it");
+        expect(message).toContain("after a restart of the MySQL server");
         expect(message).not.toContain("s3cret");
         // Only the login packet: neither the request for the key nor a password follows.
         expect(received).toHaveLength(1);
