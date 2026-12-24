@@ -118,6 +118,7 @@ class HeartbeatDataPlane {
     }
 
     async clearEvents(userID, monitorID) {
+        await this.checkOwner(userID, monitorID);
         await this.store.exec(
             `UPDATE heartbeat SET msg = ?, important = ?
              WHERE monitor_id = ? AND EXISTS (
@@ -127,7 +128,7 @@ class HeartbeatDataPlane {
         );
     }
 
-    async clearMonitor(userID, monitorID) {
+    async checkOwner(userID, monitorID) {
         const owned = await this.store.getCell("SELECT 1 FROM monitor WHERE id = ? AND user_id = ?", [
             monitorID,
             userID,
@@ -135,6 +136,10 @@ class HeartbeatDataPlane {
         if (!owned) {
             throw new Error("You do not own this monitor.");
         }
+    }
+
+    async clearMonitor(userID, monitorID) {
+        await this.checkOwner(userID, monitorID);
 
         const transaction = await this.store.begin();
         try {

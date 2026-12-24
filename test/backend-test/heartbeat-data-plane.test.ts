@@ -566,7 +566,7 @@ describe("heartbeat data plane", () => {
         expect((await data.importantPage(1, null, 0, 10)).map((beat) => beat.monitor_id)).toEqual([1]);
         expect((await data.importantPage(2, null, 0, 10)).map((beat) => beat.monitor_id)).toEqual([2]);
 
-        await data.clearEvents(1, 2);
+        await expect(data.clearEvents(1, 2)).rejects.toThrow("You do not own this monitor.");
         expect((await data.latest(2)).important).toBe(1);
         await expect(data.clearMonitor(1, 2)).rejects.toThrow("You do not own this monitor.");
         expect(await data.latest(2)).not.toBeNull();

@@ -1,6 +1,6 @@
 import type { SQLiteStore } from "@/server/sqlite-store";
 
-export type OwnedTable = "docker_host" | "monitor" | "notification" | "remote_browser";
+export type OwnedTable = "docker_host" | "monitor" | "notification";
 
 /**
  * Whether a row belongs to a different account than the given one. A row or account without an existing

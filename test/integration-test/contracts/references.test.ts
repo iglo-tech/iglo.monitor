@@ -86,6 +86,20 @@ test("a monitor cannot be saved with a remote browser of another account", async
     expect(await other.request("editMonitor", push({ id: own, remote_browser: null }))).toMatchObject({ ok: true });
 });
 
+test("a monitor cannot be saved with a remote browser without an owner, which no check could use", async () => {
+    const browsers = [await addBrowser(admin), await addBrowser(admin)];
+    const own = await add(admin, push({}));
+    write("UPDATE remote_browser SET user_id = NULL WHERE id = ?", browsers[0]);
+    write("UPDATE remote_browser SET user_id = 999 WHERE id = ?", browsers[1]);
+    const stored = rows();
+    for (const browser of browsers) {
+        const values = push({ remote_browser: browser });
+        expect(await admin.request("add", values)).toEqual(refused("Remote browser not found"));
+        expect(await admin.request("editMonitor", { ...values, id: own })).toEqual(refused("Remote browser not found"));
+    }
+    expect(rows()).toEqual(stored);
+});
+
 test("a monitor cannot be saved with a parent or notification of another account", async () => {
     const group = await add(admin, monitorPayload({ type: "group", name: "Admin group", interval: 3600 }));
     const hook = { name: "Hook", type: "webhook" };

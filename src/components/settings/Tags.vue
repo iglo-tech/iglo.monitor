@@ -143,10 +143,8 @@ export default {
             this.appStore.getSocket().emit("deleteTag", this.deletingTag.id, (res) => {
                 this.appStore.toastRes(res);
                 this.processing = false;
-
-                if (res.ok) {
-                    this.tagsUpdated();
-                }
+                // Also after a refusal, because the tag may be gone.
+                this.tagsUpdated();
             });
         },
 

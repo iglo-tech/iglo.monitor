@@ -1758,6 +1758,7 @@ import DockerHostDialog from "@/components/DockerHostDialog.vue";
 import RemoteBrowserDialog from "@/components/RemoteBrowserDialog.vue";
 import ProxyDialog from "@/components/ProxyDialog.vue";
 import TagsManager from "@/components/TagsManager.vue";
+import { withoutHiddenFields } from "@/util/monitor-payload";
 import { MAX_INTERVAL_SECOND, MIN_INTERVAL_SECOND, TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD } from "@/constants";
 import { genSecret } from "@/util/random";
 import { formatDuration } from "@/util-frontend";
@@ -1835,23 +1836,6 @@ const defaultValueList = {
         accepted_statuscodes: ["1000"],
     },
 };
-
-/**
- * The monitor to send, without a remote browser or Docker host that its type does not use. The form keeps both, so
- * that a refused save loses nothing.
- * @param {{ notificationIDList: object, type?: string, remote_browser?: ?number, docker_host?: ?number }} monitor Monitor of the form
- * @returns {object} Copy to send
- */
-function withoutHiddenFields(monitor) {
-    const copy = { ...monitor };
-    if (copy.type !== "real-browser") {
-        copy.remote_browser = null;
-    }
-    if (copy.type !== "docker") {
-        copy.docker_host = null;
-    }
-    return copy;
-}
 
 const monitorDefaults = {
     type: "http",
@@ -2659,6 +2643,7 @@ message HealthCheckResponse {
             }
 
             this.draftGroupName = null;
+            this.remoteBrowsersEnabled = false;
             this.processing = false;
         },
 

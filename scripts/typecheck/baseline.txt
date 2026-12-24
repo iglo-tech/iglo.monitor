@@ -128,7 +128,7 @@ src/main.ts	0	nocheck
 src/mixins/appStore.ts	0	nocheck
 src/notification-provider-metadata.ts	0	nocheck
 src/pages/Dashboard.vue	1
-src/pages/DashboardHome.vue	31
+src/pages/DashboardHome.vue	30
 src/pages/Details.vue	79
 src/pages/EditMaintenance.vue	79
 src/pages/EditMonitor.vue	565
