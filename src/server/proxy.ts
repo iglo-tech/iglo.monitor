@@ -68,13 +68,11 @@ class Proxy {
      * @returns {Promise<void>}
      */
     static async reloadProxy(store, monitorList) {
-        let updatedList = await store.getAssoc("SELECT id, proxy_id FROM monitor");
+        const proxyIDs = await store.getAssoc("SELECT id, proxy_id FROM monitor");
 
-        for (let monitorID in monitorList) {
-            let monitor = monitorList[monitorID];
-
-            if (updatedList[monitorID]) {
-                monitor.proxy_id = updatedList[monitorID].proxy_id;
+        for (const monitorID in monitorList) {
+            if (monitorID in proxyIDs) {
+                monitorList[monitorID].proxy_id = proxyIDs[monitorID];
             }
         }
     }
