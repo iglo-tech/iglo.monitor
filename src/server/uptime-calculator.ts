@@ -49,6 +49,16 @@ async function storeStat(target, table, monitorID, timestamp, data) {
     );
 }
 
+/** The additional statistics of a row. The others stay right without them, so unreadable text does not stop the rest. */
+function parseExtras(text) {
+    try {
+        return JSON.parse(text ?? "null") ?? {};
+    } catch {
+        log.warn("uptime-calc", "Left out additional statistics that cannot be read");
+        return {};
+    }
+}
+
 class UptimeCalculator {
     /**
      * monitorID the id of the monitor
@@ -124,12 +134,7 @@ class UptimeCalculator {
                 maxPing: model.pingMax ?? model.ping_max,
             };
 
-            if (model.extras !== null && model.extras !== undefined) {
-                data = {
-                    ...data,
-                    ...JSON.parse(model.extras),
-                };
-            }
+            data = { ...data, ...parseExtras(model.extras) };
 
             let key = model.timestamp;
             this.minutelyUptimeDataList.push(key, data);
@@ -151,12 +156,7 @@ class UptimeCalculator {
                 maxPing: model.pingMax ?? model.ping_max,
             };
 
-            if (model.extras !== null && model.extras !== undefined) {
-                data = {
-                    ...data,
-                    ...JSON.parse(model.extras),
-                };
-            }
+            data = { ...data, ...parseExtras(model.extras) };
 
             this.hourlyUptimeDataList.push(model.timestamp, data);
         }
@@ -177,12 +177,7 @@ class UptimeCalculator {
                 maxPing: model.pingMax ?? model.ping_max,
             };
 
-            if (model.extras !== null && model.extras !== undefined) {
-                data = {
-                    ...data,
-                    ...JSON.parse(model.extras),
-                };
-            }
+            data = { ...data, ...parseExtras(model.extras) };
 
             this.dailyUptimeDataList.push(model.timestamp, data);
         }
