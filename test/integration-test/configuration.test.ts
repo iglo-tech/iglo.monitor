@@ -317,7 +317,9 @@ describe("frame protection", () => {
     test.concurrent.each([
         ["stays on by default", [], {}, "SAMEORIGIN"],
         ["is removed by the argument", ["--disable-frame-sameorigin"], {}, null],
-        ["is removed by any value of the variable", [], { IGLO_MONITOR_DISABLE_FRAME_SAMEORIGIN: "0" }, null],
+        ["is removed by the variable", [], { IGLO_MONITOR_DISABLE_FRAME_SAMEORIGIN: "1" }, null],
+        ["stays on if the argument is false", ["--disable-frame-sameorigin=false"], {}, "SAMEORIGIN"],
+        ["stays on if the variable is 0", [], { IGLO_MONITOR_DISABLE_FRAME_SAMEORIGIN: "0" }, "SAMEORIGIN"],
     ] as const)(
         "%s",
         async (_name, args, env, header) => {

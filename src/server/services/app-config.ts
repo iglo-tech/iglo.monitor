@@ -71,6 +71,8 @@ function readPort(candidates: ReadonlyArray<OptionValue>) {
     return ports.find((port) => !Number.isNaN(port)) ?? DEFAULT_PORT;
 }
 
+const isSwitchedOn = (value: OptionValue) => Boolean(value) && !/^(false|0)$/i.test(String(value));
+
 /** The command line and the environment, read once when the server starts. An argument wins over a variable. */
 export class AppConfig extends Context.Service<AppConfig, AppConfigValues>()("iglo.monitor/services/AppConfig") {
     static readonly layerFromArgs = (args: Arguments) =>
@@ -94,15 +96,16 @@ export class AppConfig extends Context.Service<AppConfig, AppConfigValues>()("ig
                         ),
                     },
                     dataDir: env.DATA_DIR ?? (args["data-dir"] || undefined),
-                    demoMode: Boolean(args.demo),
-                    testMode: Boolean(args.test),
-                    disableFrameSameOrigin:
-                        env.IGLO_MONITOR_DISABLE_FRAME_SAMEORIGIN !== undefined ||
-                        Boolean(args["disable-frame-sameorigin"]),
+                    demoMode: isSwitchedOn(args.demo),
+                    testMode: isSwitchedOn(args.test),
+                    disableFrameSameOrigin: isSwitchedOn(
+                        args["disable-frame-sameorigin"] || env.IGLO_MONITOR_DISABLE_FRAME_SAMEORIGIN
+                    ),
                     cloudflaredToken: cloudflaredToken ? Redacted.make(cloudflaredToken) : undefined,
                     bypassWebSocketOriginCheck: env.IGLO_MONITOR_WS_ORIGIN_CHECK === "bypass",
-                    allowAnyChromeExecutable:
-                        Boolean(args["allow-all-chrome-exec"]) || env.IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC === "1",
+                    allowAnyChromeExecutable: isSwitchedOn(
+                        args["allow-all-chrome-exec"] || env.IGLO_MONITOR_ALLOW_ALL_CHROME_EXEC === "1"
+                    ),
                     searchPath: env.PATH ?? "",
                     isContainer: env.IGLO_MONITOR_IS_CONTAINER === "1",
                     hasContainerServices: env.IGLO_MONITOR_IS_CONTAINER !== undefined,
