@@ -71,7 +71,7 @@ async function stopRuntimeForSnapshot(server, monitors, settings, heartbeatData,
     await server.getLoadedMonitorType("real-browser")?.resetChrome();
     server.maintenanceList = {};
     heartbeatData.reset();
-    settings.cacheList = {};
+    await settings.clearCache();
 }
 
 async function reloadRuntimeAfterSnapshot(
@@ -83,7 +83,7 @@ async function reloadRuntimeAfterSnapshot(
     backgroundJobs,
     appRuntime
 ) {
-    settings.cacheList = {};
+    await settings.clearCache();
     const jwtSecret = await store.findOne("setting", " `key` = ? ", ["jwtSecret"]);
     server.jwtSecret = jwtSecret?.value || null;
     await server.initAfterDatabaseReady();

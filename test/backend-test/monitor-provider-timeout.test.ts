@@ -1,10 +1,10 @@
 // @ts-nocheck
 
-import { beforeAll, describe, expect, jest, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, jest, test } from "bun:test";
 import grpc from "@grpc/grpc-js";
 import protoLoader from "@grpc/proto-loader";
 import dgram from "node:dgram";
-import { EventEmitter } from "node:events";
+import { EventEmitter, once } from "node:events";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -87,6 +87,8 @@ async function createHangingTcpServer() {
     const sockets = new Set();
     const server = net.createServer((socket) => {
         sockets.add(socket);
+        // A socket that nobody reads does not notice that the client has closed it.
+        socket.resume();
         requestArrived.resolve();
         socket.on("close", () => {
             sockets.delete(socket);
@@ -211,16 +213,28 @@ async function requestOf(result, fixture) {
 }
 
 async function expectProviderStop(monitor, check, fixture) {
-    const result = check().catch((error) => error);
-    monitor.activeHeartbeat = result.then(() => {});
-    await requestOf(result, fixture);
-    const stopping = monitor.stop();
-    expect(await settleWithin(stopping, 500)).toBe(true);
-    await stopping;
-    expect(await result).toBeInstanceOf(Error);
+    // The timeout also covers connecting, so its clock stands still until the request has arrived.
+    jest.useFakeTimers();
+    try {
+        const result = check().catch((error) => error);
+        monitor.activeHeartbeat = result.then(() => {});
+        await requestOf(result, fixture);
+        const stopping = monitor.stop();
+        jest.advanceTimersByTime(monitor.timeout * 1000);
+        jest.useRealTimers();
+        expect(await settleWithin(stopping, 2_000)).toBe(true);
+        expect(await result).toBeInstanceOf(Error);
+        await settleWithin(Promise.all([...fixture.sockets].map((socket) => once(socket, "close"))), 2_000);
+        expect(fixture.sockets.size).toBe(0);
+    } finally {
+        jest.useRealTimers();
+    }
 }
 
 describe("monitor provider timeout cleanup", () => {
+    // A test that runs into its limit does not reach its own cleanup before the next one starts.
+    afterEach(() => jest.useRealTimers());
+
     test("SNMP enforces one deadline for 100 retries and closes the live UDP session", async () => {
         const fixture = await createHangingUdpServer();
         try {

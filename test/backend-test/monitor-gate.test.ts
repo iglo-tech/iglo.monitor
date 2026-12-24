@@ -13,7 +13,7 @@ import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type Monitor from "@/server/model/monitor";
 import { clearWithStoppedMonitors } from "@/server/monitor-clear";
 import { dataPathsIn } from "@/server/services/data-directory";
-import { Settings } from "@/server/settings";
+import { makeSettings } from "@/../test/settings";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import type { SQLiteModel } from "@/server/sqlite-model";
 import { SQLiteStore } from "@/server/sqlite-store";
@@ -28,7 +28,7 @@ const TIME_LIMIT = 5000;
 
 let directory: string;
 let store: SQLiteStore;
-let settings: Settings;
+let settings: ReturnType<typeof makeSettings>;
 let server: IgloMonitorServer;
 let data: HeartbeatDataPlane;
 let gate: DatabaseMaintenanceCoordinator;
@@ -43,7 +43,7 @@ beforeEach(async () => {
         testMode: true,
     });
     await store.exec("INSERT INTO user (id, username, active) VALUES (1, 'first', 1), (2, 'second', 1)");
-    settings = new Settings(store);
+    settings = makeSettings(store);
     server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));
     data = new HeartbeatDataPlane(store);
     gate = makeMaintenanceGate();
@@ -52,7 +52,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
     await Promise.race([Promise.all(monitors.map((monitor) => monitor.stop())), Bun.sleep(500)]);
-    settings.stopCacheCleaner();
+    await settings.dispose();
     await store.close();
     fs.rmSync(directory, { recursive: true, force: true });
 });

@@ -65,6 +65,7 @@ export function makeWriteLog({ showDebug, isJson, hidden }: LogSettings): WriteL
         const time = dayjs.tz ? dayjs.tz(new Date()).format() : dayjs().format();
 
         if (isJson) {
+            // oxlint-disable-next-line no-console -- The logger prints here.
             console.log(JSON.stringify({ time, module, level, msg: parts.map(toText).join(" ") }));
             return;
         }

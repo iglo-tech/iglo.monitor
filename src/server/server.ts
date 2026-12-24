@@ -74,12 +74,9 @@ log.info("server", "iglo.monitor Version:", version);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const settings = new Settings(store);
-// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const heartbeatData = new HeartbeatDataPlane(store);
 const appRuntime = makeAppRuntime(args, {
     store,
-    settings,
     heartbeatData,
     monitors: {
         load: (monitorID) => store.findOne("monitor", " id = ? ", [monitorID]),
@@ -89,6 +86,8 @@ const appRuntime = makeAppRuntime(args, {
         },
     },
 });
+// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
+const settings = new Settings(appRuntime);
 const phases = Promise.withResolvers();
 runApp(appRuntime, phases.promise);
 const { config, dataPaths, tls, recordError } = await appRuntime
@@ -215,9 +214,16 @@ async function startServer() {
         // ***************************
 
         log.debug("auth", "check auto login");
-        if (await settings.get("disableAuth")) {
+        let changes;
+        let user;
+        do {
+            changes = server.automaticLoginChanges;
+            user = (await settings.get("disableAuth")) ? await store.findOne("user") : null;
+        } while (changes !== server.automaticLoginChanges);
+        // Nothing may wait between that check and `afterLogin`, which makes the socket part of the account.
+        if (user) {
             log.info("auth", "Disabled Auth: auto login to admin");
-            await afterLogin(await store.findOne("user"));
+            await afterLogin(user);
             socket.emit("autoLogin");
         } else {
             socket.emit("loginRequired");
@@ -307,7 +313,6 @@ async function shutdownFunction() {
     await databaseMaintenance.finish();
 
     await cloudflared.stop();
-    settings.stopCacheCleaner();
 
     if (server.bunHttpServer) {
         server.bunHttpServer.stop(true);
