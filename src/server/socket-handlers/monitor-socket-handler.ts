@@ -10,6 +10,7 @@ import Monitor from "@/server/model/monitor";
 import { saveMonitor } from "@/server/monitor-tree";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { checkLogin } from "@/server/socket-auth";
+import { applyEdit, describeEdited } from "@/server/monitor-edit";
 import { checkJsonSettings } from "@/server/monitor-json-settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { Settings } from "@/server/settings";
@@ -27,7 +28,7 @@ type MonitorAck = (result: Record<string, unknown>) => void;
 
 type MonitorPayload = Record<string, unknown> & {
     type: string;
-    parent: number | null;
+    parent?: number | null;
     accepted_statuscodes?: Array<unknown>;
     notificationIDList?: Record<string, unknown>;
 };
@@ -310,147 +311,34 @@ export function monitorSocketHandler(
             }
 
             await runMonitorLifecycleOperation(monitorID, async () => {
-                let removeGroupChildren = false;
-                let model = (await store.findOne("monitor", " id = ? ", [monitorID])) as StoredModel<Monitor> | null;
+                const model = (await store.findOne("monitor", " id = ? ", [monitorID])) as StoredModel<Monitor> | null;
 
                 if (model === null || model.user_id !== userID) {
                     throw new Error("You do not own this monitor.");
                 }
-                validateMonitorUrl(monitor);
-                const previous = model.export();
-                await checkReferences(store, monitor, userID, monitorID);
-                await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
-
-                // Remove children if monitor type has changed (from group to non-group)
-                if (model.type === "group" && monitor.type !== model.type) {
-                    removeGroupChildren = true;
-                }
-
                 validateRequiredFields(monitor, REQUIRED_FIELDS);
                 validateOnOffFields(monitor, ON_OFF_FIELDS);
 
-                model.name = monitor.name;
-                model.description = monitor.description;
-                model.parent = monitor.parent;
-                model.type = monitor.type;
-                model.subtype = monitor.subtype;
-                model.url = monitor.url;
-                model.wsIgnoreSecWebsocketAcceptHeader = monitor.wsIgnoreSecWebsocketAcceptHeader;
-                model.wsSubprotocol = monitor.wsSubprotocol;
-                model.method = monitor.method ?? model.method;
-                model.body = monitor.body;
-                model.ipFamily = monitor.ipFamily;
-                model.headers = monitor.headers;
-                model.basic_auth_user = monitor.basic_auth_user;
-                model.basic_auth_pass = monitor.basic_auth_pass;
-                model.bearer_token = monitor.bearer_token;
-                model.timeout = monitor.timeout;
-                model.oauth_client_id = monitor.oauth_client_id;
-                model.oauth_client_secret = monitor.oauth_client_secret;
-                model.oauth_auth_method = monitor.oauth_auth_method;
-                model.oauth_token_url = monitor.oauth_token_url;
-                model.oauth_scopes = monitor.oauth_scopes;
-                model.oauth_audience = monitor.oauth_audience;
-                model.tlsCa = monitor.tlsCa;
-                model.tlsCert = monitor.tlsCert;
-                model.tlsKey = monitor.tlsKey;
-                model.interval = monitor.interval;
-                model.retryInterval = monitor.retryInterval;
-                model.hostname = monitor.hostname;
-                model.game = monitor.game;
-                model.maxretries = monitor.maxretries;
-                model.port = monitor.port;
-                model.location = monitor.location;
-                model.protocol = monitor.protocol;
+                const previous = model.export();
+                const columns = applyEdit(model, monitor);
+                const { parent, notificationIDList } = monitor;
+                const edited = { ...describeEdited(model, monitor), parent, notificationIDList };
+                validateMonitorUrl(edited);
+                await checkReferences(store, edited, userID, monitorID);
+                await resolveCoreHttpProxy(store, edited.type, edited.proxyId, userID, edited.ignoreTls);
 
-                model.keyword = monitor.keyword;
-                model.invertKeyword = monitor.invertKeyword;
-                model.ignoreTls = monitor.ignoreTls;
-                model.expiryNotification = monitor.expiryNotification;
-                model.domainExpiryNotification = monitor.domainExpiryNotification;
-                model.upsideDown = monitor.upsideDown;
-                model.packetSize = monitor.packetSize;
-                model.maxredirects = monitor.maxredirects;
-                if (monitor.accepted_statuscodes !== undefined) {
-                    model.accepted_statuscodes_json = JSON.stringify(monitor.accepted_statuscodes);
-                }
-                model.save_response = monitor.saveResponse;
-                model.save_error_response = monitor.saveErrorResponse;
-                if (monitor.responseMaxLength !== undefined) {
-                    model.response_max_length = monitor.responseMaxLength;
-                }
-                model.dns_resolve_type = monitor.dns_resolve_type;
-                model.dns_resolve_server = monitor.dns_resolve_server;
-                model.pushToken = monitor.pushToken;
-                model.docker_container = monitor.docker_container;
-                model.docker_host = monitor.docker_host;
-                model.proxyId = Number.isInteger(monitor.proxyId) ? monitor.proxyId : null;
-                model.mqttUsername = monitor.mqttUsername;
-                model.mqttPassword = monitor.mqttPassword;
-                model.mqttTopic = monitor.mqttTopic;
-                model.mqttSuccessMessage = monitor.mqttSuccessMessage;
-                model.mqttCheckType = monitor.mqttCheckType;
-                model.mqttWebsocketPath = monitor.mqttWebsocketPath;
-                model.databaseConnectionString = monitor.databaseConnectionString;
-                model.databaseQuery = monitor.databaseQuery;
-                model.authMethod = monitor.authMethod;
-                model.authWorkstation = monitor.authWorkstation;
-                model.authDomain = monitor.authDomain;
-                model.grpcUrl = monitor.grpcUrl;
-                model.grpcProtobuf = monitor.grpcProtobuf;
-                model.grpcServiceName = monitor.grpcServiceName;
-                model.grpcMethod = monitor.grpcMethod;
-                model.grpcBody = monitor.grpcBody;
-                model.grpcMetadata = monitor.grpcMetadata;
-                model.grpcEnableTls = monitor.grpcEnableTls;
-                model.radiusUsername = monitor.radiusUsername;
-                model.radiusPassword = monitor.radiusPassword;
-                model.radiusCalledStationId = monitor.radiusCalledStationId;
-                model.radiusCallingStationId = monitor.radiusCallingStationId;
-                model.radiusSecret = monitor.radiusSecret;
-                model.httpBodyEncoding = monitor.httpBodyEncoding;
-                model.expectedValue = monitor.expectedValue;
-                model.jsonPath = monitor.jsonPath;
-                model.kafkaProducerTopic = monitor.kafkaProducerTopic;
-                model.kafkaProducerBrokers = JSON.stringify(monitor.kafkaProducerBrokers);
-                model.kafkaProducerAllowAutoTopicCreation = monitor.kafkaProducerAllowAutoTopicCreation;
-                model.kafkaProducerSaslOptions = JSON.stringify(monitor.kafkaProducerSaslOptions);
-                model.kafkaProducerMessage = monitor.kafkaProducerMessage;
-                model.cacheBust = monitor.cacheBust;
-                model.kafkaProducerSsl = monitor.kafkaProducerSsl;
-                model.kafkaProducerAllowAutoTopicCreation = monitor.kafkaProducerAllowAutoTopicCreation;
-                model.gamedigGivenPortOnly = monitor.gamedigGivenPortOnly;
-                model.gamedigToken = monitor.gamedigToken;
-                model.remote_browser = monitor.remote_browser;
-                model.smtpSecurity = monitor.smtpSecurity;
-                model.snmpVersion = monitor.snmpVersion;
-                model.snmpOid = monitor.snmpOid;
-                model.snmpV3Username = monitor.snmpV3Username;
-                model.jsonPathOperator = monitor.jsonPathOperator;
-                model.retry_only_on_status_code_failure = Boolean(monitor.retryOnlyOnStatusCodeFailure);
-                model.rabbitmqNodes = JSON.stringify(monitor.rabbitmqNodes);
-                model.rabbitmqUsername = monitor.rabbitmqUsername;
-                model.rabbitmqPassword = monitor.rabbitmqPassword;
-                if (monitor.conditions !== undefined) {
-                    model.conditions = JSON.stringify(monitor.conditions ?? []);
-                }
-                model.manual_status = monitor.manual_status;
-                model.system_service_name = monitor.system_service_name;
-                model.expected_tls_alert = monitor.expectedTlsAlert;
-                model.screenshot_delay = monitor.screenshot_delay;
-
-                // ping advanced options
-                model.ping_numeric = monitor.ping_numeric;
-                model.ping_count = monitor.ping_count;
-                model.ping_per_request_timeout = monitor.ping_per_request_timeout;
+                // Remove children if monitor type has changed (from group to non-group)
+                const removeGroupChildren = previous.type === "group" && edited.type !== "group";
 
                 checkJsonSettings(model.export(), monitor, previous);
                 model.validate();
 
-                await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
+                await saveMonitor(store, model.id, parent, async (transaction) => {
                     // Again, because something may be gone since the first check.
-                    await checkReferences(transaction, monitor, userID, monitorID);
-                    await transaction.saveModel(model);
+                    await checkReferences(transaction, edited, userID, monitorID);
+                    const change = transaction.createModel("monitor");
+                    change.import({ id: monitorID, ...Object.fromEntries(columns.map((name) => [name, model[name]])) });
+                    await transaction.saveModel(change);
                     if (removeGroupChildren) {
                         await Monitor.unlinkAllChildren(transaction, monitorID);
                     }

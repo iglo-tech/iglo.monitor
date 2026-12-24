@@ -56,9 +56,8 @@ describe.each(names)("%s", (name) => {
         const { value, unreadableSettings } = describeJsonSettings(monitor);
         expect([value(name), unreadableSettings]).toEqual([null, [name]]);
 
-        for (const untouched of [{}, { [name]: null }]) {
-            expect(() => checkJsonSettings(monitor, untouched, monitor)).toThrow("cannot be read");
-        }
+        expect(() => checkJsonSettings(monitor, { [name]: null }, monitor)).toThrow("cannot be read");
+        expect(() => checkJsonSettings(monitor, {}, monitor)).not.toThrow();
         const replaced = { [name]: JSON.parse(usable[columns[name]]) };
         expect(() => checkJsonSettings({ ...usable }, replaced, monitor)).not.toThrow();
     });
@@ -117,7 +116,8 @@ test.each([
 
 test("numbers in the status codes stay readable, but new ones are refused", () => {
     const changed = { ...usable, accepted_statuscodes_json: "[404]" };
-    expect(() => checkJsonSettings(changed, {}, usable)).toThrow("Accepted status codes are not all strings");
+    const sent = { accepted_statuscodes: [404] };
+    expect(() => checkJsonSettings(changed, sent, usable)).toThrow("Accepted status codes are not all strings");
     expect(describeJsonSettings(changed).unreadableSettings).toBeUndefined();
 });
 

@@ -2409,7 +2409,8 @@ message HealthCheckResponse {
                 } else if (this.monitor.type === "globalping" && this.monitor.subtype === "ping") {
                     this.monitor.port = "80";
                 } else {
-                    this.monitor.port = undefined;
+                    // The server keeps a field that is left out.
+                    this.monitor.port = null;
                 }
             }
 
@@ -2468,7 +2469,7 @@ message HealthCheckResponse {
                 }
             }
 
-            if (!oldSubtype && this.monitor.port === undefined) {
+            if (!oldSubtype && !this.monitor.port) {
                 if (newSubtype === "dns") {
                     this.monitor.port = "53";
                 }

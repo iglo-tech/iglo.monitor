@@ -81,6 +81,15 @@ test.concurrent("an unreadable setting stops only its own monitor, until it is r
         };
         expect(await reader.request("editMonitor", { ...record(monitor), name: "Moved" })).toEqual(refusal);
         expect(stored()).toEqual(before);
+
+        // Left out, the setting stays as it is, and so does the reason why the monitor is not checked.
+        const [row] = before;
+        const count = beats().length;
+        expect(await reader.request("editMonitor", { id: first, name: "Moved" })).toMatchObject({ ok: true });
+        expect(stored()).toEqual([{ ...row, name: "Moved" }]);
+        const renamed = () => server.query("SELECT status, msg FROM heartbeat WHERE monitor_id = ?", number(first));
+        await until(() => beats().length > count, "the renamed monitor has no new heartbeat");
+        expect(renamed().map(({ msg }) => msg)).toEqual([down(0, "accepted status codes").msg, renamed()[0]?.msg]);
         const repaired = { ...record(monitor), accepted_statuscodes: ["200-299"], active: false };
         expect(await reader.request("editMonitor", repaired)).toMatchObject({ ok: true });
         expect(record(await reader.request("getMonitor", first)).monitor).not.toHaveProperty("unreadableSettings");
