@@ -252,6 +252,44 @@ test.describe("Pages of something that does not exist", () => {
         await expect(title).toHaveValue("changed");
     });
 
+    test("shows the error and no form when the affected monitors cannot be loaded", async ({ page }) => {
+        const asked = new Set<string>();
+        let fail = false;
+        await page.routeWebSocket(/\/ws$/, (socket) => {
+            const server = socket.connectToServer();
+            socket.onMessage((message) => {
+                const frame = JSON.parse(String(message));
+                if (fail && frame.event === "getMonitorMaintenance") {
+                    asked.add(frame.id);
+                }
+                server.send(message);
+            });
+            server.onMessage((message) => {
+                const frame = JSON.parse(String(message));
+                if (frame.type === "reply" && asked.has(frame.id)) {
+                    frame.args = [{ ok: false, msg: "The monitors could not be read" }];
+                }
+                socket.send(JSON.stringify(frame));
+            });
+        });
+        await addMonitor(page, "affected");
+        await page.goto("./add-maintenance");
+        await page.locator("#name").fill("window");
+        await page.locator(".multiselect", { has: page.locator("#affected_monitors") }).click();
+        await page.getByRole("option", { name: "affected" }).click();
+        await page.locator("#strategy").selectOption("manual");
+        await page.locator("#monitor-submit-btn").click();
+        await page.waitForURL("**/maintenance");
+
+        fail = true;
+        await page.goto("./maintenance/edit/1");
+
+        await expect(page.getByRole("status")).toHaveText("The monitors could not be read");
+        await expect(page.locator("#name")).toHaveCount(0);
+        await expect(page.locator("#monitor-submit-btn")).toHaveCount(0);
+        await expect(page.getByRole("main").getByRole("link", { name: "Maintenance" })).toBeVisible();
+    });
+
     test("says that a maintenance is missing when it was asked for while the connection was down", async ({ page }) => {
         const connection = await controlConnection(page);
         await page.goto("./add");
