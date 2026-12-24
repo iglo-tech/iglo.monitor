@@ -209,6 +209,8 @@ function registerSocketHandlers(store) {
         console.log("disconnect");
         store.connectionErrorMsg = `${t("Lost connection to the socket server.")} ${t("Reconnecting...")}`;
         store.socket.connected = false;
+        // The list may be out of date until the server sends it again.
+        store.monitorListReceived = false;
     });
 
     socket.on("connect", () => {

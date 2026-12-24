@@ -75,6 +75,23 @@ export default {
             this.modal.show();
         },
         /**
+         * Close the dialog without an answer
+         * @returns {void}
+         */
+        hide() {
+            const hide = () => {
+                this.$refs.modal.removeEventListener("shown.bs.modal", hide);
+                this.modal.hide();
+            };
+
+            // Bootstrap ignores hide() while the dialog fades in.
+            if (this.modalShowing) {
+                this.$refs.modal.addEventListener("shown.bs.modal", hide, { once: true });
+            } else {
+                hide();
+            }
+        },
+        /**
          * @fires string "yes" Notify the parent when Yes is pressed
          * @returns {void}
          */
@@ -94,11 +111,6 @@ export default {
          * @returns {void}
          */
         emitAfterHide(eventName) {
-            const hide = () => {
-                this.$refs.modal.removeEventListener("shown.bs.modal", hide);
-                this.modal.hide();
-            };
-
             this.$refs.modal.addEventListener(
                 "hidden.bs.modal",
                 () => {
@@ -107,11 +119,7 @@ export default {
                 { once: true }
             );
 
-            if (this.modalShowing) {
-                this.$refs.modal.addEventListener("shown.bs.modal", hide, { once: true });
-            } else {
-                hide();
-            }
+            this.hide();
         },
     },
 };

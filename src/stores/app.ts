@@ -283,6 +283,7 @@ export const useAppStore = defineStore("app", {
             this.socket.token = null;
             this.loggedIn = false;
             this.username = null;
+            this.monitorListReceived = false;
             this.clearData();
         },
 

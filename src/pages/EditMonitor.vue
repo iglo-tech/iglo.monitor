@@ -2656,6 +2656,9 @@ message HealthCheckResponse {
                         }
                     } else {
                         this.loadError = res.msgi18n ? this.$t(res.msg) : res.msg;
+                        // Save may have asked about the interval while the answer was on its way.
+                        const refs = /** @type {{ confirmLowIntervalValue: { hide: () => void } }} */ (this.$refs);
+                        refs.confirmLowIntervalValue.hide();
                     }
                 });
             }
@@ -2831,6 +2834,11 @@ message HealthCheckResponse {
          * @returns {Promise<void>}
          */
         async submit() {
+            // The question about a low interval can outlive the form.
+            if (this.loadError) {
+                return;
+            }
+
             this.processing = true;
             const generation = this.requestGeneration;
 
