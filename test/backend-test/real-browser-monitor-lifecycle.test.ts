@@ -217,8 +217,13 @@ describe("Chromium executable", () => {
         expect(chromium.launch).not.toHaveBeenCalled();
     });
 
-    test.skipIf(process.platform !== "linux")("a check says that too, whatever the settings contain", async () => {
-        configuredExecutable = "google-chrome";
+    test.skipIf(process.platform !== "linux").each([
+        ["of a name", "google-chrome"],
+        ["without a setting", ""],
+    ])("a check %s says that too, whatever the settings contain", async (_case, setting) => {
+        configuredExecutable = setting;
+        // The search without a setting also looks in directories that are not on PATH.
+        using _which = spyOn(Bun, "which").mockReturnValue(null);
         const checked = Object.assign(monitor(), { basic_auth_pass: "Chromium not found" });
         const failure = await runtimeType()
             .check(checked, {}, { jwtSecret: "test" })
