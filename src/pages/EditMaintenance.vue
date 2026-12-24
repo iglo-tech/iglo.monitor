@@ -461,10 +461,12 @@ export default {
             processing: false,
             /** Why the saved maintenance could not be loaded. There is nothing to edit then. */
             loadError: null,
+            /** Whether the page has all that it asks for. What it asked for is lost with the connection. */
+            loaded: false,
             requestGeneration: 0,
             maintenance: {},
             affectedMonitors: [],
-            affectedMonitorsOptions: [],
+            affectedMonitorsOptions: /** @type {{ id: number, pathName: string }[]} */ ([]),
             neverEnd: false,
             lastDays: [
                 {
@@ -604,14 +606,15 @@ export default {
         },
     },
     watch: {
-        // A request that was sent before the login, as after a lost connection, is refused. The list follows a login.
+        // The list follows a login, also the one after a lost connection.
         "appStore.monitorListReceived"(/** @type {boolean} */ received) {
-            if (received && this.loadError) {
-                this.init();
+            if (received && !this.loaded) {
+                this.load();
             }
         },
         "$route.fullPath"() {
-            this.init();
+            this.loaded = false;
+            this.load();
         },
 
         neverEnd(value) {
@@ -621,46 +624,57 @@ export default {
         },
     },
     mounted() {
-        this.appStore.getMonitorList((res) => {
-            if (res.ok) {
-                Object.values(this.appStore.monitorList)
-                    .sort((m1, m2) => {
-                        if (m1.active !== m2.active) {
-                            if (m1.active === 0) {
-                                return 1;
-                            }
-
-                            if (m2.active === 0) {
-                                return -1;
-                            }
-                        }
-
-                        if (m1.weight !== m2.weight) {
-                            if (m1.weight > m2.weight) {
-                                return -1;
-                            }
-
-                            if (m1.weight < m2.weight) {
-                                return 1;
-                            }
-                        }
-
-                        return m1.pathName.localeCompare(m2.pathName);
-                    })
-                    .forEach((monitor) => {
-                        this.affectedMonitorsOptions.push({
-                            id: monitor.id,
-                            pathName: monitor.pathName,
-                        });
-                    });
-            }
-            this.init();
-        });
+        this.load();
     },
     beforeUnmount() {
         this.requestGeneration++;
     },
     methods: {
+        /**
+         * Load the choices and then the maintenance, once the login has brought the monitor list. An earlier request
+         * would be refused, and the maintenance would lack the monitors that have no choice yet.
+         * @returns {void}
+         */
+        load() {
+            if (!this.appStore.monitorListReceived) {
+                return;
+            }
+            const generation = ++this.requestGeneration;
+            this.appStore.getMonitorList((res) => {
+                if (generation !== this.requestGeneration) {
+                    return;
+                }
+                if (res.ok) {
+                    this.affectedMonitorsOptions = Object.values(this.appStore.monitorList)
+                        .sort((m1, m2) => {
+                            if (m1.active !== m2.active) {
+                                if (m1.active === 0) {
+                                    return 1;
+                                }
+
+                                if (m2.active === 0) {
+                                    return -1;
+                                }
+                            }
+
+                            if (m1.weight !== m2.weight) {
+                                if (m1.weight > m2.weight) {
+                                    return -1;
+                                }
+
+                                if (m1.weight < m2.weight) {
+                                    return 1;
+                                }
+                            }
+
+                            return m1.pathName.localeCompare(m2.pathName);
+                        })
+                        .map((monitor) => ({ id: monitor.id, pathName: monitor.pathName }));
+                }
+                this.init();
+            });
+        },
+
         /**
          * Initialise page
          * @returns {void}
@@ -708,6 +722,7 @@ export default {
                     daysOfMonth: [],
                     timezoneOption: "SAME_AS_SERVER",
                 };
+                this.loaded = true;
             } else if (this.isEdit || this.isClone) {
                 const maintenanceID = this.$route.params.id;
                 this.appStore.getSocket().emit("getMaintenance", maintenanceID, (res) => {
@@ -726,6 +741,7 @@ export default {
                             if (this.requestGeneration !== generation || this.$route.params.id !== maintenanceID) {
                                 return;
                             }
+                            this.loaded = true;
                             if (res.ok) {
                                 Object.values(res.monitors).forEach((monitor) => {
                                     this.affectedMonitors.push(
@@ -737,6 +753,7 @@ export default {
                             }
                         });
                     } else {
+                        this.loaded = true;
                         this.loadError = res.msgi18n ? this.$t(res.msg) : res.msg;
                     }
                 });
