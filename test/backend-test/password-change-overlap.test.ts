@@ -1,9 +1,17 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHmac } from "node:crypto";
-import User from "@/server/model/user";
+import * as Effect from "effect/Effect";
+import { createSession } from "@/server/auth";
 import passwordHash from "@/server/password-hash";
+import { AccountRepository } from "@/server/repositories/accounts";
+import { SessionRepository } from "@/server/repositories/sessions";
 import { encodeSecretForUri } from "@/server/totp";
-import { accounts, createSocketHandlers, duringPasswordCheck } from "@/../test/backend-test/socket-handler-harness";
+import {
+    accounts,
+    afterSessionStart,
+    createSocketHandlers,
+    duringPasswordCheck,
+} from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
 import { totp } from "@/../test/integration-test/auth-security/harness";
 
@@ -37,14 +45,8 @@ afterEach(() => handlers.dispose());
 /** The points of a login at which another client changes the account. */
 const loginSteps = {
     "while the password is checked": duringPasswordCheck,
-    "while the session is stored": (action: () => ReturnType<typeof changePassword>) => {
-        const { createSession } = User;
-        return spyOn(User, "createSession").mockImplementationOnce(async (...args) => {
-            const session = await createSession(...args);
-            await action();
-            return session;
-        });
-    },
+    "while the session is stored": (action: () => ReturnType<typeof changePassword>) =>
+        afterSessionStart(handlers, action),
 };
 
 describe.each(Object.entries(loginSteps))("a password change %s", (_name, spyOnStep) => {
@@ -56,7 +58,7 @@ describe.each(Object.entries(loginSteps))("a password change %s", (_name, spyOnS
             secret,
             admin.id,
         ]);
-        const step = spyOnStep(() => changePassword(changer));
+        const step = await spyOnStep(() => changePassword(changer));
         let reply;
         try {
             reply = await client.request("login", { ...credentials, ...(twoFactor && { token }) });
@@ -77,7 +79,7 @@ describe.each(Object.entries(loginSteps))("2FA that is turned on %s", (_name, sp
         const { uri } = await changer.request("prepare2FA", admin.password);
         const setupToken = totp(uri);
         expect(await changer.request("verifyToken", setupToken, admin.password)).toEqual({ ok: true, valid: true });
-        const step = spyOnStep(async () => {
+        const step = await spyOnStep(async () => {
             const saved = await changer.request("save2FA", admin.password);
             expect(saved).toMatchObject({ ok: true });
             return saved;
@@ -98,15 +100,25 @@ describe.each(Object.entries(loginSteps))("2FA that is turned on %s", (_name, sp
 });
 
 test("a password change refuses a login by token that has not checked its session yet", async () => {
-    const user = await handlers.store.findOne("user", " id = ? ", [admin.id]);
-    const { token } = await User.createSession(handlers.store, user, "test-secret");
-    const { hasSession } = User;
+    const { repositories } = handlers;
+    const [user, sessions] = await Promise.all([
+        repositories.runPromise(AccountRepository.use((accounts) => accounts.find(admin.id))),
+        repositories.runPromise(SessionRepository),
+    ]);
+    if (!user) {
+        throw new Error("There is no account");
+    }
+    const { token } = await createSession(repositories, user, "test-secret");
     let changed;
     // The password change checks its own session with the same function, so the original is back by then.
-    const check = spyOn(User, "hasSession").mockImplementationOnce(async (...args) => {
-        changed = await changePassword(changer);
-        return hasSession(...args);
-    });
+    const check = spyOn(sessions, "has").mockImplementationOnce((...args) =>
+        Effect.andThen(
+            Effect.promise(async () => {
+                changed = await changePassword(changer);
+            }),
+            sessions.has(...args)
+        )
+    );
     try {
         expect(await client.request("loginByToken", token)).toMatchObject({ ok: false, msg: "authInvalidToken" });
     } finally {

@@ -2,15 +2,18 @@ import { spyOn } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import * as Effect from "effect/Effect";
 import { defaultAppConfig } from "@/../test/app-config";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { createVersionChecker } from "@/server/check-version";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
-import User from "@/server/model/user";
+import { createSession } from "@/server/auth";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import passwordHash from "@/server/password-hash";
 import { KeyedRateLimiter } from "@/server/rate-limiter";
+import { AccountRepository } from "@/server/repositories/accounts";
+import { SessionRepository } from "@/server/repositories/sessions";
 import { dataPathsIn } from "@/server/services/data-directory";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
@@ -107,7 +110,7 @@ export async function createSocketHandlers() {
     const repositories = makeRepositories(store);
     const jwtSecret = "test-secret";
     const dataPaths = dataPathsIn(directory);
-    const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPaths);
+    const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPaths, () => {}, repositories);
     const realtime = new BunRealtimeAdapter(server, settings);
     const io: Adapter = realtime;
     Object.assign(server, { io, jwtSecret });
@@ -122,7 +125,6 @@ export async function createSocketHandlers() {
         clearTwoFAState(socket);
         authSocketHandler(
             socket,
-            store,
             repositories,
             {
                 jwtSecret,
@@ -141,7 +143,6 @@ export async function createSocketHandlers() {
         );
         settingsSocketHandler(
             socket,
-            store,
             repositories,
             server,
             realtime,
@@ -177,8 +178,11 @@ export async function createSocketHandlers() {
 
         /** Logs in with a stored session, as a browser does with its token. */
         async function loginAs({ id }: { id: number }) {
-            const user = await store.findOne("user", " id = ? ", [id]);
-            const { token } = await User.createSession(store, user, jwtSecret);
+            const user = await repositories.runPromise(AccountRepository.use((accounts) => accounts.find(id)));
+            if (!user) {
+                throw new Error(`There is no account ${id}`);
+            }
+            const { token } = await createSession(repositories, user, jwtSecret);
             return request("loginByToken", token);
         }
 
@@ -213,6 +217,17 @@ export function duringPasswordCheck(action: () => Promise<Reply>) {
         await action();
         return valid;
     });
+}
+
+/** Runs `action` once, right after a handler has stored a session. */
+export async function afterSessionStart(
+    { repositories }: Pick<Awaited<ReturnType<typeof createSocketHandlers>>, "repositories">,
+    action: () => Promise<Reply>
+) {
+    const sessions = await repositories.runPromise(SessionRepository);
+    return spyOn(sessions, "start").mockImplementationOnce((userID) =>
+        Effect.tap(sessions.start(userID), () => Effect.promise(action))
+    );
 }
 
 /** What can happen to the login of a socket while one of its events waits. */

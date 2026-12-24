@@ -787,7 +787,7 @@ class Monitor extends SQLiteModel {
 
             if (model.status !== MAINTENANCE && Boolean(this.domainExpiryNotification)) {
                 try {
-                    const { default: DomainExpiry } = await import("@/server/model/domain_expiry");
+                    const { default: DomainExpiry } = await import("@/server/domain-expiry");
                     const supportInfo = await DomainExpiry.checkSupport(this, server.settings);
                     const domainExpiryDate = await DomainExpiry.checkExpiry(supportInfo.domain, server);
                     if (domainExpiryDate && (await Monitor.isParentActive(this.id, store))) {
@@ -955,7 +955,7 @@ class Monitor extends SQLiteModel {
 
                     log.debug("monitor", `[${this.name}] Send to socket`);
                     io.to(this.user_id).emit("heartbeat", model.toJSON());
-                    await Monitor.sendStats(heartbeatData, io, this.id, this.user_id, server.settings);
+                    await Monitor.sendStats(heartbeatData, io, this.id, this.user_id, server.settings, server.runtime);
 
                     previousBeat = model;
                     return calculator;
@@ -1207,7 +1207,7 @@ class Monitor extends SQLiteModel {
      * @param {number} userID ID of user to send to
      * @returns {void}
      */
-    static async sendStats(heartbeatData, io, monitorID, userID, settings) {
+    static async sendStats(heartbeatData, io, monitorID, userID, settings, runtime) {
         const hasClients = getTotalClientInRoom(io, userID) > 0;
 
         if (hasClients) {
@@ -1235,7 +1235,7 @@ class Monitor extends SQLiteModel {
             await Monitor.sendCertInfo(heartbeatData.store, io, monitorID, userID);
 
             // Send domain info
-            await Monitor.sendDomainInfo(heartbeatData.store, settings, io, monitorID, userID);
+            await Monitor.sendDomainInfo(heartbeatData.store, settings, runtime, io, monitorID, userID);
         } else {
             log.debug("monitor", "No clients in the room, no need to send stats");
         }
@@ -1262,14 +1262,14 @@ class Monitor extends SQLiteModel {
      * @param {number} userID ID of user to send to
      * @returns {void}
      */
-    static async sendDomainInfo(store, settings, io, monitorID, userID) {
+    static async sendDomainInfo(store, settings, runtime, io, monitorID, userID) {
         const monitor = await store.findOne("monitor", "id = ?", [monitorID]);
 
         try {
-            const { default: DomainExpiry } = await import("@/server/model/domain_expiry");
+            const { default: DomainExpiry } = await import("@/server/domain-expiry");
             const supportInfo = await DomainExpiry.checkSupport(monitor, settings);
-            const domain = await DomainExpiry.findByDomainNameOrCreate(supportInfo.domain, store);
-            if (domain?.expiry) {
+            const domain = await DomainExpiry.findExpiry(supportInfo.domain, runtime);
+            if (domain) {
                 io.to(userID).emit("domainInfo", monitorID, domain.daysRemaining, dayjs.utc(domain.expiry).toDate());
             }
         } catch (e) {}

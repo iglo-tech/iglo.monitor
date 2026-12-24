@@ -491,7 +491,7 @@ export function monitorSocketHandler(
         async (partial: { type: string; url?: string; hostname?: string; grpcUrl?: string }, callback: MonitorAck) => {
             try {
                 checkLogin(socket);
-                const { default: DomainExpiry } = await import("@/server/model/domain_expiry");
+                const { default: DomainExpiry } = await import("@/server/domain-expiry");
                 const supportInfo = await DomainExpiry.checkSupport(partial, settings);
                 callback({
                     ok: true,

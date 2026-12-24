@@ -77,7 +77,6 @@ async function save(
         sockets.push(socket);
         settingsSocketHandler(
             socket,
-            store,
             repositories,
             server,
             realtime,
