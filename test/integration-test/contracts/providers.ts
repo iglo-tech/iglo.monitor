@@ -430,7 +430,7 @@ const recorded = {
         },
         answer: () => new Response("OK"),
     },
-    // From a version that knew only one API. Nothing is sent, but the message counts as delivered: Bug #436.
+    // From a version that knew only one API.
     "SMSEagle/old": {
         config: {
             smseagleUrl: "https://smseagle.test",
@@ -438,6 +438,27 @@ const recorded = {
             smseagleRecipientType: "smseagle-to",
             smseagleRecipient: "100",
         },
+        answer: () => new Response("OK"),
+    },
+    "SMSEagle/old-group": {
+        config: {
+            smseagleUrl: "https://smseagle.test",
+            smseagleToken: "token",
+            smseagleRecipientType: "smseagle-group",
+            smseagleRecipient: "group",
+            smseagleEncoding: true,
+            smseaglePriority: 1,
+        },
+        answer: () => new Response("OK"),
+    },
+    "SMSEagle/old-contact": {
+        config: {
+            smseagleUrl: "https://smseagle.test",
+            smseagleToken: "token",
+            smseagleRecipientType: "smseagle-contact",
+            smseagleRecipient: "contact",
+        },
+        answer: () => new Response("OK"),
     },
     "SMSEagle/v1-old": {
         config: {
