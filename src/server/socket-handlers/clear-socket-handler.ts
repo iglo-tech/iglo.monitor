@@ -3,6 +3,7 @@ import { sendHeartbeatList } from "@/server/client";
 import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { log } from "@/server/logger";
 import { clearWithStoppedMonitors } from "@/server/monitor-clear";
+import { readMonitorID } from "@/server/monitor-id";
 import { checkLogin } from "@/server/socket-auth";
 
 type ClearUserID = number | null;
@@ -79,16 +80,17 @@ export function clearSocketHandler(
         }
     });
 
-    socket.on("clearHeartbeats", async (monitorID, callback) => {
+    socket.on("clearHeartbeats", async (sentID, callback) => {
         try {
             checkLogin(socket);
 
             const { userID } = socket;
+            const monitorID = readMonitorID(sentID);
 
             log.info("manage", `Clear Heartbeats Monitor: ${monitorID} User ID: ${userID}`);
 
             const ownedMonitors = (await monitors.loaded()).filter(
-                (monitor) => monitor.id === Number(monitorID) && monitor.user_id === userID
+                (monitor) => monitor.id === monitorID && monitor.user_id === userID
             );
             await clearWithStoppedMonitors(
                 ownedMonitors,

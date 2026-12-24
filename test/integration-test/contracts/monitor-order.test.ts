@@ -280,6 +280,54 @@ test.each(["pauseMonitor", "resumeMonitor", "deleteMonitor", "editMonitor"])(
     }
 );
 
+// JavaScript rounds the first of these IDs to the second, which is the ID of another monitor.
+const unsafeIDs = ["9007199254740993", "9007199254740992"];
+
+test.each(["pauseMonitor", "resumeMonitor", "deleteMonitor", "editMonitor", "clearHeartbeats"])(
+    "%s refuses an ID that is not a plain, safe integer and changes nothing",
+    async (event) => {
+        const id = await add("/ok");
+        await until(() => stored(id).length > 0, "the first check");
+        const [{ seq }] = server.query("SELECT seq FROM sqlite_sequence WHERE name = 'monitor'");
+        for (const [index, unsafeID] of unsafeIDs.entries()) {
+            write(
+                `INSERT INTO monitor (id, name, type, active, user_id) VALUES (${unsafeID}, 'Big', 'manual', ${index}, 1)`
+            );
+            write(
+                `INSERT INTO heartbeat (monitor_id, status, time, important) VALUES (${unsafeID}, 1, '2026-01-01', 0)`
+            );
+        }
+        const rows = () => [
+            server.query("SELECT CAST(id AS TEXT) AS id, name, active FROM monitor ORDER BY monitor.id"),
+            server.query("SELECT CAST(monitor_id AS TEXT) AS id FROM heartbeat ORDER BY heartbeat.id"),
+        ];
+        const before = rows();
+        const text = String(id);
+        const invalid = [
+            ...unsafeIDs,
+            Number(unsafeIDs[1]),
+            `0${text}`,
+            `${text}abc`,
+            `${text}.0`,
+            ` ${text}`,
+            `+${text}`,
+        ];
+        const mark = client.mark();
+        for (const sent of [...invalid, "", null, id + 0.5, 1.5, 0, -id, true, [id]]) {
+            const change = event === "editMonitor" ? payload("/ok", { id: sent, name: "Changed" }) : sent;
+            const rest = event === "deleteMonitor" ? [true] : [];
+            const reply = await client.request(event, change, ...rest);
+            expect([sent, reply]).toEqual([sent, { ok: false, msg: "Invalid monitor ID." }]);
+        }
+        await client.settle();
+        expect(client.since(mark, "deleteMonitorFromList", "updateMonitorIntoList", "heartbeatList")).toEqual([]);
+        expect(rows()).toEqual(before);
+        write(`DELETE FROM heartbeat WHERE monitor_id IN (${unsafeIDs.join()})`);
+        write(`DELETE FROM monitor WHERE id IN (${unsafeIDs.join()})`);
+        write(`UPDATE sqlite_sequence SET seq = ${number(seq)} WHERE name = 'monitor'`);
+    }
+);
+
 test.each([
     { sent: ["pauseMonitor", "resumeMonitor"], active: 1, checks: 1 },
     { sent: ["pauseMonitor", "resumeMonitor", "pauseMonitor"], active: 0, checks: 0 },

@@ -7,6 +7,7 @@ import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import jwt from "@/server/jwt";
 import { log } from "@/server/logger";
 import Monitor from "@/server/model/monitor";
+import { readMonitorID } from "@/server/monitor-id";
 import { saveMonitor } from "@/server/monitor-tree";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { checkLogin } from "@/server/socket-auth";
@@ -345,10 +346,7 @@ export function monitorSocketHandler(
         try {
             checkLogin(socket);
             const { userID } = socket;
-            const monitorID = Number(monitor?.id);
-            if (!Number.isSafeInteger(monitorID) || monitorID <= 0) {
-                throw new Error("Invalid monitor ID.");
-            }
+            const monitorID = readMonitorID(monitor?.id);
 
             // An edit can unlink them, so they are read before it.
             const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
@@ -530,10 +528,11 @@ export function monitorSocketHandler(
     });
 
     // Start or Resume the monitor
-    socket.on("resumeMonitor", async (monitorID: number, callback: MonitorAck) => {
+    socket.on("resumeMonitor", async (sentID: unknown, callback: MonitorAck) => {
         try {
             checkLogin(socket);
             const { userID } = socket;
+            const monitorID = readMonitorID(sentID);
             await monitors.start(userID, monitorID, () => server.sendUpdateMonitorIntoList({ userID }, monitorID));
             await refreshMonitors(userID, await Monitor.getAllChildrenIDs(monitorID, store));
 
@@ -550,10 +549,11 @@ export function monitorSocketHandler(
         }
     });
 
-    socket.on("pauseMonitor", async (monitorID: number, callback: MonitorAck) => {
+    socket.on("pauseMonitor", async (sentID: unknown, callback: MonitorAck) => {
         try {
             checkLogin(socket);
             const { userID } = socket;
+            const monitorID = readMonitorID(sentID);
             await monitors.pause(userID, monitorID, () => server.sendUpdateMonitorIntoList({ userID }, monitorID));
             await refreshMonitors(userID, await Monitor.getAllChildrenIDs(monitorID, store));
 
@@ -570,96 +570,94 @@ export function monitorSocketHandler(
         }
     });
 
-    socket.on(
-        "deleteMonitor",
-        async (monitorID: number, deleteChildren: boolean | MonitorAck, callback: MonitorAck) => {
-            try {
-                // Backward compatibility: if deleteChildren is omitted, the second parameter is the callback
-                if (typeof deleteChildren === "function") {
-                    callback = deleteChildren;
-                    deleteChildren = false;
-                }
-
-                checkLogin(socket);
-                const { userID } = socket;
-
-                const startTime = Date.now();
-
-                // Check if this is a group monitor
-                const monitor = await store.findOne("monitor", " id = ? AND user_id = ? ", [monitorID, userID]);
-                if (!monitor) {
-                    // The client that asked may still show it.
-                    await server.sendDeleteMonitorFromList({ userID }, monitorID);
-                    throw new Error("You do not own this monitor.");
-                }
-
-                // Log with context about deletion type
-                if (monitor.type === "group") {
-                    if (deleteChildren) {
-                        log.info("manage", `Delete Group and Children: ${monitorID} User ID: ${userID}`);
-                    } else {
-                        log.info("manage", `Delete Group (unlink children): ${monitorID} User ID: ${userID}`);
-                    }
-                } else {
-                    log.info("manage", `Delete Monitor: ${monitorID} User ID: ${userID}`);
-                }
-
-                // An edit that was sent before may still change the type, so only its turn can tell.
-                const children = await monitors.change(userID, monitorID, async ({ remove }) => {
-                    const current = await store.findOne("monitor", " id = ? AND user_id = ? ", [monitorID, userID]);
-                    if (current?.type === "group" && deleteChildren) {
-                        return (await Monitor.getChildren(monitorID, store)) as Array<{ id: number }>;
-                    }
-                    if (current?.type === "group") {
-                        const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
-                        await Monitor.unlinkAllChildren(store, monitorID);
-                        await refreshMonitors(userID, descendantIDs);
-                    }
-                    await remove();
-                    return null;
-                });
-                if (children !== null) {
-                    for (const { id } of children) {
-                        for (const removedID of await monitors.removeFromGroup(userID, monitorID, id)) {
-                            await server.sendDeletedMonitor(userID, removedID);
-                        }
-                    }
-                    await monitors.remove(userID, monitorID);
-                }
-
-                const endTime = Date.now();
-
-                // Log completion with context about children handling
-                if (monitor.type === "group") {
-                    if (deleteChildren) {
-                        log.info(
-                            "DB",
-                            `Delete Monitor completed (group and children deleted) in: ${endTime - startTime} ms`
-                        );
-                    } else {
-                        log.info(
-                            "DB",
-                            `Delete Monitor completed (group deleted, children unlinked) in: ${endTime - startTime} ms`
-                        );
-                    }
-                } else {
-                    log.info("DB", `Delete Monitor completed in: ${endTime - startTime} ms`);
-                }
-
-                callback({
-                    ok: true,
-                    msg: "successDeleted",
-                    msgi18n: true,
-                });
-                await server.sendDeletedMonitor(userID, monitorID);
-            } catch (e) {
-                callback({
-                    ok: false,
-                    msg: (e as MonitorError).message,
-                });
+    socket.on("deleteMonitor", async (sentID: unknown, deleteChildren: boolean | MonitorAck, callback: MonitorAck) => {
+        try {
+            // Backward compatibility: if deleteChildren is omitted, the second parameter is the callback
+            if (typeof deleteChildren === "function") {
+                callback = deleteChildren;
+                deleteChildren = false;
             }
+
+            checkLogin(socket);
+            const { userID } = socket;
+            const monitorID = readMonitorID(sentID);
+
+            const startTime = Date.now();
+
+            // Check if this is a group monitor
+            const monitor = await store.findOne("monitor", " id = ? AND user_id = ? ", [monitorID, userID]);
+            if (!monitor) {
+                // The client that asked may still show it.
+                await server.sendDeleteMonitorFromList({ userID }, monitorID);
+                throw new Error("You do not own this monitor.");
+            }
+
+            // Log with context about deletion type
+            if (monitor.type === "group") {
+                if (deleteChildren) {
+                    log.info("manage", `Delete Group and Children: ${monitorID} User ID: ${userID}`);
+                } else {
+                    log.info("manage", `Delete Group (unlink children): ${monitorID} User ID: ${userID}`);
+                }
+            } else {
+                log.info("manage", `Delete Monitor: ${monitorID} User ID: ${userID}`);
+            }
+
+            // An edit that was sent before may still change the type, so only its turn can tell.
+            const children = await monitors.change(userID, monitorID, async ({ remove }) => {
+                const current = await store.findOne("monitor", " id = ? AND user_id = ? ", [monitorID, userID]);
+                if (current?.type === "group" && deleteChildren) {
+                    return (await Monitor.getChildren(monitorID, store)) as Array<{ id: number }>;
+                }
+                if (current?.type === "group") {
+                    const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
+                    await Monitor.unlinkAllChildren(store, monitorID);
+                    await refreshMonitors(userID, descendantIDs);
+                }
+                await remove();
+                return null;
+            });
+            if (children !== null) {
+                for (const { id } of children) {
+                    for (const removedID of await monitors.removeFromGroup(userID, monitorID, id)) {
+                        await server.sendDeletedMonitor(userID, removedID);
+                    }
+                }
+                await monitors.remove(userID, monitorID);
+            }
+
+            const endTime = Date.now();
+
+            // Log completion with context about children handling
+            if (monitor.type === "group") {
+                if (deleteChildren) {
+                    log.info(
+                        "DB",
+                        `Delete Monitor completed (group and children deleted) in: ${endTime - startTime} ms`
+                    );
+                } else {
+                    log.info(
+                        "DB",
+                        `Delete Monitor completed (group deleted, children unlinked) in: ${endTime - startTime} ms`
+                    );
+                }
+            } else {
+                log.info("DB", `Delete Monitor completed in: ${endTime - startTime} ms`);
+            }
+
+            callback({
+                ok: true,
+                msg: "successDeleted",
+                msgi18n: true,
+            });
+            await server.sendDeletedMonitor(userID, monitorID);
+        } catch (e) {
+            callback({
+                ok: false,
+                msg: (e as MonitorError).message,
+            });
         }
-    );
+    });
 
     socket.on("getTags", async (callback: MonitorAck) => {
         try {

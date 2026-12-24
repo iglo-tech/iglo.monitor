@@ -378,10 +378,7 @@ export class MonitorLifecycle extends Context.Service<
     );
 }
 
-/**
- * The same service for Promise code that is not rewritten yet (#114, #116). A failure rejects with its error. A client may
- * send an ID as text, which would miss the turn and the loaded monitor, so every method turns it into a number.
- */
+/** The same service for Promise code that is not rewritten yet (#114, #116). A failure rejects with its error. */
 export class MonitorLifecycleClient {
     readonly #runtime: Pick<ManagedRuntime<MonitorLifecycle, unknown>, "runPromise">;
 
@@ -398,15 +395,11 @@ export class MonitorLifecycleClient {
     }
 
     start(userID: UserID, monitorID: number, announce?: () => Promise<void>) {
-        return this.#run((lifecycle) =>
-            lifecycle.start(userID, Number(monitorID), announce && Effect.promise(announce))
-        );
+        return this.#run((lifecycle) => lifecycle.start(userID, monitorID, announce && Effect.promise(announce)));
     }
 
     pause(userID: UserID, monitorID: number, announce?: () => Promise<void>) {
-        return this.#run((lifecycle) =>
-            lifecycle.pause(userID, Number(monitorID), announce && Effect.promise(announce))
-        );
+        return this.#run((lifecycle) => lifecycle.pause(userID, monitorID, announce && Effect.promise(announce)));
     }
 
     /** `work` must use what it gets instead of `start` and `remove`, which would wait for `work` itself. */
@@ -416,7 +409,7 @@ export class MonitorLifecycleClient {
         work: (inTurn: Record<"restart" | "remove", () => Promise<void>>) => Promise<A>
     ): Promise<A> {
         return this.#run((lifecycle) =>
-            lifecycle.change(userID, Number(monitorID), ({ restart, remove }) =>
+            lifecycle.change(userID, monitorID, ({ restart, remove }) =>
                 Effect.promise(() =>
                     work({
                         restart: () => this.#runtime.runPromise(restart),
@@ -428,15 +421,15 @@ export class MonitorLifecycleClient {
     }
 
     remove(userID: UserID, monitorID: number) {
-        return this.#run((lifecycle) => lifecycle.remove(userID, Number(monitorID)));
+        return this.#run((lifecycle) => lifecycle.remove(userID, monitorID));
     }
 
     removeFromGroup(userID: UserID, groupID: number, monitorID: number) {
-        return this.#run((lifecycle) => lifecycle.removeFromGroup(userID, Number(groupID), Number(monitorID)));
+        return this.#run((lifecycle) => lifecycle.removeFromGroup(userID, groupID, monitorID));
     }
 
     refresh(monitorIDs: ReadonlyArray<number>) {
-        return this.#run((lifecycle) => lifecycle.refresh(monitorIDs.map(Number)));
+        return this.#run((lifecycle) => lifecycle.refresh(monitorIDs));
     }
 
     startAll() {
