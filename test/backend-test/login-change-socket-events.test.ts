@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { unusedDataPaths } from "@/../test/app-config";
 import { RealBrowserMonitorType } from "@/server/monitor-types/real-browser-monitor-type";
@@ -6,7 +7,6 @@ import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
 import { apiKeySocketHandler } from "@/server/socket-handlers/api-key-socket-handler";
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
 import { remoteBrowserSocketHandler } from "@/server/socket-handlers/remote-browser-socket-handler";
-import { SQLiteStore } from "@/server/sqlite-store";
 import { accounts, createSocketHandlers, interruptions } from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
 
@@ -116,15 +116,15 @@ describe("clearing the history", () => {
     });
 });
 
-/** Runs `act` right after the store has run this statement. */
-function afterStatement(start: string, act: () => Promise<object>) {
-    const { store } = handlers;
-    return spyOn(store, "exec").mockImplementation(async (sql, params) => {
-        await SQLiteStore.prototype.exec.call(store, sql, params);
-        if (sql.startsWith(start)) {
-            await act();
-        }
-    });
+/** Runs `act` once, right after a remote browser was stored or deleted. */
+async function afterBrowserWrite(method: "change" | "delete", act: () => Promise<object>) {
+    const browsers = await handlers.repositories.runPromise(RemoteBrowserRepository);
+    const acted = Effect.promise(act);
+    return method === "change"
+        ? spyOn(browsers, method).mockImplementationOnce((...args) => Effect.tap(browsers.change(...args), () => acted))
+        : spyOn(browsers, method).mockImplementationOnce((...args) =>
+              Effect.tap(browsers.delete(...args), () => acted)
+          );
 }
 
 describe("remote browsers", () => {
@@ -160,21 +160,23 @@ describe("remote browsers", () => {
     });
 
     test.each(interruptions)("an edit closes the old connection after %s", async (_name, act) => {
-        const saved = afterStatement("UPDATE remote_browser", () => act(client));
+        const saved = await afterBrowserWrite("change", () => act(client));
         try {
             const changed = { ...remoteBrowser, url: "ws://127.0.0.1:2" };
             expect(await client.request("addRemoteBrowser", changed, id)).toMatchObject({ ok: true });
         } finally {
+            expect(saved).toHaveBeenCalled();
             saved.mockRestore();
         }
         expect(connections.size).toBe(0);
     });
 
     test.each(interruptions)("a deletion closes the connection after %s", async (_name, act) => {
-        const deleted = afterStatement("DELETE FROM remote_browser", () => act(client));
+        const deleted = await afterBrowserWrite("delete", () => act(client));
         try {
             expect(await client.request("deleteRemoteBrowser", id)).toMatchObject({ ok: true });
         } finally {
+            expect(deleted).toHaveBeenCalled();
             deleted.mockRestore();
         }
         expect(connections.size).toBe(0);
