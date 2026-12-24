@@ -176,6 +176,7 @@ const publicKey = () => nip19.npubEncode(getPublicKey(generateSecretKey()));
 function makeRelay({ whenOpen = Promise.resolve(), asksForLogin = true } = {}) {
     const reached = Promise.withResolvers<void>();
     const closed = Promise.withResolvers<void>();
+    const givenUp = Promise.withResolvers<void>();
     const messages: Array<string> = [];
     const answers: Array<(isAccepted: boolean) => void> = [];
     let connections = 0;
@@ -184,6 +185,7 @@ function makeRelay({ whenOpen = Promise.resolve(), asksForLogin = true } = {}) {
         port: 0,
         async fetch(request, bun) {
             connections++;
+            request.signal.addEventListener("abort", () => givenUp.resolve());
             reached.resolve();
             await whenOpen;
             return bun.upgrade(request) ? undefined : new Response("", { status: 400 });
@@ -209,6 +211,7 @@ function makeRelay({ whenOpen = Promise.resolve(), asksForLogin = true } = {}) {
         address: `ws://127.0.0.1:${server.port}`,
         reached: reached.promise,
         closed: closed.promise,
+        givenUp: givenUp.promise,
         messages,
         answers,
         connections: () => connections,
@@ -254,7 +257,6 @@ describe("Nostr", () => {
             await untilMessages(first, 1);
             await reachLimit();
             expect(await failure).toBe(FAILED);
-            // The connection ends with the limit, and not only with an answer.
             await first.closed;
             await settle();
             expect(steps()).toEqual([1, 1, 0]);
@@ -273,6 +275,8 @@ describe("Nostr", () => {
         await first.reached;
         await reachLimit();
         expect(await failure).toBe(FAILED);
+        // The limit ends the connection. It does not wait for the relay.
+        await first.givenUp;
         open.resolve();
         await settle();
         expect(steps()).toEqual([1, 0, 0]);
