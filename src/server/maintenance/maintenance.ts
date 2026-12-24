@@ -391,7 +391,7 @@ export class Maintenance {
     ) {
         this.modelMeta.status = "scheduled";
 
-        const openAndStore = async (length = 0) => {
+        const openAndStore = async (length: number) => {
             if (!(await this.#openWindow(host, generation, length))) {
                 return;
             }
@@ -416,32 +416,40 @@ export class Maintenance {
                 sloppyRanges: !isInterval,
             },
             this.#whileCurrent(async () => {
-                if (await this.isWindowDue(host, dayjs())) {
-                    await openAndStore();
+                // The job can be late, for example after the host was suspended.
+                const open = await this.#getOpenWindow(host, job);
+                if (open) {
+                    await openAndStore(open.length);
                 } else {
-                    log.debug("maintenance", `Maintenance id: ${this.id} has a day off, skipping start event`);
+                    log.debug("maintenance", `Maintenance id: ${this.id} has no window now, skipping start event`);
                 }
             })
         );
         this.modelMeta.job = job;
 
-        const running = await this.getRunningTimeslot(host, job);
-        const length = running ? dayjs(running.endDate).diff(dayjs()) : 0;
-        // It can end during the checks.
-        if (!running || length <= 0) {
+        const open = await this.#getOpenWindow(host, job);
+        if (!open) {
             return false;
         }
-        log.debug("maintenance", `Maintenance id: ${this.id} Remaining duration: ${length}ms`);
+        log.debug("maintenance", `Maintenance id: ${this.id} Remaining duration: ${open.length}ms`);
         if (!isRecovery) {
-            await openAndStore(length);
+            await openAndStore(open.length);
             return false;
         }
-        return (await this.#openWindow(host, generation, length)) && this.recordResumedWindow(running.startDate);
+        return (await this.#openWindow(host, generation, open.length)) && this.recordResumedWindow(open.startDate);
+    }
+
+    /** The window that is open now and the milliseconds that are left of it, or null. */
+    async #getOpenWindow(host: TimezoneSource, job: Cron) {
+        const running = await this.getRunningTimeslot(host, job);
+        // It can end during the checks.
+        const length = running ? dayjs(running.endDate).diff(dayjs()) : 0;
+        return running && length > 0 ? { startDate: running.startDate, length } : null;
     }
 
     /**
      * Opens a window and sets the timer that ends it.
-     * @param length In milliseconds, or 0 for a window that starts now
+     * @param length What is left of it, in milliseconds
      * @returns False if the maintenance was stopped, or is outside its date range
      */
     async #openWindow(host: MaintenanceHost, generation: number | undefined, length: number) {
@@ -513,22 +521,13 @@ export class Maintenance {
         return nextRun ? windowFrom(nextRun) : null;
     }
 
-    /**
-     * How long the window stays open, in milliseconds
-     * @param length The known length, or 0 for a window that starts now
-     */
+    /** How long the window stays open, in milliseconds. The date range can end before it. */
     async inferDuration(host: TimezoneSource, length: number) {
-        const now = dayjs();
-        let duration = length;
-        if (duration <= 0) {
-            duration = this.isRepeatingByTime
-                ? dayjs((await this.getTimeslot(host, now.toDate())).endDate).diff(now)
-                : this.duration * 1000;
+        if (!this.end_date) {
+            return length;
         }
-        if (this.end_date) {
-            duration = Math.min(duration, dayjs.tz(this.end_date, await this.getTimezone(host)).diff(now));
-        }
-        return Math.max(0, duration);
+        const end = dayjs.tz(this.end_date, await this.getTimezone(host));
+        return Math.max(0, Math.min(length, end.diff(dayjs())));
     }
 
     stop() {
