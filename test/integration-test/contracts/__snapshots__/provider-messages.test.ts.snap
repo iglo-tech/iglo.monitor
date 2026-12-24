@@ -222,6 +222,30 @@ exports[`the requests for a certificate and a domain that expire Bark/minimal: d
 ]
 `;
 
+exports[`the requests for a certificate and a domain that expire Bark/no-version: certificate 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://bark.test/key/iglo.monitor%20Message/%5BCertificate%5D%5Bhttps%3A%2F%2Flocalhost%3A<port>%2F%5D%20self-signed%20certificate%20contract-stub.test%20will%20expire%20in%20<days>%20days?icon=https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png&group=iglo.monitor&sound=telegraph",
+  },
+]
+`;
+
+exports[`the requests for a certificate and a domain that expire Bark/no-version: domain 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://bark.test/key/iglo.monitor%20Message/Domain%20name%20example.com%20will%20expire%20in%205%20days?icon=https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png&group=iglo.monitor&sound=telegraph",
+  },
+]
+`;
+
 exports[`the requests for a certificate and a domain that expire Bitrix24: certificate 1`] = `
 [
   {

@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import { Liquid } from "liquidjs";
-import { DOWN } from "@/constants";
+import { DOWN, UP } from "@/constants";
 import { failDelivery, tryDelivery } from "@/server/notifications/delivery-failed";
 import { SettingsStore } from "@/server/services/settings-store";
 import { getMonitorRelativeURL } from "@/util/monitor-url";
@@ -14,6 +14,7 @@ export interface MonitorDetails {
     readonly url?: string | null;
     readonly hostname?: string | null;
     readonly port?: number | string | null;
+    readonly tags?: ReadonlyArray<{ readonly name: string; readonly value?: string | null }>;
 }
 
 /** What `Heartbeat.toJSON` returns, with the time in the time zone of the server. */
@@ -70,6 +71,25 @@ export function addressOf(monitor: MonitorDetails | null) {
                 ? ""
                 : monitor.url;
     }
+}
+
+/** A title for a service that shows the text of the message below it. */
+export function statusTitle({ monitor, heartbeat }: Message) {
+    return monitor && heartbeat
+        ? `iglo.monitor Monitor ${heartbeat.status === UP ? "Up" : "Down"} ${monitor.name}`
+        : "iglo.monitor Message";
+}
+
+/** An alert with its time, or the text of another message. */
+export function alertWithTime({ text, monitor, heartbeat }: Message) {
+    return monitor && heartbeat
+        ? {
+              title: `iglo.monitor Alert: ${monitor.name}`,
+              body:
+                  `${heartbeat.status === UP ? "[✅ Up]" : "[🔴 Down]"} ${heartbeat.msg}\n` +
+                  `Time (${heartbeat.timezone}): ${heartbeat.localDateTime}`,
+          }
+        : { title: "iglo.monitor Alert", body: text };
 }
 
 /** Renders a template of the owner. It throws or rejects if the template is not valid. */

@@ -4,6 +4,7 @@ import dayjs from "dayjs";
 import httpClient from "@/server/http-client";
 import { checkStatusCode, encodeBase64 } from "@/server/http-utils";
 import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credentials";
+import { describeProxyFailure, openProxyTunnel } from "@/server/proxy-tunnel";
 import { buildProxyFetchOption, resolveCoreHttpProxy } from "@/server/proxy-validation";
 import type { AppConfigValues } from "@/server/services/app-config";
 import { log } from "@/server/logger";
@@ -135,7 +136,7 @@ async function makeHttpMonitorRequest(
             if (remaining <= 0) {
                 throw new CheckError("HTTP monitor timed out while refreshing OAuth credentials");
             }
-            monitor.oauthAccessToken = await makeOAuthClientCredentialsRequest(monitor, remaining);
+            monitor.oauthAccessToken = await makeOAuthClientCredentialsRequest(monitor, remaining, options.proxy);
             let oauth2AuthHeader = {
                 Authorization: monitor.oauthAccessToken.token_type + " " + monitor.oauthAccessToken.access_token,
             };
@@ -149,11 +150,24 @@ async function makeHttpMonitorRequest(
             return makeHttpMonitorRequest(monitor, options, true, deadline);
         }
 
-        throw error;
+        throw options.proxy ? describeProxyFailure(error) : error;
     }
 }
 
-async function makeOAuthClientCredentialsRequest(monitor: HttpMonitor, timeout = monitor.timeout * 1000) {
+/** The certificate of the page, or null. A tunnel that fails must not lead to a direct connection. */
+async function readCertificate(monitor: HttpMonitor, { hostname, port }: URL, deadline: number) {
+    const { inspectRemoteCertificate } = await import("@/server/tls-cert");
+    const targetPort = port ? Number(port) : 443;
+    const proxy = monitor.proxyInUse;
+    const tunnel = proxy ? await openProxyTunnel(proxy, `${hostname}:${targetPort}`, deadline - Date.now()) : undefined;
+    return inspectRemoteCertificate(hostname, targetPort, Math.max(1, deadline - Date.now()), tunnel);
+}
+
+async function makeOAuthClientCredentialsRequest(
+    monitor: HttpMonitor,
+    timeout = monitor.timeout * 1000,
+    proxy?: HttpRequestOptions["proxy"]
+) {
     log.debug("monitor", `[${monitor.name}] The oauth access-token undefined or expired. Requesting a new token`);
     const oAuthAccessToken = await getOAuthClientCredentialsToken(
         monitor.oauth_token_url,
@@ -162,7 +176,8 @@ async function makeOAuthClientCredentialsRequest(monitor: HttpMonitor, timeout =
         monitor.oauth_scopes,
         monitor.oauth_audience,
         monitor.oauth_auth_method,
-        timeout
+        timeout,
+        proxy
     );
     if (monitor.oauthAccessToken?.expires_at) {
         log.debug(
@@ -187,6 +202,10 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
         }
         return remaining;
     };
+
+    // Before the token request, which takes the same proxy.
+    const transport: HttpRequestOptions = {};
+    await assertFetchHttpTransportSupported(monitor, transport, store);
 
     // HTTP basic auth
     let basicAuthHeader = {};
@@ -213,7 +232,11 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
                 monitor.oauthAccessToken === undefined ||
                 new Date(monitor.oauthAccessToken.expires_at * 1000) <= new Date()
             ) {
-                monitor.oauthAccessToken = await makeOAuthClientCredentialsRequest(monitor, remainingTimeout());
+                monitor.oauthAccessToken = await makeOAuthClientCredentialsRequest(
+                    monitor,
+                    remainingTimeout(),
+                    transport.proxy
+                );
             }
             oauth2AuthHeader = {
                 Authorization: monitor.oauthAccessToken.token_type + " " + monitor.oauthAccessToken.access_token,
@@ -245,6 +268,7 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
 
     // HTTP client options
     const options: HttpRequestOptions = {
+        ...transport,
         url: monitor.url,
         method: (monitor.method || "get").toLowerCase(),
         timeout: remainingTimeout(),
@@ -275,9 +299,6 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
         };
     }
 
-    log.debug("monitor", `[${monitor.name}] Prepare Options for fetch`);
-    await assertFetchHttpTransportSupported(monitor, options, store);
-
     log.debug("monitor", `[${monitor.name}] Fetch Options prepared (proxy: ${Boolean(options.proxy)})`);
     log.debug("monitor", `[${monitor.name}] Fetch Request`);
 
@@ -288,14 +309,16 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
     model.ping = dayjs().valueOf() - startTime;
 
     // Bun fetch does not expose peer certificates, so inspect TLS separately when needed.
+    let certificateNote = "";
     if (monitor.isEnabledExpiryNotification()) {
         try {
             const target = new URL(monitor.url);
             if (target.protocol === "https:") {
-                const port = target.port ? Number(target.port) : 443;
-                const { inspectRemoteCertificate } = await import("@/server/tls-cert");
-                const inspected = await inspectRemoteCertificate(target.hostname, port, remainingTimeout());
+                certificateNote = transport.proxy ? ", but its certificate cannot be read through the proxy" : "";
+                remainingTimeout();
+                const inspected = await readCertificate(monitor, target, deadline);
                 if (inspected) {
+                    certificateNote = "";
                     await monitor.handleTlsInfo(inspected, server.notificationProviderRegistry, server.settings, store);
                 }
             }
@@ -350,6 +373,8 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
             throw checkError`JSON query does not pass (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
         }
     }
+
+    model.msg += certificateNote;
 }
 
 export {

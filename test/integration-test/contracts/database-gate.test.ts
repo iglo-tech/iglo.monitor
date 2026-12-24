@@ -1,4 +1,6 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
+import { once } from "node:events";
+import net from "node:net";
 import { ContractServer, number, record, until } from "./harness";
 import type { Fields } from "./harness";
 import { monitorPayload } from "./payloads";
@@ -96,7 +98,7 @@ test("a request that is still running when the server stops gets its reply", asy
         expect(server.output()).toContain("Graceful shutdown successful!");
         expect(server.output()).not.toContain("please report");
         // The open WebSocket does not hold up the stop.
-        expect(server.output()).not.toContain("did not read their reply");
+        expect(server.output()).not.toContain("read their reply in time");
     });
 });
 
@@ -111,6 +113,9 @@ test("a push that is still running when the server stops gets its reply", async 
         const values = { type: "push", pushToken, interval: 3600, notificationIDList: { [number(id)]: true } };
         expect(await client.request("add", monitorPayload(values))).toMatchObject({ ok: true });
 
+        // It sends nothing, as a port check does, and does not hold up the stop.
+        const silent = net.connect(Number(new URL(server.url).port), "127.0.0.1");
+        await once(silent, "connect");
         const push = fetch(`${server.url}/api/push/${pushToken}?status=down&msg=late`);
         await until(() => server.outbound.requests.length === 1, "the alert");
         const restarted = server.restart();
@@ -124,6 +129,7 @@ test("a push that is still running when the server stops gets its reply", async 
         expect(await response.json()).toEqual({ ok: true });
         await restarted;
         expect(server.query("SELECT msg FROM heartbeat WHERE msg = 'late'")).toHaveLength(1);
-        expect(server.output()).not.toContain("did not read their reply");
+        silent.destroy();
+        expect(server.output()).not.toContain("read their reply in time");
     });
 });
