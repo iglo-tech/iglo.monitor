@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { validateColumnTypeFragment } from "@/db/schema/column-metadata";
+import { findColumnTypeProblem } from "@/db/schema/column-metadata";
 import { Sqlite } from "@/server/services/sqlite";
 
 const Named = Schema.Struct({ name: Schema.String });
@@ -26,7 +26,8 @@ export const addColumnIfMissing = Effect.fnUntraced(function* (table: string, co
     if (yield* hasColumn(table, column)) {
         return;
     }
-    validateColumnTypeFragment(type);
+    const problem = findColumnTypeProblem(type);
+    yield* problem === null ? Effect.void : Effect.die(new Error(problem));
     const sqlite = yield* Sqlite;
     yield* sqlite.exec(`ALTER TABLE "${table}" ADD COLUMN "${column}" ${type}`);
 });

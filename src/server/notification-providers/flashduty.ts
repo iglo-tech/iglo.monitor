@@ -103,7 +103,7 @@ class FlashDuty extends NotificationProvider {
             options.client_url = baseURL + getMonitorRelativeURL(monitorInfo.id);
         }
 
-        let result = await httpClient.post(options.url, options.data, options);
+        let result = await httpClient.post(options.url, options.data, this.getAxiosConfigWithProxy(options));
         if (result.status == null) {
             throw new DeliveryError("FlashDuty notification failed with invalid response!");
         }

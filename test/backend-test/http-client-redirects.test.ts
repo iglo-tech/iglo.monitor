@@ -10,7 +10,6 @@ import httpClient, { request } from "@/server/http-client";
 import { checkHttpMonitor } from "@/server/monitor-http";
 import { DockerHost } from "@/server/docker";
 import { dockerURL } from "@/util/docker-url";
-import GoogleSheets from "@/server/notification-providers/google-sheets";
 import { sendDirectly } from "@/../test/notification-registry";
 
 const headers = {
@@ -344,7 +343,7 @@ test("monitor drops a configured Accept header on an origin change", async () =>
     await checkHttpMonitor(
         monitor,
         {},
-        {},
+        { getRow: () => Promise.resolve(null) },
         { config: defaultAppConfig, settings: {}, notificationProviderRegistry: {} }
     );
     expect(seen).toEqual(["application/vnd.fixture+json", "*/*"]);
@@ -379,7 +378,7 @@ test("OAuth refresh retries the original monitor URL without forwarding either t
     await checkHttpMonitor(
         monitor,
         {},
-        {},
+        { getRow: () => Promise.resolve(null) },
         { config: defaultAppConfig, settings: {}, notificationProviderRegistry: {} }
     );
     expect(initial).toEqual(["Bearer fixture-old", "Bearer fixture-new"]);
@@ -428,7 +427,7 @@ function mockFetch(respond: (url: string) => Response) {
 }
 
 const appsScriptSenders = {
-    "Google Sheets": () => new GoogleSheets({}).send({ googleSheetsWebhookUrl: appsScriptUrl }, "fixture"),
+    "Google Sheets": () => sendDirectly("GoogleSheets", { googleSheetsWebhookUrl: appsScriptUrl }, "fixture"),
     webhook: () =>
         sendDirectly(
             "webhook",
