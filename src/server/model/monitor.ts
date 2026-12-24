@@ -6,6 +6,7 @@ import httpClient from "@/server/http-client";
 import { getMonitorsInLoop, lineage } from "@/server/monitor-tree";
 import dayjs from "dayjs";
 import { log } from "@/server/logger";
+import { dockerURL } from "@/util/docker-url";
 import {
     UP,
     DOWN,
@@ -564,7 +565,7 @@ class Monitor extends SQLiteModel {
                         options.socketPath = dockerHost.docker_daemon;
                         options.url = "http://localhost" + options.url;
                     } else if (dockerHost.docker_type === "tcp") {
-                        options.baseURL = DockerHost.patchDockerURL(dockerHost.docker_daemon);
+                        options.baseURL = dockerURL(dockerHost.docker_daemon);
                         options.tls = {
                             ...(await DockerHost.getHttpsAgentOptions(
                                 dockerHost.docker_type,

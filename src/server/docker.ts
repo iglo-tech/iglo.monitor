@@ -6,6 +6,7 @@ import { axiosAbortSignal } from "@/server/http-utils";
 import { fsExists } from "@/server/shared-helpers";
 import fs from "fs";
 import path from "path";
+import { dockerURL } from "@/util/docker-url";
 
 const fsAsync = fs.promises;
 
@@ -83,7 +84,7 @@ class DockerHost {
             options.socketPath = dockerHost.dockerDaemon;
             options.url = "http://localhost" + options.url;
         } else if (dockerHost.dockerType === "tcp") {
-            options.baseURL = DockerHost.patchDockerURL(dockerHost.dockerDaemon);
+            options.baseURL = dockerURL(dockerHost.dockerDaemon);
             options.tls = await DockerHost.getHttpsAgentOptions(dockerHost.dockerType, options.baseURL, dockerTlsDir);
         }
 
@@ -110,20 +111,6 @@ class DockerHost {
                 throw e;
             }
         }
-    }
-
-    /**
-     * Since axios 0.27.X, it does not accept `tcp://` protocol.
-     * Change it to `http://` on the fly in order to fix it. (https://github.com/louislam/uptime-kuma/issues/2165)
-     * @param {any} url URL to fix
-     * @returns {any} URL with tcp:// replaced by http://
-     */
-    static patchDockerURL(url) {
-        if (typeof url === "string") {
-            // Replace the first occurrence only with g
-            return url.replace(/tcp:\/\//g, "http://");
-        }
-        return url;
     }
 
     /**

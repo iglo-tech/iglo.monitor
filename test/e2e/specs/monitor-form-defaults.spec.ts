@@ -73,6 +73,25 @@ async function saveWebsocketMonitor(page: Page, code: "1000" | "200-299") {
     await page.waitForURL("**/dashboard/*");
 }
 
+const ignoreDockerTls = (page: Page) =>
+    page.getByRole("checkbox", { name: "Ignore TLS/SSL error for connection", exact: true });
+
+async function saveDockerHost(page: Page, type: "socket" | "tcp", address: string) {
+    const modal = page.locator(".modal.show");
+    await modal.locator("#docker-name").fill(address);
+    await modal.locator("#docker-type").selectOption(type);
+    await modal.locator("#docker-daemon").fill(address);
+    await modal.getByRole("button", { name: "Save" }).click();
+    await expect(modal).toBeHidden();
+}
+
+/** Adds a Docker host in the form of a monitor and selects it. */
+async function addDockerHost(page: Page, type: "socket" | "tcp", address: string) {
+    await page.getByRole("button", { name: "open modal to Set Up Docker Host", exact: true }).click();
+    await saveDockerHost(page, type, address);
+    await page.locator("#docker-host").selectOption({ label: address.trim() });
+}
+
 test.describe("Add form defaults", () => {
     test.beforeEach(async ({ page }) => {
         await restoreSqliteSnapshot();
@@ -232,21 +251,39 @@ test.describe("Add form defaults", () => {
 
     test("offers to ignore TLS errors only for a Docker host that uses TLS", async ({ page }) => {
         await addInApp(page, "docker");
-        const ignoreTls = page.getByRole("checkbox", { name: "Ignore TLS/SSL error for connection", exact: true });
         for (const [type, address, isOffered] of [
             ["tcp", "https://127.0.0.1:2376", true],
             ["tcp", "tcp://127.0.0.1:2375", false],
+            ["tcp", " https://127.0.0.1:2377", true],
             ["socket", "/var/run/docker.sock", false],
         ] as const) {
-            await page.getByRole("button", { name: "open modal to Set Up Docker Host", exact: true }).click();
-            const modal = page.locator(".modal.show");
-            await modal.locator("#docker-name").fill(address);
-            await modal.locator("#docker-type").selectOption(type);
-            await modal.locator("#docker-daemon").fill(address);
-            await modal.getByRole("button", { name: "Save" }).click();
-            await expect(modal).toBeHidden();
-            await page.locator("#docker-host").selectOption({ label: address });
-            await expect(ignoreTls).toBeVisible({ visible: isOffered });
+            await addDockerHost(page, type, address);
+            await expect(ignoreDockerTls(page)).toBeVisible({ visible: isOffered });
         }
     });
+
+    for (const [type, address] of [
+        ["socket", "/var/run/docker.sock"],
+        ["tcp", "http://127.0.0.1:9"],
+    ] as const) {
+        test(`does not keep a hidden choice to ignore TLS errors for ${address}`, async ({ page }) => {
+            await addInApp(page, "http");
+            await page.getByRole("checkbox", { name: "Ignore TLS/SSL errors for HTTPS websites" }).check();
+            await page.getByTestId("monitor-type-select").selectOption("docker");
+            await page.locator("#docker_container").fill("web");
+            await addDockerHost(page, type, address);
+            await expect(ignoreDockerTls(page)).toBeHidden();
+            await page.getByTestId("save-button").click();
+            await page.waitForURL("**/dashboard/*");
+            const monitorURL = page.url();
+
+            // The host gets TLS afterwards, so the monitor now offers the choice.
+            await page.goto("./settings/docker-hosts");
+            await page.locator(".dockerHost-list").getByRole("link", { name: "Edit" }).click();
+            await saveDockerHost(page, "tcp", "https://127.0.0.1:9");
+            await page.goto(monitorURL.replace("/dashboard/", "/edit/"));
+            await expect(ignoreDockerTls(page)).toBeVisible();
+            await expect(ignoreDockerTls(page)).not.toBeChecked();
+        });
+    }
 });

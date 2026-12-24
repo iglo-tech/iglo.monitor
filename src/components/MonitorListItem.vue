@@ -268,7 +268,8 @@ export default {
                 return;
             }
 
-            const draggedMonitor = this.appStore.monitorList[draggedMonitorId];
+            const { monitorList, dockerHostList } = this.appStore;
+            const draggedMonitor = monitorList[draggedMonitorId];
             if (!draggedMonitor) {
                 return;
             }
@@ -277,7 +278,7 @@ export default {
             const originalParent = draggedMonitor.parent;
 
             // Prepare a full monitor object (clone) and set new parent
-            const monitorToSave = withoutHiddenFields(JSON.parse(JSON.stringify(draggedMonitor)));
+            const monitorToSave = withoutHiddenFields(JSON.parse(JSON.stringify(draggedMonitor)), dockerHostList);
             monitorToSave.parent = this.monitor.id;
 
             // Optimistically update local state so UI updates immediately

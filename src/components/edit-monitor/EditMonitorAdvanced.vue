@@ -392,6 +392,7 @@
 <script>
 import VueMultiselect from "vue-multiselect";
 import { MAX_MONITOR_REDIRECTS, TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD } from "@/constants";
+import { usesDockerTls } from "@/util/docker-url";
 
 export default {
     name: "EditMonitorAdvanced",
@@ -424,14 +425,11 @@ export default {
             return MAX_MONITOR_REDIRECTS;
         },
 
-        /** The server uses TLS only for an `https://` address: it reads `tcp://` as plain HTTP. */
         usesDockerTls() {
-            /** @typedef {{ id: number, dockerType: string, dockerDaemon: string }} DockerHost */
-            const { dockerHostList } = /** @type {{ dockerHostList: DockerHost[] }} */ (
-                /** @type {unknown} */ (this.$root)
-            );
-            const host = dockerHostList.find(({ id }) => id === this.monitor.docker_host);
-            return this.monitor.type === "docker" && host?.dockerType === "tcp" && /^https:/iu.test(host.dockerDaemon);
+            const root = /** @type {unknown} */ (this.$root);
+            const { dockerHostList } =
+                /** @type {{ dockerHostList: import("@/util/docker-url").DockerHostFields[] }} */ (root);
+            return usesDockerTls(this.monitor, dockerHostList);
         },
 
         showDomainExpiryNotification() {

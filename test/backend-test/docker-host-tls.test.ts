@@ -4,6 +4,7 @@ import path from "node:path";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import { DOWN, UP } from "@/constants";
 import Monitor from "@/server/model/monitor";
+import { usesDockerTls } from "@/util/docker-url";
 
 const fixtures = path.join(import.meta.dirname, "../integration-test/contracts/fixtures");
 const certificate = fs.readFileSync(path.join(fixtures, "stub.crt"), "utf8");
@@ -61,6 +62,14 @@ test("a certificate that does not verify is refused", async () => {
         msg: expect.stringMatching(/certificate/iu),
     });
     expect(requests).toBe(0);
+});
+
+test("an address with a space in front of it uses TLS too", async () => {
+    const address = ` ${startDaemon()}`;
+    expect(await check(address, true)).toEqual({ status: UP, msg: "healthy" });
+    expect(
+        usesDockerTls({ type: "docker", docker_host: 1 }, [{ id: 1, dockerType: "tcp", dockerDaemon: address }])
+    ).toBe(true);
 });
 
 test("a monitor that ignores TLS errors accepts it", async () => {
