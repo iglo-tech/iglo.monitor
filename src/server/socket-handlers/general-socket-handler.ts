@@ -1,138 +1,78 @@
-// @ts-nocheck
-
-import { log } from "@/server/logger";
+import * as Effect from "effect/Effect";
+import type { createVersionChecker } from "@/server/check-version";
 import { sendInfo } from "@/server/client";
+import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { getPushExample, pushExampleTypes } from "@/server/push-examples";
-import { checkLogin } from "@/server/socket-auth";
+import type { Settings } from "@/server/settings";
+import { legacyRequest, onNotice, onRequest } from "@/server/socket-session";
+import type { SessionRuntime } from "@/server/socket-session";
 
-/**
- * Get a game list via GameDig
- * @returns {object} list of games supported by GameDig
- */
-async function getGameList() {
-    const { games } = await import("gamedig");
-    let gameList = [];
-    gameList = Object.keys(games).map((key) => {
-        const item = games[key];
-        return {
-            keys: [key],
-            pretty: item.name,
-            options: item.options,
-            extra: item.extra || {},
-        };
-    });
-    gameList.sort((a, b) => {
-        if (a.pretty < b.pretty) {
-            return -1;
-        }
-        if (a.pretty > b.pretty) {
-            return 1;
-        }
+type GeneralSocket = Parameters<typeof onRequest>[1] & { readonly id: string };
+
+const compare = (a: string, b: string) => {
+    if (a === b) {
         return 0;
-    });
-    return gameList;
-}
-
-/**
- * Handler for general events
- * @param {Socket} socket Socket.io instance
- * @param {IgloMonitorServer} server iglo.monitor server
- * @returns {void}
- */
-export const generalSocketHandler = (socket, server, settings, versionChecker) => {
-    socket.on("initServerTimezone", async (timezone) => {
-        try {
-            checkLogin(socket);
-            log.debug("generalSocketHandler", "Timezone: " + timezone);
-            await settings.set("initServerTimezone", true);
-            await server.setTimezone(timezone);
-            await sendInfo(server, settings, versionChecker, socket);
-        } catch (e) {
-            log.warn("initServerTimezone", e.message);
-        }
-    });
-
-    socket.on("getGameList", async (callback) => {
-        try {
-            checkLogin(socket);
-            callback({
-                ok: true,
-                gameList: await getGameList(),
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: e.message,
-            });
-        }
-    });
-
-    socket.on("testChrome", (executable, callback) => {
-        try {
-            checkLogin(socket);
-            server
-                .getMonitorType("real-browser")
-                .then((monitorType) => monitorType.testChrome(executable))
-                .then((version) => {
-                    callback({
-                        ok: true,
-                        msg: {
-                            key: "foundChromiumVersion",
-                            values: [version],
-                        },
-                    });
-                })
-                .catch((e) => {
-                    callback({
-                        ok: false,
-                        msg: e.message,
-                    });
-                });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: e.message,
-            });
-        }
-    });
-
-    socket.on("getPushExample", (type, callback) => {
-        try {
-            checkLogin(socket);
-            callback({
-                ok: true,
-                content: getPushExample(type),
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: e.message,
-            });
-        }
-    });
-
-    socket.on("getPushExampleList", (callback) => {
-        try {
-            checkLogin(socket);
-            callback({
-                ok: true,
-                list: pushExampleTypes(),
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: e.message,
-            });
-        }
-    });
-
-    // Disconnect all other socket clients of the user
-    socket.on("disconnectOtherSocketClients", async () => {
-        try {
-            checkLogin(socket);
-            server.disconnectAllSocketClients(socket.userID, socket.id);
-        } catch (e) {
-            log.warn("disconnectAllSocketClients", e.message);
-        }
-    });
+    }
+    return a < b ? -1 : 1;
 };
+
+/** The games that GameDig can query. */
+const gameList = legacyRequest(() => import("gamedig")).pipe(
+    Effect.map(({ games }) =>
+        Object.entries(games)
+            .map(([key, { name, options, extra }]) => ({ keys: [key], pretty: name, options, extra: extra ?? {} }))
+            .sort((a, b) => compare(a.pretty, b.pretty))
+    )
+);
+
+export function generalSocketHandler(
+    socket: GeneralSocket,
+    runtime: SessionRuntime<never>,
+    server: IgloMonitorServer,
+    settings: Settings,
+    versionChecker: ReturnType<typeof createVersionChecker>
+): void {
+    onNotice(
+        runtime,
+        socket,
+        { event: "initServerTimezone", module: "initServerTimezone" },
+        Effect.fnUntraced(function* (_userID, [timezone]) {
+            yield* legacyRequest(() => settings.set("initServerTimezone", true));
+            yield* legacyRequest(() => server.setTimezone(timezone));
+            yield* legacyRequest(() => sendInfo(server, settings, versionChecker, socket));
+        })
+    );
+
+    onNotice(
+        runtime,
+        socket,
+        { event: "disconnectOtherSocketClients", module: "disconnectAllSocketClients" },
+        (userID) => legacyRequest(() => server.disconnectAllSocketClients(userID, socket.id))
+    );
+
+    onRequest(runtime, socket, { event: "getGameList", argumentCount: 0 }, () =>
+        Effect.map(gameList, (list) => ({ gameList: list }))
+    );
+
+    onRequest(
+        runtime,
+        socket,
+        { event: "testChrome", argumentCount: 1 },
+        Effect.fnUntraced(function* (_userID, [executable]) {
+            const browser = yield* legacyRequest(() => server.getMonitorType("real-browser"));
+            const version: string = yield* legacyRequest(() => browser.testChrome(executable));
+            return { msg: { key: "foundChromiumVersion", values: [version] } };
+        })
+    );
+
+    onRequest(runtime, socket, { event: "getPushExample", argumentCount: 1 }, (_userID, [type]) =>
+        Effect.map(
+            legacyRequest(() => getPushExample(type)),
+            (content) => ({ content })
+        )
+    );
+
+    onRequest(runtime, socket, { event: "getPushExampleList", argumentCount: 0 }, () =>
+        Effect.succeed({ list: pushExampleTypes() })
+    );
+}

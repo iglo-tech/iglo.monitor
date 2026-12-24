@@ -1,42 +1,16 @@
-// @ts-nocheck
-
-/**
- * Handlers for database
- * @param {Socket} socket Socket.io instance
- * @returns {void}
- */
-import { checkLogin } from "@/server/socket-auth";
-import type { AppRuntime } from "@/server/app-runtime";
+import * as Effect from "effect/Effect";
 import { KumaDatabase } from "@/server/services/kuma-database";
+import { onRequest } from "@/server/socket-session";
+import type { SessionRuntime } from "@/server/socket-session";
 
-export const databaseSocketHandler = (socket, runtime: Pick<AppRuntime, "runPromise">) => {
-    socket.on("getDatabaseSize", async (callback) => {
-        try {
-            checkLogin(socket);
-            callback({
-                ok: true,
-                size: await runtime.runPromise(KumaDatabase.use(({ size }) => size)),
-            });
-        } catch (error) {
-            callback({
-                ok: false,
-                msg: error.message,
-            });
-        }
-    });
-
-    socket.on("shrinkDatabase", async (callback) => {
-        try {
-            checkLogin(socket);
-            await runtime.runPromise(KumaDatabase.use(({ shrink }) => shrink));
-            callback({
-                ok: true,
-            });
-        } catch (error) {
-            callback({
-                ok: false,
-                msg: error.message,
-            });
-        }
-    });
-};
+export function databaseSocketHandler(
+    socket: Parameters<typeof onRequest>[1],
+    runtime: SessionRuntime<KumaDatabase>
+): void {
+    onRequest(runtime, socket, { event: "getDatabaseSize", argumentCount: 0 }, () =>
+        KumaDatabase.use((database) => database.size).pipe(Effect.map((size) => ({ size })))
+    );
+    onRequest(runtime, socket, { event: "shrinkDatabase", argumentCount: 0 }, () =>
+        KumaDatabase.use((database) => database.shrink).pipe(Effect.as({}))
+    );
+}

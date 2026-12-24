@@ -575,6 +575,7 @@ describe("heartbeat data plane", () => {
         expect(await data.latest(2)).not.toBeNull();
 
         const handlers = {};
+        const runtime = ManagedRuntime.make(Sqlite.layerFromStore(store));
         chartSocketHandler(
             {
                 userID: 1,
@@ -582,7 +583,7 @@ describe("heartbeat data plane", () => {
                     handlers[event] = handler;
                 },
             },
-            store,
+            runtime,
             data
         );
         let chartResponse;
@@ -594,6 +595,7 @@ describe("heartbeat data plane", () => {
             chartResponse = response;
         });
         expect(chartResponse.ok).toBe(true);
+        await runtime.dispose();
 
         await data.clearAll(1);
         expect(await data.latest(1)).toBeNull();

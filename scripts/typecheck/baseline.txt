@@ -296,11 +296,8 @@ src/server/server.ts	0	nocheck
 src/server/shared-helpers.ts	0	nocheck
 src/server/socket-auth.ts	1
 src/server/socket-handlers/api-key-socket-handler.ts	0	nocheck
-src/server/socket-handlers/chart-socket-handler.ts	0	nocheck
 src/server/socket-handlers/cloudflared-socket-handler.ts	0	nocheck
-src/server/socket-handlers/database-socket-handler.ts	0	nocheck
 src/server/socket-handlers/docker-socket-handler.ts	0	nocheck
-src/server/socket-handlers/general-socket-handler.ts	0	nocheck
 src/server/socket-handlers/maintenance-socket-handler.ts	0	nocheck
 src/server/socket-handlers/proxy-socket-handler.ts	0	nocheck
 src/server/socket-handlers/remote-browser-socket-handler.ts	0	nocheck
