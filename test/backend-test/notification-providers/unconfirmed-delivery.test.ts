@@ -205,7 +205,7 @@ describe("Apprise", () => {
             await Bun.sleep(10);
         }
         interruption.abort();
-        expect(await delivery).toBe("Error: Apprise was ended because the server stops");
+        expect(await delivery).toBe("DeliveryError: Apprise was ended because the server stops");
         await expectNothingLeft();
         expect(await failureOf(runApprise([], interruption.signal))).toContain("Apprise was not started");
     });
