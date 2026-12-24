@@ -29,6 +29,9 @@ export default defineConfig({
     // Retry on CI only.
     retries: process.env.CI ? 2 : 0,
 
+    // Only the sum of many short steps needs this long, on a busy machine. Each step has its own limit below.
+    timeout: 120_000,
+
     // Opt out of parallel tests on CI.
     workers: 1,
 
@@ -46,6 +49,9 @@ export default defineConfig({
     use: {
         // Base URL to use in actions like `await page.goto('/')`.
         baseURL: url,
+
+        actionTimeout: 30_000,
+        navigationTimeout: 30_000,
 
         // A retry often passes, so only the trace of the first failure shows the cause. Every first attempt is
         // recorded, and snapshots would make the run about a third slower.

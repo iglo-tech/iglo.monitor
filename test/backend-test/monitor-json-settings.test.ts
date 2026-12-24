@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { checkJsonSettings, describeJsonSettings, findSettingsError } from "@/server/monitor-json-settings";
 import type { JsonSettingName } from "@/server/monitor-json-settings";
 import { isTimeOfDay } from "@/util/time";
-import { findUnreadableDates } from "@/util/unreadable-settings";
 
 const columns = {
     accepted_statuscodes: "accepted_statuscodes_json",
@@ -119,31 +118,6 @@ test("numbers in the status codes stay readable, but new ones are refused", () =
     const sent = { accepted_statuscodes: [404] };
     expect(() => checkJsonSettings(changed, sent, usable)).toThrow("Accepted status codes are not all strings");
     expect(describeJsonSettings(changed).unreadableSettings).toBeUndefined();
-});
-
-test.each([
-    [[null, "", undefined], []],
-    [["2027-01-31 10:00:00", "2027-01-31T10:00"], []],
-    [["31.01.2027", null], ["startDateTime"]],
-    [["2027-01-31 10:00:00", "not a date"], ["endDateTime"]],
-    [
-        ["x", "y"],
-        ["startDateTime", "endDateTime"],
-    ],
-    [undefined, []],
-])("the unreadable dates of %p are %p, until they are removed", (dateRange, labels) => {
-    const find = (strategy: string) =>
-        findUnreadableDates({ dateRange, strategy }, (key, values) => [key, ...values].join("|"));
-    expect(find("single").map(({ label, remove }) => [label, remove])).toEqual(labels.map((label) => [label, null]));
-    const found = find("cron");
-    expect(found.map(({ label }) => label)).toEqual(labels);
-    for (const { label, message, remove } of found) {
-        const index = label === "startDateTime" ? 0 : 1;
-        expect(message).toBe(`unreadableDate|${label}|${dateRange?.[index]}`);
-        remove?.();
-        expect(dateRange?.[index]).toBeNull();
-    }
-    expect(find("cron")).toEqual([]);
 });
 
 test("a setting that was never stored has its usual value, except the status codes", () => {

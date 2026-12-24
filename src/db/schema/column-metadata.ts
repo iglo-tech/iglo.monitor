@@ -1,6 +1,6 @@
-// @ts-nocheck
-
 import { expectedTableColumns } from "@/db/schema/expected-schema";
+
+const tableColumns: Partial<Record<string, Array<string>>> = expectedTableColumns;
 
 const monitorColumnTypes = {
     accepted_statuscodes_json: "TEXT NOT NULL DEFAULT '[\"200-299\"]'",
@@ -108,12 +108,12 @@ const monitorSnakeOnlyColumns = new Set([
     "docker_host",
 ]);
 
-function snakeToCamelColumn(column) {
-    return column.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+function snakeToCamelColumn(column: string) {
+    return column.replaceAll(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase());
 }
 
 function buildMonitorPropertyColumns() {
-    const result = {};
+    const result: Record<string, string> = {};
     for (const column of Object.keys(monitorColumnTypes)) {
         if (!column.includes("_") || monitorSnakeOnlyColumns.has(column)) {
             continue;
@@ -138,7 +138,7 @@ const monitorSnakePrecedenceColumns = new Set([
     "save_response",
 ]);
 
-export function normalizeBoolean(value) {
+export function normalizeBoolean(value: unknown) {
     if (value === true || value === 1 || value === "1") {
         return true;
     }
@@ -148,14 +148,14 @@ export function normalizeBoolean(value) {
     return Boolean(value);
 }
 
-export function normalizeMonitorColumnValue(column, value) {
+export function normalizeMonitorColumnValue(column: string, value: unknown) {
     if (monitorBooleanColumns.has(column)) {
         return normalizeBoolean(value);
     }
     return value;
 }
 
-export function validateColumnTypeFragment(type) {
+export function validateColumnTypeFragment(type: unknown) {
     if (typeof type !== "string" || type.trim() === "") {
         throw new Error("Column type must be a non-empty string");
     }
@@ -169,20 +169,20 @@ export function validateColumnTypeFragment(type) {
     }
 }
 
-export function isAllowedStoreColumn(table, column) {
-    const allowed = expectedTableColumns[table];
+export function isAllowedStoreColumn(table: string, column: string) {
+    const allowed = tableColumns[table];
     return Array.isArray(allowed) && allowed.includes(column);
 }
 
 export { monitorPropertyColumns, monitorBooleanColumns, monitorSnakePrecedenceColumns };
 
-export function filterStoreRow(table, row) {
-    const allowed = expectedTableColumns[table];
+export function filterStoreRow<T>(table: string, row: Record<string, T>) {
+    const allowed = tableColumns[table];
     if (!allowed) {
         return row;
     }
 
-    const filtered = {};
+    const filtered: Record<string, T> = {};
     for (const [key, value] of Object.entries(row)) {
         if (!allowed.includes(key)) {
             throw new Error(`Refusing to store unknown column ${table}.${key}`);

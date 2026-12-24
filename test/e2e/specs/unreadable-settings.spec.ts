@@ -3,9 +3,12 @@ import type { Page } from "@playwright/test";
 import { createManualMonitor, login, restoreSqliteSnapshot, selectAffectedMonitor } from "../util-test";
 
 interface Item {
+    strategy?: string;
+    type?: string;
+    kafkaProducerBrokers?: null;
     conditions?: null;
     unreadableSettings?: Array<string>;
-    timeRange?: Array<null>;
+    timeRange?: Array<{ hours: number; minutes: number } | null>;
     dateRange?: Array<string | null>;
 }
 
@@ -101,10 +104,47 @@ test.describe("Unreadable settings", () => {
         await expect(details).toHaveCount(0);
     });
 
-    test("a maintenance without readable times opens with empty times", async ({ page }) => {
-        await changeServerFrames(page, (payload, event) => {
+    test("a Kafka monitor asks for a broker after its unreadable brokers are replaced", async ({ page }) => {
+        const names = ["accepted_statuscodes", "conditions", "kafkaProducerBrokers"];
+        const kafka = { type: "kafka-producer", kafkaProducerTopic: "topic", kafkaProducerMessage: "message" };
+        const sent = await changeServerFrames(page, (payload, event) => {
+            if (event === "getMonitor" && payload.monitor) {
+                const settings = Object.fromEntries(names.map((name) => [name, null]));
+                Object.assign(payload.monitor, kafka, settings, { unreadableSettings: names });
+            }
+        });
+        await createManualMonitor(page, "damaged");
+        const id = new URL(page.url()).pathname.split("/").pop();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto(`./edit/${id}`);
+        const buttons = page.getByRole("button", { name: "Use the default" });
+        await expect(buttons).toHaveCount(3);
+        const boxes = await buttons.evaluateAll((elements) =>
+            elements.map((element) => {
+                const { top, bottom } = element.getBoundingClientRect();
+                return { top, bottom };
+            })
+        );
+        const rows = boxes.filter(({ top }, index) => index === 0 || top !== boxes[index - 1].top);
+        expect(rows.length).toBeGreaterThan(1);
+        for (const [index, { top }] of rows.slice(1).entries()) {
+            expect(top - rows[index].bottom).toBeGreaterThanOrEqual(4);
+        }
+
+        for (const _ of names) {
+            await buttons.first().click();
+        }
+        await expect(buttons).toHaveCount(0);
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText("Please set the brokers for this monitor.")).toBeVisible();
+        expect(sent("editMonitor")).toEqual([]);
+    });
+
+    test("an unreadable strategy and unreadable times are shown until they are set", async ({ page }) => {
+        const sent = await changeServerFrames(page, (payload, event) => {
             if (event === "getMaintenance" && payload.maintenance) {
-                payload.maintenance.timeRange = [null, null];
+                payload.maintenance.strategy = "someday";
+                payload.maintenance.timeRange = [{ hours: 10, minutes: 0 }, null];
             }
         });
         await createManualMonitor(page, "affected");
@@ -115,11 +155,28 @@ test.describe("Unreadable settings", () => {
         await page.getByRole("button", { name: "Save" }).click();
         await page.waitForURL("**/maintenance");
         await page.getByRole("link", { name: "Edit this maintenance schedule" }).click();
-        await expect(page.locator("#name")).toHaveValue("damaged");
-        await expect(page.getByLabel("Datepicker input").locator("input").first()).toHaveValue("");
 
-        await page.getByRole("button", { name: "Save" }).click();
-        await expect(page.getByText("Invalid maintenance time")).toBeVisible();
+        const alert = page.locator("form .alert-danger");
+        const toasts = page.locator(".Vue-Toastification__toast");
+        const save = page.getByRole("button", { name: "Save" });
+        const strategy = "The stored strategy cannot be read: someday.";
+        await expect(alert).toContainText(strategy);
+        await save.click();
+        await expect(toasts.filter({ hasText: strategy })).toBeVisible();
+
+        await page.locator("#strategy").selectOption("recurring-interval");
+        const times = "The stored times of the maintenance window cannot be read.";
+        await expect(alert).toContainText(times);
+        const picker = page.getByLabel("Datepicker input").locator("input").first();
+        await expect(picker).toHaveValue("");
+        await save.click();
+        await expect(toasts.filter({ hasText: times })).toBeVisible();
+        expect(sent("editMaintenance")).toEqual([]);
+
+        await picker.click();
+        await page.getByRole("dialog", { name: "Datepicker menu" }).getByText("Select", { exact: true }).click();
+        await expect(alert).toHaveCount(0);
+        await expect(picker).not.toHaveValue("");
     });
 
     for (const choice of ["removed", "replaced"]) {
