@@ -69,7 +69,8 @@ class IgloMonitorServer {
         settings,
         config: AppConfigValues,
         dataPaths: DataPaths,
-        recordError: (error: unknown) => void = () => {}
+        recordError: (error: unknown) => void = () => {},
+        runtime = undefined
     ) {
         this.recordError = recordError;
         this.store = store;
@@ -90,7 +91,7 @@ class IgloMonitorServer {
         this.io = new BunRealtimeAdapter(this, settings);
 
         this.monitorRuntimeRegistry = new MonitorRuntimeRegistry(this);
-        this.notificationProviderRegistry = new NotificationProviderRegistry(settings);
+        this.notificationProviderRegistry = new NotificationProviderRegistry(settings, undefined, runtime);
         this.monitorTypeList = this.monitorRuntimeRegistry.monitorTypeList;
     }
 

@@ -150,6 +150,26 @@ after is the change of #110 shortly before its last corrections. The control is 
 The host was busy (load about 80), so only the comparison with the control counts: the start takes as long as before. The
 stop was measured in three rounds. Raw data of the start: [startup](database-layer-startup.ndjson).
 
+## The notification core and three providers (#117)
+
+Compiled binaries, with the other providers still in their old form. Before is `ec26cf5a`, after is `39a1f2d9`. The
+control is "before" a second time.
+
+| Metric (median)               | Before   | After    | Paired difference (95% interval) | Control difference          |
+| ----------------------------- | -------- | -------- | -------------------------------- | --------------------------- |
+| Executable                    | 217.3 MB | 217.3 MB | −64 KiB                          | 0                           |
+| Ready                         | 68 ms    | 70 ms    | +4 ms (−4 to +8)                 | −1 ms (−3 to +20)           |
+| Idle, anonymous memory        | 8.90 MiB | 8.88 MiB | +12 KiB (−80 to +36)             | +68 KiB (−84 to +124)       |
+| Idle RSS                      | 59.7 MiB | 59.8 MiB | +122 KiB (−40 to +308)           | −22 KiB (−92 to +116)       |
+| 50 monitors, anonymous memory | 17.5 MiB | 17.3 MiB | −232 KiB (−668 to +204)          | −1,386 KiB (−3,492 to +720) |
+| CPU for 30 s with 50 monitors | 1,270 ms | 1,275 ms | +5 ms (0 to +10)                 | +30 ms (+10 to +50)         |
+| Scheduler lag, p95            | 0.98 ms  | 0.94 ms  | −0.03 ms (−0.06 to −0.01)        | −0.01 ms (−0.02 to +0.01)   |
+
+Nothing changed measurably. The start has 8 rounds. **The run with 50 monitors has only 2**, so its intervals are just
+the two values: it rules out a jump, but not a difference below about 1.5 MiB. The load average was 4 to 8. No message
+was sent during the measurement, so it does not cover the cost of a delivery. Raw data:
+[startup](notification-core-startup.ndjson), [scheduler](notification-core-scheduler.ndjson).
+
 ## Reproduction
 
 In separate clean clones of both commits, with `D` as an empty directory on disk:
