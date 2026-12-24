@@ -4,7 +4,15 @@ import type { Client, Fields } from "./harness";
 import type { OutboundRequest } from "./outbound-stub";
 import { stubCertificate } from "./outbound-stub";
 import { monitorPayload } from "./payloads";
-import { defaultAnswer, domainAnswers, inFixedOrder, notificationOf, recordings, shapes } from "./provider-recording";
+import {
+    defaultAnswer,
+    domainAnswers,
+    inFixedOrder,
+    localPorts,
+    notificationOf,
+    recordings,
+    shapes,
+} from "./provider-recording";
 import { httpProviders } from "./providers";
 
 setDefaultTimeout(60_000);
@@ -17,7 +25,7 @@ let webStatus = 200;
 /** An alert is due again for a limit below the last one. */
 let limit = 1_000_000;
 const pushToken = "service";
-const monitors = { certificate: 0, domain: 0, web: 0, port: 0, group: 0 };
+const monitors = { certificate: 0, domain: 0, web: 0, port: 0, group: 0, localhost: 0, intranet: 0 };
 
 /** The requests of the monitors themselves. */
 const answers = new Map<string, () => Response | Promise<Response>>([
@@ -30,6 +38,7 @@ const answers = new Map<string, () => Response | Promise<Response>>([
             return new Response("ok", { status: webStatus });
         },
     ],
+    ["http://intranet/", () => new Response("", { status: 503 })],
 ]);
 
 const useAnswer = (answer: (request: OutboundRequest) => Response) => {
@@ -42,6 +51,7 @@ const add = async (values: Fields) => number(record(await client.request("add", 
 beforeAll(async () => {
     ({ server, client } = await ContractServer.startWithAdmin({ env: { TZ: "Asia/Tokyo" } }));
     secure = Bun.serve({ hostname: "127.0.0.1", port: 0, tls: stubCertificate, fetch: () => new Response("ok") });
+    localPorts.add(Number(secure.port));
     useAnswer(defaultAnswer);
     await client.request("addNotification", { name: "Contract", type: "webhook" }, null);
     const common = { interval: 3600, active: false, notificationIDList: { 1: true } };
@@ -60,8 +70,9 @@ beforeAll(async () => {
     });
     monitors.web = await add({ ...common, name: "Web & <shop>", url: "http://monitored.test/page?a=1&b=2", parent });
     monitors.port = await add({ ...common, name: "Port", type: "port", hostname: "127.0.0.1", port: 1, url: null });
-    // A group has no address: the form leaves its default behind, and the host of the type chosen before.
-    monitors.group = await add({ ...common, name: "Services", type: "group", url: "https://", hostname: "old.test" });
+    // A group has no address: the form leaves its default behind, and the host and port of the type chosen before.
+    const leftovers = { url: "https://", hostname: "old.test", port: 53 };
+    monitors.group = await add({ ...common, name: "Services", type: "group", ...leftovers });
     await add({ name: "Service", type: "push", interval: 3600, pushToken, parent: monitors.group });
     for (const [name, color, value] of [
         ["team", "#2563EB", "web"],
@@ -70,6 +81,8 @@ beforeAll(async () => {
         const { tag } = record(await client.request("addTag", { name, color }));
         await client.request("addMonitorTag", number(record(tag).id), monitors.web, value);
     }
+    monitors.localhost = await add({ ...common, name: "Localhost", url: "http://localhost:1/" });
+    monitors.intranet = await add({ ...common, name: "Intranet", url: "http://intranet/" });
 });
 
 afterAll(async () => {
@@ -145,13 +158,17 @@ const sendExpiry = async () => ({
 
 describeRequests("the requests for a certificate and a domain that expire", () => true, sendExpiry);
 
-/** Replaces the response time, which is different in every run. */
-const hidePing = (text: string) =>
-    text
-        .replaceAll(/("(?:ping|responseTime)": ?|%22ping%22%3A)\d+/g, "$1123456")
-        .replaceAll(/\b\d+( ?ms)\b/g, "123456$1")
-        // Notifery takes it as a duration.
-        .replaceAll(/("duration": ?)\d+(?=\})/g, "$1123456");
+/** Replaces the response time, which is different in every run. It is not longer than the whole check. */
+function hidePing(text: string, elapsed: number) {
+    const hide = (match: string, ping: string) => (Number(ping) <= elapsed ? match.replace(ping, "123456") : match);
+    return (
+        text
+            .replaceAll(/(?<="(?:ping|responseTime)": ?|%22ping%22%3A)(\d+)/g, hide)
+            .replaceAll(/\b(\d+) ?ms\b/g, hide)
+            // Notifery takes it as a duration.
+            .replaceAll(/(?<="duration": ?)(\d+)(?=\})/g, hide)
+    );
+}
 
 /** Providers that send the address, the tags, the group or the ID of a monitor, or all of it. */
 const describesMonitor =
@@ -163,9 +180,12 @@ const lastDelivery = (monitor: number) =>
 /** Lets a monitor check at once, and returns the requests of the alert that follows. */
 async function deliver(monitor: number) {
     const before = lastDelivery(monitor);
+    const start = performance.now();
     const requests = await check(monitor, () => lastDelivery(monitor) !== before);
+    const elapsed = Math.ceil(performance.now() - start);
     await client.request("pauseMonitor", monitor);
-    return requests.map(({ url, body, ...request }) => ({ ...request, url: hidePing(url), body: hidePing(body) }));
+    const hide = (text: string) => hidePing(text, elapsed);
+    return requests.map(({ url, body, ...request }) => ({ ...request, url: hide(url), body: hide(body) }));
 }
 
 /** Lets the web monitor get this status, and returns the requests of its alert. */
@@ -210,6 +230,13 @@ describeRequests(
     }
 );
 
+// Slack links to an address only if its host is `localhost` or has a dot.
+describeRequests(
+    "the requests for a host without a dot",
+    (name) => name === "slack",
+    async () => ({ localhost: await deliver(monitors.localhost), intranet: await deliver(monitors.intranet) })
+);
+
 /** Providers that link to the page of a monitor. */
 const linksToMonitor =
     /^(AlertNow|FlashDuty|GoogleChat|HeiiOnCall|PagerDuty|PagerTree|Splunk|notifery|pushover|rocket\.chat|slack|stackfield|teams)$/;
@@ -218,6 +245,16 @@ describeRequests(
     "the requests without an address of the server",
     (name) => linksToMonitor.test(name),
     async () => ({ down: await deliverWeb(503), up: await deliverWeb(200), ...(await sendExpiry()) }),
+    ""
+);
+
+describeRequests(
+    "the requests without any address",
+    (name) => name === "slack",
+    async () => {
+        expect(await client.request("clearHeartbeats", monitors.port)).toEqual({ ok: true });
+        return { port: await deliver(monitors.port) };
+    },
     ""
 );
 

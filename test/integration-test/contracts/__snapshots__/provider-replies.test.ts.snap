@@ -180,6 +180,51 @@ exports[`the reply to a test message Bark 1`] = `
 }
 `;
 
+exports[`the reply to a test message Bark/v2-minimal 1`] = `
+{
+  "accepted": {
+    "msg": "Bark notification succeed: Accepted",
+    "ok": true,
+  },
+  "an empty body": {
+    "msg": "Bark notification succeed: OK",
+    "ok": true,
+  },
+  "an empty list": {
+    "msg": "Bark notification succeed: OK",
+    "ok": true,
+  },
+  "an empty object": {
+    "msg": "Bark notification succeed: OK",
+    "ok": true,
+  },
+  "an empty text": {
+    "msg": "Bark notification succeed: OK",
+    "ok": true,
+  },
+  "created": {
+    "msg": "Bark notification succeed: Created",
+    "ok": true,
+  },
+  "delivered": {
+    "msg": "Bark notification succeed: OK",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "Bark notification succeed: No Content",
+    "ok": true,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from bark.test): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
 exports[`the reply to a test message Bark/v1 1`] = `
 {
   "accepted": {
@@ -2520,6 +2565,51 @@ exports[`the reply to a test message PushByTechulus/minimal 1`] = `
 }
 `;
 
+exports[`the reply to a test message PushByTechulus/cleared 1`] = `
+{
+  "accepted": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty body": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty list": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty object": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty text": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "created": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "delivered": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from push.techulus.com): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
 exports[`the reply to a test message PushByTechulus/not-urgent 1`] = `
 {
   "accepted": {
@@ -3645,6 +3735,131 @@ exports[`the reply to a test message SMSEagle/v1-tts 1`] = `
 }
 `;
 
+exports[`the reply to a test message SMSEagle/old 1`] = `
+{
+  "accepted": {
+    "ok": true,
+  },
+  "an empty body": {
+    "ok": true,
+  },
+  "an empty list": {
+    "ok": true,
+  },
+  "an empty object": {
+    "ok": true,
+  },
+  "an empty text": {
+    "ok": true,
+  },
+  "created": {
+    "ok": true,
+  },
+  "delivered": {
+    "ok": true,
+  },
+  "no answer": {
+    "ok": true,
+  },
+  "no content": {
+    "ok": true,
+  },
+  "refused": {
+    "ok": true,
+  },
+}
+`;
+
+exports[`the reply to a test message SMSEagle/v1-old 1`] = `
+{
+  "accepted": {
+    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "ok": false,
+  },
+  "an empty body": {
+    "msg": "SMSEagle API returned an error",
+    "ok": false,
+  },
+  "an empty list": {
+    "msg": "SMSEagle API returned an error",
+    "ok": false,
+  },
+  "an empty object": {
+    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "ok": false,
+  },
+  "an empty text": {
+    "msg": "SMSEagle API returned an error",
+    "ok": false,
+  },
+  "created": {
+    "msg": "resp.data.indexOf is not a function. (In 'resp.data.indexOf("OK")', 'resp.data.indexOf' is undefined)",
+    "ok": false,
+  },
+  "delivered": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "SMSEagle API returned an error",
+    "ok": false,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from smseagle.test): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
+exports[`the reply to a test message SMSEagle/v2-old 1`] = `
+{
+  "accepted": {
+    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "ok": false,
+  },
+  "an empty body": {
+    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "ok": false,
+  },
+  "an empty list": {
+    "msg": "SMSEagle API returned an empty response",
+    "ok": false,
+  },
+  "an empty object": {
+    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "ok": false,
+  },
+  "an empty text": {
+    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "ok": false,
+  },
+  "created": {
+    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "ok": false,
+  },
+  "delivered": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "resp.data.filter is not a function. (In 'resp.data.filter((x) => x.status === "queued")', 'resp.data.filter' is undefined)",
+    "ok": false,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from smseagle.test): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
 exports[`the reply to a test message SMSEagle/v2-contact 1`] = `
 {
   "accepted": {
@@ -3826,6 +4041,51 @@ exports[`the reply to a test message SMSPartner 1`] = `
 `;
 
 exports[`the reply to a test message SMSPlanet 1`] = `
+{
+  "accepted": {
+    "msg": "SMSPlanet server did not respond with the expected result",
+    "ok": false,
+  },
+  "an empty body": {
+    "msg": "SMSPlanet server did not respond with the expected result",
+    "ok": false,
+  },
+  "an empty list": {
+    "msg": "SMSPlanet server did not respond with the expected result",
+    "ok": false,
+  },
+  "an empty object": {
+    "msg": "SMSPlanet server did not respond with the expected result",
+    "ok": false,
+  },
+  "an empty text": {
+    "msg": "SMSPlanet server did not respond with the expected result",
+    "ok": false,
+  },
+  "created": {
+    "msg": "SMSPlanet server did not respond with the expected result",
+    "ok": false,
+  },
+  "delivered": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "SMSPlanet server did not respond with the expected result",
+    "ok": false,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from api2.smsplanet.pl): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
+exports[`the reply to a test message SMSPlanet/lines 1`] = `
 {
   "accepted": {
     "msg": "SMSPlanet server did not respond with the expected result",
@@ -4770,6 +5030,51 @@ exports[`the reply to a test message Whatsapp360messenger/template 1`] = `
 }
 `;
 
+exports[`the reply to a test message Whatsapp360messenger/unconditional-template 1`] = `
+{
+  "accepted": {
+    "msg": "Sent Successfully. (Sent to 1 recipient(s))",
+    "ok": true,
+  },
+  "an empty body": {
+    "msg": "Sent Successfully. (Sent to 1 recipient(s))",
+    "ok": true,
+  },
+  "an empty list": {
+    "msg": "Sent Successfully. (Sent to 1 recipient(s))",
+    "ok": true,
+  },
+  "an empty object": {
+    "msg": "Sent Successfully. (Sent to 1 recipient(s))",
+    "ok": true,
+  },
+  "an empty text": {
+    "msg": "Sent Successfully. (Sent to 1 recipient(s))",
+    "ok": true,
+  },
+  "created": {
+    "msg": "Sent Successfully. (Sent to 1 recipient(s))",
+    "ok": true,
+  },
+  "delivered": {
+    "msg": "Sent Successfully. (Sent to 1 recipient(s))",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "Sent Successfully. (Sent to 1 recipient(s))",
+    "ok": true,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from api.360messenger.com): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
 exports[`the reply to a test message Whatsapp360messenger/group 1`] = `
 {
   "accepted": {
@@ -5311,6 +5616,141 @@ exports[`the reply to a test message discord/forum 1`] = `
 `;
 
 exports[`the reply to a test message discord/minimalist 1`] = `
+{
+  "accepted": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty body": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty list": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty object": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty text": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "created": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "delivered": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from discord.test): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
+exports[`the reply to a test message discord/minimalist-leftovers 1`] = `
+{
+  "accepted": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty body": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty list": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty object": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty text": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "created": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "delivered": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from discord.test): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
+exports[`the reply to a test message discord/template-leftovers 1`] = `
+{
+  "accepted": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty body": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty list": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty object": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty text": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "created": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "delivered": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from discord.test): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
+exports[`the reply to a test message discord/old-unused-template 1`] = `
 {
   "accepted": {
     "msg": "Sent Successfully.",
@@ -5900,6 +6340,141 @@ exports[`the reply to a test message fluxer/prefix 1`] = `
 `;
 
 exports[`the reply to a test message fluxer/minimalist 1`] = `
+{
+  "accepted": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty body": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty list": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty object": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty text": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "created": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "delivered": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from fluxer.test): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
+exports[`the reply to a test message fluxer/minimalist-avatar 1`] = `
+{
+  "accepted": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty body": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty list": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty object": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty text": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "created": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "delivered": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from fluxer.test): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
+exports[`the reply to a test message fluxer/template-avatar 1`] = `
+{
+  "accepted": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty body": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty list": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty object": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty text": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "created": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "delivered": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from fluxer.test): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
+exports[`the reply to a test message fluxer/old-unused-template 1`] = `
 {
   "accepted": {
     "msg": "Sent Successfully.",
@@ -7745,6 +8320,51 @@ exports[`the reply to a test message pushover 1`] = `
 `;
 
 exports[`the reply to a test message pushover/minimal 1`] = `
+{
+  "accepted": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty body": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty list": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty object": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty text": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "created": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "delivered": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from api.pushover.net): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
+exports[`the reply to a test message pushover/down-sound 1`] = `
 {
   "accepted": {
     "msg": "Sent Successfully.",
@@ -9948,5 +10568,19 @@ exports[`the reply after a failure that the provider recognizes telegram 26 1`] 
 {
   "msg": "Sent Successfully.",
   "ok": true,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes SMSEagle 27 1`] = `
+{
+  "msg": "SMSEagle API returned an error",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes GoogleChat 28 1`] = `
+{
+  "msg": "Request failed with status code 429 (HTTP 429 Too Many Requests from googlechat.test)",
+  "ok": false,
 }
 `;
