@@ -1,7 +1,8 @@
 import { expect, spyOn, test } from "bun:test";
-import { NotificationProviderRegistry, sendNotification } from "@/server/notification-provider-registry";
+import { sendNotification } from "@/server/notification-provider-registry";
+import { testRegistry } from "@/../test/notification-registry";
 
-const registry = new NotificationProviderRegistry({ get: () => Promise.resolve(null) });
+const registry = testRegistry();
 const notification = {
     type: "smsir",
     smsirApiKey: "key",

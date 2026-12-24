@@ -11,7 +11,7 @@ import { checkHttpMonitor } from "@/server/monitor-http";
 import { DockerHost } from "@/server/docker";
 import { dockerURL } from "@/util/docker-url";
 import GoogleSheets from "@/server/notification-providers/google-sheets";
-import Webhook from "@/server/notification-providers/webhook";
+import { sendDirectly } from "@/../test/notification-registry";
 
 const headers = {
     Authorization: "Bearer fixture-token",
@@ -344,7 +344,7 @@ test("monitor drops a configured Accept header on an origin change", async () =>
     await checkHttpMonitor(
         monitor,
         {},
-        {},
+        { getRow: () => Promise.resolve(null) },
         { config: defaultAppConfig, settings: {}, notificationProviderRegistry: {} }
     );
     expect(seen).toEqual(["application/vnd.fixture+json", "*/*"]);
@@ -379,7 +379,7 @@ test("OAuth refresh retries the original monitor URL without forwarding either t
     await checkHttpMonitor(
         monitor,
         {},
-        {},
+        { getRow: () => Promise.resolve(null) },
         { config: defaultAppConfig, settings: {}, notificationProviderRegistry: {} }
     );
     expect(initial).toEqual(["Bearer fixture-old", "Bearer fixture-new"]);
@@ -393,7 +393,7 @@ test("webhook rejects a cross-origin 307 before sending its payload to the desti
         return new Response("unexpected");
     });
     const first = serve(() => redirect(destination, 307));
-    await expect(new Webhook({}).send({ webhookURL: first.href }, "fixture")).rejects.toThrow(
+    await expect(sendDirectly("webhook", { webhookURL: first.href }, "fixture")).rejects.toThrow(
         "Cross-origin redirect would resend the request body"
     );
     expect(calls).toBe(0);
@@ -408,7 +408,7 @@ for (const status of [301, 302, 303]) {
             return new URL(req.url).pathname === "/" ? redirect("/final", status) : new Response("ok");
         });
 
-        await expect(new Webhook({}).send({ webhookURL: url.href }, "fixture")).rejects.toThrow("Use the final URL");
+        await expect(sendDirectly("webhook", { webhookURL: url.href }, "fixture")).rejects.toThrow("Use the final URL");
         expect(received).toEqual(["POST"]);
     });
 }
@@ -430,7 +430,8 @@ function mockFetch(respond: (url: string) => Response) {
 const appsScriptSenders = {
     "Google Sheets": () => new GoogleSheets({}).send({ googleSheetsWebhookUrl: appsScriptUrl }, "fixture"),
     webhook: () =>
-        new Webhook({}).send(
+        sendDirectly(
+            "webhook",
             { webhookURL: appsScriptUrl, webhookAdditionalHeaders: '{"Authorization":"fixture"}' },
             "fixture"
         ),
@@ -490,7 +491,7 @@ test.each(["https://accounts.google.com/ServiceLogin", "/macros/other"])(
 
 test("another origin cannot use the Apps Script result redirect", async () => {
     const calls = mockFetch(() => redirect(appsScriptResult));
-    await expect(new Webhook({}).send({ webhookURL: "https://example.test/" }, "fixture")).rejects.toThrow(
+    await expect(sendDirectly("webhook", { webhookURL: "https://example.test/" }, "fixture")).rejects.toThrow(
         "Use the final URL"
     );
     expect(calls).toHaveLength(1);
@@ -508,7 +509,7 @@ for (const status of [307, 308]) {
             return new Response("ok");
         });
 
-        expect(await new Webhook({}).send({ webhookURL: url.href }, "fixture")).toBe("Sent Successfully.");
+        expect(await sendDirectly("webhook", { webhookURL: url.href }, "fixture")).toBe("Sent Successfully.");
     });
 }
 

@@ -24,14 +24,16 @@ import { log } from "@/server/logger";
 import Monitor from "@/server/model/monitor";
 import { Notification } from "@/server/notification";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { handleApiRequest } from "@/server/routers/api-router";
 import { chartSocketHandler } from "@/server/socket-handlers/chart-socket-handler";
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
-import { DockerHost } from "@/server/docker";
+import { DockerHostRepository } from "@/server/repositories/docker-hosts";
 import httpClient from "@/server/http-client";
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
+import { fakeMonitorLifecycle } from "@/../test/backend-test/socket-handler-harness";
 
 const resources = [];
 const originalSendNotification = Monitor.sendNotification;
@@ -137,10 +139,12 @@ describe("heartbeat data plane", () => {
 
             try {
                 const dockerDaemon = dockerType === "socket" ? socketPath : `tcp://127.0.0.1:${daemon.port}`;
-                const dockerHost = await DockerHost.save(store, { name: "fixture", dockerType, dockerDaemon }, null, 1);
+                const dockerHostID = await makeRepositories(store).runPromise(
+                    DockerHostRepository.use((hosts) => hosts.add({ name: "fixture", dockerType, dockerDaemon }, 1))
+                );
                 await store.exec(
                     "UPDATE monitor SET type = 'docker', docker_host = ?, docker_container = ?, timeout = 5, maxretries = 0 WHERE id = 1",
-                    [dockerHost.id, container]
+                    [dockerHostID, container]
                 );
                 Monitor.sendNotification = async () => {};
                 server.sendMaintenanceListByUserID = async () => {};
@@ -601,7 +605,7 @@ describe("heartbeat data plane", () => {
     });
 
     test("clear socket acknowledgements follow stop, clear, restart and the list emission", async () => {
-        const { data, server, store } = await createRuntime("clear-socket");
+        const { data, store } = await createRuntime("clear-socket");
         const handlers = {};
         const emitted = [];
         const trace = [];
@@ -620,7 +624,7 @@ describe("heartbeat data plane", () => {
                 return result;
             };
         }
-        server.monitorList[1] = {
+        const monitor = {
             id: 1,
             user_id: 1,
             active: 1,
@@ -636,8 +640,11 @@ describe("heartbeat data plane", () => {
                 },
             }),
         };
-        clearSocketHandler(socket, data, io, server, async (userID, monitorID) => {
-            trace.push(`restart:${userID}:${monitorID}`);
+        clearSocketHandler(socket, data, io, {
+            loaded: async () => [monitor],
+            start: async (userID, monitorID) => {
+                trace.push(`restart:${userID}:${monitorID}`);
+            },
         });
         const ack = (event) => (result) => trace.push(`ack:${event}:${JSON.stringify(result)}`);
 
@@ -679,15 +686,12 @@ describe("heartbeat data plane", () => {
         monitorSocketHandler(
             socket,
             store,
+            makeRepositories(store),
             server,
             settings,
             data,
             directory,
-            (_monitorID, operation) => operation(),
-            async () => {},
-            async () => {},
-            async () => {},
-            async () => {}
+            fakeMonitorLifecycle(store, async () => {})
         );
 
         await data.write(heartbeat(store, { msg: "important-event", time: store.isoDateTimeMillis(dayjs.utc()) }));

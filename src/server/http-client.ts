@@ -9,7 +9,7 @@ const UNSUPPORTED_OPTIONS = ["httpAgent", "httpsAgent", "transport", "agent"] as
 
 type TransportOptions = Pick<BunFetchRequestInit, "proxy" | "tls">;
 
-type HttpClientOptions = Partial<ClientDefaults> &
+export type HttpClientOptions = Partial<ClientDefaults> &
     TransportOptions &
     // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- These options are only refused, never read, until #117 owns the outgoing client.
     Partial<Record<(typeof UNSUPPORTED_OPTIONS)[number], unknown>> & {
@@ -22,6 +22,8 @@ type HttpClientOptions = Partial<ClientDefaults> &
         body?: unknown;
         data?: unknown;
         signal?: AbortSignal | null;
+        /** Ends the request as well, but does not replace the timeout. */
+        interruption?: AbortSignal;
         socketPath?: string;
         cert?: Bun.TLSOptions["cert"];
         key?: Bun.TLSOptions["key"];
@@ -31,7 +33,7 @@ type HttpClientOptions = Partial<ClientDefaults> &
         validateStatus?: (status: number) => boolean;
     };
 
-type HttpClientResponse = {
+export type HttpClientResponse = {
     data: unknown;
     status: number;
     statusText: string;
@@ -93,6 +95,21 @@ const RESERVED_SCHEMES = new Set([
 function addDefaultScheme(input: string): string {
     const name = HOST_AND_PORT.exec(input)?.[1].toLowerCase();
     return name && !RESERVED_SCHEMES.has(name) ? `http://${input.trim()}` : input;
+}
+
+/** The address of the notification proxy. Without a scheme it is an HTTP proxy. */
+function parseProxy(proxy: string) {
+    const hasScheme = proxy.includes("://") || URL.parse(proxy)?.host;
+    const url = URL.parse(hasScheme ? proxy : `http://${proxy.trim()}`);
+    // With an "@" behind the host, the host is a part of a login that is not encoded.
+    if (!url?.host || (url.pathname + url.search + url.hash).includes("@")) {
+        throw new HttpClientError(
+            "The notification proxy must be a URL, for example http://proxy.example:3128, with an encoded login",
+            null,
+            "ERR_INVALID_PROXY_URL"
+        );
+    }
+    return url;
 }
 
 function resolveRequestUrl(options: HttpClientOptions): URL {
@@ -346,8 +363,13 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
     const url = resolveRequestUrl(options);
     const normalizedBody = normalizeBody(options.data ?? options.body, headers);
     const timeout = options.timeout ?? defaultOptions.timeout;
-    const signal = options.signal || timeoutSignal(timeout);
+    const limit = options.signal || timeoutSignal(timeout);
+    const { interruption } = options;
+    const signal = interruption && limit ? AbortSignal.any([interruption, limit]) : (interruption ?? limit);
     const transport = buildFetchTransportOptions(options);
+    if (isNotification && typeof transport.proxy === "string") {
+        transport.proxy = parseProxy(transport.proxy).href;
+    }
     const body = method === "GET" || method === "HEAD" ? undefined : normalizedBody;
     const maxRedirects = Number.isInteger(options.maxRedirects) ? options.maxRedirects : undefined;
 
@@ -386,6 +408,10 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
         request: null,
     };
 
+    // This is the answer of the proxy and not of the service, and it can repeat the login.
+    if (isNotification && response.status === 407) {
+        throw new HttpClientError("The proxy refused the request (HTTP 407)", null, "ERR_PROXY_REFUSED");
+    }
     const validateStatus = options.validateStatus || ((status) => status >= 200 && status < 300);
     if (!validateStatus(response.status)) {
         throw new HttpClientError(`Request failed with status code ${response.status}`, result);
@@ -394,10 +420,20 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
     return result;
 }
 
+const variable = (name: string) => process.env[name] || process.env[name.toUpperCase()];
+
+/** The proxies that the request of a notification can go through. */
+function proxyAddresses() {
+    const proxy = variable("notification_proxy");
+    return (proxy ? [proxy] : [variable("http_proxy"), variable("https_proxy")]).filter(
+        (address) => address !== undefined
+    );
+}
+
 const request = (options: HttpClientOptions) => send(options, false);
 
 // Callers without types pass a stored setting of any kind. `resolveRequestUrl` refuses what is not a URL.
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Parsed on use, until #117 rewrites the providers.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Parsed on use, until #117 has rewritten all providers.
 const untypedUrl = (url: unknown) => url as string;
 
 // For notification providers: a redirect must not drop the payload, and errors omit URL paths, which often
@@ -419,5 +455,5 @@ function isCancel(error: unknown) {
     return ("name" in error && error.name === "AbortError") || ("code" in error && error.code === "ECONNABORTED");
 }
 
-export { HttpClientError, request, get, post, put, isCancel, setDefaults };
+export { HttpClientError, parseProxy, proxyAddresses, request, get, post, put, isCancel, setDefaults };
 export default { request, get, post, put, isCancel, HttpClientError, setDefaults };

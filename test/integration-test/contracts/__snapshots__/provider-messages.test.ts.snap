@@ -222,6 +222,30 @@ exports[`the requests for a certificate and a domain that expire Bark/minimal: d
 ]
 `;
 
+exports[`the requests for a certificate and a domain that expire Bark/no-version: certificate 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://bark.test/key/iglo.monitor%20Message/%5BCertificate%5D%5Bhttps%3A%2F%2Flocalhost%3A<port>%2F%5D%20self-signed%20certificate%20contract-stub.test%20will%20expire%20in%20<days>%20days?icon=https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png&group=iglo.monitor&sound=telegraph",
+  },
+]
+`;
+
+exports[`the requests for a certificate and a domain that expire Bark/no-version: domain 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://bark.test/key/iglo.monitor%20Message/Domain%20name%20example.com%20will%20expire%20in%205%20days?icon=https://raw.githubusercontent.com/iglo-tech/iglo.monitor/main/public/icon.png&group=iglo.monitor&sound=telegraph",
+  },
+]
+`;
+
 exports[`the requests for a certificate and a domain that expire Bitrix24: certificate 1`] = `
 [
   {
@@ -3190,7 +3214,7 @@ exports[`the requests for a certificate and a domain that expire SMSEagle/v1-con
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/send_tocontact?access_token=token&contactname=contact&duration=undefined&message=%5BCertificate%5D%5Bhttps%3A%2F%2Flocalhost%3A<port>%2F%5D+self-signed+certificate+contract-stub.test+will+expire+in+<days>+days",
+    "request": "GET https://smseagle.test/http_api/send_tocontact?access_token=token&contactname=contact&unicode=1&highpriority=1&message=%5BCertificate%5D%5Bhttps%3A%2F%2Flocalhost%3A<port>%2F%5D+self-signed+certificate+contract-stub.test+will+expire+in+<days>+days",
   },
 ]
 `;
@@ -3203,7 +3227,7 @@ exports[`the requests for a certificate and a domain that expire SMSEagle/v1-con
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/send_tocontact?access_token=token&contactname=contact&duration=undefined&message=Domain+name+example.com+will+expire+in+5+days",
+    "request": "GET https://smseagle.test/http_api/send_tocontact?access_token=token&contactname=contact&unicode=1&highpriority=1&message=Domain+name+example.com+will+expire+in+5+days",
   },
 ]
 `;
@@ -3216,7 +3240,7 @@ exports[`the requests for a certificate and a domain that expire SMSEagle/v1-gro
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/send_togroup?access_token=token&groupname=group&duration=undefined&message=%5BCertificate%5D%5Bhttps%3A%2F%2Flocalhost%3A<port>%2F%5D+self-signed+certificate+contract-stub.test+will+expire+in+<days>+days",
+    "request": "GET https://smseagle.test/http_api/send_togroup?access_token=token&groupname=group&unicode=0&highpriority=0&message=%5BCertificate%5D%5Bhttps%3A%2F%2Flocalhost%3A<port>%2F%5D+self-signed+certificate+contract-stub.test+will+expire+in+<days>+days",
   },
 ]
 `;
@@ -3229,7 +3253,7 @@ exports[`the requests for a certificate and a domain that expire SMSEagle/v1-gro
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/send_togroup?access_token=token&groupname=group&duration=undefined&message=Domain+name+example.com+will+expire+in+5+days",
+    "request": "GET https://smseagle.test/http_api/send_togroup?access_token=token&groupname=group&unicode=0&highpriority=0&message=Domain+name+example.com+will+expire+in+5+days",
   },
 ]
 `;
@@ -3242,7 +3266,7 @@ exports[`the requests for a certificate and a domain that expire SMSEagle/v1-rin
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/ring_call?access_token=token&to=100&duration=20&message=%5BCertificate%5D%5Bhttps%3A%2F%2Flocalhost%3A<port>%2F%5D+self-signed+certificate+contract-stub.test+will+expire+in+<days>+days",
+    "request": "GET https://smseagle.test/http_api/ring_call?access_token=token&to=100&duration=20",
   },
 ]
 `;
@@ -3255,7 +3279,7 @@ exports[`the requests for a certificate and a domain that expire SMSEagle/v1-rin
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/ring_call?access_token=token&to=100&duration=20&message=Domain+name+example.com+will+expire+in+5+days",
+    "request": "GET https://smseagle.test/http_api/ring_call?access_token=token&to=100&duration=20",
   },
 ]
 `;
@@ -3434,7 +3458,7 @@ exports[`the requests for a certificate and a domain that expire SMSEagle/v1-pla
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_apiundefined?access_token=token&undefined=100&unicode=1&highpriority=1&message=%5BCertificate%5D%5Bhttps%3A%2F%2Flocalhost%3A<port>%2F%5D+self-signed+certificate+contract-stub.test+will+expire+in+<days>+days",
+    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&unicode=1&highpriority=1&message=%5BCertificate%5D%5Bhttps%3A%2F%2Flocalhost%3A<port>%2F%5D+self-signed+certificate+contract-stub.test+will+expire+in+<days>+days",
   },
 ]
 `;
@@ -3447,7 +3471,7 @@ exports[`the requests for a certificate and a domain that expire SMSEagle/v1-pla
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_apiundefined?access_token=token&undefined=100&unicode=1&highpriority=1&message=Domain+name+example.com+will+expire+in+5+days",
+    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&unicode=1&highpriority=1&message=Domain+name+example.com+will+expire+in+5+days",
   },
 ]
 `;
@@ -3504,9 +3528,83 @@ exports[`the requests for a certificate and a domain that expire SMSEagle/v1-tts
 ]
 `;
 
-exports[`the requests for a certificate and a domain that expire SMSEagle/old: certificate 1`] = `[]`;
+exports[`the requests for a certificate and a domain that expire SMSEagle/old: certificate 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/x-www-form-urlencoded",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&unicode=0&highpriority=0&message=%5BCertificate%5D%5Bhttps%3A%2F%2Flocalhost%3A<port>%2F%5D+self-signed+certificate+contract-stub.test+will+expire+in+<days>+days",
+  },
+]
+`;
 
-exports[`the requests for a certificate and a domain that expire SMSEagle/old: domain 1`] = `[]`;
+exports[`the requests for a certificate and a domain that expire SMSEagle/old: domain 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/x-www-form-urlencoded",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&unicode=0&highpriority=0&message=Domain+name+example.com+will+expire+in+5+days",
+  },
+]
+`;
+
+exports[`the requests for a certificate and a domain that expire SMSEagle/old-group: certificate 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/x-www-form-urlencoded",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://smseagle.test/http_api/send_togroup?access_token=token&groupname=group&unicode=1&highpriority=1&message=%5BCertificate%5D%5Bhttps%3A%2F%2Flocalhost%3A<port>%2F%5D+self-signed+certificate+contract-stub.test+will+expire+in+<days>+days",
+  },
+]
+`;
+
+exports[`the requests for a certificate and a domain that expire SMSEagle/old-group: domain 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/x-www-form-urlencoded",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://smseagle.test/http_api/send_togroup?access_token=token&groupname=group&unicode=1&highpriority=1&message=Domain+name+example.com+will+expire+in+5+days",
+  },
+]
+`;
+
+exports[`the requests for a certificate and a domain that expire SMSEagle/old-contact: certificate 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/x-www-form-urlencoded",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://smseagle.test/http_api/send_tocontact?access_token=token&contactname=contact&unicode=0&highpriority=0&message=%5BCertificate%5D%5Bhttps%3A%2F%2Flocalhost%3A<port>%2F%5D+self-signed+certificate+contract-stub.test+will+expire+in+<days>+days",
+  },
+]
+`;
+
+exports[`the requests for a certificate and a domain that expire SMSEagle/old-contact: domain 1`] = `
+[
+  {
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/x-www-form-urlencoded",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "GET https://smseagle.test/http_api/send_tocontact?access_token=token&contactname=contact&unicode=0&highpriority=0&message=Domain+name+example.com+will+expire+in+5+days",
+  },
+]
+`;
 
 exports[`the requests for a certificate and a domain that expire SMSEagle/v1-old: certificate 1`] = `
 [
@@ -3516,7 +3614,7 @@ exports[`the requests for a certificate and a domain that expire SMSEagle/v1-old
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&duration=10&message=%5BCertificate%5D%5Bhttps%3A%2F%2Flocalhost%3A<port>%2F%5D+self-signed+certificate+contract-stub.test+will+expire+in+<days>+days",
+    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&unicode=0&highpriority=0&message=%5BCertificate%5D%5Bhttps%3A%2F%2Flocalhost%3A<port>%2F%5D+self-signed+certificate+contract-stub.test+will+expire+in+<days>+days",
   },
 ]
 `;
@@ -3529,7 +3627,7 @@ exports[`the requests for a certificate and a domain that expire SMSEagle/v1-old
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&duration=10&message=Domain+name+example.com+will+expire+in+5+days",
+    "request": "GET https://smseagle.test/http_api/send_sms?access_token=token&to=100&unicode=0&highpriority=0&message=Domain+name+example.com+will+expire+in+5+days",
   },
 ]
 `;
