@@ -38,7 +38,8 @@ export default defineProvider(
                     message: text,
                     title: settings.gorushTitle,
                     priority: settings.gorushPriority,
-                    retry: Number.parseInt(String(settings.gorushRetry), 10) || 0,
+                    // Without a radix: a stored value can be hexadecimal.
+                    retry: Number.parseInt(String(settings.gorushRetry)) || 0,
                     topic: settings.gorushTopic,
                 },
             ],
