@@ -13,7 +13,6 @@ import { Sqlite } from "@/server/services/sqlite";
 
 interface LegacyInstances {
     store: Parameters<typeof Sqlite.layerFromStore>[0];
-    settings: Parameters<typeof SettingsStore.layerFromSettings>[0];
     heartbeatData: Parameters<typeof HeartbeatCache.layerFromDataPlane>[0];
 }
 
@@ -22,15 +21,14 @@ interface LegacyInstances {
  * process and the instances that are not rewritten yet; a rewrite replaces its `layerFrom...` line with a
  * real layer.
  */
-export function makeAppRuntime(args: Arguments, { store, settings, heartbeatData }: LegacyInstances) {
-    const interop = Layer.mergeAll(
-        Sqlite.layerFromStore(store),
-        SettingsStore.layerFromSettings(settings),
-        HeartbeatCache.layerFromDataPlane(heartbeatData)
-    );
+export function makeAppRuntime(args: Arguments, { store, heartbeatData }: LegacyInstances) {
+    const sqlite = Sqlite.layerFromStore(store);
+    const settings = SettingsStore.layer.pipe(Layer.provide(sqlite));
+    const interop = Layer.mergeAll(sqlite, settings, HeartbeatCache.layerFromDataPlane(heartbeatData));
     return ManagedRuntime.make(
         Layer.mergeAll(
             DataRetention.layer.pipe(Layer.provide(interop)),
+            settings,
             ErrorLog.layer.pipe(Layer.provideMerge(DataDirectory.layer)),
             DatabaseMaintenance.layer
         ).pipe(Layer.provideMerge(AppConfig.layerFromArgs(args)), Layer.provideMerge(layerLogging))

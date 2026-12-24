@@ -1466,14 +1466,8 @@ describe("heartbeat data plane", () => {
             [store.isoDateTimeMillis(now.subtract(31, "day"))]
         );
         const coordinator = makeMaintenanceGate();
-        const settings = {
-            get: async () => 30,
-            set: async () => {
-                throw new Error("unexpected settings write");
-            },
-        };
-
-        await using runtime = makeAppRuntime({}, { store, settings, heartbeatData: data });
+        await store.exec("INSERT INTO setting (key, value, type) VALUES ('keepDataPeriodDays', '30', 'general')");
+        await using runtime = makeAppRuntime({}, { store, heartbeatData: data });
 
         await Promise.all([
             coordinator.run(() => data.write(heartbeat(store, { time: store.isoDateTimeMillis(now) }))),

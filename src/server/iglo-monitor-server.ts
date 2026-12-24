@@ -39,6 +39,9 @@ class IgloMonitorServer {
 
     maintenanceOperations = new Map<number, Promise<void>>();
 
+    /** Goes up when login is turned on. */
+    automaticLoginChanges = 0;
+
     httpServer = undefined;
     bunHttpServer = undefined;
     io = undefined;
