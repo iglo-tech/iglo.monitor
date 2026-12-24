@@ -228,9 +228,9 @@ test.each([
 
 test.each([
     ["mysql://127.0.0.1:1/x?note=a@b", "percent-encoded"],
-    ["mysql://127.0.0.1:1/x?note=a%40b", "closed state"],
-    ["mysql://me@127.0.0.1:1/x?note=a@b", "closed state"],
-    ["mariadb://me:p%3Fw@127.0.0.1:1/x", "closed state"],
+    ["mysql://127.0.0.1:1/x?note=a%40b", "ECONNREFUSED"],
+    ["mysql://me@127.0.0.1:1/x?note=a@b", "ECONNREFUSED"],
+    ["mariadb://me:p%3Fw@127.0.0.1:1/x", "ECONNREFUSED"],
 ])("the MySQL address %s ends with an error about: %s", async (databaseConnectionString, text) => {
     const settings = { ...defaults, databaseConnectionString };
     const { reason } = await outcomeOf(() => new MysqlMonitorType().check(settings, {}, {}), settings);

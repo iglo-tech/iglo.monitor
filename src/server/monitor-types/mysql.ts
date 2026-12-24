@@ -146,6 +146,11 @@ class MysqlMonitorType extends MonitorType {
             });
 
             connection.query({ sql: query, timeout }, (err, res) => {
+                // On a closed connection, end() emits another error, which would hide this one.
+                if (err) {
+                    reject(err);
+                }
+
                 if (err?.code === "PROTOCOL_SEQUENCE_TIMEOUT") {
                     connection.destroy();
                 } else {
@@ -157,7 +162,6 @@ class MysqlMonitorType extends MonitorType {
                 }
 
                 if (err) {
-                    reject(err);
                     return;
                 }
 
@@ -192,6 +196,11 @@ class MysqlMonitorType extends MonitorType {
             });
 
             connection.query({ sql: query, timeout }, (err, res) => {
+                // On a closed connection, end() emits another error, which would hide this one.
+                if (err) {
+                    reject(err);
+                }
+
                 if (err?.code === "PROTOCOL_SEQUENCE_TIMEOUT") {
                     connection.destroy();
                 } else {
@@ -203,7 +212,6 @@ class MysqlMonitorType extends MonitorType {
                 }
 
                 if (err) {
-                    reject(err);
                     return;
                 }
 
