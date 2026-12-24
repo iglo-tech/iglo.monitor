@@ -1,63 +1,26 @@
-import { PrivateText } from "@/server/private-text";
-import { errorMessage } from "@/server/services/error-message";
+const MAX_LINE = 500;
+const LOCATION = /^\s+at .*?\b(src\/[\w./-]+\.ts:\d+:\d+)\)?$/;
 
-// Comparing more values takes long, and no event has that many.
-const MAX_VALUES = 1000;
-const MAX_LENGTH = 500;
-
-/** Every name and value in what a client sent, or nothing if there are too many of them. */
-function valuesIn(sent: ReadonlyArray<unknown>) {
-    const rest: Array<unknown> = [...sent];
-    const values = new Set<string>();
-    while (rest.length > 0 && rest.length + values.size <= MAX_VALUES) {
-        const value = rest.pop();
-        if (typeof value === "object" && value !== null) {
-            const entries: Array<[string, unknown]> = Object.entries(value);
-            if (entries.length > MAX_VALUES) {
-                return undefined;
-            }
-            rest.push(...entries.flat());
-        } else if (value !== null && value !== undefined && value !== "") {
-            values.add(String(value));
-        }
-    }
-    return rest.length === 0 ? values : undefined;
-}
-
-/** Whether a text has a value of the client in it. Even one letter counts. */
-function hasValue(text: string, values: ReadonlySet<string>) {
-    const lowerCase = text.toLowerCase();
-    const secrets = new PrivateText();
-    for (const value of values) {
-        if ([value, JSON.stringify(value).slice(1, -1)].some((form) => lowerCase.includes(form.toLowerCase()))) {
-            return true;
-        }
-        secrets.addText(value);
-    }
-    return secrets.isIn(text);
-}
-
-const HIDDEN = "The text of the error is hidden.";
-
-/** The places in the code. The text of the error comes first in a stack, and can have several lines. */
-function places(cause: unknown, message: string) {
-    const stack = cause instanceof Error ? (cause.stack ?? "") : "";
+/** The places in our own code. The text of the error comes first in a stack, and can imitate such a line. */
+function places({ message, stack = "" }: Error) {
     const start = stack.indexOf(message);
-    const lines = start === -1 ? [] : stack.slice(start + message.length).split("\n");
-    return lines.filter((line) => /^\s+at /.test(line));
+    const rest = start === -1 ? "" : stack.slice(start + message.length);
+    // Otherwise the text has changed since the error was made, and the stack still has the old one.
+    const lines = rest.startsWith("\n") ? rest.split("\n") : [];
+    return lines.flatMap((line) => (line.length <= MAX_LINE ? (LOCATION.exec(line)?.slice(1, 2) ?? []) : []));
+}
+
+/** The name that the class of an error has. An error can carry another name, with any text in it. */
+function className(cause: Error) {
+    const prototype: unknown = Object.getPrototypeOf(cause);
+    return prototype instanceof Error ? prototype.name : "Error";
 }
 
 /**
- * What the log may say about an event that failed: the places in the code, and the text of the error unless it has
- * something in it that the client sent.
+ * What the log may say about a failed event: the class of the error and the places in the code. The text of the error
+ * can have something in it that the client sent.
  */
-export function describeListenerFailure(cause: unknown, sent: ReadonlyArray<unknown>) {
-    const message = errorMessage(cause);
-    const values = message.length <= MAX_LENGTH ? valuesIn(sent) : undefined;
-    const isPublic = values !== undefined && !hasValue(message, values);
-    return [isPublic ? message : HIDDEN, ...places(cause, message)].join("\n");
-}
-
-/** The same for a failure outside of the listeners. It compares nothing, because the comparison itself can have failed. */
-export const describeUnexpectedFailure = (cause: unknown) =>
-    [HIDDEN, ...(cause instanceof Error ? places(cause, cause.message) : [])].join("\n");
+export const describeFailure = (cause: unknown) =>
+    cause instanceof Error
+        ? [`${className(cause)}, its text is hidden.`, ...places(cause).map((place) => `    at ${place}`)].join("\n")
+        : "The value that was thrown is hidden.";

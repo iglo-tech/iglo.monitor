@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import * as Option from "effect/Option";
 import { makeRealtime } from "@/../test/realtime";
+import { ListenerError } from "@/server/bun-websocket-server";
 import type { Connection } from "@/server/bun-websocket-server";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
@@ -33,7 +34,7 @@ afterEach(async () => {
 });
 
 async function start(config?: Parameters<typeof makeRealtime>[1]) {
-    const realtime = await makeRealtime(store, config);
+    const realtime = await makeRealtime(store, config, directory);
     disposals.push(realtime.dispose);
     return realtime;
 }
@@ -159,9 +160,10 @@ describe("a message", () => {
             { type: "error", id: "1", message: FAILED },
             { type: "error", message: FAILED },
         ]);
+        // The places are only those in src/, and these listeners are not there.
         expect(realtime.logs).toEqual([
-            expect.stringMatching(/^socket error The event throw failed: no disk space\n\s+at /),
-            expect.stringMatching(/^socket error The event reject failed: no memory\n\s+at /),
+            expect.stringMatching(/^socket error The event throw failed: Error, its text is hidden\.\n {4}at src\//),
+            expect.stringMatching(/^socket error The event reject failed: Error, its text is hidden\./),
         ]);
     });
 });
@@ -184,64 +186,109 @@ function holdListeners(realtime: Realtime, events: Array<string>) {
 
 describe("the log of an event that fails", () => {
     const secret = "synthetic-Secret-1";
-    const encoded = Buffer.from(secret).toString("base64");
-    test.each([
-        ["a text", [secret], `The value is "${secret}"`],
-        ["an object", [{ login: { password: secret } }], `Refused: ${secret}`],
-        ["a list in an object", [{ tokens: [["other"], [secret]] }], `Refused: ${secret.toUpperCase()}`],
-        ["a name in an object", [{ [secret]: true }], `Unknown name ${secret}`],
-        ["an escaped text", ['a"b'], String.raw`The value is "a\"b"`],
-        ["an encoded text", [secret], `Refused: ${encoded}`],
-        ["a short text", ["x7"], 'The value is "x7"'],
-        ["one letter", ["q"], "The value is q"],
-        ["a number", [123_456], "Wrong code 123456"],
-        ["several lines", [`one\n    at ${secret}`], `The value is one\n    at ${secret}`],
-        ["very many values", [Array.from({ length: 500_000 }, () => "z"), secret], "Something else"],
-        ["a very long text", ["k".repeat(20_000)], "k".repeat(20_000)],
-    ])("leaves out %s that the client sent", async (_name, args, message) => {
+    const imitation = `Refused\n    at ${secret} (/app/src/server/${secret}.ts:1:1)`;
+
+    /** The log lines of an event whose listener does this. */
+    async function logsOf(listener: (value: { password?: string }) => void) {
         const realtime = await start();
         realtime.adapter.initialize = (socket) => {
-            socket.on("fail", () => {
-                throw new Error(message);
-            });
+            socket.on("fail", listener);
         };
         const { sent, receive } = await connect(realtime);
-        await receive({ type: "event", event: "fail", args, id: "1" });
+        await receive({ type: "event", event: "fail", args: [{ password: secret }], id: "1" });
         expect(sent).toEqual([{ type: "error", id: "1", message: FAILED }]);
-        expect(realtime.logs).toEqual([
-            expect.stringMatching(/^socket error The event fail failed: The text of the error is hidden\.\n\s+at /),
-        ]);
-        expect(realtime.logs.join("\n")).not.toContain(message);
-        expect(realtime.logs.join("\n")).not.toContain(secret);
+        return realtime.logs;
+    }
+
+    const failures: Array<[string, string, (value: { password?: string }) => void]> = [
+        [
+            "a value that the client sent",
+            "TypeError",
+            ({ password }) => {
+                throw new TypeError(`Refused: ${password}`);
+            },
+        ],
+        [
+            "a value that the listener removes first",
+            "Error",
+            (value) => {
+                const { password } = value;
+                delete value.password;
+                throw new Error(`Refused: ${password}`);
+            },
+        ],
+        [
+            "a text that looks like a place in the code",
+            "Error",
+            () => {
+                throw new Error(imitation);
+            },
+        ],
+        [
+            "such a text that is replaced later",
+            "Error",
+            () => {
+                const error = new Error(imitation);
+                void error.stack;
+                error.message = "Something else";
+                throw error;
+            },
+        ],
+        [
+            "the name that an error was given",
+            "RangeError",
+            () => {
+                throw Object.assign(new RangeError("Refused"), { name: secret });
+            },
+        ],
+    ];
+    test.each(failures)("leaves out %s", async (_name, errorClass, listener) => {
+        const logs = await logsOf(listener);
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toStartWith(`socket error The event fail failed: ${errorClass}, its text is hidden.`);
+        expect(logs[0]).not.toContain(secret);
     });
 
-    test("leaves out a value that stands where the function for the reply belongs", async () => {
-        const realtime = await start();
-        realtime.adapter.initialize = (socket) => {
-            socket.on("ask", (reply: () => void) => reply());
-        };
-        const { receive } = await connect(realtime);
-        await receive({ type: "event", event: "ask", args: [secret] });
-        expect(realtime.logs).toHaveLength(1);
-        expect(realtime.logs[0]).toStartWith("socket error The event ask failed");
-        expect(realtime.logs[0]).not.toContain(secret);
+    test("names the places in the code, and an error of ours", async () => {
+        const [log] = await logsOf(() => {
+            throw new ListenerError({ message: secret });
+        });
+        expect(log).toMatch(
+            /^socket error The event fail failed: ListenerError, its text is hidden\.\n(?: {4}at src\/server\/[\w/-]+\.ts:\d+:\d+(?:\n|$))+$/
+        );
+    });
+
+    test("leaves out a thrown value that is no error", async () => {
+        const logs = await logsOf(({ password }) => {
+            throw password;
+        });
+        expect(logs).toEqual(["socket error The event fail failed: The value that was thrown is hidden."]);
+    });
+
+    test("does not add it to error.log", async () => {
+        await logsOf(() => {
+            throw new Error("no memory");
+        });
+        expect(fs.existsSync(path.join(directory, "error.log"))).toBe(false);
     });
 });
 
-test("unexpected failures of socket events are logged", async () => {
+test("unexpected failures of socket events are logged, also in error.log", async () => {
     const realtime = await start();
     const { ws } = connection();
     await realtime.open(ws);
     ws.send = () => {
-        throw new Error("synthetic-Secret-1");
+        throw new RangeError("synthetic-Secret-1");
     };
     await realtime.receive(ws, "{");
     expect(realtime.logs).toEqual([
         expect.stringMatching(
-            /^socket error A message failed unexpectedly\. The text of the error is hidden\.\n\s+at /
+            /^socket error A message failed unexpectedly: RangeError, its text is hidden\.\n {4}at src\/server\/bun-websocket-server\.ts:/
         ),
     ]);
-    expect(realtime.logs[0]).not.toContain("synthetic-Secret-1");
+    const line = realtime.logs[0]?.replace("socket error ", "");
+    expect(fs.readFileSync(path.join(directory, "error.log"), "utf8")).toMatch(/^\[[\d :-]+\] A message failed/);
+    expect(fs.readFileSync(path.join(directory, "error.log"), "utf8")).toEndWith(`] ${line}\n`);
 });
 
 describe("the database gate", () => {

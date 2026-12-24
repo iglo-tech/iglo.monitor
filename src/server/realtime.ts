@@ -7,8 +7,9 @@ import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import type { BunRealtimeSocket, Connection, ConnectionData } from "@/server/bun-websocket-server";
 import { clientAddress } from "@/server/client-address";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
-import { describeUnexpectedFailure } from "@/server/listener-failure";
+import { describeFailure } from "@/server/listener-failure";
 import { AppConfig } from "@/server/services/app-config";
+import { ErrorLog } from "@/server/services/error-log";
 import { logModule } from "@/server/services/logging";
 import { SettingsStore } from "@/server/services/settings-store";
 import type { SettingsError } from "@/server/services/settings-store";
@@ -63,6 +64,7 @@ export class Realtime extends Context.Service<
             const config = yield* AppConfig;
             const settings = yield* SettingsStore;
             const gate = yield* DatabaseMaintenance;
+            const errorLog = yield* ErrorLog;
             const adapter = new BunRealtimeAdapter();
 
             const isOwnOrigin = Effect.fnUntraced(
@@ -138,9 +140,10 @@ export class Realtime extends Context.Service<
                             })
                         );
                     },
-                    Effect.catchDefect((defect) =>
-                        Effect.logError(`A message failed unexpectedly. ${describeUnexpectedFailure(defect)}`)
-                    ),
+                    Effect.catchDefect((defect) => {
+                        const line = `A message failed unexpectedly: ${describeFailure(defect)}`;
+                        return Effect.andThen(Effect.logError(line), errorLog.record(line));
+                    }),
                     Effect.annotateLogs(logModule("socket"))
                 ),
             });
