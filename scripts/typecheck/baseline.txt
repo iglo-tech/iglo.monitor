@@ -149,14 +149,9 @@ src/server/iglo-monitor-server.ts	0	nocheck
 src/server/jobs/incremental-vacuum.ts	0	nocheck
 src/server/jwt.ts	0	nocheck
 src/server/kafka.ts	0	nocheck
-src/server/model/api_key.ts	0	nocheck
-src/server/model/docker_host.ts	0	nocheck
 src/server/model/heartbeat.ts	0	nocheck
 src/server/model/maintenance.ts	0	nocheck
 src/server/model/monitor.ts	0	nocheck
-src/server/model/proxy.ts	0	nocheck
-src/server/model/remote_browser.ts	0	nocheck
-src/server/model/tag.ts	0	nocheck
 src/server/model/user.ts	0	nocheck
 src/server/monitor-clear.ts	0	nocheck
 src/server/monitor-conditions/evaluator.ts	0	nocheck
@@ -257,15 +252,11 @@ src/server/notification-providers/wecom.ts	0	nocheck
 src/server/notification-providers/whapi.ts	0	nocheck
 src/server/notification-providers/yzj.ts	0	nocheck
 src/server/notification-providers/zoho-cliq.ts	0	nocheck
-src/server/notification.ts	0	nocheck
 src/server/oauth-client-credentials.ts	11
 src/server/password-hash.ts	0	nocheck
 src/server/ping.ts	0	nocheck
 src/server/process-helper.ts	0	nocheck
-src/server/proxy-validation.ts	0	nocheck
-src/server/proxy.ts	0	nocheck
 src/server/rate-limiter.ts	0	nocheck
-src/server/remote-browser.ts	0	nocheck
 src/server/routers/api-router.ts	0	nocheck
 src/server/runtime.ts	0	nocheck
 src/server/server-auth-helpers.ts	0	nocheck
@@ -273,15 +264,11 @@ src/server/server-urls.ts	0	nocheck
 src/server/server.ts	0	nocheck
 src/server/shared-helpers.ts	0	nocheck
 src/server/socket-auth.ts	1
-src/server/socket-handlers/api-key-socket-handler.ts	0	nocheck
 src/server/socket-handlers/chart-socket-handler.ts	0	nocheck
 src/server/socket-handlers/cloudflared-socket-handler.ts	0	nocheck
 src/server/socket-handlers/database-socket-handler.ts	0	nocheck
-src/server/socket-handlers/docker-socket-handler.ts	0	nocheck
 src/server/socket-handlers/general-socket-handler.ts	0	nocheck
 src/server/socket-handlers/maintenance-socket-handler.ts	0	nocheck
-src/server/socket-handlers/proxy-socket-handler.ts	0	nocheck
-src/server/socket-handlers/remote-browser-socket-handler.ts	0	nocheck
 src/server/time-object.ts	0	nocheck
 src/server/tls-cert.ts	0	nocheck
 src/server/totp.ts	0	nocheck
@@ -342,7 +329,6 @@ test/backend-test/startup-memory-harness.test.ts	0	nocheck
 test/backend-test/system-service.test.ts	0	nocheck
 test/backend-test/upgrade.test.ts	0	nocheck
 test/backend-test/uptime-calculator.test.ts	0	nocheck
-test/backend-test/user-resources-injection.test.ts	6
 test/backend-test/util.test.ts	0	nocheck
 test/e2e/specs/auth-security.spec.ts	0	nocheck
 test/e2e/specs/domain-expiry-notification.spec.ts	0	nocheck

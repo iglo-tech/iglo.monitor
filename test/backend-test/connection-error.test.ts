@@ -566,7 +566,7 @@ const httpMonitor = {
     handleTlsInfo: () => Promise.resolve(),
 };
 const proxyStore = {
-    findOne: () =>
+    getRow: () =>
         Promise.resolve({
             protocol: "http",
             host: "127.0.0.1",

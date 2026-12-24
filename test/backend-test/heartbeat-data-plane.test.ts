@@ -24,12 +24,13 @@ import { log } from "@/server/logger";
 import Monitor from "@/server/model/monitor";
 import { Notification } from "@/server/notification";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { handleApiRequest } from "@/server/routers/api-router";
 import { chartSocketHandler } from "@/server/socket-handlers/chart-socket-handler";
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
-import { DockerHost } from "@/server/docker";
+import { DockerHostRepository } from "@/server/repositories/docker-hosts";
 import httpClient from "@/server/http-client";
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
 
@@ -137,10 +138,12 @@ describe("heartbeat data plane", () => {
 
             try {
                 const dockerDaemon = dockerType === "socket" ? socketPath : `tcp://127.0.0.1:${daemon.port}`;
-                const dockerHost = await DockerHost.save(store, { name: "fixture", dockerType, dockerDaemon }, null, 1);
+                const dockerHostID = await makeRepositories(store).runPromise(
+                    DockerHostRepository.use((hosts) => hosts.add({ name: "fixture", dockerType, dockerDaemon }, 1))
+                );
                 await store.exec(
                     "UPDATE monitor SET type = 'docker', docker_host = ?, docker_container = ?, timeout = 5, maxretries = 0 WHERE id = 1",
-                    [dockerHost.id, container]
+                    [dockerHostID, container]
                 );
                 Monitor.sendNotification = async () => {};
                 server.sendMaintenanceListByUserID = async () => {};
@@ -679,6 +682,7 @@ describe("heartbeat data plane", () => {
         monitorSocketHandler(
             socket,
             store,
+            makeRepositories(store),
             server,
             settings,
             data,

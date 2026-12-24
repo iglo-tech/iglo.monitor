@@ -446,8 +446,8 @@ describe("fetch HTTP client", () => {
             ignore_tls: 0,
             ip_family: null,
         });
-        const originalFindOne = store.findOne;
-        store.findOne = async () => ({
+        const originalGetRow = store.getRow;
+        store.getRow = async () => ({
             active: true,
             protocol: "http",
             host: "127.0.0.1",
@@ -461,7 +461,7 @@ describe("fetch HTTP client", () => {
             expect(options.proxy).toBe(`${proxyUrl}/`);
             expect((await monitor.makeHttpMonitorRequest(options)).data).toEqual({ ok: true });
         } finally {
-            store.findOne = originalFindOne;
+            store.getRow = originalGetRow;
         }
     });
 
@@ -474,9 +474,9 @@ describe("fetch HTTP client", () => {
             ignore_tls: 0,
             ip_family: null,
         });
-        const originalFindOne = store.findOne;
+        const originalGetRow = store.getRow;
         let loadedPassword = proxyPassword;
-        store.findOne = async () => ({
+        store.getRow = async () => ({
             active: true,
             protocol: "http",
             host: "127.0.0.1",
@@ -532,7 +532,7 @@ describe("fetch HTTP client", () => {
             expect(serializedError).not.toContain(loadedPassword);
             expect(serializedError).not.toContain(rejectedAuthorization);
         } finally {
-            store.findOne = originalFindOne;
+            store.getRow = originalGetRow;
         }
     });
 
@@ -545,9 +545,9 @@ describe("fetch HTTP client", () => {
             ignore_tls: 0,
             ip_family: null,
         });
-        const originalFindOne = store.findOne;
+        const originalGetRow = store.getRow;
         const secret = "socks-secret%@:/密碼";
-        store.findOne = async () => ({
+        store.getRow = async () => ({
             active: true,
             protocol: "socks5h",
             host: "127.0.0.1",
@@ -567,7 +567,7 @@ describe("fetch HTTP client", () => {
             expect(error.message).not.toContain(secret);
             expect(monitor.proxy_id).toBe(9);
         } finally {
-            store.findOne = originalFindOne;
+            store.getRow = originalGetRow;
         }
     });
 
@@ -580,8 +580,8 @@ describe("fetch HTTP client", () => {
             ignore_tls: 0,
             ip_family: null,
         });
-        const originalFindOne = store.findOne;
-        store.findOne = async () => ({
+        const originalGetRow = store.getRow;
+        store.getRow = async () => ({
             active: true,
             protocol: "http",
             host: "::1",
@@ -595,7 +595,7 @@ describe("fetch HTTP client", () => {
             expect(options.proxy).toBe(`http://[::1]:${ipv6ProxyServer.port}/`);
             expect((await monitor.makeHttpMonitorRequest(options)).data).toEqual({ ok: true });
         } finally {
-            store.findOne = originalFindOne;
+            store.getRow = originalGetRow;
         }
     });
 
@@ -617,8 +617,8 @@ describe("fetch HTTP client", () => {
             ignore_tls: 1,
             ip_family: null,
         });
-        const originalFindOne = store.findOne;
-        store.findOne = async () => ({
+        const originalGetRow = store.getRow;
+        store.getRow = async () => ({
             active: true,
             protocol: "https",
             host: "127.0.0.1",
@@ -631,7 +631,7 @@ describe("fetch HTTP client", () => {
                 /ignore TLS.*HTTPS proxy.*not supported/i
             );
         } finally {
-            store.findOne = originalFindOne;
+            store.getRow = originalGetRow;
         }
     });
 
@@ -644,8 +644,8 @@ describe("fetch HTTP client", () => {
             ignore_tls: 1,
             ip_family: null,
         });
-        const originalFindOne = store.findOne;
-        store.findOne = async () => ({
+        const originalGetRow = store.getRow;
+        store.getRow = async () => ({
             active: true,
             protocol: "http",
             host: "127.0.0.1",
@@ -658,7 +658,7 @@ describe("fetch HTTP client", () => {
             await monitor.assertFetchHttpTransportSupported(options, store);
             expect((await monitor.makeHttpMonitorRequest(options)).data).toBe("self-signed-ok");
         } finally {
-            store.findOne = originalFindOne;
+            store.getRow = originalGetRow;
         }
     });
 

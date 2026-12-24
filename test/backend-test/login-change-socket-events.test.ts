@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { unusedDataPaths } from "@/../test/app-config";
 import { RealBrowserMonitorType } from "@/server/monitor-types/real-browser-monitor-type";
 import passwordHash from "@/server/password-hash";
-import { RemoteBrowser } from "@/server/remote-browser";
+import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
 import { apiKeySocketHandler } from "@/server/socket-handlers/api-key-socket-handler";
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
 import { remoteBrowserSocketHandler } from "@/server/socket-handlers/remote-browser-socket-handler";
+import { SQLiteStore } from "@/server/sqlite-store";
 import { accounts, createSocketHandlers, interruptions } from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
 
@@ -115,14 +116,27 @@ describe("clearing the history", () => {
     });
 });
 
+/** Runs `act` right after the store has run this statement. */
+function afterStatement(start: string, act: () => Promise<object>) {
+    const { store } = handlers;
+    return spyOn(store, "exec").mockImplementation(async (sql, params) => {
+        await SQLiteStore.prototype.exec.call(store, sql, params);
+        if (sql.startsWith(start)) {
+            await act();
+        }
+    });
+}
+
 describe("remote browsers", () => {
     const remoteBrowser = { name: "browser", url: "ws://127.0.0.1:1" };
     let connections: Map<string, object>;
     let id: number;
 
     beforeEach(async () => {
-        const { store, settings, server, realtime } = handlers;
-        ({ id } = await RemoteBrowser.save(store, remoteBrowser, null, admin.id));
+        const { store, repositories, settings, server, realtime } = handlers;
+        id = await repositories.runPromise(
+            RemoteBrowserRepository.use((browsers) => browsers.add(remoteBrowser, admin.id))
+        );
         const key = `remote:${admin.id}:${id}:${remoteBrowser.url}`;
         connections = new Map();
         connections.set(key, {
@@ -142,16 +156,11 @@ describe("remote browsers", () => {
             { browserOwners: connections }
         );
         spyOn(server, "getLoadedMonitorType").mockReturnValue(browsers);
-        remoteBrowserSocketHandler(client.socket, store, realtime, server);
+        remoteBrowserSocketHandler(client.socket, repositories, realtime, server);
     });
 
     test.each(interruptions)("an edit closes the old connection after %s", async (_name, act) => {
-        const { save } = RemoteBrowser;
-        const saved = spyOn(RemoteBrowser, "save").mockImplementationOnce(async (...args) => {
-            const model: { id: number } = await save(...args);
-            await act(client);
-            return model;
-        });
+        const saved = afterStatement("UPDATE remote_browser", () => act(client));
         try {
             const changed = { ...remoteBrowser, url: "ws://127.0.0.1:2" };
             expect(await client.request("addRemoteBrowser", changed, id)).toMatchObject({ ok: true });
@@ -162,11 +171,7 @@ describe("remote browsers", () => {
     });
 
     test.each(interruptions)("a deletion closes the connection after %s", async (_name, act) => {
-        const { delete: remove } = RemoteBrowser;
-        const deleted = spyOn(RemoteBrowser, "delete").mockImplementationOnce(async (...args) => {
-            await remove(...args);
-            await act(client);
-        });
+        const deleted = afterStatement("DELETE FROM remote_browser", () => act(client));
         try {
             expect(await client.request("deleteRemoteBrowser", id)).toMatchObject({ ok: true });
         } finally {
@@ -188,8 +193,8 @@ const endings: typeof interruptions = [
 ];
 
 test.each(endings)("no API key is created after %s", async (_name, act) => {
-    const { store, realtime } = handlers;
-    apiKeySocketHandler(client.socket, store, realtime);
+    const { store, repositories, realtime } = handlers;
+    apiKeySocketHandler(client.socket, repositories, realtime);
     const { generate } = passwordHash;
     const hashed = spyOn(passwordHash, "generate").mockImplementationOnce(async (plain) => {
         const hash = await generate(plain);
