@@ -794,6 +794,73 @@ test("a new maintenance stays if the timezone cannot be read after it is stored"
     expect(await act("deleteMaintenance")).toMatchObject({ ok: true });
 });
 
+test.each(["2027-01-20T00:00:02Z", "2027-01-20T00:30:00Z"])(
+    "a job that runs after midnight, at %s, stores the start of its window",
+    async (now) => {
+        setSystemTime(new Date("2027-01-19T12:00:00Z"));
+        const night = {
+            ...maintenance,
+            strategy: "recurring-interval",
+            intervalDay: 2,
+            timezoneOption: "UTC",
+            timeRange: [time(23), time(1)],
+        };
+        await request("addMaintenance", night);
+        setSystemTime(new Date(now));
+        await maintenances()[0].modelMeta.job?.trigger();
+        expect(await status()).toBe("under-maintenance");
+        expect(await starts()).toEqual(["2027-01-19 23:00:00"]);
+        expect(await nextSlots()).toEqual(["2027-01-19T23:00:00.000Z", "2027-01-21T23:00:00.000Z"]);
+    }
+);
+
+describe("a job with nothing left of its window opens and stores nothing", () => {
+    const evening = {
+        ...maintenance,
+        strategy: "recurring-interval",
+        timeRange: [time(10), { hours: 10, minutes: 1 }],
+    };
+    const beforeWindow = new Date("2027-01-19T09:00:00Z");
+    beforeEach(() => settings.set("serverTimezone", "UTC", "general"));
+
+    test("because the window ends while the timezone is read to open it", async () => {
+        setSystemTime(beforeWindow);
+        await request("addMaintenance", evening);
+        setSystemTime(new Date("2027-01-19T10:00:59.900Z"));
+        const [model] = maintenances();
+        const { getRunningTimeslot } = Maintenance.prototype;
+        const found = spyOn(model, "getRunningTimeslot").mockImplementationOnce(async (host, job) => {
+            const timeslot: Awaited<ReturnType<typeof getRunningTimeslot>> = await getRunningTimeslot.call(
+                model,
+                host,
+                job
+            );
+            expect(timeslot?.endDate).toBe("2027-01-19T10:01:00.000Z");
+            slowRead.mockImplementationOnce(async () => {
+                setSystemTime(new Date("2027-01-19T10:01:00.100Z"));
+                return "UTC";
+            });
+            return timeslot;
+        });
+        const slowRead = spyOn(server, "getTimezone");
+        await model.modelMeta.job?.trigger();
+        expect(found).toHaveBeenCalledTimes(1);
+        expect(Date.now()).toBe(Date.parse("2027-01-19T10:01:00.100Z"));
+        slowRead.mockRestore();
+        expect(await status()).toBe("scheduled");
+        expect(await starts()).toEqual([null]);
+    });
+
+    test("because the date range ends now", async () => {
+        setSystemTime(beforeWindow);
+        await request("addMaintenance", { ...evening, dateRange: [null, "2027-01-19 10:00:30"] });
+        setSystemTime(new Date("2027-01-19T10:00:30Z"));
+        await maintenances()[0].modelMeta.job?.trigger();
+        expect(await status()).toBe("scheduled");
+        expect(await starts()).toEqual([null]);
+    });
+});
+
 test("a window whose end cannot be found does not open", async () => {
     setSystemTime(new Date("2027-01-19T21:00:00Z"));
     await settings.set("serverTimezone", "UTC", "general");

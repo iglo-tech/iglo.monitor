@@ -71,7 +71,7 @@ export class Maintenance {
     declare timezone: string | null | undefined;
     /** In seconds. */
     declare duration: number;
-    declare last_start_date: string | null;
+    declare last_start_date: StoredDate;
     declare modelMeta: Schedule;
 
     constructor() {
@@ -391,11 +391,12 @@ export class Maintenance {
     ) {
         this.modelMeta.status = "scheduled";
 
-        const openAndStore = async (length: number) => {
-            if (!(await this.#openWindow(host, generation, length))) {
+        const openAndStore = async ({ startDate, endDate }: Timeslot) => {
+            if (!(await this.#openWindow(host, generation, endDate))) {
                 return;
             }
-            this.last_start_date = dayjs().utc().format(SQL_DATETIME_FORMAT);
+            // An interval counts from the date on which the window started, also if the job runs after midnight.
+            this.last_start_date = dayjs.utc(startDate).format(SQL_DATETIME_FORMAT);
             void host.sendMaintenanceListByUserID(this.user_id);
             // Only this column: an edit may store the others while this write waits.
             const { id, last_start_date } = this;
@@ -417,9 +418,9 @@ export class Maintenance {
             },
             this.#whileCurrent(async () => {
                 // The job can be late, for example after the host was suspended.
-                const open = await this.#getOpenWindow(host, job);
-                if (open) {
-                    await openAndStore(open.length);
+                const running = await this.getRunningTimeslot(host, job);
+                if (running) {
+                    await openAndStore(running);
                 } else {
                     log.debug("maintenance", `Maintenance id: ${this.id} has no window now, skipping start event`);
                 }
@@ -427,46 +428,38 @@ export class Maintenance {
         );
         this.modelMeta.job = job;
 
-        const open = await this.#getOpenWindow(host, job);
-        if (!open) {
-            return false;
-        }
-        log.debug("maintenance", `Maintenance id: ${this.id} Remaining duration: ${open.length}ms`);
-        if (!isRecovery) {
-            await openAndStore(open.length);
-            return false;
-        }
-        return (await this.#openWindow(host, generation, open.length)) && this.recordResumedWindow(open.startDate);
-    }
-
-    /** The window that is open now and the milliseconds that are left of it, or null. */
-    async #getOpenWindow(host: TimezoneSource, job: Cron) {
         const running = await this.getRunningTimeslot(host, job);
-        // It can end during the checks.
-        const length = running ? dayjs(running.endDate).diff(dayjs()) : 0;
-        return running && length > 0 ? { startDate: running.startDate, length } : null;
+        if (!running) {
+            return false;
+        }
+        log.debug("maintenance", `Maintenance id: ${this.id} is in a window that ends at ${running.endDate}`);
+        if (!isRecovery) {
+            await openAndStore(running);
+            return false;
+        }
+        const isOpen = await this.#openWindow(host, generation, running.endDate);
+        return isOpen && this.recordResumedWindow(running.startDate);
     }
 
     /**
      * Opens a window and sets the timer that ends it.
-     * @param length What is left of it, in milliseconds
-     * @returns False if the maintenance was stopped, or is outside its date range
+     * @returns False if nothing is left of the window, or if the maintenance was stopped or is outside its date range
      */
-    async #openWindow(host: MaintenanceHost, generation: number | undefined, length: number) {
+    async #openWindow(host: MaintenanceHost, generation: number | undefined, endDate: string) {
         const timezone = await this.getTimezone(host);
+        // From here on nothing may wait or fail until the timer is set, so that every open window has its end.
+        const now = dayjs();
+        const windowEnd = dayjs(endDate);
+        const lastEnd = this.end_date ? dayjs.tz(this.end_date, timezone) : windowEnd;
+        const remaining = Math.min(windowEnd.diff(now), lastEnd.diff(now));
         if (
             !this.#isCurrent(generation) ||
-            (this.start_date && dayjs().isBefore(dayjs.tz(this.start_date, timezone))) ||
-            (this.end_date && dayjs().isAfter(dayjs.tz(this.end_date, timezone)))
+            remaining <= 0 ||
+            (this.start_date && now.isBefore(dayjs.tz(this.start_date, timezone)))
         ) {
             return false;
         }
-        const duration = await this.inferDuration(host, length);
-        if (!this.#isCurrent(generation)) {
-            return false;
-        }
 
-        // Nothing may wait or fail between the status and the timer that ends it.
         log.info("maintenance", `Maintenance id: ${this.id} is under maintenance now`);
         this.modelMeta.status = "under-maintenance";
         clearTimeout(this.modelMeta.durationTimeout);
@@ -475,7 +468,7 @@ export class Maintenance {
             delete this.modelMeta.durationTimeout;
             void host.sendMaintenanceListByUserID(this.user_id);
         });
-        this.modelMeta.durationTimeout = setTimeout(() => void close(), duration);
+        this.modelMeta.durationTimeout = setTimeout(() => void close(), remaining);
         return true;
     }
 
@@ -519,15 +512,6 @@ export class Maintenance {
         }
         const nextRun = job.nextRun(previous.start.add(1, "millisecond").toDate());
         return nextRun ? windowFrom(nextRun) : null;
-    }
-
-    /** How long the window stays open, in milliseconds. The date range can end before it. */
-    async inferDuration(host: TimezoneSource, length: number) {
-        if (!this.end_date) {
-            return length;
-        }
-        const end = dayjs.tz(this.end_date, await this.getTimezone(host));
-        return Math.max(0, Math.min(length, end.diff(dayjs())));
     }
 
     stop() {
