@@ -4,13 +4,14 @@ import utc from "dayjs/plugin/utc";
 import timezone from "@/modules/dayjs/plugin/timezone";
 import { rescheduleMaintenances } from "@/server/maintenance-schedule";
 import Maintenance from "@/server/model/maintenance";
+import { makeRepositories } from "@/../test/repositories";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
-const store = new SQLiteStore({ modelMapping: { maintenance: Maintenance } });
-store.saveModel = async () => 1;
+// These tests look at the windows, and not at the stored rows.
+const runtime = Object.assign(makeRepositories(new SQLiteStore({ modelMapping: {} })), { runPromise: async () => {} });
 
 let zone = "UTC";
 const maintenanceList: Record<number, ReturnType<typeof create>> = {};
@@ -45,7 +46,7 @@ const create = (values: Schedule) =>
 async function start(values: Schedule) {
     const maintenance = create(values);
     await maintenance.generateCron();
-    await maintenance.run(store, server, true, true);
+    await maintenance.run(runtime, server, true, true);
     maintenanceList[1] = maintenance;
 }
 
@@ -57,7 +58,7 @@ const ways: Array<[string, (now: string, values: Schedule) => Promise<void>]> = 
             jest.useFakeTimers({ now: new Date(now) });
             await start(values);
             zone = "Europe/London";
-            await rescheduleMaintenances(store, server);
+            await rescheduleMaintenances(runtime, server);
         },
     ],
     [

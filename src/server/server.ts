@@ -217,7 +217,7 @@ async function startServer() {
         databaseSocketHandler(socket, appRuntime);
         proxySocketHandler(socket, appRuntime, io, server);
         dockerSocketHandler(socket, appRuntime, io, dataPaths.dockerTlsDir);
-        maintenanceSocketHandler(socket, store, server);
+        maintenanceSocketHandler(socket, appRuntime, server);
         apiKeySocketHandler(socket, appRuntime, io);
         remoteBrowserSocketHandler(socket, appRuntime, io, server);
         generalSocketHandler(socket, server, settings, versionChecker);

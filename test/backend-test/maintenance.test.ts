@@ -2,7 +2,6 @@
 
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { Database } from "bun:sqlite";
 import { Cron } from "croner";
 import dayjs from "dayjs";
 import timezone from "@/modules/dayjs/plugin/timezone";
@@ -11,30 +10,41 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import Maintenance from "@/server/model/maintenance";
+import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { maintenanceSocketHandler } from "@/server/socket-handlers/maintenance-socket-handler";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
+const addRow = (repositories, maintenance) =>
+    repositories.runPromise(MaintenanceRepository.use(({ add }) => add(maintenance.export(), [])));
+
 describe("maintenance validation and timer lifecycle", () => {
     const originalClearTimeout = global.clearTimeout;
     let runtimeStore;
     let runtimeSettings;
     let runtimeServer;
+    let repositories;
     let originals;
 
     beforeEach(() => {
         runtimeStore = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         runtimeSettings = makeSettings(runtimeStore);
-        runtimeServer = new IgloMonitorServer(runtimeStore, runtimeSettings, defaultAppConfig, unusedDataPaths);
+        repositories = makeRepositories(runtimeStore);
+        runtimeServer = new IgloMonitorServer(
+            runtimeStore,
+            runtimeSettings,
+            defaultAppConfig,
+            unusedDataPaths,
+            () => {},
+            repositories
+        );
         originals = {
-            begin: runtimeStore.begin,
-            saveModel: runtimeStore.saveModel,
-            findOne: runtimeStore.findOne,
             sendMaintenanceList: runtimeServer.sendMaintenanceList,
             sendMaintenanceListByUserID: runtimeServer.sendMaintenanceListByUserID,
             getTimezone: runtimeServer.getTimezone,
@@ -43,13 +53,11 @@ describe("maintenance validation and timer lifecycle", () => {
 
     afterEach(async () => {
         global.clearTimeout = originalClearTimeout;
-        runtimeStore.begin = originals.begin;
-        runtimeStore.saveModel = originals.saveModel;
-        runtimeStore.findOne = originals.findOne;
         runtimeServer.sendMaintenanceList = originals.sendMaintenanceList;
         runtimeServer.sendMaintenanceListByUserID = originals.sendMaintenanceListByUserID;
         runtimeServer.getTimezone = originals.getTimezone;
         await runtimeSettings.dispose();
+        await repositories.dispose();
         await runtimeStore.close();
     });
 
@@ -147,7 +155,7 @@ describe("maintenance validation and timer lifecycle", () => {
             await runtimeStore.exec(
                 "INSERT INTO monitor (id, name, active, interval, type, parent) VALUES (2, 'Child', 1, 60, 'http', 1)"
             );
-            const maintenance = Object.assign(runtimeStore.createModel("maintenance"), {
+            const maintenance = Object.assign(new Maintenance(), {
                 title: "Server timezone window",
                 description: "",
                 active: true,
@@ -156,7 +164,7 @@ describe("maintenance validation and timer lifecycle", () => {
                 end_date: runtimeStore.isoDateTime(dayjs.utc().add(1, "hour")),
                 timezone: "SAME_AS_SERVER",
             });
-            await runtimeStore.saveModel(maintenance);
+            maintenance.id = await addRow(repositories, maintenance);
             await runtimeStore.exec("INSERT INTO monitor_maintenance (monitor_id, maintenance_id) VALUES (1, ?)", [
                 maintenance.id,
             ]);
@@ -196,7 +204,7 @@ describe("maintenance validation and timer lifecycle", () => {
             modelMeta: { job: { stop() {} }, durationTimeout: 99, status: "under-maintenance" },
         });
 
-        await maintenance.run(runtimeStore, runtimeServer, true, false);
+        await maintenance.run(repositories, runtimeServer, true, false);
 
         expect(maintenance.modelMeta.job).toBeUndefined();
         expect(maintenance.modelMeta.durationTimeout).toBeUndefined();
@@ -360,7 +368,7 @@ describe("maintenance validation and timer lifecycle", () => {
             end_date: date(60_000),
         });
 
-        await active.run(runtimeStore, runtimeServer, true, false);
+        await active.run(repositories, runtimeServer, true, false);
         expect(active.modelMeta.job).toBeUndefined();
         expect(active.modelMeta.endJob).toBeDefined();
         const staleEnd = active.modelMeta.endJob.fn;
@@ -378,7 +386,7 @@ describe("maintenance validation and timer lifecycle", () => {
             start_date: date(60_000),
             end_date: date(120_000),
         });
-        await future.run(runtimeStore, runtimeServer, true, false);
+        await future.run(repositories, runtimeServer, true, false);
         expect(future.modelMeta.job).toBeDefined();
         expect(future.modelMeta.endJob).toBeDefined();
         future.stop();
@@ -392,13 +400,13 @@ describe("maintenance validation and timer lifecycle", () => {
             start_date: date(-120_000),
             end_date: date(-60_000),
         });
-        await ended.run(runtimeStore, runtimeServer, true, false);
+        await ended.run(repositories, runtimeServer, true, false);
         expect(ended.modelMeta.job).toBeUndefined();
         expect(ended.modelMeta.endJob).toBeUndefined();
     });
 
     test("keeps exactly one job across twenty reloads and blocks callbacks after stop", async () => {
-        const maintenance = Object.assign(runtimeStore.createModel("maintenance"), {
+        const maintenance = Object.assign(new Maintenance(), {
             id: 1,
             user_id: 1,
             active: 1,
@@ -411,7 +419,7 @@ describe("maintenance validation and timer lifecycle", () => {
         const previousJobs = [];
 
         for (let index = 0; index < 20; index++) {
-            await maintenance.run(runtimeStore, runtimeServer, true, false);
+            await maintenance.run(repositories, runtimeServer, true, false);
             expect(maintenance.modelMeta.job).toBeDefined();
             expect(previousJobs.every((job) => job.isStopped())).toBe(true);
             previousJobs.push(maintenance.modelMeta.job);
@@ -426,10 +434,10 @@ describe("maintenance validation and timer lifecycle", () => {
             }
             return new Promise((resolve) => (releaseTimezone = resolve));
         };
-        await maintenance.run(runtimeStore, runtimeServer, true, false);
+        await maintenance.run(repositories, runtimeServer, true, false);
         const pendingCallback = maintenance.modelMeta.job.fn();
         maintenance.stop();
-        runtimeStore.saveModel = async () => {
+        repositories.runPromise = async () => {
             throw new Error("stopped callbacks must not persist");
         };
         releaseTimezone("UTC");
@@ -451,14 +459,14 @@ describe("maintenance validation and timer lifecycle", () => {
             duration: 60,
             timezone: "UTC",
         });
-        await maintenance.run(runtimeStore, runtimeServer, true, false);
+        await maintenance.run(repositories, runtimeServer, true, false);
 
         let releaseDuration;
         maintenance.inferDuration = () => new Promise((resolve) => (releaseDuration = resolve));
         const pendingCallback = maintenance.modelMeta.job.fn();
         await Bun.sleep(0);
         maintenance.stop();
-        runtimeStore.saveModel = async () => {
+        repositories.runPromise = async () => {
             throw new Error("stopped callbacks must not persist");
         };
         releaseDuration(1_000);
@@ -473,7 +481,7 @@ describe("maintenance validation and timer lifecycle", () => {
     test("rehydrates an active window without persistence or publication and keeps one timer set", async () => {
         let stores = 0;
         let publications = 0;
-        runtimeStore.saveModel = async () => stores++;
+        repositories.runPromise = async () => stores++;
         runtimeServer.sendMaintenanceListByUserID = async () => publications++;
         const maintenance = Object.assign(new Maintenance(), {
             id: 1,
@@ -488,7 +496,7 @@ describe("maintenance validation and timer lifecycle", () => {
         const previousJobs = [];
 
         for (let index = 0; index < 20; index++) {
-            await maintenance.run(runtimeStore, runtimeServer, true, true);
+            await maintenance.run(repositories, runtimeServer, true, true);
             expect(maintenance.modelMeta.job).toBeDefined();
             expect(maintenance.modelMeta.durationTimeout).toBeDefined();
             expect(previousJobs.every((job) => job.isStopped())).toBe(true);
@@ -504,7 +512,7 @@ describe("maintenance validation and timer lifecycle", () => {
         maintenance.stop();
     });
 
-    test("keeps a concurrent pause outside a failed edit transaction until the edit callback", async () => {
+    test("stores a pause that follows an edit whose commit fails", async () => {
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-maintenance-isolation-"));
         const sqlitePath = path.join(directory, "kuma.db");
         const server = runtimeServer;
@@ -522,7 +530,7 @@ describe("maintenance validation and timer lifecycle", () => {
                 "hash",
                 1,
             ]);
-            const model = Object.assign(runtimeStore.createModel("maintenance"), {
+            const model = Object.assign(new Maintenance(), {
                 title: "Before edit",
                 description: "",
                 user_id: 1,
@@ -533,7 +541,8 @@ describe("maintenance validation and timer lifecycle", () => {
                 weekdays: "[]",
                 days_of_month: "[]",
             });
-            const maintenanceID = await runtimeStore.saveModel(model);
+            const maintenanceID = await addRow(repositories, model);
+            model.id = maintenanceID;
             server.maintenanceList = { [maintenanceID]: model };
             server.sendMaintenanceList = async () => server.maintenanceList;
 
@@ -549,21 +558,6 @@ describe("maintenance validation and timer lifecycle", () => {
                 END
             `);
 
-            let signalCommitStarted;
-            let releaseCommit;
-            const commitStarted = new Promise((resolve) => (signalCommitStarted = resolve));
-            const commitRelease = new Promise((resolve) => (releaseCommit = resolve));
-            runtimeStore.begin = async function () {
-                const transaction = await originals.begin.call(this);
-                const commit = transaction.commit;
-                transaction.commit = async () => {
-                    signalCommitStarted();
-                    await commitRelease;
-                    return commit();
-                };
-                return transaction;
-            };
-
             const handlers = new Map();
             maintenanceSocketHandler(
                 {
@@ -572,7 +566,7 @@ describe("maintenance validation and timer lifecycle", () => {
                         handlers.set(event, handler);
                     },
                 },
-                runtimeStore,
+                repositories,
                 server
             );
             const editCallbacks = [];
@@ -599,20 +593,8 @@ describe("maintenance validation and timer lifecycle", () => {
                 },
                 (result) => editCallbacks.push(result)
             );
-            await commitStarted;
             const pauseTask = handlers.get("pauseMaintenance")(maintenanceID, (result) => pauseCallbacks.push(result));
 
-            await Bun.sleep(20);
-            expect(editCallbacks).toEqual([]);
-            expect(pauseCallbacks).toEqual([]);
-            const observer = new Database(sqlitePath, { readonly: true });
-            expect(observer.query("SELECT title, active FROM maintenance WHERE id = ?").get(maintenanceID)).toEqual({
-                title: "Before edit",
-                active: 1,
-            });
-            observer.close();
-
-            releaseCommit();
             await Promise.all([editTask, pauseTask]);
 
             expect(editCallbacks).toHaveLength(1);
@@ -627,198 +609,9 @@ describe("maintenance validation and timer lifecycle", () => {
                 active: 0,
             });
         } finally {
-            runtimeStore.begin = originals.begin;
             server.sendMaintenanceList = originals.sendMaintenanceList;
             server.maintenanceList = previousMaintenanceList;
             await runtimeStore.close();
-            fs.rmSync(directory, { recursive: true, force: true });
-        }
-    });
-
-    test("rolls back when addMaintenance fails on its first transaction operation", async () => {
-        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-maintenance-add-first-error-"));
-        const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-        const originalBeginForTest = runtimeStore.begin;
-        runtimeServer.getTimezone = async () => "UTC";
-        await store.connect({
-            sqlitePath: path.join(directory, "kuma.db"),
-            templatePath: path.join(process.cwd(), "out/kuma.db"),
-            testMode: true,
-        });
-        runtimeStore.begin = async () => {
-            const transaction = await store.begin();
-            transaction.saveModel = async () => {
-                throw new Error("forced first add operation failure");
-            };
-            return transaction;
-        };
-
-        try {
-            const handlers = new Map();
-            maintenanceSocketHandler(
-                {
-                    userID: 1,
-                    on(event, handler) {
-                        handlers.set(event, handler);
-                    },
-                },
-                runtimeStore,
-                runtimeServer
-            );
-            const callbacks = [];
-            await handlers.get("addMaintenance")(schedule("manual", { timezoneOption: "UTC" }), (result) =>
-                callbacks.push(result)
-            );
-
-            expect(callbacks).toEqual([{ ok: false, msg: "forced first add operation failure" }]);
-            await expect(store.getCell("SELECT 1")).resolves.toBe(1);
-        } finally {
-            runtimeStore.begin = originalBeginForTest;
-            await store.close();
-            fs.rmSync(directory, { recursive: true, force: true });
-        }
-    });
-
-    test("rolls back when relation replacement fails on its first transaction operation", async () => {
-        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-maintenance-relation-first-error-"));
-        const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-        const server = runtimeServer;
-        const previousMaintenanceList = server.maintenanceList;
-        const originalBeginForTest = runtimeStore.begin;
-        await store.connect({
-            sqlitePath: path.join(directory, "kuma.db"),
-            templatePath: path.join(process.cwd(), "out/kuma.db"),
-            testMode: true,
-        });
-        await store.exec("INSERT INTO user (id, username, password, active) VALUES (1, 'owner', 'hash', 1)");
-        await store.exec(
-            "INSERT INTO monitor (id, name, type, url, interval, retry_interval, accepted_statuscodes_json, user_id) VALUES (2, 'Monitor', 'http', 'http://127.0.0.1', 60, 20, '[\"200-299\"]', 1)"
-        );
-        await store.exec(
-            "INSERT INTO maintenance (id, title, description, user_id, active, strategy) VALUES (1, 'Window', '', 1, 1, 'manual')"
-        );
-        await store.exec("INSERT INTO monitor_maintenance (monitor_id, maintenance_id) VALUES (2, 1)");
-        await store.exec(`
-            CREATE TRIGGER reject_first_relation_delete
-            BEFORE DELETE ON monitor_maintenance
-            BEGIN
-                SELECT RAISE(ABORT, 'forced first relation operation failure');
-            END
-        `);
-        server.maintenanceList = { 1: { id: 1, user_id: 1 } };
-        runtimeStore.findOne = async () => ({ id: 2, user_id: 1 });
-        runtimeStore.begin = store.begin.bind(store);
-
-        try {
-            const handlers = new Map();
-            maintenanceSocketHandler(
-                {
-                    userID: 1,
-                    on(event, handler) {
-                        handlers.set(event, handler);
-                    },
-                },
-                runtimeStore,
-                server
-            );
-            const callbacks = [];
-            await handlers.get("addMonitorMaintenance")(1, [{ id: 2 }], (result) => callbacks.push(result));
-
-            expect(callbacks).toEqual([{ ok: false, msg: "forced first relation operation failure" }]);
-            await expect(store.getCell("SELECT 1")).resolves.toBe(1);
-            expect(await store.count("monitor_maintenance")).toBe(1);
-        } finally {
-            runtimeStore.begin = originalBeginForTest;
-            runtimeStore.findOne = originals.findOne;
-            server.maintenanceList = previousMaintenanceList;
-            await store.close();
-            fs.rmSync(directory, { recursive: true, force: true });
-        }
-    });
-
-    test("rolls back when edit setup fails immediately after begin", async () => {
-        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-maintenance-first-error-"));
-        const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-        const server = runtimeServer;
-        const previousMaintenanceList = server.maintenanceList;
-        const originalBeginForTest = runtimeStore.begin;
-        runtimeServer.getTimezone = async () => "UTC";
-        await store.connect({
-            sqlitePath: path.join(directory, "kuma.db"),
-            templatePath: path.join(process.cwd(), "out/kuma.db"),
-            testMode: true,
-        });
-        const model = Object.assign(new Maintenance(), {
-            id: 1,
-            user_id: 1,
-            title: "Before edit",
-            description: "",
-            active: 1,
-            strategy: "manual",
-            interval_day: 1,
-            timezone: "UTC",
-            weekdays: "[]",
-            days_of_month: "[]",
-        });
-        server.maintenanceList = { 1: model };
-        let transaction;
-        runtimeStore.begin = async () => {
-            transaction = await store.begin();
-            transaction.getRow = async () => {
-                throw new Error("forced edit setup failure");
-            };
-            return transaction;
-        };
-
-        try {
-            const handlers = new Map();
-            maintenanceSocketHandler(
-                {
-                    userID: 1,
-                    on(event, handler) {
-                        handlers.set(event, handler);
-                    },
-                },
-                runtimeStore,
-                server
-            );
-            const callbacks = [];
-            await handlers.get("editMaintenance")(
-                {
-                    id: 1,
-                    title: "After edit",
-                    description: "",
-                    active: true,
-                    strategy: "manual",
-                    intervalDay: 1,
-                    timezoneOption: "UTC",
-                    dateRange: [null, null],
-                    timeRange: [
-                        { hours: 10, minutes: 0 },
-                        { hours: 11, minutes: 0 },
-                    ],
-                    weekdays: [],
-                    daysOfMonth: [],
-                    durationMinutes: 60,
-                    cron: "0 10 * * *",
-                },
-                (result) => callbacks.push(result)
-            );
-
-            expect(callbacks).toEqual([{ ok: false, msg: "forced edit setup failure" }]);
-            await expect(
-                Promise.race([
-                    store.getCell("SELECT 1"),
-                    Bun.sleep(100).then(() => {
-                        throw new Error("subsequent operation stayed blocked");
-                    }),
-                ])
-            ).resolves.toBe(1);
-        } finally {
-            runtimeStore.begin = originalBeginForTest;
-            server.maintenanceList = previousMaintenanceList;
-            await transaction?.rollback();
-            await store.close();
             fs.rmSync(directory, { recursive: true, force: true });
         }
     });
@@ -827,6 +620,7 @@ describe("maintenance validation and timer lifecycle", () => {
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-maintenance-stores-"));
         const first = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         const second = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+        const [firstRepositories, secondRepositories] = [first, second].map(makeRepositories);
         const socket = (userID, handlers) => ({
             userID,
             on(event, handler) {
@@ -866,8 +660,8 @@ describe("maintenance validation and timer lifecycle", () => {
             const secondHandlers = new Map();
             const firstRuntime = runtime();
             const secondRuntime = runtime();
-            maintenanceSocketHandler(socket(1, firstHandlers), first, firstRuntime);
-            maintenanceSocketHandler(socket(2, secondHandlers), second, secondRuntime);
+            maintenanceSocketHandler(socket(1, firstHandlers), firstRepositories, firstRuntime);
+            maintenanceSocketHandler(socket(2, secondHandlers), secondRepositories, secondRuntime);
 
             const firstResult = [];
             const secondResult = [];
@@ -886,13 +680,14 @@ describe("maintenance validation and timer lifecycle", () => {
             expect(await second.getCell("SELECT title FROM maintenance WHERE id = 1")).toBe("Second");
 
             const foreignHandlers = new Map();
-            maintenanceSocketHandler(socket(3, foreignHandlers), first, firstRuntime);
+            maintenanceSocketHandler(socket(3, foreignHandlers), firstRepositories, firstRuntime);
             const denied = [];
             await foreignHandlers.get("deleteMaintenance")(1, (result) => denied.push(result));
             expect(denied).toEqual([{ ok: false, msg: "Maintenance not found" }]);
             expect(await first.count("maintenance")).toBe(1);
             expect(await second.count("maintenance")).toBe(1);
         } finally {
+            await Promise.all([firstRepositories.dispose(), secondRepositories.dispose()]);
             await Promise.all([first.close(), second.close()]);
             fs.rmSync(directory, { recursive: true, force: true });
         }

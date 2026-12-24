@@ -3,6 +3,7 @@
 import { SQLiteModel } from "@/server/sqlite-model";
 import { isTimeOfDay, parseTimeObject, parseTimeFromTimeObject } from "@/util/time";
 import { log } from "@/server/logger";
+import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { SQL_DATETIME_FORMAT } from "@/constants";
 import dayjs from "dayjs";
 import { Cron } from "croner";
@@ -17,6 +18,12 @@ const STRATEGIES = new Set([
 ]);
 
 class Maintenance extends SQLiteModel {
+    declare id: number;
+    declare user_id: number;
+    declare active: boolean | number;
+    declare last_start_date: string | null;
+    declare modelMeta: { timezone?: string; startError?: string };
+
     constructor() {
         super();
         Object.defineProperty(this, "modelMeta", { value: {}, writable: true, enumerable: false });
@@ -460,7 +467,7 @@ class Maintenance extends SQLiteModel {
      * @param {boolean} recovery Restore an already-running timeslot without persistence or publication
      * @returns {Promise<boolean>} True if a recovery changed the model, which the caller has to save
      */
-    async run(store, server, throwError = false, recovery = false) {
+    async run(runtime, server, throwError = false, recovery = false) {
         this.stop();
         if (!this.active) {
             return false;
@@ -492,9 +499,6 @@ class Maintenance extends SQLiteModel {
                 this.timezone = "UTC";
                 timezone = this.timezone;
                 this.modelMeta.timezone = timezone;
-            }
-            if (this.cron && !recovery) {
-                await store.saveModel(this);
             }
         }
 
@@ -576,7 +580,9 @@ class Maintenance extends SQLiteModel {
                     if (persist) {
                         // Only this column: an edit may store the others while this write waits.
                         const { id, last_start_date } = this;
-                        await store.saveModel(store.createModel("maintenance").import({ id, last_start_date }));
+                        await runtime.runPromise(
+                            MaintenanceRepository.use((maintenances) => maintenances.saveStart(id, { last_start_date }))
+                        );
                         return;
                     }
                     return this.recordResumedWindow(resumedStart);

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import dayjs from "dayjs";
+import * as Effect from "effect/Effect";
 import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import fs from "node:fs";
@@ -9,8 +10,11 @@ import { defaultAppConfig } from "@/../test/app-config";
 import type Maintenance from "@/server/model/maintenance";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { dataPathsIn } from "@/server/services/data-directory";
+import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
+import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { maintenanceSocketHandler } from "@/server/socket-handlers/maintenance-socket-handler";
+import { toSqliteError } from "@/server/services/sqlite";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
@@ -21,16 +25,24 @@ dayjs.extend(timezone);
 const TIME_LIMIT = 5000;
 const REPLY_LIMIT = 2000;
 
-type Handler = (...args: Array<unknown>) => Promise<void>;
-type Socket = { userID: number | undefined; on(event: string, handler: Handler): void };
+type Socket = Parameters<typeof maintenanceSocketHandler>[0];
+type Handler = Parameters<Socket["on"]>[1];
+
+/** Calls a handler as the socket does, with whatever a client sends. */
+const call: (handler: Handler, socket: undefined, args: Array<unknown>) => Promise<void> = Reflect.apply;
+const dispatch = async (event: string, ...args: Array<unknown>) => {
+    const handler = handlers.get(event);
+    return handler && call(handler, undefined, args);
+};
 
 let directory: string;
 let store: SQLiteStore;
 let settings: ReturnType<typeof makeSettings>;
+let repositories: ReturnType<typeof makeRepositories>;
 let server: IgloMonitorServer;
 let handlers: Map<string, Handler>;
 let socket: Socket;
-let publishedTo: Array<number | undefined>;
+let publishedTo: Array<number | null>;
 
 const announce = async () => ({});
 
@@ -45,7 +57,8 @@ beforeEach(async () => {
     await store.exec("INSERT INTO user (id, username, password, active) VALUES (1, 'owner', 'hash', 1)");
     await store.exec("INSERT INTO setting (key, value) VALUES ('serverTimezone', '\"Asia/Tokyo\"')");
     settings = makeSettings(store);
-    server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));
+    repositories = makeRepositories(store);
+    server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory), () => {}, repositories);
     publishedTo = [];
     server.sendMaintenanceList = async ({ userID }: Pick<Socket, "userID">) => {
         publishedTo.push(userID);
@@ -54,7 +67,7 @@ beforeEach(async () => {
     server.sendMaintenanceListByUserID = announce;
     handlers = new Map();
     socket = { userID: 1, on: (event, handler) => handlers.set(event, handler) };
-    maintenanceSocketHandler(socket, store, server);
+    maintenanceSocketHandler(socket, repositories, server);
 });
 
 afterEach(async () => {
@@ -63,6 +76,7 @@ afterEach(async () => {
         started.stop();
     }
     await settings.dispose();
+    await answer(repositories.dispose());
     // After a deadlock, closing would wait for the open transaction too.
     await answer(store.close());
     fs.rmSync(directory, { recursive: true, force: true });
@@ -75,7 +89,7 @@ const answer = (promise: Promise<unknown>) => Promise.race([promise, Bun.sleep(R
 const request = (event: string, input: Input) =>
     answer(
         new Promise((resolve, reject) => {
-            handlers.get(event)?.(input, { monitors: [] }, resolve).catch(reject);
+            dispatch(event, input, { monitors: [] }, resolve).catch(reject);
         })
     );
 
@@ -170,12 +184,12 @@ const nextSlots = async () => {
 const act = (event: "resumeMaintenance" | "pauseMaintenance" | "deleteMaintenance") =>
     answer(
         new Promise((resolve, reject) => {
-            handlers.get(event)?.(1, resolve).catch(reject);
+            dispatch(event, 1, resolve).catch(reject);
         })
     );
 const resume = () => act("resumeMaintenance");
 /** Sends the requests while another transaction is open. The account of the socket changes before that one ends. */
-const behindTransactionAs = async (account: number | undefined, requests: Array<() => ReturnType<typeof request>>) => {
+const behindTransactionAs = async (account: number | null, requests: Array<() => ReturnType<typeof request>>) => {
     const transaction = await store.begin();
     const replies = requests.map((send) => send());
     await Bun.sleep(5);
@@ -384,7 +398,7 @@ describe.each(["UTC", "America/New_York"])("the start of a running window, on a 
     const pairs = names.flatMap((first) => names.map((second) => ({ first, second })));
     const accounts = [
         { login: "the same login", account: 1 },
-        { login: "a logout", account: undefined },
+        { login: "a logout", account: null },
         { login: "a login to another account", account: 2 },
     ];
     const matrix = pairs.flatMap((pair) =>
@@ -565,7 +579,8 @@ describe("a new timezone of the server", () => {
         setSystemTime(new Date("2026-12-24T05:30:00Z"));
         await settings.set("serverTimezone", "Asia/Kolkata", "general");
         spyOn(maintenances()[0], "run").mockRejectedValue(new Error("cannot start"));
-        const save = spyOn(store, "saveModel").mockRejectedValue(new Error("disk full"));
+        const stored = await repositories.runPromise(MaintenanceRepository);
+        const save = spyOn(stored, "saveStart").mockReturnValue(Effect.fail(toSqliteError(new Error("disk full"))));
         expect(await answer(server.applyTimezoneChange())).toEqual(new Set([1]));
         expect(save).toHaveBeenCalledTimes(2);
         const open = await Promise.all(maintenances().map(async (model) => model.isUnderMaintenance(server)));

@@ -1,6 +1,7 @@
 import { log } from "@/server/logger";
 import { readableError } from "@/server/readable-error";
-import type { SQLiteStore } from "@/server/sqlite-store";
+import { MaintenanceRepository } from "@/server/repositories/maintenances";
+import type { RepositoryRuntime } from "@/server/app-runtime";
 
 interface ScheduledMaintenance {
     id: number;
@@ -10,7 +11,12 @@ interface ScheduledMaintenance {
     /** `timezone` is the one that the jobs were made for. */
     modelMeta: { timezone?: string };
     getTimezone(server: MaintenanceServer): Promise<string>;
-    run(store: SQLiteStore, server: MaintenanceServer, throwError: boolean, recovery: boolean): Promise<boolean>;
+    run(
+        runtime: RepositoryRuntime,
+        server: MaintenanceServer,
+        throwError: boolean,
+        recovery: boolean
+    ): Promise<boolean>;
 }
 
 export interface MaintenanceServer {
@@ -45,13 +51,28 @@ export async function queueMaintenanceOperation<Result>(
     }
 }
 
+/** Starts a stored maintenance, and stores the start of a window that is already open. */
+export async function startMaintenance(
+    runtime: RepositoryRuntime,
+    server: MaintenanceServer,
+    id: number,
+    maintenance: Pick<ScheduledMaintenance, "run" | "last_start_date">
+) {
+    if (await maintenance.run(runtime, server, false, true)) {
+        const { last_start_date } = maintenance;
+        await runtime.runPromise(
+            MaintenanceRepository.use((maintenances) => maintenances.saveStart(id, { last_start_date }))
+        );
+    }
+}
+
 /**
  * Starts a maintenance again if its jobs were made for another timezone than it has now, like a start of the server
  * does. One with a timezone of its own stays as it is. A failure is logged, so that it stops nothing else.
  * @returns The owner if it was started again, also if that failed
  */
 export async function rescheduleMaintenance(
-    store: SQLiteStore,
+    runtime: RepositoryRuntime,
     server: MaintenanceServer,
     id: number
 ): Promise<number | null> {
@@ -64,10 +85,7 @@ export async function rescheduleMaintenance(
                 return;
             }
             owner = maintenance.user_id;
-            if (await maintenance.run(store, server, false, true)) {
-                const { last_start_date } = maintenance;
-                await store.saveModel(store.createModel("maintenance").import({ id, last_start_date }));
-            }
+            await startMaintenance(runtime, server, id, maintenance);
         });
     } catch (error) {
         log.error("maintenance", `Could not reschedule maintenance ${id}: ${readableError(error).message}`);
@@ -79,9 +97,9 @@ export async function rescheduleMaintenance(
  * Call this after every change of the server timezone. It tells the owners about their rescheduled maintenances.
  * @returns The owners who got the new list
  */
-export async function rescheduleMaintenances(store: SQLiteStore, server: MaintenanceServer) {
+export async function rescheduleMaintenances(runtime: RepositoryRuntime, server: MaintenanceServer) {
     const ids = Object.keys(server.maintenanceList).map(Number);
-    const owners = await Promise.all(ids.map((id) => rescheduleMaintenance(store, server, id)));
+    const owners = await Promise.all(ids.map((id) => rescheduleMaintenance(runtime, server, id)));
     const informed = new Set<number>();
     for (const owner of new Set(owners)) {
         if (owner !== null) {
