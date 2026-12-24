@@ -2389,6 +2389,8 @@ message HealthCheckResponse {
         },
 
         "$route.fullPath"() {
+            // What is on the form belongs to the route before, also when this one was visited earlier.
+            this.loadedPath = null;
             this.init();
         },
 

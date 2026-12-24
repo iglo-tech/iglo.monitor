@@ -181,4 +181,21 @@ test.describe("A form that waits for the saved monitor", () => {
         await expect(page.locator("body")).not.toHaveClass(/modal-open/);
         expect(requests.sent.filter((event) => event === "editMonitor")).toHaveLength(saves);
     });
+
+    test("locks again when Edit is visited a second time", async ({ page }) => {
+        const editor = page.locator("[aria-busy] > div");
+        await openFromDetails(page, "Edit");
+        await requests.answer();
+        await expect(page.locator("#interval")).toHaveValue("60");
+
+        await page.getByRole("link", { name: "Add New Monitor" }).click();
+        await expect(editor).not.toHaveAttribute("inert");
+        await page.goBack();
+
+        await expect.poll(() => requests.held.length).toBe(1);
+        await expect(editor).toHaveAttribute("inert", "");
+        await requests.answer();
+        await expect(page.locator("#interval")).toHaveValue("60");
+        await expect(editor).not.toHaveAttribute("inert");
+    });
 });
