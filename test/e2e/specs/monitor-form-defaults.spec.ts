@@ -229,4 +229,24 @@ test.describe("Add form defaults", () => {
         await page.getByTestId("monitor-type-select").selectOption("rabbitmq");
         await expect(page.locator('label[for="rabbitmqUsername"]')).toHaveText("RabbitMQ Username");
     });
+
+    test("offers to ignore TLS errors only for a Docker host that uses TLS", async ({ page }) => {
+        await addInApp(page, "docker");
+        const ignoreTls = page.getByRole("checkbox", { name: "Ignore TLS/SSL error for connection", exact: true });
+        for (const [type, address, isOffered] of [
+            ["tcp", "https://127.0.0.1:2376", true],
+            ["tcp", "tcp://127.0.0.1:2375", false],
+            ["socket", "/var/run/docker.sock", false],
+        ] as const) {
+            await page.getByRole("button", { name: "open modal to Set Up Docker Host", exact: true }).click();
+            const modal = page.locator(".modal.show");
+            await modal.locator("#docker-name").fill(address);
+            await modal.locator("#docker-type").selectOption(type);
+            await modal.locator("#docker-daemon").fill(address);
+            await modal.getByRole("button", { name: "Save" }).click();
+            await expect(modal).toBeHidden();
+            await page.locator("#docker-host").selectOption({ label: address });
+            await expect(ignoreTls).toBeVisible({ visible: isOffered });
+        }
+    });
 });

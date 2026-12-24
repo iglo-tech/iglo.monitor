@@ -96,13 +96,14 @@
             monitor.type === 'keyword' ||
             monitor.type === 'json-query' ||
             monitor.type === 'redis' ||
+            usesDockerTls ||
             (monitor.type === 'globalping' && monitor.subtype === 'http')
         "
         class="my-3 form-check"
     >
         <input id="ignore-tls" v-model="monitor.ignoreTls" class="form-check-input" type="checkbox" value="" />
         <label class="form-check-label" for="ignore-tls">
-            {{ monitor.type === "redis" ? $t("ignoreTLSErrorGeneral") : $t("ignoreTLSError") }}
+            {{ ["redis", "docker"].includes(monitor.type) ? $t("ignoreTLSErrorGeneral") : $t("ignoreTLSError") }}
         </label>
     </div>
     <div
@@ -421,6 +422,16 @@ export default {
     computed: {
         maxRedirects() {
             return MAX_MONITOR_REDIRECTS;
+        },
+
+        /** The server uses TLS only for an `https://` address: it reads `tcp://` as plain HTTP. */
+        usesDockerTls() {
+            /** @typedef {{ id: number, dockerType: string, dockerDaemon: string }} DockerHost */
+            const { dockerHostList } = /** @type {{ dockerHostList: DockerHost[] }} */ (
+                /** @type {unknown} */ (this.$root)
+            );
+            const host = dockerHostList.find(({ id }) => id === this.monitor.docker_host);
+            return this.monitor.type === "docker" && host?.dockerType === "tcp" && /^https:/iu.test(host.dockerDaemon);
         },
 
         showDomainExpiryNotification() {

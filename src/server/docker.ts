@@ -130,16 +130,11 @@ class DockerHost {
      * Returns HTTPS agent options with client side TLS parameters if certificate files
      * for the given host are available under a predefined directory path.
      *
-     * The base path where certificates are looked for can be set with the
-     * 'DOCKER_TLS_DIR_PATH' environmental variable or defaults to 'data/docker-tls/'.
-     *
-     * If a directory in this path exists with a name matching the FQDN of the docker host
-     * (e.g. the FQDN of 'https://example.com:2376' is 'example.com' so the directory
-     * 'data/docker-tls/example.com/' would be searched for certificate files),
-     * then 'ca.pem', 'key.pem' and 'cert.pem' files are included in the agent options.
-     * File names can also be overridden via 'DOCKER_TLS_FILE_NAME_(CA|KEY|CERT)'.
+     * Certificates are looked for in 'docker-tls/' in the data directory. If it has a directory named like the
+     * host (for 'https://example.com:2376' that is 'docker-tls/example.com/') with the files 'ca.pem', 'key.pem'
+     * and 'cert.pem', all three are used.
      * @param {string} dockerType i.e. "tcp" or "socket"
-     * @param {string} url The docker host URL rewritten to https://
+     * @param {string} url The docker host URL, with http:// instead of tcp://
      * @param {string} dockerTlsDir Directory with one directory of certificates per host
      * @returns {Promise<object>} HTTP agent options
      */
