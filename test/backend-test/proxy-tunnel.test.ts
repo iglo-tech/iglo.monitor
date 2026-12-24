@@ -1,9 +1,10 @@
+import { until } from "@/../test/integration-test/contracts/harness";
 import { RecordingProxy } from "@/../test/integration-test/contracts/recording-proxy";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import fs from "node:fs";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import tls from "node:tls";
 import { inspectRemoteCertificate } from "@/server/tls-cert";
 
 const fixtures = path.join(import.meta.dirname, "../integration-test/contracts/fixtures");
@@ -45,9 +46,10 @@ async function inspect(
 test.each([
     ["localhost", "name", "localhost", "name", true],
     ["localhost", "name", "other.test", "name", false],
-    ["127.0.0.1", "address", "127.0.0.1", "address", true],
-    // The certificate of the site is for `localhost`, not for its address.
-    ["127.0.0.1", "address", "127.0.0.1", "name", false],
+    // The address of the site is neither the host of the proxy nor `localhost`.
+    ["localhost", "name", "127.0.0.1", "address", true],
+    ["localhost", "name", "127.0.0.1", "name", false],
+    ["127.0.0.1", "address", "192.0.2.1", "address", false],
 ] as const)(
     "an HTTPS proxy at %s with a certificate for its %s opens a tunnel to %s, which has one for its %s",
     async (host, proxyCertificate, target, siteCertificate, valid) => {
@@ -71,19 +73,24 @@ test.each([
     30_000
 );
 
-test("a site that sends its answer in small pieces does not hold the inspection past its limit", async () => {
-    const server = net.createServer((socket) => {
-        // The start of a TLS record that is never complete.
-        socket.write(Buffer.from([0x16, 0x03, 0x03, 0x40, 0x00]));
-        const drip = setInterval(() => socket.write(Buffer.from([0])), 20);
+test("a site that keeps sending does not keep the connection of the inspection open", async () => {
+    let opened = 0;
+    let closed = 0;
+    const server = tls.createServer({ ...certificates.name, allowHalfOpen: true }, (socket) => {
+        opened++;
+        const sending = setInterval(() => socket.write("x"), 20);
         socket.on("error", () => socket.destroy());
-        socket.on("close", () => clearInterval(drip));
+        socket.on("close", () => {
+            clearInterval(sending);
+            closed++;
+        });
     });
     await new Promise<void>((resolve) => {
         server.listen(0, "127.0.0.1", resolve);
     });
     const address = server.address();
     const port = typeof address === "object" && address !== null ? address.port : 0;
-    expect(await inspectRemoteCertificate("localhost", port, 500)).toBeNull();
+    expect(await inspectRemoteCertificate("localhost", port, 1000)).toMatchObject({ certInfo: expect.anything() });
+    await until(() => opened === 1 && closed === 1, "the connection stays open");
     server.close();
 }, 30_000);

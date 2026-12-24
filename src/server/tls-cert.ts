@@ -166,7 +166,7 @@ export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000
             return;
         }
 
-        // Not `socket.setTimeout`, which starts again with every byte. It also ends a socket that the site keeps open.
+        // Not `socket.setTimeout`: a site that keeps sending would keep the connection open after the inspection.
         const timer = setTimeout(() => {
             socket.destroy();
             finish(null);
