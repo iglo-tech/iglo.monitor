@@ -43,8 +43,9 @@ export const failWith = <const T extends string>(text: T & FixedText<T>, reply?:
 export const failWithNumber = <const B extends string, const A extends string>(
     before: B & FixedText<B>,
     value: number,
-    after: A & FixedText<A>
-) => failDelivery(new DeliveryError(`${before}${value}${after}`));
+    after: A & FixedText<A>,
+    reply?: unknown
+) => failDelivery(new DeliveryError(`${before}${value}${after}`, reply));
 
 /** Runs a call of a library. The signal aborts when the delivery is interrupted. */
 export const tryDelivery = <A>(run: (signal: AbortSignal) => PromiseLike<A>) =>
