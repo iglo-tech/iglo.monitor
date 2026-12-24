@@ -127,36 +127,59 @@ describe("SMSEagle API v1", () => {
         }
     });
 
-    test("shows the answer, without the recipient, and not at all with another setting in it", async () => {
-        const token = "abc1007/xyz-secret";
-        const config = {
-            ...httpProviders.get("SMSEagle/v1-contact")?.config,
-            smseagleToken: token,
-            smseagleRecipient: "Operations Team, BROOK, 1",
-        };
+    test("shows the answer, or a fixed text if it has a setting in it", async () => {
+        const token = "abc2007/xyz-secret2";
         const failed = "SMSEagle API returned an error";
-        const answers = [
-            ["Invalid contact name – BROOK", `${failed}: Invalid contact name – <recipient>`],
-            ["Invalid contact name - Operations Team", `${failed}: Invalid contact name - <recipient>`],
-            ["Invalid contact name – 1", `${failed}: Invalid contact name – <recipient>`],
-            ["Invalid contact name – Operations Team, BROOK, 1", `${failed}: Invalid contact name – <recipient>`],
-            ["OK; ID=1\nInvalid contact name – BROOK", `${failed}: OK; ID=1 Invalid contact name – <recipient>`],
-            ["OK; ID=1; queued", `${failed}: OK; ID=1; queued`],
-            ["Invalid access token", `${failed}: Invalid access token`],
-            ["", failed],
-            // More than the name, a part of it, or the name in another place.
-            ["Invalid contact name – Operations Teams", failed],
-            ["Invalid contact name – Operations", failed],
-            ["No contact Operations Team", failed],
-            // The token as it is, encoded, and in part.
-            [`Wrong parameters: ${token}`, failed],
-            [`Wrong parameters: ${encodeURIComponent(token)}`, failed],
-            [`Wrong parameters: ${encodeURIComponent(encodeURIComponent(token))}`, failed],
-            [`Wrong parameters: ${token.slice(0, 12)}`, failed],
-            [`Invalid contact name – ${token}`, failed],
+        const hidden = `${failed}: The device's answer is hidden, because it contains a setting or is not a short text`;
+        const unknownContact = `${failed}: The device does not know a contact`;
+        const cases = [
+            ["BROOK", "Invalid contact name – BROOK", `${failed}: Invalid contact name – BROOK`],
+            ["BROOK", "Invalid contact name – brook", `${failed}: Invalid contact name – brook`],
+            ["BROOK", "Invalid contact name – %42ROOK", `${failed}: Invalid contact name – %42ROOK`],
+            ["Operations Team", "Invalid contact name – Operations Team", unknownContact],
+            ["Operations Team", "Invalid contact name – operations%20team", unknownContact],
+            ["Operations Team", "No contact Operations Team", hidden],
+            // Without the name, the rest is too short for the check of private text.
+            [
+                "Operations Team",
+                `Invalid contact name – Operations Team\nWrong parameters: ${token.slice(0, 9)}`,
+                unknownContact,
+            ],
+            [
+                "Operations Team",
+                `Invalid contact name – Operations Team\nWrong parameters: ${token.slice(-9)}`,
+                unknownContact,
+            ],
+            ["Operations Team", `Echo: Operations Team ${token.slice(0, 9)}`, hidden],
+            ["2", `Echo: ${encodeURIComponent(token)}`, hidden],
+            ["2", `Echo: ${encodeURIComponent(encodeURIComponent(token))}`, hidden],
+            ["2", `Echo: ${Buffer.from(token).toString("base64")}`, hidden],
+            ["2", `Wrong parameters: ${token}`, `${failed}: The device does not accept the parameters`],
+            ["2", `Invalid contact name – ${token}`, unknownContact],
+            ["2", `Invalid access token ${token.slice(0, 12)}`, `${failed}: The access token is wrong`],
+            ["e,e,e,e,e,e,e,e,e,e,e,e,e,e,e,e", "Invalid eeee", `${failed}: Invalid eeee`],
+            ["2", "OK; ID=1; queued", `${failed}: OK; ID=1; queued`],
+            ["2", "Wrong parameters", `${failed}: Wrong parameters`],
+            ["2", "x".repeat(600), hidden],
+            ["2", "<html>Not found</html>", hidden],
+            ["2", "", failed],
         ];
-        for (const [answer, message] of answers) {
+        const ownTexts = [
+            failed,
+            hidden,
+            unknownContact,
+            `${failed}: The access token is wrong`,
+            `${failed}: The device does not accept the parameters`,
+        ];
+        for (const [smseagleRecipient, answer, message] of cases) {
+            // The whole answer or a fixed text, never a part of the answer.
+            expect([...ownTexts, `${failed}: ${answer}`]).toContain(message);
             server.outbound.respond = () => new Response(answer);
+            const config = {
+                ...httpProviders.get("SMSEagle/v1-contact")?.config,
+                smseagleToken: token,
+                smseagleRecipient,
+            };
             expect([answer, await sendTest("SMSEagle", config)]).toEqual([answer, { ok: false, msg: message }]);
         }
     });
