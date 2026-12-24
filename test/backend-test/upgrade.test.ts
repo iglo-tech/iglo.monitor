@@ -9,7 +9,7 @@ import { applySqlFile } from "@/db/schema/sql-utils";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { LATEST_SCHEMA_VERSION, SCHEMA_VERSION_KEY } from "@/server/db-migrations";
-import { storedVersion } from "./starting-schemas";
+import { connectAndUpgrade, storedVersion } from "./starting-schemas";
 
 setDefaultTimeout(30_000);
 
@@ -62,11 +62,7 @@ describe("Upstream Kuma upgrade", () => {
         loadSqlFixture(dbPath, sql);
 
         store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-        await store.connect({
-            sqlitePath: dbPath,
-            templatePath: dbPath,
-            testMode: true,
-        });
+        await connectAndUpgrade(store, dbPath);
     });
 
     afterEach(async () => {
@@ -159,11 +155,7 @@ describe("Resend interval migration", () => {
     test("moves legacy resend cadence to the notification configuration", async () => {
         const dbPath = path.join(dir, "kuma.db");
         store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-        await store.connect({
-            sqlitePath: dbPath,
-            templatePath: dbPath,
-            testMode: true,
-        });
+        await connectAndUpgrade(store, dbPath);
 
         expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
         expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 4"))).toMatchObject({
@@ -203,7 +195,7 @@ describe("Resend interval migration", () => {
             }
 
             store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-            await store.connect({ sqlitePath: dbPath, templatePath: dbPath, testMode: true });
+            await connectAndUpgrade(store, dbPath);
 
             expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 4"))).not.toHaveProperty(
                 "resendInterval"
@@ -252,7 +244,7 @@ describe("Resend interval migration", () => {
         }
 
         store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-        await store.connect({ sqlitePath: dbPath, templatePath: dbPath, testMode: true });
+        await connectAndUpgrade(store, dbPath);
 
         expect(
             await store.getAll(
@@ -294,7 +286,7 @@ describe("Resend interval migration", () => {
 
         store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         for (let start = 0; start < 2; start++) {
-            await store.connect({ sqlitePath: dbPath, templatePath: dbPath, testMode: true });
+            await connectAndUpgrade(store, dbPath);
             expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
             expect(
                 await store.getAll("SELECT name, sql FROM sqlite_master WHERE type = 'index' ORDER BY name")
@@ -327,7 +319,7 @@ describe("Resend interval migration", () => {
         db.close();
 
         store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-        await store.connect({ sqlitePath: dbPath, templatePath: dbPath, testMode: true });
+        await connectAndUpgrade(store, dbPath);
         expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
         expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 1"))).toEqual({
             type: "smtp",
@@ -362,11 +354,7 @@ describe("Resend interval migration", () => {
         }
 
         store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-        await store.connect({
-            sqlitePath: dbPath,
-            templatePath: dbPath,
-            testMode: true,
-        });
+        await connectAndUpgrade(store, dbPath);
 
         expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 4"))).toMatchObject({
             resendInterval: 30,
@@ -402,11 +390,7 @@ describe("Upstream Kuma Knex end-state", () => {
         expect(readSettingValue(dbPath, SCHEMA_VERSION_KEY)).toBeUndefined();
 
         store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-        await store.connect({
-            sqlitePath: dbPath,
-            templatePath: dbPath,
-            testMode: true,
-        });
+        await connectAndUpgrade(store, dbPath);
     });
 
     afterEach(async () => {
@@ -461,11 +445,7 @@ describe("Fresh iglo.monitor template", () => {
         const beforeUserCount = readUserCount(dbPath);
 
         store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-        await store.connect({
-            sqlitePath: dbPath,
-            templatePath: dbPath,
-            testMode: true,
-        });
+        await connectAndUpgrade(store, dbPath);
 
         expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
         expect(await store.count("user")).toBe(beforeUserCount);
@@ -525,13 +505,9 @@ describe("Upgrade transaction recovery", () => {
         });
 
         try {
-            await expect(
-                store.connect({
-                    sqlitePath: dbPath,
-                    templatePath: dbPath,
-                    testMode: true,
-                })
-            ).rejects.toThrow("forced first upgrade data statement failure");
+            await expect(connectAndUpgrade(store, dbPath)).rejects.toThrow(
+                "forced first upgrade data statement failure"
+            );
             expect(store.isOpen()).toBe(true);
             await expect(store.getCell("SELECT 1")).resolves.toBe(1);
             const transaction = await store.begin();

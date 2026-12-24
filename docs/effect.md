@@ -40,14 +40,22 @@ Importing `{ Effect } from "effect"` loads every module, which costs memory and 
 - [`app-runtime.ts`](../src/server/app-runtime.ts) is the only composition root: one `ManagedRuntime`. Add new layers
   there. Only the scripts in `scripts/admin/` make a small runtime of their own.
 - [`app-lifecycle.ts`](../src/server/app-lifecycle.ts) runs the process: see [exit codes](#exit-codes).
-- The layers are built **before** the server creates its data directory (`DataDirectory.create`) and opens and migrates
-  the database. Until #110 moves the connection into a layer, a layer must not query `kuma.db` while it is built, nor
-  start work that does.
+- **Order of the start:** the layers are built before anything else of the server exists, one after another: the
+  configuration, the data directory with `error.log`, the HTTPS settings, the database, and then everything that uses it.
+  A mistake in the options therefore stops the start before the database is upgraded.
+- **The database** is opened, upgraded and closed by [`KumaDatabase`](../src/server/services/kuma-database.ts). A layer
+  that depends on `Sqlite` or `KumaDatabase` can query while it is built. It must not listen or start checks there: a
+  later layer can still fail.
+- `recordStartFailure` writes to `error.log` why one of these layers could not be built. Put a new layer that the server
+  cannot start without inside it.
+- **Another database file** gets a service of its own around `makeDatabaseConnection`, with its own store, template and
+  upgrades. It knows nothing of `kuma.db`.
+- **The snapshot routes of the end-to-end tests** close and open the same connection with `KumaDatabase`, inside
+  `maintain`. The rescue commands in `scripts/admin/` build the same layer in a runtime of their own.
 - **Promise code calling Effect:** pass it the `AppRuntime` and call
   `runtime.runPromise(DataRetention.use((retention) => retention.clearOldData))`. Do this only at the edge that is not
   rewritten yet. `Effect.runPromise`, `runSync` and `runFork` appear only in tests,
-  except for the transaction in `services/sqlite.ts` and the upgrades that `SQLiteStore.connect` runs until #110 opens
-  the connection in a layer.
+  except for the transaction in `services/sqlite.ts`.
 - **Effect calling Promise code:** wrap the old instance in a service with a `layerFrom...` constructor that turns
   rejections into a tagged error, as [`services/sqlite.ts`](../src/server/services/sqlite.ts) does. Expose only the
   methods you need. The rewrite of that module replaces the layer; its users do not change.
@@ -185,7 +193,8 @@ Reconsider it when the Promise store is gone (#112, #114, #115).
 - `acquireRelease` cannot be interrupted while it acquires. If acquiring can take long, register
   `Effect.addFinalizer` first and then do the interruptible work, as `app-lifecycle.ts` does.
 - Pass the `signal` that `Effect.tryPromise` provides to `fetch` and other calls that accept one. Without it,
-  interruption abandons the promise but does not stop its work.
+  interruption abandons the promise but does not stop its work. If the work uses the database and has no signal, make it
+  `Effect.uninterruptible`, or disposal closes the database while it still runs.
 
 ### Exit codes
 
@@ -199,6 +208,9 @@ The same rules hold from the moment the services are built. `server.ts` calls `r
 | The server cannot start listening for another reason                          | Logs the cause, stops what had started, exits with 1    |
 | Later start work fails (monitors, jobs, tunnel)                               | Logs the cause and keeps running                        |
 | Building a service fails for another reason, or stopping or a finalizer fails | Logs the cause, exits with 1                            |
+
+`Graceful shutdown successful!` is the last line, after the database is closed, and appears only with exit code 0. A
+signal before the server exists ends the build of the services and closes what they have opened.
 
 A configuration error is a `ListenerTlsError` or a `DataDirectoryError`. It prints one line at once,
 `The server did not start: <reason>`, which `IGLO_MONITOR_HIDE_LOG` does not hide. The details with the full cause go
@@ -221,9 +233,9 @@ These reads stay outside:
 | `logger.ts`                                                                  | It prints before the services exist. It reads the environment once, when it loads                            |
 | Windows browser paths, `notification_proxy`, the test hooks of `tls-cert.ts` | Until the rewrite of these modules (#113, #117)                                                              |
 
-Two groups of embedded files are also still read outside a service. #116 moves the frontend files, which
-`iglo-monitor-server.ts` and `bun-http-server.ts` read from `embedded-assets.ts`. #110 moves the template of `kuma.db`,
-which `database.ts` reads from `database-template.ts`. The registration by the generated entry stays.
+Embedded files have two owners. [`DatabaseTemplate`](../src/server/services/database-template.ts) provides the template
+of `kuma.db`; the generated entry registers its path. `iglo-monitor-server.ts` and `bun-http-server.ts` still read the
+frontend files from `embedded-assets.ts`, until #116.
 
 ## Logging
 

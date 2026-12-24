@@ -12,7 +12,7 @@ export class SqliteError extends Schema.TaggedError<SqliteError>()("SqliteError"
     cause: Schema.Defect(),
 }) {}
 
-const toSqliteError = (cause: unknown) => new SqliteError({ message: errorMessage(cause), cause });
+export const toSqliteError = (cause: unknown) => new SqliteError({ message: errorMessage(cause), cause });
 
 type Store = Pick<SQLiteStoreContract, "exec" | "getAll" | "transact">;
 

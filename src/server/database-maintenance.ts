@@ -83,8 +83,11 @@ export class DatabaseMaintenance extends Context.Service<
 
 type Operation<T> = () => Promise<T> | T;
 
-/** A rejection is a defect here, so that it reaches the Promise caller unchanged, whatever it is. */
-const fromOperation = <T>(operation: Operation<T>) => Effect.promise(async () => operation());
+/**
+ * A rejection is a defect here, so that it reaches the Promise caller unchanged, whatever it is. Interruption cannot stop
+ * a Promise. The gate has to wait for it, or the database would be closed while the operation still uses it.
+ */
+const fromOperation = <T>(operation: Operation<T>) => Effect.uninterruptible(Effect.promise(async () => operation()));
 
 /** The same gate for Promise code that is not rewritten yet (#112, #114, #116). */
 export class DatabaseMaintenanceCoordinator {

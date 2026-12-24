@@ -6,7 +6,7 @@ import { Database as BunDatabase } from "bun:sqlite";
 import { applySqlFile } from "@/db/schema/sql-utils";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { hasColumn, hasTable, setSchemaVersion, startingSchemas } from "./starting-schemas";
+import { connectAndUpgrade, hasColumn, hasTable, setSchemaVersion, startingSchemas } from "./starting-schemas";
 
 setDefaultTimeout(60_000);
 
@@ -141,7 +141,7 @@ function dump(file: string) {
 async function start(file: string, databaseFactory = (sqlitePath: string) => new FastDatabase(sqlitePath)) {
     const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING, databaseFactory });
     try {
-        await store.connect({ sqlitePath: file, templatePath: file, testMode: true });
+        await connectAndUpgrade(store, file);
     } catch (error) {
         return { store, error };
     }

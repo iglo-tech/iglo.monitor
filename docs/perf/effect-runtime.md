@@ -103,6 +103,17 @@ the control shows.
 Raw data: [startup](effect-runtime-startup.ndjson), [scheduler](effect-runtime-scheduler.ndjson),
 [import style](effect-runtime-import-style.ndjson), [SCOPE-001](effect-runtime-scope-001.ndjson).
 
+## CPU of a single operation
+
+`compiled-pairs.ts` measures a whole server, and on a busy host its CPU time moves by more than one changed call costs.
+[`cpu-per-operation.ts`](../../scripts/benchmark/cpu-per-operation.ts) runs a fixed number of operations in one process
+instead, with the variants in alternating order and the baseline twice. The difference between the two baselines is the
+noise, so the result says itself how far to trust it. An instruction count would be steadier still, but reading it needs
+a permission that our hosts do not give.
+
+Always read the `paced` numbers, with a pause before each call: a server is mostly idle, and an operation then costs
+several times more than in a loop. For the maintenance gate (#403) it was 40 µs instead of 12 µs.
+
 ## Reproduction
 
 In separate clean clones of both commits, with `D` as an empty directory on disk:

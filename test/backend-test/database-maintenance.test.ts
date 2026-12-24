@@ -217,6 +217,65 @@ describe("the gate for Effect code", () => {
 
 const after = (turns: number) => Effect.repeat(Effect.yieldNow, { times: turns });
 
+/** An operation that ends when the test says so, and the disposal of its runtime. */
+const startDisposable = () => {
+    const runtime = ManagedRuntime.make(DatabaseMaintenance.layer);
+    const work = Promise.withResolvers<void>();
+    const steps: Array<string> = [];
+    const operation = async () => {
+        steps.push("starts");
+        await work.promise;
+        steps.push("ends");
+    };
+    const dispose = () => runtime.dispose().then(() => steps.push("disposed"));
+    return { gate: new DatabaseMaintenanceCoordinator(runtime), steps, operation, dispose, end: work.resolve };
+};
+
+describe("while the runtime is being disposed", () => {
+    test.each(["run", "maintain"] as const)(
+        "disposal waits for an operation that %p has started",
+        async (method) => {
+            const { gate, steps, operation, dispose, end } = startDisposable();
+            const result = Promise.allSettled([gate[method](operation)]);
+            await settle();
+
+            const disposal = dispose();
+            await settle();
+            expect(steps).toEqual(["starts"]);
+
+            end();
+            await disposal;
+            await result;
+            expect(steps).toEqual(["starts", "ends", "disposed"]);
+        },
+        TIME_LIMIT
+    );
+
+    test(
+        "ordinary work does not start beside maintenance that is still running",
+        async () => {
+            const { gate, steps, operation, dispose, end } = startDisposable();
+            const maintenance = Promise.allSettled([gate.maintain(operation)]);
+            await settle();
+            const waiting = Promise.allSettled([gate.run(() => steps.push("waiting work"))]);
+
+            const disposal = dispose();
+            await settle();
+            const late = Promise.allSettled([gate.run(() => steps.push("late work"))]);
+            await settle();
+            expect(steps).toEqual(["starts"]);
+
+            end();
+            await disposal;
+            await maintenance;
+            expect((await waiting)[0].status).toBe("rejected");
+            expect((await late)[0].status).toBe("rejected");
+            expect(steps).toEqual(["starts", "ends", "disposed"]);
+        },
+        TIME_LIMIT
+    );
+});
+
 describe("when the scheduler lets others run after every step", () => {
     const start = Effect.forkChild({ startImmediately: true });
     // Every step at which the other caller can come in.

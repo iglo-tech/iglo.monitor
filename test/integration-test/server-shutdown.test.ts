@@ -1,7 +1,9 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { createDataDirectory, listen, startServer } from "@/../test/integration-test/server-process";
+import { applySqlFile } from "@/db/schema/sql-utils";
+import { createDataDirectory, listen, projectRoot, startServer } from "@/../test/integration-test/server-process";
 
 describe("server shutdown", () => {
     test.concurrent.each(["SIGTERM", "SIGINT"] as const)(
@@ -15,8 +17,7 @@ describe("server shutdown", () => {
 
             expect(await server.exit()).toBe(0);
             expect(server.output.text).toContain(`Called signal: ${signal}`);
-            expect(server.output.text).toContain("Database closed");
-            expect(server.output.text).toContain("Graceful shutdown successful!");
+            expect(server.output.text).toMatch(/Database closed[^]*Graceful shutdown successful!\n$/);
             expect(fs.existsSync(`${databasePath}-wal`)).toBe(false);
         },
         40_000
@@ -79,6 +80,7 @@ describe("a server that cannot start logs the cause, stops, and exits with 1", (
         expect(await server.exit()).toBe(1);
         expect(server.output.text).toContain("EADDRINUSE");
         expect(server.output.text).toContain("Database closed");
+        expect(server.output.text).not.toContain("Graceful shutdown successful!");
         expect(fs.readFileSync(path.join(directory, "error.log"), "utf8")).toContain("EADDRINUSE");
         expect(fs.existsSync(`${databasePath}-wal`)).toBe(false);
     }, 40_000);
@@ -98,6 +100,97 @@ describe("a server that cannot start logs the cause, stops, and exits with 1", (
         await using server = startServer(directory);
 
         expect(await server.exit()).toBe(1);
-        expect(server.output.text).toContain("Failed to prepare your database: file is not a database");
+        const reason = "Failed to prepare your database: file is not a database";
+        expect(server.output.text).toContain(reason);
+        expect(server.output.text).not.toMatch(/Listening on|Graceful shutdown/);
+        expect(fs.readFileSync(path.join(directory, "error.log"), "utf8")).toContain(reason);
     }, 40_000);
+});
+
+/** A database of Uptime Kuma 2.4 with one user, which this version has to upgrade. */
+function createOldDatabase() {
+    const { directory, databasePath } = createDataDirectory();
+    fs.rmSync(databasePath);
+    const schema = path.join(projectRoot, "test/backend-test/fixtures/upstream-kuma-schemas/2.4.sql");
+    using db = new Database(databasePath, { create: true });
+    applySqlFile(db, fs.readFileSync(schema, "utf8"));
+    db.run("INSERT INTO user (username, password) VALUES ('owner', 'hash')");
+    return { directory, databasePath };
+}
+
+function stored(databasePath: string) {
+    using db = new Database(databasePath);
+    return {
+        users: db.query("SELECT username, password FROM user").all(),
+        settings: db.query("SELECT key FROM setting").values().flat(),
+        heartbeats: db.query("SELECT id FROM heartbeat").all().length,
+    };
+}
+
+const upgradeStarted = "Running schema upgrade 001";
+const owner = [{ username: "owner", password: "hash" }];
+
+/** A server whose disposal keeps the data directory, so that another one can start in it. */
+const startAndKeep = (dataDirectory: string) => startServer(createDataDirectory().directory, { dataDirectory });
+
+describe("while the database is upgraded", () => {
+    test.concurrent("a failed upgrade stops the server, and the next start finishes it", async () => {
+        const { directory, databasePath } = createOldDatabase();
+        {
+            using db = new Database(databasePath);
+            db.run(
+                "CREATE TRIGGER refuse BEFORE INSERT ON setting WHEN NEW.key = 'buna_schema_version' BEGIN SELECT RAISE(ABORT, 'refused by a trigger'); END"
+            );
+        }
+        const reason = "Failed to prepare your database: refused by a trigger";
+        {
+            await using server = startAndKeep(directory);
+
+            expect(await server.exit()).toBe(1);
+            expect(server.output.text).toContain(reason);
+            expect(server.output.text).not.toMatch(/Listening on|Loading modules|Graceful shutdown/);
+            expect(fs.readFileSync(path.join(directory, "error.log"), "utf8")).toContain(reason);
+        }
+        expect(fs.existsSync(`${databasePath}-wal`)).toBe(false);
+        // Neither the version nor the session secret, which the server creates later.
+        expect(stored(databasePath)).toEqual({ users: owner, settings: [], heartbeats: 0 });
+
+        {
+            using db = new Database(databasePath);
+            db.run("DROP TRIGGER refuse");
+        }
+        await using server = startServer(directory);
+        await server.listening();
+        expect(stored(databasePath)).toMatchObject({
+            users: owner,
+            settings: expect.arrayContaining(["buna_schema_version", "jwtSecret"]),
+        });
+    }, 60_000);
+
+    test.concurrent("a signal stops it before the server listens, and the next start finishes it", async () => {
+        const { directory, databasePath } = createOldDatabase();
+        {
+            // Holds the upgrade up: it waits for the write lock.
+            using other = new Database(databasePath);
+            other.run("PRAGMA journal_mode = WAL");
+            other.run("BEGIN IMMEDIATE");
+            await using server = startAndKeep(directory);
+            await server.waitFor(upgradeStarted);
+
+            server.child.kill("SIGTERM");
+            await Bun.sleep(300);
+            other.run("COMMIT");
+
+            expect(await server.exit()).toBe(0);
+            expect(server.output.text).toContain("Called signal: SIGTERM");
+            expect(server.output.text).not.toMatch(/Running schema upgrade 002|Listening on/);
+            expect(server.output.text).toEndWith("Graceful shutdown successful!\n");
+        }
+        expect(fs.existsSync(`${databasePath}-wal`)).toBe(false);
+        expect(stored(databasePath)).toMatchObject({ users: owner, heartbeats: 0 });
+
+        await using server = startServer(directory);
+        await server.listening();
+        expect(stored(databasePath).settings).toContain("buna_schema_version");
+    }, 60_000);
 });
