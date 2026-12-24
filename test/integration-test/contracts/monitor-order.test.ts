@@ -252,6 +252,34 @@ test.each(["pauseMonitor", "deleteMonitor", "editMonitor"])(
     }
 );
 
+// The bulk actions of the dashboard send the ID as text.
+test.each(["pauseMonitor", "resumeMonitor", "deleteMonitor", "editMonitor"])(
+    "%s with the ID as text waits for a running check as well",
+    async (event) => {
+        statuses["/failing"] = 500;
+        const release = hold("/hook");
+        const id = await add("/failing");
+        await isRequested("/hook");
+        const text = String(id);
+        const args = {
+            pauseMonitor: [text],
+            resumeMonitor: [text],
+            deleteMonitor: [text, false],
+            editMonitor: [payload("/failing", { id: text })],
+        };
+        const replies = client.track(event, ...args[event as keyof typeof args]);
+        expect(await isAnswered(client, replies)).toBe(false);
+        // Another change of the same monitor waits behind it.
+        const next = second.track("pauseMonitor", id);
+        expect(await isAnswered(second, next)).toBe(false);
+        release();
+        await until(() => replies.length > 0 && next.length > 0, "both replies");
+        expect(replies[0].envelope).toMatchObject({ args: [ok] });
+        const active = event === "deleteMonitor" ? [] : [{ active: 0 }];
+        expect(server.query("SELECT active FROM monitor WHERE id = ?", id)).toEqual(active);
+    }
+);
+
 test.each([
     { sent: ["pauseMonitor", "resumeMonitor"], active: 1, checks: 1 },
     { sent: ["pauseMonitor", "resumeMonitor", "pauseMonitor"], active: 0, checks: 0 },

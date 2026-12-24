@@ -253,12 +253,12 @@ test("a group goes after what is below it, and nothing below another type, in an
                 yield* lifecycle.start(user, id);
             }
             calls = [];
-            expect(yield* lifecycle.removeFromGroup(stranger, 1, 2)).toBe(false);
-            expect(yield* lifecycle.removeFromGroup(user, 1, 3)).toBe(false);
-            expect(yield* lifecycle.removeFromGroup(user, 1, 6)).toBe(false);
+            expect(yield* lifecycle.removeFromGroup(stranger, 1, 2)).toEqual([]);
+            expect(yield* lifecycle.removeFromGroup(user, 1, 3)).toEqual([]);
+            expect(yield* lifecycle.removeFromGroup(user, 1, 6)).toEqual([]);
             expect(calls).toEqual([]);
-            expect(yield* lifecycle.removeFromGroup(user, 1, 2)).toBe(true);
-            expect(yield* lifecycle.removeFromGroup(user, 1, 4)).toBe(true);
+            expect(yield* lifecycle.removeFromGroup(user, 1, 2)).toEqual([3, 2]);
+            expect(yield* lifecycle.removeFromGroup(user, 1, 4)).toEqual([4]);
             expect(calls).toEqual(["stop 3", "stop 2", "stop 4"]);
             expect(Object.keys(yield* stored)).toEqual(["1", "5", "6"]);
         })
@@ -289,7 +289,7 @@ test("a monitor that a change before the delete has moved out of the group stays
             yield* lifecycle.pause(user, 4);
             yield* release;
             yield* Fiber.join(moving);
-            expect(yield* Fiber.join(removing)).toBe(true);
+            expect(yield* Fiber.join(removing)).toEqual([4, 2]);
             expect(yield* stored).toEqual({ 1: 1, 3: 1 });
         })
     ));
@@ -539,7 +539,7 @@ test("Promise code gets the same results, and a failure as a rejection with its 
 
     await monitors.pause(user, 3);
     await monitors.remove(user, 3);
-    expect(await monitors.removeFromGroup(user, 1, 2)).toBe(true);
+    expect(await monitors.removeFromGroup(user, 1, 2)).toEqual([2]);
     await monitors.change(user, 1, ({ remove }) => remove());
     expect(await Effect.runPromise(stored)).toEqual({});
     await monitors.unload();

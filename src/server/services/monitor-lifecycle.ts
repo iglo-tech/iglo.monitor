@@ -63,9 +63,13 @@ export class MonitorLifecycle extends Context.Service<
         remove(userID: UserID, monitorID: number): Effect.Effect<void, RunFailure>;
         /**
          * Removes a monitor of a group, for a group with everything below it first. Each one is removed only if it is
-         * still in its group when its turn comes. Returns whether the monitor was.
+         * still in its group when its turn comes. Returns every removed one, in that order.
          */
-        removeFromGroup(userID: UserID, groupID: number, monitorID: number): Effect.Effect<boolean, RunFailure>;
+        removeFromGroup(
+            userID: UserID,
+            groupID: number,
+            monitorID: number
+        ): Effect.Effect<ReadonlyArray<number>, RunFailure>;
         /**
          * To call after a group above these monitors was paused, resumed, moved or removed. A monitor that has to run
          * again starts once its last check has ended. This does not wait for that.
@@ -217,17 +221,17 @@ export class MonitorLifecycle extends Context.Service<
                 userID: UserID,
                 groupID: number,
                 monitorID: number
-            ): Effect.Effect<boolean, RunFailure> =>
+            ): Effect.Effect<ReadonlyArray<number>, RunFailure> =>
                 Effect.gen(function* () {
                     const first = yield* inTurn(monitorID, removeUnlessParent(userID, groupID, monitorID, false));
                     if (first.children.length === 0) {
-                        return first.isRemoved;
+                        return first.isRemoved ? [monitorID] : [];
                     }
-                    yield* Effect.forEach(first.children, (id) => removeFromGroup(userID, monitorID, id), {
-                        discard: true,
-                    });
+                    const removed = yield* Effect.forEach(first.children, (id) =>
+                        removeFromGroup(userID, monitorID, id)
+                    );
                     const last = yield* inTurn(monitorID, removeUnlessParent(userID, groupID, monitorID, true));
-                    return last.isRemoved;
+                    return [...removed.flat(), ...(last.isRemoved ? [monitorID] : [])];
                 });
 
             const wake = (monitorID: number, firstDelay: number) =>
@@ -374,7 +378,10 @@ export class MonitorLifecycle extends Context.Service<
     );
 }
 
-/** The same service for Promise code that is not rewritten yet (#114, #116). A failure rejects with its error. */
+/**
+ * The same service for Promise code that is not rewritten yet (#114, #116). A failure rejects with its error. A client may
+ * send an ID as text, which would miss the turn and the loaded monitor, so every method turns it into a number.
+ */
 export class MonitorLifecycleClient {
     readonly #runtime: Pick<ManagedRuntime<MonitorLifecycle, unknown>, "runPromise">;
 
@@ -409,7 +416,7 @@ export class MonitorLifecycleClient {
         work: (inTurn: Record<"restart" | "remove", () => Promise<void>>) => Promise<A>
     ): Promise<A> {
         return this.#run((lifecycle) =>
-            lifecycle.change(userID, monitorID, ({ restart, remove }) =>
+            lifecycle.change(userID, Number(monitorID), ({ restart, remove }) =>
                 Effect.promise(() =>
                     work({
                         restart: () => this.#runtime.runPromise(restart),
@@ -425,11 +432,11 @@ export class MonitorLifecycleClient {
     }
 
     removeFromGroup(userID: UserID, groupID: number, monitorID: number) {
-        return this.#run((lifecycle) => lifecycle.removeFromGroup(userID, groupID, monitorID));
+        return this.#run((lifecycle) => lifecycle.removeFromGroup(userID, Number(groupID), Number(monitorID)));
     }
 
     refresh(monitorIDs: ReadonlyArray<number>) {
-        return this.#run((lifecycle) => lifecycle.refresh(monitorIDs));
+        return this.#run((lifecycle) => lifecycle.refresh(monitorIDs.map(Number)));
     }
 
     startAll() {

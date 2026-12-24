@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { accounts, createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import Monitor from "@/server/model/monitor";
 
-const { admin } = accounts;
+const { admin, other } = accounts;
 const socket = { userID: admin.id };
 
 let handlers: Awaited<ReturnType<typeof createSocketHandlers>>;
@@ -26,7 +26,7 @@ test.each(["monitorList", "updateMonitorIntoList"])(
         const preload: typeof Monitor.preparePreloadData = Monitor.preparePreloadData.bind(Monitor);
         // The rows have been read by then.
         const reading = spyOn(Monitor, "preparePreloadData").mockImplementationOnce(async (...args) => {
-            await server.sendDeleteMonitorFromList(socket, 2);
+            await server.sendDeletedMonitor(admin.id, 2);
             return preload(...args);
         });
         client.received.length = 0;
@@ -46,3 +46,17 @@ test.each(["monitorList", "updateMonitorIntoList"])(
         expect(client.received).toHaveLength(1);
     }
 );
+
+test("a delete that was refused, or of another account, takes no monitor out of a list that is read", async () => {
+    const { server } = handlers;
+    const preload: typeof Monitor.preparePreloadData = Monitor.preparePreloadData.bind(Monitor);
+    const reading = spyOn(Monitor, "preparePreloadData").mockImplementationOnce(async (...args) => {
+        await server.sendDeletedMonitor(other.id, 1);
+        await server.sendDeleteMonitorFromList({ userID: other.id }, 2);
+        await server.sendDeleteMonitorFromList(socket, 2);
+        return preload(...args);
+    });
+    const list = await server.sendMonitorList(socket);
+    reading.mockRestore();
+    expect(Object.keys(list)).toEqual(["1", "2"]);
+});

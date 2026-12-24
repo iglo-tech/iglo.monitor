@@ -82,7 +82,7 @@ export function fakeMonitorLifecycle(store: SQLiteStore, start: Start) {
         remove,
         removeFromGroup: async (userID: number | null, _groupID: number, monitorID: number) => {
             await remove(userID, monitorID);
-            return true;
+            return [monitorID];
         },
         refresh: async () => {},
     };

@@ -29,8 +29,8 @@ class IgloMonitorServer {
      */
     maintenanceList = {};
 
-    /** For each list of monitors that is being read, the monitors deleted since it began. */
-    #listsBeingRead = new Set<Set<number>>();
+    /** For each list of monitors that is being read, its account and the monitors of it deleted since it began. */
+    #listsBeingRead = new Set<{ userID: number; deleted: Set<number> }>();
 
     maintenanceOperations = new Map<number, Promise<void>>();
 
@@ -156,11 +156,11 @@ class IgloMonitorServer {
      * otherwise show them again.
      */
     async #emitMonitors(event: string, userID: number, monitorIDs: Array<number> | null) {
-        const deletedMeanwhile = new Set<number>();
-        this.#listsBeingRead.add(deletedMeanwhile);
+        const reading = { userID, deleted: new Set<number>() };
+        this.#listsBeingRead.add(reading);
         try {
             const list = await this.getMonitorJSONList(userID, monitorIDs);
-            for (const monitorID of deletedMeanwhile) {
+            for (const monitorID of reading.deleted) {
                 delete list[monitorID];
             }
             if (monitorIDs === null || Object.keys(list).length > 0) {
@@ -168,7 +168,7 @@ class IgloMonitorServer {
             }
             return list;
         } finally {
-            this.#listsBeingRead.delete(deletedMeanwhile);
+            this.#listsBeingRead.delete(reading);
         }
     }
 
@@ -179,10 +179,17 @@ class IgloMonitorServer {
      * @returns {Promise<void>}
      */
     async sendDeleteMonitorFromList(socket, monitorID) {
-        for (const deletedMeanwhile of this.#listsBeingRead) {
-            deletedMeanwhile.add(monitorID);
-        }
         this.io.to(socket.userID).emit("deleteMonitorFromList", monitorID);
+    }
+
+    /** Tells an account that its monitor was deleted, and keeps it out of the lists that are still being read. */
+    async sendDeletedMonitor(userID: number, monitorID: number) {
+        for (const reading of this.#listsBeingRead) {
+            if (reading.userID === userID) {
+                reading.deleted.add(monitorID);
+            }
+        }
+        await this.sendDeleteMonitorFromList({ userID }, monitorID);
     }
 
     /**

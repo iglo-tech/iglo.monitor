@@ -708,8 +708,8 @@ export function monitorSocketHandler(
                 });
                 if (children !== null) {
                     for (const { id } of children) {
-                        if (await monitors.removeFromGroup(userID, monitorID, id)) {
-                            await server.sendDeleteMonitorFromList({ userID }, id);
+                        for (const removedID of await monitors.removeFromGroup(userID, monitorID, id)) {
+                            await server.sendDeletedMonitor(userID, removedID);
                         }
                     }
                     await monitors.remove(userID, monitorID);
@@ -739,7 +739,7 @@ export function monitorSocketHandler(
                     msg: "successDeleted",
                     msgi18n: true,
                 });
-                await server.sendDeleteMonitorFromList({ userID }, monitorID);
+                await server.sendDeletedMonitor(userID, monitorID);
             } catch (e) {
                 callback({
                     ok: false,
