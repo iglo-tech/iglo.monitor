@@ -88,6 +88,15 @@ const scenarios = {
         log.error("server", new Error("an object", { cause: { password: fixture("password") } }));
         log.error("server", new AggregateError([fixture("text")], "a text"));
     },
+    errorsInValues() {
+        const error = new Error("outer", { cause: checkError`Answer: ${fixture("answer")}` });
+        const list: Array<unknown> = [checkError`Answer: ${fixture("answer")}`];
+        list.push(list);
+        log.error("server", { error, password: { error: new Error("inner", { cause: { a: fixture("field") } }) } });
+        log.error("server", list);
+        log.error("server", [checkError`Answer: ${fixture("answer")}`, 5n]);
+        log.error("server", "the end");
+    },
     hostileValues() {
         const endless = (): Error => Object.defineProperty(new Error("endless"), "cause", { get: endless });
         const chain = Array.from({ length: 1000 }).reduce<Error>(

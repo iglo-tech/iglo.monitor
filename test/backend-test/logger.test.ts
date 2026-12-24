@@ -131,6 +131,15 @@ describe.each(["", "json"])("format %p", (format) => {
         expect(text).not.toContain("fixture-");
     });
 
+    test("an error inside another value shows no more than elsewhere", async () => {
+        const text = await print("errorsInValues");
+
+        expect(text).toContain("outer");
+        expect(text).toContain("Answer: [hidden]");
+        expect(text).toContain("the end");
+        expect(text).not.toContain("fixture-");
+    });
+
     test("a value that cannot be printed does not stop the logger", async () => {
         const text = await print("hostileValues");
 
@@ -178,7 +187,9 @@ describe("JSON format", () => {
         const { stdout } = await run("values", { IGLO_MONITOR_LOG_FORMAT: "json" });
         const [values] = hideTime(stdout).trim().split("\n");
 
-        expect(values).toBe('{"time":"<time>","module":"SERVER","level":"info","msg":"text 1 null  [1] 5 ,cyclic"}');
+        expect(values).toBe(
+            '{"time":"<time>","module":"SERVER","level":"info","msg":"text 1 null  [1] 5 [a value that cannot be printed]"}'
+        );
     });
 
     test("prints an error with its stack and causes, and without its other fields", async () => {

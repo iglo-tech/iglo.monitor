@@ -66,6 +66,21 @@ test("has no login of an address, and only our own words of a check error", asyn
     expect(content).not.toMatch(/user:pass|private/);
 });
 
+test("keeps the fields of an error, but has only the type of a cause that is not an error", async () => {
+    const coded = Object.assign(new Error("first"), { code: "E_CODE" });
+    const errors = [coded, new Error("second", { cause: { password: "private" } })];
+    await ErrorLog.use(({ append }) => Effect.forEach(errors, append)).pipe(
+        Effect.provide(layerIn(directory)),
+        Effect.runPromise
+    );
+
+    const content = fs.readFileSync(path.join(directory, "error.log"), "utf8");
+    expect(content).toContain("code: 'E_CODE'");
+    expect(content).toContain("Error: second\n");
+    expect(content).toEndWith("\n[cause]: [object]\n");
+    expect(content).not.toContain("private");
+});
+
 describe("the function for the handlers of unexpected errors", () => {
     test("writes at once, also after the runtime was disposed", async () => {
         const runtime = ManagedRuntime.make(layerIn(directory));

@@ -3,7 +3,8 @@ const URL_PARTS = /^((?:https?|wss?):\/\/)([^/?#\\]+)([^?#]*)/i;
 const HOST_AND_PORT = /^(?:\[[\da-f:.]+\]|[^:[\]]+)(?::\d+)?$/i;
 const TRAILING_PUNCTUATION = "),.:;!'`\\";
 const MALFORMED_URL = "[malformed URL]";
-const HIDDEN_LOGIN = "[hidden]";
+const HIDDEN = "[hidden]";
+const WEB_SCHEME = /(?:https?|wss?):\/\//i;
 
 function redactHttpUrls(text: string, keepPath: boolean): string {
     return text.replaceAll(HTTP_URL, (candidate) => {
@@ -19,11 +20,14 @@ function redactHttpUrls(text: string, keepPath: boolean): string {
             return MALFORMED_URL;
         }
         const [, scheme, authority, path] = parts;
+        if (authority === HIDDEN) {
+            return scheme + HIDDEN;
+        }
         const hostAndPort = authority.slice(authority.lastIndexOf("@") + 1);
         if (!HOST_AND_PORT.test(hostAndPort)) {
             return MALFORMED_URL;
         }
-        const marker = authority === `${HIDDEN_LOGIN}@${hostAndPort}` ? `${HIDDEN_LOGIN}@` : "";
+        const marker = authority === `${HIDDEN}@${hostAndPort}` ? `${HIDDEN}@` : "";
         return scheme + marker + hostAndPort + (keepPath ? path : "") + candidate.slice(end);
     });
 }
@@ -108,9 +112,13 @@ const withoutLogins = (text: string) =>
             return word;
         }
         const login = word.slice(start, end);
+        // In a web address, what is before the "@" can be a login or a query, so nothing of it can stay.
+        if (/[?#]/.test(login) && WEB_SCHEME.test(word.slice(0, end))) {
+            return word.slice(0, start) + HIDDEN;
+        }
         // The marker shows that the host can be missing too.
-        const isMarked = login === HIDDEN_LOGIN || /[/?#]/.test(login);
-        return word.slice(0, start) + (isMarked ? `${HIDDEN_LOGIN}@` : "") + word.slice(end + 1);
+        const isMarked = login === HIDDEN || /[/?#]/.test(login);
+        return word.slice(0, start) + (isMarked ? `${HIDDEN}@` : "") + word.slice(end + 1);
     });
 
 /** A text for the log: no address in it has a login, and no HTTP or WebSocket address has a query or a fragment. */

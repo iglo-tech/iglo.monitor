@@ -7,8 +7,12 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { redactAddresses } from "@/server/http-error-url";
+import { printError } from "@/server/logger";
 import { DataDirectory } from "@/server/services/data-directory";
 import { logModule } from "@/server/services/logging";
+
+const textOf = (error: unknown) =>
+    error instanceof Error ? printError(error, format) : redactAddresses(format(error));
 
 export class ErrorLogError extends Schema.TaggedError<ErrorLogError>()("ErrorLogError", {
     message: Schema.String,
@@ -33,7 +37,7 @@ export class ErrorLog extends Context.Service<
             const append = Effect.fn("ErrorLog.append")(function* (error: unknown) {
                 const time = new Date(yield* Clock.currentTimeMillis).toISOString().slice(0, 19).replace("T", " ");
                 yield* Effect.try({
-                    try: () => fs.appendFileSync(file, `[${time}] ${redactAddresses(format(error))}\n`),
+                    try: () => fs.appendFileSync(file, `[${time}] ${textOf(error)}\n`),
                     catch: (cause) => new ErrorLogError({ message: "Cannot write to error.log", cause }),
                 });
             });

@@ -99,33 +99,8 @@ const errorToText = (error: Error) =>
 
 const UNPRINTABLE = "[a value that cannot be printed]";
 
-function toFallback(value: unknown) {
-    try {
-        // The text of an error can be the raw message of a `CheckError`.
-        return value instanceof Error ? UNPRINTABLE : String(value);
-    } catch {
-        return UNPRINTABLE;
-    }
-}
-
-/** The text of a value for the JSON format. Each text in it is cleaned on its own, so that no field gets lost. */
-function toText(value: unknown): string {
-    if (typeof value === "string") {
-        return redactAddresses(value);
-    }
-    try {
-        return value instanceof Error
-            ? redactAddresses(errorToText(value))
-            : JSON.stringify(value, (_key, item: unknown) =>
-                  item instanceof Error || typeof item === "string" ? toText(item) : item
-              );
-    } catch {
-        return redactAddresses(toFallback(value));
-    }
-}
-
-/** Bun prints all of a cause, also the raw message of a `CheckError`, and it calls getters. */
-function canBunPrint(error: Error) {
+/** A runtime prints all of a cause, also the raw message of a `CheckError`, and it calls getters. */
+function canPrintWhole(error: Error) {
     const { items, isComplete } = withCauses(error);
     return (
         isComplete &&
@@ -138,19 +113,64 @@ function canBunPrint(error: Error) {
     );
 }
 
-/** What the console gets in the text format. An object looks as the console itself prints it. */
+/** The clean text of an error. `print` is used only for an error that has nothing private in its causes. */
+export function printError(error: Error, print: (error: Error) => string = errorToText): string {
+    try {
+        return redactAddresses(canPrintWhole(error) ? print(error) : errorToText(error));
+    } catch {
+        return UNPRINTABLE;
+    }
+}
+
+/** The text of a value for the JSON format. Each text in it is cleaned on its own, so that no field gets lost. */
+function toText(value: unknown): string {
+    if (typeof value === "string") {
+        return redactAddresses(value);
+    }
+    if (typeof value === "bigint") {
+        return String(value);
+    }
+    try {
+        return value instanceof Error
+            ? printError(value)
+            : JSON.stringify(value, (_key, item: unknown) =>
+                  item instanceof Error || typeof item === "string" ? toText(item) : item
+              );
+    } catch {
+        // Not `String(value)`: it has the raw message of an error in a list.
+        return UNPRINTABLE;
+    }
+}
+
+function holdsError(value: unknown) {
+    const found = new Set<unknown>([value]);
+    for (const item of found) {
+        if (item instanceof Error) {
+            return true;
+        }
+        for (const { value: field } of Object.values(Object.getOwnPropertyDescriptors(item))) {
+            if (typeof field === "object" && field !== null) {
+                found.add(field);
+            }
+        }
+    }
+    return false;
+}
+
+const printWithBun = (value: unknown) => Bun.inspect(value, { colors: Bun.enableANSIColors });
+
+/** What the console gets in the text format. An object without an error in it looks as the console itself prints it. */
 function toPrinted(value: unknown) {
     if (typeof value !== "object" || value === null) {
         return typeof value === "string" ? redactAddresses(value) : value;
     }
     try {
-        return redactAddresses(
-            value instanceof Error && !canBunPrint(value)
-                ? errorToText(value)
-                : Bun.inspect(value, { colors: Bun.enableANSIColors })
-        );
+        if (value instanceof Error) {
+            return printError(value, printWithBun);
+        }
+        return holdsError(value) ? toText(value) : redactAddresses(printWithBun(value));
     } catch {
-        return redactAddresses(toFallback(value));
+        return UNPRINTABLE;
     }
 }
 
