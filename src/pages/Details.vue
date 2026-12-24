@@ -1,7 +1,12 @@
 <template>
     <transition name="slide-fade" appear>
         <div v-if="!monitor && appStore.monitorListReceived">
-            <div class="alert alert-danger" role="alert">{{ $t("monitorNotFound") }}</div>
+            <NotFoundState
+                :title="$t('Monitor')"
+                :message="$t('monitorNotFound')"
+                back-to="/dashboard"
+                :back-label="$t('Dashboard')"
+            />
         </div>
         <div v-else-if="monitor">
             <router-link v-if="group !== ''" :to="monitorURL(monitor.parent)">
@@ -451,6 +456,7 @@ import Uptime from "@/components/Uptime.vue";
 import Pagination from "v-pagination-3";
 const PingChart = defineAsyncComponent(() => import("@/components/PingChart.vue"));
 import Tag from "@/components/Tag.vue";
+import NotFoundState from "@/components/NotFoundState.vue";
 import CertificateInfo from "@/components/CertificateInfo.vue";
 import { getMonitorRelativeURL } from "@/util/monitor-url";
 
@@ -476,6 +482,7 @@ export default {
         Pagination,
         PingChart,
         Tag,
+        NotFoundState,
         CertificateInfo,
         PrismEditor,
         ScreenshotDialog,

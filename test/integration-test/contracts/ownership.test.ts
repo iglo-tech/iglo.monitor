@@ -88,7 +88,7 @@ test("an event about a row of another account changes nothing and tells its owne
         ["deleteMonitor", notOwner, [1, true]],
         ["editMaintenance", noMaintenance],
         ["addMonitorMaintenance", noMaintenance],
-        ["getMaintenance", noMaintenance],
+        ["getMaintenance", { ok: false, msg: "maintenanceNotFound", msgi18n: true }],
         ["getMonitorMaintenance", noMaintenance],
         ["pauseMaintenance", noMaintenance],
         ["resumeMaintenance", noMaintenance],
