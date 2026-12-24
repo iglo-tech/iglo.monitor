@@ -1329,10 +1329,6 @@
             "test/integration-test/upgraded-heartbeat-response.test.ts"
         ]
     },
-    "typescript/no-unsafe-unary-minus": {
-        "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
-        "files": ["src/server/model/maintenance.ts"]
-    },
     "typescript/require-array-sort-compare": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
         "files": [
