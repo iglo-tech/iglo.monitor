@@ -40,9 +40,6 @@ beforeAll(async () => {
 afterAll(() => server?.dispose());
 afterEach(() => expect(server.repeatedReplies()).toEqual([]));
 
-/** Bug #241: `getMonitor` leaves out the monitor's own name. The fix makes this `{}`. */
-const withoutName = { path: [null], pathName: "" };
-
 /** A different value for every field that the monitor form can send. `n` picks one of two sets. */
 function everyField(n: 1 | 2) {
     const text = (name: string) => `${name}-${n}`;
@@ -155,12 +152,6 @@ function everyField(n: 1 | 2) {
     };
 }
 
-/** What `getMonitor` and the list event return for `everyField`: they leave out the SNMP v3 user name. */
-function returned(n: 1 | 2) {
-    const { snmpV3Username: _, ...fields } = everyField(n);
-    return fields;
-}
-
 describe("every monitor field", () => {
     // Fields that the server adds to what a client sent.
     const derived = {
@@ -181,9 +172,9 @@ describe("every monitor field", () => {
         const fields = everyField(1);
         const { reply, before } = await client.exchange("add", monitorPayload({ active: false, ...fields }));
         id = number(record(reply).monitorID);
-        const expected = { ...derived, ...returned(1), id, path: [fields.name], pathName: fields.name };
+        const expected = { ...derived, ...fields, id, path: [fields.name], pathName: fields.name };
         expect(before).toEqual([{ event: "updateMonitorIntoList", args: [{ [id]: expected }] }]);
-        expect(await get(id)).toEqual({ ...expected, ...withoutName });
+        expect(await get(id)).toEqual(expected);
         expect(server.query("SELECT * FROM monitor WHERE id = ?", id)).toMatchSnapshot(
             [{ created_date: expect.any(String) }],
             "row after add"
@@ -206,13 +197,13 @@ describe("every monitor field", () => {
         expect(reply).toEqual({ ...saved, monitorID: id });
         const expected = {
             ...derived,
-            ...returned(2),
+            ...fields,
             id,
             path: [fields.name],
             pathName: fields.name,
         };
         expect(before).toEqual([{ event: "updateMonitorIntoList", args: [{ [id]: expected }] }]);
-        expect(await get(id)).toEqual({ ...expected, ...withoutName });
+        expect(await get(id)).toEqual(expected);
         expect(server.query("SELECT * FROM monitor WHERE id = ?", id)).toMatchSnapshot(
             [{ created_date: expect.any(String) }],
             "row after edit"
@@ -246,11 +237,28 @@ describe("every monitor field", () => {
             ok: false,
             msg: "Monitor URL must use HTTP or HTTPS",
         });
-        const { snmpV3Username, ...cleared } = empty;
-        expect(await get(id)).toMatchObject({ ...cleared, ...unset });
-        expect(server.row("SELECT snmp_v3_username FROM monitor WHERE id = ?", id)).toEqual({
-            snmp_v3_username: snmpV3Username,
-        });
+        expect(await get(id)).toMatchObject({ ...empty, ...unset });
+    });
+
+    test("is kept by a clone", async () => {
+        const fields = everyField(1);
+        const original = await add(fields);
+        // The clone form sends what `getMonitor` returns without these.
+        const notCloned = new Set([
+            "id",
+            "includeSensitiveData",
+            "maintenance",
+            "childrenIDs",
+            "forceInactive",
+            "path",
+            "pathName",
+            "tags",
+        ]);
+        const form = Object.fromEntries(Object.entries(await get(original)).filter(([name]) => !notCloned.has(name)));
+        const reply = await client.request("add", { ...form, name: "Clone" });
+        expect(reply).toEqual({ ...added, monitorID: expect.any(Number) });
+        const clone = number(record(reply).monitorID);
+        expect(await get(clone)).toMatchObject({ ...fields, name: "Clone" });
     });
 });
 
@@ -358,6 +366,20 @@ describe("monitor lifecycle", () => {
             pathName: "Root / Middle / Leaf",
         });
         expect(record(list[root])).toMatchObject({ childrenIDs: [middle, leaf] });
+        for (const id of [root, middle, leaf]) {
+            expect(await get(id)).toEqual(record(list[id]));
+        }
+
+        // The form sends the path back when it saves. The server neither stores nor uses it.
+        const row = server.row("SELECT * FROM monitor WHERE id = ?", leaf);
+        const { reply, before } = await client.exchange("editMonitor", {
+            ...(await get(leaf)),
+            path: ["Other"],
+            pathName: "Other",
+        });
+        expect(reply).toEqual({ ...saved, monitorID: leaf });
+        expect(before).toEqual([{ event: "updateMonitorIntoList", args: [{ [leaf]: list[leaf] }] }]);
+        expect(server.row("SELECT * FROM monitor WHERE id = ?", leaf)).toEqual(row);
         expect(await client.request("editMonitor", { ...(await get(root)), parent: leaf })).toEqual({
             ok: false,
             msg: "Invalid Monitor Group",

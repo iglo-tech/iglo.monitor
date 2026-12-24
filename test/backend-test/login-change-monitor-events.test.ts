@@ -235,18 +235,18 @@ describe.each(interruptions)("after %s", (_name, interrupt) => {
     });
 
     test.each([
-        ["addMonitorTag", ["old", "new"]],
-        ["editMonitorTag", ["new"]],
-        ["deleteMonitorTag", []],
-    ])("%s sends the monitor to the account that sent it", async (event, tags) => {
+        ["addMonitorTag", "exec", ["old", "new"]],
+        ["editMonitorTag", "getAll", ["new"]],
+        ["deleteMonitorTag", "getAll", []],
+    ] as const)("%s sends the monitor to the account that sent it", async (event, method, tags) => {
         const { store } = handlers;
         await store.exec("INSERT INTO tag (id, name, color) VALUES (1, 'tag', '#000000')");
         await store.exec("INSERT INTO monitor_tag (tag_id, monitor_id, value) VALUES (1, ?, 'old')", [adminMonitor]);
-        const written = afterWrite("exec", () => interrupt(client));
+        const written = afterWrite(method, () => interrupt(client));
         const reply = await client.request(event, 1, adminMonitor, event === "deleteMonitorTag" ? "old" : "new");
         written.mockRestore();
         expect(reply).toMatchObject({ ok: true });
-        expect(await store.getCol("SELECT value FROM monitor_tag ORDER BY id")).toEqual(tags);
+        expect(await store.getCol("SELECT value FROM monitor_tag ORDER BY id")).toEqual([...tags]);
         expect(updates(adminTab, "updateMonitorIntoList")).toHaveLength(1);
         expect(updates(otherTab, "updateMonitorIntoList")).toEqual([]);
     });
@@ -262,6 +262,7 @@ describe.each(interruptions)("after %s", (_name, interrupt) => {
                 otherTab.received.length = 0;
                 return reply;
             };
+            // A pause or delete is interrupted only after its write. `maintenance-transaction.test.ts` covers the time before.
             const hook = event === "resumeMaintenance" ? beforeTransaction(action) : afterWrite("getAll", action);
             const reply = await client.request(event, maintenanceID);
             expect(hook).toHaveBeenCalled();
@@ -281,6 +282,32 @@ test("an edit of a missing monitor gets the same answer as one of another accoun
         });
     }
     expect(started).toEqual([]);
+});
+
+test.each(["editMonitorTag", "deleteMonitorTag"])("%s refuses a tag that the monitor does not have", async (event) => {
+    const { store } = handlers;
+    await store.exec("INSERT INTO tag (id, name, color) VALUES (1, 'tag', '#000000')");
+    for (const tag of [1, 999]) {
+        const reply = await client.request(event, tag, adminMonitor, "value");
+        expect(reply).toEqual({ ok: false, msg: "The monitor does not have this tag." });
+    }
+    // The account that asked still shows the tag, so its list is corrected.
+    expect(updates(adminTab, "updateMonitorIntoList")).toHaveLength(2);
+    expect(updates(otherTab, "updateMonitorIntoList")).toEqual([]);
+});
+
+test("a tag without a value can be removed from a monitor", async () => {
+    const { store } = handlers;
+    await store.exec("INSERT INTO tag (id, name, color) VALUES (1, 'tag', '#000000')");
+    await store.exec("INSERT INTO monitor_tag (tag_id, monitor_id, value) VALUES (1, ?, NULL)", [adminMonitor]);
+    expect(await client.request("deleteMonitorTag", 1, adminMonitor, null)).toMatchObject({ ok: true });
+    expect(await store.getAll("SELECT * FROM monitor_tag")).toEqual([]);
+});
+
+test("deleteTag refuses a tag that does not exist", async () => {
+    await handlers.store.exec("INSERT INTO tag (id, name, color) VALUES (1, 'tag', '#000000')");
+    expect(await client.request("deleteTag", 1)).toMatchObject({ ok: true });
+    expect(await client.request("deleteTag", 1)).toEqual({ ok: false, msg: "tagNotFound", msgi18n: true });
 });
 
 test("a monitor of another account is not deleted, and the reply says so", async () => {

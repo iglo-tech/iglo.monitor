@@ -1,9 +1,20 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { addTag, formTags } from "../tag-helpers";
 import { createManualMonitor, login, restoreSqliteSnapshot } from "../util-test";
+
+interface MonitorTag {
+    tag_id: number;
+    monitor_id: number;
+    name: string;
+    color: string;
+    value: string;
+}
 
 interface Item {
     id?: number;
+    color?: string;
+    tags?: Array<MonitorTag>;
     name?: string;
     type?: string;
     url?: string;
@@ -17,9 +28,10 @@ interface Item {
     createdDate?: string;
 }
 
-/** A reply with one monitor, or a list by ID. */
+/** A reply with one monitor or the tags, or a list by ID. */
 interface Payload {
     monitor?: Item;
+    tags?: Array<Item>;
     [id: number]: Item;
 }
 
@@ -219,5 +231,131 @@ test.describe("Refused changes", () => {
         await expect(page.getByText("Gone monitor")).toHaveCount(0);
         await expect(page.getByTestId("monitor-list").getByText("kept")).toBeVisible();
         expect(errors).toEqual([]);
+    });
+
+    test("a remote browser is not used after the monitor was saved with another type", async ({ page }) => {
+        await changeLoadedMonitor(page, { type: "real-browser", url: "http://127.0.0.1:9/" });
+        await createManualMonitor(page, "changed type");
+        const id = new URL(page.url()).pathname.split("/").pop();
+        await page.goto(`./edit/${id}`);
+        const toggle = page.getByLabel("Use a Remote Browser");
+        await toggle.check();
+        await addRemoteBrowser(page);
+        await page.getByTestId("monitor-type-select").selectOption("manual");
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText("Saved.")).toBeVisible();
+        await expect(page.getByTestId("save-button")).toBeEnabled();
+
+        await page.getByTestId("monitor-type-select").selectOption("real-browser");
+        await expect(toggle).not.toBeChecked();
+    });
+
+    test("a monitor with a hidden missing Docker host can be dragged into a group", async ({ page }) => {
+        await createManualMonitor(page, "dragged");
+        const id = Number(new URL(page.url()).pathname.split("/").pop());
+        await page.goto("./add");
+        await page.getByTestId("monitor-type-select").selectOption("group");
+        await page.getByTestId("friendly-name-input").fill("target group");
+        await page.getByTestId("save-button").click();
+        await page.waitForURL("/dashboard/*");
+        await changeServerFrames(page, (frame) => {
+            if (frame.event === "monitorList") {
+                frame.args[0][id].docker_host = missing;
+            }
+        });
+        await page.goto("./dashboard");
+        const list = page.getByTestId("monitor-list");
+        await list.getByText("dragged").dragTo(list.getByText("target group"));
+        await expect(page.getByText("Saved.")).toBeVisible();
+        await expect(page.getByText("docker host not found")).toHaveCount(0);
+    });
+
+    test("Clear All Events reports the monitors that could not be cleared", async ({ page }) => {
+        await createManualMonitor(page, "kept");
+        await changeServerFrames(page, (frame) => {
+            if (frame.event === "monitorList") {
+                const [list] = frame.args;
+                const [kept] = Object.values(list);
+                list[missing] = { ...kept, id: missing, name: "Gone monitor" };
+            }
+        });
+        await page.goto("./dashboard");
+        await expect(page.getByTestId("monitor-list").getByText("Gone monitor")).toBeVisible();
+        await page.getByRole("button", { name: "Clear All Events" }).click();
+        await page.locator(".modal.show").getByRole("button", { name: "Yes" }).click();
+        await expect(page.getByText("Could not clear 1/2 events")).toBeVisible();
+        await expect(page.getByText("Events cleared successfully.")).toHaveCount(0);
+    });
+
+    for (const place of ["list", "dialog"]) {
+        test(`deleting a tag that is gone in the ${place} shows the refusal and corrects the list`, async ({
+            page,
+        }) => {
+            let refused = false;
+            await changeServerFrames(page, (frame, requests) => {
+                const request = frame.type === "reply" && requests.get(frame.id ?? "");
+                if (request === "deleteTag") {
+                    refused = true;
+                } else if (request === "getTags" && !refused) {
+                    frame.args[0].tags!.push({ id: missing, name: "Gone tag", color: "#4B5563" });
+                }
+            });
+            await page.goto("./settings/tags");
+            const row = page.locator(".tags-list-row", { hasText: "Gone tag" });
+            if (place === "list") {
+                await row.getByRole("button").click();
+            } else {
+                await row.click();
+                await page.locator(".modal.show").getByRole("button", { name: "Delete" }).click();
+            }
+            await page.locator(".modal.show").getByRole("button", { name: "Yes" }).click();
+            await expect(page.getByText("Tag not found.")).toBeVisible();
+            await expect(row).toHaveCount(0);
+        });
+    }
+
+    test("removing a tag that the monitor no longer has is refused only once", async ({ page }) => {
+        await createManualMonitor(page, "tagged");
+        const id = Number(new URL(page.url()).pathname.split("/").pop());
+        const gone = { tag_id: missing, monitor_id: id, name: "Gone tag", color: "#4B5563", value: "" };
+        await changeLoadedMonitor(page, { tags: [gone] });
+        await page.goto(`./edit/${id}`);
+        await expect(formTags(page)).toHaveText(["Gone tag"]);
+        await formTags(page).locator(".btn-remove").click();
+        const refusal = page.getByText("The monitor does not have this tag.");
+        await page.getByTestId("save-button").click();
+        await expect(refusal).toBeVisible();
+        await expect(page.getByTestId("save-button")).toBeEnabled();
+        await refusal.click();
+        await expect(refusal).toHaveCount(0);
+        await page.getByText("Saved.").click();
+        await expect(page.getByText("Saved.")).toHaveCount(0);
+
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText("Saved.")).toBeVisible();
+        await expect(refusal).toHaveCount(0);
+    });
+
+    test("the tag dialog removes only its own tag from a monitor", async ({ page }) => {
+        await page.goto("./add");
+        await page.getByTestId("monitor-type-select").selectOption("manual");
+        await page.getByTestId("friendly-name-input").fill("two tags");
+        await addTag(page, "first");
+        await addTag(page, "second");
+        await page.getByTestId("save-button").click();
+        await page.waitForURL("/dashboard/*");
+        const id = new URL(page.url()).pathname.split("/").pop();
+
+        await page.goto("./settings/tags");
+        await page.locator(".tags-list-row", { hasText: "first" }).click();
+        const modal = page.locator(".modal.show");
+        await modal.locator(".btn-rm-monitor").click();
+        await modal.getByRole("button", { name: "Save" }).click();
+        await expect(page.getByText("Saved.")).toBeVisible();
+        await expect(modal).toBeHidden();
+        await expect(page.getByText("The monitor does not have this tag.")).toHaveCount(0);
+
+        await page.goto(`./edit/${id}`);
+        await expect(formTags(page)).toHaveText(["second"]);
     });
 });

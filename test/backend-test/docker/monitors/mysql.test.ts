@@ -12,7 +12,7 @@ setDefaultTimeout(120_000);
 async function createAndStartMySQLContainer() {
     const container = await new MySqlContainer("mysql:8.0").withStartupTimeout(120000).start();
 
-    const connectionString = `mysql://${container.getUsername()}:${container.getUserPassword()}@${container.getHost()}:${container.getPort()}/${container.getDatabase()}`;
+    const connectionString = `mysql://${container.getUsername()}:${container.getUserPassword()}@${container.getHost()}:${container.getPort()}/${container.getDatabase()}?allowPublicKeyRetrieval=true`;
 
     return {
         container,

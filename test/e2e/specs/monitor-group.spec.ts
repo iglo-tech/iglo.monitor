@@ -6,6 +6,7 @@ import path from "node:path";
 
 import { login, restoreSqliteSnapshot } from "../util-test";
 import { dataDir } from "../../../config/playwright.config";
+import { addTag, formTags } from "../tag-helpers";
 
 const groupName = "Production";
 
@@ -370,21 +371,6 @@ function storedTags(): Array<string> {
     expect(result.status, result.stderr).toBe(0);
     const entries: Array<string> = JSON.parse(result.stdout);
     return entries;
-}
-
-function formTags(page: Page) {
-    // The list above the button. The hidden dialog keeps its own copy of the staged tags.
-    return page.getByTestId("add-tag-button").locator("xpath=../preceding-sibling::div[1]").locator(".tag-wrapper");
-}
-
-async function addTag(page: Page, name: string) {
-    await page.getByTestId("add-tag-button").click();
-    await page.getByTestId("tag-name-input").fill(name);
-    const color = page.locator(".multiselect", { has: page.getByPlaceholder("color") });
-    await color.click();
-    await color.getByRole("option").first().click();
-    await page.getByTestId("add-tags-final-button").click();
-    await expect(page.getByTestId("tag-name-input")).toBeHidden();
 }
 
 async function replaceTagOfNewMonitor(page: Page) {

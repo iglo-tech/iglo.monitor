@@ -10,6 +10,15 @@ import { defaultStringOperators } from "@/server/monitor-conditions/operators";
 import { ConditionExpressionGroup } from "@/server/monitor-conditions/expression";
 import { evaluateExpressionGroup } from "@/server/monitor-conditions/evaluator";
 
+const fullLoginNeedsTls =
+    "The server asks for a full login, which needs TLS or the public key of the server. " +
+    "This can start after a restart of the MySQL server. A wrong password also leads here. " +
+    "The safe way is TLS with a verified certificate. For the connection string, see " +
+    "https://github.com/iglo-tech/iglo.monitor/blob/main/docs/operations.md#mysql-logins";
+
+// These errors of the MySQL client name the option and the type of its value, never the value.
+const refusedOption = /^(?:The `(?:allowPublicKeyRetrieval|enableCleartextPlugin)` option|maxAllowedPacket) must be a /;
+
 const addressOptions = ["user", "password", "host", "port", "database"];
 
 /**
@@ -104,6 +113,12 @@ class MysqlMonitorType extends MonitorType {
             if (error.message.includes("did not meet the specified conditions")) {
                 throw error;
             }
+            if (error.code === "PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED") {
+                throw new CheckError(`Database connection/query failed: ${fullLoginNeedsTls}`);
+            }
+            if (error instanceof TypeError && refusedOption.test(error.message)) {
+                throw new CheckError(`Database connection/query failed: ${error.message}`);
+            }
             const reason = describeConnectionError(error, secretsOfMonitor(monitor));
             throw new CheckError(`Database connection/query failed: ${reason}`);
         }
@@ -131,6 +146,11 @@ class MysqlMonitorType extends MonitorType {
             });
 
             connection.query({ sql: query, timeout }, (err, res) => {
+                // On a closed connection, end() emits another error, which would hide this one.
+                if (err) {
+                    reject(err);
+                }
+
                 if (err?.code === "PROTOCOL_SEQUENCE_TIMEOUT") {
                     connection.destroy();
                 } else {
@@ -142,7 +162,6 @@ class MysqlMonitorType extends MonitorType {
                 }
 
                 if (err) {
-                    reject(err);
                     return;
                 }
 
@@ -177,6 +196,11 @@ class MysqlMonitorType extends MonitorType {
             });
 
             connection.query({ sql: query, timeout }, (err, res) => {
+                // On a closed connection, end() emits another error, which would hide this one.
+                if (err) {
+                    reject(err);
+                }
+
                 if (err?.code === "PROTOCOL_SEQUENCE_TIMEOUT") {
                     connection.destroy();
                 } else {
@@ -188,7 +212,6 @@ class MysqlMonitorType extends MonitorType {
                 }
 
                 if (err) {
-                    reject(err);
                     return;
                 }
 

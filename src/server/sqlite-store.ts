@@ -86,6 +86,16 @@ function isMissingTableError(error: unknown) {
 const TRANSACTION_CONTROL =
     /^(?:[\s;]|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*(?:BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
 
+/**
+ * SQLite itself can end a transaction, for example when the disk is full. Later statements would then be stored one by
+ * one. Not every such end reaches the caller as an error, so the connection is asked.
+ */
+function assertInTransaction(db: SQLiteDatabase) {
+    if (!db.inTransaction) {
+        throw new Error("SQLite has already ended this transaction");
+    }
+}
+
 class SQLiteStore {
     #db: SQLiteDatabase | null = null;
     #databaseFactory: DatabaseFactory;
@@ -497,7 +507,28 @@ class SQLiteStore {
             if (finished) {
                 throw new Error("Transaction has finished");
             }
-            return this.#runDatabaseOperation(owner, operation);
+            return this.#runDatabaseOperation(owner, () => {
+                assertInTransaction(this.#database());
+                return operation();
+            });
+        };
+        const release = () => {
+            this.#transactionOwner = null;
+            this.#drainTransactionQueue();
+        };
+        const rollback = (db: SQLiteDatabase, commitFailure: { cause: unknown } | null) => {
+            if (!db.inTransaction) {
+                return;
+            }
+            try {
+                db.run("ROLLBACK");
+            } catch (rollbackError) {
+                const error = commitFailure
+                    ? new AggregateError([commitFailure.cause, rollbackError], "SQLite COMMIT and ROLLBACK failed")
+                    : rollbackError;
+                this.#quarantine(error);
+                throw error;
+            }
         };
         const finish = async (command: "COMMIT" | "ROLLBACK") => {
             if (finished) {
@@ -506,35 +537,20 @@ class SQLiteStore {
             if (owner !== this.#transactionOwner) {
                 throw new Error("Transaction has finished");
             }
-            const release = () => {
-                if (owner === this.#transactionOwner) {
-                    this.#transactionOwner = null;
-                    this.#drainTransactionQueue();
-                }
-            };
+            const db = this.#database();
+            finished = true;
+            if (command === "ROLLBACK") {
+                rollback(db, null);
+                release();
+                return;
+            }
             try {
-                this.#database().run(command);
-                finished = true;
-            } catch (primaryError) {
-                if (command === "COMMIT") {
-                    try {
-                        this.#database().run("ROLLBACK");
-                        finished = true;
-                    } catch (rollbackError) {
-                        finished = true;
-                        const error = new AggregateError(
-                            [primaryError, rollbackError],
-                            "SQLite COMMIT and ROLLBACK failed"
-                        );
-                        this.#quarantine(error);
-                        throw error;
-                    }
-                    release();
-                } else {
-                    finished = true;
-                    this.#quarantine(primaryError);
-                }
-                throw primaryError;
+                assertInTransaction(db);
+                db.run("COMMIT");
+            } catch (error) {
+                rollback(db, { cause: error });
+                release();
+                throw error;
             }
             release();
         };
@@ -576,12 +592,11 @@ class SQLiteStore {
         // outer one would vanish with the savepoint, and one through a finished one would escape its rollback.
         let active = 0;
         let started = 0;
-        // SQLite itself can end a transaction, for example when the disk is full. Later statements would then be
-        // stored one by one, so nothing may run after that.
         const run = <Value>(operation: () => Value, required = false) => {
             if (broken) {
                 throw broken.cause;
             }
+            assertInTransaction(db);
             try {
                 return operation();
             } catch (error) {
@@ -621,7 +636,8 @@ class SQLiteStore {
                         return outcome.result;
                     } finally {
                         active = id;
-                        if (!broken) {
+                        // Without a transaction there is no savepoint to undo, and an error here would hide the first.
+                        if (!broken && db.inTransaction) {
                             if (!commit) {
                                 control(`ROLLBACK TO ${savepoint}`);
                             }

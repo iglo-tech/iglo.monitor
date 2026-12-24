@@ -250,21 +250,57 @@ describe("a running maintenance", () => {
         await client.request("deleteMaintenance", id);
     });
 
-    test("a push during maintenance is stored as maintenance, whatever status it reports", async () => {
+    test("a push during maintenance is stored as maintenance, whatever it reports, and alerts nobody", async () => {
+        const hook = { name: "Hook", type: "webhook", webhookURL: "https://hook.test/", webhookContentType: "json" };
+        const notification = record(await client.request("addNotification", hook, null));
+        server.outbound.respond = () => new Response("ok");
         const monitor = record(
-            await client.request("add", monitorPayload({ type: "push", pushToken: "paused", interval: 3600 }))
+            await client.request(
+                "add",
+                monitorPayload({
+                    type: "push",
+                    pushToken: "paused",
+                    interval: 3600,
+                    notificationIDList: { [number(notification.id)]: true },
+                })
+            )
         );
-        const id = await add({ title: "Push" }, [{ id: number(monitor.monitorID) }]);
-        expect(await (await fetch(`${server.url}/api/push/paused?status=down&msg=hello`)).json()).toEqual({ ok: true });
-        expect(server.row("SELECT status, msg FROM heartbeat WHERE monitor_id = ?", number(monitor.monitorID))).toEqual(
-            {
-                status: 3,
-                // Bug #246: the fix makes this "Monitor under maintenance".
-                msg: "hello",
-            }
-        );
+        const pushID = number(monitor.monitorID);
+        const push = async (query: string) => {
+            const mark = client.mark();
+            const response = await fetch(`${server.url}/api/push/paused?${query}`);
+            expect(await response.json()).toEqual({ ok: true });
+            const [beat] = await client.next(mark, "heartbeat", ([sent]) => record(sent).monitorID === pushID);
+            const { status, msg, ping, important } = record(beat);
+            return { status, msg, ping, important };
+        };
+        const inMaintenance = { status: 3, msg: "Monitor under maintenance", ping: null };
+        server.outbound.requests.length = 0;
+
+        expect(await push("status=up&msg=fine&ping=5")).toEqual({ status: 1, msg: "fine", ping: 5, important: true });
+        const id = await add({ title: "Push" }, [{ id: pushID }]);
+        expect(await push("status=down&msg=hello")).toEqual({ ...inMaintenance, important: true });
+        expect(await push("status=up&msg=hello&ping=7")).toEqual({ ...inMaintenance, ping: 7, important: false });
+        expect(await push("")).toEqual({ ...inMaintenance, important: false });
+        expect(server.outbound.requests).toEqual([]);
         await client.request("deleteMaintenance", id);
-        await client.request("deleteMonitor", monitor.monitorID);
+        expect(await push("status=down&msg=broken")).toEqual({ status: 0, msg: "broken", ping: null, important: true });
+        expect(server.outbound.requests.map(({ body }) => record(record(JSON.parse(body)).heartbeat).msg)).toEqual([
+            "broken",
+        ]);
+
+        expect(server.query("SELECT status, msg FROM heartbeat WHERE monitor_id = ? ORDER BY id", pushID)).toEqual([
+            { status: 1, msg: "fine" },
+            ...[1, 2, 3].map(() => ({ status: 3, msg: "Monitor under maintenance" })),
+            { status: 0, msg: "broken" },
+        ]);
+        const page = record(await client.request("monitorImportantHeartbeatListPaged", pushID, 0, 25));
+        expect(page.data).toMatchObject([
+            { status: 0, msg: "broken" },
+            { status: 3, msg: "Monitor under maintenance" },
+            { status: 1, msg: "fine" },
+        ]);
+        await client.request("deleteMonitor", pushID);
     });
 
     test("cron windows open and close on their own on a running server", async () => {

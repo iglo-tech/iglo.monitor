@@ -82,7 +82,7 @@ test("an event about a row of another account changes nothing and tells its owne
         ["monitorImportantHeartbeatListCount", { ok: true, count: 0 }],
         ["monitorImportantHeartbeatListPaged", { ok: true, data: [] }],
         ["monitorImportantHeartbeatListPaged", { ok: true, data: [] }, [null, 0, 10]],
-        ["clearEvents", { ok: true }],
+        ["clearEvents", notOwner],
         ["clearStatistics", { ok: true }],
         ["deleteMonitor", notOwner],
         ["deleteMonitor", notOwner, [1, true]],

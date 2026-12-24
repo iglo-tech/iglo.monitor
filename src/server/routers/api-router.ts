@@ -10,7 +10,7 @@ import { decodePathParam, jsonResponse } from "@/server/bun-response";
 
 async function pushResponse(url, pushToken, server, store, heartbeatData, settings, disableFrameSameOrigin) {
     try {
-        let msg = url.searchParams.get("msg") || "OK";
+        const msg = url.searchParams.get("msg") || "OK";
         const pingParam = url.searchParams.get("ping");
         let ping = pingParam === null || pingParam === "" ? null : Number.parseFloat(pingParam);
         let statusString = url.searchParams.get("status") || "up";
@@ -55,7 +55,7 @@ async function pushResponse(url, pushToken, server, store, heartbeatData, settin
             }
 
             if (await Monitor.isUnderMaintenance(store, monitor.id, server)) {
-                msg = "Monitor under maintenance";
+                model.msg = "Monitor under maintenance";
                 model.status = MAINTENANCE;
             } else {
                 determineStatus(statusFromParam, previousHeartbeat, monitor.maxretries, monitor.isUpsideDown(), model);

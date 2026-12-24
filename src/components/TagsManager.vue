@@ -374,6 +374,19 @@ export default {
             };
         },
     },
+    watch: {
+        /**
+         * A tag that the monitor no longer has cannot be removed, so a new try would only fail again.
+         * @this {{ deleteTags: Array<{ tag_id: number, value: string }> }}
+         * @param {Array<{ tag_id: number, value: string }>} tags Tags that the monitor has now
+         * @returns {void}
+         */
+        preSelectedTags(tags) {
+            this.deleteTags = this.deleteTags.filter((deleted) =>
+                tags.some((tag) => tag.tag_id === deleted.tag_id && tag.value === deleted.value)
+            );
+        },
+    },
     mounted() {
         this.modal = createModalPreservingFocus(this.$refs.modal);
         this.getExistingTags();

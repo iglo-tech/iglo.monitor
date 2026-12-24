@@ -120,6 +120,7 @@ import Status from "@/components/Status.vue";
 import Datetime from "@/components/Datetime.vue";
 import Pagination from "v-pagination-3";
 import Confirm from "@/components/Confirm.vue";
+import { i18n } from "@/i18n";
 
 export default {
     components: {
@@ -271,10 +272,9 @@ export default {
         clearAllEventsDialog() {
             this.$refs.confirmClearEvents.show();
         },
-        clearAllEvents() {
+        async clearAllEvents() {
             this.clearingAllEvents = true;
             const monitorIDs = Object.keys(this.appStore.monitorList);
-            let failed = 0;
             const total = monitorIDs.length;
 
             if (total === 0) {
@@ -283,21 +283,23 @@ export default {
                 return;
             }
 
-            monitorIDs.forEach((monitorID) => {
-                this.appStore.getSocket().emit("clearEvents", monitorID, (res) => {
-                    if (!res || !res.ok) {
-                        failed++;
-                    }
-                });
-            });
+            const results = await Promise.all(
+                monitorIDs.map(
+                    (monitorID) =>
+                        new Promise((resolve) => {
+                            this.appStore.getSocket().emit("clearEvents", monitorID, resolve);
+                        })
+                )
+            );
+            const failed = results.filter((res) => !res?.ok).length;
             this.clearingAllEvents = false;
             this.page = 1;
             this.getImportantHeartbeatListLength();
             if (failed === 0) {
-                this.appStore.toastSuccess(this.$t("Events cleared successfully"));
+                this.appStore.toastSuccess(i18n.global.t("Events cleared successfully"));
             } else {
                 this.appStore.toastError(
-                    this.$t("Could not clear events", {
+                    i18n.global.t("Could not clear events", {
                         failed,
                         total,
                     })
