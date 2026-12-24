@@ -122,7 +122,6 @@ src/db/schema/column-metadata.ts	0	nocheck
 src/db/schema/expected-schema.ts	0	nocheck
 src/db/schema/gamedig-v4-to-v5-map.ts	0	nocheck
 src/db/schema/sql-utils.ts	0	nocheck
-src/db/schema/upgrades/001-upstream-baseline.ts	5
 src/i18n.ts	0	nocheck
 src/layouts/Layout.vue	50
 src/main.ts	0	nocheck

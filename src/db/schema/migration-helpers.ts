@@ -1,37 +1,40 @@
-import type { Database } from "bun:sqlite";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { validateColumnTypeFragment } from "@/db/schema/column-metadata";
+import { Sqlite } from "@/server/services/sqlite";
 
-type SqliteDatabase = Pick<Database, "query" | "run">;
+const Named = Schema.Struct({ name: Schema.String });
 
-export function columnExists(db: SqliteDatabase, table: string, column: string) {
-    return (db.query(`PRAGMA table_info("${table}")`).all() as Array<{ name: string }>).some(
-        (row) => row.name === column
-    );
-}
+const hasObject = Effect.fnUntraced(function* (type: "table" | "index", name: string) {
+    const sqlite = yield* Sqlite;
+    const found = yield* sqlite.getAll(Named, "SELECT name FROM sqlite_master WHERE type = ? AND name = ?", [
+        type,
+        name,
+    ]);
+    return found.length > 0;
+});
 
-export function addColumnIfMissing(db: SqliteDatabase, table: string, column: string, type: string) {
-    if (!columnExists(db, table, column)) {
-        validateColumnTypeFragment(type);
-        db.run(`ALTER TABLE "${table}" ADD COLUMN "${column}" ${type}`);
-        return true;
+export const hasTable = (table: string) => hasObject("table", table);
+
+export const hasColumn = Effect.fnUntraced(function* (table: string, column: string) {
+    const sqlite = yield* Sqlite;
+    const columns = yield* sqlite.getAll(Named, `PRAGMA table_info("${table}")`);
+    return columns.some(({ name }) => name === column);
+});
+
+export const addColumnIfMissing = Effect.fnUntraced(function* (table: string, column: string, type: string) {
+    if (yield* hasColumn(table, column)) {
+        return;
     }
-    return false;
-}
+    validateColumnTypeFragment(type);
+    const sqlite = yield* Sqlite;
+    yield* sqlite.exec(`ALTER TABLE "${table}" ADD COLUMN "${column}" ${type}`);
+});
 
-export function tableExists(db: SqliteDatabase, table: string) {
-    const row = db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
-    return !!row;
-}
-
-export function indexExists(db: SqliteDatabase, indexName: string) {
-    const row = db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?").get(indexName);
-    return !!row;
-}
-
-export function createIndexIfMissing(db: SqliteDatabase, sql: string, indexName: string) {
-    if (!indexExists(db, indexName)) {
-        db.run(sql);
-        return true;
+export const createIndexIfMissing = Effect.fnUntraced(function* (sql: string, indexName: string) {
+    if (yield* hasObject("index", indexName)) {
+        return;
     }
-    return false;
-}
+    const sqlite = yield* Sqlite;
+    yield* sqlite.exec(sql);
+});

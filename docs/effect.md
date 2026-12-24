@@ -45,7 +45,8 @@ Importing `{ Effect } from "effect"` loads every module, which costs memory and 
 - **Promise code calling Effect:** pass it the `AppRuntime` and call
   `runtime.runPromise(DataRetention.use((retention) => retention.clearOldData))`. Do this only at the edge that is not
   rewritten yet. `Effect.runPromise`, `runSync` and `runFork` appear only in tests,
-  except for the transaction in `services/sqlite.ts`.
+  except for the transaction in `services/sqlite.ts` and the upgrades that `SQLiteStore.connect` runs until #110 opens
+  the connection in a layer.
 - **Effect calling Promise code:** wrap the old instance in a service with a `layerFrom...` constructor that turns
   rejections into a tagged error, as [`services/sqlite.ts`](../src/server/services/sqlite.ts) does. Expose only the
   methods you need. The rewrite of that module replaces the layer; its users do not change.
@@ -136,6 +137,8 @@ const rename = Effect.fn("Things.rename")(function* (id: number, name: string) {
   Read files, hash passwords, call the network and read other databases before it, and notify others after it. An effect
   that waits dies at once with a clear message, and its writes are undone. It can therefore never wait for itself. What it
   had already started outside the database, such as a request, is not undone.
+- **One statement after another.** Do not fork inside and do not use `concurrency`. If fibers of one transaction take
+  turns, it fails and is undone, with a message about waiting or about another transaction that names the wrong cause.
 - **It takes the write lock at its start** (`BEGIN IMMEDIATE`). If another program holds the lock, the transaction waits
   for up to 5 s and is then refused before the effect runs. Reads alone need no transaction.
 - **One database.** Calling the service of another database inside dies before that call starts.

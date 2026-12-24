@@ -25,10 +25,12 @@ class DatabaseMaintenanceCoordinator {
      */
     async runUnlessAborted<T>(signal: AbortSignal, operation: () => Promise<T> | T): Promise<T | null> {
         const { promise: aborted, resolve } = Promise.withResolvers<void>();
-        signal.addEventListener("abort", () => resolve(), { once: true });
+        const abort = () => resolve();
+        signal.addEventListener("abort", abort);
         while (this.gate && !signal.aborted) {
             await Promise.race([this.gate, aborted]);
         }
+        signal.removeEventListener("abort", abort);
         return signal.aborted ? null : this.run(operation);
     }
 

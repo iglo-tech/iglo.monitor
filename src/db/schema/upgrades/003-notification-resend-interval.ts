@@ -1,4 +1,8 @@
-import type { SchemaMigration, SQLiteTransaction } from "@/server/db-migrations";
+import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
+import { addColumnIfMissing, hasColumn, hasTable } from "@/db/schema/migration-helpers";
+import { Sqlite } from "@/server/services/sqlite";
 
 const DEFAULT_LEGACY_INTERVAL_SECONDS = 60;
 
@@ -7,18 +11,16 @@ function legacyInterval(value: unknown) {
     return Number.isSafeInteger(interval) && interval >= 0 ? interval : 0;
 }
 
-function parseConfig(value: unknown): Record<string, unknown> | null {
-    if (typeof value !== "string") {
-        return null;
-    }
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
-    try {
-        const config = JSON.parse(value);
-        return config && typeof config === "object" && !Array.isArray(config) ? config : null;
-    } catch {
-        return null;
-    }
-}
+// The columns of an imported database can hold anything, and one bad row must not stop the upgrade.
+const Relation = Schema.Struct({
+    notification_id: Schema.Unknown,
+    interval: Schema.Unknown,
+    resend_interval: Schema.Unknown,
+});
+const NotificationRow = Schema.Struct({ id: Schema.Unknown, config: Schema.Unknown });
+const HeartbeatRow = Schema.Struct({ monitor_id: Schema.Unknown, last_notification_at: Schema.Unknown });
 
 function legacyResendIntervalMinutes(resendInterval: unknown, monitorInterval: unknown) {
     const legacyChecks = legacyInterval(resendInterval);
@@ -33,79 +35,71 @@ function legacyResendIntervalMinutes(resendInterval: unknown, monitorInterval: u
     return Math.min(Number.MAX_SAFE_INTEGER, Math.max(1, convertedMinutes));
 }
 
-async function hasColumn(store: SQLiteTransaction, table: string, column: string) {
-    const columns = await store.getAll(`PRAGMA table_info("${table}")`);
-    return columns.some((row) => (row as { name?: unknown }).name === column);
-}
-
-export async function upgrade003NotificationResendIntervalSchema(migration: SchemaMigration) {
-    if (!migration.hasTable("monitor_notification")) {
+export const upgrade003NotificationResendIntervalSchema = Effect.gen(function* () {
+    if (!(yield* hasTable("monitor_notification"))) {
         return;
     }
 
-    migration.addColumnIfMissing("monitor_notification", "last_notification_at", "DATETIME");
-    migration.addColumnIfMissing("monitor_notification", "last_notification_attempt_at", "DATETIME");
-}
+    yield* addColumnIfMissing("monitor_notification", "last_notification_at", "DATETIME");
+    yield* addColumnIfMissing("monitor_notification", "last_notification_attempt_at", "DATETIME");
+});
 
-async function migrateNotificationResendIntervals(store: SQLiteTransaction) {
+const migrateNotificationResendIntervals = Effect.gen(function* () {
     if (
-        !(await store.hasTable("monitor")) ||
-        !(await store.hasTable("monitor_notification")) ||
-        !(await store.hasTable("notification")) ||
-        !(await hasColumn(store, "monitor", "resend_interval"))
+        !(yield* hasTable("monitor")) ||
+        !(yield* hasTable("monitor_notification")) ||
+        !(yield* hasTable("notification")) ||
+        !(yield* hasColumn("monitor", "resend_interval"))
     ) {
         return;
     }
 
-    const legacyIntervals = new Map<number, number>();
-    const disabledNotificationIDs = new Set<number>();
-    const relations = await store.getAll(
+    const sqlite = yield* Sqlite;
+    const relations = yield* sqlite.getAll(
+        Relation,
         `SELECT monitor_notification.notification_id, monitor.interval, monitor.resend_interval
          FROM monitor_notification
          JOIN monitor ON monitor.id = monitor_notification.monitor_id`
     );
 
+    // The longest interval of the linked monitors counts, unless one of them had repeats turned off.
+    const intervals = new Map<unknown, number>();
     for (const relation of relations) {
-        const row = relation as { notification_id: number; interval: number; resend_interval: number };
-        const interval = legacyResendIntervalMinutes(row.resend_interval, row.interval);
-        if (interval === 0) {
-            disabledNotificationIDs.add(row.notification_id);
-            continue;
-        }
-
-        if (disabledNotificationIDs.has(row.notification_id)) {
-            continue;
-        }
-
-        if (interval > (legacyIntervals.get(row.notification_id) ?? 0)) {
-            legacyIntervals.set(row.notification_id, interval);
-        }
+        const interval = legacyResendIntervalMinutes(relation.resend_interval, relation.interval);
+        const known = intervals.get(relation.notification_id);
+        intervals.set(
+            relation.notification_id,
+            interval === 0 || known === 0 ? 0 : Math.max(interval, known ?? interval)
+        );
     }
 
-    const notifications = await store.getAll("SELECT id, config FROM notification");
+    const notifications = yield* sqlite.getAll(NotificationRow, "SELECT id, config FROM notification");
     for (const notification of notifications) {
-        const row = notification as { id: number; config: string | null };
-        const interval = disabledNotificationIDs.has(row.id) ? 0 : (legacyIntervals.get(row.id) ?? 0);
-        if (interval === 0) {
+        const resendInterval = intervals.get(notification.id) ?? 0;
+        if (resendInterval === 0) {
             continue;
         }
 
-        const config = parseConfig(row.config);
-        if (!config || config.resendInterval !== undefined || config.resend_interval !== undefined) {
+        const config = yield* Effect.orElseSucceed(decodeJson(notification.config), () => null);
+        if (!Predicate.isObject(config) || "resendInterval" in config || "resend_interval" in config) {
             continue;
         }
 
-        config.resendInterval = interval;
-        await store.exec("UPDATE notification SET config = ? WHERE id = ?", [JSON.stringify(config), row.id]);
+        yield* sqlite.exec("UPDATE notification SET config = ? WHERE id = ?", [
+            JSON.stringify({ ...config, resendInterval }),
+            notification.id,
+        ]);
     }
-}
+});
 
-async function migrateNotificationResendState(store: SQLiteTransaction) {
-    if (!(await store.hasTable("heartbeat")) || !(await store.hasTable("monitor_notification"))) {
+const migrateNotificationResendState = Effect.gen(function* () {
+    if (!(yield* hasTable("heartbeat")) || !(yield* hasTable("monitor_notification"))) {
         return;
     }
 
-    const heartbeats = await store.getAll(
+    const sqlite = yield* Sqlite;
+    const heartbeats = yield* sqlite.getAll(
+        HeartbeatRow,
         `SELECT monitor_id, MAX(time) AS last_notification_at
          FROM heartbeat
          WHERE (important = 1 AND status IN (0, 1))
@@ -113,36 +107,36 @@ async function migrateNotificationResendState(store: SQLiteTransaction) {
          GROUP BY monitor_id`
     );
 
-    for (const heartbeat of heartbeats) {
-        const row = heartbeat as { monitor_id: number; last_notification_at: string };
-        if (!row.last_notification_at) {
+    for (const { monitor_id: monitorID, last_notification_at: time } of heartbeats) {
+        if (!time) {
             continue;
         }
 
-        await store.exec(
+        yield* sqlite.exec(
             `UPDATE monitor_notification
              SET last_notification_at = COALESCE(last_notification_at, ?),
                  last_notification_attempt_at = COALESCE(last_notification_attempt_at, ?)
              WHERE monitor_id = ?`,
-            [row.last_notification_at, row.last_notification_at, row.monitor_id]
+            [time, time, monitorID]
         );
     }
-}
+});
 
-async function removeLegacyMonitorResendState(store: SQLiteTransaction) {
-    if (!(await store.hasTable("monitor"))) {
+const removeLegacyMonitorResendState = Effect.gen(function* () {
+    if (!(yield* hasTable("monitor"))) {
         return;
     }
 
+    const sqlite = yield* Sqlite;
     for (const column of ["resend_interval", "last_notification_at", "last_notification_attempt_at"]) {
-        if (await hasColumn(store, "monitor", column)) {
-            await store.exec(`ALTER TABLE "monitor" DROP COLUMN "${column}"`);
+        if (yield* hasColumn("monitor", column)) {
+            yield* sqlite.exec(`ALTER TABLE "monitor" DROP COLUMN "${column}"`);
         }
     }
-}
+});
 
-export async function upgrade003NotificationResendIntervalData(store: SQLiteTransaction) {
-    await migrateNotificationResendIntervals(store);
-    await migrateNotificationResendState(store);
-    await removeLegacyMonitorResendState(store);
-}
+export const upgrade003NotificationResendIntervalData = Effect.gen(function* () {
+    yield* migrateNotificationResendIntervals;
+    yield* migrateNotificationResendState;
+    yield* removeLegacyMonitorResendState;
+});

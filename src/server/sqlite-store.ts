@@ -6,27 +6,54 @@ import type { StoredModel } from "@/server/sqlite-model";
 import { Database as BunDatabase, SQLiteError } from "bun:sqlite";
 import type { SQLQueryBindings } from "bun:sqlite";
 import dayjs from "dayjs";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import { filterStoreRow } from "@/db/schema/column-metadata";
 import { hydrateModelFromRow, normalizeRowForStore } from "@/server/sqlite-model-hydration";
 import type { ModelConstructor, ModelRow } from "@/server/sqlite-model-hydration";
-import {
-    addColumnIfMissing as addSchemaColumnIfMissing,
-    columnExists as schemaColumnExists,
-    createIndexIfMissing as createSchemaIndexIfMissing,
-    tableExists as schemaTableExists,
-} from "@/db/schema/migration-helpers";
 import { runPendingUpgrades } from "@/server/db-migrations";
-import type {
-    SchemaMigration,
-    SQLiteTransaction,
-    SynchronousTransaction,
-    TransactionBody,
-} from "@/server/db-migrations";
+import { layerLogging } from "@/server/services/logging";
+import { Sqlite } from "@/server/services/sqlite";
 
 type SQLiteModelMapping = Readonly<Record<string, ModelConstructor>>;
 type SQLiteDatabase = Pick<BunDatabase, "query" | "run" | "close" | "inTransaction">;
 type DatabaseFactory = (sqlitePath: string, options: { create: boolean; strict: boolean }) => SQLiteDatabase;
+
+/** What code outside the store needs from it. */
+export type SQLiteStoreContract = Pick<
+    SQLiteStore,
+    | "exec"
+    | "getAll"
+    | "getRow"
+    | "getCell"
+    | "find"
+    | "findOne"
+    | "hasTable"
+    | "begin"
+    | "transact"
+    | "connect"
+    | "close"
+    | "isOpen"
+>;
+
+export type SQLiteTransaction = Pick<SQLiteStoreContract, "exec" | "getAll" | "getRow" | "getCell" | "hasTable"> & {
+    commit(): Promise<void>;
+    rollback(): Promise<void>;
+};
+
 type StoreTransaction = SQLiteTransaction & Pick<SQLiteStore, "createModel" | "saveModel" | "deleteModel">;
+
+/** The statements of `transact`. They run at once, on the connection that holds the transaction. */
+export interface SynchronousTransaction {
+    exec(sql: string, params?: Array<unknown>): void;
+    getAll(sql: string, params?: Array<unknown>): Array<ModelRow>;
+    /** Runs the body in a savepoint, so that its writes can be undone without ending the transaction. */
+    nested<Result>(body: TransactionBody<Result>): Result;
+}
+
+/** Writes stay only when `commit` is true. */
+export type TransactionBody<Result> = (transaction: SynchronousTransaction) => { commit: boolean; result: Result };
+
 type QueueItem =
     | { type: "transaction"; resolve: (transaction: StoreTransaction) => void; reject: (error: unknown) => void }
     | {
@@ -128,36 +155,10 @@ class SQLiteStore {
         db.run("PRAGMA auto_vacuum = INCREMENTAL");
         db.run("PRAGMA busy_timeout = 5000");
         db.run("PRAGMA synchronous = NORMAL");
-        const migration = this.#createSchemaMigrationHandle();
-        try {
-            await runPendingUpgrades(this, migration.handle);
-        } finally {
-            migration.finish();
-        }
-    }
-
-    #createSchemaMigrationHandle(): { handle: SchemaMigration; finish: () => void } {
-        let active = true;
-        const run = <Result>(operation: (db: SQLiteDatabase) => Result) => {
-            if (!active) {
-                throw new Error("Schema migration has finished");
-            }
-            return operation(this.#database());
-        };
-        return {
-            handle: {
-                exec: (sql: string, params: Array<unknown> = []) =>
-                    run((db) => db.query(normalizeSql(sql)).run(...(params as Array<SQLQueryBindings>))),
-                hasTable: (table) => run((db) => schemaTableExists(db, table)),
-                hasColumn: (table, column) => run((db) => schemaColumnExists(db, table, column)),
-                addColumnIfMissing: (table, column, type) =>
-                    run((db) => addSchemaColumnIfMissing(db, table, column, type)),
-                createIndexIfMissing: (sql, indexName) => run((db) => createSchemaIndexIfMissing(db, sql, indexName)),
-            },
-            finish: () => {
-                active = false;
-            },
-        };
+        // Until the connection is opened by a layer (#110), this runs outside the runtime of the server.
+        await Effect.runPromise(
+            Effect.provide(runPendingUpgrades, Layer.merge(Sqlite.layerFromStore(this), layerLogging))
+        );
     }
 
     async close() {
