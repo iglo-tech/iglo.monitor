@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "b
 import net from "node:net";
 import util from "node:util";
 import dayjs from "dayjs";
-import timezone from "dayjs/plugin/timezone";
+import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import type { Fields, Json } from "@/../test/integration-test/contracts/harness";
 import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";

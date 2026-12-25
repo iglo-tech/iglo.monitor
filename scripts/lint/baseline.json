@@ -306,7 +306,6 @@
             "test/backend-test/docker/monitors/rabbitmq.test.ts",
             "test/backend-test/docker/snmp.test.ts",
             "test/backend-test/globalping.test.ts",
-            "test/backend-test/heartbeat-data-plane.test.ts",
             "test/backend-test/http-client.test.ts",
             "test/backend-test/maintenance.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
@@ -559,7 +558,6 @@
             "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/domain.test.ts",
             "test/backend-test/globalping.test.ts",
-            "test/backend-test/heartbeat-data-plane.test.ts",
             "test/backend-test/http-client.test.ts",
             "test/backend-test/maintenance.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
@@ -715,7 +713,6 @@
             "src/util/jwt-decode.ts",
             "test/backend-test/compiled-loader-smoke.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
-            "test/backend-test/heartbeat-data-plane.test.ts",
             "test/backend-test/http-client.test.ts",
             "test/backend-test/maintenance.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
@@ -761,11 +758,7 @@
     },
     "typescript/require-array-sort-compare": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
-        "files": [
-            "test/backend-test/check-translations.test.ts",
-            "test/backend-test/heartbeat-data-plane.test.ts",
-            "test/integration-test/maintenance/mutations.test.ts"
-        ]
+        "files": ["test/backend-test/check-translations.test.ts", "test/integration-test/maintenance/mutations.test.ts"]
     },
     "typescript/use-unknown-in-catch-callback-variable": {
         "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
@@ -824,7 +817,6 @@
         "files": [
             "src/components/TagsManager.vue",
             "src/pages/EditMaintenance.vue",
-            "test/backend-test/heartbeat-data-plane.test.ts",
             "test/backend-test/maintenance.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
             "test/backend-test/notification-provider-loading.test.ts",

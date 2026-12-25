@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import * as Effect from "effect/Effect";
 import { createSession } from "@/server/auth";
 import { AccountRepository } from "@/server/repositories/accounts";
+import { MonitorRepository } from "@/server/repositories/monitors";
 import { accounts, createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
 
@@ -80,15 +82,18 @@ test("lists that are still being prepared go only to the account they belong to"
     await login(owner, admin);
     await login(bystander, other);
 
-    const { store } = handlers;
-    const read = spyOn(store, "find").mockImplementationOnce(async (...args) => {
-        const rows = await store.find(...args);
-        await login(client, other);
-        client.received.length = 0;
-        bystander.received.length = 0;
-        owner.received.length = 0;
-        return rows;
-    });
+    const repository = await handlers.repositories.runPromise(MonitorRepository);
+    const { ofOwner } = repository;
+    const read = spyOn(repository, "ofOwner").mockImplementationOnce((userID, monitorIDs) =>
+        Effect.tap(ofOwner(userID, monitorIDs), () =>
+            Effect.promise(async () => {
+                await login(client, other);
+                client.received.length = 0;
+                bystander.received.length = 0;
+                owner.received.length = 0;
+            })
+        )
+    );
     await login(client, admin);
 
     expect(read).toHaveBeenCalled();

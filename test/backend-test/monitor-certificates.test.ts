@@ -114,6 +114,14 @@ test("the issuers are checked up to a known root", async () => {
     expect(sent).toEqual(["[Shop][https://shop.test] intermediate CA certificate issuer will expire in 5 days"]);
 });
 
+test("a known root that expires soon sends no notice", async () => {
+    await setLimits("[7]");
+    await link(1);
+    const root = certificate({ subject: { CN: "root" }, fingerprint256: "ROOT", daysRemaining: 1 });
+    await seen({ certInfo: certificate({ daysRemaining: 90, issuerCertificate: root }) });
+    expect(sent).toEqual([]);
+});
+
 test("a notice that no notification took is due again, and the log does not show its settings", async () => {
     await setLimits("[7]");
     await link(1, notJson);

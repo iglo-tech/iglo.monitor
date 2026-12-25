@@ -115,6 +115,16 @@ describe.each(["", "json"])("format %p", (format) => {
         return stdout + stderr;
     };
 
+    test("each line has the time at which it was written", async () => {
+        const text = await print("times");
+
+        expect(text.match(/\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)/g)).toEqual([
+            "2027-01-19T12:00:00+09:00",
+            "2027-01-20T00:59:59+09:00",
+            "2027-07-01T09:00:00+09:00",
+        ]);
+    });
+
     test("an inserted text cannot add a place to the stack of a check error", async () => {
         const text = await print("forgedPlaces");
 

@@ -1,7 +1,7 @@
 // Started by logger.test.ts, because the logger reads the environment while it loads.
 import { Database } from "bun:sqlite";
 import dayjs from "dayjs";
-import timezone from "dayjs/plugin/timezone";
+import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -26,6 +26,17 @@ const fixture = (name: string) => ["fixture", name].join("-");
 const cyclic: Array<unknown> = [];
 cyclic.push(cyclic, "cyclic");
 
+const construct: (target: DateConstructor, args: Array<unknown>) => Date = Reflect.construct;
+const RealDate = Date;
+
+function setClock(time: string) {
+    const now = RealDate.parse(time);
+    RealDate.now = () => now;
+    globalThis.Date = new Proxy(RealDate, {
+        construct: (target, args) => construct(target, args.length === 0 ? [now] : args),
+    });
+}
+
 const fail = () => {
     throw new Error("must not be called");
 };
@@ -36,6 +47,14 @@ const scenarios = {
         log.warn("server", "careful");
         log.error("server", "broken");
         log.debug("server", "details");
+    },
+    times() {
+        setClock("2027-01-19T03:00:00Z");
+        log.info("server", "one");
+        setClock("2027-01-19T15:59:59Z");
+        log.warn("server", "two");
+        setClock("2027-07-01T00:00:00Z");
+        log.error("server", "three");
     },
     modules() {
         log.info("db", "info db");

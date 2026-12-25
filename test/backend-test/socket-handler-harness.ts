@@ -8,7 +8,7 @@ import { makeRealtime } from "@/../test/realtime";
 import type { Connection } from "@/server/bun-websocket-server";
 import { createVersionChecker } from "@/server/check-version";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
-import { makeHeartbeatData } from "@/../test/heartbeats";
+import { makeHeartbeats } from "@/../test/heartbeats";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { createSession } from "@/server/auth";
 import passwordHash from "@/server/password-hash";
@@ -102,7 +102,7 @@ export async function createSocketHandlers() {
     );
     Object.assign(server, { jwtSecret });
     const versionChecker = createVersionChecker(settings);
-    const heartbeatData = makeHeartbeatData(store);
+    const heartbeats = makeHeartbeats(store);
 
     const automaticLogins = new WeakMap<object, ReturnType<typeof authSocketHandler>["logInAutomatically"]>();
     realtime.initialize = (socket) => {
@@ -179,7 +179,7 @@ export async function createSocketHandlers() {
         repositories,
         server,
         realtime,
-        heartbeatData,
+        heartbeats,
         dataPaths,
         connect,
         async dispose() {
