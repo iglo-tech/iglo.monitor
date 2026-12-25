@@ -1,206 +1,278 @@
-// @ts-nocheck
-
-import { CheckError } from "@/server/connection-error";
-import { MonitorType } from "@/server/monitor-types/monitor-type";
-import { UP } from "@/constants";
-import { log } from "@/server/logger";
-import dayjs from "dayjs";
-import { ConditionVariable } from "@/server/monitor-conditions/variables";
-import { defaultStringOperators } from "@/server/monitor-conditions/operators";
-import { ConditionExpressionGroup } from "@/server/monitor-conditions/expression";
-import { evaluateExpressionGroup } from "@/server/monitor-conditions/evaluator";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import { Resolver } from "node:dns/promises";
 import net from "node:net";
+import { UP } from "@/constants";
+import { CheckError, checkError } from "@/server/connection-error";
+import { evaluateConditions } from "@/server/monitor-conditions/evaluator";
+import { ConditionExpressionGroup } from "@/server/monitor-conditions/expression";
+import { CheckFailed, checkFailed } from "@/server/monitor-types/check";
+import type { MonitorCheck } from "@/server/monitor-types/check";
+import { attempt } from "@/server/monitor-types/connection";
+import { logModule } from "@/server/services/logging";
+import { Sqlite } from "@/server/services/sqlite";
 
-class DnsMonitorType extends MonitorType {
-    name = "dns";
+/** Any value, because an imported database can hold anything. */
+const DnsSettings = Schema.Struct({
+    id: Schema.Number,
+    hostname: Schema.Unknown,
+    port: Schema.Unknown,
+    dns_resolve_server: Schema.Unknown,
+    dns_resolve_type: Schema.Unknown,
+    dns_last_result: Schema.Unknown,
+    conditions: Schema.Unknown,
+    timeout: Schema.NullOr(Schema.Number),
+});
+type DnsSettings = typeof DnsSettings.Type;
 
-    constructor(store) {
-        super();
-        this.store = store;
-    }
+/** What a name server answered: the text for the owner, and the values that a condition can compare. */
+interface Answer {
+    readonly message: string;
+    /** A record that has no value to compare, such as a CAA record without "issue", is `undefined`. */
+    readonly records: ReadonlyArray<string | undefined>;
+}
 
-    supportsConditions = true;
+const listed = (label: string, records: ReadonlyArray<string>) => ({
+    message: `${label}: ${records.join(" | ")}`,
+    records,
+});
 
-    conditionVariables = [new ConditionVariable("record", defaultStringOperators)];
-
-    /**
-     * @inheritdoc
-     */
-    async check(monitor, heartbeat, _server, _heartbeatData?, signal?: AbortSignal) {
-        let startTime = dayjs().valueOf();
-        let dnsMessage = "";
-
-        const timeout = ((monitor.timeout ?? 20) * 1000) / 2;
-        const resolverServers = await this.resolveDnsResolverServers(monitor.dns_resolve_server, timeout);
-        let dnsRes = await this.dnsResolve(
-            monitor.hostname,
-            resolverServers,
-            monitor.port,
-            monitor.dns_resolve_type,
-            timeout
+/** One call of a resolver, and the answer that is made of what it finds. */
+const query =
+    <A>(ask: (resolver: Resolver, name: string) => PromiseLike<A>, answer: (found: A) => Answer) =>
+    (resolver: Resolver, name: string) =>
+        Effect.map(
+            attempt(() => ask(resolver, name)),
+            answer
         );
-        heartbeat.ping = dayjs().valueOf() - startTime;
 
-        const conditions = ConditionExpressionGroup.fromMonitor(monitor);
-        let conditionsResult = true;
-        const handleConditions = (data) => (conditions ? evaluateExpressionGroup(conditions, data) : true);
-
-        switch (monitor.dns_resolve_type) {
-            case "A":
-            case "AAAA":
-            case "PTR":
-                dnsMessage = `Records: ${dnsRes.join(" | ")}`;
-                conditionsResult = dnsRes.some((record) => handleConditions({ record }));
-                break;
-
-            case "TXT":
-                dnsMessage = `Records: ${dnsRes.join(" | ")}`;
-                conditionsResult = dnsRes.flat().some((record) => handleConditions({ record }));
-                break;
-
-            case "CNAME":
-                dnsMessage = dnsRes[0];
-                conditionsResult = handleConditions({ record: dnsRes[0] });
-                break;
-
-            case "CAA":
-                // .filter(Boolean) was added because some CAA records do not contain an issue key, resulting in a blank list item.
-                // Hypothetical dnsRes [{ critical: 0, issuewild: 'letsencrypt.org' }, { critical: 0, issue: 'letsencrypt.org' }]
-                dnsMessage = `Records: ${dnsRes
+const QUERIES = new Map([
+    [
+        "A",
+        query(
+            (resolver, name) => resolver.resolve4(name),
+            (found) => listed("Records", found)
+        ),
+    ],
+    [
+        "AAAA",
+        query(
+            (resolver, name) => resolver.resolve6(name),
+            (found) => listed("Records", found)
+        ),
+    ],
+    [
+        "PTR",
+        query(
+            (resolver, name) => resolver.reverse(name),
+            (found) => listed("Records", found)
+        ),
+    ],
+    [
+        "TXT",
+        query(
+            (resolver, name) => resolver.resolveTxt(name),
+            (found) => ({ message: `Records: ${found.join(" | ")}`, records: found.flat() })
+        ),
+    ],
+    [
+        "CNAME",
+        query(
+            (resolver, name) => resolver.resolveCname(name),
+            ([first]) => ({ message: first, records: [first] })
+        ),
+    ],
+    [
+        "CAA",
+        query(
+            (resolver, name) => resolver.resolveCaa(name),
+            (found) => ({
+                message: `Records: ${found
                     .map((record) => record.issue)
                     .filter(Boolean)
-                    .join(" | ")}`;
-                conditionsResult = dnsRes.some((record) => handleConditions({ record: record.issue }));
-                break;
-
-            case "MX":
-                dnsMessage = dnsRes
+                    .join(" | ")}`,
+                records: found.map((record) => record.issue),
+            })
+        ),
+    ],
+    [
+        "MX",
+        query(
+            (resolver, name) => resolver.resolveMx(name),
+            (found) => ({
+                message: found
                     .map((record) => `Hostname: ${record.exchange} - Priority: ${record.priority}`)
-                    .join(" | ");
-                conditionsResult = dnsRes.some((record) => handleConditions({ record: record.exchange }));
-                break;
-
-            case "NS":
-                dnsMessage = `Servers: ${dnsRes.join(" | ")}`;
-                conditionsResult = dnsRes.some((record) => handleConditions({ record }));
-                break;
-
-            case "SOA":
-                dnsMessage = `NS-Name: ${dnsRes.nsname} | Hostmaster: ${dnsRes.hostmaster} | Serial: ${dnsRes.serial} | Refresh: ${dnsRes.refresh} | Retry: ${dnsRes.retry} | Expire: ${dnsRes.expire} | MinTTL: ${dnsRes.minttl}`;
-                conditionsResult = handleConditions({ record: dnsRes.nsname });
-                break;
-
-            case "SRV":
-                dnsMessage = dnsRes
+                    .join(" | "),
+                records: found.map((record) => record.exchange),
+            })
+        ),
+    ],
+    [
+        "NS",
+        query(
+            (resolver, name) => resolver.resolveNs(name),
+            (found) => listed("Servers", found)
+        ),
+    ],
+    [
+        "SOA",
+        query(
+            (resolver, name) => resolver.resolveSoa(name),
+            (record) => ({
+                message: `NS-Name: ${record.nsname} | Hostmaster: ${record.hostmaster} | Serial: ${record.serial} | Refresh: ${record.refresh} | Retry: ${record.retry} | Expire: ${record.expire} | MinTTL: ${record.minttl}`,
+                records: [record.nsname],
+            })
+        ),
+    ],
+    [
+        "SRV",
+        query(
+            (resolver, name) => resolver.resolveSrv(name),
+            (found) => ({
+                message: found
                     .map(
                         (record) =>
                             `Name: ${record.name} | Port: ${record.port} | Priority: ${record.priority} | Weight: ${record.weight}`
                     )
-                    .join(" | ");
-                conditionsResult = dnsRes.some((record) => handleConditions({ record: record.name }));
-                break;
-        }
+                    .join(" | "),
+                records: found.map((record) => record.name),
+            })
+        ),
+    ],
+]);
 
-        // A check that the stop has given up on must not write over the result of a newer one.
-        if (monitor.dns_last_result !== dnsMessage && dnsMessage !== undefined && !signal?.aborted) {
-            await this.store.exec("UPDATE `monitor` SET dns_last_result = ? WHERE id = ? ", [dnsMessage, monitor.id]);
-        }
+/** A resolver whose queries end at the limit, and with an interruption. */
+const withResolver = <A>(timeoutMs: number, ask: (resolver: Resolver) => Effect.Effect<A, CheckFailed>) =>
+    Effect.acquireUseRelease(
+        Effect.sync(() => {
+            const resolver = new Resolver();
+            return { resolver, timer: setTimeout(() => resolver.cancel(), timeoutMs) };
+        }),
+        ({ resolver }) => ask(resolver),
+        ({ resolver, timer }) =>
+            Effect.sync(() => {
+                clearTimeout(timer);
+                resolver.cancel();
+            })
+    );
 
-        if (!conditionsResult) {
-            throw new Error(dnsMessage);
-        }
+/** The addresses that a name has, of both families. A name that has none gives an empty list. */
+const addressesOf = (resolver: Resolver, name: string) =>
+    Effect.map(
+        Effect.all(
+            [
+                Effect.result(attempt(() => resolver.resolve4(name))),
+                Effect.result(attempt(() => resolver.resolve6(name))),
+            ],
+            { concurrency: "unbounded" }
+        ),
+        (lookups) => lookups.flatMap((lookup) => (Result.isSuccess(lookup) ? lookup.success : []))
+    );
 
-        heartbeat.msg = dnsMessage;
-        heartbeat.status = UP;
-    }
-
-    /**
-     * Parses a comma-separated list of DNS resolver servers and resolves any hostnames
-     * to their corresponding IPv4 and/or IPv6 addresses.
-     *
-     * We are primarily doing this to support hostnames of docker containers like adguard.
-     *
-     * - Whitespace is removed from the input string
-     * - Empty entries are ignored
-     * - IP literals (IPv4 / IPv6) are accepted as-is
-     * - Hostnames are resolved to both A and AAAA records in parallel
-     * - Invalid or unresolvable entries are logged and skipped
-     * @param {string} dnsResolveServer - Comma-separated list of resolver servers (IPs or hostnames)
-     * @returns {Promise<Array<string>>} Array of resolved IP addresses
-     * @throws {Error} If no valid resolver servers could be parsed or resolved
-     */
-    async resolveDnsResolverServers(dnsResolveServer, timeout = 20_000) {
-        // Remove all spaces, split into array, remove all elements that are empty
-        const addresses = dnsResolveServer
-            .replace(/\s/g, "")
-            .split(",")
-            .filter((x) => x !== "");
-        if (!addresses.length) {
-            throw new CheckError(
+/**
+ * The addresses of a list of name servers with commas. A name, such as that of a container, is looked up, and one
+ * that cannot be is left out.
+ */
+const serverAddresses = Effect.fnUntraced(function* (list: unknown, timeoutMs: number) {
+    const entries = String(list ?? "")
+        .replaceAll(/\s/g, "")
+        .split(",")
+        .filter((entry) => entry !== "");
+    if (entries.length === 0) {
+        return yield* checkFailed(
+            new CheckError(
                 "No Resolver Servers specified. Please specify at least one resolver server like 1.1.1.1 or a hostname"
-            );
+            )
+        );
+    }
+    const found = yield* withResolver(timeoutMs, (resolver) =>
+        Effect.forEach(
+            entries,
+            (entry) =>
+                Effect.map(net.isIP(entry) ? Effect.succeed([entry]) : addressesOf(resolver, entry), (addresses) => ({
+                    entry,
+                    addresses,
+                })),
+            { concurrency: "unbounded" }
+        )
+    );
+    for (const { entry, addresses } of found) {
+        if (addresses.length === 0) {
+            yield* Effect.logError(`Invalid resolver server ${entry}`).pipe(Effect.annotateLogs(logModule("DNS")));
         }
-        const resolver = new Resolver();
-        const timeoutID = setTimeout(() => resolver.cancel(), timeout);
-
-        // Make promises to be resolved concurrently
-        const promises = addresses.map(async (e) => {
-            if (net.isIP(e)) {
-                // If IPv4 or IPv6 addr, immediately return
-                return [e];
-            }
-
-            // Otherwise, attempt to resolve hostname
-            const [v4, v6] = await Promise.allSettled([resolver.resolve4(e), resolver.resolve6(e)]);
-
-            const addrs = [
-                ...(v4.status === "fulfilled" ? v4.value : []),
-                ...(v6.status === "fulfilled" ? v6.value : []),
-            ];
-
-            if (!addrs.length) {
-                log.error("DNS", `Invalid resolver server ${e}`);
-            }
-            return addrs;
-        });
-
-        // [[ips of hostname1],[ips hostname2],...]
-        const ips = await Promise.all(promises).finally(() => clearTimeout(timeoutID));
-        // Append all the ips in [[]] to a single []
-        const parsed = ips.flat();
-
-        // only the resolver resolution can discard an address
-        // -> no special error message for only the net.isIP case is necessary
-        if (!parsed.length) {
-            throw new CheckError(
+    }
+    const addresses = found.flatMap((server) => server.addresses);
+    if (addresses.length === 0) {
+        return yield* checkFailed(
+            new CheckError(
                 "None of the configured resolver servers could be resolved to an IP address. Please provide a comma-separated list of valid resolver hostnames or IP addresses."
-            );
-        }
-        return parsed;
+            )
+        );
     }
+    return addresses;
+});
 
-    /**
-     * Resolves a given record using the specified DNS server
-     * @param {string} hostname The hostname of the record to lookup
-     * @param {string[]} resolverServer Array of DNS server IP addresses to use
-     * @param {string} resolverPort Port the DNS server is listening on
-     * @param {string} rrtype The type of record to request
-     * @returns {Promise<(string[] | object[] | object)>} DNS response
-     */
-    async dnsResolve(hostname, resolverServer, resolverPort, rrtype, timeout = 20_000) {
-        const resolver = new Resolver();
-        resolver.setServers(resolverServer.map((server) => `[${server}]:${resolverPort}`));
-        const timeoutID = setTimeout(() => resolver.cancel(), timeout);
-        try {
-            if (rrtype === "PTR") {
-                return await resolver.reverse(hostname);
+/** Whether the records meet the conditions of the monitor. Without conditions, any record does. */
+const meetsConditions = (conditions: unknown, records: Answer["records"]) =>
+    Result.gen(function* () {
+        const group = yield* Result.try({
+            try: () => ConditionExpressionGroup.fromMonitor({ conditions }),
+            catch: (cause) => cause,
+        });
+        if (group === null) {
+            return records.length > 0;
+        }
+        for (const record of records) {
+            if (record !== undefined && (yield* evaluateConditions(group, { record }))) {
+                return true;
             }
-            return await resolver.resolve(hostname, rrtype);
-        } finally {
-            clearTimeout(timeoutID);
         }
-    }
-}
+        return false;
+    });
 
-export { DnsMonitorType };
+/** Looks up a record of a name at the name servers of the monitor. */
+export const makeDnsCheck = Effect.gen(function* () {
+    const sqlite = yield* Sqlite;
+
+    const check: MonitorCheck<DnsSettings>["check"] = Effect.fnUntraced(function* (settings) {
+        const startTime = yield* Clock.currentTimeMillis;
+        // Half of the time for the name servers, and half for the question.
+        const timeoutMs = ((settings.timeout ?? 20) * 1000) / 2;
+        const servers = yield* serverAddresses(settings.dns_resolve_server, timeoutMs);
+        const type = settings.dns_resolve_type;
+        const ask = QUERIES.get(String(type));
+        if (ask === undefined) {
+            return yield* checkFailed(checkError`Unknown record type: ${type}`);
+        }
+        const { message, records } = yield* withResolver(timeoutMs, (resolver) =>
+            Effect.flatMap(
+                Effect.try({
+                    try: () => resolver.setServers(servers.map((server) => `[${server}]:${String(settings.port)}`)),
+                    catch: checkFailed,
+                }),
+                () => ask(resolver, String(settings.hostname))
+            )
+        );
+        const ping = (yield* Clock.currentTimeMillis) - startTime;
+
+        if (settings.dns_last_result !== message && message !== undefined) {
+            yield* sqlite
+                .exec("UPDATE `monitor` SET dns_last_result = ? WHERE id = ?", [message, settings.id])
+                .pipe(Effect.mapError(checkFailed));
+        }
+
+        const failed = (cause: unknown) =>
+            new CheckFailed({ message: checkFailed(cause).message, cause, findings: { ping } });
+        const isMet = yield* Effect.fromResult(meetsConditions(settings.conditions, records)).pipe(
+            Effect.mapError(failed)
+        );
+        if (!isMet) {
+            return yield* failed(new Error(message));
+        }
+        return { status: UP, msg: message, ping };
+    });
+
+    return { config: DnsSettings, check } satisfies MonitorCheck<DnsSettings>;
+});

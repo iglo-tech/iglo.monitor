@@ -99,7 +99,11 @@ const optionalMonitorDefinitions = {
     dns: {
         supportsConditions: true,
         conditionVariables: [new ConditionVariable("record", defaultStringOperators)],
-        load: async (server) => new (await import("@/server/monitor-types/dns")).DnsMonitorType(server.store),
+        load: async (server) => ({
+            run: prepareCheck(
+                await server.runtime.runPromise((await import("@/server/monitor-types/dns")).makeDnsCheck)
+            ),
+        }),
     },
     postgres: {
         load: async () => new (await import("@/server/monitor-types/postgres")).PostgresMonitorType(),
