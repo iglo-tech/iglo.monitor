@@ -39,5 +39,11 @@ export const isUnderMaintenance = (...args: Parameters<typeof Monitor.isUnderMai
 /** Replaces the answer to that question. The caller passes `spyOn`, so that this file needs no test runner. */
 export const spyOnMaintenance = (spyOn: typeof spy) => spyOn(Monitor, "isUnderMaintenance");
 
-/** The text of a stored response. */
-export const decodeResponse = async (response: unknown) => String(await Heartbeat.decodeResponseValue(response));
+/** The text of a stored response. Fails if it is not a string. */
+export async function decodeResponse(response: unknown) {
+    const text: unknown = await Heartbeat.decodeResponseValue(response);
+    if (typeof text !== "string") {
+        throw new TypeError("The stored response was not decoded to a string");
+    }
+    return text;
+}
