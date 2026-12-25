@@ -109,10 +109,10 @@ export class StandIn implements Disposable {
     }
 }
 
-/** A port on which nothing listens. */
+/**
+ * A port on which nothing listens. A free port that was just closed does not do: a parallel test can take it. Port 1 is
+ * below the range from which ports are handed out, and no test can bind it.
+ */
 export function refusedPort() {
-    const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
-    const { port } = listener;
-    listener.stop(true);
-    return port;
+    return 1;
 }
