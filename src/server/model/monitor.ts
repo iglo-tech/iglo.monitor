@@ -6,7 +6,7 @@ import utc from "dayjs/plugin/utc";
 import httpClient from "@/server/http-client";
 import { areGroupsActive, lineage, readMonitorTree } from "@/server/monitor-tree";
 import dayjs from "dayjs";
-import { log } from "@/server/logger";
+import { log, writeAlways } from "@/server/logger";
 import { dockerURL } from "@/util/docker-url";
 import {
     UP,
@@ -480,7 +480,7 @@ class Monitor extends SQLiteModel {
 
             if (server.config.demoMode) {
                 if (beatInterval < 20) {
-                    console.log("beat interval too low, reset to 20s");
+                    log.info("monitor", "beat interval too low, reset to 20s");
                     beatInterval = 20;
                 }
             }
@@ -996,7 +996,7 @@ class Monitor extends SQLiteModel {
                     if (isStale()) {
                         return;
                     }
-                    console.trace(e);
+                    writeAlways("monitor", "error", e);
                     server.recordError(e);
                     log.error("monitor", "Please report to https://github.com/iglo-tech/iglo.monitor/issues");
 

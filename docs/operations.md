@@ -61,11 +61,15 @@ The following applies to all notification providers that send over HTTP, not onl
 - A notification fails if a redirect turns its POST or PUT into a GET, because the follow-up request would omit the payload. This is the usual result of HTTP 301, 302, or 303, for example when a server redirects `http://` to `https://`. Enter the final URL in the notification settings. A same-origin 307 or 308 can still deliver the payload.
 - Google Apps Script is the exception. It processes the POST and then redirects from `https://script.google.com` to its result on `https://script.googleusercontent.com`. Google Sheets notifications and webhooks that point to Apps Script follow that redirect, without configured headers or the payload, and fail if the result is an error or another redirect. A redirect to a Google sign-in page means that access to the web app is not set to **Anyone**.
 - A server address in the form `name:port`, such as `localhost:8088/push`, is treated as `http://`. This includes `name:443`, so the request is sent unencrypted; enter `https://` for an encrypted connection. Any other address needs `http://` or `https://`.
-- An existing HTTP monitor with a `name:port` URL still runs, but add `http://` or `https://` before you save it again.
+- An HTTP monitor with a `name:port` URL is also checked over `http://`, even if the port is 443. Such a monitor can be edited and moved without a scheme, except in the browser form, which asks for `http://` or `https://`.
 
 ### Error messages
 
 Errors from HTTP requests omit credentials, query strings, and fragments from URLs. Notification errors also omit the path, because it often contains a token. Monitor errors keep the path. Messages stored by earlier versions are not changed.
+
+## Proxies of monitors
+
+`NO_PROXY` in the environment of the server also applies to a proxy that is set on a monitor: the HTTP requests of the monitor to a host that is listed there go directly. The connection that reads the certificate still goes through the proxy. Leave the host out of `NO_PROXY` to send everything through the proxy of the monitor.
 
 ## Maintenance
 

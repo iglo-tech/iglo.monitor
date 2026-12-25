@@ -8,19 +8,26 @@ function launch(script: string) {
     return launchServer({ dataDirectory: "unused", env: process.env, command: [process.execPath, "-e", script] });
 }
 
-test("reads the port from whole lines of stdout, whatever stderr prints in between", async () => {
+test("reads the port only from a whole line", async () => {
     const server = launch(`
-        process.stderr.write("Listening on:  http://127.0.0.1:1\\n");
-        await Bun.sleep(100);
         process.stdout.write("Listening on:  http://127.0.0.1:42");
-        await Bun.sleep(100);
-        process.stderr.write("a warning\\n");
         await Bun.sleep(100);
         process.stdout.write("123\\n");
     `);
     expect(await server.listening()).toBe(42_123);
     await server.exit();
-    expect(server.output.text).toContain("Listening on:  http://127.0.0.1:42123\n");
+    expect(server.output.text).toBe("Listening on:  http://127.0.0.1:42123\n");
+});
+
+test("keeps the lines of stdout and stderr in the order in which they were printed", async () => {
+    const server = launch(`
+        for (let line = 0; line < 200; line += 2) {
+            console.log(line);
+            console.error(line + 1);
+        }
+    `);
+    expect(await server.exit()).toBe(0);
+    expect(server.output.text.trim().split("\n").map(Number)).toEqual(Array.from({ length: 200 }, (_, line) => line));
 });
 
 test("fails at once with the output when a signal ends the server", async () => {
