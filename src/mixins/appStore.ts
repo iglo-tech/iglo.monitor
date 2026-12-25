@@ -180,9 +180,6 @@ export default {
         clearData() {
             return this.appStore.clearData();
         },
-        uploadBackup(uploadedJSON, importHandle, callback) {
-            return this.appStore.uploadBackup(uploadedJSON, importHandle, callback);
-        },
         clearEvents(monitorID, callback) {
             return this.appStore.clearEvents(monitorID, callback);
         },
