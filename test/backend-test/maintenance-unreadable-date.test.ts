@@ -7,7 +7,7 @@ import Maintenance from "@/server/model/maintenance";
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
-const store = { createModel: () => new Maintenance(), saveModel: async () => 1 };
+const runtime = { runPromise: async () => {} };
 const server = { getTimezone: async () => "UTC", sendMaintenanceListByUserID: async () => {} };
 const range = { start_date: "2027-01-01 00:00:00", end_date: "2027-02-01 00:00:00" };
 const recurring = { start_time: "10:00", end_time: "14:00" };
@@ -40,7 +40,7 @@ describe.each(scheduled)("%s with a stored date that nobody can read", (strategy
         ["end", { end_date: "31.01.2027" }],
     ])("the %s date: does not run, and says why", async (name, date) => {
         const maintenance = load({ strategy, ...values, ...date });
-        expect(await maintenance.run(store, server, false, true)).toBe(false);
+        expect(await maintenance.run(runtime, server, false, true)).toBe(false);
         expect(await maintenance.isUnderMaintenance(server)).toBe(false);
         const json = await maintenance.toJSON(server);
         expect(json).toMatchObject({
@@ -49,13 +49,13 @@ describe.each(scheduled)("%s with a stored date that nobody can read", (strategy
             timeslotList: [],
         });
         expect(jest.getTimerCount()).toBe(0);
-        const refusal = await maintenance.run(store, server, true).catch(String);
+        const refusal = await maintenance.run(runtime, server, true).catch(String);
         expect(refusal).toBe(`Error: Invalid ${name} date`);
     });
 
     test("is inactive when it is paused", async () => {
         const maintenance = load({ strategy, ...values, active: 0, start_date: "not a date" });
-        expect(await maintenance.run(store, server, true)).toBe(false);
+        expect(await maintenance.run(runtime, server, true)).toBe(false);
         const json = await maintenance.toJSON(server);
         expect(json).toMatchObject({ status: "inactive", timeslotList: [] });
         expect(json).not.toHaveProperty("startError");
@@ -64,7 +64,7 @@ describe.each(scheduled)("%s with a stored date that nobody can read", (strategy
 
 test.each(["start", "end"])("a single window without its %s date does not run either", async (name) => {
     const maintenance = load({ strategy: "single", [`${name}_date`]: null });
-    expect(await maintenance.run(store, server, false, true)).toBe(false);
+    expect(await maintenance.run(runtime, server, false, true)).toBe(false);
     expect(await maintenance.toJSON(server)).toMatchObject({
         status: "unknown",
         startError: `Invalid ${name} date`,
@@ -74,7 +74,7 @@ test.each(["start", "end"])("a single window without its %s date does not run ei
 
 test("a manual maintenance does not use its dates", async () => {
     const maintenance = load({ strategy: "manual", start_date: "not a date", end_date: "not a date" });
-    await maintenance.run(store, server, true);
+    await maintenance.run(runtime, server, true);
     const json = await maintenance.toJSON(server);
     expect(json).toMatchObject({ status: "under-maintenance" });
     expect(json).not.toHaveProperty("startError");

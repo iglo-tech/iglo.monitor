@@ -8,7 +8,7 @@ dayjs.extend(utc);
 dayjs.extend(timezone);
 
 const { TZ: originalHost } = process.env;
-const store = { createModel: () => new Maintenance(), saveModel: async () => 1 };
+const runtime = { runPromise: async () => {} };
 const published: Array<number> = [];
 const server = {
     getTimezone: async () => "UTC",
@@ -44,7 +44,7 @@ async function startServer(now: string, values: Schedule) {
     current = maintenance;
     Object.assign(maintenance, { id: 1, user_id: 1, active: 1, timezone: "Europe/Warsaw", ...values });
     await maintenance.generateCron();
-    await maintenance.run(store, server, true, true);
+    await maintenance.run(runtime, server, true, true);
     return maintenance;
 }
 

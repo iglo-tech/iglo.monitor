@@ -110,7 +110,7 @@ export async function createSocketHandlers() {
     const repositories = makeRepositories(store);
     const jwtSecret = "test-secret";
     const dataPaths = dataPathsIn(directory);
-    const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPaths);
+    const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPaths, () => {}, repositories);
     const realtime = new BunRealtimeAdapter(server, settings);
     const io: Adapter = realtime;
     Object.assign(server, { io, jwtSecret });

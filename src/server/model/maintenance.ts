@@ -3,6 +3,7 @@
 import { SQLiteModel } from "@/server/sqlite-model";
 import { isTimeOfDay, parseTimeObject, parseTimeFromTimeObject } from "@/util/time";
 import { log } from "@/server/logger";
+import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { SQL_DATETIME_FORMAT } from "@/constants";
 import dayjs from "dayjs";
 import { Cron } from "croner";
@@ -17,6 +18,19 @@ const STRATEGIES = new Set([
 ]);
 
 class Maintenance extends SQLiteModel {
+    declare id: number;
+    declare user_id: number;
+    declare active: boolean | number;
+    declare last_start_date: string | null;
+    declare modelMeta: {
+        job?: Cron;
+        timezone?: string;
+        startError?: string;
+        isHeld?: boolean;
+        hasMissedTick?: boolean;
+        hasNewPattern?: boolean;
+    };
+
     constructor() {
         super();
         Object.defineProperty(this, "modelMeta", { value: {}, writable: true, enumerable: false });
@@ -455,12 +469,60 @@ class Maintenance extends SQLiteModel {
     }
 
     /**
+     * Keep the jobs of a draft from doing anything until it is stored. It may still be refused, and a new one has no ID.
+     * @returns {void}
+     */
+    hold() {
+        this.modelMeta.isHeld = true;
+    }
+
+    /**
+     * Let the jobs work, and log what the start did. If a job was due meanwhile, the maintenance has to be started again
+     * to make up for it.
+     * @returns {boolean} True if a job was due
+     */
+    release() {
+        const { hasMissedTick, hasNewPattern, status } = this.modelMeta;
+        this.modelMeta.isHeld = false;
+        if (hasNewPattern) {
+            this.logNewPattern();
+        }
+        // The second start logs the window itself, if it is still open.
+        if (status === "under-maintenance" && !hasMissedTick) {
+            this.logOpening();
+        }
+        return Boolean(hasMissedTick);
+    }
+
+    logNewPattern() {
+        log.info("maintenance", "Generate cron for maintenance id: " + this.id);
+    }
+
+    logOpening() {
+        log.info("maintenance", "Maintenance id: " + this.id + " is under maintenance now");
+    }
+
+    /**
+     * Wrap the work of a job or timer, so that it waits for the release
+     * @returns {Function} Callback for the job
+     */
+    unlessHeld(work) {
+        return async () => {
+            if (this.modelMeta.isHeld) {
+                this.modelMeta.hasMissedTick = true;
+                return;
+            }
+            return work();
+        };
+    }
+
+    /**
      * Run the cron
      * @param {boolean} throwError Should an error be thrown on failure
      * @param {boolean} recovery Restore an already-running timeslot without persistence or publication
      * @returns {Promise<boolean>} True if a recovery changed the model, which the caller has to save
      */
-    async run(store, server, throwError = false, recovery = false) {
+    async run(runtime, server, throwError = false, recovery = false) {
         this.stop();
         if (!this.active) {
             return false;
@@ -472,7 +534,7 @@ class Maintenance extends SQLiteModel {
         const scheduleError = this.getScheduleError();
         if (scheduleError) {
             this.modelMeta.startError = scheduleError;
-            log.error("maintenance", `Maintenance id: ${this.id} does not run: ${scheduleError}`);
+            log.error("maintenance", `Maintenance id: ${this.id ?? "new"} does not run: ${scheduleError}`);
             if (throwError) {
                 throw new Error(scheduleError);
             }
@@ -483,7 +545,7 @@ class Maintenance extends SQLiteModel {
             return false;
         }
 
-        log.debug("maintenance", "Run maintenance id: " + this.id);
+        log.debug("maintenance", "Run maintenance id: " + (this.id ?? "new"));
 
         // 1.21.2 migration
         if (!this.cron) {
@@ -492,9 +554,6 @@ class Maintenance extends SQLiteModel {
                 this.timezone = "UTC";
                 timezone = this.timezone;
                 this.modelMeta.timezone = timezone;
-            }
-            if (this.cron && !recovery) {
-                await store.saveModel(this);
             }
         }
 
@@ -512,16 +571,17 @@ class Maintenance extends SQLiteModel {
             };
 
             if (now.isBefore(start)) {
-                this.modelMeta.job = new Cron(start.toISOString(), { timezone: "UTC" }, async () => {
+                const begin = this.unlessHeld(async () => {
                     if (!this.active || this.modelMeta.generation !== generation) {
                         return;
                     }
                     delete this.modelMeta.job;
-                    log.info("maintenance", "Maintenance id: " + this.id + " is under maintenance now");
+                    this.logOpening();
                     await notify();
                 });
+                this.modelMeta.job = new Cron(start.toISOString(), { timezone: "UTC" }, begin);
             }
-            this.modelMeta.endJob = new Cron(end.toISOString(), { timezone: "UTC" }, async () => {
+            const finish = this.unlessHeld(async () => {
                 if (!this.active || this.modelMeta.generation !== generation) {
                     return;
                 }
@@ -529,6 +589,7 @@ class Maintenance extends SQLiteModel {
                 log.info("maintenance", "Maintenance id: " + this.id + " has ended");
                 await notify();
             });
+            this.modelMeta.endJob = new Cron(end.toISOString(), { timezone: "UTC" }, finish);
         } else if (this.cron != null) {
             // Here should be cron or recurring
             try {
@@ -546,15 +607,18 @@ class Maintenance extends SQLiteModel {
                         return;
                     }
 
-                    log.info("maintenance", "Maintenance id: " + this.id + " is under maintenance now");
-
-                    this.modelMeta.status = "under-maintenance";
-                    clearTimeout(this.modelMeta.durationTimeout);
+                    if (!this.modelMeta.isHeld) {
+                        this.logOpening();
+                    }
 
                     let duration = await this.inferDuration(server, customDuration);
                     if (!this.active || this.modelMeta.generation !== generation) {
                         return;
                     }
+
+                    // Nothing may wait or fail between the status and the timer that ends it.
+                    this.modelMeta.status = "under-maintenance";
+                    clearTimeout(this.modelMeta.durationTimeout);
 
                     if (persist) {
                         this.last_start_date = dayjs().utc().format(SQL_DATETIME_FORMAT);
@@ -563,7 +627,7 @@ class Maintenance extends SQLiteModel {
                         server.sendMaintenanceListByUserID(this.user_id);
                     }
 
-                    this.modelMeta.durationTimeout = setTimeout(() => {
+                    const close = this.unlessHeld(() => {
                         if (!this.active || this.modelMeta.generation !== generation) {
                             return;
                         }
@@ -571,12 +635,15 @@ class Maintenance extends SQLiteModel {
                         this.modelMeta.status = "scheduled";
                         delete this.modelMeta.durationTimeout;
                         server.sendMaintenanceListByUserID(this.user_id);
-                    }, duration);
+                    });
+                    this.modelMeta.durationTimeout = setTimeout(() => void close(), duration);
 
                     if (persist) {
                         // Only this column: an edit may store the others while this write waits.
                         const { id, last_start_date } = this;
-                        await store.saveModel(store.createModel("maintenance").import({ id, last_start_date }));
+                        await runtime.runPromise(
+                            MaintenanceRepository.use((maintenances) => maintenances.saveStart(id, { last_start_date }))
+                        );
                         return;
                     }
                     return this.recordResumedWindow(resumedStart);
@@ -594,7 +661,7 @@ class Maintenance extends SQLiteModel {
                             timezone,
                             startAt,
                         },
-                        async () => {
+                        this.unlessHeld(async () => {
                             if (!(await this.isWindowDue(server, dayjs()))) {
                                 log.debug(
                                     "maintenance",
@@ -603,7 +670,7 @@ class Maintenance extends SQLiteModel {
                                 return;
                             }
                             return startEvent();
-                        }
+                        })
                     );
                 } else {
                     this.modelMeta.job = new Cron(
@@ -613,7 +680,7 @@ class Maintenance extends SQLiteModel {
                             // Stored patterns such as "5/15 * * * *" were valid before Croner 10.
                             sloppyRanges: true,
                         },
-                        startEvent
+                        this.unlessHeld(() => startEvent())
                     );
                 }
 
@@ -626,13 +693,13 @@ class Maintenance extends SQLiteModel {
                     if (duration <= 0) {
                         return false;
                     }
-                    log.debug("maintenance", "Maintenance id: " + this.id + " Remaining duration: " + duration + "ms");
+                    log.debug("maintenance", `Maintenance id: ${this.id ?? "new"} Remaining duration: ${duration}ms`);
                     return Boolean(await startEvent(duration, !recovery, !recovery, runningTimeslot.startDate));
                 }
             } catch (e) {
                 this.stop();
                 this.modelMeta.startError = e.message;
-                log.error("maintenance", "Error in maintenance id: " + this.id);
+                log.error("maintenance", "Error in maintenance id: " + (this.id ?? "new"));
                 log.error("maintenance", "Cron: " + this.cron);
                 log.error("maintenance", e);
 
@@ -641,7 +708,7 @@ class Maintenance extends SQLiteModel {
                 }
             }
         } else {
-            log.error("maintenance", "Maintenance id: " + this.id + " has no cron");
+            log.error("maintenance", `Maintenance id: ${this.id ?? "new"} has no cron`);
         }
         return false;
     }
@@ -735,6 +802,7 @@ class Maintenance extends SQLiteModel {
         }
         delete this.modelMeta.status;
         delete this.modelMeta.startError;
+        delete this.modelMeta.hasMissedTick;
     }
 
     /**
@@ -814,7 +882,11 @@ class Maintenance extends SQLiteModel {
      * @returns {Promise<void>}
      */
     async generateCron() {
-        log.info("maintenance", "Generate cron for maintenance id: " + this.id);
+        if (this.modelMeta.isHeld) {
+            this.modelMeta.hasNewPattern = true;
+        } else {
+            this.logNewPattern();
+        }
 
         if (this.strategy === "cron") {
             // Do nothing for cron

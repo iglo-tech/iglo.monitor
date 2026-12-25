@@ -7,7 +7,7 @@ import Maintenance from "@/server/model/maintenance";
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
-const store = { createModel: () => new Maintenance(), saveModel: async () => 1 };
+const runtime = { runPromise: async () => {} };
 const server = { getTimezone: async () => "UTC", sendMaintenanceListByUserID: async () => {} };
 let current: Maintenance | undefined;
 
@@ -48,7 +48,7 @@ async function runMaintenance(now: string, values: Schedule) {
         ...values,
     });
     await maintenance.generateCron();
-    await maintenance.run(store, server, true);
+    await maintenance.run(runtime, server, true);
     return maintenance;
 }
 

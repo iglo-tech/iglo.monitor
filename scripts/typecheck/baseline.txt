@@ -257,7 +257,6 @@ src/server/socket-handlers/chart-socket-handler.ts	0	nocheck
 src/server/socket-handlers/cloudflared-socket-handler.ts	0	nocheck
 src/server/socket-handlers/database-socket-handler.ts	0	nocheck
 src/server/socket-handlers/general-socket-handler.ts	0	nocheck
-src/server/socket-handlers/maintenance-socket-handler.ts	0	nocheck
 src/server/time-object.ts	0	nocheck
 src/server/tls-cert.ts	0	nocheck
 src/server/totp.ts	0	nocheck
