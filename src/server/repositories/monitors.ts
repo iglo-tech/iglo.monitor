@@ -7,16 +7,15 @@ import { findUnknownColumn } from "@/db/schema/column-metadata";
 import { expectedMonitorColumns } from "@/db/schema/expected-schema";
 import { otherOwnerSql } from "@/server/account-ownership";
 import type { OwnedTable } from "@/server/account-ownership";
-import { findChange } from "@/server/monitor-edit";
+import { findChange, storedColumns } from "@/server/monitor-edit";
+import type { SavedRow } from "@/server/monitor-edit";
 import type { MonitorFields } from "@/server/monitor-fields";
 import type { SentID } from "@/server/monitor-id";
-import type { StoredMonitor, StoredValue } from "@/server/monitor-record";
+import type { MonitorValues, StoredMonitor, StoredValue } from "@/server/monitor-record";
 import { lineage, MONITOR_TREE_SQL, MonitorTree } from "@/server/monitor-tree";
 import { FoundRow, IdRow } from "@/server/repositories/stored-table";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
-import { normalizeRowForStore } from "@/server/sqlite-model-hydration";
-import type { ModelRow } from "@/server/sqlite-model-hydration";
 import { usesDockerTls } from "@/util/docker-url";
 
 /** The monitor would use something that is missing or that its account may not use. */
@@ -39,11 +38,11 @@ export interface MonitorReferences {
 
 export interface EditedMonitor {
     readonly id: number;
-    readonly monitor: ModelRow;
+    readonly monitor: MonitorValues;
     /** The monitor before the edit. */
-    readonly previous: ModelRow;
+    readonly previous: MonitorValues;
     /** The columns of the sent fields. */
-    readonly sentColumns: Array<string>;
+    readonly sent: MonitorValues;
 }
 
 /** A tag of a monitor, with its own value there. */
@@ -72,7 +71,6 @@ const MonitorRow = Schema.declare(
     (row: unknown): row is StoredMonitor =>
         typeof row === "object" && row !== null && "id" in row && typeof row.id === "number"
 );
-const TreeRow = Schema.Record(Schema.String, Schema.Unknown);
 const COLUMNS = expectedMonitorColumns.map((column) => `"${column}"`).join(", ");
 
 type SentMonitorID = typeof SentID.Type;
@@ -93,7 +91,7 @@ const isSet = (value: unknown) => value !== null && value !== undefined;
 const refuse = (message: string) => Effect.fail(new MonitorReferenceRefused({ message }));
 
 /** The names go into the statement, so a name that is no column is a bug and ends the request. */
-const columnsOf = (row: ModelRow) => {
+const columnsOf = (row: SavedRow) => {
     const names = Object.keys(row);
     const unknown = findUnknownColumn("monitor", names);
     return unknown === undefined
@@ -129,7 +127,7 @@ export class MonitorRepository extends Context.Service<
         ): Effect.Effect<void, MonitorReferenceRefused | SqliteError>;
         /** The caller has checked the values of the monitor. */
         add(
-            monitor: ModelRow,
+            monitor: MonitorValues,
             references: MonitorReferences,
             userID: number
         ): Effect.Effect<number, MonitorReferenceRefused | SqliteError>;
@@ -217,7 +215,7 @@ export class MonitorRepository extends Context.Service<
             });
 
             /** A choice that the form hides, because the Docker host has no TLS, must not count once the host gets TLS. */
-            const clearUnusedIgnoreTls = Effect.fnUntraced(function* (row: ModelRow) {
+            const clearUnusedIgnoreTls = Effect.fnUntraced(function* (row: SavedRow) {
                 if (row.type !== "docker") {
                     return row;
                 }
@@ -254,7 +252,10 @@ export class MonitorRepository extends Context.Service<
                 );
             });
 
-            const tree = Effect.map(sqlite.getAll(TreeRow, MONITOR_TREE_SQL), (rows) => new MonitorTree(rows));
+            const tree = Effect.map(
+                sqlite.getAll(rowOf<Pick<StoredMonitor, "active" | "id" | "name" | "parent">>(), MONITOR_TREE_SQL),
+                (rows) => new MonitorTree(rows)
+            );
 
             return MonitorRepository.of({
                 ofOwner: Effect.fn("MonitorRepository.ofOwner")((userID, monitorIDs) => {
@@ -324,12 +325,12 @@ export class MonitorRepository extends Context.Service<
                 ),
                 check: Effect.fn("MonitorRepository.check")(check),
                 add: Effect.fn("MonitorRepository.add")(
-                    (monitor: ModelRow, references: MonitorReferences, userID: number) =>
+                    (monitor: MonitorValues, references: MonitorReferences, userID: number) =>
                         sqlite.transaction(
                             Effect.gen(function* () {
                                 yield* checkParent(references.parent, null);
                                 yield* check(references, userID, null);
-                                const row = yield* clearUnusedIgnoreTls(normalizeRowForStore("monitor", monitor));
+                                const row = yield* clearUnusedIgnoreTls(storedColumns(monitor));
                                 const columns = yield* columnsOf(row);
                                 const [{ id }] = yield* sqlite.query(
                                     IdRow,
@@ -343,18 +344,14 @@ export class MonitorRepository extends Context.Service<
                         )
                 ),
                 edit: Effect.fn("MonitorRepository.edit")(
-                    (
-                        { id, monitor, previous, sentColumns }: EditedMonitor,
-                        references: MonitorReferences,
-                        userID: number
-                    ) =>
+                    ({ id, monitor, previous, sent }: EditedMonitor, references: MonitorReferences, userID: number) =>
                         // One transaction, so that two edits at once cannot complete a loop of groups.
                         sqlite.transaction(
                             Effect.gen(function* () {
                                 yield* checkParent(references.parent, id);
                                 yield* check(references, userID, id);
-                                const row = yield* clearUnusedIgnoreTls(normalizeRowForStore("monitor", monitor));
-                                const change = findChange(row, previous, sentColumns);
+                                const row = yield* clearUnusedIgnoreTls(storedColumns(monitor));
+                                const change = findChange(row, previous, sent);
                                 const columns = yield* columnsOf(change);
                                 if (columns.length > 0) {
                                     yield* sqlite.exec(

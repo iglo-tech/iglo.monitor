@@ -1,36 +1,11 @@
 // @ts-nocheck
 
-import { parseJsonSetting } from "@/server/json-setting";
 import utc from "dayjs/plugin/utc";
 import { areGroupsActive, lineage } from "@/server/monitor-tree";
 import dayjs from "dayjs";
 import { log } from "@/server/logger";
-import {
-    UP,
-    DOWN,
-    PENDING,
-    MAINTENANCE,
-    MAX_INTERVAL_SECOND,
-    MIN_INTERVAL_SECOND,
-    MIN_PROVIDER_TIMEOUT_SECOND,
-    MAX_MONITOR_RETRIES,
-    MAX_MONITOR_REDIRECTS,
-    SQL_DATETIME_FORMAT,
-    PING_PACKET_SIZE_MIN,
-    PING_PACKET_SIZE_MAX,
-    PING_PACKET_SIZE_DEFAULT,
-    PING_GLOBAL_TIMEOUT_MIN,
-    PING_GLOBAL_TIMEOUT_MAX,
-    PING_GLOBAL_TIMEOUT_DEFAULT,
-    PING_COUNT_MIN,
-    PING_COUNT_MAX,
-    PING_COUNT_DEFAULT,
-    PING_PER_REQUEST_TIMEOUT_MIN,
-    PING_PER_REQUEST_TIMEOUT_MAX,
-    PING_PER_REQUEST_TIMEOUT_DEFAULT,
-    RESPONSE_BODY_LENGTH_DEFAULT,
-    RESPONSE_BODY_LENGTH_MAX,
-} from "@/constants";
+import { RESPONSE_BODY_LENGTH_DEFAULT } from "@/constants";
+import { usableSettings, usableTimeout } from "@/server/monitor-config";
 import type { StoredMonitor } from "@/server/monitor-record";
 import { SQLiteModel } from "@/server/sqlite-model";
 import zlib from "node:zlib";
@@ -39,38 +14,6 @@ import { promisify } from "node:util";
 const brotliCompress = promisify(zlib.brotliCompress);
 
 dayjs.extend(utc);
-
-function normalizeNumber(value, { error, integer = false, safeInteger = false, min, max }) {
-    if (
-        (typeof value !== "number" && typeof value !== "string") ||
-        (typeof value === "string" && value.trim() === "")
-    ) {
-        throw new Error(error);
-    }
-
-    const number = Number(value);
-    if (
-        !Number.isFinite(number) ||
-        (integer && !Number.isInteger(number)) ||
-        (safeInteger && !Number.isSafeInteger(number)) ||
-        number < min ||
-        number > max
-    ) {
-        throw new Error(error);
-    }
-    return number;
-}
-
-function runtimeNumber(value, fallback, { integer = false, safeInteger = false, min, max }) {
-    const number = Number(value);
-    return Number.isFinite(number) &&
-        (!integer || Number.isInteger(number)) &&
-        (!safeInteger || Number.isSafeInteger(number)) &&
-        number >= min &&
-        number <= max
-        ? number
-        : fallback;
-}
 
 /**
  * status:
@@ -86,82 +29,15 @@ class Monitor extends SQLiteModel {
     }
 
     getEffectiveTimeout() {
-        const interval = runtimeNumber(this.interval, MIN_INTERVAL_SECOND, {
-            integer: true,
-            min: MIN_INTERVAL_SECOND,
-            max: MAX_INTERVAL_SECOND,
-        });
-        const minimum = this.type === "oracledb" ? 1 : MIN_PROVIDER_TIMEOUT_SECOND;
-        return runtimeNumber(this.timeout, Math.max(minimum, interval * 0.8), {
-            min: minimum,
-            max: MAX_INTERVAL_SECOND,
-        });
+        return usableTimeout(this);
     }
 
     normalizeRuntimeConfig() {
-        this.interval = runtimeNumber(this.interval, MIN_INTERVAL_SECOND, {
-            integer: true,
-            min: MIN_INTERVAL_SECOND,
-            max: MAX_INTERVAL_SECOND,
-        });
-        this.retryInterval = runtimeNumber(this.retryInterval, this.interval, {
-            integer: true,
-            min: MIN_INTERVAL_SECOND,
-            max: MAX_INTERVAL_SECOND,
-        });
-        this.maxretries = runtimeNumber(this.maxretries, 0, {
-            safeInteger: true,
-            min: 0,
-            max: MAX_MONITOR_RETRIES,
-        });
-        this.timeout = this.getEffectiveTimeout();
-        this.maxredirects = runtimeNumber(this.maxredirects, 10, {
-            safeInteger: true,
-            min: 0,
-            max: MAX_MONITOR_REDIRECTS,
-        });
-        this.response_max_length = runtimeNumber(
-            this.response_max_length !== undefined ? this.response_max_length : this.responseMaxLength,
-            RESPONSE_BODY_LENGTH_DEFAULT,
-            {
-                integer: true,
-                min: 0,
-                max: RESPONSE_BODY_LENGTH_MAX,
-            }
-        );
-        this.port =
-            this.port === null || this.port === undefined || (typeof this.port === "string" && !this.port.trim())
-                ? null
-                : runtimeNumber(this.port, null, { integer: true, min: 0, max: 65535 });
-
-        if (this.type === "ping") {
-            this.packetSize = runtimeNumber(this.packetSize, PING_PACKET_SIZE_DEFAULT, {
-                integer: true,
-                min: PING_PACKET_SIZE_MIN,
-                max: PING_PACKET_SIZE_MAX,
-            });
-            this.ping_count = runtimeNumber(this.ping_count, PING_COUNT_DEFAULT, {
-                integer: true,
-                min: PING_COUNT_MIN,
-                max: PING_COUNT_MAX,
-            });
-            this.ping_per_request_timeout = runtimeNumber(
-                this.ping_per_request_timeout,
-                PING_PER_REQUEST_TIMEOUT_DEFAULT,
-                {
-                    integer: true,
-                    min: PING_PER_REQUEST_TIMEOUT_MIN,
-                    max: PING_PER_REQUEST_TIMEOUT_MAX,
-                }
-            );
-        }
-
-        if (this.type === "real-browser") {
-            this.screenshot_delay = runtimeNumber(this.screenshot_delay, 0, {
-                safeInteger: true,
-                min: 0,
-                max: Number.MAX_SAFE_INTEGER,
-            });
+        const { retryInterval = this.retry_interval, packetSize = this.packet_size } = this;
+        const usable = usableSettings({ ...this.columns(), retry_interval: retryInterval, packet_size: packetSize });
+        Object.assign(this, usable, { retryInterval: usable.retry_interval });
+        if (usable.packet_size !== undefined) {
+            this.packetSize = usable.packet_size;
         }
     }
 
@@ -337,145 +213,6 @@ class Monitor extends SQLiteModel {
         }
 
         return false;
-    }
-
-    /**
-     * Make sure monitor interval is between bounds
-     * @returns {void}
-     * @throws Interval is outside of range
-     */
-    validate() {
-        this.interval = normalizeNumber(this.interval, {
-            error: `Interval must be an integer between ${MIN_INTERVAL_SECOND} and ${MAX_INTERVAL_SECOND} seconds`,
-            integer: true,
-            min: MIN_INTERVAL_SECOND,
-            max: MAX_INTERVAL_SECOND,
-        });
-        this.retryInterval = normalizeNumber(this.retryInterval, {
-            error: `Retry interval must be an integer between ${MIN_INTERVAL_SECOND} and ${MAX_INTERVAL_SECOND} seconds`,
-            integer: true,
-            min: MIN_INTERVAL_SECOND,
-            max: MAX_INTERVAL_SECOND,
-        });
-        this.maxretries = normalizeNumber(this.maxretries, {
-            error: `Retries must be an integer between 0 and ${MAX_MONITOR_RETRIES}`,
-            safeInteger: true,
-            min: 0,
-            max: MAX_MONITOR_RETRIES,
-        });
-        const minimumTimeout = this.type === "oracledb" ? 1 : MIN_PROVIDER_TIMEOUT_SECOND;
-        this.timeout = normalizeNumber(this.timeout, {
-            error: `${this.type === "oracledb" ? "Oracle timeout" : "Timeout"} must be 0 or a finite number between ${minimumTimeout} and ${MAX_INTERVAL_SECOND} seconds`,
-            min: Number(this.timeout) === 0 ? 0 : minimumTimeout,
-            max: MAX_INTERVAL_SECOND,
-        });
-        this.maxredirects = normalizeNumber(this.maxredirects, {
-            error: `Max redirects must be an integer between 0 and ${MAX_MONITOR_REDIRECTS}`,
-            safeInteger: true,
-            min: 0,
-            max: MAX_MONITOR_REDIRECTS,
-        });
-        this.response_max_length = normalizeNumber(
-            this.response_max_length !== undefined ? this.response_max_length : this.responseMaxLength,
-            {
-                error: `Response max length must be an integer between 0 and ${RESPONSE_BODY_LENGTH_MAX} bytes`,
-                integer: true,
-                min: 0,
-                max: RESPONSE_BODY_LENGTH_MAX,
-            }
-        );
-        if (this.responseMaxLength !== undefined) {
-            this.responseMaxLength = this.response_max_length;
-        }
-        if (this.port === null || this.port === undefined || (typeof this.port === "string" && !this.port.trim())) {
-            this.port = null;
-        } else {
-            this.port = normalizeNumber(this.port, {
-                error: "Port must be an integer between 0 and 65535",
-                integer: true,
-                min: 0,
-                max: 65535,
-            });
-        }
-
-        // The lists and objects that are stored as JSON are checked by checkJsonSettings.
-        if (this.headers) {
-            try {
-                parseJsonSetting(this.headers);
-            } catch (e) {
-                throw new Error(`Headers must be valid JSON: ${e.message}`);
-            }
-        }
-
-        if (this.type === "ping") {
-            // ping parameters validation
-            this.packetSize = normalizeNumber(this.packetSize, {
-                error: `Packet size must be an integer between ${PING_PACKET_SIZE_MIN} and ${PING_PACKET_SIZE_MAX}`,
-                integer: true,
-                min: PING_PACKET_SIZE_MIN,
-                max: PING_PACKET_SIZE_MAX,
-            });
-            this.ping_per_request_timeout = normalizeNumber(this.ping_per_request_timeout, {
-                error: `Per-ping timeout must be an integer between ${PING_PER_REQUEST_TIMEOUT_MIN} and ${PING_PER_REQUEST_TIMEOUT_MAX} seconds`,
-                integer: true,
-                min: PING_PER_REQUEST_TIMEOUT_MIN,
-                max: PING_PER_REQUEST_TIMEOUT_MAX,
-            });
-            this.ping_count = normalizeNumber(this.ping_count, {
-                error: `Echo requests count must be an integer between ${PING_COUNT_MIN} and ${PING_COUNT_MAX}`,
-                integer: true,
-                min: PING_COUNT_MIN,
-                max: PING_COUNT_MAX,
-            });
-
-            if (this.timeout) {
-                const pingGlobalTimeout = Math.round(this.timeout);
-
-                if (
-                    pingGlobalTimeout < this.ping_per_request_timeout ||
-                    pingGlobalTimeout < PING_GLOBAL_TIMEOUT_MIN ||
-                    pingGlobalTimeout > PING_GLOBAL_TIMEOUT_MAX
-                ) {
-                    throw new Error(
-                        `Timeout must be between ${PING_GLOBAL_TIMEOUT_MIN} and ${PING_GLOBAL_TIMEOUT_MAX} seconds (default: ${PING_GLOBAL_TIMEOUT_DEFAULT})`
-                    );
-                }
-
-                this.timeout = pingGlobalTimeout;
-            }
-        }
-
-        if (this.type === "real-browser") {
-            // screenshot_delay validation
-            const delay = normalizeNumber(this.screenshot_delay, {
-                error: "Screenshot delay must be a non-negative safe integer",
-                safeInteger: true,
-                min: 0,
-                max: Number.MAX_SAFE_INTEGER,
-            });
-
-            // Must not exceed 0.8 * timeout (page.goto timeout is interval * 1000 * 0.8)
-            const maxDelayFromTimeout = this.interval * 1000 * 0.8;
-            if (delay >= maxDelayFromTimeout) {
-                throw new Error(`Screenshot delay must be less than ${maxDelayFromTimeout}ms (0.8 × interval)`);
-            }
-
-            // Must not exceed 0.5 * interval to prevent blocking next check
-            const maxDelayFromInterval = this.interval * 1000 * 0.5;
-            if (delay >= maxDelayFromInterval) {
-                throw new Error(`Screenshot delay must be less than ${maxDelayFromInterval}ms (0.5 × interval)`);
-            }
-            this.screenshot_delay = delay;
-        }
-
-        if (this.type === "mongodb" && this.databaseQuery) {
-            // Validate that databaseQuery is valid JSON
-            try {
-                parseJsonSetting(this.databaseQuery);
-            } catch (error) {
-                throw new Error(`Invalid JSON in database query: ${error.message}`);
-            }
-        }
     }
 
     /**

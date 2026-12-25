@@ -2,10 +2,11 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import * as Option from "effect/Option";
 import { makeRepositories } from "@/../test/repositories";
+import type { MonitorValues } from "@/server/monitor-record";
 import { MonitorRepository } from "@/server/repositories/monitors";
 import type { MonitorReferences } from "@/server/repositories/monitors";
-import type { ModelRow } from "@/server/sqlite-model-hydration";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 const owner = 1;
@@ -48,13 +49,17 @@ afterEach(async () => {
 const row = async (id: number) => (await store.getRow("SELECT * FROM monitor WHERE id = ?", [id])) ?? {};
 const links = () => store.getAll("SELECT id, monitor_id, notification_id FROM monitor_notification ORDER BY id");
 
-async function edit(id: number, change: ModelRow, references: MonitorReferences = {}) {
-    const previous = await row(id);
-    const edited = { id, monitor: { ...previous, ...change }, previous, sentColumns: Object.keys(change) };
+/** The monitor as an edit reads it. */
+const find = async (id: number) =>
+    Option.getOrThrow(await runtime.runPromise(MonitorRepository.use((monitors) => monitors.find(id, owner))));
+
+async function edit(id: number, change: MonitorValues, references: MonitorReferences = {}) {
+    const previous = await find(id);
+    const edited = { id, monitor: { ...previous, ...change }, previous, sent: change };
     await runtime.runPromise(MonitorRepository.use((monitors) => monitors.edit(edited, references, owner)));
 }
 
-const add = (monitor: ModelRow, references: MonitorReferences = {}) =>
+const add = (monitor: MonitorValues, references: MonitorReferences = {}) =>
     runtime.runPromise(MonitorRepository.use((monitors) => monitors.add(monitor, references, owner)));
 
 /** The message of the refusal, or null if there was none. */
@@ -64,9 +69,9 @@ const refusal = (request: Promise<unknown>) =>
         (error: unknown) => (error instanceof Error ? error.message : error)
     );
 
-test("a new monitor is stored under the names of the columns, with one link for each notification", async () => {
+test("a new monitor is stored with one link for each notification", async () => {
     const notificationIDList = { [mail]: true, [`0${mail}`]: true, [chat]: false };
-    const id = await add({ name: "new", type: "http", user_id: owner, retryInterval: 30 }, { notificationIDList });
+    const id = await add({ name: "new", type: "http", user_id: owner, retry_interval: 30 }, { notificationIDList });
     expect(await row(id)).toMatchObject({ name: "new", retry_interval: 30 });
     expect(await links()).toEqual([{ id: 1, monitor_id: id, notification_id: mail }]);
 });
@@ -74,18 +79,19 @@ test("a new monitor is stored under the names of the columns, with one link for 
 test("an edit keeps what somebody else changed meanwhile, also in a column that the application does not know", async () => {
     await store.exec("ALTER TABLE monitor ADD COLUMN customNote TEXT DEFAULT 'first'");
     const previous = await row(leaf);
+    const read = await find(leaf);
     await store.exec("UPDATE monitor SET customNote = 'second', description = 'theirs' WHERE id = ?", [leaf]);
-    const edited = { id: leaf, monitor: { ...previous, name: "mine" }, previous, sentColumns: ["name"] };
+    const sent = { name: "mine" };
+    const edited = { id: leaf, monitor: { ...read, ...sent }, previous: read, sent };
     await runtime.runPromise(MonitorRepository.use((monitors) => monitors.edit(edited, {}, owner)));
     expect(await row(leaf)).toEqual({ ...previous, name: "mine", customNote: "second", description: "theirs" });
 });
 
 test("a name that is no column is refused and nothing is stored", async () => {
     const before = await store.getAll("SELECT * FROM monitor");
-    expect(await refusal(add({ name: "new", schemaProbe: 1 }))).toBe(
-        "Refusing to store unknown column monitor.schemaProbe"
-    );
-    expect(await refusal(edit(leaf, { schemaProbe: 1 }))).toBe("Refusing to store unknown column monitor.schemaProbe");
+    const probe = { name: "new", schemaProbe: 1 };
+    expect(await refusal(add(probe))).toBe("Refusing to store unknown column monitor.schemaProbe");
+    expect(await refusal(edit(leaf, probe))).toBe("Refusing to store unknown column monitor.schemaProbe");
     expect(await store.getAll("SELECT * FROM monitor")).toEqual(before);
 });
 
