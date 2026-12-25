@@ -360,10 +360,6 @@ export const useAppStore = defineStore("app", {
             this.heartbeatList = {};
         },
 
-        uploadBackup(uploadedJSON, importHandle, callback) {
-            socketEmit("uploadBackup", uploadedJSON, importHandle, callback);
-        },
-
         clearEvents(monitorID, callback) {
             socketEmit("clearEvents", monitorID, callback);
         },
