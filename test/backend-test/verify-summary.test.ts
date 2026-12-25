@@ -85,15 +85,29 @@ test.describe("Form", () => {
     shared();
 });
 test.skip("never runs", ran("skipped"));`,
-    "b.spec.ts": `test("b1", ran("b1"));`,
+    "b.spec.ts": `import { shared } from "./helper";
+test("b1", ran("b1"));
+test.fail("b2", () => { ran("b2")(); throw new Error("expected"); });
+test.describe("Form", shared);`,
     "helper.ts": `export const shared = () => test("in a helper", ran("helper"));`,
 };
 
 test.each([
-    ["1", ["a1 30101", "a2 30101", "a3 30101", "b1 30101", "helper 30101", "setup 30101"]],
+    ["1", ["a1 30101", "a2 30101", "a3 30101", "b1 30101", "b2 30101", "helper 30101", "helper 30101", "setup 30101"]],
     [
         "3",
-        ["a1 30102", "a2 30103", "a3 30101", "b1 30103", "helper 30102", "setup 30101", "setup 30102", "setup 30103"],
+        [
+            "a1 30102",
+            "a2 30103",
+            "a3 30101",
+            "b1 30103",
+            "b2 30101",
+            "helper 30102",
+            "helper 30102",
+            "setup 30101",
+            "setup 30102",
+            "setup 30103",
+        ],
     ],
 ])(
     "each browser test runs once, and the setup in each of %s shards",
@@ -105,9 +119,15 @@ test.each([
     60_000
 );
 
-test("the gate fails and names each browser test that did not run exactly once", () => {
+test("the gate fails and names each browser test that did not pass exactly once", () => {
     const { exitCode, stdout, stderr } = runBrowserTests("3", {
-        "a.spec.ts": `if (!process.env.IGLO_E2E_PORT) test("missing in its shard", ran("missing"));
+        "helper.ts": `export const shared = () => test("in a helper", ran("helper"));`,
+        "b.spec.ts": `import { shared } from "./helper";
+if (process.env.IGLO_E2E_PORT) shared();`,
+        "a.spec.ts": `import { shared } from "./helper";
+if (!process.env.IGLO_E2E_PORT) shared();
+test("fails and then skips itself", () => { test.skip(test.info().retry > 0); throw new Error("a failure"); });
+if (!process.env.IGLO_E2E_PORT) test("missing in its shard", ran("missing"));
 if (process.env.IGLO_E2E_PORT) test("only in the shards", ran("extra"));
 test("skips itself in its shard", () => test.skip(process.env.IGLO_E2E_PORT !== undefined));
 test("Playwright splits › this name", ran("name"));
@@ -116,14 +136,15 @@ test.describe("Form", () => { test("is left out with the test above", ran("long"
 test("fine", ran("fine"));`,
     });
     expect(exitCode).toBe(1);
-    expect(
-        stdout.match(/^verify: browser test .*/gm)?.map((line) => line.replace(/a\.spec\.ts:\d+:\d+ › /, ""))
-    ).toEqual([
-        "verify: browser test ran 1 times too few: [specs] › missing in its shard",
-        "verify: browser test ran 1 times too few: [specs] › skips itself in its shard",
-        "verify: browser test ran 2 times too often: [specs] › Playwright splits › this name",
-        "verify: browser test ran 1 times too few: [specs] › Form › is left out with the test above",
-        "verify: browser test ran 3 times too often: [specs] › only in the shards",
+    expect(stdout.match(/^verify: browser test .*/gm)?.map((line) => line.replace(/:\d+:\d+ › /, " › "))).toEqual([
+        "verify: browser test passed 1 times too few: [specs] › a.spec.ts › helper.ts › in a helper",
+        "verify: browser test passed 1 times too few: [specs] › a.spec.ts › fails and then skips itself",
+        "verify: browser test passed 1 times too few: [specs] › a.spec.ts › missing in its shard",
+        "verify: browser test passed 1 times too few: [specs] › a.spec.ts › skips itself in its shard",
+        "verify: browser test passed 2 times too often: [specs] › a.spec.ts › Playwright splits › this name",
+        "verify: browser test passed 1 times too few: [specs] › a.spec.ts › Form › is left out with the test above",
+        "verify: browser test passed 3 times too often: [specs] › a.spec.ts › only in the shards",
+        "verify: browser test passed 1 times too often: [specs] › b.spec.ts › helper.ts › in a helper",
     ]);
     expect(stderr).toContain("verify: FAILED: e2e");
 }, 60_000);
@@ -131,6 +152,16 @@ test("fine", ran("fine"));`,
 test.each([
     ["only one test is selected", { "a.spec.ts": `test.only("a", ran("a"));` }, "a.spec.ts:4"],
     ["there are no tests", {}, "verify: Playwright lists no browser tests"],
+    [
+        "tests are serial",
+        { "a.spec.ts": `test.describe.serial("Form", () => { test("a", ran("a")); });` },
+        "verify: serial browser tests cannot be split over the shards: test/e2e/specs/a.spec.ts",
+    ],
+    [
+        "a file is configured to be serial",
+        { "a.spec.ts": `test.describe.configure({ mode: "serial" }); test("a", ran("a"));` },
+        "verify: serial browser tests cannot be split over the shards: test/e2e/specs/a.spec.ts",
+    ],
 ])(
     "the gate fails before the browser tests start if %s",
     (_case, specs, message) => {

@@ -220,7 +220,7 @@ lint_and_typecheck() {
 # CI is set; passing them here keeps local runs identical to CI. A test that only
 # passes on retry is reported as flaky in the shard summary.
 # Playwright's --shard takes neighbouring tests, and the slow files are next to each other. Here each shard gets every
-# nth test, as a list of the tests that it leaves out. At the end, the reports must show that each test ran once.
+# nth test, as a list of the tests that it leaves out. At the end, the reports must show that each test passed once.
 e2e_tests() {
     list="$scratch/e2e-list"
     if ! PLAYWRIGHT_JSON_OUTPUT_FILE="$list.json" "$bun" x playwright test --config ./config/playwright.config.ts \
