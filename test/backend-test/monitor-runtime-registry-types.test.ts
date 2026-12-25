@@ -1,6 +1,7 @@
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { describe, expect, test } from "bun:test";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
+import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
@@ -12,6 +13,7 @@ const server = {
     config: defaultAppConfig,
     dataPaths: unusedDataPaths,
     getUserAgent: () => "registry types test",
+    runtime: makeRepositories(store),
 };
 
 const checkOnly = { check: async () => {} };

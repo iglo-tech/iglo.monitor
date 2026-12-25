@@ -293,6 +293,7 @@ test("grpc-keyword: a keyword in the answer, and a server that cannot be reached
         // The rest of the text has times that change.
         expect(await grpcDown(silent.port, { timeout: 2 })).toStartWith("4 DEADLINE_EXCEEDED: Deadline exceeded");
         // Bug #562: the connection to the silent server stays open after the check.
+        expect(silent.accepted).toBeGreaterThan(0);
         expect(await silent.allClosed(2000)).toBe(false);
     } finally {
         target.stop();
