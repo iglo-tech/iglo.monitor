@@ -627,6 +627,19 @@ describe("the log", () => {
         expect(lines()).toEqual([pattern]);
     });
 
+    test("mentions the window of a single maintenance when its timer opens it", async () => {
+        setSystemTime(new Date("2027-01-19T10:00:00Z"));
+        const later = {
+            strategy: "single",
+            timezoneOption: "UTC",
+            dateRange: ["2027-01-19 11:00:00", "2027-01-19 12:00:00"],
+        };
+        await request("addMaintenance", { ...maintenance, ...later });
+        expect(lines()).toEqual([pattern]);
+        await maintenances()[0].modelMeta.job?.trigger();
+        expect(lines()).toEqual([pattern, opening]);
+    });
+
     test("does not mention the window of a refused new maintenance", async () => {
         await refuse("INSERT");
         expect(await request("addMaintenance", daily)).toMatchObject({ ok: false });
@@ -955,6 +968,145 @@ test("a window does not open if its job cannot read the timezone", async () => {
     expect(await opened?.catch(String)).toContain("unreadable");
     readTimezone.mockRestore();
     expect(await status()).toBe("scheduled");
+});
+
+describe("while the opening of a window waits", () => {
+    const nightly = {
+        ...maintenance,
+        strategy: "cron",
+        cron: "0 23 * * *",
+        durationMinutes: 120,
+        timezoneOption: "UTC",
+    };
+    const opened = "2027-01-19 23:00:00";
+    let release: () => void;
+    let job: Promise<unknown> | undefined;
+
+    /** The job opens the window of 23:00 late, at 00:30, and then waits for the clients or for the database. */
+    async function openLate(waitsFor: "clients" | "database") {
+        setSystemTime(new Date("2027-01-19T22:00:00Z"));
+        await request("addMaintenance", nightly);
+        setSystemTime(new Date("2027-01-20T00:30:00Z"));
+        const wait = Promise.withResolvers<void>();
+        release = wait.resolve;
+        if (waitsFor === "clients") {
+            server.sendMaintenanceListByUserID = () => wait.promise.then(announce);
+        } else {
+            const repository = await repositories.runPromise(MaintenanceRepository);
+            spyOn(repository, "saveOpening").mockImplementationOnce((...args) =>
+                Effect.andThen(
+                    Effect.promise(() => wait.promise),
+                    repository.saveOpening(...args)
+                )
+            );
+        }
+        job = maintenances()[0].modelMeta.job?.trigger();
+        expect(maintenances()[0].last_start_date).toBe(opened);
+    }
+
+    async function finish() {
+        release();
+        await answer(Promise.resolve(job));
+        return stored();
+    }
+
+    test("for the clients, its start is stored already", async () => {
+        await openLate("clients");
+        await Bun.sleep(50);
+        expect(await stored()).toMatchObject([{ last_start_date: opened }]);
+        await finish();
+    });
+
+    test.each(["clients", "database"] as const)("for the %s, an edit keeps its newer start", async (waitsFor) => {
+        await openLate(waitsFor);
+        const midnight = { ...nightly, id: 1, strategy: "recurring-interval", timeRange: [time(0), time(1)] };
+        expect(await request("editMaintenance", midnight)).toMatchObject({ ok: true });
+        const newer = [{ strategy: "recurring-interval", last_start_date: "2027-01-20 00:00:00" }];
+        expect(await stored()).toMatchObject(newer);
+        expect(await finish()).toMatchObject(newer);
+        expect(maintenances()).toMatchObject(newer);
+    });
+
+    test("for the database, an edit without an open window does not lose its start", async () => {
+        await openLate("database");
+        await request("editMaintenance", { ...nightly, id: 1, cron: "0 12 * * *", durationMinutes: 60 });
+        expect(await finish()).toMatchObject([{ cron: "0 12 * * *", last_start_date: opened }]);
+        expect(maintenances()).toMatchObject([{ last_start_date: opened }]);
+    });
+
+    test.each(["clients", "database"] as const)("for the %s, a pause stays", async (waitsFor) => {
+        await openLate(waitsFor);
+        expect(await act("pauseMaintenance")).toMatchObject({ ok: true });
+        expect(await finish()).toMatchObject([{ active: 0, last_start_date: opened }]);
+        expect(await status()).toBe("inactive");
+    });
+
+    test.each(["clients", "database"] as const)("for the %s, a delete stays", async (waitsFor) => {
+        await openLate(waitsFor);
+        expect(await act("deleteMaintenance")).toMatchObject({ ok: true });
+        expect(await finish()).toEqual([]);
+        expect(maintenances()).toEqual([]);
+    });
+
+    test("for the database, its start does not reach a restored one", async () => {
+        await openLate("database");
+        await repositories.runPromise(service.unload);
+        await store.exec("UPDATE maintenance SET last_start_date = '2027-01-10 23:00:00'");
+        await repositories.runPromise(service.load);
+        expect(await finish()).toMatchObject([{ last_start_date: "2027-01-10 23:00:00" }]);
+    });
+
+    test("for the database, a start of the future that was stored before is replaced", async () => {
+        await openLate("database");
+        await finish();
+        const [model] = maintenances();
+        model.last_start_date = "2030-01-01 00:00:00";
+        await store.exec("UPDATE maintenance SET last_start_date = '2030-01-01 00:00:00'");
+        await model.modelMeta.job?.trigger();
+        expect(await stored()).toMatchObject([{ last_start_date: opened }]);
+    });
+});
+
+test("a maintenance with a timezone of its own does not ask for the one of the server", async () => {
+    setSystemTime(new Date("2027-01-19T21:00:00Z"));
+    const readTimezone = spyOn(server, "getTimezone").mockRejectedValue(new Error("unreadable"));
+    const evening = {
+        ...maintenance,
+        strategy: "recurring-weekday",
+        dateRange: ["2027-01-01 00:00:00", "2027-02-01 00:00:00"],
+        timeRange: [time(22), time(23)],
+        timezoneOption: "UTC",
+    };
+    expect(await request("addMaintenance", evening)).toMatchObject({ ok: true });
+    expect(await repositories.runPromise(service.isOpen(1))).toBe(false);
+    setSystemTime(new Date("2027-01-19T22:00:00Z"));
+    await maintenances()[0].modelMeta.job?.trigger();
+    expect(await repositories.runPromise(service.isOpen(1))).toBe(true);
+    expect(await repositories.runPromise(service.list(1))).toMatchObject({
+        1: { status: "under-maintenance", timezone: "UTC" },
+    });
+    expect(await request("editMaintenance", { ...evening, id: 1 })).toMatchObject({ ok: true });
+    expect(await answer(server.applyTimezoneChange())).toEqual(new Set());
+    expect(readTimezone).not.toHaveBeenCalled();
+});
+
+test.each([
+    ["a manual", { strategy: "manual" }, true],
+    ["a paused", { strategy: "recurring-weekday", active: false }, false],
+    ["a repeating maintenance without dates", { strategy: "recurring-weekday" }, true],
+])("whether %s one is open does not depend on the timezone of the server", async (_name, values, isOpen) => {
+    setSystemTime(new Date("2027-01-19T03:00:00Z"));
+    await request("addMaintenance", { ...maintenance, ...values, dateRange: [null] });
+    using _reads = spyOn(server, "getTimezone").mockRejectedValue(new Error("unreadable"));
+    expect(await repositories.runPromise(service.isOpen(1))).toBe(isOpen);
+});
+
+test("a list with several maintenances reads the timezone of the server once", async () => {
+    await request("addMaintenance", { ...maintenance, strategy: "manual" });
+    await request("addMaintenance", { ...maintenance, strategy: "manual" });
+    using reads = spyOn(server, "getTimezone");
+    expect(Object.keys(await repositories.runPromise(service.list(1)))).toEqual(["1", "2"]);
+    expect(reads).toHaveBeenCalledTimes(1);
 });
 
 test("a new timezone that can be read only once still starts a maintenance again", async () => {

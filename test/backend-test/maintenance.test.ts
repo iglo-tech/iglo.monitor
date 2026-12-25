@@ -413,7 +413,7 @@ describe("maintenance validation and timer lifecycle", () => {
             strategy: "cron",
             cron: "0 10 * * *",
             duration: 60,
-            timezone: "UTC",
+            timezone: "SAME_AS_SERVER",
             start_date: "2020-01-01T00:00",
         });
         const previousJobs = [];
@@ -429,7 +429,7 @@ describe("maintenance validation and timer lifecycle", () => {
         const slowHost = {
             ...host,
             serverTimezone: Effect.promise(() => timezone.promise),
-            saveStart: () => Effect.die("stopped callbacks must not persist"),
+            saveOpening: () => Effect.die("stopped callbacks must not persist"),
         };
         setSystemTime(new Date("2027-01-10T09:00:00Z"));
         maintenance.start(slowHost, "UTC");
@@ -452,7 +452,7 @@ describe("maintenance validation and timer lifecycle", () => {
         const countingHost = {
             ...host,
             publish: () => Effect.sync(() => publications++),
-            saveStart: () => Effect.sync(() => stores++),
+            saveOpening: () => Effect.sync(() => stores++),
         };
         const maintenance = Object.assign(new Maintenance(), {
             id: 1,

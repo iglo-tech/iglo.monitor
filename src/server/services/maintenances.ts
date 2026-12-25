@@ -79,6 +79,8 @@ export class Maintenances extends Context.Service<
                 const runJob = yield* FiberSet.makeRuntimePromise();
                 /** What the server runs, or has paused. Only the turn of a maintenance replaces or removes it here. */
                 const running = new Map<number, Maintenance>();
+                /** Changes when the database is replaced. */
+                let databaseGeneration = 0;
                 const { inTurn } = makeTurns();
                 const notFound = new MaintenanceNotFound({ message: "Maintenance not found" });
 
@@ -102,7 +104,10 @@ export class Maintenances extends Context.Service<
                 const host: MaintenanceHost = {
                     serverTimezone,
                     publish,
-                    saveStart: (id, values) => repository.saveStart(id, values),
+                    saveOpening: (id, start, previous) => {
+                        const generation = databaseGeneration;
+                        return repository.saveOpening(id, { start, previous }, () => generation === databaseGeneration);
+                    },
                     // A window that opened is also stored if the server stops at that moment.
                     run: (work) => runJob(Effect.uninterruptible(work)),
                 };
@@ -120,11 +125,19 @@ export class Maintenances extends Context.Service<
                     work: (maintenance: Maintenance) => Effect.Effect<A, Failure>
                 ) => Effect.andThen(find(userID, id), inTurn(id, Effect.flatMap(find(userID, id), work)));
 
-                const start = (maintenance: Maintenance, timezone: string) =>
+                const startIn = (maintenance: Maintenance, timezone: string) =>
                     Effect.try({
                         try: () => maintenance.start(host, timezone),
                         catch: (cause) => new MaintenanceRefused({ message: errorMessage(cause) }),
                     });
+
+                /** An inactive maintenance does not run, so it needs no timezone. */
+                const start = (maintenance: Maintenance) =>
+                    maintenance.active
+                        ? Effect.flatMap(maintenance.readTimezone(serverTimezone), (timezone) =>
+                              startIn(maintenance, timezone)
+                          )
+                        : Effect.succeed(false);
 
                 /**
                  * Starts a maintenance that is not stored yet, and stores it. `store` gets the start of a window that is
@@ -135,7 +148,7 @@ export class Maintenances extends Context.Service<
                     store: (opened: MaintenanceValues) => Effect.Effect<A, Failure>
                 ) =>
                     Effect.gen(function* () {
-                        const hasNewStart = yield* start(draft, yield* serverTimezone);
+                        const hasNewStart = yield* start(draft);
                         const { startError } = draft.modelMeta;
                         if (startError !== undefined) {
                             return yield* new MaintenanceRefused({ message: startError });
@@ -145,7 +158,7 @@ export class Maintenances extends Context.Service<
 
                 /** Starts a stored maintenance again, and stores the start of a window that is already open. */
                 const restart = Effect.fnUntraced(function* (id: number, maintenance: Maintenance, timezone: string) {
-                    if (yield* start(maintenance, timezone)) {
+                    if (yield* startIn(maintenance, timezone)) {
                         const { last_start_date } = maintenance;
                         yield* repository.saveStart(id, { last_start_date });
                     }
@@ -180,7 +193,7 @@ export class Maintenances extends Context.Service<
                             if (!maintenance?.active) {
                                 return null;
                             }
-                            const timezone = maintenance.getTimezone(yield* serverTimezone);
+                            const timezone = yield* maintenance.readTimezone(serverTimezone);
                             if (timezone === maintenance.modelMeta.timezone) {
                                 return null;
                             }
@@ -246,40 +259,54 @@ export class Maintenances extends Context.Service<
                     yield* release(id, draft);
                 });
 
-                const unload = Effect.sync(() => {
+                const stopAll = Effect.sync(() => {
                     for (const maintenance of running.values()) {
                         maintenance.stop();
                     }
                     running.clear();
                 });
-                yield* Effect.addFinalizer(() => unload);
+                yield* Effect.addFinalizer(() => stopAll);
 
                 return Maintenances.of({
                     load: Effect.gen(function* () {
                         for (const row of yield* repository.list) {
                             const maintenance = new Maintenance().import(row);
                             running.set(row.id, maintenance);
-                            if (maintenance.active && (yield* start(maintenance, yield* serverTimezone))) {
+                            if (yield* start(maintenance)) {
                                 // The start also fills in what a row of an old version does not have.
                                 const { cron, timezone, duration, last_start_date } = maintenance;
                                 yield* repository.saveStart(row.id, { cron, timezone, duration, last_start_date });
                             }
                         }
                     }),
-                    unload,
+                    unload: Effect.andThen(
+                        stopAll,
+                        Effect.sync(() => {
+                            databaseGeneration++;
+                        })
+                    ),
                     list: Effect.fn("Maintenances.list")(function* (userID: number | null) {
                         const own = [...running].filter(([, { user_id }]) => user_id === userID);
-                        const timezone = own.length > 0 ? yield* serverTimezone : "UTC";
-                        return Object.fromEntries(own.map(([id, maintenance]) => [id, maintenance.toJSON(timezone)]));
+                        const readOnce = yield* Effect.cached(serverTimezone);
+                        const shown = yield* Effect.forEach(own, ([id, maintenance]) =>
+                            Effect.map(
+                                maintenance.readTimezone(readOnce),
+                                (timezone) => [id, maintenance.toJSON(timezone)] as const
+                            )
+                        );
+                        return Object.fromEntries(shown);
                     }),
                     show: Effect.fn("Maintenances.show")(function* (userID: number, id: number) {
                         const maintenance = yield* find(userID, id);
-                        return maintenance.toJSON(yield* serverTimezone);
+                        return maintenance.toJSON(yield* maintenance.readTimezone(serverTimezone));
                     }),
                     find,
                     isOpen: Effect.fnUntraced(function* (id: number) {
                         const maintenance = running.get(id);
-                        return maintenance ? maintenance.isUnderMaintenance(yield* serverTimezone) : false;
+                        const status =
+                            maintenance?.getUndatedStatus() ??
+                            maintenance?.getStatus(yield* maintenance.readTimezone(serverTimezone));
+                        return status === "under-maintenance";
                     }),
                     add: Effect.fn("Maintenances.add")(function* (userID: number, input: unknown, relations: unknown) {
                         const monitorIDs = yield* readRelations(userID, relations);

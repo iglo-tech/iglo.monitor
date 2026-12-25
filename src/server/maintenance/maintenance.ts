@@ -14,7 +14,8 @@ export interface MaintenanceHost {
     readonly serverTimezone: Effect.Effect<string, Error>;
     /** Sends the list of maintenances to the pages of an account. */
     publish(userID: number): Effect.Effect<unknown>;
-    saveStart(id: number, values: Pick<MaintenanceValues, "last_start_date">): Effect.Effect<void, Error>;
+    /** Stores the start of a window that a job opened, and gets the start before it. */
+    saveOpening(id: number, start: string, previous: unknown): Effect.Effect<void, Error>;
     /** Runs the work of a job or timer. */
     run(work: Effect.Effect<void, Error>): Promise<void>;
 }
@@ -413,10 +414,14 @@ export class Maintenance {
                 return Effect.void;
             }
             // An interval counts from the date on which the window started, also if the job runs after midnight.
-            this.last_start_date = dayjs.utc(running.startDate).format(SQL_DATETIME_FORMAT);
-            const { id, last_start_date } = this;
-            // Only this column: an edit may store the others while this write waits.
-            return Effect.andThen(host.publish(this.user_id), host.saveStart(id, { last_start_date }));
+            const previous = this.last_start_date;
+            const start = dayjs.utc(running.startDate).format(SQL_DATETIME_FORMAT);
+            this.last_start_date = start;
+            // Slow clients must not delay the write.
+            return Effect.all([host.saveOpening(this.id, start, previous), host.publish(this.user_id)], {
+                concurrency: "unbounded",
+                discard: true,
+            });
         };
 
         const isInterval = this.strategy === "recurring-interval";
@@ -430,7 +435,7 @@ export class Maintenance {
                 // Stored patterns such as "5/15 * * * *" were valid before Croner 10.
                 sloppyRanges: !isInterval,
             },
-            this.#whileCurrent(host, Effect.flatMap(host.serverTimezone, openDueWindow))
+            this.#whileCurrent(host, Effect.flatMap(this.readTimezone(host.serverTimezone), openDueWindow))
         );
         this.modelMeta.job = job;
 
@@ -534,24 +539,38 @@ export class Maintenance {
         return this.getStatus(serverTimezone) === "under-maintenance";
     }
 
-    getTimezone(serverTimezone: string) {
+    /** The timezone that was chosen for this maintenance, or null if it follows the server. */
+    #getOwnTimezone() {
         if (!this.timezone || this.timezone === "SAME_AS_SERVER") {
-            return serverTimezone;
+            return null;
         }
         try {
             Intl.DateTimeFormat(undefined, { timeZone: this.timezone });
             return this.timezone;
         } catch {
             log.warn("maintenance", `Invalid legacy timezone ${this.timezone}; using server timezone`);
-            return serverTimezone;
+            return null;
         }
+    }
+
+    getTimezone(serverTimezone: string) {
+        return this.#getOwnTimezone() ?? serverTimezone;
+    }
+
+    /** Asks for the timezone of the server only if this maintenance follows it, because the answer can fail. */
+    readTimezone<E>(serverTimezone: Effect.Effect<string, E>): Effect.Effect<string, E> {
+        return Effect.suspend(() => {
+            const own = this.#getOwnTimezone();
+            return own === null ? serverTimezone : Effect.succeed(own);
+        });
     }
 
     getTimezoneOffset(serverTimezone: string) {
         return dayjs.tz(dayjs(), this.getTimezone(serverTimezone)).format("Z");
     }
 
-    getStatus(serverTimezone: string): string {
+    /** The status if no date decides it, so that no timezone is needed, or null. */
+    getUndatedStatus(): string | null {
         if (!this.active) {
             return "inactive";
         }
@@ -561,6 +580,14 @@ export class Maintenance {
         // It must not silence alerts at a time that nobody chose.
         if (this.getScheduleError()) {
             return "unknown";
+        }
+        return this.start_date || this.end_date ? null : (this.modelMeta.status ?? "unknown");
+    }
+
+    getStatus(serverTimezone: string): string {
+        const undated = this.getUndatedStatus();
+        if (undated !== null) {
+            return undated;
         }
         if (this.start_date && dayjs().isBefore(dayjs.tz(this.start_date, this.getTimezone(serverTimezone)))) {
             return "scheduled";

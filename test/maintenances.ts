@@ -5,6 +5,6 @@ import type { MaintenanceHost } from "@/server/maintenance/maintenance";
 export const detachedHost = (publish = () => {}): MaintenanceHost => ({
     serverTimezone: Effect.succeed("UTC"),
     publish: () => Effect.sync(publish),
-    saveStart: () => Effect.void,
+    saveOpening: () => Effect.void,
     run: async (work) => Effect.runPromise(work),
 });
