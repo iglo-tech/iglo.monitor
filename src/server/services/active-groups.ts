@@ -5,9 +5,13 @@ import type { Sqlite } from "@/server/services/sqlite";
 
 const AnyRow = Schema.Record(Schema.String, Schema.Unknown);
 
-/** Whether every group above a monitor is active. Below a paused one a monitor stays silent. */
-export const areGroupsActive = (sqlite: Sqlite["Service"], monitorID: number) =>
+/** A monitor and the groups above it. */
+export const lineageOf = (sqlite: Sqlite["Service"], monitorID: number) =>
     Effect.map(
         sqlite.getAll(AnyRow, `SELECT id, parent, active FROM monitor WHERE id IN ${lineage("?")}`, [monitorID]),
-        (rows) => new MonitorTree(rows).isRunnable(monitorID)
+        (rows) => new MonitorTree(rows)
     );
+
+/** Whether every group above a monitor is active. Below a paused one a monitor stays silent. */
+export const areGroupsActive = (sqlite: Sqlite["Service"], monitorID: number) =>
+    Effect.map(lineageOf(sqlite, monitorID), (tree) => tree.isRunnable(monitorID));

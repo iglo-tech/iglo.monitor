@@ -9,10 +9,11 @@ import { SentID } from "@/server/monitor-id";
 import { validateProxyDefinition } from "@/server/proxy-validation";
 import type { ProxyInput } from "@/server/proxy-validation";
 import { ProxyRepository } from "@/server/repositories/proxies";
+import type { LoadedMonitor } from "@/server/services/monitor-runner";
 import { legacyRequest, onRequest } from "@/server/socket-session";
 
 interface LoadedMonitors {
-    loaded(): Promise<ReadonlyArray<{ id: number; model: { proxy_id?: unknown } }>>;
+    loaded(): Promise<ReadonlyArray<LoadedMonitor>>;
 }
 
 /** The proxies of an account. */
@@ -32,9 +33,10 @@ export function proxySocketHandler(
         const loaded = yield* legacyRequest(() => monitors.loaded());
         const stored = yield* ProxyRepository.use(({ ofMonitors }) => ofMonitors);
         const proxyIDs = new Map(stored.map(({ id, proxy_id }) => [id, proxy_id]));
-        for (const { id, model } of loaded) {
-            if (proxyIDs.has(id)) {
-                model.proxy_id = proxyIDs.get(id);
+        for (const monitor of loaded) {
+            const proxyID = proxyIDs.get(monitor.id);
+            if (proxyID !== undefined) {
+                monitor.settings = { ...monitor.settings, proxy_id: proxyID };
             }
         }
     });

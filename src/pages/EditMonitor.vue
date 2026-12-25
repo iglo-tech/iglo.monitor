@@ -1868,6 +1868,7 @@
 </template>
 
 <script>
+import { request } from "@/composables/requests";
 import VueMultiselect from "vue-multiselect";
 import { useToast } from "vue-toastification";
 import ActionSelect from "@/components/ActionSelect.vue";
@@ -2115,6 +2116,8 @@ export default {
                 mongodb: "mongodb://username:password@host:port/database",
             },
             draftGroupName: null,
+            /** The new monitor, if it is stored but some of its tags are not. The next save changes it. */
+            savedMonitorID: /** @type {number | null} */ (null),
             /** What a Globalping HTTP monitor looks for in the response, or undefined for every other monitor. */
             responseCheck: /** @type {"keyword" | "json-query" | null | undefined} */ (undefined),
             // Names of settings that the server could not read, until the user replaces them.
@@ -2939,6 +2942,7 @@ message HealthCheckResponse {
             }
 
             this.draftGroupName = null;
+            this.savedMonitorID = null;
             this.remoteBrowsersEnabled = false;
             this.goneSelections = {};
             this.processing = false;
@@ -3257,11 +3261,21 @@ message HealthCheckResponse {
                       }
                     : null;
 
-            // The monitor is stored before its tags, so a deleted one has to stop the save here.
             const refs =
-                /** @type {{ tagsManager: { dropDeletedTags: () => Promise<{ ok: boolean, msg?: string, goneNames: Array<string> }> } }} */ (
+                /** @type {{ tagsManager: { startAgain: () => void, dropDeletedTags: () => Promise<{ ok: boolean, msg?: string, goneNames: Array<string> }> } }} */ (
                     this.$refs
                 );
+            // Another client can have deleted the new monitor before all its tags were stored.
+            if (
+                this.savedMonitorID !== null &&
+                appStore.monitorListReceived &&
+                appStore.monitorList[this.savedMonitorID] === undefined
+            ) {
+                this.savedMonitorID = null;
+                refs.tagsManager.startAgain();
+            }
+
+            // The monitor is stored before its tags, so a deleted one has to stop the save here.
             const tagCheck = await refs.tagsManager.dropDeletedTags();
             if (generation !== this.requestGeneration) {
                 return;
@@ -3299,41 +3313,47 @@ message HealthCheckResponse {
             const monitorToSave = withoutDeletedNotifications({ ...JSON.parse(checkedMonitor), parent }, appStore);
 
             if (this.isAdd || this.isClone) {
-                this.$root.add(monitorToSave, async (res) => {
-                    if (generation !== this.requestGeneration) {
-                        this.$root.toastRes(res);
-                        return;
-                    }
-
-                    if (res.ok) {
-                        await this.$refs.tagsManager.submit(res.monitorID);
-                        if (generation !== this.requestGeneration) {
-                            return;
-                        }
-                        this.processing = false;
-                        this.$router.push("/dashboard/" + res.monitorID);
-                    } else {
-                        this.processing = false;
-                    }
-
+                const { savedMonitorID } = this;
+                const res = await (savedMonitorID === null
+                    ? request("add", [monitorToSave], "add")
+                    : request("editMonitor", [{ ...monitorToSave, id: savedMonitorID }], "repeat"));
+                if (generation !== this.requestGeneration) {
                     this.$root.toastRes(res);
-                });
-            } else {
-                const tagsManager = this.$refs.tagsManager;
-                const monitorID = this.monitor.id;
+                    return;
+                }
 
-                appStore.getSocket().emit("editMonitor", monitorToSave, async (res) => {
-                    // Tags go after the monitor, so that a rejected edit stores nothing
-                    if (res.ok) {
-                        await tagsManager.submit(monitorID);
-                    }
-                    this.$root.toastRes(res);
+                if (res.ok) {
+                    this.savedMonitorID = res.monitorID;
+                    const isComplete = await this.$refs.tagsManager.submit(res.monitorID);
                     if (generation !== this.requestGeneration) {
                         return;
                     }
                     this.processing = false;
-                    // A rejected edit keeps what the user typed
-                    if (res.ok) {
+                    if (!isComplete) {
+                        return;
+                    }
+                    this.$router.push("/dashboard/" + res.monitorID);
+                } else {
+                    this.processing = false;
+                }
+
+                this.$root.toastRes(res);
+            } else {
+                const tagsManager = this.$refs.tagsManager;
+                const monitorID = this.monitor.id;
+
+                request("editMonitor", [monitorToSave], "repeat").then(async (res) => {
+                    // Tags go after the monitor, so that a rejected edit stores nothing
+                    const isComplete = !res.ok || (await tagsManager.submit(monitorID));
+                    if (isComplete) {
+                        this.$root.toastRes(res);
+                    }
+                    if (generation !== this.requestGeneration) {
+                        return;
+                    }
+                    this.processing = false;
+                    // A rejected edit keeps what the user typed, and so does a lost one
+                    if (res.ok && isComplete) {
                         this.init();
                     }
                 });

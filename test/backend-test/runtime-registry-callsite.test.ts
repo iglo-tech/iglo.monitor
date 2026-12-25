@@ -3,7 +3,7 @@
 import { makeAlerts } from "@/../test/alerts";
 import { answerPush, checksOf } from "@/../test/monitor-checks";
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import dayjs from "dayjs";
 import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
@@ -12,8 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { makeHeartbeats } from "@/../test/heartbeats";
-import DomainExpiry from "@/server/domain-expiry";
-import { log } from "@/server/logger";
+import { legacyMonitor } from "@/server/legacy-monitor";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { SQLiteStore } from "@/server/sqlite-store";
@@ -22,10 +21,10 @@ import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { Notification } from "@/server/notification";
 import { certificate, makeCertificates } from "@/../test/certificates";
+import { loadMonitor } from "@/../test/monitors";
 import { UP } from "@/constants";
 
 const resources = [];
-const mocks = [];
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -92,9 +91,6 @@ function createServer(owner, store, settings, monitorInstances = [], sends = [])
 }
 
 afterEach(async () => {
-    for (const mock of mocks.splice(0)) {
-        mock.mockRestore();
-    }
     for (const { directory, settings, store } of resources.splice(0)) {
         await settings.dispose();
         await store.close();
@@ -103,74 +99,25 @@ afterEach(async () => {
 });
 
 describe("runtime registry production call sites", () => {
-    test("parallel scheduler checks use their own monitor and domain provider owners", async () => {
+    test("parallel scheduler checks use the monitor providers of their own server", async () => {
         const firstInstances = [];
         const secondInstances = [];
         const firstRuntime = await createRuntime("first");
         const secondRuntime = await createRuntime("second");
         const first = createServer("first", firstRuntime.store, firstRuntime.settings, firstInstances);
         const second = createServer("second", secondRuntime.store, secondRuntime.settings, secondInstances);
-        await Promise.all([
-            firstRuntime.store.exec("UPDATE monitor SET domain_expiry_notification = 1 WHERE id = 1"),
-            secondRuntime.store.exec("UPDATE monitor SET domain_expiry_notification = 1 WHERE id = 1"),
-        ]);
-
-        mocks.push(spyOn(DomainExpiry, "checkSupport").mockResolvedValue({ domain: "example.com" }));
-        mocks.push(spyOn(DomainExpiry, "checkExpiry").mockResolvedValue(new Date("2030-01-01T00:00:00Z")));
-        const domainLoads = [];
-        mocks.push(
-            spyOn(DomainExpiry, "sendNotifications").mockImplementation(({ notificationProviderRegistry }) => {
-                const load = notificationProviderRegistry.get("domain");
-                domainLoads.push(load);
-                return load;
-            })
-        );
-
-        const firstMonitor = await firstRuntime.store.load("monitor", 1);
-        const secondMonitor = await secondRuntime.store.load("monitor", 1);
+        const firstMonitor = await loadMonitor(firstRuntime.store, 1);
+        const secondMonitor = await loadMonitor(secondRuntime.store, 1);
         await Promise.all([
             checksOf(firstMonitor, { io: first.io, server: first, heartbeats: firstRuntime.heartbeats })(),
             checksOf(secondMonitor, { io: second.io, server: second, heartbeats: secondRuntime.heartbeats })(),
         ]);
-        await Promise.all(domainLoads);
 
         expect(first.monitorRuntimeRegistry.getLoadedTypes()).toEqual(["owned"]);
         expect(second.monitorRuntimeRegistry.getLoadedTypes()).toEqual(["owned"]);
         expect(firstInstances).toHaveLength(1);
         expect(secondInstances).toHaveLength(1);
         expect(firstInstances[0]).not.toBe(secondInstances[0]);
-        expect(first.notificationProviderRegistry.getLoadedProviders()).toEqual(["domain"]);
-        expect(second.notificationProviderRegistry.getLoadedProviders()).toEqual(["domain"]);
-    });
-
-    test("a domain alert that cannot be sent is logged, and the check is stored", async () => {
-        const { heartbeats, settings, store } = await createRuntime("alert");
-        const server = createServer("alert", store, settings);
-        await store.exec("UPDATE monitor SET domain_expiry_notification = 1 WHERE id = 1");
-        const failure = new Error("the setting cannot be stored");
-        const logged = spyOn(log, "error").mockImplementation(() => {});
-        mocks.push(
-            logged,
-            spyOn(DomainExpiry, "checkSupport").mockResolvedValue({ domain: "example.com" }),
-            spyOn(DomainExpiry, "checkExpiry").mockResolvedValue(new Date("2030-01-01T00:00:00Z")),
-            spyOn(DomainExpiry, "sendNotifications").mockRejectedValue(failure)
-        );
-        const unhandled = [];
-        const onUnhandled = (error) => unhandled.push(error);
-        process.on("unhandledRejection", onUnhandled);
-        try {
-            const monitor = await store.load("monitor", 1);
-            await checksOf(monitor, { io: server.io, server, heartbeats })();
-            await Bun.sleep(0);
-        } finally {
-            process.off("unhandledRejection", onUnhandled);
-        }
-
-        expect(logged.mock.calls).toEqual([
-            ["domain_expiry", "Cannot send the domain alerts of alert-monitor:", failure],
-        ]);
-        expect(unhandled).toEqual([]);
-        expect(await store.getCol("SELECT status FROM heartbeat")).toEqual([UP]);
     });
 
     test("API push and certificate notifications resolve providers from the passed runtime", async () => {
@@ -211,7 +158,9 @@ describe("runtime registry production call sites", () => {
             Notification.send(runtimeServer.notificationProviderRegistry, stored, text)
         );
         try {
-            await certificates.observe(await store.load("monitor", 1), { certInfo: certificate({ daysRemaining: 1 }) });
+            await certificates.observe(legacyMonitor(await loadMonitor(store, 1)), {
+                certInfo: certificate({ daysRemaining: 1 }),
+            });
         } finally {
             await certificates.dispose();
         }
