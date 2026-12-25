@@ -1,14 +1,16 @@
 import { join } from "node:path";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { isHttpUrl, parseHttpUrl } from "@/server/http-client";
-import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
+import { sentBeat } from "@/server/heartbeat-list";
 import jwt from "@/server/jwt";
 import Monitor from "@/server/model/monitor";
 import { MonitorID, SentID } from "@/server/monitor-id";
 import { checkDescendantIDs } from "@/server/monitor-tree";
+import { HeartbeatRepository } from "@/server/repositories/heartbeats";
 import { MonitorRepository } from "@/server/repositories/monitors";
 import type { RepositoryRuntime } from "@/server/app-runtime";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
@@ -79,7 +81,6 @@ export function monitorSocketHandler(
     runtime: RepositoryRuntime,
     server: IgloMonitorServer,
     settings: Settings,
-    heartbeatData: HeartbeatDataPlane,
     screenshotDir: string,
     monitors: Pick<MonitorLifecycleClient, "change" | "pause" | "refresh" | "remove" | "removeFromGroup" | "start">
 ): void {
@@ -300,7 +301,9 @@ export function monitorSocketHandler(
                 if (period === null) {
                     return yield* new RequestRefused({ message: "Invalid period." });
                 }
-                return { data: yield* legacyRequest(() => heartbeatData.recentForOwner(userID, monitorID, period)) };
+                const now = yield* Clock.currentTimeMillis;
+                const beats = yield* HeartbeatRepository;
+                return { data: yield* beats.recentForOwner(userID, monitorID, period, now) };
             },
             Effect.annotateLogs(logModule("monitor"))
         )
@@ -371,7 +374,7 @@ export function monitorSocketHandler(
         { event: "monitorImportantHeartbeatListCount", args: Schema.Tuple([SentID]) },
         (userID, [monitorID]) =>
             Effect.map(
-                legacyRequest(() => heartbeatData.importantCount(userID, monitorID)),
+                HeartbeatRepository.use((beats) => beats.importantCount(userID, monitorID)),
                 (count) => ({ count })
             )
     );
@@ -382,8 +385,8 @@ export function monitorSocketHandler(
         { event: "monitorImportantHeartbeatListPaged", args: Schema.Tuple([SentID, SentNumber, SentNumber]) },
         (userID, [monitorID, offset, count]) =>
             Effect.map(
-                legacyRequest(() => heartbeatData.importantPage(userID, monitorID, offset, count)),
-                (data) => ({ data })
+                HeartbeatRepository.use((beats) => beats.importantPage(userID, monitorID, offset, count)),
+                (page) => ({ data: page.map(sentBeat) })
             )
     );
 }

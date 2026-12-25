@@ -9,7 +9,6 @@ import type { createVersionChecker } from "@/server/check-version";
 import {
     sendAPIKeyList,
     sendDockerHostList,
-    sendHeartbeatList,
     sendInfo,
     sendMonitorTypeList,
     sendNotificationList,
@@ -17,7 +16,7 @@ import {
     sendRemoteBrowserList,
 } from "@/server/client";
 import type { RepositoryRuntime } from "@/server/app-runtime";
-import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
+import { heartbeatList } from "@/server/heartbeat-list";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { describeFailure } from "@/server/listener-failure";
 import { log } from "@/server/logger";
@@ -43,7 +42,7 @@ type AuthSocket = TwoFactorSocket & {
     join(room: number | string): void;
     leave(room: number | string | null): void;
     disconnect(): void;
-    emit(event: string): void;
+    emit(event: string, ...args: Array<unknown>): void;
 };
 
 /** What a login sends. Every wrong value gets the reply of a wrong password. */
@@ -81,7 +80,6 @@ export function authSocketHandler(
     },
     settings: Settings,
     versionChecker: ReturnType<typeof createVersionChecker>,
-    heartbeatData: HeartbeatDataPlane,
     stats: StatsPublisher
 ) {
     const left = Deferred.makeUnsafe<void>();
@@ -90,6 +88,14 @@ export function authSocketHandler(
         clearTwoFAState(socket);
     });
     const clientAddress = Effect.promise(() => server.getClientIP(socket));
+
+    async function sendHeartbeats(monitorID: string) {
+        const { userID } = socket;
+        const list = await runtime.runPromise(heartbeatList(monitorID));
+        if (socket.userID === userID) {
+            socket.emit("heartbeatList", monitorID, list, false);
+        }
+    }
 
     /** Makes the socket part of the account before anything waits, then sends what the account has. */
     async function afterLogin(user: { id: number }) {
@@ -120,7 +126,7 @@ export function authSocketHandler(
         // immediately on login, not only after the next live check arrives.
         const monitorPromises = [];
         for (const monitorID in monitorList) {
-            monitorPromises.push(sendHeartbeatList(heartbeatData, io, socket, monitorID));
+            monitorPromises.push(sendHeartbeats(monitorID));
             monitorPromises.push(stats.publish(user.id, monitorID));
         }
 

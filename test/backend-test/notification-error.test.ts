@@ -2,12 +2,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "b
 import net from "node:net";
 import util from "node:util";
 import dayjs from "dayjs";
-import timezone from "dayjs/plugin/timezone";
+import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import type { Fields, Json } from "@/../test/integration-test/contracts/harness";
 import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
 import { httpProviders } from "@/../test/integration-test/contracts/providers";
-import { HttpClientError, request, setDefaults } from "@/server/http-client";
+import { HttpClientError, request } from "@/server/http-client";
 import { sendNotification } from "@/server/notification-provider-registry";
 import { testRegistry } from "@/../test/notification-registry";
 import { DeliveryError, describeDeliveryError } from "@/server/notification-error";
@@ -15,7 +15,8 @@ import { DeliveryError, describeDeliveryError } from "@/server/notification-erro
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
-const registry = testRegistry("https://monitor.test");
+const primaryBaseURL = "https://monitor.test";
+const registry = testRegistry({ primaryBaseURL, timeout: 1000 });
 const SECRET = "fixtureSecret7";
 // What the owner wrote or watches is private as well, and a service gets it in the request.
 const MESSAGE = "messageMarker4";
@@ -90,7 +91,6 @@ describe("a failed delivery over a real connection", () => {
     };
 
     beforeAll(() => {
-        setDefaults({ timeout: 1000 });
         ports = {
             refused: closedPort(),
             timeout: serve(() => new Promise(() => {})),
@@ -116,7 +116,6 @@ describe("a failed delivery over a real connection", () => {
     });
 
     afterAll(async () => {
-        setDefaults({ timeout: 300_000 });
         await Promise.all(servers.map((server) => server.stop(true)));
     });
 
@@ -236,7 +235,10 @@ describe("a proxy that repeats the login", () => {
     async function refusalOf(notification: Fields, scheme = "http://") {
         const address = `${scheme}${USER}:${encodeURIComponent(PASSWORD)}@127.0.0.1:${portOf(proxy)}`;
         process.env.notification_proxy = address;
-        const error = await failureOf(notification, testRegistry("https://monitor.test", address));
+        const error = await failureOf(
+            notification,
+            testRegistry({ primaryBaseURL, notificationProxy: address, timeout: 1000 })
+        );
         expect(printed(error)).not.toContain(USER);
         expect(printed(error)).not.toContain(PASSWORD);
         expect(printed(error)).not.toContain(encodeURIComponent(PASSWORD));
@@ -295,7 +297,7 @@ test.each([
     "http://operator@:3128",
 ])("a proxy address that is not valid: %s", async (address) => {
     process.env.notification_proxy = address;
-    const providers = testRegistry("https://monitor.test", address);
+    const providers = testRegistry({ primaryBaseURL, notificationProxy: address, timeout: 1000 });
     for (const type of ["PagerTree", "webhook"]) {
         const settings = { pagertreeIntegrationUrl: "http://service.test/", webhookURL: "http://service.test/" };
         const error = printed(await failureOf({ type, ...settings }, providers));

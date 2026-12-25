@@ -98,8 +98,8 @@ The same list selects the [Effect lint rules](lint.md#guardrails).
 A line names a file or a directory:
 
 - List a **directory** when everything in it is rewritten. New files there are strict from the start.
-- List a **file** when its directory still holds legacy code, as in `src/server` or
-  `src/server/notification-providers`. Replace the file lines with the directory when the last legacy file is gone.
+- List a **file** when its directory still holds legacy code, as in `src/server`.
+  Replace the file lines with the directory when the last legacy file is gone.
 
 A line uses only letters, digits, `.`, `_`, `-`, and `/`. A file line has no coverage floor; add the floor with the
 directory line.

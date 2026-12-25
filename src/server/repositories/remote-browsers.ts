@@ -2,7 +2,8 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { findsRow, IdRow, storedTable } from "@/server/repositories/stored-table";
+import type { SentID } from "@/server/monitor-id";
+import { IdRow, storedTable } from "@/server/repositories/stored-table";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
 
@@ -25,6 +26,9 @@ export interface RemoteBrowserEntry {
     readonly url: unknown;
     readonly name: unknown;
 }
+
+/** As text, because the ID of an imported row can be too large for JavaScript. */
+const StoredID = Schema.Struct({ id: Schema.String });
 
 const browsers = storedTable("remote_browser", ["url", "name"]);
 
@@ -56,15 +60,18 @@ export class RemoteBrowserRepository extends Context.Service<
         list(userID: number | null): Effect.Effect<ReadonlyArray<RemoteBrowserEntry>, SqliteError>;
         add(input: RemoteBrowserInput, userID: number | null): Effect.Effect<number, SqliteError>;
         change(
-            id: number,
+            id: typeof SentID.Type,
             input: RemoteBrowserInput,
             userID: number | null
         ): Effect.Effect<number, RemoteBrowserNotFound | SqliteError>;
-        /** Refused while a browser monitor uses it, also a paused one: it would check from another place afterwards. */
+        /**
+         * Refused while a browser monitor uses it, also a paused one: it would check from another place afterwards.
+         * @returns The stored ID, which the client can have sent in another form
+         */
         delete(
-            id: number,
+            id: typeof SentID.Type,
             userID: number | null
-        ): Effect.Effect<void, RemoteBrowserInUse | RemoteBrowserNotFound | SqliteError>;
+        ): Effect.Effect<string, RemoteBrowserInUse | RemoteBrowserNotFound | SqliteError>;
     }
 >()("iglo.monitor/repositories/RemoteBrowserRepository") {
     static readonly layer = Layer.effect(
@@ -88,7 +95,7 @@ export class RemoteBrowserRepository extends Context.Service<
                     return id;
                 }),
                 change: Effect.fn("RemoteBrowserRepository.change")(function* (
-                    requested: number,
+                    requested: typeof SentID.Type,
                     input: RemoteBrowserInput,
                     userID: number | null
                 ) {
@@ -102,11 +109,15 @@ export class RemoteBrowserRepository extends Context.Service<
                     }
                     return browser.id;
                 }),
-                delete: Effect.fn("RemoteBrowserRepository.delete")((id: number, userID: number | null) =>
+                delete: Effect.fn("RemoteBrowserRepository.delete")((id: typeof SentID.Type, userID: number | null) =>
                     sqlite.transaction(
                         Effect.gen(function* () {
-                            const own = "SELECT 1 AS found FROM remote_browser WHERE id = ? AND user_id = ?";
-                            if (!(yield* findsRow(sqlite, own, [id, userID]))) {
+                            const [browser] = yield* sqlite.query(
+                                StoredID,
+                                "SELECT CAST(id AS TEXT) AS id FROM remote_browser WHERE id = ? AND user_id = ?",
+                                [id, userID]
+                            );
+                            if (browser === undefined) {
                                 return yield* new RemoteBrowserNotFound({ message: "Remote Browser not found" });
                             }
                             const monitors = yield* sqlite.query(
@@ -123,6 +134,7 @@ export class RemoteBrowserRepository extends Context.Service<
                                 id,
                             ]);
                             yield* sqlite.exec("DELETE FROM remote_browser WHERE id = ?", [id]);
+                            return browser.id;
                         })
                     )
                 ),

@@ -20,7 +20,8 @@ interface TwoFactorState {
     twoFAVerifiedSecret: string | null;
 }
 
-export type TwoFactorSocket = Parameters<typeof onRequest>[1] & TwoFactorState & { readonly connected: boolean };
+export type TwoFactorSocket = Parameters<typeof onRequest>[1] &
+    TwoFactorState & { readonly connected: boolean; sessionID: string | null };
 
 /** `checkPassword` says what is wrong with a password that is not a text. */
 const PasswordArgument = Schema.Tuple([Schema.Unknown]);
@@ -43,20 +44,21 @@ export const consumeToken = Effect.fnUntraced(function* (userID: number, token: 
     );
 });
 
-/** Ends the penalty of the account. */
-const succeed = (userID: number) => AuthLimits.use((limits) => limits.forgetAccount(userID));
-
 /** Turns two-factor authentication on and off. Every step needs the password again. */
 export function twoFactorSocketHandler(
     socket: TwoFactorSocket,
     runtime: SessionRuntime<AccountRepository | AuthLimits>,
     server: { getClientIP(client: TwoFactorSocket): Promise<string> }
 ): void {
+    const loginOf = (userID: number) => ({ userID, sessionID: socket.sessionID || null });
+    /** Ends the penalty of the client. */
+    const succeed = (userID: number) => AuthLimits.use((limits) => limits.forgetClient(loginOf(userID)));
+
     const confirm = Effect.fnUntraced(function* (
         userID: number,
         password: unknown
     ): Effect.fn.Return<Account, RequestRefused | TooManyAttempts | SqliteError, AccountRepository | AuthLimits> {
-        yield* AuthLimits.use((limits) => limits.tryAccount(userID));
+        yield* AuthLimits.use((limits) => limits.tryClient(loginOf(userID)));
         const account = yield* checkPassword(userID, password);
         yield* checkSameClient(socket, userID);
         return account;

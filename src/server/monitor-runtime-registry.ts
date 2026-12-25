@@ -2,7 +2,6 @@
 
 import type Heartbeat from "@/server/model/heartbeat";
 import type Monitor from "@/server/model/monitor";
-import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import type { SQLiteStore } from "@/server/sqlite-store";
 import type { Settings } from "@/server/settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
@@ -27,7 +26,7 @@ type MonitorCheck = (
     monitor: Monitor,
     heartbeat: Heartbeat,
     server: IgloMonitorServer,
-    heartbeatData: HeartbeatDataPlane
+    context: { store: SQLiteStore }
 ) => Promise<void>;
 
 type LegacyContract = {

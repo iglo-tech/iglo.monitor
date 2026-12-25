@@ -9,10 +9,9 @@ import { makeRealtime } from "@/../test/realtime";
 import type { Connection } from "@/server/bun-websocket-server";
 import { createVersionChecker } from "@/server/check-version";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
-import { makeHeartbeatData } from "@/../test/heartbeats";
+import { makeHeartbeats } from "@/../test/heartbeats";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { createSession } from "@/server/auth";
-import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import passwordHash from "@/server/password-hash";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
@@ -20,10 +19,12 @@ import { dataPathsIn } from "@/server/services/data-directory";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { authSocketHandler } from "@/server/socket-handlers/auth-socket-handler";
+import { notificationSocketHandler } from "@/server/socket-handlers/notification-socket-handler";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
 import { twoFactorSocketHandler } from "@/server/socket-handlers/two-factor-socket-handler";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
+import { testRegistry } from "@/../test/notification-registry";
 
 type Reply = {
     ok?: boolean;
@@ -102,7 +103,7 @@ export async function createSocketHandlers() {
     );
     Object.assign(server, { jwtSecret });
     const versionChecker = createVersionChecker(settings);
-    const heartbeatData = makeHeartbeatData(store);
+    const heartbeats = makeHeartbeats(store);
 
     realtime.initialize = (socket) => {
         authSocketHandler(
@@ -118,19 +119,11 @@ export async function createSocketHandlers() {
             realtime,
             settings,
             versionChecker,
-            heartbeatData,
             noStats
         );
         twoFactorSocketHandler(socket, repositories, server);
-        settingsSocketHandler(
-            socket,
-            repositories,
-            server,
-            realtime,
-            settings,
-            versionChecker,
-            new NotificationProviderRegistry(settings)
-        );
+        settingsSocketHandler(socket, repositories, server, settings, versionChecker);
+        notificationSocketHandler(socket, repositories, realtime, server, testRegistry());
     };
 
     async function connect() {
@@ -179,7 +172,7 @@ export async function createSocketHandlers() {
         repositories,
         server,
         realtime,
-        heartbeatData,
+        heartbeats,
         dataPaths,
         connect,
         async dispose() {

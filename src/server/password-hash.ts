@@ -16,9 +16,10 @@ export async function verify(password: string, hash: unknown) {
     }
 
     try {
-        return typeof hash === "string" && (await Bun.password.verify(password, hash));
+        return await Bun.password.verify(password, typeof hash === "string" && hash !== "" ? hash : placeholder);
     } catch {
-        return false;
+        // The placeholder is checked instead of an unreadable hash.
+        return await Bun.password.verify(password, placeholder);
     }
 }
 

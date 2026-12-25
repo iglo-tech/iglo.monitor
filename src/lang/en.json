@@ -1060,6 +1060,8 @@
     "self-hosted container": "self-hosted container",
     "remoteBrowserToggle": "By default Chromium runs inside the iglo.monitor container. You can use a remote browser by toggling this switch.",
     "useRemoteBrowser": "Use a Remote Browser",
+    "noRemoteBrowserMsg": "Add a remote browser first.",
+    "remoteBrowserRequired": "Choose a remote browser, or turn off “Use a Remote Browser”.",
     "deleteRemoteBrowserMessage": "Are you sure you want to delete this remote browser?",
     "Screenshot Delay": "Screenshot Delay (waits {milliseconds})",
     "milliseconds": "{n} millisecond | {n} milliseconds",
