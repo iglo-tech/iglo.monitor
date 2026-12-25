@@ -1,7 +1,7 @@
 // Started by logger.test.ts, because the logger reads the environment while it loads.
 import { Database } from "bun:sqlite";
 import dayjs from "dayjs";
-import timezone from "dayjs/plugin/timezone";
+import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
