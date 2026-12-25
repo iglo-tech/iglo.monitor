@@ -132,6 +132,10 @@ export default {
         isMobile() {
             this.loadGeneralPage();
         },
+        // The settings can have changed while there was no connection.
+        "appStore.connectionLogins"() {
+            this.loadSettings();
+        },
     },
 
     mounted() {
