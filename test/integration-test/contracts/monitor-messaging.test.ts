@@ -1,0 +1,276 @@
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import grpc from "@grpc/grpc-js";
+import protoLoader from "@grpc/proto-loader";
+import { Aedes } from "aedes";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { ContractServer } from "./harness";
+import type { Client, Fields } from "./harness";
+import { checkOnce, DOWN, everythingShown, refusedPort, StandIn, UP } from "./monitor-checks";
+
+setDefaultTimeout(60_000);
+
+const password = "s3cret-Passw0rd";
+const wrongPassword = "wr0ng-Passw0rd";
+
+let server: ContractServer;
+let client: Client;
+/** Every result of every check, for the search for a password. */
+const shown: Array<unknown> = [];
+
+beforeAll(async () => {
+    ({ server, client } = await ContractServer.startWithAdmin());
+});
+
+afterAll(() => server?.dispose());
+
+async function check(values: Fields) {
+    const result = await checkOnce(client, { timeout: 2, ...values });
+    shown.push(result);
+    return result;
+}
+
+const brokers: Array<[string, (port: number) => Fields]> = [
+    [
+        "mqtt",
+        (port) => ({ hostname: "127.0.0.1", port, mqttTopic: "shop", mqttUsername: "user", mqttPassword: password }),
+    ],
+    [
+        "rabbitmq",
+        (port) => ({
+            rabbitmqNodes: [`http://127.0.0.1:${port}`],
+            rabbitmqUsername: "user",
+            rabbitmqPassword: password,
+        }),
+    ],
+    ["smtp", (port) => ({ hostname: "127.0.0.1", port, smtpSecurity: "nostarttls" })],
+    [
+        "kafka-producer",
+        (port) => ({
+            kafkaProducerBrokers: [`127.0.0.1:${port}`],
+            kafkaProducerTopic: "shop",
+            kafkaProducerMessage: "hello",
+            kafkaProducerSaslOptions: { mechanism: "plain", username: "user", password },
+        }),
+    ],
+];
+
+describe.each(brokers)("%s", (type, settings) => {
+    const down = async (port: number) => {
+        const result = await check({ type, ...settings(port) });
+        expect(result.status).toBe(DOWN);
+        return result.msg.replaceAll(String(port), "<port>");
+    };
+
+    test("a refused connection is down", async () => {
+        expect(await down(refusedPort())).toMatchSnapshot();
+    });
+
+    test("a server that never answers is down at the timeout, and the connection is closed", async () => {
+        using silent = new StandIn();
+        expect(await down(silent.port)).toMatchSnapshot();
+        expect(await silent.allClosed()).toBe(true);
+    });
+
+    test("an answer of another protocol is down, and the connection is closed", async () => {
+        using wrong = new StandIn({ data: (socket) => void socket.end("SSH-2.0-OpenSSH_9.6\r\n") });
+        expect(await down(wrong.port)).toMatchSnapshot();
+        expect(await wrong.allClosed()).toBe(true);
+    });
+});
+
+test("smtp: up", async () => {
+    using target = new StandIn({
+        open: (socket) => void socket.write("220 mail.test ESMTP\r\n"),
+        data: (socket, data) => {
+            socket.write(data.toString().startsWith("QUIT") ? "221 bye\r\n" : "250 mail.test\r\n");
+        },
+    });
+    expect(await check({ type: "smtp", hostname: "127.0.0.1", port: target.port, smtpSecurity: "nostarttls" })).toEqual(
+        {
+            status: UP,
+            msg: "SMTP connection verifies successfully",
+        }
+    );
+    expect(await target.allClosed()).toBe(true);
+});
+
+test("mqtt: the message of a topic decides, and a wrong password is refused", async () => {
+    const broker = await Aedes.createBroker();
+    broker.authenticate = (_client, username, sent, done) =>
+        done(null, username === "user" && sent?.toString() === password);
+    await new Promise<void>((resolve) => {
+        broker.publish({ cmd: "publish", topic: "shop", payload: "open today", qos: 0, retain: true, dup: false }, () =>
+            resolve()
+        );
+    });
+    const sockets = new Set<net.Socket>();
+    const listener = net.createServer((socket) => {
+        sockets.add(socket);
+        socket.on("close", () => sockets.delete(socket));
+        broker.handle(socket);
+    });
+    await new Promise<void>((resolve) => {
+        listener.listen(0, "127.0.0.1", resolve);
+    });
+    const address = listener.address();
+    if (address === null || typeof address === "string") {
+        throw new Error("The broker does not listen on a port");
+    }
+    const { port } = address;
+    const mqtt = (values: Fields) =>
+        check({
+            type: "mqtt",
+            hostname: "127.0.0.1",
+            port,
+            mqttTopic: "shop",
+            mqttUsername: "user",
+            mqttPassword: password,
+            mqttCheckType: "keyword",
+            mqttSuccessMessage: "open",
+            ...values,
+        });
+    try {
+        expect(await mqtt({})).toEqual({ status: UP, msg: "Topic: shop; Message: open today" });
+        for (const [name, values] of [
+            ["other text", { mqttSuccessMessage: "closed" }],
+            ["no message", { mqttTopic: "other" }],
+            ["wrong password", { mqttPassword: wrongPassword }],
+        ] as const) {
+            const result = await mqtt(values);
+            expect(result.status).toBe(DOWN);
+            expect(result.msg).toMatchSnapshot(name);
+        }
+        const deadline = Date.now() + 5000;
+        while (sockets.size > 0 && Date.now() < deadline) {
+            await Bun.sleep(20);
+        }
+        expect(sockets.size).toBe(0);
+    } finally {
+        listener.close();
+        broker.close();
+    }
+});
+
+test("rabbitmq: healthy, an alarm and a wrong password", async () => {
+    using target = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: (request) => {
+            if (request.headers.get("authorization") !== `Basic ${btoa(`user:${password}`)}`) {
+                return Response.json({ error: "not_authorised" }, { status: 401 });
+            }
+            return new URL(request.url).pathname.startsWith("/alarm/")
+                ? Response.json({ status: "failed", reason: "memory alarm" }, { status: 503 })
+                : Response.json({ status: "ok" });
+        },
+    });
+    const rabbitmq = (nodePath: string, secret = password) =>
+        check({
+            type: "rabbitmq",
+            rabbitmqNodes: [`http://127.0.0.1:${target.port}${nodePath}`],
+            rabbitmqUsername: "user",
+            rabbitmqPassword: secret,
+        });
+    expect(await rabbitmq("")).toEqual({
+        status: UP,
+        msg: "Node is reachable and there are no alerts in the cluster",
+    });
+    for (const [name, result] of [
+        ["alarm", await rabbitmq("/alarm/")],
+        ["wrong password", await rabbitmq("", wrongPassword)],
+    ] as const) {
+        expect(result.status).toBe(DOWN);
+        expect(result.msg.replaceAll(String(target.port), "<port>")).toMatchSnapshot(name);
+    }
+});
+
+const proto = `
+syntax = "proto3";
+package test;
+service Shop { rpc Echo (Text) returns (Text); }
+message Text { string message = 1; }
+`;
+
+function isService(
+    definition: protoLoader.AnyDefinition
+): definition is protoLoader.AnyDefinition & grpc.ServiceDefinition {
+    return "Echo" in definition;
+}
+
+/** A gRPC server that answers `Echo` with what it was sent. */
+async function grpcServer() {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-proto-"));
+    const file = path.join(directory, "shop.proto");
+    fs.writeFileSync(file, proto);
+    const service = protoLoader.loadSync(file)["test.Shop"];
+    fs.rmSync(directory, { recursive: true, force: true });
+    if (!service || !isService(service)) {
+        throw new Error("The protobuf file has no Shop service");
+    }
+    const target = new grpc.Server();
+    target.addService(service, {
+        Echo: (call: { request: unknown }, reply: (error: null, value: unknown) => void) => reply(null, call.request),
+    });
+    const port = await new Promise<number>((resolve, reject) => {
+        target.bindAsync("127.0.0.1:0", grpc.ServerCredentials.createInsecure(), (error, bound) =>
+            error ? reject(error) : resolve(bound)
+        );
+    });
+    return { port, stop: () => target.forceShutdown() };
+}
+
+function grpcCheck(port: number, values: Fields = {}) {
+    return check({
+        type: "grpc-keyword",
+        grpcUrl: `127.0.0.1:${port}`,
+        grpcProtobuf: proto,
+        grpcServiceName: "test.Shop",
+        grpcMethod: "echo",
+        grpcBody: '{"message":"open today"}',
+        keyword: "open",
+        ...values,
+    });
+}
+
+/** The message of a check that is expected to be down, without the port. */
+async function grpcDown(port: number, values: Fields = {}) {
+    const result = await grpcCheck(port, values);
+    expect(result.status).toBe(DOWN);
+    return result.msg.replaceAll(String(port), "<port>");
+}
+
+test("grpc-keyword: a keyword in the answer, and a server that cannot be reached or says nothing", async () => {
+    const target = await grpcServer();
+    using silent = new StandIn();
+    try {
+        const up = await grpcCheck(target.port);
+        expect(up.status).toBe(UP);
+        expect(up.msg).toMatchSnapshot("up");
+        // Bug #544: the text has a stray quote and plus signs.
+        for (const [name, values] of [
+            ["keyword not found", { keyword: "closed" }],
+            ["inverted", { invertKeyword: true }],
+        ] as const) {
+            expect(await grpcDown(target.port, values)).toMatchSnapshot(name);
+        }
+        // Bug #544: the text is the source of a function of the server.
+        expect(await grpcDown(target.port, { grpcMethod: "missing" })).toStartWith("service[method] is not a function");
+        expect(await grpcDown(refusedPort())).toMatchSnapshot("refused");
+        // The rest of the text has times that change.
+        expect(await grpcDown(silent.port)).toStartWith("4 DEADLINE_EXCEEDED: Deadline exceeded");
+        // Bug #562: the connection to the silent server stays open after the check.
+        expect(await silent.allClosed(2000)).toBe(false);
+    } finally {
+        target.stop();
+    }
+});
+
+test("no password is in a heartbeat or in the output of the server", () => {
+    const all = everythingShown(server, shown);
+    expect(all).not.toContain(password);
+    expect(all).not.toContain(wrongPassword);
+    expect(all).not.toContain(btoa(`user:${password}`));
+});

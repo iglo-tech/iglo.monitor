@@ -1,0 +1,87 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`http: refused, silent, not HTTP and a refused login: refused 1`] = `"ECONNREFUSED: Unable to connect. Is the computer able to access the url?"`;
+
+exports[`http: refused, silent, not HTTP and a refused login: silent 1`] = `"timeout of 2000ms exceeded"`;
+
+exports[`http: refused, silent, not HTTP and a refused login: not HTTP 1`] = `"Malformed_HTTP_Response fetching "http://127.0.0.1:<port>/". For more information, pass \`verbose: true\` in the second argument to fetch()"`;
+
+exports[`http: refused, silent, not HTTP and a refused login: basic 1`] = `"Request failed with status code 401"`;
+
+exports[`http: refused, silent, not HTTP and a refused login: bearer 1`] = `"Request failed with status code 401"`;
+
+exports[`websocket-upgrade: up, refused, silent, not a WebSocket and a refused login: refused 1`] = `"Unexpected status code: ECONNREFUSED"`;
+
+exports[`websocket-upgrade: up, refused, silent, not a WebSocket and a refused login: silent 1`] = `"Timeout"`;
+
+exports[`websocket-upgrade: up, refused, silent, not a WebSocket and a refused login: not a WebSocket 1`] = `"WebSocket connection to 'ws://127.0.0.1:<port>/plain' failed: Expected 101 status code: 200"`;
+
+exports[`websocket-upgrade: up, refused, silent, not a WebSocket and a refused login: login 1`] = `"WebSocket connection to 'ws://127.0.0.1:<port>/guarded' failed: Expected 101 status code: 401"`;
+
+exports[`docker: the states of a container, and a daemon that cannot be reached or says nothing: healthy 1`] = `
+{
+  "msg": "healthy",
+  "status": 1,
+}
+`;
+
+exports[`docker: the states of a container, and a daemon that cannot be reached or says nothing: unhealthy 1`] = `
+{
+  "msg": "Container State is unhealthy according to its healthcheck",
+  "status": 0,
+}
+`;
+
+exports[`docker: the states of a container, and a daemon that cannot be reached or says nothing: starting 1`] = `
+{
+  "msg": "starting",
+  "status": 2,
+}
+`;
+
+exports[`docker: the states of a container, and a daemon that cannot be reached or says nothing: restarting 1`] = `
+{
+  "msg": "Container is reporting it is currently restarting",
+  "status": 2,
+}
+`;
+
+exports[`docker: the states of a container, and a daemon that cannot be reached or says nothing: paused 1`] = `
+{
+  "msg": "Container is in a paused state",
+  "status": 0,
+}
+`;
+
+exports[`docker: the states of a container, and a daemon that cannot be reached or says nothing: exited 1`] = `
+{
+  "msg": "Container State is exited",
+  "status": 0,
+}
+`;
+
+exports[`docker: the states of a container, and a daemon that cannot be reached or says nothing: unchecked 1`] = `
+{
+  "msg": "Container has not reported health and is currently running. As it is running, it is considered UP. Consider adding a health check for better service visibility",
+  "status": 1,
+}
+`;
+
+exports[`docker: the states of a container, and a daemon that cannot be reached or says nothing: missing 1`] = `
+{
+  "msg": "Request failed with status code 404",
+  "status": 0,
+}
+`;
+
+exports[`docker: the states of a container, and a daemon that cannot be reached or says nothing: refused 1`] = `"ECONNREFUSED: Unable to connect. Is the computer able to access the url?"`;
+
+exports[`docker: the states of a container, and a daemon that cannot be reached or says nothing: silent 1`] = `"timeout of 2000ms exceeded"`;
+
+exports[`snmp: a value that passes the query or not, the community and an agent that says nothing: up 1`] = `"JSON query passes (comparing 7 == 7)"`;
+
+exports[`snmp: a value that passes the query or not, the community and an agent that says nothing: another value 1`] = `"JSON query does not pass (comparing 7 == 8)"`;
+
+exports[`snmp: a value that passes the query or not, the community and an agent that says nothing: another community 1`] = `"SNMP request timed out after 2 seconds"`;
+
+exports[`snmp: a value that passes the query or not, the community and an agent that says nothing: SNMPv3 without a username 1`] = `"SNMPv3 username is required"`;
