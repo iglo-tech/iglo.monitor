@@ -43,7 +43,6 @@ test("a refused connection is down", async () => {
     expect(await check(refusedPort())).toEqual({ status: DOWN, msg: "Connection failed" });
 });
 
-// Bug #558: the port counts as up as soon as it accepts a connection, and a failed certificate check does not take that back.
 const byName = { hostname: "localhost", expiryNotification: true };
 
 test("TLS: an answer that is not TLS, and no answer", async () => {
@@ -51,9 +50,9 @@ test("TLS: an answer that is not TLS, and no answer", async () => {
     using silent = new StandIn();
     const values = { ...byName, smtpSecurity: "secure" };
     const answered = await check(wrong.port, values);
-    expect(answered).toEqual({ status: UP, msg: expect.stringMatching(/^TLS Connection failed: /) });
+    expect(answered).toEqual({ status: DOWN, msg: expect.stringMatching(/^TLS Connection failed: /) });
     expect(await check(silent.port, { ...values, timeout: 2 })).toEqual({
-        status: UP,
+        status: DOWN,
         msg: "TLS Connection failed: Connection timed out",
     });
     expect(await wrong.allClosed()).toBe(true);
@@ -63,15 +62,15 @@ test("TLS: an answer that is not TLS, and no answer", async () => {
 test("TLS: a certificate that is not trusted", async () => {
     using target = Bun.serve({ hostname: "127.0.0.1", port: 0, tls: stubCertificate, fetch: () => new Response() });
     const result = await check(target.port ?? 0, { ...byName, smtpSecurity: "secure" });
-    expect(result.status).toBe(UP);
+    expect(result.status).toBe(DOWN);
     expect(result.msg).toMatchSnapshot();
 });
 
 test("TLS: a host that is an IP address", async () => {
     using target = Bun.serve({ hostname: "127.0.0.1", port: 0, tls: stubCertificate, fetch: () => new Response() });
-    // Bug #559: the address is sent as the server name, which TLS does not allow, so the certificate is never read.
+    // The certificate is read and found untrusted, as with a name.
     const result = await check(target.port ?? 0, { smtpSecurity: "secure", expiryNotification: true });
-    expect(result.status).toBe(UP);
+    expect(result.status).toBe(DOWN);
     expect(result.msg).toMatchSnapshot();
 });
 
@@ -81,17 +80,16 @@ test("STARTTLS: a server that refuses it, and one that never answers", async () 
     const values = { ...byName, smtpSecurity: "starttls" };
     for (const target of [refusing, silent]) {
         const result = await check(target.port, { ...values, ...(target === silent && { timeout: 2 }) });
-        expect(result.status).toBe(UP);
+        expect(result.status).toBe(DOWN);
         expect(result.msg).toMatchSnapshot();
         expect(await target.allClosed()).toBe(true);
     }
 });
 
 test("STARTTLS: an offer in the last line of the answer to EHLO", async () => {
-    // Bug #560: that line is "250 STARTTLS", and only "250-STARTTLS" is read.
     using target = mailServer("454 TLS not available\r\n", "250 STARTTLS");
     const result = await check(target.port, { ...byName, smtpSecurity: "starttls" });
-    expect(result.status).toBe(UP);
+    expect(result.status).toBe(DOWN);
     expect(result.msg).toMatchSnapshot();
 });
 
@@ -109,8 +107,7 @@ test("an expected TLS alert: a server that answers without TLS, and one that say
 
 test("an expected TLS alert: a host that is an IP address", async () => {
     using target = new StandIn();
-    // Bug #559: as with the certificate, the address is sent as the server name.
-    const result = await check(target.port, { expectedTlsAlert: "certificate_required" });
+    const result = await check(target.port, { expectedTlsAlert: "certificate_required", timeout: 2 });
     expect(result.status).toBe(DOWN);
     expect(result.msg).toMatchSnapshot();
 });

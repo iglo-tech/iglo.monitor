@@ -14,6 +14,9 @@ import { checkCertificate } from "@/server/tls-cert";
 import tls from "tls";
 import net from "net";
 
+/** The name that TLS asks the server for. An address is not one. */
+const serverName = (hostname: string) => (net.isIP(hostname) ? undefined : hostname);
+
 const TLS_ALERT_CODES = {
     0: "close_notify",
     10: "unexpected_message",
@@ -128,7 +131,6 @@ class TCPMonitorType extends MonitorType {
             const resp = await tcping(monitor.hostname, monitor.port, monitor.timeout ?? TIMEOUT);
             heartbeat.ping = resp;
             heartbeat.msg = `${resp} ms`;
-            heartbeat.status = UP;
         } catch {
             throw new CheckError("Connection failed");
         }
@@ -145,6 +147,8 @@ class TCPMonitorType extends MonitorType {
         if (socket_ && !socket_.destroyed) {
             socket_.end();
         }
+        // Only now, so that a failed TLS check is not stored as up.
+        heartbeat.status = UP;
     }
 
     /**
@@ -210,7 +214,7 @@ class TCPMonitorType extends MonitorType {
                     case response.startsWith("220") || response.includes("ESMTP"):
                         socket_.write(`EHLO ${monitor.hostname}\r\n`);
                         break;
-                    case response.includes("250-STARTTLS"):
+                    case /^250[ -]STARTTLS\s*$/im.test(response):
                         socket_.write("STARTTLS\r\n");
                         break;
                     case response_.includes("<proceed"):
@@ -247,12 +251,14 @@ class TCPMonitorType extends MonitorType {
             const options = reuseSocket?.socket
                 ? {
                       socket: reuseSocket.socket,
-                      servername: monitor.hostname,
+                      // The certificate is checked against it, also without a server name.
+                      host: monitor.hostname,
+                      servername: serverName(monitor.hostname),
                   }
                 : {
                       host: monitor.hostname,
                       port: monitor.port,
-                      servername: monitor.hostname,
+                      servername: serverName(monitor.hostname),
                   };
 
             const tlsInfoObject = await new Promise((resolve, reject) => {
@@ -305,7 +311,7 @@ class TCPMonitorType extends MonitorType {
         const options = {
             host: monitor.hostname,
             port: monitor.port || 443,
-            servername: monitor.hostname,
+            servername: serverName(monitor.hostname),
             rejectUnauthorized: !monitor.getIgnoreTls(),
             timeout: timeout,
         };
