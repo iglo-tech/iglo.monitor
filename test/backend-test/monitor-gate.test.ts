@@ -12,8 +12,8 @@ import { defaultAppConfig } from "@/../test/app-config";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
-import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
-import { heartbeatRuntimeOf, makeHeartbeatData } from "@/../test/heartbeats";
+import { makeHeartbeats } from "@/../test/heartbeats";
+import type { TestHeartbeats } from "@/../test/heartbeats";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
 import type { LoadedMonitor } from "@/server/services/monitor-runner";
@@ -37,7 +37,7 @@ let directory: string;
 let store: SQLiteStore;
 let settings: ReturnType<typeof makeSettings>;
 let server: IgloMonitorServer;
-let data: HeartbeatDataPlane;
+let heartbeats: TestHeartbeats;
 let gate: DatabaseMaintenanceCoordinator;
 let runner: ReturnType<typeof makeRunner>;
 let alerts: ReturnType<typeof makeAlerts>;
@@ -56,7 +56,7 @@ beforeEach(async () => {
     await store.exec("INSERT INTO user (id, username, active) VALUES (1, 'first', 1), (2, 'second', 1)");
     settings = makeSettings(store);
     server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));
-    data = makeHeartbeatData(store);
+    heartbeats = makeHeartbeats(store);
     const gateRuntime = ManagedRuntime.make(DatabaseMaintenance.layer);
     gate = makeMaintenanceGate(gateRuntime);
     const service = await gateRuntime.runPromise(DatabaseMaintenance);
@@ -65,7 +65,7 @@ beforeEach(async () => {
     alerts = makeAlerts(store);
     runner = makeRunner({
         server,
-        heartbeatData: data,
+        heartbeats,
         alerts,
         gate: {
             ...service,
@@ -100,7 +100,7 @@ async function startUntilGate(id: number) {
 async function clearStatistics(startAgain = startUntilGate) {
     const events = new Map<string, (...args: Array<unknown>) => Promise<void>>();
     const socket = { userID: 1, on: events.set.bind(events) };
-    clearSocketHandler(socket, heartbeatRuntimeOf(data), new BunRealtimeAdapter(), {
+    clearSocketHandler(socket, heartbeats.runtime, new BunRealtimeAdapter(), {
         suspend: async (isSelected = () => true) => {
             const selected = monitors.filter(isSelected);
             await Promise.all(selected.map((monitor) => runner.stop(monitor)));
@@ -119,10 +119,10 @@ const addMonitor = (id: number, userID: number) =>
         "INSERT INTO monitor (id, name, user_id, active, interval, type, manual_status) VALUES (?, 'Monitor', ?, 1, 3600, 'manual', 1)",
         [id, userID]
     );
-const heartbeats = () => store.getCol("SELECT monitor_id FROM heartbeat ORDER BY monitor_id");
+const storedBeats = () => store.getCol("SELECT monitor_id FROM heartbeat ORDER BY monitor_id");
 
 async function untilStored(expected: Array<number>) {
-    while (JSON.stringify(await heartbeats()) !== JSON.stringify(expected)) {
+    while (JSON.stringify(await storedBeats()) !== JSON.stringify(expected)) {
         await Bun.sleep(5);
     }
 }
@@ -134,7 +134,7 @@ test.each([
     "a clear that %s ends although finished checks wait, and every monitor goes on",
     async (_name, expected) => {
         if (!expected.ok) {
-            const services = await heartbeatRuntimeOf(data).runPromise(Heartbeats);
+            const services = await heartbeats.runtime.runPromise(Heartbeats);
             spyOn(services, "clearAll").mockReturnValue(Effect.fail(toSqliteError(new Error("clear failed"))));
         }
         await addMonitor(1, 1);
@@ -145,7 +145,7 @@ test.each([
             await closed.promise;
             const reply = await clearStatistics();
             // Nothing was stored while the gate was closed, neither by a stopped check nor by another one.
-            expect(await heartbeats()).toEqual([]);
+            expect(await storedBeats()).toEqual([]);
             return reply;
         });
         for (const id of [1, 2, 3]) {
@@ -159,7 +159,7 @@ test.each([
         await untilStored([1, 2, 3]);
         expect(stopped.map(({ isStop }) => isStop)).toEqual([true, true]);
         await Bun.sleep(20);
-        expect(await heartbeats()).toEqual([1, 2, 3]);
+        expect(await storedBeats()).toEqual([1, 2, 3]);
     },
     TIME_LIMIT
 );
@@ -171,7 +171,7 @@ test(
         await startUntilGate(1);
         await untilStored([1]);
         expect(await clearStatistics(() => Promise.reject(new Error("database is locked")))).toEqual({ ok: true });
-        expect(await heartbeats()).toEqual([]);
+        expect(await storedBeats()).toEqual([]);
     },
     TIME_LIMIT
 );
@@ -195,7 +195,7 @@ test(
         release.resolve();
         await Promise.all([paused, cleanup]);
         expect(cleaned).toBe(true);
-        expect(await heartbeats()).toEqual([]);
+        expect(await storedBeats()).toEqual([]);
     },
     TIME_LIMIT
 );
@@ -211,7 +211,7 @@ test(
         first.resolve();
         await cleanups[0];
         await Bun.sleep(20);
-        expect(await heartbeats()).toEqual([]);
+        expect(await storedBeats()).toEqual([]);
         second.resolve();
         await cleanups[1];
         await untilStored([1]);
@@ -237,10 +237,10 @@ test(
             hasStopped = true;
         });
         await Bun.sleep(20);
-        expect([await heartbeats(), hasStopped]).toEqual([[1], false]);
+        expect([await storedBeats(), hasStopped]).toEqual([[1], false]);
         release.resolve();
         await stopping;
-        expect(await heartbeats()).toEqual([1]);
+        expect(await storedBeats()).toEqual([1]);
     },
     TIME_LIMIT
 );
