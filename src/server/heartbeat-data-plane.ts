@@ -93,8 +93,9 @@ export class HeartbeatDataPlane {
         );
     }
 
-    stats(monitorID: number) {
-        return this.#runtime.runPromise(Heartbeats.use((heartbeats) => heartbeats.stats(monitorID)));
+    /** The ID may be text, because the login takes it from the keys of the monitor list. */
+    stats(monitorID: number | string) {
+        return this.#runtime.runPromise(Heartbeats.use((heartbeats) => heartbeats.stats(Number(monitorID))));
     }
 
     importantCount(userID: number | null, monitorID?: SentMonitorID) {

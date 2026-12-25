@@ -58,6 +58,8 @@ interface TransactionOutcome<Result> {
     afterCommit?: () => void;
 }
 
+/** `"read"` takes no write lock, so its body must not write. */
+export type TransactionMode = "read" | "write";
 export type TransactionBody<Result> = (transaction: SynchronousTransaction) => TransactionOutcome<Result>;
 
 type QueueItem =
@@ -453,13 +455,13 @@ class SQLiteStore {
     }
 
     /**
-     * Takes the write lock at once. A transaction that reads first gets no wait for another program's lock when it
-     * writes: SQLite then ignores `busy_timeout` and fails the write.
+     * Takes the write lock at once, unless the transaction only reads. One that reads first gets no wait for another
+     * program's lock when it writes: SQLite then ignores `busy_timeout` and fails the write.
      */
-    #begin() {
+    #begin(mode: TransactionMode = "write") {
         const db = this.#database();
         try {
-            db.run("BEGIN IMMEDIATE");
+            db.run(mode === "write" ? "BEGIN IMMEDIATE" : "BEGIN DEFERRED");
         } catch (error) {
             if (error instanceof SQLiteError && error.code?.startsWith("SQLITE_BUSY")) {
                 throw new Error("Another program is using the database. Try again.", { cause: error });
@@ -598,11 +600,18 @@ class SQLiteStore {
     /**
      * Runs a synchronous body between BEGIN IMMEDIATE and COMMIT, after the work that is already queued. Nothing else
      * runs in between, so the body cannot wait for the queue, and `signal` can cancel it only before it starts.
+     *
+     * A body that only reads can use `"read"`. It then sees one state of the database, and does not wait for a write of
+     * another program.
      */
-    async transact<Result>(body: TransactionBody<Result>, signal?: AbortSignal): Promise<Result> {
+    async transact<Result>(
+        body: TransactionBody<Result>,
+        signal?: AbortSignal,
+        mode: TransactionMode = "write"
+    ): Promise<Result> {
         return this.#runDatabaseOperation(null, () => {
             signal?.throwIfAborted();
-            const db = this.#begin();
+            const db = this.#begin(mode);
             this.#transacting = true;
             let outcome: TransactionOutcome<Result>;
             try {

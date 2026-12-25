@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -43,6 +43,12 @@ const uptimeToday = (monitorID: number) =>
 const messages = () => store.getAll("SELECT monitor_id, msg FROM heartbeat ORDER BY id");
 const countOf = (table: string) => store.count(table);
 
+const addRow = (table: string, monitorID: number, timestamp: number) =>
+    store.exec(`INSERT INTO ${table} (monitor_id, timestamp, ping, up, down) VALUES (?, ?, 1, 1, 0)`, [
+        monitorID,
+        timestamp,
+    ]);
+
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-heartbeats-"));
     store = new SQLiteStore({ modelMapping: {} });
@@ -57,6 +63,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+    setSystemTime();
     await runtime.dispose();
     await store.close();
     fs.rmSync(directory, { recursive: true, force: true });
@@ -198,6 +205,75 @@ describe("a recorded beat", () => {
         expect(await store.getAll("SELECT up, down, extras FROM stat_daily")).toEqual([
             { up: 1, down: 1, extras: null },
         ]);
+    });
+});
+
+describe("stored statistics", () => {
+    const NOW = Date.UTC(2030, 0, 1, 12, 30, 15, 7);
+    const DAY = 86_400;
+
+    test("lose the minutes after a day and the hours after 30 days, but never the days", async () => {
+        setSystemTime(NOW);
+        const minute = Date.UTC(2030, 0, 1, 12, 30) / 1000;
+        const hour = Date.UTC(2030, 0, 1, 12) / 1000;
+        const tables = [
+            { table: "stat_minutely", current: minute, oldest: minute - DAY, unit: 60, keepsOld: false },
+            { table: "stat_hourly", current: hour, oldest: hour - 30 * DAY, unit: 3600, keepsOld: false },
+            { table: "stat_daily", current: hour - 12 * 3600, oldest: hour - 400 * DAY, unit: DAY, keepsOld: true },
+        ];
+        for (const { table, oldest, unit } of tables) {
+            await addRow(table, 1, oldest - unit);
+            await addRow(table, 1, oldest);
+            await addRow(table, 2, oldest - unit);
+        }
+
+        const recorded = await run(record(1));
+
+        expect(recorded.end_time).toBe("2030-01-01 12:30:15.007");
+        for (const { table, current, oldest, unit, keepsOld } of tables) {
+            const stored = await store.getAll(
+                `SELECT monitor_id, timestamp FROM ${table} ORDER BY monitor_id, timestamp`
+            );
+            expect(stored).toEqual([
+                ...(keepsOld ? [{ monitor_id: 1, timestamp: oldest - unit }] : []),
+                { monitor_id: 1, timestamp: oldest },
+                { monitor_id: 1, timestamp: current },
+                { monitor_id: 2, timestamp: oldest - unit },
+            ]);
+        }
+    });
+
+    test("of a full year lose the oldest day in memory when a new one starts", async () => {
+        const today = Date.UTC(2030, 0, 1) / 1000;
+        for (let day = 364; day >= 0; day--) {
+            await addRow("stat_daily", 1, today - day * DAY);
+        }
+        const days = Heartbeats.use((heartbeats) => heartbeats.chart(1, "day", 366));
+        setSystemTime(NOW);
+        expect(await run(days)).toHaveLength(365);
+
+        setSystemTime(NOW + DAY * 1000);
+        await run(record(1));
+        expect((await run(days)).map(({ timestamp }) => timestamp)).toEqual(
+            Array.from({ length: 365 }, (_, day) => today + DAY - day * DAY)
+        );
+    });
+
+    test("stay in memory only for the monitors that were used last", async () => {
+        const limited = ManagedRuntime.make(heartbeatLayer(store, 2));
+        for (const monitorID of [1, 2]) {
+            await limited.runPromise(record(monitorID));
+        }
+        await limited.runPromise(uptimeToday(1));
+        await limited.runPromise(record(3));
+        await store.exec("UPDATE stat_daily SET up = 0, down = 1");
+
+        const read: Array<number> = [];
+        for (const monitorID of [1, 3, 2]) {
+            read.push(await limited.runPromise(uptimeToday(monitorID)));
+        }
+        await limited.dispose();
+        expect(read).toEqual([1, 1, 0]);
     });
 });
 

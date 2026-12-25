@@ -118,7 +118,7 @@ export class Heartbeats extends Context.Service<
                     Effect.suspend(() => {
                         const cached = cache.get(monitorID);
                         if (!cached) {
-                            return sqlite.transaction(load(monitorID, now));
+                            return sqlite.readTransaction(load(monitorID, now));
                         }
                         remember(monitorID, cached);
                         return Effect.succeed(cached);
