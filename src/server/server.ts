@@ -227,8 +227,8 @@ async function startServer() {
         maintenanceSocketHandler(socket, appRuntime, server);
         apiKeySocketHandler(socket, appRuntime, io);
         remoteBrowserSocketHandler(socket, appRuntime, io, server);
-        generalSocketHandler(socket, server, settings, versionChecker);
-        chartSocketHandler(socket, store, heartbeatData);
+        generalSocketHandler(socket, appRuntime, server, settings, versionChecker);
+        chartSocketHandler(socket, appRuntime, heartbeatData);
 
         log.debug("server", "added all socket handlers");
 
