@@ -38,11 +38,11 @@ function groupsOf(groups: unknown) {
 function render(template: string, { text, monitor }: Message) {
     const withMonitor = monitor
         ? template
-              .replaceAll("{{ monitorJSON['name'] }}", monitor.name || "")
-              .replaceAll("{{ monitorJSON['url'] }}", monitor.url || "")
+              .replaceAll("{{ monitorJSON['name'] }}", () => monitor.name || "")
+              .replaceAll("{{ monitorJSON['url'] }}", () => monitor.url || "")
         : template;
     return withMonitor
-        .replaceAll("{{ msg }}", text)
+        .replaceAll("{{ msg }}", () => text)
         .replaceAll(/{% if monitorJSON %}([\s\S]*?){% endif %}/g, monitor ? "$1" : "");
 }
 

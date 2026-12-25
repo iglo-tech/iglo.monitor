@@ -96,6 +96,19 @@ test("Brevo escapes the text in the email", async () => {
     });
 });
 
+test("360messenger sends the characters of the message as they are", async () => {
+    const config = {
+        ...httpProviders.get("Whatsapp360messenger")?.config,
+        name: "$$ $& $` $'",
+        Whatsapp360messengerUseTemplate: true,
+        Whatsapp360messengerTemplate: "a {{ msg }} b",
+    };
+    server.outbound.respond = () => Response.json({});
+    const before = server.outbound.requests.length;
+    expect(await sendTest("Whatsapp360messenger", config)).toMatchObject({ ok: true });
+    expect(JSON.parse(server.outbound.requests[before].body)).toMatchObject({ text: "a $$ $& $` $' Testing b" });
+});
+
 /** The reply to a test message if the service answers this text. */
 function answerWith(name: string, text: string) {
     server.outbound.respond = () => new Response(text);
