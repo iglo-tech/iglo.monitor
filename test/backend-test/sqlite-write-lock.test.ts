@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import { heartbeatLayer } from "@/../test/heartbeats";
 import { makeRepositories } from "@/../test/repositories";
 import { UP } from "@/constants";
+import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { MonitorRepository } from "@/server/repositories/monitors";
 import { Heartbeats } from "@/server/services/heartbeats";
 import { Sqlite } from "@/server/services/sqlite";
@@ -188,6 +189,16 @@ test("reading the uptime and the chart does not wait for a write of another prog
     await heartbeats.runPromise(record);
     expect(await store.getCell("SELECT up FROM stat_daily")).toBe(2);
     await heartbeats.dispose();
+});
+
+test("asking for the owner of a monitor does not wait for a write of another program", async () => {
+    await store.exec("PRAGMA busy_timeout = 20");
+    other.run("BEGIN IMMEDIATE");
+    const owners = Effect.all(
+        [1, 2].map((userID) => MaintenanceRepository.use((maintenances) => maintenances.ownsMonitor(1, userID)))
+    );
+    expect(await repositories.runPromise(owners)).toEqual([true, false]);
+    other.run("ROLLBACK");
 });
 
 test("a read transaction sees one state of the database", async () => {

@@ -1,12 +1,15 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
-import { sendHeartbeatList } from "@/server/client";
-import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
+import { heartbeatList } from "@/server/heartbeat-list";
 import { MonitorID, SentID } from "@/server/monitor-id";
+import { HeartbeatRepository } from "@/server/repositories/heartbeats";
+import type { HeartbeatsNotOwned } from "@/server/repositories/heartbeats";
+import { Heartbeats } from "@/server/services/heartbeats";
 import { logModule } from "@/server/services/logging";
 import type { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
 import type { LoadedMonitor } from "@/server/services/monitor-runner";
+import type { SqliteError } from "@/server/services/sqlite";
 import { legacyRequest, NoArguments, onRequest } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
 
@@ -14,8 +17,7 @@ type ClearableMonitors = Pick<MonitorLifecycleClient, "suspend">;
 
 export function clearSocketHandler(
     socket: Parameters<typeof onRequest>[1],
-    runtime: SessionRuntime<never>,
-    heartbeatData: HeartbeatDataPlane,
+    runtime: SessionRuntime<HeartbeatRepository | Heartbeats>,
     io: BunRealtimeAdapter,
     monitors: ClearableMonitors
 ): void {
@@ -26,12 +28,12 @@ export function clearSocketHandler(
     const clearSuspended = Effect.fnUntraced(function* (
         userID: number,
         isAffected: (monitor: LoadedMonitor) => boolean,
-        clear: () => Promise<void>
+        clear: Effect.Effect<void, HeartbeatsNotOwned | SqliteError, Heartbeats>
     ) {
         const resume = yield* legacyRequest(() =>
             monitors.suspend((monitor) => monitor.user_id === userID && isAffected(monitor))
         );
-        yield* Effect.ensuring(legacyRequest(clear), Effect.exit(legacyRequest(resume)));
+        yield* Effect.ensuring(clear, Effect.exit(legacyRequest(resume)));
     }, Effect.uninterruptible);
 
     onRequest(
@@ -41,7 +43,7 @@ export function clearSocketHandler(
         Effect.fnUntraced(
             function* (userID, [monitorID]) {
                 yield* Effect.logInfo(`Clear Events Monitor: ${monitorID} User ID: ${userID}`);
-                yield* legacyRequest(() => heartbeatData.clearEvents(userID, monitorID));
+                yield* HeartbeatRepository.use((beats) => beats.clearEvents(userID, monitorID));
                 return {};
             },
             Effect.annotateLogs(logModule("manage"))
@@ -58,9 +60,10 @@ export function clearSocketHandler(
                 yield* clearSuspended(
                     userID,
                     ({ id }) => id === monitorID,
-                    () => heartbeatData.clearMonitor(userID, monitorID)
+                    Heartbeats.use((heartbeats) => heartbeats.clearMonitor(userID, monitorID))
                 );
-                yield* legacyRequest(() => sendHeartbeatList(heartbeatData, io, { userID }, monitorID, true, true));
+                const list = yield* heartbeatList(monitorID);
+                yield* legacyRequest(() => io.to(userID).emit("heartbeatList", monitorID, list, true));
                 return {};
             },
             Effect.annotateLogs(logModule("manage"))
@@ -77,7 +80,7 @@ export function clearSocketHandler(
                 yield* clearSuspended(
                     userID,
                     () => true,
-                    () => heartbeatData.clearAll(userID)
+                    Heartbeats.use((heartbeats) => heartbeats.clearAll(userID))
                 );
                 return {};
             },

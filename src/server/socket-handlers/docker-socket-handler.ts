@@ -1,99 +1,64 @@
-import { checkForm } from "@/server/client-form";
-import { sendDockerHostList } from "@/server/client";
-import { checkLogin } from "@/server/socket-auth";
-import { DockerHost } from "@/server/docker";
-import { DockerHostRepository } from "@/server/repositories/docker-hosts";
-import { errorMessage } from "@/server/services/error-message";
-import type { DockerHostInput } from "@/server/repositories/docker-hosts";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import type { RepositoryRuntime } from "@/server/app-runtime";
 import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
+import { sendDockerHostList } from "@/server/client";
+import { readForm } from "@/server/client-form";
+import { DockerHost } from "@/server/docker";
 import { log } from "@/server/logger";
+import { SentID } from "@/server/monitor-id";
+import { DockerHostRepository } from "@/server/repositories/docker-hosts";
+import { legacyRequest, onRequest } from "@/server/socket-session";
 
-type DockerSocket = {
-    userID: number | null;
-    on(event: string, listener: (...args: Array<never>) => Promise<void>): void;
-};
-
-type Ack = (reply: { ok: boolean; msg?: string; msgi18n?: boolean; id?: number }) => void;
-
-export const dockerSocketHandler = (
-    socket: DockerSocket,
+/** The Docker hosts of an account. */
+export function dockerSocketHandler(
+    socket: Parameters<typeof onRequest>[1],
     runtime: RepositoryRuntime,
     io: Pick<BunRealtimeAdapter, "to">,
     dockerTlsDir: string
-) => {
-    socket.on("addDockerHost", async (dockerHost: DockerHostInput, dockerHostID: number | null, callback: Ack) => {
-        try {
-            checkLogin(socket);
-            const { userID } = socket;
+): void {
+    const sendHosts = (userID: number) => legacyRequest(() => sendDockerHostList(runtime, io, { userID }));
 
-            checkForm(dockerHost);
-            const id = await runtime.runPromise(
-                DockerHostRepository.use((hosts) =>
-                    dockerHostID ? hosts.change(dockerHostID, dockerHost, userID) : hosts.add(dockerHost, userID)
-                )
+    onRequest(
+        runtime,
+        socket,
+        { event: "addDockerHost", args: Schema.Tuple([Schema.Unknown, SentID]) },
+        Effect.fnUntraced(function* (userID, [sent, hostID]) {
+            const host = yield* readForm(sent);
+            const id = yield* DockerHostRepository.use((hosts) =>
+                hostID ? hosts.change(hostID, host, userID) : hosts.add(host, userID)
             );
-            await sendDockerHostList(runtime, io, { userID });
+            yield* sendHosts(userID);
+            return { msg: "Saved.", msgi18n: true, id };
+        })
+    );
 
-            callback({
-                ok: true,
-                msg: "Saved.",
-                msgi18n: true,
-                id,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: errorMessage(e),
-            });
-        }
-    });
+    onRequest(
+        runtime,
+        socket,
+        { event: "deleteDockerHost", args: Schema.Tuple([SentID]) },
+        Effect.fnUntraced(function* (userID, [hostID]) {
+            yield* DockerHostRepository.use((hosts) => hosts.delete(hostID, userID));
+            yield* sendHosts(userID);
+            return { msg: "successDeleted", msgi18n: true };
+        })
+    );
 
-    socket.on("deleteDockerHost", async (dockerHostID: number, callback: Ack) => {
-        try {
-            checkLogin(socket);
-            const { userID } = socket;
-
-            await runtime.runPromise(DockerHostRepository.use((hosts) => hosts.delete(dockerHostID, userID)));
-            await sendDockerHostList(runtime, io, { userID });
-
-            callback({
-                ok: true,
-                msg: "successDeleted",
-                msgi18n: true,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: errorMessage(e),
-            });
-        }
-    });
-
-    socket.on("testDockerHost", async (dockerHost: DockerHostInput, callback: Ack) => {
-        try {
-            checkLogin(socket);
-
-            let amount = await DockerHost.testDockerHost(dockerHost, dockerTlsDir);
-            let msg;
-
-            if (amount >= 1) {
-                msg = "Connected Successfully. Amount of containers: " + amount;
-            } else {
-                msg = "Connected Successfully, but there are no containers?";
-            }
-
-            callback({
-                ok: true,
-                msg,
-            });
-        } catch (e) {
-            log.error("docker", e);
-
-            callback({
-                ok: false,
-                msg: errorMessage(e),
-            });
-        }
-    });
-};
+    onRequest(
+        runtime,
+        socket,
+        { event: "testDockerHost", args: Schema.Tuple([Schema.Unknown]) },
+        Effect.fnUntraced(function* (_userID, [sent]) {
+            const host = yield* readForm(sent);
+            const amount = yield* legacyRequest(() => DockerHost.testDockerHost(host, dockerTlsDir)).pipe(
+                Effect.tapError(({ cause }) => Effect.sync(() => log.error("docker", cause)))
+            );
+            return {
+                msg:
+                    amount >= 1
+                        ? `Connected Successfully. Amount of containers: ${amount}`
+                        : "Connected Successfully, but there are no containers?",
+            };
+        })
+    );
+}

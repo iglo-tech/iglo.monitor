@@ -118,7 +118,6 @@ export async function createSocketHandlers() {
             realtime,
             settings,
             versionChecker,
-            heartbeatData,
             noStats
         );
         twoFactorSocketHandler(socket, repositories, server);
