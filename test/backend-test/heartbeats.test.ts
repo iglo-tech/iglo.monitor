@@ -12,6 +12,7 @@ import { DOWN, UP } from "@/constants";
 import { HeartbeatRepository } from "@/server/repositories/heartbeats";
 import type { NewBeat } from "@/server/repositories/heartbeats";
 import { Heartbeats } from "@/server/services/heartbeats";
+import { Sqlite } from "@/server/services/sqlite";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 const beat = (changes: Partial<NewBeat> = {}): NewBeat => ({
@@ -25,9 +26,10 @@ const beat = (changes: Partial<NewBeat> = {}): NewBeat => ({
 
 let directory: string;
 let store: SQLiteStore;
-let runtime: ManagedRuntime.ManagedRuntime<Heartbeats | HeartbeatRepository, unknown>;
+let runtime: ManagedRuntime.ManagedRuntime<Heartbeats | HeartbeatRepository | Sqlite, unknown>;
 
-const run = <A, E>(effect: Effect.Effect<A, E, Heartbeats | HeartbeatRepository>) => runtime.runPromise(effect);
+const run = <A, E>(effect: Effect.Effect<A, E, Heartbeats | HeartbeatRepository | Sqlite>) =>
+    runtime.runPromise(effect);
 const repository = <A, E>(use: (beats: HeartbeatRepository["Service"]) => Effect.Effect<A, E>) =>
     run(HeartbeatRepository.use(use));
 const text = (rows: ReadonlyArray<{ readonly msg: unknown }>) => rows.map(({ msg }) => msg);
@@ -202,6 +204,24 @@ describe("a recorded beat", () => {
             expect(await run(uptimeToday(1))).toBe(1);
         }
     );
+
+    test.each([
+        ["a beat", record(1, { status: DOWN })],
+        [
+            "a first read of changed statistics",
+            Effect.gen(function* () {
+                yield* Heartbeats.use(({ reset }) => reset);
+                yield* Sqlite.use(({ exec }) => exec("UPDATE stat_daily SET up = 0, down = 1"));
+                expect(yield* uptimeToday(1)).toBe(0);
+            }),
+        ],
+    ])("%s that is undone does not stay in memory", async (_name, work) => {
+        await run(record(1));
+        const undone = Sqlite.use(({ transaction }) => transaction(Effect.andThen(work, Effect.fail("later step"))));
+        expect(await run(Effect.flip(undone))).toBe("later step");
+        expect(await run(uptimeToday(1))).toBe(1);
+        expect(await countOf("heartbeat")).toBe(1);
+    });
 
     test("continues the stored statistics after a restart and after a reset", async () => {
         await run(record(1));
