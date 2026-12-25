@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 import { generateSecretKey, getPublicKey, nip19, Relay } from "nostr-tools";
 import webpush from "web-push";
@@ -36,7 +37,11 @@ const stored = new Map([
 ]);
 
 /** The notifications with a clock that only the test moves. Every setting is read after `whenReadable`. */
-function makeNotifications(whenReadable: Promise<unknown> = Promise.resolve(), onRead = () => {}) {
+function makeNotifications(
+    whenReadable: Promise<unknown> = Promise.resolve(),
+    onRead = () => {},
+    notificationProxy?: Redacted.Redacted
+) {
     const read = async (key: string) => {
         onRead();
         await whenReadable;
@@ -46,7 +51,7 @@ function makeNotifications(whenReadable: Promise<unknown> = Promise.resolve(), o
         Notifications.layer.pipe(
             Layer.provide(OutgoingHttp.layer),
             Layer.provide(Layer.mock(SettingsStore, { read: (key) => Effect.promise(() => read(key)) })),
-            Layer.provide(Layer.succeed(AppConfig, defaultAppConfig)),
+            Layer.provide(Layer.succeed(AppConfig, { ...defaultAppConfig, notificationProxy })),
             Layer.provideMerge(TestClock.layer()),
             // Each of the many stops would log its warning.
             Layer.provideMerge(Logger.layer([]))
@@ -191,19 +196,7 @@ for (const { phase, proxied } of WEB_PUSH_PHASES) {
             },
         });
         cleanups.push(() => silent.stop(true));
-        const before = process.env.notification_proxy;
-        cleanups.push(() => {
-            if (before === undefined) {
-                delete process.env.notification_proxy;
-            } else {
-                process.env.notification_proxy = before;
-            }
-        });
-        if (proxied) {
-            process.env.notification_proxy = `http://127.0.0.1:${silent.port}`;
-        } else {
-            delete process.env.notification_proxy;
-        }
+        const proxy = proxied ? Redacted.make(`http://127.0.0.1:${silent.port}`) : undefined;
         const subscription = {
             endpoint: proxied ? "https://push.test/device" : `https://127.0.0.1:${silent.port}/device`,
             keys: {
@@ -211,7 +204,7 @@ for (const { phase, proxied } of WEB_PUSH_PHASES) {
                 auth: randomBytes(16).toString("base64url"),
             },
         };
-        const { send, reachLimit } = makeNotifications();
+        const { send, reachLimit } = makeNotifications(undefined, undefined, proxy);
         const failure = send("Webpush", { subscription });
         await reached.promise;
         await reachLimit();

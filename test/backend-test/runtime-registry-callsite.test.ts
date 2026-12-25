@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
-import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
+import { makeHeartbeatData } from "@/../test/heartbeats";
 import DomainExpiry from "@/server/domain-expiry";
 import { log } from "@/server/logger";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
@@ -41,7 +41,7 @@ async function createRuntime(name, type = "owned") {
         `${name}-monitor`,
         type,
     ]);
-    const heartbeatData = new HeartbeatDataPlane(store);
+    const heartbeatData = makeHeartbeatData(store);
     const settings = makeSettings(store);
     resources.push({ directory, settings, store });
     return { heartbeatData, settings, store };

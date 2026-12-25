@@ -1,22 +1,10 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { logModule } from "@/server/services/logging";
+import { Heartbeats } from "@/server/services/heartbeats";
 import { Sqlite } from "@/server/services/sqlite";
-import { legacyRequest, onRequest, RequestRefused } from "@/server/socket-session";
+import { onRequest, RequestRefused } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
-
-interface ChartPoint {
-    readonly timestamp: number;
-}
-
-/** The part of the heartbeat data plane that the charts need, until #115 replaces it. */
-interface ChartData {
-    uptime: {
-        get(
-            monitorID: number
-        ): Promise<{ getDataArray(count: number, unit: "minute" | "hour" | "day"): ReadonlyArray<ChartPoint> }>;
-    };
-}
 
 const MonitorRow = Schema.Struct({ id: Schema.Number });
 /** SQLite compares a number with its text, so "5" is the monitor 5. `null` is no monitor and no period. */
@@ -36,8 +24,7 @@ function resolution(hours: number) {
 
 export function chartSocketHandler(
     socket: Parameters<typeof onRequest>[1],
-    runtime: SessionRuntime<Sqlite>,
-    heartbeatData: ChartData
+    runtime: SessionRuntime<Heartbeats | Sqlite>
 ): void {
     onRequest(
         runtime,
@@ -64,9 +51,8 @@ export function chartSocketHandler(
                 if (monitor === undefined) {
                     return yield* new RequestRefused({ message: "You do not own this monitor." });
                 }
-                const calculator = yield* legacyRequest(() => heartbeatData.uptime.get(monitor.id));
                 const [count, unit] = resolution(hours);
-                return { data: yield* legacyRequest(() => calculator.getDataArray(count, unit)) };
+                return { data: yield* Heartbeats.use((heartbeats) => heartbeats.chart(monitor.id, unit, count)) };
             },
             Effect.annotateLogs(logModule("monitor"))
         )

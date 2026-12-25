@@ -11,7 +11,8 @@ import path from "node:path";
 import { defaultAppConfig } from "@/../test/app-config";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
-import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
+import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
+import { makeHeartbeatData } from "@/../test/heartbeats";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
 import type { LoadedMonitor } from "@/server/services/monitor-runner";
@@ -51,7 +52,7 @@ beforeEach(async () => {
     await store.exec("INSERT INTO user (id, username, active) VALUES (1, 'first', 1), (2, 'second', 1)");
     settings = makeSettings(store);
     server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));
-    data = new HeartbeatDataPlane(store);
+    data = makeHeartbeatData(store);
     gate = makeMaintenanceGate();
     monitors = [];
     waiting = [];

@@ -11,6 +11,7 @@ import { AccountRepository } from "@/server/repositories/accounts";
 import { ApiKeyRepository } from "@/server/repositories/api-keys";
 import { DockerHostRepository } from "@/server/repositories/docker-hosts";
 import { DomainRepository } from "@/server/repositories/domains";
+import { HeartbeatRepository } from "@/server/repositories/heartbeats";
 import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { MonitorRepository } from "@/server/repositories/monitors";
 import { NotificationRepository } from "@/server/repositories/notifications";
@@ -23,7 +24,7 @@ import { AuthLimits } from "@/server/services/auth-limits";
 import { DataDirectory } from "@/server/services/data-directory";
 import { DatabaseTemplate } from "@/server/services/database-template";
 import { ErrorLog } from "@/server/services/error-log";
-import { HeartbeatCache } from "@/server/services/heartbeat-cache";
+import { Heartbeats } from "@/server/services/heartbeats";
 import { KumaDatabase } from "@/server/services/kuma-database";
 import { layerLogging } from "@/server/services/logging";
 import { MonitorLifecycle } from "@/server/services/monitor-lifecycle";
@@ -35,7 +36,6 @@ import { recordStartFailure } from "@/server/start-failure";
 
 interface LegacyInstances {
     store: Parameters<typeof KumaDatabase.layerFromStore>[0];
-    heartbeatData: Parameters<typeof HeartbeatCache.layerFromDataPlane>[0];
     monitors: Parameters<typeof MonitorRunner.layerFromModels>[0];
 }
 
@@ -45,6 +45,7 @@ export const repositories = Layer.mergeAll(
     ApiKeyRepository.layer,
     DockerHostRepository.layer,
     DomainRepository.layer,
+    HeartbeatRepository.layer,
     MaintenanceRepository.layer,
     MonitorRepository.layer,
     NotificationRepository.layer,
@@ -59,11 +60,7 @@ export const repositories = Layer.mergeAll(
  * process and the instances that are not rewritten yet; a rewrite replaces its `layerFrom...` line with a
  * real layer.
  */
-export function makeAppRuntime(args: Arguments, { store, heartbeatData, monitors }: LegacyInstances) {
-    const interop = Layer.merge(
-        HeartbeatCache.layerFromDataPlane(heartbeatData),
-        MonitorRunner.layerFromModels(monitors)
-    );
+export function makeAppRuntime(args: Arguments, { store, monitors }: LegacyInstances) {
     const foundation = Layer.mergeAll(ErrorLog.layer, DatabaseMaintenance.layer, DatabaseTemplate.layer).pipe(
         Layer.provideMerge(DataDirectory.layer),
         Layer.provideMerge(AppConfig.layerFromArgs(args)),
@@ -84,8 +81,8 @@ export function makeAppRuntime(args: Arguments, { store, heartbeatData, monitors
             Realtime.layer,
             Setup.layer
         ).pipe(
-            Layer.provide(interop),
-            Layer.provideMerge(SettingsStore.layer),
+            Layer.provide(MonitorRunner.layerFromModels(monitors)),
+            Layer.provideMerge(Layer.merge(Heartbeats.layer, SettingsStore.layer)),
             Layer.provideMerge(repositories),
             Layer.provideMerge(database),
             Layer.provideMerge(foundation)

@@ -6,20 +6,28 @@ import path from "node:path";
 const projectRoot = path.resolve(import.meta.dirname, "../..");
 
 /** Runs the gate with a script in place of Bun. The gate gets its output read by `reader`. */
-function runGate(bunStub: string, reader = "cat") {
+function runGate(bunStub: string, reader = "cat", shards = "1", files: Record<string, string> = {}) {
     const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "verify-summary-")));
     onTestFinished(() => fs.rmSync(repo, { recursive: true, force: true }));
-    const inherited = Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"));
+    // Playwright refuses to run where bun test --parallel has set the worker ID of Jest.
+    const inherited = Object.entries(process.env).filter(
+        ([name]) => !name.startsWith("GIT_") && name !== "JEST_WORKER_ID"
+    );
     const env = {
         ...Object.fromEntries(inherited),
         BUN_BIN: path.join(repo, "bun"),
-        IGLO_E2E_SHARDS: "1",
+        IGLO_E2E_SHARDS: shards,
         REAL_BUN: process.execPath,
     };
-    for (const file of ["scripts/verify", ".githooks/lib.sh"]) {
+    const copied = ["scripts/verify", "scripts/test/e2e-shards.ts", ".githooks/lib.sh"].map((file) => [
+        file,
+        fs.readFileSync(path.join(projectRoot, file), "utf8"),
+    ]);
+    for (const [file = "", content = ""] of [...copied, ...Object.entries(files)]) {
         fs.mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
-        fs.copyFileSync(path.join(projectRoot, file), path.join(repo, file));
+        fs.writeFileSync(path.join(repo, file), content);
     }
+    fs.symlinkSync(path.join(projectRoot, "node_modules"), path.join(repo, "node_modules"));
     fs.writeFileSync(env.BUN_BIN, `#!/bin/sh\n${bunStub}`, { mode: 0o755 });
     expect(Bun.spawnSync(["git", "init", "-q"], { cwd: repo, env }).exitCode).toBe(0);
     const command = `{ sh scripts/verify; echo "$?" > exit-code; } | { ${reader}; }`;
@@ -43,6 +51,140 @@ fi
     const trace = path.join(repo, "private/e2e-shard-1/playwright-test-results/flaky/trace.zip");
     expect(stdout).toContain(`\nverify: trace of a failed attempt: ${trace}\n`);
 }, 30_000);
+
+/**
+ * Runs the browser tests of the gate with the real Playwright. The tests need no browser and write down their names.
+ * Playwright runs under Bun here, wherever Node is installed. Bun gives a test in a helper the place of its spec file.
+ */
+function runBrowserTests(shards: string, specs: Record<string, string>) {
+    const start = `import fs from "node:fs";
+import { test } from "@playwright/test";
+const ran = (name: string) => () => fs.appendFileSync("ran", name + " " + process.env.IGLO_E2E_PORT + "\\n");
+`;
+    const files = Object.entries(specs).map(([name, body]) => [`test/e2e/specs/${name}`, start + body]);
+    const { repo, ...result } = runGate(
+        `case "$*" in "x playwright test "* | "scripts/test/e2e-shards.ts "*) exec "$REAL_BUN" --bun "$@" ;; esac`,
+        "cat",
+        shards,
+        {
+            "package.json": `{ "type": "module" }`,
+            "config/playwright.config.ts": `export default {
+    testDir: "../test/e2e/specs",
+    workers: 1,
+    projects: [
+        { name: "run-once setup", testMatch: /once\\.ts/ },
+        { name: "specs", dependencies: ["run-once setup"] },
+    ],
+};`,
+            "test/e2e/specs/setup.once.ts": `${start}test("setup", ran("setup"));`,
+            ...Object.fromEntries(files),
+        }
+    );
+    const log = path.join(repo, "ran");
+    const ran = fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").sort() : [];
+    return { ...result, ran };
+}
+
+const manyTests = {
+    "a.spec.ts": `import { shared } from "./helper";
+test.describe("Form", () => {
+    for (const name of ["a1", "a2", "a3"]) test(name, ran(name));
+    shared();
+});
+test.skip("never runs", ran("skipped"));`,
+    "b.spec.ts": `import { shared } from "./helper";
+test("b1", ran("b1"));
+test.fail("b2", () => { ran("b2")(); throw new Error("expected"); });
+test.describe("Form", shared);`,
+    "helper.ts": `export const shared = () => test("in a helper", ran("helper"));`,
+};
+
+test.each([
+    ["1", ["a1 30101", "a2 30101", "a3 30101", "b1 30101", "b2 30101", "helper 30101", "helper 30101", "setup 30101"]],
+    [
+        "3",
+        [
+            "a1 30102",
+            "a2 30103",
+            "a3 30101",
+            "b1 30103",
+            "b2 30101",
+            "helper 30102",
+            "helper 30102",
+            "setup 30101",
+            "setup 30102",
+            "setup 30103",
+        ],
+    ],
+])(
+    "each browser test runs once, and the setup in each of %s shards",
+    (shards, expected) => {
+        const { exitCode, stderr, ran } = runBrowserTests(shards, manyTests);
+        expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" });
+        expect(ran).toEqual(expected);
+    },
+    60_000
+);
+
+test("the gate fails and names each browser test that did not pass exactly once", () => {
+    const { exitCode, stdout, stderr } = runBrowserTests("3", {
+        "helper.ts": `export const shared = () => test("in a helper", ran("helper"));`,
+        "b.spec.ts": `import { shared } from "./helper";
+if (process.env.IGLO_E2E_PORT) shared();`,
+        "a.spec.ts": `import { shared } from "./helper";
+if (!process.env.IGLO_E2E_PORT) shared();
+test("fails and then skips itself", () => { test.skip(test.info().retry > 0); throw new Error("a failure"); });
+if (!process.env.IGLO_E2E_PORT) test("missing in its shard", ran("missing"));
+if (process.env.IGLO_E2E_PORT) test("only in the shards", ran("extra"));
+test("skips itself in its shard", () => test.skip(process.env.IGLO_E2E_PORT !== undefined));
+test("Playwright splits › this name", ran("name"));
+test("Form", ran("short"));
+test.describe("Form", () => { test("is left out with the test above", ran("long")); });
+test("fine", ran("fine"));`,
+    });
+    expect(exitCode).toBe(1);
+    expect(stdout.match(/^verify: browser test .*/gm)?.map((line) => line.replace(/:\d+:\d+ › /, " › "))).toEqual([
+        "verify: browser test passed 1 times too few: [specs] › a.spec.ts › in a helper",
+        "verify: browser test passed 1 times too few: [specs] › a.spec.ts › fails and then skips itself",
+        "verify: browser test passed 1 times too few: [specs] › a.spec.ts › missing in its shard",
+        "verify: browser test passed 1 times too few: [specs] › a.spec.ts › skips itself in its shard",
+        "verify: browser test passed 2 times too often: [specs] › a.spec.ts › Playwright splits › this name",
+        "verify: browser test passed 1 times too few: [specs] › a.spec.ts › Form › is left out with the test above",
+        "verify: browser test passed 3 times too often: [specs] › a.spec.ts › only in the shards",
+        "verify: browser test passed 3 times too often: [specs] › b.spec.ts › in a helper",
+    ]);
+    expect(stderr).toContain("verify: FAILED: e2e");
+}, 60_000);
+
+test.each([
+    ["only one test is selected", { "a.spec.ts": `test.only("a", ran("a"));` }, "a.spec.ts:4"],
+    ["there are no tests", {}, "verify: Playwright lists no browser tests"],
+    [
+        "tests are serial",
+        { "a.spec.ts": `test.describe.serial("Form", () => { test("a", ran("a")); });` },
+        "verify: serial browser tests cannot be split over the shards: test/e2e/specs/a.spec.ts",
+    ],
+    [
+        "a file is configured to be serial",
+        { "a.spec.ts": `test.describe.configure({ mode: "serial" }); test("a", ran("a"));` },
+        "verify: serial browser tests cannot be split over the shards: test/e2e/specs/a.spec.ts",
+    ],
+])(
+    "the gate fails before the browser tests start if %s",
+    (_case, specs, message) => {
+        const { exitCode, stdout, ran } = runBrowserTests("3", specs);
+        expect(exitCode).toBe(1);
+        expect(stdout).toContain(message);
+        expect(ran).toEqual([]);
+    },
+    60_000
+);
+
+test.each(["0", "-1", "03", "1.5", "three", " 3"])("the gate refuses to run '%s' browser test shards", (shards) => {
+    const { exitCode, stdout, stderr } = runGate("", "cat", shards);
+    expect({ exitCode, stdout }).toEqual({ exitCode: 2, stdout: "" });
+    expect(stderr).toContain(`IGLO_E2E_SHARDS must be a whole number from 1, not '${shards}'`);
+});
 
 test("a failed gate prints its whole output and names the failed tests at the end", () => {
     const { exitCode, stdout, stderr } = runGate(
@@ -132,7 +274,7 @@ fi
 
 test("a browser test that passed on its retry is not named as failed", () => {
     const { exitCode, stdout } = runGate(`
-if [ "$1 $2" = "x playwright" ] && [ "$3" = test ]; then
+if [ "$1 $2 $3" = "x playwright test" ] && [ "$IGLO_E2E_PORT" ]; then
     echo "  1 failed"
     echo "    [specs] › a.spec.ts:1:1 › fails ─────"
     echo "  1 flaky"
