@@ -1,6 +1,7 @@
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { repositories } from "@/server/app-runtime";
+import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { AuthLimits } from "@/server/services/auth-limits";
 import { Setup } from "@/server/services/setup";
 import { Sqlite } from "@/server/services/sqlite";
@@ -10,6 +11,7 @@ import type { SQLiteStore } from "@/server/sqlite-store";
 export const makeRepositories = (store: SQLiteStore) =>
     ManagedRuntime.make(
         Layer.merge(AuthLimits.layer, Setup.layer).pipe(
+            Layer.provideMerge(DatabaseMaintenance.layer),
             Layer.provideMerge(repositories),
             Layer.provideMerge(Sqlite.layerFromStore(store))
         )

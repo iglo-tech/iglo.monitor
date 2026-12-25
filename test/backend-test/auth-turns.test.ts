@@ -4,11 +4,17 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
+import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { AuthLimits } from "@/server/services/auth-limits";
+
+const limits = Layer.provideMerge(AuthLimits.layer, DatabaseMaintenance.layer);
 
 const busy = Exit.fail(expect.objectContaining({ message: "The server is busy. Try again in a moment." }));
 const run = <A, E>(effect: Effect.Effect<A, E, AuthLimits>) =>
-    effect.pipe(Effect.provide(Layer.merge(AuthLimits.layer, TestClock.layer())), Effect.runPromise);
+    DatabaseMaintenance.use((gate) => gate.run(effect)).pipe(
+        Effect.provide(Layer.merge(limits, TestClock.layer())),
+        Effect.runPromise
+    );
 const seconds = (count: number) => Effect.sleep(`${count} seconds`);
 
 test("a login waits 10 seconds for its turn, and then hears that the server is busy", async () => {

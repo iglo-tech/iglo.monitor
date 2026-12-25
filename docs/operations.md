@@ -12,7 +12,7 @@ When running a proxy on the same host, bind iglo.monitor to loopback:
 ./iglo.monitor --host=127.0.0.1 --port=3001 --data-dir=/path/to/data
 ```
 
-Configure HTTPS at the proxy. In **Settings → Reverse Proxy**, enable **Trust Proxy** when your trusted proxy supplies `X-Forwarded-*` headers. Restrict direct access to the backend port when trusting those headers. Without **Trust Proxy**, everyone behind a reverse proxy shares one address, and so its limit of 60 login attempts a minute.
+Configure HTTPS at the proxy. In **Settings → Reverse Proxy**, enable **Trust Proxy** when your trusted proxy supplies `X-Forwarded-*` headers. Restrict direct access to the backend port when trusting those headers. Without **Trust Proxy**, everyone behind a reverse proxy shares one address, and so its limit of 60 login attempts a minute. With it, the proxy must set `X-Forwarded-For` itself instead of adding to a value that the client sent, because the first address counts.
 
 ## HTTPS without a proxy
 

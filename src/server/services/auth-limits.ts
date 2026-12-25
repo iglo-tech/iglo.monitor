@@ -1,9 +1,12 @@
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { CredentialRateLimiter, KeyedRateLimiter } from "@/server/rate-limiter";
 import { logModule } from "@/server/services/logging";
 
@@ -18,30 +21,41 @@ const MAX_WAIT = "10 seconds";
 /**
  * Runs a few checks at once, because a check takes much time and memory. The others wait for a limited time, or until
  * `giveUp` fails. A check that already runs cannot be stopped, and keeps its place until it is done.
+ *
+ * The wait does not hold up the maintenance of the database, so `check` has to read what it needs.
  */
-function makeTurns(places: number) {
+function makeTurns(places: number, { outside }: Pick<DatabaseMaintenance["Service"], "outside">) {
     const semaphore = Semaphore.makeUnsafe(places);
     return <A, E, R, Reason = never>(
         check: Effect.Effect<A, E, R>,
         giveUp: Effect.Effect<never, Reason> = Effect.never
-    ): Effect.Effect<A, E | Reason | ServerBusy, R> =>
-        Effect.suspend(() => {
-            let isRunning = false;
-            const run = Effect.suspend(() => {
-                isRunning = true;
-                return check;
-            });
-            const waitedTooLong = Effect.suspend(() =>
-                isRunning
-                    ? Effect.never
-                    : Effect.fail(new ServerBusy({ message: "The server is busy. Try again in a moment." }))
-            );
-            return Effect.raceAllFirst([
-                giveUp,
-                semaphore.withPermit(Effect.uninterruptible(run)),
-                Effect.andThen(Effect.sleep(MAX_WAIT), waitedTooLong),
-            ]);
-        });
+    ): Effect.Effect<A, E | Reason | ServerBusy, R> => {
+        const waitedTooLong = Effect.andThen(
+            Effect.sleep(MAX_WAIT),
+            Effect.fail(new ServerBusy({ message: "The server is busy. Try again in a moment." }))
+        );
+        const checkPresence = Effect.raceFirst(giveUp, Effect.void);
+        return Effect.uninterruptibleMask((restore) =>
+            Effect.gen(function* () {
+                const hasPlace = yield* Deferred.make<void>();
+                // Its own fiber holds the place, so that the place is free again however the wait or the check ends.
+                const holder = yield* Effect.forkChild(
+                    Effect.interruptible(
+                        semaphore.withPermit(Effect.andThen(Deferred.succeed(hasPlace, undefined), Effect.never))
+                    )
+                );
+                return yield* restore(
+                    outside(Effect.raceAllFirst([giveUp, Deferred.await(hasPlace), waitedTooLong]))
+                ).pipe(
+                    // The client may have left while maintenance ran.
+                    Effect.andThen(checkPresence),
+                    Effect.andThen(check),
+                    Effect.tap(checkPresence),
+                    Effect.ensuring(Fiber.interrupt(holder))
+                );
+            })
+        );
+    };
 }
 
 /** How often a password or a code may be tried, and how many passwords are checked at once. All connections share the limits. A success ends the penalty. */
@@ -60,28 +74,32 @@ export class AuthLimits extends Context.Service<
         readonly inAccountTurn: ReturnType<typeof makeTurns>;
     }
 >()("iglo.monitor/services/AuthLimits") {
-    static readonly layer = Layer.sync(AuthLimits, () => {
-        const logins = new CredentialRateLimiter({ tokensPerInterval: 20, sourceTokensPerInterval: 60 });
-        const accounts = new KeyedRateLimiter({ tokensPerInterval: 30 });
+    static readonly layer = Layer.effect(
+        AuthLimits,
+        Effect.gen(function* () {
+            const gate = yield* DatabaseMaintenance;
+            const logins = new CredentialRateLimiter({ tokensPerInterval: 20, sourceTokensPerInterval: 60 });
+            const accounts = new KeyedRateLimiter({ tokensPerInterval: 30 });
 
-        const attempt = Effect.fnUntraced(
-            function* (take: (now: number) => number): Effect.fn.Return<void, TooManyAttempts> {
-                const left = take(Number(yield* Clock.monotonicTimeNanos) / 1_000_000);
-                yield* Effect.logInfo(`remaining requests: ${left}`);
-                if (left < 0) {
-                    return yield* new TooManyAttempts({ message: "Too frequently, try again later." });
-                }
-            },
-            Effect.annotateLogs(logModule("rate-limit"))
-        );
+            const attempt = Effect.fnUntraced(
+                function* (take: (now: number) => number): Effect.fn.Return<void, TooManyAttempts> {
+                    const left = take(Number(yield* Clock.monotonicTimeNanos) / 1_000_000);
+                    yield* Effect.logInfo(`remaining requests: ${left}`);
+                    if (left < 0) {
+                        return yield* new TooManyAttempts({ message: "Too frequently, try again later." });
+                    }
+                },
+                Effect.annotateLogs(logModule("rate-limit"))
+            );
 
-        return AuthLimits.of({
-            tryLogin: (username, address) => attempt((now) => logins.take(username, address, now)),
-            forgetLogins: (username) => Effect.sync(() => logins.reset(username)),
-            tryAccount: (userID) => attempt((now) => accounts.take(String(userID), now)),
-            forgetAccount: (userID) => Effect.sync(() => accounts.reset(String(userID))),
-            inLoginTurn: makeTurns(2),
-            inAccountTurn: makeTurns(1),
-        });
-    });
+            return AuthLimits.of({
+                tryLogin: (username, address) => attempt((now) => logins.take(username, address, now)),
+                forgetLogins: (username) => Effect.sync(() => logins.reset(username)),
+                tryAccount: (userID) => attempt((now) => accounts.take(String(userID), now)),
+                forgetAccount: (userID) => Effect.sync(() => accounts.reset(String(userID))),
+                inLoginTurn: makeTurns(2, gate),
+                inAccountTurn: makeTurns(1, gate),
+            });
+        })
+    );
 }

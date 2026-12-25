@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { accounts, createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
+import { DatabaseMaintenance } from "@/server/database-maintenance";
 import passwordHash from "@/server/password-hash";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { toSqliteError } from "@/server/services/sqlite";
@@ -183,4 +184,61 @@ test.each(failures)("a failure while %s does not refuse the token, but closes th
     expect(await next.request("loginByToken", token)).toEqual({ ok: true });
     expect(await next.request("loginByToken", `${token}x`)).toMatchObject({ ok: false, msg: "authInvalidToken" });
     expect(next.socket.connected).toBe(true);
+});
+
+test("a cleanup does not wait for logins that wait for their turn, and other events go on", async () => {
+    const session = await handlers.connect();
+    await session.loginAs(admin);
+    const { checked, end } = holdChecks();
+    const maintain = <A>(work: Effect.Effect<A>) =>
+        handlers.repositories.runPromise(DatabaseMaintenance.use((gate) => gate.maintain(work)));
+    const running = [login("nobody", "1"), login("nobody", "2")];
+    const waiting = [login("nobody", "3"), login("nobody", "4")];
+    await Bun.sleep(50);
+
+    // It waits for the two checks that run, but for none of those behind them.
+    const steps: Array<string> = [];
+    const cleanup = maintain(
+        Effect.sync(() => {
+            steps.push(`cleanup after ${checked().length} checks`);
+        })
+    );
+    end(0);
+    end(1);
+    await cleanup;
+    expect(steps).toEqual(["cleanup after 2 checks"]);
+    expect(await session.request("twoFAStatus")).toMatchObject({ ok: true });
+
+    await Bun.sleep(50);
+    expect(checked()).toEqual(["1", "2", "3", "4"]);
+    end(2);
+    end(3);
+    expect(await Promise.all([...running, ...waiting])).toEqual([refused, refused, refused, refused]);
+});
+
+test("a login reads the account after the wait, and a client that leaves during a cleanup gets no check", async () => {
+    const { checked, end } = holdChecks();
+    const leaving = await handlers.connect();
+    const running = [login("nobody", "1"), login("nobody", "2")];
+    const waiting = login(admin.username, admin.password);
+    const left = attempt(leaving, "4");
+    await Bun.sleep(50);
+    const cleanup = Promise.withResolvers<void>();
+    const maintenance = handlers.repositories.runPromise(
+        DatabaseMaintenance.use((gate) => gate.maintain(Effect.promise(() => cleanup.promise)))
+    );
+    end(0);
+    end(1);
+    // Both have their turn now, but wait for the cleanup.
+    await Bun.sleep(50);
+    leaving.close();
+    await handlers.store.exec("UPDATE user SET password = 'changed' WHERE id = ?", [admin.id]);
+    cleanup.resolve();
+    await maintenance;
+    await left;
+    await Bun.sleep(50);
+    expect(checked()).toEqual(["1", "2", admin.password]);
+    expect(verify.mock.calls.at(-1)?.[1]).toBe("changed");
+    end(2);
+    expect(await Promise.all([...running, waiting])).toEqual([refused, refused, refused]);
 });

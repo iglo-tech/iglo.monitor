@@ -6,6 +6,7 @@ import path from "node:path";
 import { createSession, login } from "@/server/auth";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
+import { DatabaseMaintenance } from "@/server/database-maintenance";
 import passwordHash from "@/server/password-hash";
 import jwt from "@/server/jwt";
 import { AccountRepository } from "@/server/repositories/accounts";
@@ -65,7 +66,8 @@ describe("auth and settings storage injection", () => {
 
             await firstSettings.set("entryPage", "first", "general");
             expect(await secondSettings.get("entryPage")).toBeNull();
-            expect((await firstRepositories.runPromise(login("admin", password, Effect.never)))?.id).toBe(1);
+            const work = login("admin", password, Effect.never);
+            expect((await firstRepositories.runPromise(DatabaseMaintenance.use((gate) => gate.run(work))))?.id).toBe(1);
             expect(
                 await secondRepositories.runPromise(SessionRepository.use((sessions) => sessions.has("missing", 1)))
             ).toBe(false);

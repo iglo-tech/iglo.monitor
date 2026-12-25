@@ -7,6 +7,7 @@ import { defaultAppConfig } from "@/../test/app-config";
 import { makeRealtime } from "@/../test/realtime";
 import type { Connection } from "@/server/bun-websocket-server";
 import { createVersionChecker } from "@/server/check-version";
+import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { createSession } from "@/server/auth";
@@ -147,11 +148,12 @@ export async function createSocketHandlers() {
             throw new Error("The server did not create a socket");
         }
 
-        /** Runs an event with its real handler and resolves to the reply. */
+        /** Runs an event with its real handler, inside the gate for database work, and resolves to the reply. */
         async function request(event: string, ...args: Array<unknown>) {
             const { promise, resolve } = Promise.withResolvers<Reply>();
             if (socket) {
-                await Effect.runPromise(socket.dispatch(event, [...args, resolve]));
+                const work = socket.dispatch(event, [...args, resolve]);
+                await repositories.runPromise(DatabaseMaintenance.use((gate) => gate.run(work)));
             }
             return promise;
         }

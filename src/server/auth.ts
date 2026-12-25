@@ -52,10 +52,15 @@ export const login = Effect.fn("login")(function* (
     }
 
     const accounts = yield* AccountRepository;
-    const user = yield* accounts.findActiveByTypedName(username);
     const { inLoginTurn } = yield* AuthLimits;
-    const isMatch = yield* inLoginTurn(matches(password, user), Effect.andThen(hasLeft, Effect.fail(new ClientLeft())));
-    if (user === undefined || !isMatch) {
+    const user = yield* inLoginTurn(
+        Effect.gen(function* () {
+            const found = yield* accounts.findActiveByTypedName(username);
+            return (yield* matches(password, found)) ? found : undefined;
+        }),
+        Effect.andThen(hasLeft, Effect.fail(new ClientLeft()))
+    );
+    if (user === undefined) {
         return undefined;
     }
     if (!passwordHash.needRehash(user.password)) {
@@ -78,11 +83,14 @@ export const checkPassword = Effect.fn("checkPassword")(function* (
     if (typeof password !== "string") {
         return yield* new RequestRefused({ message: "Wrong data type?" });
     }
-    const user = yield* AccountRepository.use((accounts) => accounts.findActive(userID));
-    const isMatch = yield* AuthLimits.use(({ inAccountTurn }) => inAccountTurn(matches(password, user))).pipe(
-        Effect.mapError(({ message }) => new RequestRefused({ message }))
-    );
-    if (user === undefined || !isMatch) {
+    const { inAccountTurn } = yield* AuthLimits;
+    const user = yield* inAccountTurn(
+        Effect.gen(function* () {
+            const found = yield* AccountRepository.use((accounts) => accounts.findActive(userID));
+            return (yield* matches(password, found)) ? found : undefined;
+        })
+    ).pipe(Effect.catchTag("ServerBusy", ({ message }) => Effect.fail(new RequestRefused({ message }))));
+    if (user === undefined) {
         return yield* new RequestRefused({ message: "Incorrect current password" });
     }
     return user;

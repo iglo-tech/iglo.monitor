@@ -2,8 +2,11 @@ import { describe, expect, spyOn, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
+import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { CredentialRateLimiter, KeyedRateLimiter, TokenBucket } from "@/server/rate-limiter";
 import { AuthLimits } from "@/server/services/auth-limits";
+
+const limits = Layer.provideMerge(AuthLimits.layer, DatabaseMaintenance.layer);
 
 const start = 10_000;
 const range = (length: number) => Array.from({ length }, (_, index) => index);
@@ -168,7 +171,7 @@ test("a name may be tried 20 times a minute and an account 30 times, and a succe
         const afterSuccess = [yield* countAllowed(tryLogin, 40), yield* countAllowed(tryAccount, 40)];
         yield* TestClock.adjust("1 minute");
         return [atOnce, afterSuccess, [yield* countAllowed(tryLogin, 40), yield* countAllowed(tryAccount, 40)]];
-    }).pipe(Effect.provide(Layer.merge(AuthLimits.layer, TestClock.layer())), Effect.runPromise);
+    }).pipe(Effect.provide(Layer.merge(limits, TestClock.layer())), Effect.runPromise);
     expect(allowed).toEqual([
         [20, 30],
         [20, 30],
@@ -181,7 +184,7 @@ test("an address may try to log in 60 times a minute, with any names", async () 
         const atOnce = yield* countAllowed(tryAddress, 80);
         yield* TestClock.adjust("10 seconds");
         return [atOnce, yield* countAllowed(tryAddress, 80)];
-    }).pipe(Effect.provide(Layer.merge(AuthLimits.layer, TestClock.layer())), Effect.runPromise);
+    }).pipe(Effect.provide(Layer.merge(limits, TestClock.layer())), Effect.runPromise);
     expect(allowed).toEqual([60, 10]);
 });
 
@@ -203,7 +206,7 @@ const secondsUntilLogin = (addresses: number) =>
             yield* TestClock.adjust("1 second");
         }
         return { allowed, seconds };
-    }).pipe(Effect.provide(Layer.merge(AuthLimits.layer, TestClock.layer())), Effect.runPromise);
+    }).pipe(Effect.provide(Layer.merge(limits, TestClock.layer())), Effect.runPromise);
 
 test.each([1, 5])(
     "a name may be tried again seconds after %p other addresses stop, and only 20 times a minute",
@@ -242,7 +245,7 @@ test("a jump of the system time neither gives nor takes attempts", async () => {
                 results.push(yield* countAllowed(tryLogin, 40));
             }
             return results;
-        }).pipe(Effect.provide(AuthLimits.layer), Effect.runPromise);
+        }).pipe(Effect.provide(limits), Effect.runPromise);
         expect(allowed).toEqual([20, 0, 0]);
     } finally {
         now.mockRestore();
