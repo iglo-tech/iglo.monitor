@@ -84,7 +84,7 @@ class IgloMonitorServer {
         this.io = io;
 
         this.monitorRuntimeRegistry = new MonitorRuntimeRegistry(this);
-        this.notificationProviderRegistry = new NotificationProviderRegistry(runtime);
+        this.notificationProviderRegistry = new NotificationProviderRegistry(runtime, config.notificationProxy);
         this.monitorTypeList = this.monitorRuntimeRegistry.monitorTypeList;
     }
 

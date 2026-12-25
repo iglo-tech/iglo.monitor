@@ -62,7 +62,7 @@ function everythingIn(value: unknown, seen = new Set<unknown>()): Array<string> 
     return [...own, Bun.inspect(value, { depth: 20 })];
 }
 
-const delivery = { notification: {}, message: message.text, monitor: null, heartbeat: null };
+const delivery = { notification: {}, message: message.text, monitor: null, heartbeat: null, proxy: undefined };
 
 describe("Notifications", () => {
     const runtime = makeRuntime();
@@ -233,7 +233,7 @@ test.each(["webhook", "smtp", "apprise"] as const)(
             warnings.push(`${logLevel}: ${String(line)}`);
         });
         const runtime = makeRuntime(undefined, Logger.layer([logger]));
-        const registry = new NotificationProviderRegistry(runtime);
+        const registry = new NotificationProviderRegistry(runtime, undefined);
         const provider = await registry.get(type);
         const failure = provider?.send({ type, ...settings }, "Contract Testing").catch(String);
         await reached.promise;
@@ -306,7 +306,7 @@ describe("a stop of the server", () => {
             return new Promise<string>(() => {});
         });
         const loaders = { contract: () => Promise.resolve({ default: providerThat(hanging) }) };
-        const registry = new NotificationProviderRegistry(runtime, loaders);
+        const registry = new NotificationProviderRegistry(runtime, undefined, loaders);
         const failures: Array<string> = [];
         const send = () =>
             sendNotification(registry, { type: "contract" }, "Contract Testing").catch((error: unknown) => {

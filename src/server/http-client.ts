@@ -412,9 +412,8 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
 const variable = (name: string) => process.env[name] || process.env[name.toUpperCase()];
 
 /** The proxies that the request of a notification can go through. */
-function proxyAddresses() {
-    const proxy = variable("notification_proxy");
-    return (proxy ? [proxy] : [variable("http_proxy"), variable("https_proxy")]).filter(
+function proxyAddresses(notificationProxy: string | undefined) {
+    return (notificationProxy ? [notificationProxy] : [variable("http_proxy"), variable("https_proxy")]).filter(
         (address) => address !== undefined
     );
 }
