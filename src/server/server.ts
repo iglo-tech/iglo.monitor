@@ -5,7 +5,6 @@
  * DO NOT require("./server") in other modules, it likely creates circular dependency!
  */
 import * as Effect from "effect/Effect";
-import * as Redacted from "effect/Redacted";
 import dayjs from "dayjs";
 import customParseFormat from "dayjs/plugin/customParseFormat";
 import { getRuntimeInfo, isBunRuntime } from "@/server/runtime";
@@ -25,6 +24,7 @@ import { listenWithBunServe } from "@/server/bun-http-server";
 import { ListenerTls } from "@/server/listener-tls";
 import { Notifications } from "@/server/notifications/notifications";
 import { AuthLimits } from "@/server/services/auth-limits";
+import { Tunnel } from "@/server/services/tunnel";
 import { Realtime } from "@/server/realtime";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
@@ -37,7 +37,7 @@ import { Notification } from "@/server/notification";
 import { pushModels } from "@/server/push-models";
 import { databaseSocketHandler } from "@/server/socket-handlers/database-socket-handler";
 import { remoteBrowserSocketHandler } from "@/server/socket-handlers/remote-browser-socket-handler";
-import { createCloudflaredRuntime } from "@/server/socket-handlers/cloudflared-socket-handler";
+import { cloudflaredSocketHandler } from "@/server/socket-handlers/cloudflared-socket-handler";
 import { proxySocketHandler } from "@/server/socket-handlers/proxy-socket-handler";
 import { dockerSocketHandler } from "@/server/socket-handlers/docker-socket-handler";
 import { maintenanceSocketHandler } from "@/server/socket-handlers/maintenance-socket-handler";
@@ -156,7 +156,6 @@ const backgroundJobs = new BackgroundJobs(
     (timezone) => scheduleBackgroundJobs(store, databaseMaintenance, timezone, appRuntime)
 );
 server.backgroundJobs = backgroundJobs;
-const cloudflared = createCloudflaredRuntime(io, settings);
 
 log.debug("server", "Importing Monitor");
 log.debug("server", "Importing Settings");
@@ -231,7 +230,7 @@ async function startServer() {
         );
         clearSocketHandler(socket, appRuntime, heartbeatData, io, monitors);
 
-        cloudflared.socketHandler(socket, appRuntime);
+        cloudflaredSocketHandler(socket, appRuntime, io);
         databaseSocketHandler(socket, appRuntime);
         proxySocketHandler(socket, appRuntime, io, server, monitors);
         dockerSocketHandler(socket, appRuntime, io, dataPaths.dockerTlsDir);
@@ -312,7 +311,7 @@ async function startBackgroundWork(stopping: AbortSignal) {
     versionChecker.start();
 
     // Start cloudflared at the end if configured
-    await cloudflared.autoStart(config.cloudflaredToken && Redacted.value(config.cloudflaredToken));
+    await appRuntime.runPromise(Tunnel.use(({ startAutomatically }) => startAutomatically));
 }
 
 /**
@@ -364,7 +363,7 @@ const stopSteps = [
     async () => {
         void server.bunHttpServer?.stop(true);
     },
-    () => cloudflared.stop(),
+    () => appRuntime.runPromise(Tunnel.use(({ stop }) => stop)),
 ];
 
 // Catch unexpected errors here

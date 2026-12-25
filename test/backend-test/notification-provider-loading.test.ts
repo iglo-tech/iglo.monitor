@@ -54,7 +54,6 @@ describe("notification provider compile-safe loading", () => {
             expect(result.monitors).toBeGreaterThan(0);
             expect(result.notificationProviders).toBe(registryKeys.length);
             expect(result.optionalStartup).toEqual({
-                cloudflared: true,
                 domain: "example.com",
                 webpush: true,
             });

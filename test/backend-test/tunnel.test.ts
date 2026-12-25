@@ -1,0 +1,150 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Redacted from "effect/Redacted";
+import { defaultAppConfig } from "@/../test/app-config";
+import { Realtime } from "@/server/realtime";
+import { AppConfig } from "@/server/services/app-config";
+import { SettingsStore } from "@/server/services/settings-store";
+import { Sqlite } from "@/server/services/sqlite";
+import { Tunnel } from "@/server/services/tunnel";
+import { SQLiteStore } from "@/server/sqlite-store";
+
+let directory: string;
+let store: SQLiteStore;
+const runtimes: Array<{ dispose(): Promise<void> }> = [];
+
+beforeEach(async () => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-tunnel-"));
+    store = new SQLiteStore({ modelMapping: {} });
+    await store.connect({
+        sqlitePath: path.join(directory, "kuma.db"),
+        templatePath: path.join(process.cwd(), "out/kuma.db"),
+        testMode: true,
+    });
+});
+
+afterEach(async () => {
+    await Promise.all(runtimes.splice(0).map((runtime) => runtime.dispose()));
+    await store.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+});
+
+/** A tunnel whose program is this shell script, and the events that its clients get. */
+function makeTunnel(script: string | null, token?: string) {
+    if (script !== null) {
+        fs.writeFileSync(path.join(directory, "cloudflared"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    }
+    const events: Array<[string, unknown]> = [];
+    const realtime = Layer.mock(Realtime, {
+        adapter: Object.assign(Object.create(null), {
+            to: () => ({ emit: (event: string, value: unknown) => events.push([event, value]) }),
+        }),
+    });
+    const config = {
+        ...defaultAppConfig,
+        searchPath: directory,
+        cloudflaredToken: token === undefined ? undefined : Redacted.make(token),
+    };
+    const runtime = ManagedRuntime.make(
+        Tunnel.layer.pipe(
+            Layer.provideMerge(SettingsStore.layer),
+            Layer.provide(Sqlite.layerFromStore(store)),
+            Layer.provide(realtime),
+            Layer.provide(Layer.succeed(AppConfig, config))
+        )
+    );
+    runtimes.push(runtime);
+    const run = <A, E>(use: (tunnel: Tunnel["Service"]) => Effect.Effect<A, E>) => runtime.runPromise(Tunnel.use(use));
+    const waitFor = async (event: string, value: unknown) => {
+        const isThere = () => events.some(([name, sent]) => name === event && Bun.deepEquals(sent, value));
+        const deadline = performance.now() + 5000;
+        while (!isThere() && performance.now() < deadline) {
+            await Bun.sleep(5);
+        }
+        expect(events).toContainEqual([event, value]);
+    };
+    return { run, events, waitFor };
+}
+
+const reportToken = 'echo "$* | $TUNNEL_TOKEN" >> "$(dirname "$0")/runs"; exec sleep 30';
+const runs = async () => {
+    const file = path.join(directory, "runs");
+    const deadline = performance.now() + 5000;
+    while (!fs.existsSync(file) && performance.now() < deadline) {
+        await Bun.sleep(5);
+    }
+    return fs.readFileSync(file, "utf8");
+};
+
+test.each([
+    ["a token", " token-1 ", "token-1"],
+    ["the command of Cloudflare", "cloudflared.exe service install token-2", "token-2"],
+    ["the end of that command", "install token-3", "token-3"],
+])("%s reaches the process only through its environment", async (_name, sent, token) => {
+    const { run } = makeTunnel(reportToken);
+    await run((tunnel) => tunnel.start(sent));
+    expect(await runs()).toBe(`tunnel --no-autoupdate run | ${token}\n`);
+    expect(await run(({ storedToken }) => storedToken)).toBe(sent);
+    await run(({ stop }) => stop);
+});
+
+test("the token is left out of what the process reports", async () => {
+    const { run, events, waitFor } = makeTunnel('echo "bad token $TUNNEL_TOKEN" >&2');
+    await run((tunnel) => tunnel.start("token-1"));
+    await waitFor("cloudflared_message", "Stopped cloudflared");
+    expect(events).toEqual([
+        ["cloudflared_running", true],
+        ["cloudflared_message", "Starting cloudflared"],
+        ["cloudflared_errorMessage", "bad token [redacted]\n"],
+        ["cloudflared_running", false],
+        ["cloudflared_message", "Stopped cloudflared"],
+    ]);
+});
+
+test.each([
+    ["a missing program", null, "token", "Cloudflared error: cloudflared is not found"],
+    ["a missing token", "exit 0", "", "Cloudflared error: Token is not set"],
+    ["a token of a wrong type", "exit 0", 7, "Cloudflared error: Token is not set"],
+])("%s is reported and starts nothing", async (_name, script, token, message) => {
+    const { run, events } = makeTunnel(script);
+    await run((tunnel) => tunnel.start(token));
+    expect(events).toEqual([["cloudflared_errorMessage", message]]);
+    expect(await run(({ isInstalled }) => isInstalled)).toBe(script !== null);
+    expect(await run(({ isRunning }) => isRunning)).toBeNull();
+});
+
+test("a second start is refused until a stop, and the end of the old process says nothing about the new one", async () => {
+    const { run, events, waitFor } = makeTunnel(
+        "trap 'sleep 0.2; exit 0' INT; echo ready >&2; while :; do sleep 0.05; done"
+    );
+    await run((tunnel) => tunnel.start("token-1"));
+    await waitFor("cloudflared_errorMessage", "ready\n");
+    await run((tunnel) => tunnel.start("token-2"));
+    expect(events.at(-1)).toEqual(["cloudflared_errorMessage", "Already started"]);
+
+    await run(({ stop }) => stop);
+    await run((tunnel) => tunnel.start("token-3"));
+    await Bun.sleep(500);
+    expect(await run(({ isRunning }) => isRunning)).toBe(true);
+    await run(({ stop }) => stop);
+    await waitFor("cloudflared_message", "Stopped cloudflared");
+    expect(await run(({ isRunning }) => isRunning)).toBe(false);
+});
+
+test("the token of the configuration is stored and used, and without one the stored token", async () => {
+    const first = makeTunnel(reportToken, "configured");
+    await first.run(({ startAutomatically }) => startAutomatically);
+    await first.run(({ stop }) => stop);
+    const second = makeTunnel(reportToken);
+    await second.run(({ startAutomatically }) => startAutomatically);
+    await second.run(({ stop }) => stop);
+    await second.run(({ removeToken }) => removeToken);
+    const third = makeTunnel(reportToken);
+    await third.run(({ startAutomatically }) => startAutomatically);
+    expect(third.events).toEqual([]);
+});

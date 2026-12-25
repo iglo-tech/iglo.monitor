@@ -377,35 +377,44 @@ describe("environment", () => {
         "the tunnel starts with the token from %s",
         async (_name, args, token) => {
             const { directory } = createDataDirectory();
-            const file = path.join(directory, "cloudflared-arguments");
+            const file = path.join(directory, "cloudflared-token");
             const PATH = withPrograms(directory, {
-                cloudflared: `echo "$@" > "${file}.tmp" && mv "${file}.tmp" "${file}"`,
+                cloudflared: `echo "$TUNNEL_TOKEN" > "${file}.tmp" && mv "${file}.tmp" "${file}"`,
             });
             await using _server = startServer(directory, {
                 args: [...args],
                 env: { ...unset, PATH, IGLO_MONITOR_CLOUDFLARED_TOKEN: "from-variable" },
             });
 
-            expect((await waitForFile(file)).split(/\s+/)).toContain(token);
+            expect((await waitForFile(file)).trim()).toBe(token);
         },
         timeout
     );
 
     test.concurrent(
-        "a token option without a value is stored as true, not as a text",
+        "a token option without a value is ignored, and the stored token stays",
         async () => {
             const { directory, databasePath } = createDataDirectory();
-            const PATH = withPrograms(directory, { cloudflared: "exit 0" });
+            const stored = () => {
+                using db = new Database(databasePath);
+                return db.query("SELECT value FROM setting WHERE key = 'cloudflaredTunnelToken'").get();
+            };
+            {
+                using db = new Database(databasePath);
+                db.run("INSERT INTO setting (key, value) VALUES ('cloudflaredTunnelToken', '\"stored-token\"')");
+            }
+            const file = path.join(directory, "cloudflared-token");
+            const PATH = withPrograms(directory, {
+                cloudflared: `echo "$TUNNEL_TOKEN" > "${file}.tmp" && mv "${file}.tmp" "${file}"`,
+            });
             await using server = startServer(directory, {
                 args: ["--cloudflared-token"],
                 env: { ...unset, PATH },
             });
-            await server.waitFor("Start cloudflared");
+            await server.waitFor("--cloudflared-token has no value, so it is ignored.");
 
-            const db = new Database(databasePath, { readonly: true });
-            const row = db.query("SELECT value FROM setting WHERE key = 'cloudflaredTunnelToken'").get();
-            db.close();
-            expect(row).toEqual({ value: "true" });
+            expect((await waitForFile(file)).trim()).toBe("stored-token");
+            expect(stored()).toEqual({ value: '"stored-token"' });
         },
         timeout
     );

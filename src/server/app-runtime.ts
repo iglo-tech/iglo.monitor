@@ -42,6 +42,7 @@ import { Pushes } from "@/server/services/pushes";
 import { SettingsStore } from "@/server/services/settings-store";
 import { Setup } from "@/server/services/setup";
 import type { Sqlite } from "@/server/services/sqlite";
+import { Tunnel } from "@/server/services/tunnel";
 import { recordStartFailure } from "@/server/start-failure";
 
 interface LegacyInstances {
@@ -99,6 +100,7 @@ export function makeAppRuntime(
             MonitorLifecycle.layer,
             Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer)),
             Pushes.layerFromModels(pushes),
+            Tunnel.layer,
             Setup.layer
         ).pipe(
             Layer.provide(

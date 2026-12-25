@@ -2,11 +2,9 @@ import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { MonitorRuntimeRegistry, OPTIONAL_MONITOR_TYPES } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry, OPTIONAL_NOTIFICATION_PROVIDERS } from "@/server/notification-provider-registry";
 import DomainExpiry from "@/server/domain-expiry";
-import { createCloudflaredRuntime } from "@/server/socket-handlers/cloudflared-socket-handler";
 import { getWebpushVapidPublicKey } from "@/server/webpush-vapid";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
-import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 
 const settings = { get: async () => null };
@@ -28,25 +26,6 @@ const publicVapidKey = await getWebpushVapidPublicKey({
 });
 if (!publicVapidKey || !vapidSettings.get("webpushPrivateVapidKey")) {
     throw new Error("Compiled Web Push VAPID generation failed");
-}
-
-const cloudflaredHandlers = new Map();
-let cloudflaredJoined = false;
-const cloudflared = createCloudflaredRuntime({ to: () => ({ emit() {} }) }, settings);
-cloudflared.socketHandler(
-    {
-        userID: 1,
-        join: () => {
-            cloudflaredJoined = true;
-        },
-        leave() {},
-        on: (event, handler) => cloudflaredHandlers.set(event, handler),
-    },
-    makeRepositories(store)
-);
-await cloudflaredHandlers.get("cloudflared_join")();
-if (!cloudflaredJoined) {
-    throw new Error("Compiled Cloudflared dynamic load failed");
 }
 
 const domainSupport = await DomainExpiry.checkSupport(
@@ -79,7 +58,6 @@ console.log(
         monitors: OPTIONAL_MONITOR_TYPES.length,
         notificationProviders: OPTIONAL_NOTIFICATION_PROVIDERS.length,
         optionalStartup: {
-            cloudflared: cloudflaredJoined,
             domain: domainSupport.domain,
             webpush: true,
         },

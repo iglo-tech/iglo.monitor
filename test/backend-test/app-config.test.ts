@@ -127,7 +127,8 @@ test.each(["host", "port", "ssl-key", "cloudflared-token"])("--%s without a valu
         host: name === "host" ? "true" : undefined,
         port: 81,
         "ssl-key": name === "ssl-key" ? true : undefined,
-        "cloudflared-token": name === "cloudflared-token" ? true : undefined,
+        // The tunnel then keeps the token that is stored.
+        "cloudflared-token": undefined,
     });
 });
 

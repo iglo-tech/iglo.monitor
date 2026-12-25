@@ -7,7 +7,7 @@ import { AccountRepository } from "@/server/repositories/accounts";
 import type { Account } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { AuthLimits } from "@/server/services/auth-limits";
-import type { ServerBusy } from "@/server/services/auth-limits";
+import type { ServerBusy, TooManyAttempts } from "@/server/services/auth-limits";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
 import { RequestRefused } from "@/server/socket-session";
@@ -94,6 +94,18 @@ export const checkPassword = Effect.fn("checkPassword")(function* (
         return yield* new RequestRefused({ message: "Incorrect current password" });
     }
     return user;
+});
+
+/** Like `checkPassword`, but a wrong password counts as an attempt of the account. A correct one ends the penalty. */
+export const confirmPassword = Effect.fn("confirmPassword")(function* (
+    userID: number,
+    password: unknown
+): Effect.fn.Return<Account, RequestRefused | TooManyAttempts | SqliteError, AccountRepository | AuthLimits> {
+    const limits = yield* AuthLimits;
+    yield* limits.tryAccount(userID);
+    const account = yield* checkPassword(userID, password);
+    yield* limits.forgetAccount(userID);
+    return account;
 });
 
 /** The client that changes its password. */

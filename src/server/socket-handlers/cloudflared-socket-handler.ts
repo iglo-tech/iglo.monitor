@@ -1,131 +1,68 @@
-// @ts-nocheck
-
-import { checkLogin } from "@/server/socket-auth";
-import { checkPassword } from "@/server/auth";
-import { log } from "@/server/logger";
-import type { RepositoryRuntime } from "@/server/app-runtime";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { confirmPassword } from "@/server/auth";
+import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import type { AccountRepository } from "@/server/repositories/accounts";
 import type { AuthLimits } from "@/server/services/auth-limits";
+import { SettingsStore } from "@/server/services/settings-store";
+import { Tunnel, TUNNEL_ROOM } from "@/server/services/tunnel";
+import { NoArguments, onNotice, onRequest } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
 
-const prefix = "cloudflared_";
+type TunnelSocket = Parameters<typeof onRequest>[1] & {
+    join(room: string): void;
+    leave(room: string): void;
+};
 
-export function createCloudflaredRuntime(io, settings, loadCloudflared = () => import("node-cloudflared-tunnel")) {
-    let loading;
+const module = "cloudflared";
+/** Without a token, the clients hear that there is none. */
+const StartArguments = Schema.Tuple([Schema.Unknown]);
+/** `confirmPassword` says what is wrong with a password that is not a text. */
+const PasswordArgument = Schema.Tuple([Schema.Unknown]);
 
-    const getCloudflared = async () => {
-        if (!loading) {
-            const pending = loadCloudflared().then(({ CloudflaredTunnel }) => {
-                const cloudflared = new CloudflaredTunnel();
-                cloudflared.change = (running, message) => {
-                    io.to("cloudflared").emit(prefix + "running", running);
-                    io.to("cloudflared").emit(prefix + "message", message);
-                };
-                cloudflared.error = (errorMessage) => io.to("cloudflared").emit(prefix + "errorMessage", errorMessage);
-                return cloudflared;
-            });
-            loading = pending;
-            void pending.then(undefined, () => {
-                if (loading === pending) {
-                    loading = undefined;
-                }
-            });
-        }
-        return loading;
-    };
+/** The Cloudflare tunnel. Its state goes to the clients that have joined its group. */
+export function cloudflaredSocketHandler(
+    socket: TunnelSocket,
+    runtime: SessionRuntime<AccountRepository | AuthLimits | SettingsStore | Tunnel>,
+    io: Pick<BunRealtimeAdapter, "to">
+): void {
+    onNotice(
+        runtime,
+        socket,
+        { event: "cloudflared_join", args: NoArguments, module },
+        Effect.fnUntraced(function* (userID) {
+            const tunnel = yield* Tunnel;
+            const emit = (event: string, value: unknown) =>
+                Effect.sync(() => io.to(userID).emit(`cloudflared_${event}`, value));
+            yield* Effect.sync(() => socket.join(TUNNEL_ROOM));
+            yield* emit("installed", yield* tunnel.isInstalled);
+            yield* emit("running", yield* tunnel.isRunning);
+            yield* emit("token", yield* tunnel.storedToken);
+        })
+    );
 
-    const socketHandler = (socket, runtime: RepositoryRuntime & SessionRuntime<AccountRepository | AuthLimits>) => {
-        socket.on(prefix + "join", async () => {
-            try {
-                checkLogin(socket);
-                const cloudflared = await getCloudflared();
-                checkLogin(socket);
-                socket.join("cloudflared");
-                io.to(socket.userID).emit(prefix + "installed", cloudflared.checkInstalled());
-                io.to(socket.userID).emit(prefix + "running", cloudflared.running);
-                io.to(socket.userID).emit(prefix + "token", await settings.get("cloudflaredTunnelToken"));
-            } catch (error) {
-                log.error("cloudflared", "Error in join handler: " + error.message);
-            }
-        });
+    onNotice(runtime, socket, { event: "cloudflared_leave", args: NoArguments, module }, () =>
+        Effect.sync(() => socket.leave(TUNNEL_ROOM))
+    );
 
-        socket.on(prefix + "leave", () => {
-            try {
-                checkLogin(socket);
-                socket.leave("cloudflared");
-            } catch (error) {
-                log.error("cloudflared", "Error in leave handler: " + error.message);
-            }
-        });
+    onNotice(runtime, socket, { event: "cloudflared_start", args: StartArguments, module }, (_userID, [token]) =>
+        Tunnel.use((tunnel) => tunnel.start(token))
+    );
 
-        socket.on(prefix + "start", async (token) => {
-            try {
-                checkLogin(socket);
-                let nextToken = null;
-                if (token && typeof token === "string") {
-                    await settings.set("cloudflaredTunnelToken", token);
-                    nextToken = token;
-                }
-                const cloudflared = await getCloudflared();
-                cloudflared.token = nextToken;
-                cloudflared.start();
-            } catch (error) {
-                log.error("cloudflared", "Error in start handler: " + error.message);
+    onRequest(
+        runtime,
+        socket,
+        { event: "cloudflared_stop", args: PasswordArgument, answersOnlyRefusals: true },
+        Effect.fnUntraced(function* (userID, [password]) {
+            if (!(yield* SettingsStore.use((settings) => settings.read("disableAuth")))) {
+                yield* confirmPassword(userID, password);
             }
-        });
+            yield* Tunnel.use(({ stop }) => stop);
+            return {};
+        })
+    );
 
-        socket.on(prefix + "stop", async (currentPassword, callback) => {
-            try {
-                checkLogin(socket);
-                const userID: number | null = socket.userID;
-                if (!(await settings.get("disableAuth"))) {
-                    await runtime.runPromise(checkPassword(userID, currentPassword));
-                }
-                const cloudflared = await getCloudflared();
-                cloudflared.stop();
-            } catch (error) {
-                callback({ ok: false, msg: error.message });
-            }
-        });
-
-        socket.on(prefix + "removeToken", async () => {
-            try {
-                checkLogin(socket);
-                await settings.set("cloudflaredTunnelToken", "");
-            } catch (error) {
-                log.error("cloudflared", "Error in removeToken handler: " + error.message);
-            }
-        });
-    };
-
-    return {
-        socketHandler,
-        async autoStart(token) {
-            if (!token) {
-                token = await settings.get("cloudflaredTunnelToken");
-            } else {
-                await settings.set("cloudflaredTunnelToken", token);
-                log.info("cloudflare", "Use cloudflared token from args or env var");
-            }
-            if (token) {
-                log.info("cloudflare", "Start cloudflared");
-                const cloudflared = await getCloudflared();
-                cloudflared.token = token;
-                cloudflared.start();
-            }
-        },
-        async stop() {
-            const loaded = loading;
-            if (!loaded) {
-                return;
-            }
-            try {
-                const cloudflared = await loaded;
-                log.info("cloudflared", "Stop cloudflared");
-                cloudflared.stop();
-            } catch {
-                // An optional load failure must not block application shutdown.
-            }
-        },
-    };
+    onNotice(runtime, socket, { event: "cloudflared_removeToken", args: NoArguments, module }, () =>
+        Tunnel.use(({ removeToken }) => removeToken)
+    );
 }

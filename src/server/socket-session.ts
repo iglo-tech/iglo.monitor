@@ -62,6 +62,8 @@ interface Refusal {
 interface SessionRequest<Args extends Arguments, R> extends SessionEvent<Args> {
     /** A client may leave out the last argument. The function for the reply then comes in its place. */
     readonly isLastOptional?: boolean;
+    /** The client gets no reply if the event was carried out. */
+    readonly answersOnlyRefusals?: boolean;
     /** The reply to a refused event, for an event whose clients expect more or less than the message. */
     readonly refusal?: (refusal: Refusal) => Reply;
     /** What the clients hear only after the reply, if the event was carried out. A failure is only logged. */
@@ -145,19 +147,22 @@ export function onRequest<Args extends Arguments, A extends object, R>(
     definition: SessionRequest<Args, R>,
     handle: Handle<Args, A, R>
 ) {
-    const { event, args, isLastOptional = false, refusal = messageOnly, afterReply } = definition;
+    const { event, args, isLastOptional = false, answersOnlyRefusals = false, refusal = messageOnly } = definition;
+    const { afterReply } = definition;
     socket.on(event, (...sent) => {
         const last = args.elements.length - 1;
         const count = isLastOptional && isReplyFunction(sent[last]) ? last : last + 1;
         return runtime.runPromise(
             handleEvent(socket, definition, sent.slice(0, count), (userID, decoded) =>
                 Effect.map(handle(userID, decoded), (result) => ({
-                    answer: { ok: true, ...result },
+                    answer: answersOnlyRefusals ? undefined : { ok: true, ...result },
                     after: Effect.catchCause(afterReply?.(userID, decoded) ?? Effect.void, logLateFailure(event)),
                 }))
             ).pipe(
                 Effect.catch((error) => Effect.succeed({ answer: refusal(error), after: Effect.void })),
-                Effect.flatMap(({ answer, after }) => Effect.andThen(respond(event, sent[count], answer), after)),
+                Effect.flatMap(({ answer, after }) =>
+                    Effect.andThen(answer === undefined ? Effect.void : respond(event, sent[count], answer), after)
+                ),
                 Effect.asVoid
             )
         );
