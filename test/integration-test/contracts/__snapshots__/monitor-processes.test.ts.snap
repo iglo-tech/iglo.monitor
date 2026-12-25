@@ -59,3 +59,5 @@ exports[`sip-options: odd 1`] = `
 "No SIP answer in the output of sipsak: message received:
 "
 `;
+
+exports[`sip-options: quoted 1`] = `"SIP/2.0 503 Service Unavailable"`;
