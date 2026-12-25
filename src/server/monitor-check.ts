@@ -303,7 +303,8 @@ async function runType(
         const beat = newHeartbeat(store, monitor);
         check = fromLegacy(type, beat, [monitor, beat, server, { store }, signal]);
     }
-    const outcome = await server.runtime.runPromise(Effect.result(check), { signal });
+    // An old class gets the signal itself, and the stop waits for the one that ends itself on it.
+    const outcome = await server.runtime.runPromise(Effect.result(check), "run" in type ? { signal } : {});
     if (Result.isFailure(outcome)) {
         Object.assign(model, outcome.failure.findings);
         throw outcome.failure.cause;

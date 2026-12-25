@@ -31,7 +31,9 @@ test("a stop of the server ends a running check, and stores nothing of it", asyn
 
     server.child.kill("SIGTERM");
     await server.waitFor("Stopping all monitors");
-    await givenUp.promise;
+    // At once: the clock stands still, so no timeout of the server does this.
+    const isGivenUp = await Promise.race([givenUp.promise.then(() => true), Bun.sleep(5000).then(() => false)]);
+    expect(isGivenUp).toBe(true);
 
     let hasExited = false;
     const exitCode = server.exit().finally(() => {

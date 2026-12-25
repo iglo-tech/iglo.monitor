@@ -892,7 +892,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         }
     }, 60_000);
 
-    test("pause stops the monitor at once, waits for the running check and drops its result", async () => {
+    test("pause stops the monitor at once, without waiting for the running check, and drops its result", async () => {
         const fixture = await createHangingUdpServer();
         const eventMark = realtime.mark();
         let monitorID;
@@ -917,25 +917,10 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             monitorID = created.monitorID;
             await withTimeout(fixture.requestArrived, 15_000, "SNMP monitor did not send a request");
 
-            const order = [];
-            const pause = realtime.request("pauseMonitor", monitorID).then((reply) => {
-                order.push("paused");
-                return reply;
-            });
-            // The server stops the monitor in the same step that makes it inactive.
-            const deadline = performance.now() + 15_000;
-            let active = true;
-            while (active && performance.now() < deadline) {
-                ({ active } = (await realtime.request("getMonitor", monitorID)).monitor);
-            }
-            expect(active).toBe(false);
-            for (let i = 0; i < 5; i++) {
-                await realtime.request("getMonitor", monitorID);
-            }
-            order.push("answered");
+            // Answered while the target still says nothing.
+            expect((await realtime.request("pauseMonitor", monitorID)).ok).toBe(true);
+            expect((await realtime.request("getMonitor", monitorID)).monitor.active).toBe(false);
             await fixture.answerSnmp();
-            expect((await pause).ok).toBe(true);
-            expect(order).toEqual(["answered", "paused"]);
 
             await realtime.request("getMonitor", monitorID);
             const heartbeats = realtime.events
@@ -950,7 +935,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         }
     }, 60_000);
 
-    test("delete waits for an in-flight heartbeat and prevents stale writes", async () => {
+    test("delete ends an in-flight check and prevents stale writes", async () => {
         const barrier = armTargetBarrier();
         const logMark = appLogs.length;
         const eventMark = realtime.mark();
@@ -969,9 +954,9 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             expect(created.ok).toBe(true);
             await withTimeout(barrier.arrived, 5_000, "barrier heartbeat did not start");
 
+            // While the target still holds its answer.
             deletion = realtime.request("deleteMonitor", created.monitorID, false);
-            expect((await realtime.request("getMonitor", created.monitorID)).ok).toBe(true);
-            deleted = await withTimeout(deletion, 2_500, "delete did not enforce the active heartbeat timeout");
+            deleted = await withTimeout(deletion, 2_500, "delete waited for the running check");
         } finally {
             barrier.release();
         }

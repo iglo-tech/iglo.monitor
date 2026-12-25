@@ -212,18 +212,16 @@ test("a push that waits during an edit is judged by the new settings", async () 
     expect(stored(id)).toEqual([UP, DOWN, UP]);
 });
 
-test("an edit waits for a running check, drops its result and checks the new address", async () => {
+test("an edit ends a running check, drops its result and checks the new address", async () => {
     statuses["/old"] = 500;
     const release = hold("/old");
     const mark = client.mark();
     const id = await add("/old");
     await isRequested("/old");
-    const replies = client.track("editMonitor", payload("/new", { id }));
-    expect(await isAnswered(client, replies)).toBe(false);
-    release();
-    await until(() => replies.length > 0, "a reply to the edit");
+    expect(await client.request("editMonitor", payload("/new", { id }))).toMatchObject(ok);
     const [beat] = await client.next(mark, "heartbeat", isBeat(id));
     expect(beat).toMatchObject({ status: UP });
+    release();
     await client.settle();
     expect(stored(id)).toEqual([UP]);
     expect(requests).toEqual(["/old", "/new"]);
