@@ -493,6 +493,7 @@ function createBunFetchHandler({
     databaseMaintenance,
     heartbeatData,
     alerts,
+    stats,
     backgroundJobs,
     appRuntime,
     disableFrameSameOrigin,
@@ -545,7 +546,7 @@ function createBunFetchHandler({
             store,
             heartbeatData,
             alerts,
-            settings,
+            stats,
             disableFrameSameOrigin,
         });
         if (apiResponse) {
@@ -602,6 +603,7 @@ function listenWithBunServe({
     databaseMaintenance,
     heartbeatData,
     alerts,
+    stats,
     backgroundJobs,
     appRuntime,
     settings,
@@ -621,6 +623,7 @@ function listenWithBunServe({
             databaseMaintenance,
             heartbeatData,
             alerts,
+            stats,
             backgroundJobs,
             appRuntime,
             settings,

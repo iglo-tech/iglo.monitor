@@ -9,7 +9,6 @@ import {
     sendRemoteBrowserList,
 } from "@/server/client";
 import { log } from "@/server/logger";
-import Monitor from "@/server/model/monitor";
 import { createSession, login } from "@/server/auth";
 import jwt from "@/server/jwt";
 import { AccountRepository } from "@/server/repositories/accounts";
@@ -32,6 +31,7 @@ import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import type { createVersionChecker } from "@/server/check-version";
 import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import type { loginRateLimiter as LoginRateLimiter, twoFaRateLimiter as TwoFaRateLimiter } from "@/server/rate-limiter";
+import type { StatsPublisher } from "@/server/stats-publisher";
 
 type TwoFAState = {
     pendingTwoFASecret: string | null;
@@ -91,6 +91,7 @@ export function authSocketHandler(
     settings: Settings,
     versionChecker: ReturnType<typeof createVersionChecker>,
     heartbeatData: HeartbeatDataPlane,
+    stats: StatsPublisher,
     authState: { needSetup: boolean; setupInProgress: boolean },
     loginRateLimiter: Pick<typeof LoginRateLimiter, "pass" | "reset">,
     twoFaRateLimiter: Pick<typeof TwoFaRateLimiter, "pass" | "reset">
@@ -127,7 +128,7 @@ export function authSocketHandler(
         const monitorPromises = [];
         for (let monitorID in monitorList) {
             monitorPromises.push(sendHeartbeatList(heartbeatData, io, socket, monitorID));
-            monitorPromises.push(Monitor.sendStats(heartbeatData, io, monitorID, user.id, settings, runtime));
+            monitorPromises.push(stats.publish(user.id, monitorID));
         }
 
         await Promise.all(monitorPromises);

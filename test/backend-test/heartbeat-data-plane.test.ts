@@ -35,6 +35,7 @@ import { DockerHostRepository } from "@/server/repositories/docker-hosts";
 import httpClient from "@/server/http-client";
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
 import { makeAlerts } from "@/../test/alerts";
+import { makeStats, noStats } from "@/../test/stats";
 import { checksOf } from "@/../test/monitor-checks";
 import { fakeMonitorLifecycle } from "@/../test/backend-test/socket-handler-harness";
 
@@ -208,7 +209,7 @@ describe("heartbeat data plane", () => {
     });
 
     test("uses the same five-second repeat window for pushes and missed-heartbeat checks", async () => {
-        const { alerts, data, server, settings, store } = await createRuntime("push-repeat-jitter");
+        const { alerts, data, server, store } = await createRuntime("push-repeat-jitter");
         await store.exec("UPDATE monitor SET type = 'push', interval = 90, push_token = 'jitter' WHERE id = 1");
         await store.exec("INSERT INTO notification (id, name, user_id, config) VALUES (1, 'push', 1, ?)", [
             JSON.stringify({ type: "test", resendInterval: 1 }),
@@ -236,7 +237,7 @@ describe("heartbeat data plane", () => {
                 store,
                 heartbeatData: data,
                 alerts,
-                settings,
+                stats: noStats,
                 disableFrameSameOrigin: false,
             });
             expect(await response.json()).toEqual({ ok: true });
@@ -299,7 +300,7 @@ describe("heartbeat data plane", () => {
     );
 
     test("isolates timestamp write failures and bounds repeats when no attempt was recorded", async () => {
-        const { alerts, data, server, settings, store } = await createRuntime("notification-timestamp-failure");
+        const { alerts, data, server, store } = await createRuntime("notification-timestamp-failure");
         await store.exec("UPDATE monitor SET type = 'push', push_token = 'timestamp-failure' WHERE id = 1");
         await store.exec(
             "INSERT INTO notification (id, name, user_id, config) VALUES (1, 'one', 1, ?), (2, 'two', 1, ?), (3, 'three', 1, ?)",
@@ -323,7 +324,7 @@ describe("heartbeat data plane", () => {
             setSystemTime(Date.UTC(2026, 7, 7, 12, minutes));
             const response = await handleApiRequest(
                 new Request(`http://localhost/api/push/timestamp-failure?status=${status}`),
-                { server, store, heartbeatData: data, alerts, settings, disableFrameSameOrigin: false }
+                { server, store, heartbeatData: data, alerts, stats: noStats, disableFrameSameOrigin: false }
             );
             expect(await response.json()).toEqual({ ok: true });
             return deliveries.splice(0);
@@ -342,7 +343,7 @@ describe("heartbeat data plane", () => {
     });
 
     test("does not repeat for a provider unlinked during another provider's delivery", async () => {
-        const { alerts, data, server, settings, store } = await createRuntime("notification-unlink");
+        const { alerts, data, server, store } = await createRuntime("notification-unlink");
         await store.exec("UPDATE monitor SET type = 'push', push_token = 'unlink' WHERE id = 1");
         await store.exec(
             "INSERT INTO notification (id, name, user_id, config) VALUES (1, 'one', 1, ?), (2, 'two', 1, ?)",
@@ -368,7 +369,7 @@ describe("heartbeat data plane", () => {
             store,
             heartbeatData: data,
             alerts,
-            settings,
+            stats: noStats,
             disableFrameSameOrigin: false,
         });
         expect(await response.json()).toEqual({ ok: true });
@@ -736,7 +737,7 @@ describe("heartbeat data plane", () => {
     });
 
     test("serializes concurrent push transitions and time-based resends without duplicate notifications", async () => {
-        const { alerts, data, server, settings, store } = await createRuntime("push-race");
+        const { alerts, data, server, store } = await createRuntime("push-race");
         await store.exec("UPDATE monitor SET type = 'push', push_token = 'race-token', maxretries = 0 WHERE id = 1");
         await data.write(heartbeat(store, { important: 0 }));
         const notifications = [];
@@ -748,7 +749,7 @@ describe("heartbeat data plane", () => {
         Notification.send = async () => {};
         const io = { rooms: new Map(), to: () => ({ emit: () => {} }) };
         server.io = io;
-        const context = { server, store, heartbeatData: data, alerts, settings, disableFrameSameOrigin: false };
+        const context = { server, store, heartbeatData: data, alerts, stats: noStats, disableFrameSameOrigin: false };
 
         const responses = await Promise.all(
             [1, 2].map((request) =>
@@ -805,7 +806,7 @@ describe("heartbeat data plane", () => {
     });
 
     test("records push notification timestamps on the monitor/notification relation", async () => {
-        const { alerts, data, server, settings, store } = await createRuntime("push-notification-state");
+        const { alerts, data, server, store } = await createRuntime("push-notification-state");
         await store.exec("UPDATE monitor SET type = 'push', push_token = 'state-token', maxretries = 0 WHERE id = 1");
         await store.exec(
             "UPDATE monitor SET kafka_producer_brokers = '[]', rabbitmq_nodes = '[]', conditions = '[]' WHERE id = 1"
@@ -818,7 +819,7 @@ describe("heartbeat data plane", () => {
 
         Notification.send = async () => "sent";
         server.io = { rooms: new Map(), to: () => ({ emit: () => {} }) };
-        const context = { server, store, heartbeatData: data, alerts, settings, disableFrameSameOrigin: false };
+        const context = { server, store, heartbeatData: data, alerts, stats: noStats, disableFrameSameOrigin: false };
 
         const response = await handleApiRequest(
             new Request("http://localhost/api/push/state-token?status=down&msg=state-check"),
@@ -834,7 +835,7 @@ describe("heartbeat data plane", () => {
     });
 
     test("keeps resend attempts per monitor and provider across restart, recovery, maintenance, and pause", async () => {
-        const { alerts, data, directory, server, settings, store } = await createRuntime("push-resend-contract");
+        const { alerts, data, directory, server, store } = await createRuntime("push-resend-contract");
         await store.exec("UPDATE monitor SET type = 'push', push_token = 'first' WHERE id = 1");
         await store.exec(
             "INSERT INTO monitor (id, name, user_id, type, push_token) VALUES (2, 'second', 1, 'push', 'second')"
@@ -847,7 +848,7 @@ describe("heartbeat data plane", () => {
             "INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (1, 1), (1, 2), (2, 1)"
         );
         server.io = { rooms: new Map(), to: () => ({ emit: () => {} }) };
-        const context = { server, store, heartbeatData: data, alerts, settings, disableFrameSameOrigin: false };
+        const context = { server, store, heartbeatData: data, alerts, stats: noStats, disableFrameSameOrigin: false };
         const deliveries = [];
         let failFast = true;
         Notification.send = async (_, config, _message, monitor, beat) => {
@@ -932,7 +933,7 @@ describe("heartbeat data plane", () => {
     });
 
     test("publishes concurrent push transitions in commit order and never publishes a failed commit", async () => {
-        const { alerts, data, server, settings, store } = await createRuntime("push-publication-order");
+        const { alerts, data, server, store } = await createRuntime("push-publication-order");
         await store.exec("UPDATE monitor SET type = 'push', push_token = 'ordered-token', maxretries = 0 WHERE id = 1");
         await data.write(heartbeat(store, { important: 0 }));
 
@@ -958,7 +959,7 @@ describe("heartbeat data plane", () => {
             }),
         };
         server.io = io;
-        const context = { server, store, heartbeatData: data, alerts, settings, disableFrameSameOrigin: false };
+        const context = { server, store, heartbeatData: data, alerts, stats: noStats, disableFrameSameOrigin: false };
         const coordinator = makeMaintenanceGate();
 
         const down = coordinator.run(() =>
@@ -1029,7 +1030,7 @@ describe("heartbeat data plane", () => {
     });
 
     test("revalidates a push scheduler timeout behind a concurrent API heartbeat", async () => {
-        const { alerts, data, server, settings, store } = await createRuntime("push-scheduler-revalidate");
+        const { alerts, data, server, store } = await createRuntime("push-scheduler-revalidate");
         await store.exec(
             "UPDATE monitor SET type = 'push', push_token = 'scheduler-token', interval = 60, maxretries = 0 WHERE id = 1"
         );
@@ -1074,7 +1075,7 @@ describe("heartbeat data plane", () => {
 
         const pushed = await handleApiRequest(
             new Request("http://localhost/api/push/scheduler-token?status=up&msg=fresh-api-beat"),
-            { server, store, heartbeatData: data, alerts, settings, disableFrameSameOrigin: false }
+            { server, store, heartbeatData: data, alerts, stats: noStats, disableFrameSameOrigin: false }
         );
         expect(await pushed.json()).toEqual({ ok: true });
         resumeScheduler.resolve();
@@ -1223,16 +1224,18 @@ describe("heartbeat data plane", () => {
         Notification.send = async (_registry, _config, _msg, monitorJSON) => sent.push(monitorJSON);
 
         try {
-            const firstEvents = [];
-            const secondEvents = [];
-            const io = (events) => ({
-                rooms: new Map([[1, new Set(["client"])]]),
-                to: () => ({ emit: (...args) => events.push(args) }),
-            });
-            await Monitor.sendStats(first.data, io(firstEvents), 1, 1, firstSettings);
-            await Monitor.sendStats(second.data, io(secondEvents), 1, 1, secondSettings);
-            expect(firstEvents).toContainEqual(["certInfo", 1, JSON.stringify({ certInfo: "first" })]);
-            expect(secondEvents).toContainEqual(["certInfo", 1, JSON.stringify({ certInfo: "second" })]);
+            for (const [{ data, store }, certInfo] of [
+                [first, "first"],
+                [second, "second"],
+            ]) {
+                const stats = makeStats(store, { stats: (monitorID) => data.stats(monitorID) });
+                await stats.publish(1, 1);
+                expect(stats.events.map(({ event }) => event)).toContainEqual([
+                    "certInfo",
+                    1,
+                    JSON.stringify({ certInfo }),
+                ]);
+            }
 
             const firstMonitor = await first.store.findOne("monitor", "id = ?", [1]);
             const secondMonitor = await second.store.findOne("monitor", "id = ?", [1]);
@@ -1291,7 +1294,7 @@ describe("heartbeat data plane", () => {
     });
 
     test("keeps push retry, upside-down, live heartbeat, list, and stats payloads compatible", async () => {
-        const { alerts, data, server, settings, store } = await createRuntime("payloads");
+        const { alerts, data, server, store } = await createRuntime("payloads");
         await store.exec("UPDATE monitor SET push_token = 'retry-token', maxretries = 2 WHERE id = 1");
         await store.exec(
             "INSERT INTO monitor (id, name, user_id, active, interval, type, push_token, upside_down) VALUES (2, 'upside-down', 1, 1, 60, 'push', 'flip-token', 1)"
@@ -1305,7 +1308,7 @@ describe("heartbeat data plane", () => {
 
         const pendingResponse = await handleApiRequest(
             new Request("http://localhost/api/push/retry-token?status=down&ping=0&msg=retry"),
-            { server, store, heartbeatData: data, alerts, settings, disableFrameSameOrigin: false }
+            { server, store, heartbeatData: data, alerts, stats: noStats, disableFrameSameOrigin: false }
         );
         expect(await pendingResponse.json()).toEqual({ ok: true });
         expect((await data.latest(1)).toJSON()).toMatchObject({
@@ -1318,7 +1321,7 @@ describe("heartbeat data plane", () => {
 
         const flippedResponse = await handleApiRequest(
             new Request("http://localhost/api/push/flip-token?status=down&ping=0"),
-            { server, store, heartbeatData: data, alerts, settings, disableFrameSameOrigin: false }
+            { server, store, heartbeatData: data, alerts, stats: noStats, disableFrameSameOrigin: false }
         );
         expect(await flippedResponse.json()).toEqual({ ok: true });
         expect((await data.latest(2)).toJSON()).toMatchObject({ status: UP, ping: 0, retries: 0 });
@@ -1335,26 +1338,15 @@ describe("heartbeat data plane", () => {
             ],
         ]);
 
-        const originalCert = Monitor.sendCertInfo;
-        const originalDomain = Monitor.sendDomainInfo;
-        Monitor.sendCertInfo = async () => {};
-        Monitor.sendDomainInfo = async () => {};
-        const stats = spyOn(data, "stats");
-        try {
-            await Monitor.sendStats(data, io, 1, 1, settings);
-            expect(stats).not.toHaveBeenCalled();
-            io.rooms.set(1, new Set(["client"]));
-            await Monitor.sendStats(data, io, 1, 1, settings);
-            await Monitor.sendStats(data, io, 2, 1, settings);
-        } finally {
-            Monitor.sendCertInfo = originalCert;
-            Monitor.sendDomainInfo = originalDomain;
-        }
-        expect(emitted).toContainEqual(["avgPing", 1, null]);
-        expect(emitted).toContainEqual(["avgPing", 2, 0]);
-        expect(emitted).toContainEqual(["uptime", 1, 24, 0]);
-        expect(emitted).toContainEqual(["uptime", 1, 720, 0]);
-        expect(emitted).toContainEqual(["uptime", 1, "1y", 0]);
+        const stats = makeStats(store, { stats: (monitorID) => data.stats(monitorID) });
+        await stats.publish(1, 1);
+        await stats.publish(1, 2);
+        const events = stats.events.map(({ event }) => event);
+        expect(events).toContainEqual(["avgPing", 1, null]);
+        expect(events).toContainEqual(["avgPing", 2, 0]);
+        expect(events).toContainEqual(["uptime", 1, 24, 0]);
+        expect(events).toContainEqual(["uptime", 1, 720, 0]);
+        expect(events).toContainEqual(["uptime", 1, "1y", 0]);
     });
 
     test("retention cleanup racing a tracked write removes only expired data", async () => {

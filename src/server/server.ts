@@ -33,6 +33,7 @@ import { loginRateLimiter, twoFaRateLimiter } from "@/server/rate-limiter";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { checkMonitor } from "@/server/monitor-check";
 import { makeAlertSender } from "@/server/alert-sender";
+import { findDomainExpiry, makeStatsPublisher } from "@/server/stats-publisher";
 import { Notification } from "@/server/notification";
 import { areGroupsActive } from "@/server/monitor-tree";
 import { databaseSocketHandler } from "@/server/socket-handlers/database-socket-handler";
@@ -88,11 +89,16 @@ const appRuntime = makeAppRuntime(args, {
         load: (monitorID) => store.findOne("monitor", " id = ? ", [monitorID]),
         areGroupsActive: (monitorID) => areGroupsActive(store, monitorID),
         check: (monitor, run, signal) =>
-            checkMonitor(monitor, run, signal, { io, server, heartbeatData, alerts, runHeartbeatWrite }),
+            checkMonitor(monitor, run, signal, { io, server, heartbeatData, alerts, stats, runHeartbeatWrite }),
     },
     alerts: { deliver: (...message) => Notification.send(server.notificationProviderRegistry, ...message) },
+    stats: {
+        stats: (monitorID) => heartbeatData.stats(monitorID),
+        domainExpiry: (target) => findDomainExpiry(target, settings, appRuntime),
+    },
 });
 const alerts = makeAlertSender(appRuntime);
+const stats = makeStatsPublisher(appRuntime);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const heartbeatData = new HeartbeatDataPlane(store, appRuntime);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
@@ -195,6 +201,7 @@ async function startServer() {
             settings,
             versionChecker,
             heartbeatData,
+            stats,
             authState,
             loginRateLimiter,
             twoFaRateLimiter
@@ -272,6 +279,7 @@ async function startServer() {
         databaseMaintenance,
         heartbeatData,
         alerts,
+        stats,
         backgroundJobs,
         appRuntime,
         settings,

@@ -8,7 +8,7 @@ import { flipStatus } from "@/util/status";
 import { log } from "@/server/logger";
 import { decodePathParam, jsonResponse } from "@/server/bun-response";
 
-async function pushResponse(url, pushToken, server, store, heartbeatData, alerts, settings, disableFrameSameOrigin) {
+async function pushResponse(url, pushToken, server, store, heartbeatData, alerts, stats, disableFrameSameOrigin) {
     try {
         const msg = url.searchParams.get("msg") || "OK";
         const pingParam = url.searchParams.get("ping");
@@ -89,7 +89,7 @@ async function pushResponse(url, pushToken, server, store, heartbeatData, alerts
 
             server.io.to(monitor.user_id).emit("heartbeat", model.toJSON());
 
-            await Monitor.sendStats(heartbeatData, server.io, monitor.id, monitor.user_id, settings, server.runtime);
+            await stats.publish(monitor.user_id, monitor.id);
         });
 
         return jsonResponse(
@@ -156,12 +156,12 @@ function determineStatus(status, previousHeartbeat, maxretries, isUpsideDown, mo
     }
 }
 
-export function handleApiRequest(request, { server, store, heartbeatData, alerts, settings, disableFrameSameOrigin }) {
+export function handleApiRequest(request, { server, store, heartbeatData, alerts, stats, disableFrameSameOrigin }) {
     const url = new URL(request.url);
     const match = url.pathname.match(/^\/api\/push\/([^/]+)$/);
     if (!match) {
         return null;
     }
     const pushToken = decodePathParam(match[1]);
-    return pushResponse(url, pushToken, server, store, heartbeatData, alerts, settings, disableFrameSameOrigin);
+    return pushResponse(url, pushToken, server, store, heartbeatData, alerts, stats, disableFrameSameOrigin);
 }

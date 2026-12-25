@@ -17,6 +17,7 @@ import type { LinkedNotification } from "@/server/repositories/notification-link
 import type { AppConfigValues } from "@/server/services/app-config";
 import type { DataPaths } from "@/server/services/data-directory";
 import type { SQLiteStore } from "@/server/sqlite-store";
+import type { StatsPublisher } from "@/server/stats-publisher";
 import TranslatableError from "@/server/translatable-error";
 import { dockerURL } from "@/util/docker-url";
 import { flipStatus } from "@/util/status";
@@ -124,6 +125,7 @@ export interface CheckContext {
     readonly server: CheckServer;
     readonly heartbeatData: CheckHeartbeats;
     readonly alerts: AlertSender;
+    readonly stats: StatsPublisher;
     /** Waits for a cleanup of the database, unless the signal aborts. Then it returns null. */
     readonly runHeartbeatWrite: <T>(signal: AbortSignal, operation: () => Promise<T>) => Promise<T | null>;
 }
@@ -467,7 +469,7 @@ export async function checkMonitor(
     signal: AbortSignal,
     context: CheckContext
 ): Promise<number | null> {
-    const { alerts, heartbeatData, io, runHeartbeatWrite, server } = context;
+    const { alerts, heartbeatData, io, runHeartbeatWrite, server, stats } = context;
     const { store } = heartbeatData;
     // Below a paused group a monitor checks nothing. It only looks again after its interval, so it cannot stay asleep
     // if nobody wakes it.
@@ -635,7 +637,7 @@ export async function checkMonitor(
 
             log.debug("monitor", `[${monitor.name}] Send to socket`);
             io.to(monitor.user_id).emit("heartbeat", model.toJSON());
-            await Monitor.sendStats(heartbeatData, io, monitor.id, monitor.user_id, server.settings, server.runtime);
+            await stats.publish(monitor.user_id, monitor.id);
 
             run.previousBeat = model;
             if (run.isStopped()) {

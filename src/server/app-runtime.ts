@@ -30,6 +30,7 @@ import { layerLogging } from "@/server/services/logging";
 import { MonitorAlerts } from "@/server/services/monitor-alerts";
 import { MonitorLifecycle } from "@/server/services/monitor-lifecycle";
 import { MonitorRunner } from "@/server/services/monitor-runner";
+import { MonitorStats } from "@/server/services/monitor-stats";
 import { SettingsStore } from "@/server/services/settings-store";
 import type { Sqlite } from "@/server/services/sqlite";
 import { recordStartFailure } from "@/server/start-failure";
@@ -38,6 +39,7 @@ interface LegacyInstances {
     store: Parameters<typeof KumaDatabase.layerFromStore>[0];
     monitors: Parameters<typeof MonitorRunner.layerFromModels>[0];
     alerts: Parameters<typeof MonitorAlerts.layerFromLegacy>[0];
+    stats: Parameters<typeof MonitorStats.layerFromLegacy>[0];
 }
 
 /** The tables of `kuma.db` that have left the models. */
@@ -62,7 +64,7 @@ export const repositories = Layer.mergeAll(
  * process and the instances that are not rewritten yet; a rewrite replaces its `layerFrom...` line with a
  * real layer.
  */
-export function makeAppRuntime(args: Arguments, { store, monitors, alerts }: LegacyInstances) {
+export function makeAppRuntime(args: Arguments, { store, monitors, alerts, stats }: LegacyInstances) {
     const foundation = Layer.mergeAll(ErrorLog.layer, DatabaseMaintenance.layer, DatabaseTemplate.layer).pipe(
         Layer.provideMerge(DataDirectory.layer),
         Layer.provideMerge(AppConfig.layerFromArgs(args)),
@@ -80,7 +82,7 @@ export function makeAppRuntime(args: Arguments, { store, monitors, alerts }: Leg
             MonitorAlerts.layerFromLegacy(alerts),
             MonitorLifecycle.layer,
             Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer)),
-            Realtime.layer
+            MonitorStats.layerFromLegacy(stats).pipe(Layer.provideMerge(Realtime.layer))
         ).pipe(
             Layer.provide(MonitorRunner.layerFromModels(monitors)),
             Layer.provideMerge(Layer.merge(Heartbeats.layer, SettingsStore.layer)),

@@ -3,6 +3,7 @@ import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { checkMonitor } from "@/server/monitor-check";
 import { makeAlerts } from "@/../test/alerts";
+import { noStats } from "@/../test/stats";
 import type { CheckContext, CheckedMonitor } from "@/server/monitor-check";
 import { areGroupsActive } from "@/server/monitor-tree";
 import { ErrorLog } from "@/server/services/error-log";
@@ -17,6 +18,7 @@ interface Context {
     server: object;
     heartbeatData: object;
     alerts?: CheckContext["alerts"];
+    stats?: CheckContext["stats"];
     runHeartbeatWrite?: CheckContext["runHeartbeatWrite"];
 }
 
@@ -39,6 +41,7 @@ function storeOf(context: Context) {
 function completeContext(context: Context): CheckContext {
     const complete = {
         alerts: makeAlerts(storeOf(context)),
+        stats: noStats,
         runHeartbeatWrite: <T>(_signal: AbortSignal, operation: () => Promise<T>) => operation(),
         ...context,
     };
