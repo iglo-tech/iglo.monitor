@@ -193,7 +193,6 @@ src/server/password-hash.ts	0	nocheck
 src/server/ping.ts	0	nocheck
 src/server/process-helper.ts	0	nocheck
 src/server/rate-limiter.ts	0	nocheck
-src/server/routers/api-router.ts	0	nocheck
 src/server/runtime.ts	0	nocheck
 src/server/server-urls.ts	0	nocheck
 src/server/server.ts	0	nocheck

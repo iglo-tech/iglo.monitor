@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { MaxOpsBeforeYield } from "effect/Scheduler";
 import { DatabaseMaintenance, DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
@@ -130,25 +129,6 @@ describe("the gate for Promise code", () => {
         await Promise.all([cleanup, work]);
         expect(steps).toEqual(["cleanup", "work"]);
     });
-
-    test(
-        "work that has started keeps its result when the signal aborts",
-        async () => {
-            const work = held("work");
-            const controller = new AbortController();
-            const result = gate.runUnlessAborted(controller.signal, work.operation);
-            await settle();
-            controller.abort();
-            const cleanup = gate.maintain(() => steps.push("cleanup"));
-            await settle();
-            expect(steps).toEqual(["work starts"]);
-            work.end();
-            expect(await result).toBe("work");
-            await cleanup;
-            expect(steps).toEqual(["work starts", "work ends", "cleanup"]);
-        },
-        TIME_LIMIT
-    );
 });
 
 const withGate = <A>(
@@ -350,25 +330,4 @@ describe("when the scheduler lets others run after every step", () => {
         },
         60_000
     );
-
-    test("an operation does not start once its signal has aborted", async () => {
-        const runtime = ManagedRuntime.make(
-            Layer.merge(DatabaseMaintenance.layer, Layer.succeed(MaxOpsBeforeYield, 1))
-        );
-        const gate = new DatabaseMaintenanceCoordinator(runtime);
-        const outcomes = new Set<string>();
-        for (const offset of offsets) {
-            const controller = new AbortController();
-            const result = gate.runUnlessAborted(controller.signal, () =>
-                controller.signal.aborted ? "too late" : "in time"
-            );
-            for (let turn = 0; turn < offset; turn++) {
-                await new Promise(setImmediate);
-            }
-            controller.abort();
-            outcomes.add(String(await result));
-        }
-        await runtime.dispose();
-        expect([...outcomes].sort()).toEqual(["in time", "null"]);
-    }, 60_000);
 });

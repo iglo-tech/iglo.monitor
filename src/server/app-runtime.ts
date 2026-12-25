@@ -4,16 +4,20 @@ import type { Arguments } from "@/server/args";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { DataRetention } from "@/server/jobs/clear-old-data";
 import { ListenerTls } from "@/server/listener-tls";
+import { makeMonitorChecks } from "@/server/monitor-check";
+import type { CheckContext } from "@/server/monitor-check";
 import { Notifications } from "@/server/notifications/notifications";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { Realtime } from "@/server/realtime";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { ApiKeyRepository } from "@/server/repositories/api-keys";
+import { CertificateRepository } from "@/server/repositories/certificates";
 import { DockerHostRepository } from "@/server/repositories/docker-hosts";
 import { DomainRepository } from "@/server/repositories/domains";
 import { HeartbeatRepository } from "@/server/repositories/heartbeats";
 import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { MonitorRepository } from "@/server/repositories/monitors";
+import { NotificationLinkRepository } from "@/server/repositories/notification-links";
 import { NotificationRepository } from "@/server/repositories/notifications";
 import { ProxyRepository } from "@/server/repositories/proxies";
 import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
@@ -26,26 +30,38 @@ import { ErrorLog } from "@/server/services/error-log";
 import { Heartbeats } from "@/server/services/heartbeats";
 import { KumaDatabase } from "@/server/services/kuma-database";
 import { layerLogging } from "@/server/services/logging";
+import { MonitorAlerts } from "@/server/services/monitor-alerts";
+import { MonitorCertificates } from "@/server/services/monitor-certificates";
 import { MonitorLifecycle } from "@/server/services/monitor-lifecycle";
+import { MonitorResults } from "@/server/services/monitor-results";
 import { MonitorRunner } from "@/server/services/monitor-runner";
+import type { MonitorModel } from "@/server/services/monitor-runner";
+import { MonitorStats } from "@/server/services/monitor-stats";
+import { Pushes } from "@/server/services/pushes";
 import { SettingsStore } from "@/server/services/settings-store";
 import type { Sqlite } from "@/server/services/sqlite";
 import { recordStartFailure } from "@/server/start-failure";
 
 interface LegacyInstances {
     store: Parameters<typeof KumaDatabase.layerFromStore>[0];
-    monitors: Parameters<typeof MonitorRunner.layerFromModels>[0];
+    monitors: { load: (monitorID: number) => Promise<MonitorModel>; context: () => CheckContext };
+    pushes: Parameters<typeof Pushes.layerFromModels>[0];
+    alerts: Parameters<typeof MonitorAlerts.layerFromLegacy>[0];
+    certificates: Parameters<typeof MonitorCertificates.layerFromLegacy>[0];
+    stats: Parameters<typeof MonitorStats.layerFromLegacy>[0];
 }
 
 /** The tables of `kuma.db` that have left the models. */
 export const repositories = Layer.mergeAll(
     AccountRepository.layer,
     ApiKeyRepository.layer,
+    CertificateRepository.layer,
     DockerHostRepository.layer,
     DomainRepository.layer,
     HeartbeatRepository.layer,
     MaintenanceRepository.layer,
     MonitorRepository.layer,
+    NotificationLinkRepository.layer,
     NotificationRepository.layer,
     ProxyRepository.layer,
     RemoteBrowserRepository.layer,
@@ -58,7 +74,10 @@ export const repositories = Layer.mergeAll(
  * process and the instances that are not rewritten yet; a rewrite replaces its `layerFrom...` line with a
  * real layer.
  */
-export function makeAppRuntime(args: Arguments, { store, monitors }: LegacyInstances) {
+export function makeAppRuntime(
+    args: Arguments,
+    { store, monitors, pushes, alerts, certificates, stats }: LegacyInstances
+) {
     const foundation = Layer.mergeAll(ErrorLog.layer, DatabaseMaintenance.layer, DatabaseTemplate.layer).pipe(
         Layer.provideMerge(DataDirectory.layer),
         Layer.provideMerge(AppConfig.layerFromArgs(args)),
@@ -73,11 +92,20 @@ export function makeAppRuntime(args: Arguments, { store, monitors }: LegacyInsta
     return ManagedRuntime.make(
         Layer.mergeAll(
             DataRetention.layer,
+            MonitorCertificates.layerFromLegacy(certificates),
             MonitorLifecycle.layer,
             Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer)),
-            Realtime.layer
+            Pushes.layerFromModels(pushes)
         ).pipe(
-            Layer.provide(MonitorRunner.layerFromModels(monitors)),
+            Layer.provide(
+                MonitorRunner.layerFromModels({
+                    load: monitors.load,
+                    makeChecks: makeMonitorChecks(monitors.context),
+                })
+            ),
+            Layer.provide(MonitorResults.layer),
+            Layer.provideMerge(Layer.merge(MonitorAlerts.layerFromLegacy(alerts), MonitorStats.layerFromLegacy(stats))),
+            Layer.provideMerge(Realtime.layer),
             Layer.provideMerge(Layer.merge(Heartbeats.layer, SettingsStore.layer)),
             Layer.provideMerge(repositories),
             Layer.provideMerge(database),

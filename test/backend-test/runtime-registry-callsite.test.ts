@@ -1,6 +1,7 @@
 // @ts-nocheck
 
-import { checksOf } from "@/../test/monitor-checks";
+import { makeAlerts } from "@/../test/alerts";
+import { answerPush, checksOf } from "@/../test/monitor-checks";
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import dayjs from "dayjs";
@@ -16,10 +17,11 @@ import { log } from "@/server/logger";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
-import { handleApiRequest } from "@/server/routers/api-router";
 import { SQLiteStore } from "@/server/sqlite-store";
+import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
-import { checkCertExpiryNotifications } from "@/server/tls-cert";
+import { Notification } from "@/server/notification";
+import { certificate, makeCertificates } from "@/../test/certificates";
 import { UP } from "@/constants";
 
 const resources = [];
@@ -79,6 +81,7 @@ function createServer(owner, store, settings, monitorInstances = [], sends = [])
         normal: provider("normal"),
         cert: provider("cert"),
     });
+    server.runtime = makeRepositories(store);
     server.io = {
         rooms: new Map(),
         to: () => ({ emit() {} }),
@@ -195,16 +198,12 @@ describe("runtime registry production call sites", () => {
         });
         await heartbeatData.write(previous);
 
-        const response = await handleApiRequest(
-            new Request("http://localhost/api/push/owner-token?status=down&msg=down"),
-            {
-                server: runtimeServer,
-                store,
-                heartbeatData,
-                settings,
-                disableFrameSameOrigin: false,
-            }
-        );
+        const response = await answerPush(new Request("http://localhost/api/push/owner-token?status=down&msg=down"), {
+            server: runtimeServer,
+            store,
+            heartbeatData,
+            alerts: makeAlerts(store, runtimeServer.notificationProviderRegistry),
+        });
         expect(await response.json()).toEqual({ ok: true });
         expect(runtimeServer.notificationProviderRegistry.getLoadedProviders()).toEqual(["normal"]);
 
@@ -212,22 +211,14 @@ describe("runtime registry production call sites", () => {
             JSON.stringify({ type: "cert" }),
         ]);
         await store.exec("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (1, 2)");
-        const monitor = await store.load("monitor", 1);
-        monitor.rootCertificates = new Set();
-        await checkCertExpiryNotifications(
-            store,
-            { get: async () => [7], set: async () => {} },
-            monitor,
-            {
-                certInfo: {
-                    subject: { CN: "example.com" },
-                    fingerprint256: "leaf",
-                    certType: "server",
-                    daysRemaining: 1,
-                },
-            },
-            runtimeServer.notificationProviderRegistry
+        const certificates = makeCertificates(store, (stored, text) =>
+            Notification.send(runtimeServer.notificationProviderRegistry, stored, text)
         );
+        try {
+            await certificates.observe(await store.load("monitor", 1), { certInfo: certificate({ daysRemaining: 1 }) });
+        } finally {
+            await certificates.dispose();
+        }
 
         expect(runtimeServer.notificationProviderRegistry.getLoadedProviders().sort()).toEqual(["cert", "normal"]);
         expect(sends.map(({ name }) => name)).toEqual(["normal", "normal", "cert"]);
