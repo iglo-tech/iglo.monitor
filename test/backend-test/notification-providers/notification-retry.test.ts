@@ -50,7 +50,7 @@ test.each([
     [{}, 1],
     [0, 1],
     [null, 1],
-    [1.5, 2],
+    [1.1, 2],
     [11, 10],
 ])(
     "with %p as the number of tries, a message that is always refused is sent %i times and fails",
