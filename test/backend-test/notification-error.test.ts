@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import net from "node:net";
 import util from "node:util";
 import dayjs from "dayjs";
@@ -7,7 +7,7 @@ import utc from "dayjs/plugin/utc";
 import type { Fields, Json } from "@/../test/integration-test/contracts/harness";
 import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
 import { httpProviders } from "@/../test/integration-test/contracts/providers";
-import { request, setDefaults } from "@/server/http-client";
+import { HttpClientError, request, setDefaults } from "@/server/http-client";
 import { sendNotification } from "@/server/notification-provider-registry";
 import { testRegistry } from "@/../test/notification-registry";
 import { DeliveryError, describeDeliveryError } from "@/server/notification-error";
@@ -40,11 +40,11 @@ const heartbeat = {
     timezone: "UTC",
 };
 
-async function failureOf(notification: Fields) {
+async function failureOf(notification: Fields, providers = registry) {
     let failure: unknown;
     try {
         await sendNotification(
-            registry,
+            providers,
             { name: "Alerts", ...notification },
             `[Shop] ${MESSAGE} is down`,
             structuredClone(monitor),
@@ -192,6 +192,192 @@ describe("a failed delivery over a real connection", () => {
 
         expectNothingPrivate(new Error("wrapper", { cause: error }));
         expect(error).toMatchObject({ response: { status: 404 } });
+    });
+});
+
+describe("a proxy that repeats the login", () => {
+    const USER = "proxyUser8";
+    // The address has it percent-encoded.
+    const PASSWORD = "proxy pa/ss@9";
+    const login = Buffer.from(`${USER}:${PASSWORD}`).toString("base64");
+    const repeated = `denied for ${USER} with ${PASSWORD}`;
+    let proxy: net.Server;
+    let status = 407;
+    let reply = repeated;
+
+    beforeAll(async () => {
+        proxy = net.createServer((socket) => {
+            socket.on("error", () => {});
+            socket.once("data", (chunk) => {
+                expect(chunk.toString()).toContain(login);
+                const type = "Content-Type: text/plain\r\nConnection: close";
+                socket.end(`HTTP/1.1 ${status} Refused\r\n${type}\r\nContent-Length: ${reply.length}\r\n\r\n${reply}`);
+            });
+        });
+        await new Promise<void>((resolve) => {
+            proxy.listen(0, "127.0.0.1", resolve);
+        });
+    });
+
+    afterEach(() => {
+        delete process.env.notification_proxy;
+    });
+
+    afterAll(() => {
+        proxy.close();
+    });
+
+    /** PagerTree has the old code, Webhook the new one. */
+    const providers: Array<[string, (origin: string) => Fields]> = [
+        ["PagerTree", (origin) => ({ type: "PagerTree", pagertreeIntegrationUrl: origin })],
+        ["webhook", (origin) => ({ type: "webhook", webhookURL: origin, webhookContentType: "json" })],
+    ];
+
+    async function refusalOf(notification: Fields, scheme = "http://") {
+        const address = `${scheme}${USER}:${encodeURIComponent(PASSWORD)}@127.0.0.1:${portOf(proxy)}`;
+        process.env.notification_proxy = address;
+        const error = await failureOf(notification, testRegistry("https://monitor.test", address));
+        expect(printed(error)).not.toContain(USER);
+        expect(printed(error)).not.toContain(PASSWORD);
+        expect(printed(error)).not.toContain(encodeURIComponent(PASSWORD));
+        expect(printed(error)).not.toContain(login);
+        return String(error);
+    }
+
+    describe.each(providers)("%s", (_name, configure) => {
+        test("refuses a request without encryption", async () => {
+            [status, reply] = [407, "no such account"];
+            expect(await refusalOf(configure("http://service.test/hook"))).toBe(
+                "Error: The proxy refused the request (HTTP 407) (code=ERR_PROXY_REFUSED)"
+            );
+        });
+
+        test("refuses a connection", async () => {
+            [status, reply] = [407, repeated];
+            expect(await refusalOf(configure("https://service.test/hook"))).toBe(
+                "Error: The proxy refused the connection (HTTP 407) (code=ERR_PROXY_TUNNEL)"
+            );
+        });
+
+        test.each([
+            ["the user name", `denied for ${USER}`],
+            ["the password", `denied with ${PASSWORD}`],
+            ["the encoded password", `denied with ${encodeURIComponent(PASSWORD)}`],
+            ["the header", `denied: ${login}`],
+        ])("answers with %s", async (_part, text) => {
+            [status, reply] = [502, text];
+            const message = await refusalOf(configure("http://service.test/hook"));
+            expect(message).toContain("(HTTP 502 Bad Gateway from service.test)");
+            expect(message).not.toContain("denied");
+        });
+
+        test("has an address without a scheme", async () => {
+            [status, reply] = [407, repeated];
+            expect(await refusalOf(configure("http://service.test/hook"), "")).toContain(
+                "The proxy refused the request"
+            );
+            expect(await refusalOf(configure("https://service.test/hook"), "")).toContain(
+                "The proxy refused the connection"
+            );
+        });
+
+        test("answers without the login", async () => {
+            [status, reply] = [502, "no route"];
+            expect(await refusalOf(configure("http://service.test/hook"))).toContain("no route");
+        });
+    });
+});
+
+test.each([
+    "operator:pass#word@host.invalid:3128",
+    "http://operator:pass#word@host.invalid:3128",
+    "operator:12#word@host.invalid:3128",
+    "http://operator@:3128",
+])("a proxy address that is not valid: %s", async (address) => {
+    process.env.notification_proxy = address;
+    const providers = testRegistry("https://monitor.test", address);
+    for (const type of ["PagerTree", "webhook"]) {
+        const settings = { pagertreeIntegrationUrl: "http://service.test/", webhookURL: "http://service.test/" };
+        const error = printed(await failureOf({ type, ...settings }, providers));
+        expect(error).not.toContain("operator");
+        expect(error).not.toContain("word");
+    }
+    delete process.env.notification_proxy;
+});
+
+const replyOf = (text: Json) => describeError(new DeliveryError("Refused", { message: text }));
+
+describe("a short login for the proxy", () => {
+    afterEach(() => {
+        delete process.env.notification_proxy;
+        delete process.env.HTTPS_PROXY;
+    });
+
+    test.each([
+        ["me:abc", "denied: abc"],
+        ["me:abc", "denied: ABC"],
+        ["me:abc", "no me here"],
+        ["me:x%2Fy", "denied: x/y"],
+        ["me:x%2Fy", "denied: x%2Fy"],
+        ["u:p", "denied: dTpw"],
+        ["u", "denied: dTo="],
+        [":abc", "denied: abc"],
+        ["me:+++", "denied: +++"],
+        ["me:%2B%2B%2B", "denied: +++"],
+        ["me:%2B%2B%2B", "denied: %2B%2B%2B"],
+        ["me:+%20+", "denied: + +"],
+    ])("%s hides the answer %s", (login, text) => {
+        process.env.notification_proxy = `http://${login}@proxy.test:3128`;
+        expect(replyOf(text)).toBe("Refused");
+        process.env.notification_proxy = `${login}@proxy.test:3128`;
+        expect(replyOf(text)).toBe("Refused");
+        delete process.env.notification_proxy;
+        expect(replyOf(text)).toBe(`Refused: ${text}`);
+        process.env.HTTPS_PROXY = `http://${login}@proxy.test:3128`;
+        expect(replyOf(text)).toBe("Refused");
+    });
+
+    // Whatever a provider or a library throws, only our own texts and the status stay.
+    test.each<[string, unknown, string]>([
+        ["a text", "denied: abc", "The delivery failed"],
+        ["a part of the answer", { message: "denied: abc", code: "abc" }, "The delivery failed"],
+        [
+            "an answer that looks like an error",
+            { message: "no", responseCode: 123, response: { status: 456 }, stack: "no\n    at abc" },
+            "no",
+        ],
+        ["an error", new Error("denied: abc"), "The delivery failed"],
+        ["a code", Object.assign(new Error("Refused"), { code: "abc" }), "Refused"],
+        ["a cause", new Error("Refused", { cause: new Error("denied: abc") }), "Refused"],
+        [
+            "one of many causes",
+            new AggregateError([new Error("denied: abc"), new Error("no route")], "Refused"),
+            "Refused - caused by: no route",
+        ],
+        [
+            "a mail server",
+            Object.assign(new Error("denied: abc"), { responseCode: 535 }),
+            "The delivery failed (SMTP 535)",
+        ],
+    ])("is hidden in %s", (_name, thrown, expected) => {
+        process.env.notification_proxy = "http://me:abc@proxy.test:3128";
+        expect(describeError(thrown)).toBe(expected);
+        const nothing = { notification: {}, message: "", monitor: null, heartbeat: null };
+        expect(describeDeliveryError(thrown, nothing).stack).not.toContain("abc");
+    });
+
+    test("does not hide our own text", () => {
+        process.env.notification_proxy = "http://request:e@proxy.test:3128";
+        const error = new HttpClientError("Invalid redirect URL", null, "ERR_INVALID_REDIRECT");
+        expect(describeError(error)).toBe("Invalid redirect URL (code=ERR_INVALID_REDIRECT)");
+    });
+
+    test("does not hide another answer", () => {
+        process.env.notification_proxy = "http://me:abc@proxy.test:3128";
+        expect(replyOf("no such channel")).toBe("Refused: no such channel");
+        process.env.notification_proxy = "http://proxy.test:3128";
+        process.env.HTTPS_PROXY = "http://me:abc@proxy.test:3128";
+        expect(replyOf("denied: abc")).toBe("Refused: denied: abc");
     });
 });
 

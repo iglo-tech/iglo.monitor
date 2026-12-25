@@ -31,10 +31,8 @@ import { defaultAppConfig } from "@/../test/app-config";
 import type { OutboundRequest } from "@/../test/integration-test/contracts/outbound-stub";
 import { httpProviders } from "@/../test/integration-test/contracts/providers";
 
-/** The last commit with the old code of every provider. */
-const OLD = "d9f6c59e";
-/** A provider that changed after that commit, before it was rewritten. */
-const OLD_BY_TYPE = new Map([["SMSEagle", "c3a62e14"]]);
+/** The last commit with the old code of a provider. The later one has the proxy fix of #412. */
+const oldCommitOf = (type: string) => (["webhook", "smtp", "pushover"].includes(type) ? "d9f6c59e" : "a161db2a");
 /** The old code crashed on these answers. The new code fails too, with a text of ours, after the same requests. */
 const OLD_CRASHES =
     /(?:In|evaluating) '(?:resp\.data\.filter\(|resp\.data\.response|resp\.data\.data|"error_code" in response\.data)/;
@@ -262,6 +260,13 @@ Object.assign(nodemailer, {
     },
 });
 
+type OldCode = {
+    NotificationProviderRegistry: new (
+        settings: ConstructorParameters<typeof NotificationProviderRegistry>[0]
+    ) => Registry;
+    sendNotification: typeof sendNotification;
+};
+
 const show = (value: unknown) =>
     Bun.inspect(value, { depth: 20, sorted: true, compact: false }).replaceAll(/\n\s+at .*/g, "");
 
@@ -282,24 +287,6 @@ const wrongTypes = new Set<string>();
 const SCHEMA_REFUSAL = "Error: A setting of the notification has the wrong type";
 
 try {
-    const loadOld = async (commit: string) => {
-        const target = path.join(directory, commit);
-        fs.mkdirSync(target);
-        await $`git archive ${commit} src package.json tsconfig.json | tar -x -C ${target}`;
-        fs.symlinkSync(path.resolve("node_modules"), path.join(target, "node_modules"));
-        // oxlint-disable-next-line typescript/no-unsafe-assignment -- The old module has the same exports.
-        const loaded: {
-            NotificationProviderRegistry: new (
-                settings: ConstructorParameters<typeof NotificationProviderRegistry>[0]
-            ) => Registry;
-            sendNotification: typeof sendNotification;
-        } = await import(path.join(target, "src/server/notification-provider-registry.ts"));
-        return loaded;
-    };
-    const old = new Map<string, Awaited<ReturnType<typeof loadOld>>>();
-    for (const commit of [OLD, ...OLD_BY_TYPE.values()]) {
-        old.set(commit, await loadOld(commit));
-    }
     const allConfigurations: Array<{ name: string; config: Settings; reply?: Reply }> = [
         ...[...httpProviders].map(([name, { config, answer: reply }]) => ({ name, config, reply })),
         ...otherConfigurations.map(([name, config]) => ({ name, config })),
@@ -314,9 +301,20 @@ try {
         throw new Error(`No configuration for ${missing.join(", ")}. See docs/effect.md.`);
     }
 
+    const oldCode = new Map<string, OldCode>();
+    for (const commit of new Set(configurations.map(({ type }) => oldCommitOf(type)))) {
+        const target = path.join(directory, commit);
+        fs.mkdirSync(target);
+        await $`git archive ${commit} src package.json tsconfig.json | tar -x -C ${target}`;
+        fs.symlinkSync(path.resolve("node_modules"), path.join(target, "node_modules"));
+        // oxlint-disable-next-line typescript/no-unsafe-assignment -- The old module has the same exports.
+        const old: OldCode = await import(path.join(target, "src/server/notification-provider-registry.ts"));
+        oldCode.set(commit, old);
+    }
+
     for (const [proxy, baseURL] of [
         [undefined, "https://monitor.test"],
-        ["http://user:pass@proxy.test:3128", ""],
+        ["http://proxyUser8:proxyPass9@proxy.test:3128/", ""],
     ] as const) {
         // The old code reads the variable for every message.
         process.env.notification_proxy = proxy ?? "";
@@ -333,25 +331,30 @@ try {
                 )
             )
         );
-        const newCode = {
+        const oldSenders = new Map(
+            [...oldCode].map(([commit, old]) => [
+                commit,
+                { registry: new old.NotificationProviderRegistry(settings), send: old.sendNotification },
+            ])
+        );
+        const newSender = {
             registry: new NotificationProviderRegistry(settings, undefined, runtime),
             send: sendNotification,
         };
-        const codes = new Map(
-            [...old].map(([commit, code]) => [
-                commit,
-                [{ registry: new code.NotificationProviderRegistry(settings), send: code.sendNotification }, newCode],
-            ])
-        );
 
         /** `changed` names the only setting that is not as configured. */
         const compare = async (type: string, config: Settings, message: Message, changed?: string) => {
             const results: Array<{ outcome: { reply: unknown } | { error: string }; requests: Array<unknown> }> = [];
-            for (const { registry, send } of codes.get(OLD_BY_TYPE.get(type) ?? OLD) ?? []) {
+            const oldSender = oldSenders.get(oldCommitOf(type));
+            if (!oldSender) {
+                throw new Error(`The old code of ${type} is not loaded`);
+            }
+            for (const { registry, send } of [oldSender, newSender]) {
                 sent = [];
                 const { text, monitor: m, heartbeat: h } = structuredClone(message);
                 const outcome = await send(registry, { type, ...structuredClone(config) }, text, m, h).then(
-                    (reply: unknown) => ({ reply }),
+                    // The old PagerTree returns nothing if there is nothing to send.
+                    (reply: unknown) => ({ reply: reply ?? "No action required" }),
                     (error: unknown) => ({ error: String(error) })
                 );
                 results.push({ outcome, requests: sent });

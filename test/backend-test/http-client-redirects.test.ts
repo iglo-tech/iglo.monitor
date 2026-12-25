@@ -10,7 +10,8 @@ import httpClient, { request } from "@/server/http-client";
 import { checkHttpMonitor } from "@/server/monitor-http";
 import { DockerHost } from "@/server/docker";
 import { dockerURL } from "@/util/docker-url";
-import { sendDirectly } from "@/../test/notification-registry";
+import type { StoredNotification } from "@/server/notification-provider-registry";
+import { sendDirectly, testRegistry } from "@/../test/notification-registry";
 
 const headers = {
     Authorization: "Bearer fixture-token",
@@ -343,7 +344,7 @@ test("monitor drops a configured Accept header on an origin change", async () =>
     await checkHttpMonitor(
         monitor,
         {},
-        {},
+        { getRow: () => Promise.resolve(null) },
         { config: defaultAppConfig, settings: {}, notificationProviderRegistry: {} }
     );
     expect(seen).toEqual(["application/vnd.fixture+json", "*/*"]);
@@ -378,7 +379,7 @@ test("OAuth refresh retries the original monitor URL without forwarding either t
     await checkHttpMonitor(
         monitor,
         {},
-        {},
+        { getRow: () => Promise.resolve(null) },
         { config: defaultAppConfig, settings: {}, notificationProviderRegistry: {} }
     );
     expect(initial).toEqual(["Bearer fixture-old", "Bearer fixture-new"]);
@@ -570,22 +571,20 @@ test("Docker TCP daemon addresses are converted to HTTP before resolving a relat
     expect((await request({ baseURL, url: "/containers/json" })).data).toBe("/containers/json");
 });
 
-const settings = { get: () => Promise.resolve("") };
 const monitor = { id: 1, name: "fixture", type: "http", url: "http://fixture.test" };
 const heartbeat = { status: 0, msg: "fixture", time: "fixture", monitorID: 1 };
 
-test.each([
-    ["aliyun-sms", { phonenumber: "1", templateCode: "1", signName: "1", accessKeyId: "1", secretAccessKey: "1" }],
-    ["dingding", { webHookUrl: "http://fixture.test/?a=1", secretKey: "1" }],
-    ["flashduty", { flashdutyIntegrationKey: "http://fixture.test/" }],
-    ["pagerduty", { pagerdutyIntegrationUrl: "http://fixture.test/" }],
-    ["pagertree", { pagertreeIntegrationUrl: "http://fixture.test/" }],
-    ["splunk", { splunkRestURL: "http://fixture.test/" }],
-])("%s does not treat the GET after a 302 as successful delivery", async (name, config) => {
-    const { default: Provider } = await import(`@/server/notification-providers/${name}`);
+test.each<[string, StoredNotification]>([
+    ["AliyunSMS", { phonenumber: "1", templateCode: "1", signName: "1", accessKeyId: "1", secretAccessKey: "1" }],
+    ["DingDing", { webHookUrl: "http://fixture.test/?a=1", secretKey: "1" }],
+    ["FlashDuty", { flashdutyIntegrationKey: "http://fixture.test/" }],
+    ["PagerDuty", { pagerdutyIntegrationUrl: "http://fixture.test/" }],
+    ["PagerTree", { pagertreeIntegrationUrl: "http://fixture.test/" }],
+    ["Splunk", { splunkRestURL: "http://fixture.test/" }],
+])("%s does not treat the GET after a 302 as successful delivery", async (type, config) => {
+    const provider = await testRegistry().get(type);
     const calls = mockFetch(() => redirect("/final"));
-    // oxlint-disable-next-line typescript/no-unsafe-call -- The providers have no types until #117.
-    await expect(new Provider(settings).send(config, "fixture", monitor, heartbeat)).rejects.toThrow(
+    await expect(provider?.send({ type, ...config }, "fixture", monitor, heartbeat)).rejects.toThrow(
         "Use the final URL"
     );
     expect(calls.map(({ method }) => method)).toEqual(["POST"]);
@@ -627,6 +626,7 @@ test.each(["localhost:PORT", "LocalHost:PORT/x?a=1", " localhost:PORT/x", "127.0
 test.each([
     ["myhost:80/x", "http://myhost/x"],
     ["my-host.lan:8088/x", "http://my-host.lan:8088/x"],
+    ["myhost:443/x", "http://myhost:443/x"],
     ["my_host:8088", "http://my_host:8088/"],
     ["database:80/x", "http://database/x"],
 ])("sends %s to %s", async (address, expected) => {

@@ -142,6 +142,23 @@ test("the notifications and the group stay if they are left out", async () => {
     expect([row(id).parent, row(child).parent]).toEqual([null, null]);
 });
 
+test("a monitor with an address without a scheme can be added, edited and moved", async () => {
+    const group = await add({ type: "group" });
+    for (const type of ["http", "keyword", "json-query"]) {
+        const id = await add({ type, url: "monitored.test:8080/health" });
+        expect(await edit(id, { name: "Renamed" })).toEqual(saved(id));
+        expect(await edit(id, { parent: group })).toEqual(saved(id));
+        expect(row(id)).toMatchObject({ name: "Renamed", parent: group, url: "monitored.test:8080/health" });
+        for (const url of ["monitored.test", "[::1]:8080", "monitored.test:99999", ["https://monitored.test"]]) {
+            expect(await edit(id, { url })).toEqual(refused("Monitor URL must use HTTP or HTTPS"));
+        }
+    }
+    const node = await add({ type: "rabbitmq", rabbitmqNodes: ["http://node.test:15672"] });
+    expect(await edit(node, { rabbitmqNodes: ["node.test:15672"] })).toEqual(
+        refused("RabbitMQ node URLs must use HTTP or HTTPS")
+    );
+});
+
 test("the stored values count when only a part of a monitor is sent", async () => {
     const id = await add({ url: "ftp://monitored.test", rabbitmqNodes: ["ftp://node.test"] });
     const before = row(id);
