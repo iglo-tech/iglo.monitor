@@ -77,26 +77,19 @@ Importing `{ Effect } from "effect"` loads every module, which costs memory and 
   response: a status code, a socket `{ ok: false, msg }` reply, or an MCP tool error. A defect becomes a generic error
   for the client and a full log line for the owner, unless a characterized reply (#109) says otherwise.
 
-A socket handler decodes, runs the service, and maps the result to the existing reply:
+A socket handler registers its events with [`socket-session.ts`](../src/server/socket-session.ts). `onRequest` checks the
+login, decodes the arguments, runs the service, and maps the result to the existing reply. `onNotice` is for an event
+without a reply:
 
 ```ts
-socket.on("deleteThing", (input: unknown, callback: (reply: Reply) => void) =>
-    runtime.runPromise(
-        decodeDeleteThing(input).pipe(
-            Effect.flatMap(({ id }) => Things.use((things) => things.delete(id))),
-            Effect.as<Reply>({ ok: true }),
-            Effect.catchTags({
-                SchemaError: () => Effect.succeed<Reply>({ ok: false, msg: "Invalid input" }),
-                ThingNotFound: ({ message }) => Effect.succeed<Reply>({ ok: false, msg: message }),
-            }),
-            Effect.catchCause((cause) =>
-                Effect.as(Effect.logError("deleteThing failed", cause), { ok: false, msg: "Internal error" })
-            ),
-            Effect.andThen((reply) => Effect.sync(() => callback(reply)))
-        )
-    )
+const DeleteThing = Schema.Tuple([Schema.Number]);
+
+onRequest(runtime, socket, { event: "deleteThing", args: DeleteThing }, (userID, [id]) =>
+    Things.use((things) => things.delete(userID, id)).pipe(Effect.as({}))
 );
 ```
+
+The client reads the `message` of an error, so map one that says too much to a `RequestRefused`.
 
 ## Schema at every boundary
 

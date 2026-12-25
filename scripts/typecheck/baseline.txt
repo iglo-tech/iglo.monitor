@@ -134,9 +134,7 @@ src/pages/Setup.vue	8
 src/router.ts	0	nocheck
 src/server/bun-http-server.ts	0	nocheck
 src/server/bun-response.ts	0	nocheck
-src/server/bun-websocket-server.ts	0	nocheck
 src/server/check-version.ts	0	nocheck
-src/server/client-room.ts	2
 src/server/client.ts	0	nocheck
 src/server/docker.ts	0	nocheck
 src/server/encoding.ts	0	nocheck
@@ -251,10 +249,7 @@ src/server/server-urls.ts	0	nocheck
 src/server/server.ts	0	nocheck
 src/server/shared-helpers.ts	0	nocheck
 src/server/socket-auth.ts	1
-src/server/socket-handlers/chart-socket-handler.ts	0	nocheck
 src/server/socket-handlers/cloudflared-socket-handler.ts	0	nocheck
-src/server/socket-handlers/database-socket-handler.ts	0	nocheck
-src/server/socket-handlers/general-socket-handler.ts	0	nocheck
 src/server/time-object.ts	0	nocheck
 src/server/tls-cert.ts	0	nocheck
 src/server/totp.ts	0	nocheck
@@ -271,7 +266,6 @@ src/util/favicon-badge.ts	0	nocheck
 src/util/jwt-decode.ts	0	nocheck
 src/util/native-websocket-client.ts	0	nocheck
 src/util/version-compare.ts	0	nocheck
-test/backend-test/bun-websocket-server.test.ts	0	nocheck
 test/backend-test/cert-hostname-match.test.ts	0	nocheck
 test/backend-test/check-translations.test.ts	1
 test/backend-test/compiled-loader-smoke.ts	2
