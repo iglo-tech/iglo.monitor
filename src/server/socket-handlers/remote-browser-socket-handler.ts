@@ -53,8 +53,8 @@ export function remoteBrowserSocketHandler(
         socket,
         { event: "deleteRemoteBrowser", args: Schema.Tuple([SentID]) },
         Effect.fnUntraced(function* (userID, [browserID]) {
-            yield* RemoteBrowserRepository.use((browsers) => browsers.delete(browserID, userID));
-            yield* reset(browserID, userID);
+            const id = yield* RemoteBrowserRepository.use((browsers) => browsers.delete(browserID, userID));
+            yield* reset(id, userID);
             yield* sendBrowsers(userID);
             return { msg: "successDeleted", msgi18n: true };
         })
