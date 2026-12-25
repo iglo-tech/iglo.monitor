@@ -2,9 +2,9 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import { makeAlerts } from "@/../test/alerts";
 import { certificate, makeCertificates } from "@/../test/certificates";
-import { checksOf } from "@/../test/monitor-checks";
+import { answerPush, checksOf } from "@/../test/monitor-checks";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
-import { DOWN, UP } from "@/constants";
+import { DOWN, PENDING, UP } from "@/constants";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import DomainExpiry from "@/server/domain-expiry";
 import Monitor from "@/server/model/monitor";
@@ -204,6 +204,46 @@ test("a monitor that stays down alerts once, and once when it is up again", asyn
         alerts.push(await alertsAfter(status));
     }
     expect(alerts).toEqual([0, 1, 0, 0, 1, 0]);
+});
+
+test("a push that waits for its turn is refused if its group is paused meanwhile", async () => {
+    const { heartbeatData, server, store } = handlers;
+    await store.exec("UPDATE monitor SET type = 'push', push_token = 'token' WHERE id = ?", [child]);
+    const turn = Promise.withResolvers<void>();
+    const earlier = heartbeatData.runOperation(child, () => turn.promise);
+    const reading = spyOn(store, "getAll");
+    restore.push(reading);
+    const push = answerPush(new Request("http://localhost/api/push/token?status=down"), { server, heartbeatData });
+    // The push looks for its monitor and the groups above it, and then waits for the turn.
+    while (reading.mock.calls.length < 2) {
+        await Bun.sleep(5);
+    }
+    await Bun.sleep(50);
+    await pauseGroup();
+    turn.resolve();
+    await earlier;
+    const response = await push;
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ ok: false, msg: "Monitor not found or not active." });
+    expect(await beats()).toEqual([]);
+    expect(sent).toEqual([]);
+});
+
+test("the first check after a start goes on with the retries that are used", async () => {
+    const { server, store } = handlers;
+    monitor.maxretries = 2;
+    const refused = { check: () => Promise.reject(new Error("refused")) };
+    restore.push(spyOn(server, "getMonitorType").mockResolvedValue(refused));
+    await store.exec("INSERT INTO heartbeat (monitor_id, status, time, retries) VALUES (?, ?, '2026-01-01', 2)", [
+        child,
+        PENDING,
+    ]);
+    await check();
+    expect(await store.getAll("SELECT status, retries FROM heartbeat ORDER BY id")).toEqual([
+        { status: PENDING, retries: 2 },
+        { status: DOWN, retries: 3 },
+    ]);
+    expect(sent).toHaveLength(1);
 });
 
 test("a certificate notice is sent only while the group runs", async () => {
