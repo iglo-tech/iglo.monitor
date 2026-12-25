@@ -1,6 +1,13 @@
 <template>
     <form @submit.prevent="submit">
-        <div ref="modal" class="modal fade" tabindex="-1" data-bs-backdrop="static" @keydown.esc.stop="hide">
+        <div
+            ref="modal"
+            class="modal fade"
+            tabindex="-1"
+            data-bs-backdrop="static"
+            @keydown.esc.stop="hide"
+            v-on="{ 'hide.bs.modal': () => opening++ }"
+        >
             <div class="modal-dialog">
                 <div class="modal-content">
                     <div class="modal-header">
@@ -157,7 +164,7 @@ export default {
         return {
             model: null,
             processing: false,
-            /** Counts how often the dialog was opened, so that a late reply leaves the entry after it alone. */
+            /** Changes when the dialog opens or closes, so that a late reply leaves alone what the user did after it. */
             opening: 0,
             id: null,
             notificationTypes: [...notificationProviderTypes].sort((a, b) => {
@@ -226,7 +233,7 @@ export default {
     },
     methods: {
         /**
-         * Unlocks the form, unless the dialog was opened again since the request.
+         * Unlocks the form, unless the dialog was closed or opened again since the request.
          * @param {number} opening The opening that sent the request
          * @returns {boolean} Whether the dialog still shows what was sent
          */
@@ -320,12 +327,11 @@ export default {
             this.processing = true;
             request("addNotification", [this.notification, id], id ? "repeat" : "add").then((res) => {
                 this.appStore.toastRes(res);
-                this.finish(opening, res);
-
-                // Emit added event, doesn't emit edit.
-                if (res.ok && !id) {
+                // Emit added event, doesn't emit edit. The form selects the entry, unless the user has moved on.
+                if (res.ok && !id && opening === this.opening) {
                     this.$emit("added", res.id);
                 }
+                this.finish(opening, res);
             });
         },
 

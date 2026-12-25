@@ -105,6 +105,10 @@ async function reconnect(page: Page) {
     await page.waitForTimeout(500);
 }
 
+const selectedOption = (id: string) => async (page: Page, name: string) => {
+    await expect(page.locator(id).locator("option:checked")).toHaveText(name);
+};
+
 let connection: Awaited<ReturnType<typeof interceptConnection>>;
 
 test.beforeEach(async ({ page }) => {
@@ -241,6 +245,33 @@ test.describe("after a login", () => {
         });
     }
 
+    test("a new monitor that was deleted before the next save is added again", async ({ page, context }) => {
+        await page.goto("./add");
+        await page.getByTestId("monitor-type-select").selectOption("manual");
+        await page.getByTestId("friendly-name-input").fill("deleted meanwhile");
+        await addTag(page, "kept");
+        connection.lose("request", "addMonitorTag");
+        await page.getByTestId("save-button").click();
+        await expectLost(page, tryAgain);
+        await reconnect(page);
+        await expect(names(page, "deleted meanwhile")).toHaveCount(1);
+
+        const otherTab = await context.newPage();
+        await otherTab.goto("./dashboard");
+        await names(otherTab, "deleted meanwhile").click();
+        await otherTab.getByRole("button", { name: "Delete", exact: true }).click();
+        await otherTab.locator(".modal.show").getByRole("button", { name: "Yes" }).click();
+        await expect(names(page, "deleted meanwhile")).toHaveCount(0);
+        await otherTab.close();
+
+        await page.getByTestId("save-button").click();
+        await page.waitForURL("/dashboard/*");
+        await expect(names(page, "deleted meanwhile")).toHaveCount(1);
+        await expect(page.getByTestId("monitor-list").getByText("kept")).toHaveCount(1);
+        expect(connection.sent.filter((event) => event === "add")).toHaveLength(2);
+        expect(connection.sent).not.toContain("editMonitor");
+    });
+
     test("a new maintenance stays in the form", async ({ page }) => {
         await createManualMonitor(page, "target");
         await page.goto("./add-maintenance");
@@ -316,6 +347,96 @@ test.describe("after a login", () => {
         await expect(entries.filter({ hasText: "slow" })).toHaveCount(1);
         await expect(entries.filter({ hasText: "next" })).toHaveCount(1);
     });
+
+    const choices = [
+        {
+            kind: "Docker host",
+            type: "docker",
+            event: "addDockerHost",
+            button: "open modal to Set Up Docker Host",
+            nameField: "#docker-name",
+            fields: {},
+            expectChosen: selectedOption("#docker-host"),
+        },
+        {
+            kind: "remote browser",
+            type: "real-browser",
+            event: "addRemoteBrowser",
+            button: "open modal to Add a Remote Browser",
+            nameField: "#remote-browser-name",
+            fields: { "#remote-browser-url": "ws://127.0.0.1:9" },
+            expectChosen: selectedOption("#remote-browser"),
+        },
+        {
+            kind: "proxy",
+            type: "http",
+            event: "addProxy",
+            button: "Set Up Proxy",
+            nameField: "#proxy-host",
+            fields: { "input[type=number]": "8080" },
+            expectChosen: async (page: Page, name: string) => {
+                await expect(page.getByRole("radio", { name: new RegExp(`^${name}:8080`) })).toBeChecked();
+            },
+        },
+        {
+            kind: "notification",
+            type: "http",
+            event: "addNotification",
+            button: "Set Up Notification",
+            nameField: "#notification-name",
+            fields: { "#webhook-url": "http://127.0.0.1:9/" },
+            expectChosen: async (page: Page, name: string) => {
+                await expect(
+                    page.getByRole("checkbox", { name: /^(slow|chosen|closed) / }).and(page.locator(":checked"))
+                ).toHaveCount(1);
+                await expect(page.getByRole("checkbox", { name: new RegExp(`^${name} `) })).toBeChecked();
+            },
+        },
+    ];
+    for (const { kind, type, event, button, nameField, fields, expectChosen } of choices) {
+        test(`a late reply does not choose a ${kind} in the monitor form`, async ({ page }) => {
+            await page.goto("./add");
+            await page.getByTestId("monitor-type-select").selectOption(type);
+            if (kind === "remote browser") {
+                await page.getByLabel("Use a Remote Browser").check();
+            }
+            const dialog = page.locator(".modal.show");
+            const add = async (name: string) => {
+                await page.getByRole("button", { name: button }).click();
+                if (kind === "notification") {
+                    await dialog.locator("#notification-type").selectOption("webhook");
+                    await dialog.locator("#webhook-request-body").selectOption("json");
+                }
+                await dialog.locator(nameField).fill(name);
+                for (const [field, value] of Object.entries(fields)) {
+                    await dialog.locator(field).fill(value);
+                }
+                await dialog.getByRole("button", { name: "Save" }).click();
+            };
+            const addAndClose = async (name: string) => {
+                const release = connection.hold(event);
+                await add(name);
+                await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+                await dialog.getByRole("button", { name: "Close" }).click();
+                await expect(dialog).toHaveCount(0);
+                return release;
+            };
+
+            const releaseFirst = await addAndClose("slow");
+            await add("chosen");
+            await expect(dialog).toHaveCount(0);
+            await expectChosen(page, "chosen");
+            await releaseFirst();
+            await expect(toast(page, "Saved.")).toHaveCount(2);
+            await expectChosen(page, "chosen");
+
+            // Also if the dialog is only closed.
+            const releaseClosed = await addAndClose("closed");
+            await releaseClosed();
+            await expect(toast(page, "Saved.")).toHaveCount(3);
+            await expectChosen(page, "chosen");
+        });
+    }
 
     test("a late reply leaves the next tag alone", async ({ page }) => {
         await createManualMonitor(page, "target");

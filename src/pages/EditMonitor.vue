@@ -3303,7 +3303,9 @@ message HealthCheckResponse {
             const monitorToSave = withoutDeletedNotifications({ ...JSON.parse(checkedMonitor), parent }, appStore);
 
             if (this.isAdd || this.isClone) {
-                const { savedMonitorID } = this;
+                // Another client can have deleted it since.
+                const isGone = appStore.monitorListReceived && appStore.monitorList[this.savedMonitorID] === undefined;
+                const savedMonitorID = isGone ? null : this.savedMonitorID;
                 const res = await (savedMonitorID === null
                     ? request("add", [monitorToSave], "add")
                     : request("editMonitor", [{ ...monitorToSave, id: savedMonitorID }], "repeat"));
