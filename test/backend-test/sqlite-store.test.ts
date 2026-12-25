@@ -679,7 +679,6 @@ describe("SQLite store", () => {
             "heartbeat",
             "maintenance",
             "monitor",
-            "user",
         ]);
         expect(store.createModel("monitor")).toBeInstanceOf(SQLITE_MODEL_MAPPING.monitor);
         expect(store.createModel("not_a_model")).toBeInstanceOf(SQLiteModel);

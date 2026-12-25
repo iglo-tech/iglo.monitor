@@ -49,11 +49,8 @@ class IgloMonitorServer {
      */
     indexHTML = "";
 
-    /**
-     * Use for decode the auth object
-     * @type {null}
-     */
-    jwtSecret = null;
+    /** Signs the tokens of the sessions. */
+    jwtSecret: string | null = null;
 
     timezone: string | null = null;
 

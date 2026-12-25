@@ -6,6 +6,7 @@ import { createCloudflaredRuntime } from "@/server/socket-handlers/cloudflared-s
 import { getWebpushVapidPublicKey } from "@/server/webpush-vapid";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
+import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 
 const settings = { get: async () => null };
@@ -41,7 +42,7 @@ cloudflared.socketHandler(
         leave() {},
         on: (event, handler) => cloudflaredHandlers.set(event, handler),
     },
-    {}
+    makeRepositories(store)
 );
 await cloudflaredHandlers.get("cloudflared_join")();
 if (!cloudflaredJoined) {

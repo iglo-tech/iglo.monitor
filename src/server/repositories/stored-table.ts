@@ -17,12 +17,11 @@ export function storedTable<const Column extends string>(table: string, columns:
     );
     const names = ["id", ...columns].map((name) => `"${name}"`).join(", ");
 
-    return {
-        /** The rows in the order of their IDs. One that cannot be read is logged and left out. */
-        find: Effect.fnUntraced(function* (sqlite: Sqlite["Service"], condition = "TRUE", params: Array<unknown> = []) {
+    const select = (limit: string) =>
+        Effect.fnUntraced(function* (sqlite: Sqlite["Service"], condition = "TRUE", params: Array<unknown> = []) {
             const stored = yield* sqlite.getAll(
                 AnyRow,
-                `SELECT ${names} FROM "${table}" WHERE ${condition} ORDER BY id`,
+                `SELECT ${names} FROM "${table}" WHERE ${condition} ORDER BY id${limit}`,
                 params
             );
             const [rows, errors] = yield* Effect.partition(stored, (row) => decode(row));
@@ -33,18 +32,27 @@ export function storedTable<const Column extends string>(table: string, columns:
                 { discard: true }
             ).pipe(Effect.annotateLogs(logModule("db")));
             return rows;
-        }),
+        });
+    const selectFirst = select(" LIMIT 1");
+
+    return {
+        /** The rows in the order of their IDs. One that cannot be read is logged and left out. */
+        find: select(""),
+        /** The first row. If that one cannot be read it is logged and nothing is found, never the row after it. */
+        findFirst: (sqlite: Sqlite["Service"], condition?: string, params?: Array<unknown>) =>
+            Effect.map(selectFirst(sqlite, condition, params), (rows) => rows.at(0)),
     };
 }
 
 /** The ID that an `INSERT` with `RETURNING id` reports. */
 export const IdRow = Schema.Struct({ id: Schema.Int });
 
-const Found = Schema.Struct({ found: Schema.Literal(1) });
+/** A row that only shows that it exists. */
+export const FoundRow = Schema.Struct({ found: Schema.Literal(1) });
 
 /**
  * Whether a statement with `RETURNING 1 AS found`, or a `SELECT 1 AS found`, found a row. It does not read the ID, which
  * can be too large for JavaScript in an imported row.
  */
 export const findsRow = (sqlite: Sqlite["Service"], sql: string, params: Array<unknown>) =>
-    Effect.map(sqlite.query(Found, sql, params), (rows) => rows.length > 0);
+    Effect.map(sqlite.query(FoundRow, sql, params), (rows) => rows.length > 0);

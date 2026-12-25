@@ -12,6 +12,7 @@ import { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
 import type { DataPaths } from "@/server/services/data-directory";
 import type { SQLiteStoreContract } from "@/server/sqlite-store";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
+import { SessionRepository } from "@/server/repositories/sessions";
 import { handleApiRequest } from "@/server/routers/api-router";
 import { applyCommonHeaders, htmlResponse, jsonResponse, redirectResponse, textResponse } from "@/server/bun-response";
 import { isCompiledBinary } from "@/server/app-paths";
@@ -73,9 +74,9 @@ async function stopRuntimeForSnapshot(server, monitors, settings, heartbeatData,
     await settings.clearCache();
 }
 
-async function reloadRuntimeAfterSnapshot(server, monitors, store: SQLiteStoreContract, settings, backgroundJobs) {
+async function reloadRuntimeAfterSnapshot(server, monitors, settings, backgroundJobs, appRuntime) {
     await settings.clearCache();
-    const jwtSecret = await store.findOne("setting", " `key` = ? ", ["jwtSecret"]);
+    const jwtSecret = await appRuntime.runPromise(SessionRepository.use(({ secret }) => secret));
     server.jwtSecret = jwtSecret?.value || null;
     await server.initAfterDatabaseReady();
 
@@ -188,7 +189,7 @@ async function restoreSqliteSnapshot(
     const monitors = new MonitorLifecycleClient(appRuntime);
     runtime ||= {
         stop: () => stopRuntimeForSnapshot(server, monitors, settings, heartbeatData, backgroundJobs),
-        reload: () => reloadRuntimeAfterSnapshot(server, monitors, store, settings, backgroundJobs),
+        reload: () => reloadRuntimeAfterSnapshot(server, monitors, settings, backgroundJobs, appRuntime),
     };
     return databaseMaintenance.maintain(async () => {
         const snapshotPath = `${dataPaths.sqlitePath}.e2e-snapshot`;
