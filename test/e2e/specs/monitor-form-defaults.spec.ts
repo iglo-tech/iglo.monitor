@@ -34,15 +34,23 @@ async function removeStatusCode(page: Page, code: string) {
     await statusCodes(page).filter({ hasText: code }).locator(".multiselect__tag-icon").click();
 }
 
-/** Makes the answers to the requests for a saved monitor carry other values than the saved ones. */
+/**
+ * Makes the answers to the requests for a saved monitor carry other values than the saved ones. What the Edit form
+ * saves does not reach the server; the returned list holds it.
+ */
 async function changeSavedMonitor(page: Page, values: Record<string, string | number>) {
     const requested = new Set<string>();
+    const edits: Array<{ name: string; url: string | null }> = [];
     await page.routeWebSocket(/\/ws$/, (socket) => {
         const server = socket.connectToServer();
         socket.onMessage((message) => {
             const frame = JSON.parse(String(message));
             if (frame.event === "getMonitor") {
                 requested.add(frame.id);
+            }
+            if (frame.event === "editMonitor") {
+                edits.push(frame.args[0]);
+                return;
             }
             server.send(message);
         });
@@ -54,6 +62,7 @@ async function changeSavedMonitor(page: Page, values: Record<string, string | nu
             socket.send(JSON.stringify(frame));
         });
     });
+    return edits;
 }
 
 /**
@@ -264,6 +273,22 @@ test.describe("Add form defaults", () => {
             }
         });
     }
+
+    test("leaves the hidden URL of a saved Globalping ping monitor alone", async ({ page }) => {
+        const values = { type: "globalping", subtype: "ping", location: "world", hostname: "fixture.test" };
+        const edits = await changeSavedMonitor(page, { ...values, url: "wss://" });
+        await page.goto("./add");
+        await addInApp(page, "http");
+        await page.locator("#url").fill("http://127.0.0.1:9");
+        await page.getByTestId("save-button").click();
+        await page.waitForURL("**/dashboard/*");
+
+        await openFromDetails(page, "Edit");
+        await expect(page.getByTestId("monitor-subtype-select")).toHaveValue("ping");
+        await page.getByTestId("friendly-name-input").fill("Renamed");
+        await page.getByTestId("save-button").click();
+        await expect.poll(() => edits).toEqual([expect.objectContaining({ name: "Renamed", url: "wss://" })]);
+    });
 
     test("sets the Globalping protocol and port of the subtype that the user chose", async ({ page }) => {
         const subtype = page.getByTestId("monitor-subtype-select");
