@@ -96,9 +96,13 @@ step() {
 
 # Names the failed tests of a log, which are hard to find in it, or else repeats its end.
 repeat_failures() {
+    # Bun has no (fail) line for a file that crashes or cannot be loaded.
     # Playwright lists its tests by result: "2 failed", "1 flaky" and so on, each with its tests below.
     # A log can contain any bytes, such as a NUL.
     found=$(tr -d '\000' < "$2" 2>/dev/null | LC_ALL=C awk '
+        /^(::group::|##\[group\])?test\/.*\.test\.ts:$/ { file = $0; sub(/^(::group::|##\[group\])/, "", file) }
+        /^✗ .*\(worker crashed/ { sub(/^✗ /, ""); print; next }
+        /^# Unhandled error between tests/ { print file " unhandled error between tests"; next }
         /^\(fail\) / { sub(/^\(fail\) /, ""); sub(/ \[[0-9.]+ms\]$/, ""); print; next }
         /^ +[0-9]+ [a-z ]+/ { failed = / failed$/; next }
         /^ +\[(specs|run-once setup)\] / { if (failed) { sub(/^ +/, ""); sub(/( |─)+$/, ""); print }; next }

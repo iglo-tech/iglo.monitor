@@ -158,3 +158,38 @@ fi
     expect(stdout).toMatch(/release: ok in \d+s ----\n 3 pass\n/);
     expect(lastLines(stdout)).toEqual([expect.stringMatching(/^verify: backend: after it /)]);
 }, 30_000);
+
+test.each(["", "::group::", "##[group]"])(
+    "a test file that crashes or cannot be loaded is named next to a failed test, with '%s' before its name",
+    (group) => {
+        const { exitCode, stdout } = runGate(`
+if [ "$1 $2" = "scripts/test/run-backend.ts coverage" ]; then
+    cat << 'LOG'
+${group}test/backend-test/crash.test.ts:
+✗ test/backend-test/crash.test.ts (worker crashed: SIGKILL)
+
+${group}test/backend-test/load.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+error: cannot load
+-------------------------------
+
+${group}test/backend-test/plain.test.ts:
+(fail) group > ordinary [0.12ms]
+
+ 1 pass
+ 3 fail
+LOG
+    exit 1
+fi
+`);
+        expect(exitCode).toBe(1);
+        expect(lastLines(stdout)?.sort()).toEqual([
+            "verify: backend: group > ordinary",
+            "verify: backend: test/backend-test/crash.test.ts (worker crashed: SIGKILL)",
+            "verify: backend: test/backend-test/load.test.ts: unhandled error between tests",
+        ]);
+    },
+    30_000
+);
