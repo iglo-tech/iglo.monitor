@@ -162,16 +162,12 @@ src/server/monitor-types/postgres.ts	0	nocheck
 src/server/monitor-types/rabbitmq.ts	0	nocheck
 src/server/monitor-types/real-browser-monitor-type.ts	0	nocheck
 src/server/monitor-types/redis.ts	0	nocheck
-src/server/monitor-types/sip-options.ts	0	nocheck
 src/server/monitor-types/smtp.ts	0	nocheck
 src/server/monitor-types/snmp.ts	0	nocheck
 src/server/monitor-types/steam.ts	0	nocheck
-src/server/monitor-types/system-service.ts	0	nocheck
-src/server/monitor-types/tailscale-ping.ts	0	nocheck
 src/server/monitor-types/tcp.ts	0	nocheck
 src/server/monitor-types/websocket-upgrade.ts	0	nocheck
 src/server/oauth-client-credentials.ts	11
-src/server/ping.ts	0	nocheck
 src/server/process-helper.ts	0	nocheck
 src/server/runtime.ts	0	nocheck
 src/server/server-urls.ts	0	nocheck
@@ -219,7 +215,6 @@ test/backend-test/real-browser-monitor-lifecycle.test.ts	0	nocheck
 test/backend-test/runtime-registry-callsite.test.ts	0	nocheck
 test/backend-test/schema.test.ts	0	nocheck
 test/backend-test/startup-memory-harness.test.ts	0	nocheck
-test/backend-test/system-service.test.ts	0	nocheck
 test/backend-test/upgrade.test.ts	0	nocheck
 test/backend-test/util.test.ts	0	nocheck
 test/e2e/specs/auth-security.spec.ts	0	nocheck

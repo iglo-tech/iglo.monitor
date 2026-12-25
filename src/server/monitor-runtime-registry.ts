@@ -85,7 +85,9 @@ const optionalMonitorDefinitions = {
             ),
     },
     "tailscale-ping": {
-        load: async () => new (await import("@/server/monitor-types/tailscale-ping")).TailscalePing(),
+        load: async () => ({
+            run: prepareCheck((await import("@/server/monitor-types/tailscale-ping")).tailscalePingCheck),
+        }),
     },
     "websocket-upgrade": {
         load: async () => new (await import("@/server/monitor-types/websocket-upgrade")).WebSocketMonitorType(),
@@ -130,14 +132,19 @@ const optionalMonitorDefinitions = {
         load: async () => new (await import("@/server/monitor-types/rabbitmq")).RabbitMqMonitorType(),
     },
     "sip-options": {
-        load: async () => new (await import("@/server/monitor-types/sip-options")).SIPMonitorType(),
+        load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/sip-options")).sipCheck) }),
     },
     gamedig: {
         load: async () => new (await import("@/server/monitor-types/gamedig")).GameDigMonitorType(),
     },
     steam: {
-        load: async (server) =>
-            new (await import("@/server/monitor-types/steam")).SteamMonitorType({ settings: server.settings }),
+        load: async (server) => {
+            const { ping } = await import("@/server/ping");
+            return new (await import("@/server/monitor-types/steam")).SteamMonitorType({
+                settings: server.settings,
+                ping: (...args: Parameters<typeof ping>) => server.runtime.runPromise(ping(...args)),
+            });
+        },
     },
     port: {
         load: async () => new (await import("@/server/monitor-types/tcp")).TCPMonitorType(),
@@ -158,7 +165,9 @@ const optionalMonitorDefinitions = {
         load: async () => new (await import("@/server/monitor-types/redis")).RedisMonitorType(),
     },
     "system-service": {
-        load: async () => new (await import("@/server/monitor-types/system-service")).SystemServiceMonitorType(),
+        load: async () => ({
+            run: prepareCheck((await import("@/server/monitor-types/system-service")).systemServiceCheck),
+        }),
     },
     sqlserver: {
         supportsConditions: true,

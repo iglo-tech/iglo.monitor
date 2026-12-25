@@ -4,6 +4,7 @@ import * as SchemaIssue from "effect/SchemaIssue";
 import type * as Scope from "effect/Scope";
 import { CheckError } from "@/server/connection-error";
 import type { CheckFindings } from "@/server/monitor-record";
+import { errorMessage } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
 
 /** What a check had found when it failed. */
@@ -35,6 +36,9 @@ export interface MonitorCheck<Config> {
 
 /** A check that reads its settings from the monitor itself. */
 export type PreparedCheck = (monitor: unknown) => Effect.Effect<CheckFindings, CheckFailed>;
+
+/** The failure of a check with what was thrown, or with what says why the target is down. */
+export const checkFailed = (cause: unknown) => new CheckFailed({ message: errorMessage(cause), cause });
 
 const formatIssue = SchemaIssue.makeFormatterStandardSchemaV1();
 

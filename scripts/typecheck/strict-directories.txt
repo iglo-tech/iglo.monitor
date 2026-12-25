@@ -69,4 +69,13 @@ src/server/monitor-types/check.ts
 src/server/monitor-types/from-legacy.ts
 src/server/monitor-types/manual.ts
 src/server/monitor-types/group.ts
+src/server/monitor-types/ping.ts
+src/server/monitor-types/system-service.ts
+src/server/monitor-types/tailscale-ping.ts
+src/server/monitor-types/sip-options.ts
+src/server/command.ts
+src/server/ping.ts
+test/backend-test/ping.test.ts
+test/backend-test/command.test.ts
+test/backend-test/system-service.test.ts
 src/server/alert-details.ts

@@ -17,6 +17,7 @@ import { legacyMonitor } from "@/server/legacy-monitor";
 import type { checkHttpMonitor } from "@/server/monitor-http";
 import type { CheckFindings, PlainBeat, PlainMonitor, StoredValue } from "@/server/monitor-record";
 import { findSettingsError } from "@/server/monitor-json-settings";
+import { prepareCheck } from "@/server/monitor-types/check";
 import type { CheckFailed, PreparedCheck } from "@/server/monitor-types/check";
 import { fromLegacy } from "@/server/monitor-types/from-legacy";
 import type { RepositoryRuntime } from "@/server/app-runtime";
@@ -352,18 +353,8 @@ async function checkTarget(target: Target, model: CheckedBeat, signal: AbortSign
         const { checkHttpMonitor } = await import("@/server/monitor-http");
         await checkHttpMonitor(monitor, model, store, server, signal);
     } else if (monitor.type === "ping") {
-        const { ping } = await import("@/server/ping");
-        model.ping = await ping(
-            monitor.hostname,
-            monitor.ping_count,
-            "",
-            monitor.ping_numeric,
-            monitor.packetSize,
-            monitor.timeout,
-            monitor.ping_per_request_timeout
-        );
-        model.msg = "";
-        model.status = UP;
+        const { pingCheck } = await import("@/server/monitor-types/ping");
+        await runType({ run: prepareCheck(pingCheck) }, target, model, signal, context);
     } else if (monitor.type === "docker") {
         await checkDocker(monitor, model, context);
     } else if (monitor.type === "radius") {
@@ -388,8 +379,8 @@ async function checkTarget(target: Target, model: CheckedBeat, signal: AbortSign
     }
 }
 
-/** These end their own requests when the monitor is stopped, and then what they still write. */
-const endsItself = new Set(["http", "keyword", "json-query", "real-browser"]);
+/** These end what they do when the monitor is stopped, and then what they still write. */
+const endsItself = new Set(["http", "keyword", "json-query", "ping", "real-browser"]);
 
 /**
  * `checkTarget`, but a stop of the monitor does not wait for a check that cannot be ended. That one goes on unheard until
