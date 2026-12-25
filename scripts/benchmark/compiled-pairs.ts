@@ -1,6 +1,7 @@
 // Linux only. Compares compiled executables in alternating order and prints one JSON line per run.
-// Usage: bun scripts/benchmark/compiled-pairs.ts <startup|scheduler> --rounds=24 --template=out/kuma.db label=/path/to/binary ...
+// Usage: bun scripts/benchmark/compiled-pairs.ts <startup|scheduler|http> --rounds=24 --template=out/kuma.db label=/path/to/binary ...
 // Pass the baseline a second time under another label as a control: its difference from the baseline is the noise.
+// http sends pushes and requests for the page and a Brotli file. With 6 rounds and three labels it takes about 4 minutes.
 // Every executable is first copied into the same directory in the same way. RSS counts mapped pages of the file, and
 // how many the kernel maps depends on how the file entered the page cache: the same bytes can differ by 20 MiB.
 import { Database } from "bun:sqlite";
@@ -14,6 +15,10 @@ const MONITORS = 50;
 const INTERVAL_SECONDS = 1;
 const SCHEDULER_WARMUP_SECONDS = 45;
 const SCHEDULER_WINDOW_SECONDS = 30;
+const HTTP_WARMUP_SECONDS = 1;
+const HTTP_WINDOW_SECONDS = 2;
+const HTTP_CONNECTIONS = 8;
+const PUSH_TOKEN = "benchmark";
 
 type Metrics = Record<string, number>;
 
@@ -25,8 +30,8 @@ const { positionals, values } = parseArgs({
     },
 });
 const [mode, ...variantArguments] = positionals;
-if (mode !== "startup" && mode !== "scheduler") {
-    throw new Error("The first argument must be startup or scheduler.");
+if (mode !== "startup" && mode !== "scheduler" && mode !== "http") {
+    throw new Error("The first argument must be startup, scheduler or http.");
 }
 const variants = variantArguments.map((argument) => {
     const separator = argument.indexOf("=");
@@ -87,6 +92,15 @@ function prepareDatabase(file: string, targetUrl: string) {
         }
         insert.finalize();
     }
+    if (mode === "http") {
+        db.run("INSERT INTO user (id, username, active) VALUES (1, 'benchmark', 1)");
+        db.run(
+            `INSERT INTO monitor (id, name, user_id, active, interval, type, push_token,
+                kafka_producer_brokers, kafka_producer_sasl_options, rabbitmq_nodes)
+             VALUES (1, 'benchmark', 1, 1, 3600, 'push', ?, '[]', '{}', '[]')`,
+            [PUSH_TOKEN]
+        );
+    }
     db.close();
 }
 
@@ -138,6 +152,48 @@ async function measureScheduler(pid: number, arrivals: Map<string, Array<number>
     };
 }
 
+/** Each connection sends its next request when it has the last answer. */
+async function sendFor(seconds: number, url: string) {
+    const latencies: Array<number> = [];
+    const end = performance.now() + seconds * 1000;
+    const connection = async () => {
+        while (performance.now() < end) {
+            const start = performance.now();
+            const response = await fetch(url, { headers: { "Accept-Encoding": "br" }, decompress: false });
+            await response.arrayBuffer();
+            if (response.status !== 200) {
+                throw new Error(`${url} answered with status ${response.status}.`);
+            }
+            latencies.push(performance.now() - start);
+        }
+    };
+    await Promise.all(Array.from({ length: HTTP_CONNECTIONS }, connection));
+    return latencies.sort((a, b) => a - b);
+}
+
+async function measureHttp(pid: number, origin: string): Promise<Metrics> {
+    const page = await (await fetch(`${origin}/dashboard`)).text();
+    const script = /src="[^"]*(\/assets\/[^"]+\.js)"/.exec(page)?.[1];
+    if (script === undefined) {
+        throw new Error("The page names no script.");
+    }
+    const metrics: Metrics = {};
+    for (const [name, pathname] of [
+        ["push", `/api/push/${PUSH_TOKEN}?status=up&msg=OK&ping=1`],
+        ["page", "/dashboard"],
+        ["file", script],
+    ]) {
+        await sendFor(HTTP_WARMUP_SECONDS, origin + pathname);
+        const cpuBefore = cpuMs(pid);
+        const latencies = await sendFor(HTTP_WINDOW_SECONDS, origin + pathname);
+        metrics[`${name}PerSecond`] = latencies.length / HTTP_WINDOW_SECONDS;
+        metrics[`${name}CpuUs`] = ((cpuMs(pid) - cpuBefore) * 1000) / latencies.length;
+        metrics[`${name}MedianMs`] = percentile(latencies, 0.5);
+        metrics[`${name}P99Ms`] = percentile(latencies, 0.99);
+    }
+    return { ...metrics, ...memoryKiB(pid, "loaded") };
+}
+
 async function run(binary: string): Promise<Metrics> {
     const arrivals = new Map<string, Array<number>>();
     const target = Bun.serve({
@@ -164,8 +220,12 @@ async function run(binary: string): Promise<Metrics> {
     try {
         await waitUntilReady(`http://127.0.0.1:${port}/`, child);
         const readyMs = performance.now() - start;
-        const metrics =
-            mode === "startup" ? await measureStartup(child.pid) : await measureScheduler(child.pid, arrivals);
+        const measure = {
+            startup: () => measureStartup(child.pid),
+            scheduler: () => measureScheduler(child.pid, arrivals),
+            http: () => measureHttp(child.pid, `http://127.0.0.1:${port}`),
+        }[mode];
+        const metrics = await measure();
         return { bytes: statSync(binary).size, readyMs, ...metrics };
     } finally {
         child.kill("SIGKILL");
@@ -175,7 +235,7 @@ async function run(binary: string): Promise<Metrics> {
     }
 }
 
-// Round -1 warms the filesystem cache and is dropped by the summary. Startups run one at a time.
+// Round -1 warms the filesystem cache and is dropped by the summary. Startups and http runs go one at a time.
 // Scheduler runs share the same minute, so that load from other processes hits every variant alike.
 for (let round = -1; round < Number(values.rounds); round++) {
     const shift = (round + 1) % variants.length;
