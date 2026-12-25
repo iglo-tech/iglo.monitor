@@ -1,20 +1,18 @@
 import { join } from "node:path";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { isHttpUrl, parseHttpUrl } from "@/server/http-client";
 import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import jwt from "@/server/jwt";
-import { log } from "@/server/logger";
 import Monitor from "@/server/model/monitor";
-import { readMonitorID } from "@/server/monitor-id";
+import { MonitorID, SentID } from "@/server/monitor-id";
 import { checkDescendantIDs } from "@/server/monitor-tree";
 import { MonitorRepository } from "@/server/repositories/monitors";
-import { TagRepository } from "@/server/repositories/tags";
-import type { MonitorTagNotFound, TagInput } from "@/server/repositories/tags";
 import type { RepositoryRuntime } from "@/server/app-runtime";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
-import { checkLogin } from "@/server/socket-auth";
-import { legacyRequest, onRequest } from "@/server/socket-session";
+import { legacyRequest, NoArguments, onRequest, RequestRefused } from "@/server/socket-session";
 import { applyEdit, describeEdited } from "@/server/monitor-edit";
 import { decodeMonitorEdit, decodeNewMonitor, SentMonitor } from "@/server/monitor-fields";
 import type { MonitorEdit, NewMonitor } from "@/server/monitor-fields";
@@ -22,19 +20,10 @@ import { checkJsonSettings } from "@/server/monitor-json-settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { logModule } from "@/server/services/logging";
 import type { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
-import type { SqliteError } from "@/server/services/sqlite";
 import type { Settings } from "@/server/settings";
 import type { StoredModel } from "@/server/sqlite-model";
 import type { SQLiteStore } from "@/server/sqlite-store";
-
-type MonitorSocket = {
-    userID: number | null;
-    on(event: string, listener: (...args: never[]) => Promise<void>): void;
-};
-
-type MonitorError = Error & { msgi18n?: boolean; meta?: unknown };
-
-type MonitorAck = (result: Record<string, unknown>) => void;
+import TranslatableError from "@/server/translatable-error";
 
 const HTTP_URL_MONITOR_TYPES = new Set(["http", "keyword", "json-query"]);
 
@@ -57,14 +46,35 @@ function validateMonitorUrl(monitor: { type: string; url?: unknown; rabbitmqNode
     }
 }
 
-async function checkMonitorOwner(store: SQLiteStore, monitorID: number, userID: number | null) {
-    if (!(await store.getCell("SELECT 1 FROM monitor WHERE id = ? AND user_id = ?", [monitorID, userID]))) {
-        throw new Error("You do not own this monitor.");
+const decodeMonitorID = (sent: unknown) =>
+    Effect.mapError(
+        Schema.decodeUnknownEffect(MonitorID)(sent),
+        () => new RequestRefused({ message: "Invalid monitor ID." })
+    );
+
+/** SQLite converts text to the number in it. */
+const SentNumber = Schema.Union([Schema.Number, Schema.String]);
+
+/** The part of a monitor that can name a domain. */
+const DomainTarget = Schema.Struct({
+    type: Schema.optionalKey(Schema.Unknown),
+    url: Schema.optionalKey(Schema.Unknown),
+    hostname: Schema.optionalKey(Schema.Unknown),
+    grpcUrl: Schema.optionalKey(Schema.Unknown),
+});
+
+/** What the log says before and after a monitor is deleted. */
+function describeDeletion(isGroup: boolean, deleteChildren: boolean) {
+    if (!isGroup) {
+        return ["Delete Monitor", "Delete Monitor completed"] as const;
     }
+    return deleteChildren
+        ? (["Delete Group and Children", "Delete Monitor completed (group and children deleted)"] as const)
+        : (["Delete Group (unlink children)", "Delete Monitor completed (group deleted, children unlinked)"] as const);
 }
 
 export function monitorSocketHandler(
-    socket: MonitorSocket,
+    socket: Parameters<typeof onRequest>[1],
     store: SQLiteStore,
     runtime: RepositoryRuntime,
     server: IgloMonitorServer,
@@ -139,6 +149,41 @@ export function monitorSocketHandler(
         await refreshMonitors(userID, descendantIDs);
     }
 
+    async function readMonitor(userID: number, monitorID: typeof SentID.Type) {
+        const monitor = await store.findOne("monitor", " id = ? AND user_id = ? ", [monitorID, userID]);
+        if (monitor === null) {
+            return null;
+        }
+        const { id, active, name } = monitor;
+        return monitor.toJSON(await Monitor.preparePreloadData(store, [{ id, active, name }], server));
+    }
+
+    async function deleteMonitor(userID: number, monitorID: number, deleteChildren: boolean) {
+        // An edit that was sent before may still change the type, so only its turn can tell.
+        const children = await monitors.change(userID, monitorID, async ({ remove }) => {
+            const current = await store.findOne("monitor", " id = ? AND user_id = ? ", [monitorID, userID]);
+            if (current?.type === "group" && deleteChildren) {
+                await checkDescendantIDs(store, monitorID);
+                return (await Monitor.getChildren(monitorID, store)) as Array<{ id: number }>;
+            }
+            if (current?.type === "group") {
+                const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
+                await Monitor.unlinkAllChildren(store, monitorID);
+                await refreshMonitors(userID, descendantIDs);
+            }
+            await remove();
+            return null;
+        });
+        if (children !== null) {
+            for (const { id } of children) {
+                for (const removedID of await monitors.removeFromGroup(userID, monitorID, id)) {
+                    await server.sendDeletedMonitor(userID, removedID);
+                }
+            }
+            await monitors.remove(userID, monitorID);
+        }
+    }
+
     onRequest(
         runtime,
         socket,
@@ -162,7 +207,7 @@ export function monitorSocketHandler(
         { event: "editMonitor", args: Schema.Tuple([SentMonitor]), invalid: "Invalid monitor ID." },
         Effect.fnUntraced(
             function* (userID, [sent]) {
-                const monitorID = yield* legacyRequest(() => readMonitorID(sent.id));
+                const monitorID = yield* decodeMonitorID(sent.id);
                 const edit = yield* decodeMonitorEdit(sent);
                 yield* legacyRequest(() => editMonitor(userID, monitorID, edit));
                 return { msg: "Saved.", msgi18n: true, monitorID };
@@ -173,467 +218,168 @@ export function monitorSocketHandler(
         )
     );
 
-    socket.on("getMonitorList", async (callback: MonitorAck) => {
-        try {
-            checkLogin(socket);
-            await server.sendMonitorList(socket);
-            callback({
-                ok: true,
-            });
-        } catch (e) {
-            log.error("monitor", e);
-            callback({
-                ok: false,
-                msg: (e as MonitorError).message,
-            });
-        }
-    });
-
-    socket.on("getMonitor", async (monitorID: number, callback: MonitorAck) => {
-        try {
-            checkLogin(socket);
-
-            log.info("monitor", `Get Monitor: ${monitorID} User ID: ${socket.userID}`);
-
-            let monitor = (await store.findOne("monitor", " id = ? AND user_id = ? ", [
-                monitorID,
-                socket.userID,
-            ])) as StoredModel<Monitor> | null;
-            // The same answer for a monitor of another account, which the account must not learn about.
-            if (!monitor) {
-                callback({ ok: false, msg: "monitorNotFound", msgi18n: true });
-                return;
-            }
-            const monitorData = [{ id: monitor.id, active: monitor.active, name: monitor.name }];
-            const preloadData = await Monitor.preparePreloadData(store, monitorData, server);
-            callback({
-                ok: true,
-                monitor: monitor.toJSON(preloadData),
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: (e as MonitorError).message,
-            });
-        }
-    });
-
-    socket.on("getMonitorScreenshot", async (monitorID: number, callback: MonitorAck) => {
-        try {
-            checkLogin(socket);
-            const monitor = await store.findOne("monitor", " id = ? AND user_id = ? AND type = 'real-browser' ", [
-                monitorID,
-                socket.userID,
-            ]);
-            if (!monitor) {
-                callback({ ok: false });
-                return;
-            }
-            const filename = jwt.sign(monitor.id, server.jwtSecret) + ".png";
-            const screenshot = await Bun.file(join(screenshotDir, filename)).arrayBuffer();
-            callback({ ok: true, image: "data:image/png;base64," + Buffer.from(screenshot).toString("base64") });
-        } catch {
-            callback({ ok: false });
-        }
-    });
-
-    // partial { type, url, hostname, grpcUrl }
-    socket.on(
-        "checkDomain",
-        async (partial: { type: string; url?: string; hostname?: string; grpcUrl?: string }, callback: MonitorAck) => {
-            try {
-                checkLogin(socket);
-                const { default: DomainExpiry } = await import("@/server/domain-expiry");
-                const supportInfo = await DomainExpiry.checkSupport(partial, settings);
-                callback({
-                    ok: true,
-                    domain: supportInfo.domain,
-                    tld: supportInfo.tld,
-                });
-            } catch (e) {
-                callback({
-                    ok: false,
-                    msg: (e as MonitorError).message,
-                    msgi18n: !!(e as MonitorError).msgi18n,
-                    meta: (e as MonitorError).meta ?? {},
-                });
-            }
-        }
+    onRequest(
+        runtime,
+        socket,
+        { event: "getMonitorList", args: NoArguments },
+        Effect.fnUntraced(
+            function* (userID) {
+                yield* legacyRequest(() => server.sendMonitorList({ userID })).pipe(
+                    Effect.tapError(({ cause }) => Effect.logError(cause))
+                );
+                return {};
+            },
+            Effect.annotateLogs(logModule("monitor"))
+        )
     );
 
-    socket.on("getMonitorBeats", async (monitorID: number, period: number, callback: MonitorAck) => {
-        try {
-            checkLogin(socket);
+    onRequest(
+        runtime,
+        socket,
+        { event: "getMonitor", args: Schema.Tuple([SentID]) },
+        Effect.fnUntraced(
+            function* (userID, [monitorID]) {
+                yield* Effect.logInfo(`Get Monitor: ${monitorID} User ID: ${userID}`);
+                const monitor = yield* legacyRequest(async () => await readMonitor(userID, monitorID));
+                // The same answer for a monitor of another account, which the account must not learn about.
+                return monitor === null ? { ok: false, msg: "monitorNotFound", msgi18n: true } : { ok: true, monitor };
+            },
+            Effect.annotateLogs(logModule("monitor"))
+        )
+    );
 
-            log.info("monitor", `Get Monitor Beats: ${monitorID} User ID: ${socket.userID}`);
-
-            if (period == null) {
-                throw new Error("Invalid period.");
+    onRequest(
+        runtime,
+        socket,
+        { event: "getMonitorScreenshot", args: Schema.Tuple([SentID]), refusal: () => ({ ok: false }) },
+        Effect.fnUntraced(function* (userID, [monitorID]) {
+            const type = yield* MonitorRepository.use((repository) => repository.findType(monitorID, userID));
+            if (Option.getOrNull(type) !== "real-browser") {
+                return { ok: false };
             }
-
-            const list = await heartbeatData.recentForOwner(socket.userID, monitorID, period);
-
-            callback({
-                ok: true,
-                data: list,
+            const screenshot = yield* legacyRequest(() => {
+                const filename = `${jwt.sign(Number(monitorID), server.jwtSecret)}.png`;
+                return Bun.file(join(screenshotDir, filename)).bytes();
             });
-        } catch (e) {
-            callback({
+            return { ok: true, image: `data:image/png;base64,${screenshot.toBase64()}` };
+        })
+    );
+
+    onRequest(
+        runtime,
+        socket,
+        {
+            event: "checkDomain",
+            args: Schema.Tuple([DomainTarget]),
+            refusal: ({ message, cause }) => ({
                 ok: false,
-                msg: (e as MonitorError).message,
-            });
-        }
-    });
+                msg: message,
+                msgi18n: cause instanceof TranslatableError,
+                meta: cause instanceof TranslatableError ? cause.meta : {},
+            }),
+        },
+        Effect.fnUntraced(function* (_userID, [{ type, ...target }]) {
+            const { default: DomainExpiry } = yield* legacyRequest(() => import("@/server/domain-expiry"));
+            const monitor = { ...target, type: typeof type === "string" ? type : "" };
+            const { domain, tld } = yield* legacyRequest(() => DomainExpiry.checkSupport(monitor, settings));
+            return { domain, tld };
+        })
+    );
 
-    // Start or Resume the monitor
-    socket.on("resumeMonitor", async (sentID: unknown, callback: MonitorAck) => {
-        try {
-            checkLogin(socket);
-            const { userID } = socket;
-            const monitorID = readMonitorID(sentID);
-            await monitors.start(userID, monitorID, () => server.sendUpdateMonitorIntoList({ userID }, monitorID));
-            await refreshMonitors(userID, await Monitor.getAllChildrenIDs(monitorID, store));
+    onRequest(
+        runtime,
+        socket,
+        { event: "getMonitorBeats", args: Schema.Tuple([SentID, Schema.NullOr(SentNumber)]) },
+        Effect.fnUntraced(
+            function* (userID, [monitorID, period]) {
+                yield* Effect.logInfo(`Get Monitor Beats: ${monitorID} User ID: ${userID}`);
+                if (period === null) {
+                    return yield* new RequestRefused({ message: "Invalid period." });
+                }
+                return { data: yield* legacyRequest(() => heartbeatData.recentForOwner(userID, monitorID, period)) };
+            },
+            Effect.annotateLogs(logModule("monitor"))
+        )
+    );
 
-            callback({
-                ok: true,
-                msg: "successResumed",
-                msgi18n: true,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: (e as MonitorError).message,
-            });
-        }
-    });
+    const changeActive = (method: "start" | "pause", msg: string) =>
+        Effect.fnUntraced(function* (userID: number, [monitorID]: readonly [number]) {
+            const announce = () => server.sendUpdateMonitorIntoList({ userID }, monitorID);
+            yield* legacyRequest(() => monitors[method](userID, monitorID, announce));
+            yield* legacyRequest(async () =>
+                refreshMonitors(userID, await Monitor.getAllChildrenIDs(monitorID, store))
+            );
+            return { msg, msgi18n: true };
+        });
 
-    socket.on("pauseMonitor", async (sentID: unknown, callback: MonitorAck) => {
-        try {
-            checkLogin(socket);
-            const { userID } = socket;
-            const monitorID = readMonitorID(sentID);
-            await monitors.pause(userID, monitorID, () => server.sendUpdateMonitorIntoList({ userID }, monitorID));
-            await refreshMonitors(userID, await Monitor.getAllChildrenIDs(monitorID, store));
+    onRequest(
+        runtime,
+        socket,
+        { event: "resumeMonitor", args: Schema.Tuple([MonitorID]), invalid: "Invalid monitor ID." },
+        changeActive("start", "successResumed")
+    );
 
-            callback({
-                ok: true,
-                msg: "successPaused",
-                msgi18n: true,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: (e as MonitorError).message,
-            });
-        }
-    });
+    onRequest(
+        runtime,
+        socket,
+        { event: "pauseMonitor", args: Schema.Tuple([MonitorID]), invalid: "Invalid monitor ID." },
+        changeActive("pause", "successPaused")
+    );
 
-    socket.on("deleteMonitor", async (sentID: unknown, deleteChildren: boolean | MonitorAck, callback: MonitorAck) => {
-        try {
-            // Backward compatibility: if deleteChildren is omitted, the second parameter is the callback
-            if (typeof deleteChildren === "function") {
-                callback = deleteChildren;
-                deleteChildren = false;
-            }
-
-            checkLogin(socket);
-            const { userID } = socket;
-            const monitorID = readMonitorID(sentID);
-
-            const startTime = Date.now();
-
-            // Check if this is a group monitor
-            const monitor = await store.findOne("monitor", " id = ? AND user_id = ? ", [monitorID, userID]);
-            if (!monitor) {
+    onRequest(
+        runtime,
+        socket,
+        {
+            event: "deleteMonitor",
+            args: Schema.Tuple([MonitorID, Schema.optionalKey(Schema.Unknown)]),
+            invalid: "Invalid monitor ID.",
+            isLastOptional: true,
+            afterReply: (userID, [monitorID]) => legacyRequest(() => server.sendDeletedMonitor(userID, monitorID)),
+        },
+        Effect.fnUntraced(function* (userID, [monitorID, sentChoice]) {
+            const deleteChildren = Boolean(sentChoice);
+            const type = yield* MonitorRepository.use((repository) => repository.findType(monitorID, userID));
+            if (Option.isNone(type)) {
                 // The client that asked may still show it.
-                await server.sendDeleteMonitorFromList({ userID }, monitorID);
-                throw new Error("You do not own this monitor.");
+                yield* legacyRequest(() => server.sendDeleteMonitorFromList({ userID }, monitorID));
+                return yield* new RequestRefused({ message: "You do not own this monitor." });
             }
 
-            // Log with context about deletion type
-            if (monitor.type === "group") {
-                if (deleteChildren) {
-                    log.info("manage", `Delete Group and Children: ${monitorID} User ID: ${userID}`);
-                } else {
-                    log.info("manage", `Delete Group (unlink children): ${monitorID} User ID: ${userID}`);
-                }
-            } else {
-                log.info("manage", `Delete Monitor: ${monitorID} User ID: ${userID}`);
-            }
-
-            // An edit that was sent before may still change the type, so only its turn can tell.
-            const children = await monitors.change(userID, monitorID, async ({ remove }) => {
-                const current = await store.findOne("monitor", " id = ? AND user_id = ? ", [monitorID, userID]);
-                if (current?.type === "group" && deleteChildren) {
-                    await checkDescendantIDs(store, monitorID);
-                    return (await Monitor.getChildren(monitorID, store)) as Array<{ id: number }>;
-                }
-                if (current?.type === "group") {
-                    const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
-                    await Monitor.unlinkAllChildren(store, monitorID);
-                    await refreshMonitors(userID, descendantIDs);
-                }
-                await remove();
-                return null;
-            });
-            if (children !== null) {
-                for (const { id } of children) {
-                    for (const removedID of await monitors.removeFromGroup(userID, monitorID, id)) {
-                        await server.sendDeletedMonitor(userID, removedID);
-                    }
-                }
-                await monitors.remove(userID, monitorID);
-            }
-
-            const endTime = Date.now();
-
-            // Log completion with context about children handling
-            if (monitor.type === "group") {
-                if (deleteChildren) {
-                    log.info(
-                        "DB",
-                        `Delete Monitor completed (group and children deleted) in: ${endTime - startTime} ms`
-                    );
-                } else {
-                    log.info(
-                        "DB",
-                        `Delete Monitor completed (group deleted, children unlinked) in: ${endTime - startTime} ms`
-                    );
-                }
-            } else {
-                log.info("DB", `Delete Monitor completed in: ${endTime - startTime} ms`);
-            }
-
-            callback({
-                ok: true,
-                msg: "successDeleted",
-                msgi18n: true,
-            });
-            await server.sendDeletedMonitor(userID, monitorID);
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: (e as MonitorError).message,
-            });
-        }
-    });
-
-    socket.on("getTags", async (callback: MonitorAck) => {
-        try {
-            checkLogin(socket);
-
-            const tags = await runtime.runPromise(TagRepository.use(({ list }) => list));
-
-            callback({
-                ok: true,
-                tags,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: (e as MonitorError).message,
-            });
-        }
-    });
-
-    socket.on("addTag", async (input: TagInput, callback: MonitorAck) => {
-        try {
-            checkLogin(socket);
-
-            const tag = await runtime.runPromise(TagRepository.use((tags) => tags.add(input)));
-
-            callback({
-                ok: true,
-                tag,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: (e as MonitorError).message,
-            });
-        }
-    });
-
-    socket.on("editTag", async (input: TagInput & { id?: number }, callback: MonitorAck) => {
-        try {
-            checkLogin(socket);
-
-            const tag = await runtime.runPromise(
-                TagRepository.use((tags) => tags.change(input.id, input)).pipe(
-                    Effect.catchTag("TagNotFound", () => Effect.succeed(null))
-                )
+            const [action, result] = describeDeletion(type.value === "group", deleteChildren);
+            yield* Effect.annotateLogs(
+                Effect.logInfo(`${action}: ${monitorID} User ID: ${userID}`),
+                logModule("manage")
             );
-            if (tag === null) {
-                callback({
-                    ok: false,
-                    msg: "tagNotFound",
-                    msgi18n: true,
-                });
-                return;
-            }
-
-            callback({
-                ok: true,
-                msg: "Saved.",
-                msgi18n: true,
-                tag,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: (e as MonitorError).message,
-            });
-        }
-    });
-
-    socket.on("deleteTag", async (tagID: number, callback: MonitorAck) => {
-        try {
-            checkLogin(socket);
-
-            const deleted = await runtime.runPromise(
-                TagRepository.use((tags) => tags.delete(tagID)).pipe(
-                    Effect.as(true),
-                    Effect.catchTag("TagNotFound", () => Effect.succeed(false))
-                )
+            const [duration] = yield* Effect.timed(
+                legacyRequest(() => deleteMonitor(userID, monitorID, deleteChildren))
             );
-            if (!deleted) {
-                callback({
-                    ok: false,
-                    msg: "tagNotFound",
-                    msgi18n: true,
-                });
-                return;
-            }
+            yield* Effect.annotateLogs(
+                Effect.logInfo(`${result} in: ${Math.round(Duration.toMillis(duration))} ms`),
+                logModule("DB")
+            );
+            return { msg: "successDeleted", msgi18n: true };
+        })
+    );
 
-            callback({
-                ok: true,
-                msg: "successDeleted",
-                msgi18n: true,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: (e as MonitorError).message,
-            });
-        }
-    });
-
-    socket.on("addMonitorTag", async (tagID: number, monitorID: number, value: string, callback: MonitorAck) => {
-        try {
-            checkLogin(socket);
-            const { userID } = socket;
-            await checkMonitorOwner(store, monitorID, userID);
-
-            await runtime.runPromise(TagRepository.use((tags) => tags.addToMonitor({ tagID, monitorID, value })));
-
-            await server.sendUpdateMonitorIntoList({ userID }, monitorID);
-
-            callback({
-                ok: true,
-                msg: "successAdded",
-                msgi18n: true,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: (e as MonitorError).message,
-            });
-        }
-    });
-
-    /** Changes a tag of a monitor and sends the monitor, also after a refusal: the client still shows the tag. */
-    async function changeTagUse(
-        userID: number | null,
-        monitorID: number,
-        change: (tags: TagRepository["Service"]) => Effect.Effect<void, MonitorTagNotFound | SqliteError>
-    ) {
-        const send = Effect.promise(() => server.sendUpdateMonitorIntoList({ userID }, monitorID));
-        await runtime.runPromise(
-            TagRepository.use(change).pipe(
-                Effect.tapErrorTag("MonitorTagNotFound", () => send),
-                Effect.andThen(send)
+    onRequest(
+        runtime,
+        socket,
+        { event: "monitorImportantHeartbeatListCount", args: Schema.Tuple([SentID]) },
+        (userID, [monitorID]) =>
+            Effect.map(
+                legacyRequest(() => heartbeatData.importantCount(userID, monitorID)),
+                (count) => ({ count })
             )
-        );
-    }
+    );
 
-    socket.on("editMonitorTag", async (tagID: number, monitorID: number, value: string, callback: MonitorAck) => {
-        try {
-            checkLogin(socket);
-            const { userID } = socket;
-            await checkMonitorOwner(store, monitorID, userID);
-
-            await changeTagUse(userID, monitorID, (tags) => tags.changeOnMonitor({ tagID, monitorID, value }));
-
-            callback({
-                ok: true,
-                msg: "successEdited",
-                msgi18n: true,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: (e as MonitorError).message,
-            });
-        }
-    });
-
-    socket.on("deleteMonitorTag", async (tagID: number, monitorID: number, value: string, callback: MonitorAck) => {
-        try {
-            checkLogin(socket);
-            const { userID } = socket;
-            await checkMonitorOwner(store, monitorID, userID);
-
-            await changeTagUse(userID, monitorID, (tags) => tags.deleteFromMonitor({ tagID, monitorID, value }));
-
-            callback({
-                ok: true,
-                msg: "successDeleted",
-                msgi18n: true,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: (e as MonitorError).message,
-            });
-        }
-    });
-
-    socket.on("monitorImportantHeartbeatListCount", async (monitorID: number, callback: MonitorAck) => {
-        try {
-            checkLogin(socket);
-
-            const count = await heartbeatData.importantCount(socket.userID, monitorID);
-
-            callback({
-                ok: true,
-                count: count,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: (e as MonitorError).message,
-            });
-        }
-    });
-
-    socket.on(
-        "monitorImportantHeartbeatListPaged",
-        async (monitorID: number, offset: number, count: number, callback: MonitorAck) => {
-            try {
-                checkLogin(socket);
-
-                const list = await heartbeatData.importantPage(socket.userID, monitorID, offset, count);
-
-                callback({
-                    ok: true,
-                    data: list,
-                });
-            } catch (e) {
-                callback({
-                    ok: false,
-                    msg: (e as MonitorError).message,
-                });
-            }
-        }
+    onRequest(
+        runtime,
+        socket,
+        { event: "monitorImportantHeartbeatListPaged", args: Schema.Tuple([SentID, SentNumber, SentNumber]) },
+        (userID, [monitorID, offset, count]) =>
+            Effect.map(
+                legacyRequest(() => heartbeatData.importantPage(userID, monitorID, offset, count)),
+                (data) => ({ data })
+            )
     );
 }
