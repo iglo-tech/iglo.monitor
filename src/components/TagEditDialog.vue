@@ -62,7 +62,13 @@
                                     </vue-multiselect>
                                 </div>
                                 <div class="col-4 ps-1">
-                                    <input id="tag-color-hex" v-model="tag.color" type="text" class="form-control" />
+                                    <input
+                                        id="tag-color-hex"
+                                        :aria-label="`${$t('color')} (hex)`"
+                                        v-model="tag.color"
+                                        type="text"
+                                        class="form-control"
+                                    />
                                 </div>
                             </div>
                         </div>

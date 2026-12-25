@@ -41,7 +41,8 @@ test("a click on a label of the general settings goes to its own field", async (
     }
 });
 
-test("no settings page uses an ID twice", async ({ page }) => {
+test("each label of the settings pages has its own field, and no ID is used twice", async ({ page }) => {
+    const problems: Array<string> = [];
     for (const name of pages) {
         await page.goto(`./settings/${name}`);
         await expect(page.locator(".settings-content .mx-3 > *").first()).toBeVisible();
@@ -49,25 +50,43 @@ test("no settings page uses an ID twice", async ({ page }) => {
             // These fields appear once the settings have arrived.
             await expect(page.getByRole("button", { name: "Update Password" })).toBeVisible();
         }
-        const repeated = await page.evaluate(() => {
-            const ids = Array.from(document.querySelectorAll("[id]"), ({ id }) => id);
-            return ids.filter((id, index) => ids.indexOf(id) !== index);
-        });
-        expect(repeated, name).toEqual([]);
+        problems.push(
+            ...(await findProblems(page.locator(".settings-content"), false)).map((problem) => `${name}, ${problem}`)
+        );
     }
+    expect(problems).toEqual([]);
 });
 
-/** Labels without a field and IDs used twice, with each choice of the form and each switch turned on. */
-function findProblems(dialog: Locator) {
-    return dialog.evaluate(async (root) => {
+/**
+ * Labels without a field of their own, fields and groups without a name, and IDs used twice.
+ * @param isDialog Also looks at each choice of the form and at each switch turned on
+ */
+function findProblems(content: Locator, isDialog: boolean) {
+    return content.evaluate(async (root, isExplored) => {
         const problems = new Set<string>();
         const check = async (state: string) => {
             await new Promise((resolve) => {
                 requestAnimationFrame(() => requestAnimationFrame(resolve));
             });
+            const controls = new Set<Element>();
             for (const label of root.querySelectorAll("label")) {
+                const text = label.textContent.trim();
                 if (!label.control) {
-                    problems.add(`${state}: the label "${label.textContent.trim()}" has no field`);
+                    problems.add(`${state}: the label "${text}" has no field`);
+                } else if (controls.has(label.control)) {
+                    problems.add(`${state}: the field of the label "${text}" has another label`);
+                } else {
+                    controls.add(label.control);
+                }
+            }
+            for (const field of root.querySelectorAll<HTMLInputElement>("input, select, textarea")) {
+                if (field.labels?.length === 0 && !field.ariaLabel && !field.placeholder) {
+                    problems.add(`${state}: the field "${field.id}" has no name`);
+                }
+            }
+            for (const group of root.querySelectorAll("[role=group], [role=radiogroup]")) {
+                if (!document.getElementById(group.getAttribute("aria-labelledby") ?? "")) {
+                    problems.add(`${state}: a group has no heading`);
                 }
             }
             const ids = Array.from(document.querySelectorAll("[id]"), ({ id }) => id);
@@ -82,6 +101,9 @@ function findProblems(dialog: Locator) {
             }
         };
         await check("as opened");
+        if (!isExplored) {
+            return Array.from(problems);
+        }
         await switchOn();
         const selects = Array.from(root.querySelectorAll("select")).filter(({ id }) => id !== "notification-type");
         for (const select of selects) {
@@ -93,7 +115,7 @@ function findProblems(dialog: Locator) {
             }
         }
         return Array.from(problems);
-    });
+    }, isDialog);
 }
 
 for (const [name, button] of [
@@ -109,7 +131,7 @@ for (const [name, button] of [
         await page.getByRole("button", { name: button }).click();
         const dialog = page.locator(".modal.show");
         await expect(dialog).toBeVisible();
-        expect(await findProblems(dialog)).toEqual([]);
+        expect(await findProblems(dialog, true)).toEqual([]);
     });
 }
 
@@ -136,7 +158,7 @@ test("each label of the notification dialog has its own field, for every type", 
         await type.selectOption(value);
         await expect(form.and(dialog.locator("[data-previous], :has(.spinner-border)"))).toHaveCount(0);
         await expect(form.first()).toBeVisible();
-        problems.push(...(await findProblems(dialog)).map((problem) => `${value}, ${problem}`));
+        problems.push(...(await findProblems(dialog, true)).map((problem) => `${value}, ${problem}`));
     }
     expect(problems).toEqual([]);
 });

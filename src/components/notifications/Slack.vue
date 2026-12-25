@@ -21,8 +21,8 @@
         <label for="slack-channel" class="form-label">{{ $t("Channel Name") }}</label>
         <input id="slack-channel" v-model="$parent.notification.slackchannel" type="text" class="form-control" />
 
-        <div class="form-label">{{ $t("Message format") }}</div>
-        <div class="form-check form-switch">
+        <div id="slack-message-format-heading" class="form-label">{{ $t("Message format") }}</div>
+        <div class="form-check form-switch" role="group" aria-labelledby="slack-message-format-heading">
             <input
                 id="slack-text-message"
                 v-model="$parent.notification.slackrichmessage"

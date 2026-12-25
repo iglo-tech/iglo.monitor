@@ -100,10 +100,10 @@
             </div>
 
             <!-- DNS Cache (nscd) -->
-            <div v-if="appStore.info.isContainer" class="mb-4">
-                <label class="form-label">
+            <div v-if="appStore.info.isContainer" class="mb-4" role="radiogroup" aria-labelledby="nscd-heading">
+                <div id="nscd-heading" class="form-label">
                     {{ $t("enableNSCD") }}
-                </label>
+                </div>
 
                 <div class="form-check">
                     <input
