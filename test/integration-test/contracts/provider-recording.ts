@@ -46,14 +46,7 @@ export function stable(text: string, since: number) {
             isElapsed(seconds) ? `${name}<duration>` : match
         )
         .replaceAll(/\b\d{13}\b/g, (match) => (isCurrent(Number(match)) ? "<milliseconds>" : match))
-        .replaceAll(/\b\d{10}\b/g, (match) => {
-            const time = Number(match) * 1000;
-            const hours = Math.round((time - now) / HOUR);
-            if (!isCurrent(time - hours * HOUR)) {
-                return match;
-            }
-            return hours === 0 ? "<seconds>" : `<seconds, ${hours} h off>`;
-        })
+        .replaceAll(/\b\d{10}\b/g, (match) => (isCurrent(Number(match) * 1000) ? "<seconds>" : match))
         .replaceAll(/\b20\d{6}\b/g, (match) =>
             [since, now].some((time) => match === new Date(time).toISOString().slice(0, 10).replaceAll("-", ""))
                 ? "<UTC date>"

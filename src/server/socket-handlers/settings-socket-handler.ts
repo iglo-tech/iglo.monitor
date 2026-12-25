@@ -12,7 +12,7 @@ import { errorMessage } from "@/server/services/error-message";
 import type { StoredValue } from "@/server/services/settings-store";
 import { checkLogin, checkSameLogin } from "@/server/socket-auth";
 import type { SessionRuntime } from "@/server/socket-session";
-import { getWebpushVapidPublicKey } from "@/server/webpush-vapid";
+import { VapidKeys } from "@/server/notifications/vapid-keys";
 import TranslatableError from "@/server/translatable-error";
 
 import type { RepositoryRuntime } from "@/server/app-runtime";
@@ -36,7 +36,7 @@ type SettingsAck = (result: Record<string, unknown>) => void;
 
 export function settingsSocketHandler(
     socket: SettingsSocket,
-    runtime: RepositoryRuntime & SessionRuntime<AccountRepository | AuthLimits>,
+    runtime: RepositoryRuntime & SessionRuntime<AccountRepository | AuthLimits | VapidKeys>,
     server: IgloMonitorServer,
     io: BunRealtimeAdapter,
     settings: Settings,
@@ -325,7 +325,7 @@ export function settingsSocketHandler(
     socket.on("getWebpushVapidPublicKey", async (callback: SettingsAck) => {
         try {
             checkLogin(socket);
-            const publicVapidKey = await getWebpushVapidPublicKey(settings);
+            const publicVapidKey = await runtime.runPromise(VapidKeys.use((keys) => keys.publicKey));
 
             callback({
                 ok: true,

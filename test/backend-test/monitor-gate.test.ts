@@ -1,9 +1,8 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import dayjs from "dayjs";
 import timezone from "dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import fs from "node:fs";
 import os from "node:os";
@@ -14,13 +13,15 @@ import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
-import { makeHeartbeatData } from "@/../test/heartbeats";
+import { heartbeatRuntimeOf, makeHeartbeatData } from "@/../test/heartbeats";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
 import type { LoadedMonitor } from "@/server/services/monitor-runner";
 import { dataPathsIn } from "@/server/services/data-directory";
 import { makeRunner } from "@/../test/monitor-checks";
 import { makeSettings } from "@/../test/settings";
+import { Heartbeats } from "@/server/services/heartbeats";
+import { toSqliteError } from "@/server/services/sqlite";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
@@ -99,8 +100,7 @@ async function startUntilGate(id: number) {
 async function clearStatistics(startAgain = startUntilGate) {
     const events = new Map<string, (...args: Array<unknown>) => Promise<void>>();
     const socket = { userID: 1, on: events.set.bind(events) };
-    const runtime = ManagedRuntime.make(Layer.empty);
-    clearSocketHandler(socket, runtime, data, new BunRealtimeAdapter(), {
+    clearSocketHandler(socket, heartbeatRuntimeOf(data), new BunRealtimeAdapter(), {
         suspend: async (isSelected = () => true) => {
             const selected = monitors.filter(isSelected);
             await Promise.all(selected.map((monitor) => runner.stop(monitor)));
@@ -111,7 +111,6 @@ async function clearStatistics(startAgain = startUntilGate) {
     });
     const { promise: replied, resolve } = Promise.withResolvers<unknown>();
     await events.get("clearStatistics")?.(resolve);
-    await runtime.dispose();
     return replied;
 }
 
@@ -135,7 +134,8 @@ test.each([
     "a clear that %s ends although finished checks wait, and every monitor goes on",
     async (_name, expected) => {
         if (!expected.ok) {
-            data.clearAll = () => Promise.reject(new Error("clear failed"));
+            const services = await heartbeatRuntimeOf(data).runPromise(Heartbeats);
+            spyOn(services, "clearAll").mockReturnValue(Effect.fail(toSqliteError(new Error("clear failed"))));
         }
         await addMonitor(1, 1);
         await addMonitor(2, 1);

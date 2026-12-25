@@ -1279,7 +1279,6 @@
     "halopsa_username_desc": "Gebruikersnaam voor authenticatie bij Halo PSA webhook",
     "halopsa_password_desc": "Wachtwoord voor authenticatie bij Halo PSA webhook",
     "screenshot of the website": "Screenshot van de website",
-    "Basic checkbox toggle button group": "Basis selectievakge zetten knopgroep",
     "Basic radio toggle button group": "Basis radioknoppen groep",
     "mtls-auth-server-cert-label": "Certificaat",
     "mtls-auth-server-cert-placeholder": "Certificaat body",

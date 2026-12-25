@@ -69,12 +69,15 @@ export function tagSocketHandler(
         runtime,
         socket,
         { event: "addMonitorTag", args: MonitorTagArguments },
-        Effect.fnUntraced(function* (userID, [tagID, monitorID, value]) {
-            yield* checkMonitorOwner(monitorID, userID);
-            yield* TagRepository.use((tags) => tags.addToMonitor({ tagID, monitorID, value }));
-            yield* sendMonitor(userID, monitorID);
-            return { msg: "successAdded", msgi18n: true };
-        })
+        Effect.fnUntraced(
+            function* (userID, [tagID, monitorID, value]) {
+                yield* checkMonitorOwner(monitorID, userID);
+                yield* TagRepository.use((tags) => tags.addToMonitor({ tagID, monitorID, value }));
+                yield* sendMonitor(userID, monitorID);
+                return { ok: true, msg: "successAdded", msgi18n: true };
+            },
+            Effect.catchTag("TagNotFound", () => tagNotFound)
+        )
     );
 
     const changeUse = (method: "changeOnMonitor" | "deleteFromMonitor", msg: string) =>

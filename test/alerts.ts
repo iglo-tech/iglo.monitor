@@ -2,7 +2,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { Notification } from "@/server/notification";
-import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import type { StoredNotification } from "@/server/notification-provider-registry";
 import { HeartbeatRepository } from "@/server/repositories/heartbeats";
 import { NotificationLinkRepository } from "@/server/repositories/notification-links";
@@ -11,12 +10,13 @@ import { AlertNotPrepared, MonitorAlerts } from "@/server/services/monitor-alert
 import type { StatusAlert } from "@/server/services/monitor-alerts";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SQLiteStore } from "@/server/sqlite-store";
+import { testRegistry } from "@/../test/notification-registry";
 
 const isObject = (settings: unknown): settings is StoredNotification =>
     typeof settings === "object" && settings !== null;
 
 /** The alerts of a server without its runtime. A test can replace `Notification.send`, or `send` of the result. */
-export function makeAlerts(store: SQLiteStore, registry = new NotificationProviderRegistry({ get: async () => null })) {
+export function makeAlerts(store: SQLiteStore, registry = testRegistry()) {
     const runtime = ManagedRuntime.make(
         MonitorAlerts.layerFromLegacy({
             deliver: async (settings, ...message) => {

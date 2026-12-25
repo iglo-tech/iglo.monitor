@@ -1,11 +1,11 @@
 <template>
     <div class="mb-3">
-        <label for="homeAssistantUrl" class="form-label">
+        <label for="home-assistant-url" class="form-label">
             {{ $t("Home Assistant URL") }}
             <span style="color: red"><sup>*</sup></span>
         </label>
         <input
-            id="homeAssistantUrl"
+            id="home-assistant-url"
             v-model="$parent.notification.homeAssistantUrl"
             type="url"
             class="form-control"
@@ -14,12 +14,12 @@
     </div>
 
     <div class="mb-3">
-        <label for="longLivedAccessToken" class="form-label">
+        <label for="home-assistant-access-token" class="form-label">
             {{ $t("Long-Lived Access Token") }}
             <span style="color: red"><sup>*</sup></span>
         </label>
         <input
-            id="longLivedAccessToken"
+            id="home-assistant-access-token"
             v-model="$parent.notification.longLivedAccessToken"
             type="text"
             class="form-control"
@@ -38,9 +38,9 @@
     </div>
 
     <div class="mb-3">
-        <label for="notificationService" class="form-label">{{ $t("Notification Action") }}</label>
+        <label for="home-assistant-notification-service" class="form-label">{{ $t("Notification Action") }}</label>
         <input
-            id="notificationService"
+            id="home-assistant-notification-service"
             v-model="$parent.notification.notificationService"
             type="text"
             :placeholder="$t('default: notify all devices')"

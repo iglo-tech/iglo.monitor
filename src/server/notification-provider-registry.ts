@@ -3,13 +3,10 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { DeliveryError, describeDeliveryError } from "@/server/notification-error";
 import { STOPPED } from "@/server/notifications/delivery-failed";
-import type { DeliveryFailed } from "@/server/notifications/delivery-failed";
-import type { HeartbeatDetails, MonitorDetails } from "@/server/notifications/message";
+import type { HeartbeatDetails, Message, MonitorDetails } from "@/server/notifications/message";
 import { Notifications } from "@/server/notifications/notifications";
 import type { Provider } from "@/server/notifications/provider";
-import type { StoredValue } from "@/server/services/settings-store";
 
-type Settings = { get(key: string): Promise<StoredValue> };
 /** The settings of a notification. Each provider reads its own. */
 export interface StoredNotification {
     readonly type?: unknown;
@@ -21,25 +18,17 @@ type Send = (
     message: string,
     monitor?: MonitorDetails | null,
     heartbeat?: HeartbeatDetails | null
-    // oxlint-disable-next-line quality/no-unknown-returns -- An old provider can return the reply of its service, until #117 has rewritten it.
-) => Promise<unknown>;
-/** A provider that is not rewritten yet. */
-type LegacyProvider = new (
-    settings: Settings,
-    interruption?: AbortSignal,
-    runtime?: Runtime
-) => { readonly name: string; readonly send: Send };
-type Loader = () => Promise<{ readonly default: LegacyProvider | Provider }>;
+) => Promise<string>;
+type Loader = () => Promise<{ readonly default: Provider }>;
 type LoadedProvider = { readonly name: string; readonly send: Send };
 /** The part of the runtime of the server that sends a message. */
 type Runtime = {
-    runPromise<A, E>(effect: Effect.Effect<A, E>): Promise<A>;
     runPromiseExit<A, E>(effect: Effect.Effect<A, E, Notifications>): Promise<Exit.Exit<A, E>>;
 };
 
 // IMPORTANT: every provider must use a static import() path.
 // Template-string dynamic imports cannot be resolved by bun build --compile,
-// and fail at runtime with: Cannot find module './notification-providers/....ts' from '/$bunfs/root/server.js'.
+// and fail at runtime with: Cannot find module './notifications/providers/....ts' from '/$bunfs/root/server.js'.
 const providerLoaders = {
     apprise: () => import("@/server/notifications/providers/apprise"),
     webhook: () => import("@/server/notifications/providers/webhook"),
@@ -57,22 +46,22 @@ const providerLoaders = {
     HomeAssistant: () => import("@/server/notifications/providers/home-assistant"),
     Keep: () => import("@/server/notifications/providers/keep"),
     Kook: () => import("@/server/notifications/providers/kook"),
-    line: () => import("@/server/notification-providers/line"),
+    line: () => import("@/server/notifications/providers/line"),
     matrix: () => import("@/server/notifications/providers/matrix"),
-    mattermost: () => import("@/server/notification-providers/mattermost"),
+    mattermost: () => import("@/server/notifications/providers/mattermost"),
     nextcloudtalk: () => import("@/server/notifications/providers/nextcloudtalk"),
     nostr: () => import("@/server/notifications/providers/nostr"),
-    OneChat: () => import("@/server/notification-providers/onechat"),
+    OneChat: () => import("@/server/notifications/providers/onechat"),
     OneBot: () => import("@/server/notifications/providers/onebot"),
-    pumble: () => import("@/server/notification-providers/pumble"),
+    pumble: () => import("@/server/notifications/providers/pumble"),
     "rocket.chat": () => import("@/server/notifications/providers/rocket-chat"),
     signal: () => import("@/server/notifications/providers/signal"),
     slack: () => import("@/server/notifications/providers/slack"),
-    stackfield: () => import("@/server/notification-providers/stackfield"),
+    stackfield: () => import("@/server/notifications/providers/stackfield"),
     teams: () => import("@/server/notifications/providers/teams"),
-    telegram: () => import("@/server/notification-providers/telegram"),
+    telegram: () => import("@/server/notifications/providers/telegram"),
     threema: () => import("@/server/notifications/providers/threema"),
-    ZohoCliq: () => import("@/server/notification-providers/zoho-cliq"),
+    ZohoCliq: () => import("@/server/notifications/providers/zoho-cliq"),
     CallMeBot: () => import("@/server/notifications/providers/call-me-bot"),
     whapi: () => import("@/server/notifications/providers/whapi"),
     evolution: () => import("@/server/notifications/providers/evolution"),
@@ -116,22 +105,22 @@ const providerLoaders = {
     GoogleSheets: () => import("@/server/notifications/providers/google-sheets"),
     AliyunSMS: () => import("@/server/notifications/providers/aliyun-sms"),
     egosms: () => import("@/server/notifications/providers/egosms"),
-    DingDing: () => import("@/server/notification-providers/dingding"),
-    Feishu: () => import("@/server/notification-providers/feishu"),
+    DingDing: () => import("@/server/notifications/providers/dingding"),
+    Feishu: () => import("@/server/notifications/providers/feishu"),
     FlashDuty: () => import("@/server/notifications/providers/flashduty"),
     FreeMobile: () => import("@/server/notifications/providers/freemobile"),
     PushDeer: () => import("@/server/notifications/providers/pushdeer"),
     promosms: () => import("@/server/notifications/providers/promosms"),
     serwersms: () => import("@/server/notifications/providers/serwersms"),
     SMSManager: () => import("@/server/notifications/providers/smsmanager"),
-    WeCom: () => import("@/server/notification-providers/wecom"),
+    WeCom: () => import("@/server/notifications/providers/wecom"),
     ServerChan: () => import("@/server/notifications/providers/serverchan"),
     PushPlus: () => import("@/server/notifications/providers/pushplus"),
     SpugPush: () => import("@/server/notifications/providers/spugpush"),
     smsc: () => import("@/server/notifications/providers/smsc"),
     smsir: () => import("@/server/notifications/providers/smsir"),
     WPush: () => import("@/server/notifications/providers/wpush"),
-    YZJ: () => import("@/server/notification-providers/yzj"),
+    YZJ: () => import("@/server/notifications/providers/yzj"),
     SMSPlanet: () => import("@/server/notifications/providers/sms-planet"),
     VK: () => import("@/server/notifications/providers/vk"),
     VKTeams: () => import("@/server/notifications/providers/vkteams"),
@@ -145,9 +134,8 @@ class NotificationProviderRegistry {
     readonly #loading = new Map<string, Promise<LoadedProvider>>();
 
     constructor(
-        private readonly settings: Settings,
-        private readonly loaders: Record<string, Loader> = providerLoaders,
-        private readonly runtime?: Runtime
+        private readonly runtime: Runtime,
+        private readonly loaders: Record<string, Loader> = providerLoaders
     ) {}
 
     get(name: string): Promise<LoadedProvider | null> {
@@ -175,50 +163,22 @@ class NotificationProviderRegistry {
         return loading;
     }
 
-    #adapt(name: string, provider: LegacyProvider | Provider | undefined): LoadedProvider {
-        const loaded = typeof provider === "function" ? new provider(this.settings, undefined, this.runtime) : provider;
-        const loadedName = loaded && ("type" in loaded ? loaded.type : loaded.name);
-        if (loadedName !== name || typeof loaded?.send !== "function") {
+    #adapt(name: string, provider: Provider | undefined): LoadedProvider {
+        if (provider?.type !== name || typeof provider.send !== "function") {
             throw new Error(`Invalid notification provider factory for "${name}": expected name "${name}" and send()`);
-        }
-        if ("type" in loaded) {
-            return {
-                name,
-                send: (notification, text, monitor = null, heartbeat = null) =>
-                    this.#run((service) => service.send(loaded, notification, { text, monitor, heartbeat })),
-            };
-        }
-        if (typeof provider !== "function" || !this.runtime) {
-            return loaded;
         }
         return {
             name,
-            send: (...message) =>
-                this.#run((service) =>
-                    service.deliver(
-                        name,
-                        Effect.tryPromise((interruption) =>
-                            new provider(this.settings, interruption, this.runtime).send(...message)
-                        )
-                    )
-                ),
+            send: (notification, text, monitor = null, heartbeat = null) =>
+                this.#run(provider, notification, { text, monitor, heartbeat }),
         };
     }
 
-    async #run<A>(
-        delivery: (service: Notifications["Service"]) => Effect.Effect<A, DeliveryFailed | Cause.UnknownError>
-    ) {
-        if (!this.runtime) {
-            throw new Error("The notification provider registry has no runtime");
-        }
+    async #run(provider: Provider, notification: StoredNotification, message: Message) {
         const exit = await this.runtime.runPromiseExit(
-            Notifications.use(delivery).pipe(
-                Effect.mapError((error) =>
-                    error._tag === "DeliveryFailed"
-                        ? // Its text is ready for the owner.
-                          Object.assign(new DeliveryError(error.message), { stack: error.stack })
-                        : error.cause
-                )
+            Notifications.use((service) => service.send(provider, notification, message)).pipe(
+                // Its text is ready for the owner.
+                Effect.mapError((error) => Object.assign(new DeliveryError(error.message), { stack: error.stack }))
             )
         );
         if (Exit.isSuccess(exit)) {

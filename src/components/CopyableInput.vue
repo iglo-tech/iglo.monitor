@@ -14,7 +14,12 @@
         />
 
         <!-- A hidden textarea for copying text on non-https -->
-        <textarea ref="hiddenTextarea" style="position: fixed; left: -999999px; top: -999999px"></textarea>
+        <textarea
+            ref="hiddenTextarea"
+            aria-hidden="true"
+            tabindex="-1"
+            style="position: fixed; left: -999999px; top: -999999px"
+        ></textarea>
 
         <a class="btn btn-outline-primary" @click="copyToClipboard(model)">
             <app-icon :icon="icon" />

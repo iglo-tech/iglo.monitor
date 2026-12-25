@@ -31,50 +31,6 @@ async function sendNotificationList(runtime, io, socket) {
 }
 
 /**
- * Send Heartbeat History list to socket
- * @param {Socket} socket Socket.io instance
- * @param {number} monitorID ID of monitor to send heartbeat history
- * @param {boolean} toUser  True = send to all browsers with the same user id, False = send to the current browser only
- * @param {boolean} overwrite Overwrite client-side's heartbeat list
- * @returns {Promise<void>}
- */
-async function sendHeartbeatList(heartbeatData, io, socket, monitorID, toUser = false, overwrite = false) {
-    const { userID } = socket;
-    const result = (await heartbeatData.list(monitorID)).map((model) => model.toJSON());
-
-    if (toUser) {
-        io.to(userID).emit("heartbeatList", monitorID, result, overwrite);
-    } else if (socket.userID === userID) {
-        socket.emit("heartbeatList", monitorID, result, overwrite);
-    }
-}
-
-/**
- * Important Heart beat list (aka event list)
- * @param {Socket} socket Socket.io instance
- * @param {number} monitorID ID of monitor to send heartbeat history
- * @param {boolean} toUser  True = send to all browsers with the same user id, False = send to the current browser only
- * @param {boolean} overwrite Overwrite client-side's heartbeat list
- * @returns {Promise<void>}
- */
-async function sendImportantHeartbeatList(heartbeatData, io, socket, monitorID, toUser = false, overwrite = false) {
-    const { userID } = socket;
-    const timeLogger = new TimeLogger();
-
-    const list = await heartbeatData.importantPage(userID, monitorID, 0, 500);
-
-    timeLogger.print(`[Monitor: ${monitorID}] sendImportantHeartbeatList`);
-
-    const result = list.map((model) => model.toJSON());
-
-    if (toUser) {
-        io.to(userID).emit("importantHeartbeatList", monitorID, result, overwrite);
-    } else if (socket.userID === userID) {
-        socket.emit("importantHeartbeatList", monitorID, result, overwrite);
-    }
-}
-
-/**
  * Emit proxy list to client
  * @param {Socket} socket Socket.io socket instance
  * @returns {Promise<object[]>} The list
@@ -196,8 +152,6 @@ async function sendMonitorTypeList(monitorTypeList, io, socket) {
 
 export {
     sendNotificationList,
-    sendImportantHeartbeatList,
-    sendHeartbeatList,
     sendProxyList,
     sendAPIKeyList,
     sendInfo,

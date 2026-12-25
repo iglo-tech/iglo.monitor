@@ -302,6 +302,7 @@ test("tags are changed for all accounts, and their use by a monitor by value", a
         await failure(TagRepository.use((service) => service.delete(tagID))),
         await failure(TagRepository.use(({ change }) => change(tagID, tag))),
         await failure(TagRepository.use(({ change }) => change(undefined, tag))),
+        await failure(TagRepository.use(({ addToMonitor }) => addToMonitor({ tagID, monitorID: 1, value: "one" }))),
     ]) {
         expect(refused).toEqual(["TagNotFound", "tagNotFound"]);
     }
@@ -411,6 +412,15 @@ const tables: Array<Table> = [
         listedOdd: { name: new Uint8Array([0]), config: "not JSON", active: false, isDefault: false },
     },
 ];
+
+test("a remote browser is deleted also if its ID is too large for JavaScript", async () => {
+    const id = "9007199254740993";
+    await store.exec(
+        `INSERT INTO remote_browser (id, user_id, name, url) VALUES (${id}, ${owner}, 'large', 'ws://large')`
+    );
+    expect(await run(RemoteBrowserRepository.use((service) => service.delete(id, owner)))).toBe(id);
+    expect(await store.count("remote_browser")).toBe(0);
+});
 
 describe.each(tables)("the table $table", ({ table, add, change, list, odd, listedOdd }) => {
     test("keeps the columns of another program to itself, and their values survive a change", async () => {

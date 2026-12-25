@@ -4,7 +4,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
-import { findsRow, IdRow, storedTable } from "@/server/repositories/stored-table";
+import { findsRow, FoundRow, IdRow, storedTable } from "@/server/repositories/stored-table";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
 
@@ -174,12 +174,16 @@ export class MaintenanceRepository extends Context.Service<
                 delete: Effect.fn("MaintenanceRepository.delete")((id: number, userID: number | null) =>
                     changeOwn("DELETE FROM maintenance", id, userID)
                 ),
+                // Not `findsRow`, which takes the write lock.
                 ownsMonitor: Effect.fn("MaintenanceRepository.ownsMonitor")(
                     (monitorID: number, userID: number | null) =>
-                        findsRow(sqlite, "SELECT 1 AS found FROM monitor WHERE id = ? AND user_id = ?", [
-                            monitorID,
-                            userID,
-                        ])
+                        Effect.map(
+                            sqlite.getAll(FoundRow, "SELECT 1 AS found FROM monitor WHERE id = ? AND user_id = ?", [
+                                monitorID,
+                                userID,
+                            ]),
+                            (rows) => rows.length > 0
+                        )
                 ),
                 monitorsOf: Effect.fn("MaintenanceRepository.monitorsOf")((id: number) =>
                     sqlite.getAll(

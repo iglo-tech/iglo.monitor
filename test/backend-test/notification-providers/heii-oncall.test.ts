@@ -3,7 +3,7 @@ import { UP } from "@/constants";
 import { sendNotification } from "@/server/notification-provider-registry";
 import { testRegistry } from "@/../test/notification-registry";
 
-const registry = testRegistry("https://monitor.test");
+const registry = testRegistry({ primaryBaseURL: "https://monitor.test" });
 const bodies: Array<unknown> = [];
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The client always calls `fetch` with these arguments.
 const fetchMock = spyOn(globalThis, "fetch").mockImplementation(((_url: URL, { body }: RequestInit) => {

@@ -105,8 +105,13 @@
 
         <template v-else-if="field.type === 'headers'">
             <div class="form-check form-switch">
-                <input v-model="headersVisible[field.key]" class="form-check-input" type="checkbox" />
-                <label class="form-check-label">{{ $t(field.labelKey) }}</label>
+                <input
+                    :id="`${field.id}-switch`"
+                    v-model="headersVisible[field.key]"
+                    class="form-check-input"
+                    type="checkbox"
+                />
+                <label :for="`${field.id}-switch`" class="form-check-label">{{ $t(field.labelKey) }}</label>
             </div>
             <i18n-t
                 v-if="field.helpTextKey && headersVisible[field.key]"

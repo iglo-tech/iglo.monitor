@@ -122,7 +122,7 @@ function schema(
 
 function smtpVariantFields(): NotificationFormField[] {
     return [
-        textField("hostname", "smtpHost", "Hostname"),
+        textField("smtp-hostname", "smtpHost", "Hostname"),
         {
             id: "smtp-host-help",
             key: "_smtpHostHelp",
@@ -133,9 +133,9 @@ function smtpVariantFields(): NotificationFormField[] {
                 tag: "div",
             },
         },
-        numberField("port", "smtpPort", "Port", { min: 0, max: 65535, step: 1 }),
+        numberField("smtp-port", "smtpPort", "Port", { min: 0, max: 65535, step: 1 }),
         selectField(
-            "secure",
+            "smtp-secure",
             "smtpSecure",
             "Security",
             [
@@ -145,34 +145,34 @@ function smtpVariantFields(): NotificationFormField[] {
             { required: true }
         ),
         {
-            id: "ignore-tls-error",
+            id: "smtp-ignore-tls-error",
             key: "smtpIgnoreTLSError",
             type: "checkbox",
             labelKey: "Ignore TLS Error",
             defaultValue: false,
         },
         {
-            id: "ignore-starttls",
+            id: "smtp-ignore-starttls",
             key: "smtpIgnoreSTARTTLS",
             type: "checkbox",
             labelKey: "Disable STARTTLS",
             helpTextKey: "disableSTARTTLSDescription",
             visibleWhen: { field: "smtpSecure", equals: false },
         },
-        textField("username", "smtpUsername", "Username", { required: false }),
-        secretField("password", "smtpPassword", "Password", { required: false }),
-        textField("from-email", "smtpFrom", "From Email", {
+        textField("smtp-username", "smtpUsername", "Username", { required: false }),
+        secretField("smtp-password", "smtpPassword", "Password", { required: false }),
+        textField("smtp-from-email", "smtpFrom", "From Email", {
             placeholder: '"iglo.monitor" <alerts@example.com>',
         }),
-        textField("to-email", "smtpTo", "To Email", {
+        textField("smtp-to-email", "smtpTo", "To Email", {
             required: false,
             requiredUnlessRecipientGroup: true,
             placeholder: "ops@example.com, admin@example.com",
         }),
-        textField("to-cc", "smtpCC", "smtpCC", { required: false, requiredUnlessRecipientGroup: true }),
-        textField("to-bcc", "smtpBCC", "smtpBCC", { required: false, requiredUnlessRecipientGroup: true }),
+        textField("smtp-to-cc", "smtpCC", "smtpCC", { required: false, requiredUnlessRecipientGroup: true }),
+        textField("smtp-to-bcc", "smtpBCC", "smtpBCC", { required: false, requiredUnlessRecipientGroup: true }),
         {
-            id: "subject-email",
+            id: "smtp-subject-email",
             key: "customSubject",
             type: "template-input",
             labelKey: "emailCustomSubject",
@@ -180,7 +180,7 @@ function smtpVariantFields(): NotificationFormField[] {
             helpTextKey: "leave blank for default subject",
         },
         {
-            id: "body-email",
+            id: "smtp-body-email",
             key: "customBody",
             type: "template-textarea",
             labelKey: "emailCustomBody",
@@ -188,20 +188,20 @@ function smtpVariantFields(): NotificationFormField[] {
             helpTextKey: "leave blank for default body",
         },
         {
-            id: "use-html-body",
+            id: "smtp-use-html-body",
             key: "htmlBody",
             type: "checkbox",
             labelKey: "Use HTML for custom E-mail body",
             defaultValue: false,
         },
         {
-            id: "use-html-body-help",
+            id: "smtp-use-html-body-help",
             key: "_htmlBodyHelp",
             type: "help-i18n",
             helpTextKey: "emailHtmlBodyHelp",
         },
         {
-            id: "additional-headers",
+            id: "smtp-additional-headers",
             key: "smtpAdditionalHeaders",
             type: "headers",
             labelKey: "smtpAdditionalHeadersTitle",
@@ -209,7 +209,7 @@ function smtpVariantFields(): NotificationFormField[] {
             required: false,
         },
         {
-            id: "dkim-section",
+            id: "smtp-dkim-section",
             key: "_dkimSection",
             type: "section",
             labelKey: "smtpDkimSettings",
@@ -218,31 +218,31 @@ function smtpVariantFields(): NotificationFormField[] {
                 tag: "div",
             },
             fields: [
-                textField("dkim-domain", "smtpDkimDomain", "smtpDkimDomain", {
+                textField("smtp-dkim-domain", "smtpDkimDomain", "smtpDkimDomain", {
                     required: false,
                     placeholder: "example.com",
                 }),
-                textField("dkim-key-selector", "smtpDkimKeySelector", "smtpDkimKeySelector", {
+                textField("smtp-dkim-key-selector", "smtpDkimKeySelector", "smtpDkimKeySelector", {
                     required: false,
                     placeholder: "2017",
                 }),
                 {
-                    id: "dkim-private-key",
+                    id: "smtp-dkim-private-key",
                     key: "smtpDkimPrivateKey",
                     type: "textarea",
                     labelKey: "smtpDkimPrivateKey",
                     required: false,
                     placeholder: "-----BEGIN PRIVATE KEY-----",
                 },
-                textField("dkim-hash-algo", "smtpDkimHashAlgo", "smtpDkimHashAlgo", {
+                textField("smtp-dkim-hash-algo", "smtpDkimHashAlgo", "smtpDkimHashAlgo", {
                     required: false,
                     placeholder: "sha256",
                 }),
-                textField("dkim-header-fields", "smtpDkimheaderFieldNames", "smtpDkimheaderFieldNames", {
+                textField("smtp-dkim-header-fields", "smtpDkimheaderFieldNames", "smtpDkimheaderFieldNames", {
                     required: false,
                     placeholder: "message-id:date:from:to",
                 }),
-                textField("dkim-skip-fields", "smtpDkimskipFields", "smtpDkimskipFields", {
+                textField("smtp-dkim-skip-fields", "smtpDkimskipFields", "smtpDkimskipFields", {
                     required: false,
                     placeholder: "message-id:date",
                 }),

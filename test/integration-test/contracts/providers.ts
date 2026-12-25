@@ -123,6 +123,14 @@ const recorded = {
         },
         answer: json({ errmsg: "ok" }),
     },
+    "DingDing/no-users": {
+        config: {
+            webHookUrl: "https://dingding.test/send?access_token=token",
+            secretKey: "secret",
+            mentioning: "specify-users",
+        },
+        answer: json({ errmsg: "ok" }),
+    },
     Elks: { config: { elksUsername: "user", elksAuthToken: "token", elksFromNumber: "sender", elksToNumber: "+100" } },
     Feishu: { config: { feishuWebHookUrl: "https://feishu.test/hook" } },
     FlashDuty: { config: { flashdutyIntegrationKey: "key", flashdutySeverity: "Warning" } },
@@ -1250,6 +1258,15 @@ const recorded = {
             telegramTemplate: template,
         },
     },
+    "telegram/template-off": {
+        config: {
+            telegramBotToken: "token",
+            telegramChatID: "chat",
+            telegramUseTemplate: false,
+            telegramTemplateParseMode: "HTML",
+            telegramTemplate: template,
+        },
+    },
     telnyx: {
         config: {
             telnyxApiKey: "key",
@@ -1444,4 +1461,6 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     ["VKTeams", '{"ok":false,"description":"no such chat"}'],
     ["AliyunSMS", { Code: "isv.OUT_OF_SERVICE", Message: "OK" }],
     ["AliyunSMS", { Message: "OK" }],
+    ["Feishu", { code: 19_021, msg: "sign match fail" }],
+    ["WeCom", { errcode: 93_000, errmsg: "invalid webhook url" }],
 ];
