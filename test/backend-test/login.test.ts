@@ -61,30 +61,88 @@ test("a correct password logs in after one check", async () => {
     expect(verify).toHaveBeenCalledTimes(1);
 });
 
-test("at most two passwords are checked at once, and a client that leaves meanwhile gets no check", async () => {
+const attempt = ({ request }: Client, password: string) => request("login", { username: "nobody", password });
+
+/** Checks of passwords that end when the test says so. */
+function holdChecks() {
     const checks: Array<{ password: string; end: (isMatch: boolean) => void }> = [];
     verify.mockImplementation((password) => {
         const { promise, resolve } = Promise.withResolvers<boolean>();
         checks.push({ password, end: resolve });
         return promise;
     });
-    const checked = () => checks.map(({ password }) => password);
-    const leaving = await handlers.connect();
-    const first = login("nobody", "1");
-    const second = login(admin.username, "2");
-    const third = leaving.request("login", { username: "nobody", password: "3" });
-    const fourth = login("somebody", "4");
+    return { checked: () => checks.map(({ password }) => password), end: (index: number) => checks[index]?.end(false) };
+}
+
+test("at most two passwords are checked at once", async () => {
+    const { checked, end } = holdChecks();
+    const logins = [login("nobody", "1"), login(admin.username, "2"), login("somebody", "3")];
+    await Bun.sleep(50);
+    expect(checked()).toEqual(["1", "2"]);
+    end(0);
+    expect(await logins[0]).toEqual(refused);
+    await Bun.sleep(50);
+    expect(checked()).toEqual(["1", "2", "3"]);
+    end(1);
+    end(2);
+    expect(await Promise.all(logins)).toEqual([refused, refused, refused]);
+});
+
+test("a client that leaves gives up its place in the queue at once, but a check that runs keeps its own", async () => {
+    const { checked, end } = holdChecks();
+    const [running, waiting] = [await handlers.connect(), await handlers.connect()];
+    const first = attempt(running, "1");
+    const second = login("nobody", "2");
+    const third = attempt(waiting, "3");
+    const fourth = login("nobody", "4");
+    await Bun.sleep(50);
+    waiting.close();
+    // Both checks still run, so only the end of the wait can answer this.
+    await third;
+    running.close();
     await Bun.sleep(50);
     expect(checked()).toEqual(["1", "2"]);
 
-    leaving.close();
-    checks[0]?.end(false);
-    expect(await first).toEqual(refused);
+    end(0);
+    await first;
     await Bun.sleep(50);
     expect(checked()).toEqual(["1", "2", "4"]);
+    end(1);
+    end(2);
+    expect(await Promise.all([second, fourth])).toEqual([refused, refused]);
 
-    checks[1]?.end(false);
-    checks[2]?.end(false);
-    expect(await Promise.all([second, third, fourth])).toEqual([refused, refused, refused]);
-    expect(checks).toHaveLength(3);
+    await attempt(running, "5");
+    expect(checked()).toHaveLength(3);
+});
+
+test("a flood of logins blocks no session, and the login works again seconds after it stops", async () => {
+    const session = await handlers.connect();
+    const token = (await session.request("login", admin)).token;
+    const { checked, end } = holdChecks();
+    // The first two take the places, and the rest wait or are refused.
+    const flood = Array.from({ length: 40 }, () => login(admin.username, "wrong"));
+    await Bun.sleep(50);
+    expect(checked()).toHaveLength(2);
+    expect(await session.request("twoFAStatus")).toMatchObject({ ok: true });
+    expect(await (await handlers.connect()).request("loginByToken", token)).toEqual({ ok: true });
+
+    const settings = session.request("setSettings", { disableAuth: true }, "not the password");
+    await Bun.sleep(50);
+    expect(checked()).toEqual(["wrong", "wrong", "not the password"]);
+    end(2);
+    expect(await settings).toEqual({ ok: false, msg: "Incorrect current password" });
+
+    verify.mockRestore();
+    end(0);
+    end(1);
+    const answers = await Promise.all(flood);
+    expect(answers.filter(({ msg }) => msg === tooMany.msg)).toHaveLength(20);
+    const stopped = performance.now();
+    let answer = await login(admin.username, admin.password);
+    while (!answer.ok && performance.now() - stopped < 10_000) {
+        await Bun.sleep(100);
+        answer = await login(admin.username, admin.password);
+    }
+    expect(answer).toMatchObject({ ok: true });
+    expect(performance.now() - stopped).toBeLessThan(6000);
 });

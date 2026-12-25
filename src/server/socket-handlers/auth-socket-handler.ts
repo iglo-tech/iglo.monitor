@@ -1,4 +1,5 @@
 import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -36,7 +37,6 @@ import type { SessionRuntime } from "@/server/socket-session";
 
 type AuthSocket = TwoFactorSocket & {
     readonly id: string;
-    readonly connected: boolean;
     readonly rooms: ReadonlySet<number | string | null>;
     userID: number | null;
     sessionID: string | null;
@@ -83,6 +83,11 @@ export function authSocketHandler(
     versionChecker: ReturnType<typeof createVersionChecker>,
     heartbeatData: HeartbeatDataPlane
 ) {
+    const left = Deferred.makeUnsafe<void>();
+    socket.on("disconnect", async () => {
+        Deferred.doneUnsafe(left, Effect.void);
+        clearTwoFAState(socket);
+    });
     const clientAddress = Effect.promise(() => server.getClientIP(socket));
 
     /** Makes the socket part of the account before anything waits, then sends what the account has. */
@@ -164,7 +169,7 @@ export function authSocketHandler(
             .tryLogin(limitedName, address)
             .pipe(Effect.tapError(() => Effect.logInfo(`Too many failed requests for user ${name}. IP=${address}`)));
 
-        const user = yield* login(username, password, socket);
+        const user = yield* login(username, password, Deferred.await(left));
         if (user === undefined) {
             yield* Effect.logWarning(`Incorrect username or password for user ${name}. IP=${address}`);
             return incorrectCredentials;
@@ -202,6 +207,7 @@ export function authSocketHandler(
             }).pipe(
                 Effect.catchTags({
                     TooManyAttempts: ({ message }) => Effect.succeed({ ok: false, msg: message }),
+                    ServerBusy: ({ message }) => Effect.succeed({ ok: false, msg: message }),
                     ClientLeft: () => Effect.as(Effect.logInfo("A client left before its login"), incorrectCredentials),
                 }),
                 Effect.annotateLogs(logModule("auth"))

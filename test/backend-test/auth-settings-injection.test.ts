@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -64,7 +65,7 @@ describe("auth and settings storage injection", () => {
 
             await firstSettings.set("entryPage", "first", "general");
             expect(await secondSettings.get("entryPage")).toBeNull();
-            expect((await firstRepositories.runPromise(login("admin", password, { connected: true })))?.id).toBe(1);
+            expect((await firstRepositories.runPromise(login("admin", password, Effect.never)))?.id).toBe(1);
             expect(
                 await secondRepositories.runPromise(SessionRepository.use((sessions) => sessions.has("missing", 1)))
             ).toBe(false);

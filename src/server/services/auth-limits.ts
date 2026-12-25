@@ -11,6 +11,39 @@ export class TooManyAttempts extends Schema.TaggedError<TooManyAttempts>()("TooM
     message: Schema.String,
 }) {}
 
+export class ServerBusy extends Schema.TaggedError<ServerBusy>()("ServerBusy", { message: Schema.String }) {}
+
+const MAX_WAIT = "10 seconds";
+
+/**
+ * Runs a few checks at once, because a check takes much time and memory. The others wait for a limited time, or until
+ * `giveUp` fails. A check that already runs cannot be stopped, and keeps its place until it is done.
+ */
+function makeTurns(places: number) {
+    const semaphore = Semaphore.makeUnsafe(places);
+    return <A, E, R, Reason = never>(
+        check: Effect.Effect<A, E, R>,
+        giveUp: Effect.Effect<never, Reason> = Effect.never
+    ): Effect.Effect<A, E | Reason | ServerBusy, R> =>
+        Effect.suspend(() => {
+            let isRunning = false;
+            const run = Effect.suspend(() => {
+                isRunning = true;
+                return check;
+            });
+            const waitedTooLong = Effect.suspend(() =>
+                isRunning
+                    ? Effect.never
+                    : Effect.fail(new ServerBusy({ message: "The server is busy. Try again in a moment." }))
+            );
+            return Effect.raceAllFirst([
+                giveUp,
+                semaphore.withPermit(Effect.uninterruptible(run)),
+                Effect.andThen(Effect.sleep(MAX_WAIT), waitedTooLong),
+            ]);
+        });
+}
+
 /** How often a password or a code may be tried, and how many passwords are checked at once. All connections share the limits. A success ends the penalty. */
 export class AuthLimits extends Context.Service<
     AuthLimits,
@@ -21,13 +54,14 @@ export class AuthLimits extends Context.Service<
         /** Counts an attempt of an account that is logged in or has given its password. */
         tryAccount(userID: number): Effect.Effect<void, TooManyAttempts>;
         forgetAccount(userID: number): Effect.Effect<void>;
-        /** Runs the check of a password, which takes much time and memory, when fewer than two others run. */
-        readonly inTurn: <A, E, R>(check: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+        /** Runs the password check of a login, two at once. */
+        readonly inLoginTurn: ReturnType<typeof makeTurns>;
+        /** Runs the password check of a logged-in client, one at once. It never waits for a login. */
+        readonly inAccountTurn: ReturnType<typeof makeTurns>;
     }
 >()("iglo.monitor/services/AuthLimits") {
     static readonly layer = Layer.sync(AuthLimits, () => {
         const logins = new CredentialRateLimiter({ tokensPerInterval: 20, sourceTokensPerInterval: 60 });
-        const checks = Semaphore.makeUnsafe(2);
         const accounts = new KeyedRateLimiter({ tokensPerInterval: 30 });
 
         const attempt = Effect.fnUntraced(
@@ -46,7 +80,8 @@ export class AuthLimits extends Context.Service<
             forgetLogins: (username) => Effect.sync(() => logins.reset(username)),
             tryAccount: (userID) => attempt((now) => accounts.take(String(userID), now)),
             forgetAccount: (userID) => Effect.sync(() => accounts.reset(String(userID))),
-            inTurn: (check) => checks.withPermit(check),
+            inLoginTurn: makeTurns(2),
+            inAccountTurn: makeTurns(1),
         });
     });
 }

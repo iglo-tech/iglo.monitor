@@ -46,7 +46,7 @@ import { authSocketHandler } from "@/server/socket-handlers/auth-socket-handler"
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
 import { tagSocketHandler } from "@/server/socket-handlers/tag-socket-handler";
-import { clearTwoFAState, twoFactorSocketHandler } from "@/server/socket-handlers/two-factor-socket-handler";
+import { twoFactorSocketHandler } from "@/server/socket-handlers/two-factor-socket-handler";
 import { makeAppRuntime } from "@/server/app-runtime";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
@@ -172,9 +172,6 @@ async function startServer() {
 
     log.debug("server", "Adding socket handler");
     io.initialize = async (socket) => {
-        clearTwoFAState(socket);
-        socket.on("disconnect", () => clearTwoFAState(socket));
-
         // ***************************
         // Public Socket API
         // ***************************

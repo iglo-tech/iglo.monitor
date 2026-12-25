@@ -7,6 +7,7 @@ import { AccountRepository } from "@/server/repositories/accounts";
 import type { Account } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { AuthLimits } from "@/server/services/auth-limits";
+import type { ServerBusy } from "@/server/services/auth-limits";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
 import { RequestRefused } from "@/server/socket-session";
@@ -37,25 +38,23 @@ const signToken = (
     jwtSecret: string | null
 ) => jwt.sign({ username, h: shake256(password, SHAKE256_LENGTH), sid: sessionID }, jwtSecret);
 
-/** The client closed its connection before its password was checked. */
+/** The client closed its connection before the check of its password was done. */
 export class ClientLeft extends Schema.TaggedError<ClientLeft>()("ClientLeft", {}) {}
 
-/** The active account with this name and password, if there is one. A client that leaves while it waits gets no check. */
+/** The active account with this name and password, if there is one. `hasLeft` ends when the client leaves. */
 export const login = Effect.fn("login")(function* (
     username: unknown,
     password: unknown,
-    client: { readonly connected: boolean }
-): Effect.fn.Return<Account | undefined, ClientLeft | SqliteError, AccountRepository | AuthLimits> {
+    hasLeft: Effect.Effect<void>
+): Effect.fn.Return<Account | undefined, ClientLeft | ServerBusy | SqliteError, AccountRepository | AuthLimits> {
     if (typeof username !== "string" || typeof password !== "string") {
         return undefined;
     }
 
     const accounts = yield* AccountRepository;
     const user = yield* accounts.findActiveByTypedName(username);
-    const { inTurn } = yield* AuthLimits;
-    const isMatch = yield* inTurn(
-        Effect.suspend(() => (client.connected ? matches(password, user) : Effect.fail(new ClientLeft())))
-    );
+    const { inLoginTurn } = yield* AuthLimits;
+    const isMatch = yield* inLoginTurn(matches(password, user), Effect.andThen(hasLeft, Effect.fail(new ClientLeft())));
     if (user === undefined || !isMatch) {
         return undefined;
     }
@@ -68,7 +67,7 @@ export const login = Effect.fn("login")(function* (
     const hash = yield* hashOf(password);
     return (yield* accounts.replacePassword(user.id, user.password, hash))
         ? { ...user, password: hash }
-        : yield* login(username, password, client);
+        : yield* login(username, password, hasLeft);
 });
 
 /** Checks the password of a logged-in user again. */
@@ -80,7 +79,10 @@ export const checkPassword = Effect.fn("checkPassword")(function* (
         return yield* new RequestRefused({ message: "Wrong data type?" });
     }
     const user = yield* AccountRepository.use((accounts) => accounts.findActive(userID));
-    if (user === undefined || !(yield* AuthLimits.use(({ inTurn }) => inTurn(matches(password, user))))) {
+    const isMatch = yield* AuthLimits.use(({ inAccountTurn }) => inAccountTurn(matches(password, user))).pipe(
+        Effect.mapError(({ message }) => new RequestRefused({ message }))
+    );
+    if (user === undefined || !isMatch) {
         return yield* new RequestRefused({ message: "Incorrect current password" });
     }
     return user;
