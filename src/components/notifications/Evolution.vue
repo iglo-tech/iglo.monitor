@@ -57,8 +57,15 @@
 
     <div class="mb-3">
         <div class="form-check form-switch">
-            <input v-model="$parent.notification.evolutionUseCustomMessage" class="form-check-input" type="checkbox" />
-            <label class="form-check-label">{{ $t("evolutionCustomMessageTitle") }}</label>
+            <input
+                id="evolution-use-custom-message"
+                v-model="$parent.notification.evolutionUseCustomMessage"
+                class="form-check-input"
+                type="checkbox"
+            />
+            <label for="evolution-use-custom-message" class="form-check-label">
+                {{ $t("evolutionCustomMessageTitle") }}
+            </label>
         </div>
         <div class="form-text">{{ $t("evolutionCustomMessageDesc") }}</div>
     </div>

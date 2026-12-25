@@ -1390,7 +1390,6 @@
     "Halo PSA": "Halo PSA",
     "domain_expiry_unsupported_is_icann": "The domain \"{domain}\" is not a candidate for domain expiry monitoring, because its public suffix \".{publicSuffix}\" is not managed by ICANN",
     "screenshot of the website": "Screenshot of the website",
-    "Basic checkbox toggle button group": "Basic checkbox toggle button group",
     "Basic radio toggle button group": "Basic radio toggle button group",
     "mtls-auth-server-cert-label": "Cert",
     "mtls-auth-server-cert-placeholder": "Cert body",

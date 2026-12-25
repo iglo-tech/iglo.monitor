@@ -1,18 +1,24 @@
 <template>
     <div class="mb-3">
-        <label for="WebHookUrl" class="form-label">
+        <label for="dingding-webhook-url" class="form-label">
             {{ $t("WebHookUrl") }}
             <span style="color: red"><sup>*</sup></span>
         </label>
-        <input id="WebHookUrl" v-model="$parent.notification.webHookUrl" type="text" class="form-control" required />
+        <input
+            id="dingding-webhook-url"
+            v-model="$parent.notification.webHookUrl"
+            type="text"
+            class="form-control"
+            required
+        />
     </div>
     <div class="mb-3">
-        <label for="secretKey" class="form-label">
+        <label for="dingding-secret-key" class="form-label">
             {{ $t("SecretKey") }}
             <span style="color: red"><sup>*</sup></span>
         </label>
         <HiddenInput
-            id="secretKey"
+            id="dingding-secret-key"
             v-model="$parent.notification.secretKey"
             :required="true"
             autocomplete="new-password"
@@ -34,12 +40,12 @@
         </div>
     </div>
     <div class="mb-3">
-        <label for="mentioning" class="form-label">
+        <label for="dingding-mentioning" class="form-label">
             {{ $t("Mentioning") }}
             <span style="color: red"><sup>*</sup></span>
         </label>
         <select
-            id="mentioning"
+            id="dingding-mentioning"
             v-model="$parent.notification.mentioning"
             class="form-select"
             required
@@ -52,12 +58,12 @@
         </select>
     </div>
     <div v-if="$parent.notification.mentioning === 'specify-mobiles'" class="mb-3">
-        <label for="mobileList" class="form-label">
+        <label for="dingding-mobile-list" class="form-label">
             {{ $t("Dingtalk Mobile List") }}
             <span style="color: red"><sup>*</sup></span>
         </label>
         <VueMultiselect
-            id="mobileList-select"
+            id="dingding-mobile-list"
             v-model="$parent.notification.mobileList"
             :required="$parent.notification.mentioning === 'specify-mobiles'"
             :placeholder="$t('Enter a list of mobile')"
@@ -75,12 +81,12 @@
         ></VueMultiselect>
     </div>
     <div v-if="$parent.notification.mentioning === 'specify-users'" class="mb-3">
-        <label for="userList" class="form-label">
+        <label for="dingding-user-list" class="form-label">
             {{ $t("Dingtalk User List") }}
             <span style="color: red"><sup>*</sup></span>
         </label>
         <VueMultiselect
-            id="userList-select"
+            id="dingding-user-list"
             v-model="$parent.notification.userList"
             :required="$parent.notification.mentioning === 'specify-users'"
             :placeholder="$t('Enter a list of userId')"

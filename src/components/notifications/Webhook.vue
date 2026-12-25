@@ -52,7 +52,7 @@
         <template v-else-if="$parent.notification.webhookContentType == 'custom'">
             <TemplatedField
                 as="textarea"
-                id="customBody"
+                id="webhook-custom-body"
                 v-model="$parent.notification.webhookCustomBody"
                 :required="true"
                 :placeholder="customBodyPlaceholder"
@@ -62,13 +62,20 @@
 
     <div class="mb-3">
         <div class="form-check form-switch">
-            <input v-model="showAdditionalHeadersField" class="form-check-input" type="checkbox" />
-            <label class="form-check-label">{{ $t("webhookAdditionalHeadersTitle") }}</label>
+            <input
+                id="webhook-additional-headers-switch"
+                v-model="showAdditionalHeadersField"
+                class="form-check-input"
+                type="checkbox"
+            />
+            <label for="webhook-additional-headers-switch" class="form-check-label">
+                {{ $t("webhookAdditionalHeadersTitle") }}
+            </label>
         </div>
         <div class="form-text">{{ $t("webhookAdditionalHeadersDesc") }}</div>
         <textarea
             v-if="showAdditionalHeadersField"
-            id="additionalHeaders"
+            id="webhook-additional-headers"
             v-model="$parent.notification.webhookAdditionalHeaders"
             class="form-control"
             :placeholder="headersPlaceholder"

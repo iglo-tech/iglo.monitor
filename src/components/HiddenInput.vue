@@ -1,6 +1,7 @@
 <template>
     <div class="input-group mb-3">
         <input
+            v-bind="$attrs"
             ref="input"
             v-model="model"
             :type="visibility"
@@ -23,6 +24,7 @@
 
 <script>
 export default {
+    inheritAttrs: false,
     props: {
         /** The value of the input */
         modelValue: {
