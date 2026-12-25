@@ -67,6 +67,8 @@ src/server/embedded-assets.ts
 src/server/routers
 src/server/database-snapshot.ts
 src/server/snapshot-routes.ts
+src/server/http-listener.ts
+src/server/server-urls.ts
 src/server/monitor-types/check.ts
 src/server/monitor-types/from-legacy.ts
 src/server/monitor-types/manual.ts

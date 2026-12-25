@@ -105,7 +105,7 @@ describe("SQLite store", () => {
             "src/server/monitor-runtime-registry.ts",
             "src/server/notification-provider-registry.ts",
             "src/server/socket-handlers/",
-            "src/server/bun-http-server.ts",
+            "src/server/http-listener.ts",
             "src/server/bun-websocket-server.ts",
         ];
         expect(inputs.filter((input) => forbidden.some((boundary) => input.includes(boundary)))).toEqual([]);
