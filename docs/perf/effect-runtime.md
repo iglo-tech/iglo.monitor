@@ -192,6 +192,26 @@ merges. The control is "before" a second time.
 
 Raw data: [scheduler](monitor-check-scheduler.ndjson).
 
+## The running maintenances (#112)
+
+Compiled binaries, 12 alternating rounds on a quiet host (load below 1.5 in the median), without monitors. Before is
+`cad35792`, after is `4d972192`, which has the maintenances in a service. The control is "before" a second time.
+
+| Metric (median)                          | Before    | After     | Paired difference (95% interval) | Control difference     |
+| ---------------------------------------- | --------- | --------- | -------------------------------- | ---------------------- |
+| Executable                               | 218.57 MB | 218.67 MB | +96 KiB                          | 0                      |
+| Ready, no maintenance                    | 48.4 ms   | 48.5 ms   | +0.2 ms (−1.7 to +0.4)           | +0.2 ms (−0.2 to +2.4) |
+| Ready, 200 active maintenances           | 95.6 ms   | 101 ms    | +5.2 ms (+4.1 to +6.1)           | −0.7 ms (−2.0 to +0.7) |
+| Idle, anonymous memory, no maintenance   | 10.1 MiB  | 10.1 MiB  | +34 KiB (+10 to +62)             | +10 KiB (−14 to +34)   |
+| Idle, anonymous memory, 200 maintenances | 31.2 MiB  | 31.3 MiB  | +84 KiB (−74 to +250)            | +56 KiB (−210 to +142) |
+| Idle RSS, no maintenance                 | 62.0 MiB  | 62.6 MiB  | +648 KiB (+506 to +742)          | −46 KiB (−84 to +32)   |
+| Idle RSS, 200 maintenances               | 83.9 MiB  | 84.6 MiB  | +754 KiB (+494 to +876)          | −46 KiB (−168 to +116) |
+
+- **The start costs about 26 µs more for each active maintenance.** 100 of the 200 had an open window.
+- **The higher RSS is almost only mapped pages of the executable.** Anonymous memory hardly changes.
+
+Raw data: [no maintenance](maintenances-startup.ndjson), [200 maintenances](maintenances-startup-200.ndjson).
+
 ## Reproduction
 
 In separate clean clones of both commits, with `D` as an empty directory on disk:
