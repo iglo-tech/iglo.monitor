@@ -100,7 +100,6 @@
             "src/components/CopyableInput.vue",
             "src/server/kafka.ts",
             "src/server/monitor-types/mqtt.ts",
-            "src/server/monitor-types/snmp.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
             "test/integration-test/auth-security/harness.ts",
             "test/integration-test/maintenance/harness.ts",
@@ -199,12 +198,7 @@
     },
     "promise/no-multiple-resolved": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
-        "files": [
-            "src/components/CopyableInput.vue",
-            "src/server/kafka.ts",
-            "src/server/monitor-types/mqtt.ts",
-            "src/server/monitor-types/snmp.ts"
-        ]
+        "files": ["src/components/CopyableInput.vue", "src/server/kafka.ts", "src/server/monitor-types/mqtt.ts"]
     },
     "quality/no-array-filter-map": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
@@ -382,7 +376,6 @@
             "src/server/monitor-types/rabbitmq.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/monitor-types/redis.ts",
-            "src/server/monitor-types/snmp.ts",
             "src/server/monitor-types/steam.ts",
             "src/server/oauth-client-credentials.ts",
             "src/server/process-helper.ts",
@@ -437,7 +430,6 @@
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/monitor-types/redis.ts",
             "src/server/monitor-types/smtp.ts",
-            "src/server/monitor-types/snmp.ts",
             "src/server/monitor-types/steam.ts",
             "src/server/monitor-types/tcp.ts",
             "src/server/monitor-types/websocket-upgrade.ts",
@@ -490,7 +482,6 @@
             "src/server/monitor-types/postgres.ts",
             "src/server/monitor-types/rabbitmq.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/monitor-types/snmp.ts",
             "src/server/monitor-types/steam.ts",
             "src/server/monitor-types/tcp.ts",
             "src/server/oauth-client-credentials.ts",
@@ -578,7 +569,6 @@
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/monitor-types/redis.ts",
             "src/server/monitor-types/smtp.ts",
-            "src/server/monitor-types/snmp.ts",
             "src/server/monitor-types/steam.ts",
             "src/server/monitor-types/tcp.ts",
             "src/server/oauth-client-credentials.ts",

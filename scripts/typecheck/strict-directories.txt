@@ -86,3 +86,4 @@ src/server/monitor-types/websocket-upgrade.ts
 test/socket-checks.ts
 src/server/monitor-types/pending.ts
 src/server/monitor-types/dns.ts
+src/server/monitor-types/snmp.ts

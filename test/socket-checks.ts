@@ -4,6 +4,7 @@ import type { CertificateObserver } from "@/server/certificate-observer";
 import type { CheckFindings } from "@/server/monitor-record";
 import { prepareCheck } from "@/server/monitor-types/check";
 import type { PreparedCheck, TypeMemory } from "@/server/monitor-types/check";
+import { snmpCheck } from "@/server/monitor-types/snmp";
 import { makePortCheck } from "@/server/monitor-types/tcp";
 import { webSocketCheck, webSocketOptions } from "@/server/monitor-types/websocket-upgrade";
 
@@ -106,4 +107,50 @@ export const portType = () => ({
         _context?: unknown,
         signal?: AbortSignal
     ) => runAsClass(prepareCheck(makePortCheck(certificates)), monitor, beat, signal),
+});
+
+const snmpColumnsOf = (monitor: SnmpMonitor) => ({
+    hostname: monitor.hostname ?? null,
+    port: monitor.port ?? null,
+    timeout: monitor.timeout ?? null,
+    maxretries: monitor.maxretries ?? 0,
+    snmp_version: monitor.snmpVersion ?? null,
+    snmp_v3_username: monitor.snmp_v3_username ?? null,
+    radius_password: monitor.radiusPassword ?? null,
+    snmp_oid: monitor.snmpOid ?? null,
+    json_path: monitor.jsonPath ?? null,
+    json_path_operator: monitor.jsonPathOperator ?? null,
+    expected_value: monitor.expectedValue ?? null,
+});
+
+/** The settings of an SNMP monitor by the names that the old type used, with any value. */
+interface SnmpMonitor {
+    readonly hostname?: unknown;
+    readonly port?: unknown;
+    readonly timeout?: unknown;
+    readonly maxretries?: unknown;
+    readonly snmpVersion?: unknown;
+    readonly snmp_v3_username?: unknown;
+    readonly radiusPassword?: unknown;
+    readonly snmpOid?: unknown;
+    readonly jsonPath?: unknown;
+    readonly jsonPathOperator?: unknown;
+    readonly expectedValue?: unknown;
+}
+
+export const snmpType = () => ({
+    check: async (
+        monitor: SnmpMonitor,
+        beat: Partial<CheckFindings> = {},
+        _server?: unknown,
+        _context?: unknown,
+        signal?: AbortSignal
+    ) => {
+        const run = prepareCheck(snmpCheck);
+        const outcome = await Effect.runPromise(Effect.result(run(snmpColumnsOf(monitor))), { signal });
+        if (Result.isFailure(outcome)) {
+            throw outcome.failure.cause;
+        }
+        Object.assign(beat, outcome.success);
+    },
 });

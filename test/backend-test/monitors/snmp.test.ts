@@ -1,9 +1,9 @@
+import { snmpType } from "@/../test/socket-checks";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import dgram from "node:dgram";
 import { once } from "node:events";
 import { createRequire } from "node:module";
 import { UP } from "@/constants";
-import { SNMPMonitorType } from "@/server/monitor-types/snmp";
 
 type User = { name: string; level: number; authProtocol?: string; authKey?: string };
 type Heartbeat = { status?: number; msg?: string };
@@ -85,7 +85,7 @@ async function check(login: Login) {
         expectedValue: "42",
         ...login,
     };
-    await new SNMPMonitorType().check(monitor, heartbeat, {});
+    await snmpType().check(monitor, heartbeat, {});
     return heartbeat;
 }
 

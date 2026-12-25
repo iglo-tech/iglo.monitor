@@ -1,5 +1,5 @@
 import { noCertificates } from "@/../test/certificates";
-import { webSocketType } from "@/../test/socket-checks";
+import { snmpType, webSocketType } from "@/../test/socket-checks";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import net from "node:net";
 import { parse } from "@tediousjs/connection-string";
@@ -30,7 +30,6 @@ import { PostgresMonitorType } from "@/server/monitor-types/postgres";
 import { RabbitMqMonitorType } from "@/server/monitor-types/rabbitmq";
 import { RealBrowserMonitorType } from "@/server/monitor-types/real-browser-monitor-type";
 import { RedisMonitorType } from "@/server/monitor-types/redis";
-import { SNMPMonitorType } from "@/server/monitor-types/snmp";
 import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credentials";
 
 const SECRET = "fixtureSecret7";
@@ -343,11 +342,7 @@ const addresses: Array<[Checked, () => Settings & Record<string, string | number
     [new GrpcKeywordMonitorType(), () => ({ ...grpc, grpcUrl: "127.0.0.1:1", grpcBody: `{${SECRET}` }), "JSON"],
     [globalping, () => ({ subtype: "http", url: `me:${SECRET}@h h`, location: "x" }), ""],
     [globalping, () => ({ subtype: "http", url: "http://x.test", headers: `{${SECRET}`, location: "x" }), "JSON"],
-    [
-        new SNMPMonitorType(),
-        () => ({ hostname: "h h", radiusPassword: SECRET, snmpVersion: "2c", snmpOid: "1.3.6" }),
-        "ENOTFOUND",
-    ],
+    [snmpType(), () => ({ hostname: "h h", radiusPassword: SECRET, snmpVersion: "2c", snmpOid: "1.3.6" }), "ENOTFOUND"],
 ];
 
 test.each(addresses)("address %#", async (type, configure, reason) => {

@@ -128,7 +128,7 @@ const optionalMonitorDefinitions = {
         }),
     },
     snmp: {
-        load: async () => new (await import("@/server/monitor-types/snmp")).SNMPMonitorType(),
+        load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/snmp")).snmpCheck) }),
     },
     "grpc-keyword": {
         load: async () => new (await import("@/server/monitor-types/grpc")).GrpcKeywordMonitorType(),
