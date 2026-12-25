@@ -498,6 +498,7 @@ test.describe("after a login", () => {
         await dialog.locator("#tag-color-hex").fill("#112233");
         await dialog.locator(".multiselect").last().click();
         await dialog.getByRole("option", { name: "tagged" }).click();
+        await expect(dialog.getByRole("group", { name: "1 Monitor" })).toHaveText("tagged");
         connection.lose("reply", "addMonitorTag");
         connection.withholdList();
         await save.click();
@@ -548,6 +549,24 @@ test.describe("after a login", () => {
         await expect(dialog).toContainText("Key Added");
         await page.keyboard.press("Escape");
         await expect(dialog).toHaveCount(0);
+    });
+
+    test("a changed password whose reply was lost works at the next login", async ({ page }) => {
+        const message =
+            "The connection was lost. The new password may already be saved. If the login fails, try the old one.";
+        await page.goto("./settings/security");
+        await page.locator("#current-password").fill("admin123");
+        await page.getByLabel("New Password", { exact: true }).fill("changed456");
+        await page.getByLabel("Repeat New Password").fill("changed456");
+        connection.lose("reply", "changePassword");
+        await page.getByRole("button", { name: "Update Password" }).click();
+        await expectAfterPassword(toast(page, message));
+        await reconnect(page);
+        // The new password ends the old login.
+        await page.getByPlaceholder("Username").fill("admin");
+        await page.getByPlaceholder("Password", { exact: true }).fill("changed456");
+        await page.getByRole("button", { name: "Log in" }).click();
+        await expectAfterPassword(page.getByRole("button", { name: "Update Password" }));
     });
 
     test("the 2FA dialog can be used again", async ({ page }) => {

@@ -74,10 +74,10 @@
                         </div>
 
                         <div class="mb-3">
-                            <div class="form-label">
+                            <div id="tag-monitors-heading" class="form-label">
                                 {{ $t("Monitors", selectedMonitors.length) }}
                             </div>
-                            <div class="tag-monitors-list">
+                            <div class="tag-monitors-list" role="group" aria-labelledby="tag-monitors-heading">
                                 <router-link
                                     v-for="monitor in selectedMonitors"
                                     :key="monitor.id"

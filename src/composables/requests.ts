@@ -8,6 +8,8 @@ const lostMessages = {
     add: "connectionLostCheckList",
     /** For a new API key, which only the lost reply had. */
     addKey: "connectionLostCheckKeys",
+    /** For a changed password, which the next login may already need. */
+    newPassword: "connectionLostNewPassword",
 };
 
 export interface Reply {
@@ -18,6 +20,8 @@ export interface Reply {
     lost?: boolean;
     /** The new tag, in the reply to `addTag`. */
     tag?: { id: number };
+    /** The new login, in the replies to `login` and `changePassword`. */
+    token?: string;
 }
 
 /**
