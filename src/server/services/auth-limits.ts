@@ -78,7 +78,11 @@ export class AuthLimits extends Context.Service<
         AuthLimits,
         Effect.gen(function* () {
             const gate = yield* DatabaseMaintenance;
-            const logins = new CredentialRateLimiter({ tokensPerInterval: 20, sourceTokensPerInterval: 60 });
+            const logins = new CredentialRateLimiter({
+                tokensPerInterval: 20,
+                // 60 a minute, but not all of them at once.
+                source: { tokensPerInterval: 20, intervalMs: 20_000 },
+            });
             const accounts = new KeyedRateLimiter({ tokensPerInterval: 30 });
 
             const attempt = Effect.fnUntraced(

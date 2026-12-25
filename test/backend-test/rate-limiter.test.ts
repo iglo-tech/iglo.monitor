@@ -91,7 +91,7 @@ describe("a limiter with a bucket for each key", () => {
     });
 });
 
-function createLimiter(limits: { tokensPerInterval: number; sourceTokensPerInterval: number }, maxBuckets = 3) {
+function createLimiter(limits: { tokensPerInterval: number; source: { tokensPerInterval: number } }, maxBuckets = 3) {
     const limiter = new CredentialRateLimiter({ ...limits, maxBuckets, sharedBuckets: 7 });
     for (const index of range(maxBuckets)) {
         for (const _ of range(limits.tokensPerInterval)) {
@@ -103,7 +103,11 @@ function createLimiter(limits: { tokensPerInterval: number; sourceTokensPerInter
 }
 
 test("a limiter for credentials always limits an address, and refused attempts do not extend that", () => {
-    const limiter = new CredentialRateLimiter({ tokensPerInterval: 3, sourceTokensPerInterval: 2, intervalMs: 1000 });
+    const limiter = new CredentialRateLimiter({
+        tokensPerInterval: 3,
+        source: { tokensPerInterval: 2, intervalMs: 1000 },
+        intervalMs: 1000,
+    });
     const attempt = (identity: string, source: string, now = start) => limiter.take(identity, source, now) >= 0;
     expect([attempt("one", "origin-a"), attempt("two", "origin-a"), attempt("three", "origin-a")]).toEqual([
         true,
@@ -121,7 +125,7 @@ test("a limiter for credentials always limits an address, and refused attempts d
 
 describe("a limiter for credentials whose own buckets are all in use", () => {
     test("limits a late identity, and a success of another one does not help it", () => {
-        const limiter = createLimiter({ tokensPerInterval: 3, sourceTokensPerInterval: 100 });
+        const limiter = createLimiter({ tokensPerInterval: 3, source: { tokensPerInterval: 100 } });
         const attempt = () => limiter.take("late-admin", "origin-a", start) >= 0;
         expect(range(4).map(attempt)).toEqual([true, true, true, false]);
         limiter.reset("other-account");
@@ -133,20 +137,20 @@ describe("a limiter for credentials whose own buckets are all in use", () => {
     });
 
     test("limits a late identity across many addresses", () => {
-        const limiter = createLimiter({ tokensPerInterval: 20, sourceTokensPerInterval: 100 });
+        const limiter = createLimiter({ tokensPerInterval: 20, source: { tokensPerInterval: 100 } });
         const attempts = range(21).map((index) => limiter.take("late", `origin-${index}`, start) >= 0);
         expect(attempts).toEqual([...range(20).map(() => true), false]);
     });
 
     test("limits an address before it takes anything from an identity", () => {
-        const limiter = createLimiter({ tokensPerInterval: 3, sourceTokensPerInterval: 1 }, 1);
+        const limiter = createLimiter({ tokensPerInterval: 3, source: { tokensPerInterval: 1 } }, 1);
         expect(limiter.take("late-one", "origin-a", start)).toBeGreaterThanOrEqual(0);
         expect(limiter.take("late-two", "origin-a", start)).toBeLessThan(0);
         expect(limiter.size).toBe(1);
     });
 
     test("does not limit by address if there is none", () => {
-        const limiter = createLimiter({ tokensPerInterval: 3, sourceTokensPerInterval: 1 });
+        const limiter = createLimiter({ tokensPerInterval: 3, source: { tokensPerInterval: 1 } });
         expect(range(3).map(() => limiter.take("late", "", start) >= 0)).toEqual([true, true, true]);
     });
 });
@@ -179,13 +183,13 @@ test("a name may be tried 20 times a minute and an account 30 times, and a succe
     ]);
 });
 
-test("an address may try to log in 60 times a minute, with any names", async () => {
+test("an address may try to log in 60 times a minute, 20 of them at once, with any names", async () => {
     const allowed = await Effect.gen(function* () {
         const atOnce = yield* countAllowed(tryAddress, 80);
         yield* TestClock.adjust("10 seconds");
         return [atOnce, yield* countAllowed(tryAddress, 80)];
     }).pipe(Effect.provide(Layer.merge(limits, TestClock.layer())), Effect.runPromise);
-    expect(allowed).toEqual([60, 10]);
+    expect(allowed).toEqual([20, 10]);
 });
 
 /** The seconds until the person may log in, if they try every second after others tried their name for an hour. */
@@ -220,7 +224,7 @@ test.each([1, 5])(
 test("a refused attempt takes nothing from the name, its shared bucket or the address", () => {
     const limiter = new CredentialRateLimiter({
         tokensPerInterval: 2,
-        sourceTokensPerInterval: 4,
+        source: { tokensPerInterval: 4, intervalMs: 1000 },
         intervalMs: 1000,
         maxBuckets: 1,
     });

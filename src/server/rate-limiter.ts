@@ -153,7 +153,8 @@ class SharedRateLimiter {
 }
 
 interface CredentialLimit extends KeyedLimit {
-    readonly sourceTokensPerInterval: number;
+    /** The limit of an address. */
+    readonly source: Limit;
     readonly sharedBuckets?: number;
 }
 
@@ -167,10 +168,10 @@ export class CredentialRateLimiter {
     readonly #shared: SharedRateLimiter;
     readonly #sources: SharedRateLimiter;
 
-    constructor({ sourceTokensPerInterval, sharedBuckets = 4096, ...limit }: CredentialLimit) {
+    constructor({ source, sharedBuckets = 4096, ...limit }: CredentialLimit) {
         this.#identities = new KeyedRateLimiter(limit);
         this.#shared = new SharedRateLimiter(limit, sharedBuckets);
-        this.#sources = new SharedRateLimiter({ ...limit, tokensPerInterval: sourceTokensPerInterval }, sharedBuckets);
+        this.#sources = new SharedRateLimiter(source, sharedBuckets);
     }
 
     get size() {

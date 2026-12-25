@@ -68,23 +68,22 @@ describe("production authentication boundaries", () => {
         const socket = await connectRealtime(port);
         expect((await socket.request("setup", "admin", "admin-password")).ok).toBe(true);
 
+        // The attempts come from two addresses, so that only the limits of the names count.
+        const admin = { username: "admin", password: "admin-password", token: "" };
+        expect(await socket.request("login", admin)).toMatchObject({ ok: true });
+        expect(await socket.request("setSettings", { trustProxy: true }, "")).toMatchObject({ ok: true });
+        const others = await Promise.all(
+            ["203.0.113.1", "203.0.113.2"].map((address) => connectRealtime(port, { "x-forwarded-for": address }))
+        );
         for (let index = 0; index < 21; index++) {
-            await socket.request("login", {
+            await others[index % others.length].request("login", {
                 username: `missing-${index}`,
                 password: "wrong-password",
                 token: "",
             });
         }
 
-        expect(
-            (
-                await socket.request("login", {
-                    username: "admin",
-                    password: "admin-password",
-                    token: "",
-                })
-            ).ok
-        ).toBe(true);
+        expect(await socket.request("login", admin)).toMatchObject({ ok: true });
     }, 120_000);
 
     test("limits the real WebSocket peer despite rotated forwarding headers", async () => {
@@ -116,7 +115,7 @@ describe("production authentication boundaries", () => {
             )
         );
 
-        expectBlocked(responses, 40, startedAt, 1000);
+        expectBlocked(responses, 80, startedAt, 1000);
         expect(
             await spoofedSockets[0].request("login", {
                 username: "admin",
@@ -165,7 +164,9 @@ describe("production authentication boundaries", () => {
         for (let attempt = 0; attempt < 19; attempt++) {
             await socket.request("login", { username: "admin", password: "wrong-password", token: "" });
         }
-        const others = await Promise.all(["203.0.113.1", "203.0.113.2"].map(connectFrom));
+        const others = await Promise.all(
+            Array.from({ length: 5 }, (_, index) => connectFrom(`203.0.113.${index + 1}`))
+        );
         for (let identity = 0; identity < 100; identity++) {
             await others[identity % others.length].request("login", {
                 username: `ws-churn-${identity}`,
@@ -173,7 +174,7 @@ describe("production authentication boundaries", () => {
                 token: "",
             });
         }
-        socket = await connectFrom("203.0.113.3");
+        socket = await connectFrom("203.0.113.6");
         const wsAttemptsAfterChurn = await Promise.all(
             Array.from({ length: 20 }, () =>
                 socket.request("login", { username: "admin", password: "wrong-password", token: "" })
