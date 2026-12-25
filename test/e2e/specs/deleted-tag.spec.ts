@@ -79,8 +79,8 @@ for (const form of ["Add", "Edit", "Clone"]) {
 interface TagCheck {
     next?: "lost" | "held";
     release?: () => void;
-    /** The names of the monitors that were sent. */
-    added: Array<string>;
+    /** The monitors that were sent. */
+    added: Array<{ name: string; url?: string; remote_browser?: number | null }>;
 }
 
 /** Loses the answer to the next tag check together with the connection, or holds it back. */
@@ -92,7 +92,7 @@ async function interceptTagCheck(page: Page) {
         socket.onMessage((data) => {
             const { event, id, args } = JSON.parse(String(data));
             if (event === "add") {
-                state.added.push(args[0].name);
+                state.added.push(args[0]);
             }
             if (event === "getTags" && state.next === "lost") {
                 state.next = undefined;
@@ -142,7 +142,7 @@ test("a save can be repeated if the connection is lost during the tag check", as
 
     await page.getByTestId("save-button").click();
     await page.waitForURL("**/dashboard/*");
-    expect(state.added).toEqual(["checked"]);
+    expect(state.added.map(({ name }) => name)).toEqual(["checked"]);
     await expect(page.getByTestId("monitor-list").getByText("old tag")).toHaveCount(2);
 });
 
@@ -154,5 +154,48 @@ test("a change during the tag check is not saved unchecked", async ({ page }) =>
     await page.getByTestId("friendly-name-input").fill("unchecked");
     state.release!();
     await page.waitForURL("**/dashboard/*");
-    expect(state.added).toEqual(["checked"]);
+    expect(state.added.map(({ name }) => name)).toEqual(["checked"]);
+});
+
+test("a retry after a lost tag check saves the group and the monitor as they were checked", async ({ page }) => {
+    const state = await interceptTagCheck(page);
+    const remote = page.getByLabel("Use a Remote Browser");
+    await page.getByTestId("monitor-type-select").selectOption("real-browser");
+    await page.getByTestId("url-input").fill("http://127.0.0.1:9/");
+    await page
+        .locator(".input-group", { has: page.locator("#monitorGroupSelector") })
+        .getByRole("button")
+        .click();
+    await page.getByLabel("Group Name").fill("Production");
+    await page.getByRole("button", { name: "Confirm" }).click();
+    await expect(page.getByLabel("Group Name")).toBeHidden();
+
+    state.next = "lost";
+    await page.getByTestId("save-button").click();
+    await expect(
+        page.locator(".Vue-Toastification__toast", { hasText: "Lost connection to the socket server." })
+    ).toBeVisible();
+    await expect(page.getByTestId("save-button")).toBeEnabled();
+    await expect(page.locator(".lost-connection")).toBeVisible();
+    await expect(page.locator(".lost-connection")).toHaveCount(0);
+    await expect(page.getByTestId("monitor-list").getByText("source")).toBeVisible();
+
+    await remote.check();
+    await page.getByTestId("save-button").click();
+    await expect(page.getByLabel("Remote Browser", { exact: true })).toBeFocused();
+    expect(state.added).toEqual([]);
+    await remote.uncheck();
+
+    state.next = "held";
+    await page.getByTestId("save-button").click();
+    await expect.poll(() => state.release !== undefined).toBe(true);
+    await remote.check();
+    await page.getByTestId("url-input").fill("not a URL");
+    state.release!();
+    await page.waitForURL("**/dashboard/*");
+    expect(state.added).toHaveLength(2);
+    expect(state.added[0]).toMatchObject({ name: "Production" });
+    expect(state.added[1]).toMatchObject({ name: "checked", url: "http://127.0.0.1:9/", remote_browser: null });
+    // The new group is collapsed in the list, so the details show the tag.
+    await expect(page.locator("h1 ~ .d-flex .tags").getByText("old tag")).toHaveCount(1);
 });

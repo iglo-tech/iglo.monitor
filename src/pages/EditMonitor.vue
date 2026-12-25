@@ -361,8 +361,11 @@
                                             {{ $t("Remote Browser") }}
                                         </label>
                                         <ActionSelect
+                                            id="remote-browser"
                                             v-model="monitor.remote_browser"
+                                            :action-aria-label="$t('openModalTo', [$t('Add a Remote Browser')])"
                                             :options="remoteBrowsersOptions"
+                                            :error="remoteBrowserError"
                                             icon="plus"
                                             :action="() => $refs.remoteBrowserDialog.show()"
                                         />
@@ -1849,7 +1852,7 @@
             <DockerHostDialog ref="dockerHostDialog" @added="addedDockerHost" />
             <ProxyDialog ref="proxyDialog" @added="addedProxy" />
             <CreateGroupDialog ref="createGroupDialog" @added="addedDraftGroup" />
-            <RemoteBrowserDialog ref="remoteBrowserDialog" />
+            <RemoteBrowserDialog ref="remoteBrowserDialog" @added="addedRemoteBrowser" />
             <Confirm
                 ref="confirmLowIntervalValue"
                 btn-style="btn-danger"
@@ -2185,13 +2188,32 @@ export default {
             return this.$t(name);
         },
 
+        /**
+         * @this {{ $root: { remoteBrowserList: Array<{ id: number, name: string }> }, $t: (key: string) => string }}
+         * @returns {Array<{ label: string, value: number | null }>} Options, or why there are none
+         */
         remoteBrowsersOptions() {
+            if (this.$root.remoteBrowserList.length === 0) {
+                return [{ label: this.$t("noRemoteBrowserMsg"), value: null }];
+            }
             return this.$root.remoteBrowserList.map((browser) => {
                 return {
                     label: browser.name,
                     value: browser.id,
                 };
             });
+        },
+
+        /**
+         * A stored remote browser that is not in the list is left to the server.
+         * @this {{ monitor: { remote_browser?: number | null }, $root: { remoteBrowserList: Array<{ id: number }> }, $t: (key: string) => string }}
+         * @returns {string} Why the monitor cannot be saved with a remote browser
+         */
+        remoteBrowserError() {
+            if (this.monitor.remote_browser != null) {
+                return "";
+            }
+            return this.$t(this.$root.remoteBrowserList.length > 0 ? "remoteBrowserRequired" : "noRemoteBrowserMsg");
         },
 
         remoteBrowsersToggle: {
@@ -3348,6 +3370,15 @@ message HealthCheckResponse {
          */
         addedDockerHost(id) {
             this.monitor.docker_host = id;
+        },
+
+        /**
+         * @this {{ monitor: { remote_browser?: number | null } }}
+         * @param {number} id ID of the remote browser that was added from this form
+         * @returns {void}
+         */
+        addedRemoteBrowser(id) {
+            this.monitor.remote_browser = id;
         },
 
         /**
