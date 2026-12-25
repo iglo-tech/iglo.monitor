@@ -8,6 +8,7 @@ import { stubCertificate } from "@/../test/integration-test/contracts/outbound-s
 import { runApprise } from "@/server/apprise-program";
 import httpClient, { setDefaults } from "@/server/http-client";
 import { NotificationProviderRegistry, sendNotification } from "@/server/notification-provider-registry";
+import { testRegistry } from "@/../test/notification-registry";
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "unconfirmed-delivery-"));
 const pids = path.join(directory, "pids");
@@ -22,7 +23,6 @@ afterAll(() => fs.rmSync(directory, { recursive: true, force: true }));
 
 type Configured = {
     type: string;
-    appriseURL?: string;
     subscription?: { endpoint: string; keys: { p256dh: string; auth: string } };
 };
 
@@ -42,7 +42,13 @@ function fakeApprise(script: string) {
     process.env.PATH = `${directory}:${originalPath}`;
 }
 
-const apprise = () => send({ type: "apprise", appriseURL: "json://user:hunter2secret@target.test" });
+const registry = testRegistry();
+const apprise = () =>
+    sendNotification(
+        registry,
+        { type: "apprise", appriseURL: "json://user:hunter2secret@target.test" },
+        "Contract Testing"
+    );
 
 /** A program that never finishes and has a helper, which both write down their process. */
 const HANGING = () => `sleep 60 & echo "$$ $!" > '${pids}'; wait`;
