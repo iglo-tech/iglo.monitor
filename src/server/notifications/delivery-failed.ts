@@ -39,6 +39,13 @@ type FixedText<T extends string> = T extends unknown
 export const failWith = <const T extends string>(text: T & FixedText<T>, reply?: unknown) =>
     failDelivery(new DeliveryError(text, reply));
 
+/** Like `failWith`, for a text of ours with a number of the answer in it. */
+export const failWithNumber = <const B extends string, const A extends string>(
+    before: B & FixedText<B>,
+    value: number,
+    after: A & FixedText<A>
+) => failDelivery(new DeliveryError(`${before}${value}${after}`));
+
 /** Runs a call of a library. The signal aborts when the delivery is interrupted. */
 export const tryDelivery = <A>(run: (signal: AbortSignal) => PromiseLike<A>) =>
     Effect.tryPromise(run).pipe(Effect.catch(({ cause }) => failDelivery(cause)));

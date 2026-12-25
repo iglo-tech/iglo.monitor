@@ -11,7 +11,7 @@ import customParseFormat from "dayjs/plugin/customParseFormat";
 import { getRuntimeInfo, isBunRuntime } from "@/server/runtime";
 import { parseArgs, redactArgs } from "@/server/args";
 import { sleep } from "@/util/sleep";
-import { log } from "@/server/logger";
+import { log, writeAlways } from "@/server/logger";
 import { finishReplies } from "@/server/http-replies";
 import { nodeEnv, setEnvironmentDefaults } from "@/server/runtime-flags";
 import { createVersionChecker } from "@/server/check-version";
@@ -361,9 +361,13 @@ const stopSteps = [
 // Catch unexpected errors here
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 let unexpectedErrorHandler = (error, promise) => {
-    console.trace(error);
+    writeAlways("server", "error", error);
     recordError(error);
-    console.error("If you keep encountering errors, please report to https://github.com/iglo-tech/iglo.monitor/issues");
+    writeAlways(
+        "server",
+        "error",
+        "If you keep encountering errors, please report to https://github.com/iglo-tech/iglo.monitor/issues"
+    );
 };
 process.addListener("unhandledRejection", unexpectedErrorHandler);
 process.addListener("uncaughtException", unexpectedErrorHandler);

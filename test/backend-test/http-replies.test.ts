@@ -42,6 +42,8 @@ test(
     async () => {
         await using http = serve();
         const socket = await request(http.server.port);
+        // From here on, because the connection can close before `finishReplies` returns.
+        const closed = once(socket, "close");
         const received: Array<Buffer> = [];
         socket.on("data", (data) => {
             received.push(data);
@@ -51,7 +53,6 @@ test(
         await http.arrived;
 
         expect(await Effect.runPromise(finishReplies(http.server, http.finishWork, LONG))).toBe(true);
-        const closed = once(socket, "close");
         await http.server.stop(true);
         await closed;
 

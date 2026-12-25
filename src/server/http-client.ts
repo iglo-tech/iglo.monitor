@@ -100,6 +100,18 @@ function addDefaultScheme(input: string): string {
     return name && !RESERVED_SCHEMES.has(name) ? `http://${input.trim()}` : input;
 }
 
+/** A stored setting can be a list. `URL` reads it as text, so a list with one full address is an address. */
+function addressOfList(input: unknown): string {
+    const parts: Array<unknown> = Array.isArray(input) ? input.flat(Infinity) : [];
+    return parts.some((part) => typeof part === "object" && part !== null) ? "" : parts.join(",");
+}
+
+/** The URL that a request to an address uses, or null if it is not an HTTP address. */
+export function parseHttpUrl(input: unknown, base?: string): URL | null {
+    const url = URL.parse(typeof input === "string" ? addDefaultScheme(input) : addressOfList(input), base);
+    return url && isHttpUrl(url) ? url : null;
+}
+
 /** The address of the notification proxy. Without a scheme it is an HTTP proxy. */
 function parseProxy(proxy: string) {
     const hasScheme = proxy.includes("://") || URL.parse(proxy)?.host;
@@ -116,9 +128,8 @@ function parseProxy(proxy: string) {
 }
 
 function resolveRequestUrl(options: HttpClientOptions): URL {
-    const input = addDefaultScheme(options.url || options.baseURL || "");
-    const url = URL.parse(input, options.baseURL);
-    if (!url || !isHttpUrl(url)) {
+    const url = parseHttpUrl(options.url || options.baseURL, options.baseURL);
+    if (!url) {
         throw new HttpClientError("Request URL must use HTTP or HTTPS", null, "ERR_INVALID_HTTP_URL");
     }
     for (const [key, value] of Object.entries(options.params ?? {})) {
