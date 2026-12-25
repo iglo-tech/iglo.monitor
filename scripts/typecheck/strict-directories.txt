@@ -2,6 +2,7 @@ test/integration-test/contracts
 test/integration-test/source-server
 src/server/repositories
 src/server/services
+src/server/maintenance/pattern.ts
 src/server/app-lifecycle.ts
 src/server/app-runtime.ts
 src/server/jobs/clear-old-data.ts
@@ -24,3 +25,11 @@ scripts/admin/database.ts
 src/server/connection-error.ts
 src/util/timeslot.ts
 src/server/http-replies.ts
+src/server/bun-websocket-server.ts
+src/server/client-address.ts
+src/server/realtime.ts
+src/server/listener-failure.ts
+src/server/socket-session.ts
+src/server/socket-handlers/chart-socket-handler.ts
+src/server/socket-handlers/database-socket-handler.ts
+src/server/socket-handlers/general-socket-handler.ts

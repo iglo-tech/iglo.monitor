@@ -3,14 +3,15 @@ import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import timezone from "@/modules/dayjs/plugin/timezone";
 import { rescheduleMaintenances } from "@/server/maintenance-schedule";
-import Maintenance from "@/server/model/maintenance";
+import { Maintenance } from "@/server/maintenance/maintenance";
+import { makeRepositories } from "@/../test/repositories";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
-const store = new SQLiteStore({ modelMapping: { maintenance: Maintenance } });
-store.saveModel = async () => 1;
+// These tests look at the windows, and not at the stored rows.
+const runtime = Object.assign(makeRepositories(new SQLiteStore({ modelMapping: {} })), { runPromise: async () => {} });
 
 let zone = "UTC";
 const maintenanceList: Record<number, ReturnType<typeof create>> = {};
@@ -44,8 +45,8 @@ const create = (values: Schedule) =>
 
 async function start(values: Schedule) {
     const maintenance = create(values);
-    await maintenance.generateCron();
-    await maintenance.run(store, server, true, true);
+    maintenance.generateCron();
+    await maintenance.run(runtime, server, true, true);
     maintenanceList[1] = maintenance;
 }
 
@@ -57,7 +58,7 @@ const ways: Array<[string, (now: string, values: Schedule) => Promise<void>]> = 
             jest.useFakeTimers({ now: new Date(now) });
             await start(values);
             zone = "Europe/London";
-            await rescheduleMaintenances(store, server);
+            await rescheduleMaintenances(runtime, server);
         },
     ],
     [
@@ -72,7 +73,7 @@ const ways: Array<[string, (now: string, values: Schedule) => Promise<void>]> = 
 
 async function isOpenAt(time: string) {
     jest.advanceTimersByTime(Date.parse(time) - Date.now());
-    for (let turn = 0; turn < 20; turn++) {
+    for (let turn = 0; turn < 100; turn++) {
         await Promise.resolve();
     }
     return await maintenanceList[1].isUnderMaintenance(server);
@@ -168,5 +169,39 @@ describe.each(ways)("a window that is open at %s", (_, open) => {
         expect(await isOpenAt("2026-12-24T11:00:00Z")).toBe(false);
         expect(await isOpenAt("2026-12-25T10:00:00Z")).toBe(true);
         expect(await isOpenAt("2026-12-25T11:00:00Z")).toBe(false);
+    });
+});
+
+describe("a job that runs late", () => {
+    const lateBy = async (values: Schedule, seconds: number) => {
+        zone = "UTC";
+        jest.useFakeTimers({ now: new Date("2026-12-24T09:00:00Z") });
+        await start(values);
+        const { job } = maintenanceList[1].modelMeta;
+        jest.setSystemTime(new Date(Date.parse("2026-12-24T10:00:00Z") + seconds * 1000));
+        await job?.trigger();
+        return maintenanceList[1].isUnderMaintenance(server);
+    };
+    const hourly = { strategy: "cron", cron: "0 10 * * *", duration: 3600 } as const;
+    const thursday = {
+        strategy: "recurring-weekday",
+        weekdays: "[4]",
+        start_time: "10:00",
+        end_time: "11:00",
+    } as const;
+
+    describe.each<[string, Schedule]>([
+        ["cron", hourly],
+        ["recurring-weekday", thursday],
+    ])("of a %s maintenance", (_strategy, values) => {
+        test.each([0, 5, 1800])("by %i seconds opens the window until its usual end", async (seconds) => {
+            expect(await lateBy(values, seconds)).toBe(true);
+            expect(await isOpenAt("2026-12-24T10:59:59Z")).toBe(true);
+            expect(await isOpenAt("2026-12-24T11:00:00Z")).toBe(false);
+        });
+
+        test.each([3600, 11 * 3600])("by %i seconds opens nothing", async (seconds) => {
+            expect(await lateBy(values, seconds)).toBe(false);
+        });
     });
 });

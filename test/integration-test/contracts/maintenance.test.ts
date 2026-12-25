@@ -259,6 +259,25 @@ describe("a running maintenance", () => {
         await client.request("deleteMaintenance", id);
     });
 
+    test("of a group also counts for the monitors in it", async () => {
+        const group = record(await client.request("add", monitorPayload({ type: "group", interval: 3600 })));
+        const groupID = number(group.monitorID);
+        const child = record(
+            await client.request(
+                "add",
+                monitorPayload({ type: "manual", manual_status: 1, interval: 3600, parent: groupID })
+            )
+        );
+        const isChildMaintained = async () =>
+            record(record(await client.request("getMonitor", child.monitorID)).monitor).maintenance;
+        expect(await isChildMaintained()).toBe(false);
+        const id = await add({ title: "Group" }, [{ id: groupID }]);
+        expect(await isChildMaintained()).toBe(true);
+        expect(await isUnderMaintenance()).toBe(false);
+        await client.request("deleteMaintenance", id);
+        await client.request("deleteMonitor", groupID, true);
+    });
+
     test("an ended maintenance does not count for its monitors", async () => {
         const dateRange = ["2020-01-01 00:00", "2020-01-02 00:00"];
         const id = await add({ strategy: "single", dateRange }, [{ id: monitorID }]);

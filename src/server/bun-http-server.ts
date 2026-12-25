@@ -3,15 +3,18 @@
 
 import fs from "fs";
 import path from "path";
+import * as Option from "effect/Option";
 import { Database as SQLiteDatabase } from "bun:sqlite";
 import { isDev } from "@/server/runtime-flags";
 import { log } from "@/server/logger";
+import { Realtime } from "@/server/realtime";
 import { printServerUrls } from "@/server/server-urls";
 import { KumaDatabase } from "@/server/services/kuma-database";
 import { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
 import type { DataPaths } from "@/server/services/data-directory";
 import type { SQLiteStoreContract } from "@/server/sqlite-store";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
+import { SessionRepository } from "@/server/repositories/sessions";
 import { handleApiRequest } from "@/server/routers/api-router";
 import { applyCommonHeaders, htmlResponse, jsonResponse, redirectResponse, textResponse } from "@/server/bun-response";
 import { isCompiledBinary } from "@/server/app-paths";
@@ -73,9 +76,9 @@ async function stopRuntimeForSnapshot(server, monitors, settings, heartbeatData,
     await settings.clearCache();
 }
 
-async function reloadRuntimeAfterSnapshot(server, monitors, store: SQLiteStoreContract, settings, backgroundJobs) {
+async function reloadRuntimeAfterSnapshot(server, monitors, settings, backgroundJobs, appRuntime) {
     await settings.clearCache();
-    const jwtSecret = await store.findOne("setting", " `key` = ? ", ["jwtSecret"]);
+    const jwtSecret = await appRuntime.runPromise(SessionRepository.use(({ secret }) => secret));
     server.jwtSecret = jwtSecret?.value || null;
     await server.initAfterDatabaseReady();
 
@@ -188,7 +191,7 @@ async function restoreSqliteSnapshot(
     const monitors = new MonitorLifecycleClient(appRuntime);
     runtime ||= {
         stop: () => stopRuntimeForSnapshot(server, monitors, settings, heartbeatData, backgroundJobs),
-        reload: () => reloadRuntimeAfterSnapshot(server, monitors, store, settings, backgroundJobs),
+        reload: () => reloadRuntimeAfterSnapshot(server, monitors, settings, backgroundJobs, appRuntime),
     };
     return databaseMaintenance.maintain(async () => {
         const snapshotPath = `${dataPaths.sqlitePath}.e2e-snapshot`;
@@ -501,8 +504,11 @@ function createBunFetchHandler({
         const url = new URL(request.url);
 
         if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
-            const upgraded = await server.io.canUpgrade(request, bunServer);
-            if (upgraded) {
+            const peer = bunServer.requestIP(request)?.address ?? "";
+            const data = Option.getOrUndefined(
+                await appRuntime.runPromise(Realtime.use((realtime) => realtime.accept(request, peer)))
+            );
+            if (data && bunServer.upgrade(request, { data })) {
                 return undefined;
             }
             return textResponse("WebSocket upgrade rejected.", {
@@ -618,13 +624,13 @@ function listenWithBunServe({
         }),
         websocket: {
             open(ws) {
-                void server.io.open(ws).catch((error) => log.error("socket", error));
+                appRuntime.runFork(Realtime.use((realtime) => realtime.open(ws)));
             },
             message(ws, message) {
-                server.io.message(ws, message);
+                appRuntime.runFork(Realtime.use((realtime) => realtime.receive(ws, message)));
             },
             close(ws) {
-                server.io.close(ws);
+                server.io.remove(ws);
             },
         },
         error(error) {

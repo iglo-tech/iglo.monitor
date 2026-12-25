@@ -3,6 +3,7 @@ import path from "node:path";
 import { chromium } from "playwright-core";
 import type { BrowserServer } from "playwright-core";
 import { ContractServer, number, record, string } from "./harness";
+import { LISTENER_FAILED } from "./payloads";
 import type { Client } from "./harness";
 import { monitorPayload } from "./payloads";
 
@@ -41,14 +42,13 @@ test("testChrome returns the version, or refuses a program that is not on the li
     });
 });
 
-test("testChrome without an ID sends nothing", async () => {
+test("testChrome without an ID gets the fixed error", async () => {
     const mark = await client.settle();
     client.send("testChrome", "/bin/sh");
     // The answer to the same request with an ID comes after everything that the first one could send.
     expect(await client.request("testChrome", "/bin/sh")).toMatchObject({ ok: false });
     await client.settle();
-    // Issue #114 sends an error here, as other events do without an ID.
-    expect(client.errors).toEqual([]);
+    expect(client.errors.splice(0)).toEqual([{ type: "error", message: LISTENER_FAILED }]);
     expect(client.since(mark)).toEqual([]);
     expect(server.repeatedReplies()).toEqual([]);
 });

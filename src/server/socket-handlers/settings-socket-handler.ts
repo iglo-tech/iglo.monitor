@@ -3,18 +3,18 @@ import { log } from "@/server/logger";
 import { Notification, toNotificationInput } from "@/server/notification";
 import { NotificationRepository } from "@/server/repositories/notifications";
 import { passwordStrength } from "@/server/password-strength";
+import { changePassword } from "@/server/auth";
+import { SessionRepository } from "@/server/repositories/sessions";
 import { doubleCheckPassword } from "@/server/server-auth-helpers";
 import { errorMessage } from "@/server/services/error-message";
 import type { StoredValue } from "@/server/services/settings-store";
 import { checkLogin, checkSameLogin } from "@/server/socket-auth";
 import { getWebpushVapidPublicKey } from "@/server/webpush-vapid";
 import TranslatableError from "@/server/translatable-error";
-import User from "@/server/model/user";
 
 import type { RepositoryRuntime } from "@/server/app-runtime";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { Settings } from "@/server/settings";
-import type { SQLiteStore } from "@/server/sqlite-store";
 import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import type { createVersionChecker } from "@/server/check-version";
 import type { NotificationProviderRegistry } from "@/server/notification-provider-registry";
@@ -33,7 +33,6 @@ type SettingsAck = (result: Record<string, unknown>) => void;
 
 export function settingsSocketHandler(
     socket: SettingsSocket,
-    store: SQLiteStore,
     runtime: RepositoryRuntime,
     server: IgloMonitorServer,
     io: BunRealtimeAdapter,
@@ -65,33 +64,34 @@ export function settingsSocketHandler(
                     throw new TranslatableError("passwordTooWeak");
                 }
 
-                let user;
-                let changed = false;
+                const client = {
+                    // A client that has left must not get a new login for the account.
+                    isPresent: () => socket.connected && socket.userID === userID,
+                    startSession: (id: string) => {
+                        socket.sessionID = id;
+                    },
+                };
+                let changed: Awaited<ReturnType<typeof changePassword>> = null;
                 // The stored hash can change meanwhile. Then the current password is checked against the new one.
                 while (!changed) {
-                    user = await doubleCheckPassword(store, userID, password.currentPassword);
+                    const checked = await doubleCheckPassword(runtime, userID, password.currentPassword);
                     // Another tab may have ended the session. A client that was logged in automatically has none.
-                    if (sessionID && !(await User.hasSession(store, sessionID, userID))) {
+                    if (
+                        sessionID &&
+                        !(await runtime.runPromise(
+                            SessionRepository.use((sessions) => sessions.has(sessionID, userID))
+                        ))
+                    ) {
                         throw new Error("You are not logged in.");
                     }
                     checkSameLogin(socket, userID);
-                    changed = await user.changePassword(store, password.newPassword);
+                    changed = await changePassword(runtime, checked, password.newPassword, server.jwtSecret, client);
                 }
-                await User.revokeAllSessions(store, user.id);
-                const session = await User.createSession(store, user, server.jwtSecret);
-                // The password is changed, but a client that has left must not get a new login for the account.
-                const stayed = socket.connected && socket.userID === userID;
-                if (stayed) {
-                    socket.sessionID = session.id;
-                } else {
-                    await User.revokeSession(store, session.id, user.id);
-                }
-
-                server.disconnectAllSocketClients(user.id, socket.id);
+                disconnectOtherClients(userID);
 
                 callback({
                     ok: true,
-                    ...(stayed && { token: session.token }),
+                    ...changed,
                     msg: "successAuthChangePassword",
                     msgi18n: true,
                 });
@@ -145,7 +145,7 @@ export function settingsSocketHandler(
                 // Enabled Auth + Want to Enable Auth => No Check
                 const needsPassword = !(await settings.get("disableAuth")) && Boolean(data.disableAuth);
                 if (needsPassword) {
-                    await doubleCheckPassword(store, userID, currentPassword);
+                    await doubleCheckPassword(runtime, userID, currentPassword);
                 }
 
                 // A refused request must not change anything, so check this before the first effect.

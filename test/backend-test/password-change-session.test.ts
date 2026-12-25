@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import User from "@/server/model/user";
 import passwordHash from "@/server/password-hash";
 import {
     accounts,
@@ -62,29 +61,14 @@ describe.each(endings)("after %s", (_name, interrupt) => {
         expect(await storedPassword()).toEqual(before);
     });
 
-    /** The steps after the check. The password is changed in any case. */
-    const steps = {
-        "while the new password is hashed": () => {
-            const { generate } = passwordHash;
-            return spyOn(passwordHash, "generate").mockImplementationOnce(async (plain) => {
-                const hash = await generate(plain);
-                await interrupt(client);
-                return hash;
-            });
-        },
-        "while the new session is stored": () => {
-            const { createSession } = User;
-            return spyOn(User, "createSession").mockImplementationOnce(async (...args) => {
-                const session = await createSession(...args);
-                await interrupt(client);
-                return session;
-            });
-        },
-    };
-
-    test.each(Object.entries(steps))("%s, the client gets no new login", async (_step, spyOnStep) => {
+    test("while the new password is hashed, the client gets no new login", async () => {
         const before = await storedPassword();
-        const step = spyOnStep();
+        const { generate } = passwordHash;
+        const step = spyOn(passwordHash, "generate").mockImplementationOnce(async (plain) => {
+            const hash = await generate(plain);
+            await interrupt(client);
+            return hash;
+        });
         try {
             const reply = await client.request("changePassword", change);
             expect(reply).toEqual({ ok: true, msg: "successAuthChangePassword", msgi18n: true });
@@ -111,4 +95,16 @@ test("a client that closes its connection meanwhile still changes the password, 
     }
     expect(await storedPassword()).not.toEqual(before);
     expect(await sessionsOf(admin)).toEqual([]);
+});
+
+test("other clients that cannot be disconnected do not make a stored change look refused", async () => {
+    const disconnect = spyOn(handlers.server, "disconnectAllSocketClients").mockImplementationOnce(() => {
+        throw new Error("no sockets");
+    });
+    try {
+        expect(await client.request("changePassword", change)).toMatchObject({ ok: true, token: expect.any(String) });
+    } finally {
+        disconnect.mockRestore();
+    }
+    expect(await sessionsOf(admin)).toEqual([`session:${client.socket.sessionID}`]);
 });

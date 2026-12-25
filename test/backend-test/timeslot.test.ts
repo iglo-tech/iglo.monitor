@@ -2,7 +2,7 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import timezone from "@/modules/dayjs/plugin/timezone";
-import Maintenance from "@/server/model/maintenance";
+import { Maintenance } from "@/server/maintenance/maintenance";
 import { describeTimeslot } from "@/util/timeslot";
 
 dayjs.extend(utc);
@@ -73,8 +73,12 @@ describe.each(["UTC", "Europe/Warsaw", "America/New_York"])("in a browser in %s"
             start_date: "2027-01-01T10:00:00Z",
             end_date: "2027-01-01T10:30:00Z",
         });
-        const { timeslotList } = await maintenance.toJSON(server);
-        const { start, end } = describeTimeslot(timeslotList[0], zone, "single");
+        const [{ startDate, endDate }] = (await maintenance.toJSON(server)).timeslotList;
+        const { start, end } = describeTimeslot(
+            { startDate: String(startDate), endDate: String(endDate) },
+            zone,
+            "single"
+        );
         expect([start, end]).toEqual(["2027-01-01 10:00", "2027-01-01 10:30"]);
 
         const statusAt = (time: string, seconds: number) => {
