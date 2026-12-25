@@ -115,6 +115,7 @@ test("after a logout while a save waits for the check of another client, authent
 const attempts: Array<[string, (password: string) => ReturnType<Client["request"]>]> = [
     ["turning authentication off", (password) => client.request("setSettings", { disableAuth: true }, password)],
     ["a password change", (currentPassword) => client.request("changePassword", { currentPassword, newPassword })],
+    ["the setup of two-factor authentication", (password) => client.request("prepare2FA", password)],
 ];
 
 const countRefused = (answers: Array<{ msg?: unknown }>) => answers.filter(({ msg }) => msg === tooMany.msg).length;
@@ -151,6 +152,7 @@ test("the settings of an account have their own limit", async () => {
     const last = await stranger.request("login", { username: admin.username, password: "any", token: "wrong" });
     expect(last).toEqual(tooMany);
     verify.mockRestore();
+    expect(await client.request("disable2FA", admin.password)).toMatchObject({ ok: true });
     expect(await attempts[1][1](admin.password)).toMatchObject({ ok: true });
 });
 

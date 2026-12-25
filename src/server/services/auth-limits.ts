@@ -99,7 +99,7 @@ export class AuthLimits extends Context.Service<
         /** Counts an attempt to log in with this name from this address, before the password is checked. */
         tryLogin(username: string, address: string): Effect.Effect<void, TooManyAttempts>;
         forgetLogins(username: string): Effect.Effect<void>;
-        /** Counts an attempt of an account that is logged in or has given its password. */
+        /** Counts a code of a login whose password was correct. */
         tryAccount(userID: number): Effect.Effect<void, TooManyAttempts>;
         forgetAccount(userID: number): Effect.Effect<void>;
         /**
