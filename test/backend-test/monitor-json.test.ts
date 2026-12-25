@@ -221,9 +221,19 @@ test("a monitor has its groups, monitors, tags, notifications and maintenance", 
         child,
         child,
     ]);
-    await store.exec("INSERT INTO maintenance (id, title, description, user_id) VALUES (1, 'window', '', 1)");
-    await store.exec("INSERT INTO monitor_maintenance (monitor_id, maintenance_id) VALUES (?, 1)", [group]);
-    Object.assign(server, { maintenanceList: { 1: { isUnderMaintenance: async () => true } } });
+    await store.exec(
+        "INSERT INTO maintenance (id, title, description, user_id) VALUES (1, 'open', '', 1), (2, 'closed', '', 1)"
+    );
+    await store.exec("INSERT INTO monitor_maintenance (monitor_id, maintenance_id) VALUES (?, 1), (?, 2)", [
+        group,
+        loop,
+    ]);
+    Object.assign(server, {
+        maintenanceList: {
+            1: { isUnderMaintenance: async () => true },
+            2: { isUnderMaintenance: async () => false },
+        },
+    });
 
     const names = ["path", "pathName", "parent", "childrenIDs", "active", "forceInactive"];
     const related = (json: Json) =>
