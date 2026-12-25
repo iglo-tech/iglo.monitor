@@ -219,6 +219,37 @@ test("a database without the table has no account, and a write to it fails", asy
     expect(writes).toEqual(["SqliteError", "SqliteError", "SqliteError"]);
 });
 
+test("two servers that find no secret at their start use the same one", async () => {
+    const otherStore = new SQLiteStore({ modelMapping: {} });
+    await otherStore.connect({
+        sqlitePath: path.join(directory, "kuma.db"),
+        templatePath: path.join(process.cwd(), "out/kuma.db"),
+        testMode: true,
+    });
+    const otherRuntime = makeRepositories(otherStore);
+    const ensure = SessionRepository.use((sessions) => sessions.ensureSecret);
+    try {
+        // Both have looked before one of them stores a secret.
+        const look = SessionRepository.use((sessions) => sessions.secret);
+        expect([await run(look), await otherRuntime.runPromise(look)]).toEqual([undefined, undefined]);
+        const [first, second] = await Promise.all([run(ensure), otherRuntime.runPromise(ensure)]);
+        expect(first.isNew).not.toBe(second.isNew);
+        expect(second.value).toBe(first.value);
+        expect(await settings()).toEqual([{ key: "jwtSecret", value: first.value, type: null }]);
+    } finally {
+        await otherRuntime.dispose();
+        await otherStore.close();
+    }
+});
+
+test.each([null, ""])("a stored secret %p is replaced once, and any other one is kept", async (empty) => {
+    await store.exec("INSERT INTO setting (key, value) VALUES ('jwtSecret', ?)", [empty]);
+    const ensure = SessionRepository.use((sessions) => sessions.ensureSecret);
+    const created = await run(ensure);
+    expect(created).toEqual({ value: expect.stringMatching(/^[A-Za-z0-9]{64}$/), isNew: true });
+    expect(await run(ensure)).toEqual({ ...created, isNew: false });
+});
+
 test("a refused write of a new secret keeps the old one", async () => {
     const secret = await run(SessionRepository.use((sessions) => sessions.resetSecret));
     await store.exec(

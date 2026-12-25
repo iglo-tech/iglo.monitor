@@ -64,8 +64,8 @@ const main = async () => {
             console.log("Found user: " + user.username);
 
             while (true) {
-                let password;
-                let confirmPassword;
+                let password: string;
+                let confirmPassword: string;
 
                 // When called with "--new-password" argument for unattended modification.
                 if ("new-password" in args) {
@@ -128,7 +128,7 @@ const main = async () => {
  * @returns {Promise<string>} Users response
  */
 function question(question) {
-    return new Promise((resolve) => {
+    return new Promise<string>((resolve) => {
         rl.question(question, (answer) => {
             resolve(answer);
         });

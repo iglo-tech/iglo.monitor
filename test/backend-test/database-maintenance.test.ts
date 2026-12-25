@@ -193,6 +193,59 @@ describe("the gate for Effect code", () => {
         },
         TIME_LIMIT
     );
+
+    test(
+        "maintenance runs while work waits outside, and the work goes on only after it",
+        async () => {
+            const steps = await withGate((gate, step) =>
+                Effect.gen(function* () {
+                    const answer = yield* Deferred.make<void>();
+                    const cleaned = yield* Deferred.make<void>();
+                    const wait = Effect.andThen(Deferred.await(answer), step("answer"));
+                    const work = yield* start(gate.run(Effect.andThen(gate.outside(wait), step("work goes on"))));
+                    const maintenance = yield* start(
+                        gate.maintain(Effect.andThen(step("cleanup"), Deferred.await(cleaned)))
+                    );
+                    yield* Deferred.succeed(answer, undefined);
+                    yield* Effect.sleep(5);
+                    yield* step("cleaned");
+                    yield* Deferred.succeed(cleaned, undefined);
+                    yield* Fiber.joinAll([work, maintenance]);
+                    // Its count is right again: maintenance still waits for work that runs.
+                    const ended = yield* Deferred.make<void>();
+                    const next = yield* start(gate.run(Effect.ensuring(Deferred.await(ended), step("next work"))));
+                    const last = yield* start(gate.maintain(step("last cleanup")));
+                    yield* Deferred.succeed(ended, undefined);
+                    yield* Fiber.joinAll([next, last]);
+                })
+            );
+            expect(steps).toEqual(["cleanup", "answer", "cleaned", "work goes on", "next work", "last cleanup"]);
+        },
+        TIME_LIMIT
+    );
+
+    test(
+        "work that is interrupted or fails outside leaves the gate usable",
+        async () => {
+            const steps = await withGate((gate, step) =>
+                Effect.gen(function* () {
+                    const cleaned = yield* Deferred.make<void>();
+                    const waiting = yield* start(gate.run(gate.outside(Effect.never)));
+                    const returning = yield* start(gate.run(gate.outside(Effect.sleep(1))));
+                    const maintenance = yield* start(gate.maintain(Deferred.await(cleaned)));
+                    yield* Effect.sleep(5);
+                    yield* Fiber.interruptAll([waiting, returning]);
+                    yield* Deferred.succeed(cleaned, undefined);
+                    yield* Fiber.join(maintenance);
+                    yield* Effect.exit(gate.run(gate.outside(Effect.fail("no"))));
+                    yield* gate.maintain(step("cleanup"));
+                    yield* gate.run(step("work"));
+                })
+            );
+            expect(steps).toEqual(["cleanup", "work"]);
+        },
+        TIME_LIMIT
+    );
 });
 
 const after = (turns: number) => Effect.repeat(Effect.yieldNow, { times: turns });

@@ -24,6 +24,7 @@ import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { TagRepository } from "@/server/repositories/tags";
 import { AppConfig } from "@/server/services/app-config";
+import { AuthLimits } from "@/server/services/auth-limits";
 import { DataDirectory } from "@/server/services/data-directory";
 import { DatabaseTemplate } from "@/server/services/database-template";
 import { ErrorLog } from "@/server/services/error-log";
@@ -39,6 +40,7 @@ import type { MonitorModel } from "@/server/services/monitor-runner";
 import { MonitorStats } from "@/server/services/monitor-stats";
 import { Pushes } from "@/server/services/pushes";
 import { SettingsStore } from "@/server/services/settings-store";
+import { Setup } from "@/server/services/setup";
 import type { Sqlite } from "@/server/services/sqlite";
 import { recordStartFailure } from "@/server/start-failure";
 
@@ -91,11 +93,13 @@ export function makeAppRuntime(
     );
     return ManagedRuntime.make(
         Layer.mergeAll(
+            AuthLimits.layer,
             DataRetention.layer,
             MonitorCertificates.layerFromLegacy(certificates),
             MonitorLifecycle.layer,
             Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer)),
-            Pushes.layerFromModels(pushes)
+            Pushes.layerFromModels(pushes),
+            Setup.layer
         ).pipe(
             Layer.provide(
                 MonitorRunner.layerFromModels({
