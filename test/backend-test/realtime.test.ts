@@ -75,6 +75,29 @@ async function connect(realtime: Realtime) {
     return { ws, sent, socket, receive: (message: unknown) => realtime.receive(ws, JSON.stringify(message)) };
 }
 
+/** A client whose connection can close, and an event that counts what reaches it. */
+async function connectListener() {
+    const realtime = await start();
+    let received = 0;
+    realtime.adapter.initialize = (socket) => {
+        socket.on("ask", () => {
+            received++;
+        });
+    };
+    const { ws, sent, socket } = await connect(realtime);
+    let state: Connection["readyState"] = WebSocket.OPEN;
+    Object.defineProperty(ws, "readyState", { get: () => state });
+    ws.close = () => {
+        state = WebSocket.CLOSING;
+    };
+    /** Sends the message and returns how many have reached the listener, and whether the client is connected. */
+    const receive = async (message: string | Buffer) => {
+        await realtime.receive(ws, message);
+        return [received, socket.connected];
+    };
+    return { realtime, sent, socket, receive };
+}
+
 async function addressOf(realtime: Realtime, peer: string, headers: Record<string, string>) {
     const accepted = await realtime.accept(new Request("http://iglo-monitor.test/ws", { headers }), peer);
     return Option.getOrThrow(accepted).remoteAddress;
@@ -187,29 +210,38 @@ describe("a message", () => {
         expect(realtime.logs).toEqual([]);
     });
 
-    test("has a limit for its length before the login", async () => {
-        const realtime = await start();
-        const lengths: Array<number> = [];
-        realtime.adapter.initialize = (socket) => {
-            socket.on("ask", (value: string) => {
-                lengths.push(value.length);
-            });
-        };
-        const { ws, sent, socket, receive } = await connect(realtime);
-        const limit = 256 * 1024;
-        await realtime.receive(ws, messageOf(limit));
-        expect(lengths.splice(0)).toHaveLength(1);
-        for (const message of [messageOf(limit + 1), Buffer.from(messageOf(limit + 1))]) {
-            await realtime.receive(ws, message);
-            expect(sent.splice(0)).toEqual([{ type: "error", message: "Invalid WebSocket message envelope" }]);
-        }
-        expect(lengths).toEqual([]);
+    describe("before the login", () => {
+        const limit = 64 * 1024;
 
-        await receive({ type: "event", event: "ask", args: ["short"] });
-        socket.userID = 1;
-        await realtime.receive(ws, messageOf(limit + 1));
-        expect(lengths).toHaveLength(2);
-        expect(sent).toEqual([]);
+        test.each([(text: string) => text, (text: string) => Buffer.from(text)])(
+            "closes the connection if it is too long",
+            async (encode) => {
+                const { realtime, sent, receive } = await connectListener();
+                expect(await receive(encode(messageOf(limit)))).toEqual([1, true]);
+                expect(await receive(encode(messageOf(limit + 1)))).toEqual([1, false]);
+                expect(await receive(encode(messageOf(100)))).toEqual([1, false]);
+                expect(sent).toEqual([]);
+                expect(realtime.logs).toEqual([expect.stringContaining("A client sent too much before its login")]);
+            }
+        );
+
+        test("closes the connection if all of them together are too long", async () => {
+            const { receive } = await connectListener();
+            for (const count of [1, 2, 3, 4]) {
+                expect(await receive(messageOf(limit))).toEqual([count, true]);
+            }
+            expect(await receive(messageOf(100))).toEqual([4, false]);
+        });
+
+        test("does not count what comes after the login", async () => {
+            const { socket, receive } = await connectListener();
+            socket.userID = 1;
+            for (const count of [1, 2, 3]) {
+                expect(await receive(messageOf(limit * 4))).toEqual([count, true]);
+            }
+            socket.userID = null;
+            expect(await receive(messageOf(limit))).toEqual([4, true]);
+        });
     });
 
     test("whose listener fails gets a fixed text, and the log says why", async () => {

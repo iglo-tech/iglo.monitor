@@ -22,8 +22,9 @@ const maintenanceEvents = new Set(["clearEvents", "clearHeartbeats", "clearStati
 /** What a client gets if an event fails without a reply. The server log says why. */
 const LISTENER_FAILED = "The server could not process the request. See the server log for details.";
 
-/** A client sends more than this only after its login. */
-const MAX_LENGTH_BEFORE_LOGIN = 256 * 1024;
+/** A login needs less than this. A client that sends more before it is disconnected. */
+const MAX_LENGTH_BEFORE_LOGIN = 64 * 1024;
+const MAX_TOTAL_BEFORE_LOGIN = 256 * 1024;
 
 const Message = Schema.fromJsonString(Schema.Unknown);
 const MessageID = Schema.Union([Schema.String, Schema.Finite]);
@@ -125,9 +126,20 @@ export class Realtime extends Context.Service<
                         if (!socket) {
                             return;
                         }
-                        if (socket.userID === null && message.length > MAX_LENGTH_BEFORE_LOGIN) {
-                            socket.send({ type: "error", message: "Invalid WebSocket message envelope" });
+                        // Messages that arrived before the connection was closed still come here.
+                        if (!socket.connected) {
                             return;
+                        }
+                        if (socket.userID === null) {
+                            socket.lengthBeforeLogin += message.length;
+                            if (
+                                message.length > MAX_LENGTH_BEFORE_LOGIN ||
+                                socket.lengthBeforeLogin > MAX_TOTAL_BEFORE_LOGIN
+                            ) {
+                                yield* Effect.logWarning("A client sent too much before its login");
+                                socket.disconnect();
+                                return;
+                            }
                         }
                         const decoded = decodeMessage(String(message));
                         if (Option.isNone(decoded)) {

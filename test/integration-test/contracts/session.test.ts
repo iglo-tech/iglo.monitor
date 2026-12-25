@@ -209,22 +209,19 @@ describe("login", () => {
         "%s ends the size limit for messages, and a logout starts it",
         async (event) => {
             const token = await (await server.connect()).login();
-            const client = await server.connect();
-            const long = "x".repeat(256 * 1024);
-            async function expectRefused() {
+            const long = "x".repeat(64 * 1024);
+            async function expectClosed(client: Client) {
                 const replies = client.track("getMonitor", long);
-                await client.settle();
+                await until(() => client.closed, "the connection to close");
                 expect(replies).toEqual([]);
-                expect(client.errors.splice(0)).toEqual([
-                    { type: "error", message: "Invalid WebSocket message envelope" },
-                ]);
             }
 
-            await expectRefused();
+            await expectClosed(await server.connect());
+            const client = await server.connect();
             expect(await client.request(event, event === "login" ? credentials : token)).toMatchObject({ ok: true });
             expect(await client.request("getMonitor", long)).toMatchObject({ ok: false, msg: "monitorNotFound" });
             await client.request("logout");
-            await expectRefused();
+            await expectClosed(client);
         }
     );
 
