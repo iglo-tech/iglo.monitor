@@ -301,13 +301,13 @@ async function startBackgroundWork(stopping: AbortSignal) {
 }
 
 /**
- * Read what the server needs from the database, and create the session secret of a new one
+ * Read what the server needs from the database, and create the session secret if there is none
  * @returns {Promise<void>}
  */
 async function initDatabase() {
     const stored = await appRuntime.runPromise(SessionRepository.use(({ secret }) => secret));
 
-    if (!stored) {
+    if (!stored?.value) {
         log.info("server", "JWT secret is not found, generate one.");
         server.jwtSecret = await appRuntime.runPromise(SessionRepository.use(({ resetSecret }) => resetSecret));
         log.info("server", "Stored JWT secret into database");

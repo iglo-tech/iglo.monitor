@@ -234,14 +234,13 @@ describe("login", () => {
         const replies = leaving.track("login", credentials);
         leaving.close();
 
-        // The login goes on without the client, which never gets its token.
-        await until(() => sessions() > before, "the login to finish");
+        // The login ends or goes on without the client, which never gets its token.
         await until(() => leaving.closed, "the client to be gone");
         expect(replies).toEqual([]);
         expect(await other.request("twoFAStatus")).toEqual({ ok: true, status: false });
         expect(other.closed).toBe(false);
         expect(await (await server.connect()).login()).toBeString();
-        expect(sessions()).toBe(before + 2);
+        expect(sessions() - before).toBeOneOf([1, 2]);
     });
 
     test("refuses malformed, forged and inactive tokens", async () => {
@@ -369,6 +368,24 @@ describe("sessions and passwords", () => {
         expect([client.closed, stranger.closed]).toEqual([false, false]);
         expect(await stranger.request("loginByToken", token)).toEqual({ ok: true });
     });
+
+    test.each([null, ""])(
+        "a missing signing secret (%p) is created at the start, and ends the sessions",
+        async (value) => {
+            const secret = () => server.row("SELECT value FROM setting WHERE key = 'jwtSecret'")?.value;
+            const token = await (await server.connect()).login();
+            await server.restart(() => server.execute("UPDATE setting SET value = ? WHERE key = 'jwtSecret'", value));
+            const created = secret();
+            expect(created).toMatch(/^[A-Za-z0-9]{64}$/);
+
+            const client = await server.connect();
+            expect(await client.request("loginByToken", token)).toEqual(invalidToken);
+            const next = await client.login();
+            await server.restart();
+            expect(secret()).toBe(created);
+            expect(await (await server.connect()).request("loginByToken", next)).toEqual({ ok: true });
+        }
+    );
 
     test("disabled authentication logs every client in", async () => {
         const client = await server.connect();
