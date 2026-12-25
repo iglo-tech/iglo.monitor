@@ -10,7 +10,7 @@ import { defaultAppConfig } from "@/../test/app-config";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
-import { clearWithStoppedMonitors } from "@/server/monitor-clear";
+import { clearStopped } from "@/../test/backend-test/clear-stopped";
 import type { LoadedMonitor } from "@/server/services/monitor-runner";
 import { dataPathsIn } from "@/server/services/data-directory";
 import { makeRunner } from "@/../test/monitor-checks";
@@ -107,16 +107,18 @@ test.each([
         const closed = Promise.withResolvers<void>();
         const cleared = gate.maintain(async () => {
             await closed.promise;
-            await clearWithStoppedMonitors(
+            await clearStopped(
                 monitors.filter(({ user_id: userID }) => userID === 1),
-                (monitor: LoadedMonitor) => runner.stop(monitor),
+                (monitor) => runner.stop(monitor),
                 async () => {
                     if (failure) {
                         throw failure;
                     }
                     await data.clearAll(1);
                 },
-                ({ id }: { id: number }) => startUntilGate(id)
+                async ({ id }) => {
+                    await startUntilGate(Number(id));
+                }
             );
             // Nothing was stored while the gate was closed, neither by a stopped check nor by another one.
             expect(await heartbeats()).toEqual([]);

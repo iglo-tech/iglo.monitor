@@ -14,7 +14,7 @@ export const lineage = (start: string) => `(
 )`;
 
 /**
- * Refuses to delete a group with its monitors if one of them has an ID that `readMonitorID` refuses. An imported
+ * Refuses to delete a group with its monitors if one of them has an ID that `MonitorID` refuses. An imported
  * database can hold such an ID, and JavaScript could round it to that of another monitor, so SQLite has to compare it.
  */
 export async function checkDescendantIDs(store: Pick<SQLiteStore, "getCell">, groupID: number) {
