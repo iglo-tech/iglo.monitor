@@ -25,11 +25,15 @@ const isRecord = (value: unknown): value is { [name: string]: JsonValue } =>
 const isTextList = (value: unknown): value is Array<string | number> =>
     Array.isArray(value) && value.every((item) => typeof item === "string" || typeof item === "number");
 
-/** Only a group has a list of conditions of its own. A check ignores entries of an unknown type. */
-const isCondition = (value: unknown): value is JsonValue =>
-    isRecord(value) && (value.type !== "group" || isConditionList(value.children));
+/** Far more than anybody needs, and far less than what is too deep for the stack when a list of monitors is sent. */
+const MAX_CONDITION_LEVELS = 1000;
 
-const isConditionList = (value: unknown): value is Array<JsonValue> => Array.isArray(value) && value.every(isCondition);
+/** Only a group has a list of conditions of its own. A check ignores entries of an unknown type. */
+const isCondition = (value: unknown, levels: number): value is JsonValue =>
+    isRecord(value) && (value.type !== "group" || isConditionList(value.children, levels - 1));
+
+const isConditionList = (value: unknown, levels = MAX_CONDITION_LEVELS): value is Array<JsonValue> =>
+    levels > 0 && Array.isArray(value) && value.every((item) => isCondition(item, levels));
 
 export type JsonSettingName =
     | "accepted_statuscodes"

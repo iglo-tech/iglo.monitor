@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, te
 import { ContractServer } from "./harness";
 import type { Client, Fields } from "./harness";
 import {
+    checkBeat,
     checkOnce,
     eventually,
     DOWN,
@@ -14,8 +15,19 @@ import {
     withoutTime,
 } from "./monitor-checks";
 import { sockets, startServer as startMongo, stopStandIns as stopMongo } from "./stand-ins/mongodb";
-import { startServer as startMssql, stopStandIns as stopMssql, serverError } from "./stand-ins/mssql";
-import { error as mysqlError, ok, startServer as startMysql, stopStandIns as stopMysql } from "./stand-ins/mysql";
+import {
+    result as mssqlTable,
+    serverError,
+    startServer as startMssql,
+    stopStandIns as stopMssql,
+} from "./stand-ins/mssql";
+import {
+    error as mysqlError,
+    ok,
+    startServer as startMysql,
+    stopStandIns as stopMysql,
+    table as mysqlTable,
+} from "./stand-ins/mysql";
 import { postgresStandIn } from "./stand-ins/postgres";
 import { redisStandIn } from "./stand-ins/redis";
 
@@ -183,4 +195,176 @@ test("mongodb: up, and a refused login", async () => {
     });
     expect(refused.status).toBe(DOWN);
     expect(refused.msg).toMatchSnapshot("refused");
+});
+
+type Expression = { type: "expression"; andOr: string; variable: string; operator: string; value: string };
+type Condition = Expression | { type: "group"; andOr: string; children: Array<Condition> };
+
+const expression = (operator: string, value: string, andOr = "and"): Expression => ({
+    type: "expression",
+    andOr,
+    variable: "result",
+    operator,
+    value,
+});
+const group = (andOr: string, ...children: Array<Condition>): Condition => ({ type: "group", andOr, children });
+
+/** The databases whose stand-ins can answer a query with any table. */
+const tables: Array<[string, (columns: Array<string>, ...rows: Array<Array<string>>) => Fields]> = [
+    ["mysql", (columns, ...rows) => mysqlAt(startMysql(() => [ok], { result: mysqlTable(columns, ...rows) }).address)],
+    ["sqlserver", (columns, ...rows) => mssqlAt(startMssql({ answer: mssqlTable(columns, ...rows) }).address)],
+];
+
+describe.each(tables)("%s with conditions", (_type, answering) => {
+    const met = { status: UP, msg: "Query did meet specified conditions" };
+    const notMet = { status: DOWN, msg: "Query result did not meet the specified conditions (shop-42)" };
+
+    test.each<[string, boolean, Array<Condition>]>([
+        ["equals", true, [expression("equals", "shop-42")]],
+        ["equals", false, [expression("equals", "shop")]],
+        ["not_equals", true, [expression("not_equals", "shop")]],
+        ["not_equals", false, [expression("not_equals", "shop-42")]],
+        ["contains", true, [expression("contains", "p-4")]],
+        ["contains", false, [expression("contains", "p-5")]],
+        ["not_contains", true, [expression("not_contains", "p-5")]],
+        ["not_contains", false, [expression("not_contains", "p-4")]],
+        ["starts_with", true, [expression("starts_with", "shop")]],
+        ["starts_with", false, [expression("starts_with", "42")]],
+        ["not_starts_with", true, [expression("not_starts_with", "42")]],
+        ["not_starts_with", false, [expression("not_starts_with", "shop")]],
+        ["ends_with", true, [expression("ends_with", "42")]],
+        ["ends_with", false, [expression("ends_with", "shop")]],
+        ["not_ends_with", true, [expression("not_ends_with", "shop")]],
+        ["not_ends_with", false, [expression("not_ends_with", "42")]],
+        ["and", false, [expression("contains", "shop"), expression("contains", "43")]],
+        ["or", true, [expression("contains", "43"), expression("contains", "shop", "or")]],
+        // From left to right, without a precedence of "and".
+        [
+            "or before and",
+            false,
+            [expression("contains", "shop"), expression("contains", "42", "or"), expression("equals", "")],
+        ],
+        [
+            "a group",
+            true,
+            [
+                expression("contains", "shop"),
+                group("and", expression("equals", ""), expression("contains", "42", "or")),
+            ],
+        ],
+        ["a group that is not met", false, [expression("contains", "shop"), group("and", expression("equals", ""))]],
+        // Without the group it would be met.
+        [
+            "or inside a group",
+            false,
+            [expression("equals", ""), group("and", expression("equals", ""), expression("contains", "42", "or"))],
+        ],
+        ["a group after or", true, [expression("equals", ""), group("or", expression("contains", "42"))]],
+    ])("%s decides: %p", async (_name, isMet, conditions) => {
+        expect(await check({ ...answering(["value"], ["shop-42"]), conditions })).toEqual(isMet ? met : notMet);
+    });
+
+    test.each<[string, Array<Condition>]>([
+        ["an unknown operator", [expression("resembles", "shop")]],
+        ["an unknown variable", [{ ...expression("equals", "shop"), variable: "record" }]],
+        ["an empty group", [group("and")]],
+    ])("%s is down", async (_name, conditions) => {
+        const result = await check({ ...answering(["value"], ["shop-42"]), conditions });
+        expect(result.status).toBe(DOWN);
+        expect(result.msg).toMatchSnapshot();
+    });
+
+    test.each<[string, Array<string>, Array<Array<string>>]>([
+        ["no row", ["value"], []],
+        ["two rows", ["value"], [["1"], ["2"]]],
+        ["two columns", ["first", "second"], [["1", "2"]]],
+    ])("a result of %s is down only with a condition", async (_name, columns, rows) => {
+        const values = answering(columns, ...rows);
+        expect(await check(values)).toEqual({ status: UP, msg: `Rows: ${rows.length}` });
+        const result = await check({ ...values, conditions: [expression("equals", "1")] });
+        expect(result.status).toBe(DOWN);
+        expect(result.msg).toMatchSnapshot();
+    });
+
+    test("a result that holds the password is not shown", async () => {
+        const values = answering(["value"], [`is ${password}`]);
+        const result = await check({ ...values, conditions: [expression("equals", "1")] });
+        expect(result.status).toBe(DOWN);
+        expect(result.msg).toMatchSnapshot();
+    });
+});
+
+test("mongodb: the result decides with a query and an expected value", async () => {
+    const { port, commands } = await startMongo({ reply: { ok: 1, shop: { orders: 42 } } });
+    const query = (values: Fields) =>
+        check({
+            type: "mongodb",
+            databaseConnectionString: `mongodb://127.0.0.1:${port}/shop`,
+            databaseQuery: '{"dbStats": 1}',
+            ...values,
+        });
+    expect((await query({ jsonPath: "shop.orders" })).status).toBe(UP);
+    expect(commands.at(0)).toMatchObject({ dbStats: 1 });
+    const results = {
+        query: await query({ jsonPath: "shop.orders" }),
+        "a query without a result": await query({ jsonPath: "shop.visitors" }),
+        "a query that cannot be read": await query({ jsonPath: "shop.(" }),
+        "the expected value": await query({ jsonPath: "shop.orders", expectedValue: "42" }),
+        "another value": await query({ jsonPath: "shop.orders", expectedValue: "43" }),
+        "another value without a query": await query({ expectedValue: "43" }),
+        "a command that is no object": await query({ databaseQuery: "[1]" }),
+    };
+    expect(results).toMatchSnapshot();
+    expect(await eventually(() => sockets.size === 0)).toBe(true);
+});
+
+test("a failed check has a response time only for the databases with conditions", async () => {
+    const timed: Record<string, boolean> = {};
+    for (const [type, settings] of databases) {
+        const beat = await checkBeat(client, { type, ...settings(refusedPort(), password), timeout: 5 });
+        expect(beat.status).toBe(DOWN);
+        timed[type] = typeof beat.ping === "number";
+    }
+    expect(timed).toEqual({
+        postgres: false,
+        mysql: true,
+        sqlserver: true,
+        mongodb: false,
+        redis: false,
+        oracledb: true,
+    });
+});
+
+/** No part of it is a word that a message could have by itself. */
+const parts = ["alph4", "br4vo", "ch4rlie"];
+const separators = ["@", ":", "/", "?", "#", "&", "%", ";", "=", "+", " ", '"', "'", "{", "}", "\\", "[", ","];
+
+const portOf = (address: string) => Number(address.split(/[:,]/).at(-1));
+
+/** Servers that refuse a login with a text that has the password in it. There is none for Oracle. */
+const repeating: Array<[string, (secret: string, opened: DisposableStack) => number | Promise<number>]> = [
+    ["postgres", (secret, opened) => opened.use(postgresStandIn("", secret)).port],
+    ["mysql", (secret) => portOf(startMysql(() => [mysqlError(1045, `No access with ${secret}`)]).address)],
+    ["sqlserver", (secret) => portOf(startMssql({ login: serverError(18_456, `No access with ${secret}`) }).address)],
+    ["mongodb", async (secret) => (await startMongo({ reply: { ok: 0, errmsg: `No access with ${secret}` } })).port],
+    ["redis", (secret, opened) => opened.use(redisStandIn("", `ERR No access with ${secret}`)).port],
+    ["oracledb", refusedPort],
+];
+
+test.each(repeating)("%s: a password with special characters is not shown", async (type, start) => {
+    using opened = new DisposableStack();
+    const settings = new Map(databases).get(type);
+    const refuse = async (repeated: string, secret: string) => {
+        const port = await start(repeated, opened);
+        const result = await checkOnce(client, { type, ...settings?.(port, secret), timeout: 5 });
+        expect(result.status).toBe(DOWN);
+        expectNoSecret(server, result, parts);
+    };
+    await Promise.all(separators.map((separator) => refuse(parts.join(separator), parts.join(separator))));
+    const all = parts.join(separators.join(""));
+    // In an address, the driver decodes it.
+    await refuse(
+        ["postgres", "mongodb", "redis"].includes(type) ? all : encodeURIComponent(all),
+        encodeURIComponent(all)
+    );
 });

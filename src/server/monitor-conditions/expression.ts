@@ -1,109 +1,50 @@
-// @ts-nocheck
-/**
- * @readonly
- * @enum {string}
- */
-const LOGICAL = {
-    AND: "and",
-    OR: "or",
-};
+import * as Schema from "effect/Schema";
 
-/**
- * Recursively processes an array of raw condition objects and populates the given parent group with
- * corresponding ConditionExpression or ConditionExpressionGroup instances.
- * @param {Array} conditions Array of raw condition objects, where each object represents either a group or an expression.
- * @param {ConditionExpressionGroup} parentGroup The parent group to which the instantiated ConditionExpression or ConditionExpressionGroup objects will be added.
- * @returns {void}
- */
-function processMonitorConditions(conditions, parentGroup) {
-    conditions.forEach((condition) => {
-        const andOr = condition.andOr === LOGICAL.OR ? LOGICAL.OR : LOGICAL.AND;
+export const LOGICAL = { AND: "and", OR: "or" } as const;
 
-        if (condition.type === "group") {
-            const group = new ConditionExpressionGroup([], andOr);
+type Logical = (typeof LOGICAL)[keyof typeof LOGICAL];
 
-            // Recursively process the group's children
-            processMonitorConditions(condition.children, group);
-
-            parentGroup.children.push(group);
-        } else if (condition.type === "expression") {
-            const expression = new ConditionExpression(condition.variable, condition.operator, condition.value, andOr);
-            parentGroup.children.push(expression);
-        }
-    });
+/** The stored parts are not checked here: the evaluation says which operator or variable is unknown. */
+export class ConditionExpression {
+    constructor(
+        readonly variable: unknown,
+        readonly operator: unknown,
+        readonly value: unknown,
+        /** How the result is joined with that of the entries before it. */
+        readonly andOr: Logical = LOGICAL.AND
+    ) {}
 }
 
-class ConditionExpressionGroup {
-    /**
-     * @type {ConditionExpressionGroup[]|ConditionExpression[]} Groups and/or expressions to test
-     */
-    children = [];
+export type Condition = ConditionExpression | ConditionExpressionGroup;
 
-    /**
-     * @type {LOGICAL} Connects group result with previous group/expression results
-     */
-    andOr;
+const decodeConditions = Schema.decodeUnknownSync(Schema.Array(Schema.Record(Schema.String, Schema.Unknown)));
 
-    /**
-     * @param {ConditionExpressionGroup[]|ConditionExpression[]} children Groups and/or expressions to test
-     * @param {LOGICAL} andOr Connects group result with previous group/expression results
-     */
-    constructor(children = [], andOr = LOGICAL.AND) {
-        this.children = children;
-        this.andOr = andOr;
-    }
+/** Entries of an unknown type are ignored. */
+function readConditions(stored: unknown): Array<Condition> {
+    return decodeConditions(stored).flatMap(
+        ({ type, variable, operator, value, children, andOr }): Array<Condition> => {
+            const joined = andOr === LOGICAL.OR ? LOGICAL.OR : LOGICAL.AND;
+            if (type === "group") {
+                return [new ConditionExpressionGroup(readConditions(children), joined)];
+            }
+            return type === "expression" ? [new ConditionExpression(variable, operator, value, joined)] : [];
+        }
+    );
+}
 
-    /**
-     * @param {Monitor} monitor Monitor instance
-     * @returns {ConditionExpressionGroup|null} A ConditionExpressionGroup with the Monitor's conditions
-     */
-    static fromMonitor(monitor) {
+export class ConditionExpressionGroup {
+    constructor(
+        readonly children: ReadonlyArray<Condition> = [],
+        /** How the result is joined with that of the entries before it. */
+        readonly andOr: Logical = LOGICAL.AND
+    ) {}
+
+    /** The conditions of a monitor, or null if it has none. */
+    static fromMonitor(monitor: { readonly conditions?: unknown }) {
         // Old versions could store null, or no text.
-        const conditions = JSON.parse(monitor.conditions || "null") ?? [];
-        if (conditions.length === 0) {
-            return null;
-        }
-
-        const root = new ConditionExpressionGroup();
-        processMonitorConditions(conditions, root);
-
-        return root;
+        const stored: unknown = JSON.parse(String(monitor.conditions || "null")) ?? [];
+        return Array.isArray(stored) && stored.length === 0
+            ? null
+            : new ConditionExpressionGroup(readConditions(stored));
     }
 }
-
-class ConditionExpression {
-    /**
-     * @type {string} ID of variable
-     */
-    variable;
-
-    /**
-     * @type {string} ID of operator
-     */
-    operator;
-
-    /**
-     * @type {string} Value to test with the operator
-     */
-    value;
-
-    /**
-     * @type {LOGICAL} Connects expression result with previous group/expression results
-     */
-    andOr;
-
-    /**
-     * @param {string} variable ID of variable to test against
-     * @param {string} operator ID of operator to test the variable with
-     * @param {string} value Value to test with the operator
-     * @param {LOGICAL} andOr Connects expression result with previous group/expression results
-     */
-    constructor(variable, operator, value, andOr = LOGICAL.AND) {
-        this.variable = variable;
-        this.operator = operator;
-        this.value = value;
-        this.andOr = andOr;
-    }
-}
-
-export { LOGICAL, ConditionExpressionGroup, ConditionExpression };

@@ -49,7 +49,7 @@ type RealBrowserMonitor = LegacyContract & {
 
 type MonitorDefinition = {
     supportsConditions?: boolean;
-    conditionVariables?: ConditionVariable[];
+    conditionVariables?: ReadonlyArray<ConditionVariable>;
     allowCustomStatus?: boolean;
     load: (server: MonitorRuntimeServer) => MonitorContract | Promise<MonitorContract>;
 };
@@ -64,7 +64,7 @@ type MonitorDefinitionMap = Record<string, MonitorDefinition> & {
 
 type MonitorTypeMetadata = {
     supportsConditions: boolean;
-    conditionVariables: ConditionVariable[];
+    conditionVariables: ReadonlyArray<ConditionVariable>;
     allowCustomStatus: boolean;
 };
 
