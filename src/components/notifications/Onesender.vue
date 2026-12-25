@@ -53,7 +53,7 @@
     </div>
     <div class="mb-3">
         <input
-            id="type-receiver-onesender"
+            id="receiver-result-onesender"
             v-model="computedReceiverResult"
             type="text"
             class="form-control"

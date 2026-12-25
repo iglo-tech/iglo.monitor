@@ -54,8 +54,15 @@
 
     <div class="mb-3">
         <div class="form-check form-switch">
-            <input v-model="$parent.notification.pushTimeSensitive" class="form-check-input" type="checkbox" />
-            <label class="form-check-label">{{ $t("Time Sensitive (iOS Only)") }}</label>
+            <input
+                id="push-api-time-sensitive"
+                v-model="$parent.notification.pushTimeSensitive"
+                class="form-check-input"
+                type="checkbox"
+            />
+            <label for="push-api-time-sensitive" class="form-check-label">
+                {{ $t("Time Sensitive (iOS Only)") }}
+            </label>
         </div>
         <div class="form-text">
             {{

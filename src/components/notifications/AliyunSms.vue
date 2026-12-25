@@ -51,7 +51,7 @@
         </label>
         <input id="signName" v-model="$parent.notification.signName" type="text" class="form-control" required />
         <div class="form-check form-switch">
-            <label class="form-check-label">{{ $t("OptionalParameters") }}</label>
+            <label for="optionalParameters" class="form-check-label">{{ $t("OptionalParameters") }}</label>
             <input
                 id="optionalParameters"
                 v-model="$parent.notification.optionalParameters"

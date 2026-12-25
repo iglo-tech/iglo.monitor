@@ -24,7 +24,7 @@
                     v-model="serverTimezone"
                     class="form-select"
                     :disabled="serverInfo.isServerTimezoneFromEnvironment"
-                    aria-describedby="serverTimezoneHelp"
+                    :aria-describedby="serverInfo.isServerTimezoneFromEnvironment ? 'serverTimezoneHelp' : undefined"
                 >
                     <option value="UTC">UTC</option>
                     <option v-if="unlistedServerTimezone" :value="unlistedServerTimezone">

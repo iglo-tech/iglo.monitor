@@ -43,8 +43,13 @@
 
     <div class="mb-3">
         <div class="form-check form-switch">
-            <input v-model="$parent.notification.vkteamsUseTemplate" class="form-check-input" type="checkbox" />
-            <label class="form-check-label">{{ $t("VKTeams Use Template") }}</label>
+            <input
+                id="vkteams-use-template"
+                v-model="$parent.notification.vkteamsUseTemplate"
+                class="form-check-input"
+                type="checkbox"
+            />
+            <label for="vkteams-use-template" class="form-check-label">{{ $t("VKTeams Use Template") }}</label>
         </div>
         <div class="form-text">
             {{ $t("VKTeams Use Template Description") }}

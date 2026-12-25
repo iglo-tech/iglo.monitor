@@ -75,8 +75,15 @@
                             <hr class="dropdown-divider mb-4" />
 
                             <div class="form-check form-switch">
-                                <input v-model="notification.isDefault" class="form-check-input" type="checkbox" />
-                                <label class="form-check-label">{{ $t("Default enabled") }}</label>
+                                <input
+                                    id="notification-is-default"
+                                    v-model="notification.isDefault"
+                                    class="form-check-input"
+                                    type="checkbox"
+                                />
+                                <label for="notification-is-default" class="form-check-label">
+                                    {{ $t("Default enabled") }}
+                                </label>
                             </div>
                             <div class="form-text">
                                 {{ $t("enableDefaultNotificationDescription") }}
@@ -85,8 +92,15 @@
                             <br />
 
                             <div class="form-check form-switch">
-                                <input v-model="notification.applyExisting" class="form-check-input" type="checkbox" />
-                                <label class="form-check-label">{{ $t("Apply on all existing monitors") }}</label>
+                                <input
+                                    id="notification-apply-existing"
+                                    v-model="notification.applyExisting"
+                                    class="form-check-input"
+                                    type="checkbox"
+                                />
+                                <label for="notification-apply-existing" class="form-check-label">
+                                    {{ $t("Apply on all existing monitors") }}
+                                </label>
                             </div>
                         </div>
                     </div>

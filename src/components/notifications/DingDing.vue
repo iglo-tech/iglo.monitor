@@ -57,7 +57,7 @@
             <span style="color: red"><sup>*</sup></span>
         </label>
         <VueMultiselect
-            id="mobileList-select"
+            id="mobileList"
             v-model="$parent.notification.mobileList"
             :required="$parent.notification.mentioning === 'specify-mobiles'"
             :placeholder="$t('Enter a list of mobile')"
@@ -80,7 +80,7 @@
             <span style="color: red"><sup>*</sup></span>
         </label>
         <VueMultiselect
-            id="userList-select"
+            id="userList"
             v-model="$parent.notification.userList"
             :required="$parent.notification.mentioning === 'specify-users'"
             :placeholder="$t('Enter a list of userId')"

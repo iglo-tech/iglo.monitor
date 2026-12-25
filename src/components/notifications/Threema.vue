@@ -1,7 +1,12 @@
 <template>
     <div class="mb-3">
-        <label class="form-label" for="threema-recipient">{{ $t("threemaRecipientType") }}</label>
-        <select id="threema-recipient" v-model="$parent.notification.threemaRecipientType" required class="form-select">
+        <label class="form-label" for="threema-recipient-type">{{ $t("threemaRecipientType") }}</label>
+        <select
+            id="threema-recipient-type"
+            v-model="$parent.notification.threemaRecipientType"
+            required
+            class="form-select"
+        >
             <option value="identity">{{ $t("threemaRecipientTypeIdentity") }}</option>
             <option value="phone">{{ $t("threemaRecipientTypePhone") }}</option>
             <option value="email">{{ $t("threemaRecipientTypeEmail") }}</option>

@@ -70,8 +70,13 @@
 
     <div class="mb-3">
         <div class="form-check form-switch">
-            <input v-model="$parent.notification.telegramUseTemplate" class="form-check-input" type="checkbox" />
-            <label class="form-check-label">{{ $t("telegramUseTemplate") }}</label>
+            <input
+                id="telegram-use-template"
+                v-model="$parent.notification.telegramUseTemplate"
+                class="form-check-input"
+                type="checkbox"
+            />
+            <label for="telegram-use-template" class="form-check-label">{{ $t("telegramUseTemplate") }}</label>
         </div>
 
         <div class="form-text">
@@ -111,8 +116,13 @@
 
     <div class="mb-3">
         <div class="form-check form-switch">
-            <input v-model="$parent.notification.telegramSendSilently" class="form-check-input" type="checkbox" />
-            <label class="form-check-label">{{ $t("telegramSendSilently") }}</label>
+            <input
+                id="telegram-send-silently"
+                v-model="$parent.notification.telegramSendSilently"
+                class="form-check-input"
+                type="checkbox"
+            />
+            <label for="telegram-send-silently" class="form-check-label">{{ $t("telegramSendSilently") }}</label>
         </div>
 
         <div class="form-text">
@@ -122,8 +132,13 @@
 
     <div class="mb-3">
         <div class="form-check form-switch">
-            <input v-model="$parent.notification.telegramProtectContent" class="form-check-input" type="checkbox" />
-            <label class="form-check-label">{{ $t("telegramProtectContent") }}</label>
+            <input
+                id="telegram-protect-content"
+                v-model="$parent.notification.telegramProtectContent"
+                class="form-check-input"
+                type="checkbox"
+            />
+            <label for="telegram-protect-content" class="form-check-label">{{ $t("telegramProtectContent") }}</label>
         </div>
 
         <div class="form-text">

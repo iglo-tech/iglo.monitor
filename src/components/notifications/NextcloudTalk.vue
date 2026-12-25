@@ -36,15 +36,25 @@
 
         <div class="mb-3">
             <div class="form-check form-switch">
-                <input v-model="$parent.notification.sendSilentUp" class="form-check-input" type="checkbox" />
-                <label class="form-check-label">{{ $t("Send UP silently") }}</label>
+                <input
+                    id="nextcloud-send-silent-up"
+                    v-model="$parent.notification.sendSilentUp"
+                    class="form-check-input"
+                    type="checkbox"
+                />
+                <label for="nextcloud-send-silent-up" class="form-check-label">{{ $t("Send UP silently") }}</label>
             </div>
         </div>
 
         <div class="mb-3">
             <div class="form-check form-switch">
-                <input v-model="$parent.notification.sendSilentDown" class="form-check-input" type="checkbox" />
-                <label class="form-check-label">{{ $t("Send DOWN silently") }}</label>
+                <input
+                    id="nextcloud-send-silent-down"
+                    v-model="$parent.notification.sendSilentDown"
+                    class="form-check-input"
+                    type="checkbox"
+                />
+                <label for="nextcloud-send-silent-down" class="form-check-label">{{ $t("Send DOWN silently") }}</label>
             </div>
         </div>
 

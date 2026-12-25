@@ -30,6 +30,7 @@
                             <div class="d-flex">
                                 <div class="col-8 pe-1">
                                     <vue-multiselect
+                                        id="tag-color"
                                         v-model="selectedColor"
                                         :options="colorOptions"
                                         :multiple="false"
@@ -67,9 +68,9 @@
                         </div>
 
                         <div class="mb-3">
-                            <label for="tag-monitors" class="form-label">
+                            <h6 class="form-label">
                                 {{ $t("Monitors", selectedMonitors.length) }}
-                            </label>
+                            </h6>
                             <div class="tag-monitors-list">
                                 <router-link
                                     v-for="monitor in selectedMonitors"
@@ -89,8 +90,9 @@
                                 </router-link>
                             </div>
                             <div v-if="allMonitorList.length > 0" class="pt-3">
-                                <label class="form-label">{{ $t("Add a monitor") }}:</label>
+                                <label for="tag-add-monitor" class="form-label">{{ $t("Add a monitor") }}:</label>
                                 <VueMultiselect
+                                    id="tag-add-monitor"
                                     v-model="selectedAddMonitor"
                                     :options="allMonitorList"
                                     :multiple="false"

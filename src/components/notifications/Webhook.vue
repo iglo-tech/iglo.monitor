@@ -62,8 +62,15 @@
 
     <div class="mb-3">
         <div class="form-check form-switch">
-            <input v-model="showAdditionalHeadersField" class="form-check-input" type="checkbox" />
-            <label class="form-check-label">{{ $t("webhookAdditionalHeadersTitle") }}</label>
+            <input
+                id="webhook-additional-headers-switch"
+                v-model="showAdditionalHeadersField"
+                class="form-check-input"
+                type="checkbox"
+            />
+            <label for="webhook-additional-headers-switch" class="form-check-label">
+                {{ $t("webhookAdditionalHeadersTitle") }}
+            </label>
         </div>
         <div class="form-text">{{ $t("webhookAdditionalHeadersDesc") }}</div>
         <textarea

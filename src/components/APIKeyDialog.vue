@@ -18,10 +18,11 @@
 
                         <!-- Expiry -->
                         <div class="my-3">
-                            <label class="form-label">{{ $t("Expiry date") }}</label>
+                            <label for="dp-input-api-key-expires" class="form-label">{{ $t("Expiry date") }}</label>
                             <div class="d-flex flex-row align-items-center">
                                 <div class="col-6">
                                     <Datepicker
+                                        uid="api-key-expires"
                                         v-model="key.expires"
                                         :dark="isDark"
                                         :monthChangeOnScroll="false"
