@@ -16,6 +16,8 @@ const checkList = "The connection was lost. The entry may already be saved. Chec
 interface NextLoss {
     event?: string | undefined;
     lost?: "request" | "reply";
+    /** How many of these requests pass before the lost one. */
+    passing?: number;
     /** The request whose reply waits for its release. */
     held?: string | undefined;
 }
@@ -37,7 +39,9 @@ async function interceptConnection(page: Page) {
         };
         socket.onMessage((data) => {
             const { event, id } = JSON.parse(String(data));
-            if (event === next.event) {
+            if (event === next.event && next.passing) {
+                next.passing--;
+            } else if (event === next.event) {
                 next.event = undefined;
                 if (next.lost === "request") {
                     closeBoth();
@@ -71,8 +75,8 @@ async function interceptConnection(page: Page) {
     });
     return {
         sent,
-        lose: (lost: "request" | "reply", event: string) => {
-            Object.assign(next, { event, lost });
+        lose: (lost: "request" | "reply", event: string, passing = 0) => {
+            Object.assign(next, { event, lost, passing });
         },
         /** Keeps the next reply to this event. The result passes it on, once the server has sent it. */
         hold: (event: string) => {
@@ -249,8 +253,9 @@ test.describe("after a login", () => {
         await page.goto("./add");
         await page.getByTestId("monitor-type-select").selectOption("manual");
         await page.getByTestId("friendly-name-input").fill("deleted meanwhile");
-        await addTag(page, "kept");
-        connection.lose("request", "addMonitorTag");
+        await addTag(page, "first tag");
+        await addTag(page, "second tag");
+        connection.lose("request", "addMonitorTag", 1);
         await page.getByTestId("save-button").click();
         await expectLost(page, tryAgain);
         await reconnect(page);
@@ -267,7 +272,9 @@ test.describe("after a login", () => {
         await page.getByTestId("save-button").click();
         await page.waitForURL("/dashboard/*");
         await expect(names(page, "deleted meanwhile")).toHaveCount(1);
-        await expect(page.getByTestId("monitor-list").getByText("kept")).toHaveCount(1);
+        await expect(page.getByTestId("monitor-list").getByText("first tag")).toHaveCount(1);
+        await expect(page.getByTestId("monitor-list").getByText("second tag")).toHaveCount(1);
+        expect(connection.sent.filter((event) => event === "addTag")).toHaveLength(2);
         expect(connection.sent.filter((event) => event === "add")).toHaveLength(2);
         expect(connection.sent).not.toContain("editMonitor");
     });

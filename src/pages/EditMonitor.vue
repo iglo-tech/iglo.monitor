@@ -3261,11 +3261,21 @@ message HealthCheckResponse {
                       }
                     : null;
 
-            // The monitor is stored before its tags, so a deleted one has to stop the save here.
             const refs =
-                /** @type {{ tagsManager: { dropDeletedTags: () => Promise<{ ok: boolean, msg?: string, goneNames: Array<string> }> } }} */ (
+                /** @type {{ tagsManager: { startAgain: () => void, dropDeletedTags: () => Promise<{ ok: boolean, msg?: string, goneNames: Array<string> }> } }} */ (
                     this.$refs
                 );
+            // Another client can have deleted the new monitor before all its tags were stored.
+            if (
+                this.savedMonitorID !== null &&
+                appStore.monitorListReceived &&
+                appStore.monitorList[this.savedMonitorID] === undefined
+            ) {
+                this.savedMonitorID = null;
+                refs.tagsManager.startAgain();
+            }
+
+            // The monitor is stored before its tags, so a deleted one has to stop the save here.
             const tagCheck = await refs.tagsManager.dropDeletedTags();
             if (generation !== this.requestGeneration) {
                 return;
@@ -3303,9 +3313,7 @@ message HealthCheckResponse {
             const monitorToSave = withoutDeletedNotifications({ ...JSON.parse(checkedMonitor), parent }, appStore);
 
             if (this.isAdd || this.isClone) {
-                // Another client can have deleted it since.
-                const isGone = appStore.monitorListReceived && appStore.monitorList[this.savedMonitorID] === undefined;
-                const savedMonitorID = isGone ? null : this.savedMonitorID;
+                const { savedMonitorID } = this;
                 const res = await (savedMonitorID === null
                     ? request("add", [monitorToSave], "add")
                     : request("editMonitor", [{ ...monitorToSave, id: savedMonitorID }], "repeat"));

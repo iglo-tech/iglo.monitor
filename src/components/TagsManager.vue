@@ -235,6 +235,10 @@ export default {
             deleteTags: [],
             /** Whether the last save lost its connection, so that one of the changes may be stored already. */
             isRetry: false,
+            /** @type {number | null} The monitor of the last save */
+            savedMonitorId: null,
+            /** @type {Tag[]} The new tags that this monitor has already */
+            storedTags: [],
             /** @type {string[]} Names of the chosen tags that were deleted before the save */
             goneTags: [],
             /**
@@ -506,11 +510,17 @@ export default {
         },
         /**
          * Submit the form data. A change is dropped once it is stored, and a refused one does not stop the others.
+         * @this {{ processing: boolean, isRetry: boolean, savedMonitorId: number | null, storedTags: Array<Tag>, sendChanges: (monitorId: number) => Promise<import("@/util/requests").Reply | null>, getExistingTags: () => void, appStore: { toastRes: (res: object) => void } }}
          * @param {number} monitorId ID of monitor this change affects
          * @returns {Promise<boolean>} False if the connection was lost, so that the form still has changes to send
          */
         async submit(monitorId) {
             this.processing = true;
+            if (monitorId !== this.savedMonitorId) {
+                this.savedMonitorId = monitorId;
+                this.storedTags = [];
+                this.isRetry = false;
+            }
             const lost = await this.sendChanges(monitorId);
             this.processing = false;
             this.isRetry = lost !== null;
@@ -522,7 +532,7 @@ export default {
             return true;
         },
         /**
-         * @this {{ isRetry: boolean, newTags: Array<Tag>, deleteTags: Array<Tag>, appStore: { monitorList: Record<number, { tags?: Array<Tag> }>, toastRes: (res: object) => void, toastError: (msg?: string) => void } }}
+         * @this {{ isRetry: boolean, markStored: (tag: Tag) => void, newTags: Array<Tag>, deleteTags: Array<Tag>, appStore: { monitorList: Record<number, { tags?: Array<Tag> }>, toastRes: (res: object) => void, toastError: (msg?: string) => void } }}
          * @param {number} monitorId ID of monitor this change affects
          * @returns {Promise<import("@/util/requests").Reply | null>} What to tell the user if the connection was lost
          */
@@ -554,7 +564,7 @@ export default {
                 }
 
                 if (this.isRetry && isOnMonitor(tagId, newTag.value)) {
-                    this.newTags = this.newTags.filter((tag) => tag !== newTag);
+                    this.markStored(newTag);
                     continue;
                 }
 
@@ -567,7 +577,7 @@ export default {
                     this.appStore.toastRes(assigned);
                     continue;
                 }
-                this.newTags = this.newTags.filter((tag) => tag !== newTag);
+                this.markStored(newTag);
             }
 
             for (const deleteTag of this.deleteTags) {
@@ -587,6 +597,27 @@ export default {
                 this.deleteTags = this.deleteTags.filter((tag) => tag !== deleteTag);
             }
             return null;
+        },
+        /**
+         * @this {{ newTags: Array<Tag>, storedTags: Array<Tag> }}
+         * @param {Tag} stored New tag that the monitor has now
+         * @returns {void}
+         */
+        markStored(stored) {
+            this.newTags = this.newTags.filter((tag) => tag !== stored);
+            this.storedTags.push(stored);
+        },
+        /**
+         * Chooses the stored tags again, because their monitor is gone.
+         * @this {{ newTags: Array<Tag>, storedTags: Array<Tag> }}
+         * @returns {void}
+         */
+        startAgain() {
+            const missing = this.storedTags.filter(
+                (stored) => !this.newTags.some((tag) => tag.id === stored.id && tag.value === stored.value)
+            );
+            this.newTags = [...missing, ...this.newTags];
+            this.storedTags = [];
         },
         /**
          * Clean up modal and restore scroll behavior
