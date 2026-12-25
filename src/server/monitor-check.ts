@@ -669,7 +669,7 @@ export const makeMonitorChecks = (contextOf: () => CheckContext) =>
             }
             if (!run.isStopped() && model.status !== MAINTENANCE && monitor.domain_expiry_notification) {
                 // A stop does not wait for the lookup, and no alert starts after it. Other monitors share the lookup.
-                const observed = domains.observe({ ...monitor, grpcUrl: monitor.grpc_url });
+                const observed = domains.observe({ ...monitor, grpcUrl: monitor.grpc_url }, run.isStopped);
                 yield* Effect.interruptible(Effect.raceFirst(observed, untilAborted(signal)));
             }
             if (run.isStopped()) {
