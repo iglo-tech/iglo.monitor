@@ -81,6 +81,21 @@ test("HEAD has the status and the type of GET, and no body", async () => {
         expect([pathname, head.status, await head.text()]).toEqual([pathname, expected.status, ""]);
     }
     expect((await get("/dashboard", {}, "HEAD")).headers.get("content-length")).toBe(String(Buffer.byteLength(page)));
+
+    const accepted = { "Accept-Encoding": "br" };
+    const content = fileOf(`${script}.br`);
+    for (const method of ["GET", "HEAD"]) {
+        const response = await get(script, accepted, method);
+        const { headers } = response;
+        expect([method, headers.get("content-encoding"), headers.get("vary"), headers.get("content-length")]).toEqual([
+            method,
+            "br",
+            "Accept-Encoding",
+            String(content.length),
+        ]);
+        const body = Buffer.from(await response.arrayBuffer());
+        expect(body.equals(method === "GET" ? content : Buffer.alloc(0))).toBe(true);
+    }
 });
 
 test("the path of a page ignores case and one slash at the end, but is not decoded", async () => {
@@ -153,6 +168,9 @@ test("a part of a file can be requested, also of its Brotli version", async () =
     const part = await get(script, { Range: "bytes=2-11" });
     expect([part.status, part.headers.get("content-range")]).toEqual([206, `bytes 2-11/${content.length}`]);
     expect(Buffer.from(await part.arrayBuffer()).equals(content.subarray(2, 12))).toBe(true);
+
+    const head = await get(script, { Range: "bytes=2-11" }, "HEAD");
+    expect([head.status, head.headers.get("content-length")]).toEqual([200, String(content.length)]);
 
     const compressed = await get(script, { Range: "bytes=0-9", "Accept-Encoding": "br" });
     expect([compressed.status, compressed.headers.get("content-encoding")]).toEqual([206, "br"]);
