@@ -1,50 +1,57 @@
-import type * as Effect from "effect/Effect";
-import { sendInfo, sendNotificationList } from "@/server/client";
-import { log } from "@/server/logger";
-import { Notification, toNotificationInput } from "@/server/notification";
-import { NotificationRepository } from "@/server/repositories/notifications";
-import { passwordStrength } from "@/server/password-strength";
-import { changePassword, checkPassword } from "@/server/auth";
-import type { AccountRepository } from "@/server/repositories/accounts";
-import { SessionRepository } from "@/server/repositories/sessions";
-import type { AuthLimits } from "@/server/services/auth-limits";
-import { errorMessage } from "@/server/services/error-message";
-import type { StoredValue } from "@/server/services/settings-store";
-import { checkLogin, checkSameLogin } from "@/server/socket-auth";
-import type { SessionRuntime } from "@/server/socket-session";
-import { VapidKeys } from "@/server/notifications/vapid-keys";
-import TranslatableError from "@/server/translatable-error";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
-import type { RepositoryRuntime } from "@/server/app-runtime";
-import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
-import type { Settings } from "@/server/settings";
-import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
+import { changePassword, checkSameLogin, confirmPassword } from "@/server/auth";
 import type { createVersionChecker } from "@/server/check-version";
-import type { NotificationProviderRegistry } from "@/server/notification-provider-registry";
+import { sendInfo } from "@/server/client";
+import { readForm } from "@/server/client-form";
+import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import { log } from "@/server/logger";
+import { passwordStrength } from "@/server/password-strength";
+import type { AccountRepository } from "@/server/repositories/accounts";
+import type { SessionRepository } from "@/server/repositories/sessions";
+import type { AuthLimits, ClientLogin } from "@/server/services/auth-limits";
+import { errorMessage } from "@/server/services/error-message";
+import { logModule } from "@/server/services/logging";
+import { SettingsSaves } from "@/server/services/settings-saves";
+import type { Sqlite } from "@/server/services/sqlite";
+import type { Settings } from "@/server/settings";
+import { legacyRequest, NoArguments, onRequest, RequestRefused } from "@/server/socket-session";
+import type { SessionRuntime } from "@/server/socket-session";
 
-type SettingsSocket = {
-    id: string;
+type SettingsSocket = Parameters<typeof onRequest>[1] & {
+    readonly id: string;
     userID: number | null;
     sessionID: string | null;
-    connected: boolean;
-    on(event: string, listener: (...args: never[]) => Promise<void>): void;
+    readonly connected: boolean;
 };
 
-type SettingsError = Error & { msgi18n?: boolean };
+type SettingsServer = Omit<IgloMonitorServer, "getLoadedMonitorType"> & {
+    getLoadedMonitorType(type: "real-browser"): { resetChrome(): Promise<void> } | null | undefined;
+};
 
-type SettingsAck = (result: Record<string, unknown>) => void;
+/** `confirmPassword` says what is wrong with a current password that is not a text. */
+const PasswordChange = Schema.Tuple([
+    Schema.Struct({
+        newPassword: Schema.optionalKey(Schema.Unknown),
+        currentPassword: Schema.optionalKey(Schema.Unknown),
+    }),
+]);
+const SettingsArguments = Schema.Tuple([Schema.Unknown, Schema.Unknown]);
+const decodeValues = Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.Json));
 
+const incorrectPassword = "Incorrect current password";
+
+/** The settings of the server, and the password of an account. */
 export function settingsSocketHandler(
     socket: SettingsSocket,
-    runtime: RepositoryRuntime & SessionRuntime<AccountRepository | AuthLimits | VapidKeys>,
-    server: IgloMonitorServer,
-    io: BunRealtimeAdapter,
+    runtime: SessionRuntime<AccountRepository | AuthLimits | SessionRepository | SettingsSaves | Sqlite>,
+    server: SettingsServer,
     settings: Settings,
-    versionChecker: ReturnType<typeof createVersionChecker>,
-    notificationProviderRegistry: NotificationProviderRegistry
+    versionChecker: ReturnType<typeof createVersionChecker>
 ): void {
     /** For after a change that is stored, so a failure must not make it look refused. */
-    const disconnectOtherClients = (userID: number | null) => {
+    const disconnectOtherClients = (userID: number) => {
         try {
             server.disconnectAllSocketClients(userID, socket.id);
         } catch (error) {
@@ -52,290 +59,168 @@ export function settingsSocketHandler(
         }
     };
 
-    socket.on(
-        "changePassword",
-        async (password: { newPassword: string; currentPassword: string }, callback: SettingsAck) => {
-            try {
-                checkLogin(socket);
-                const { userID, sessionID } = socket;
+    /** Who sends an event, when it arrives. A client that was logged in automatically has no session. */
+    const loginOf = (userID: number): ClientLogin => ({ userID, sessionID: socket.sessionID || null });
 
-                if (!password.newPassword) {
-                    throw new Error("Invalid new password");
-                }
-
-                if (passwordStrength(password.newPassword).value === "Too weak") {
-                    throw new TranslatableError("passwordTooWeak");
-                }
-
-                const client = {
-                    // A client that has left must not get a new login for the account.
-                    isPresent: () => socket.connected && socket.userID === userID,
-                    startSession: (id: string) => {
-                        socket.sessionID = id;
-                    },
-                };
-                let changed: Effect.Success<ReturnType<typeof changePassword>> = null;
-                // The stored hash can change meanwhile. Then the current password is checked against the new one.
-                while (!changed) {
-                    const checked = await runtime.runPromise(checkPassword(userID, password.currentPassword));
-                    // Another tab may have ended the session. A client that was logged in automatically has none.
-                    if (
-                        sessionID &&
-                        !(await runtime.runPromise(
-                            SessionRepository.use((sessions) => sessions.has(sessionID, userID))
-                        ))
-                    ) {
-                        throw new Error("You are not logged in.");
-                    }
-                    checkSameLogin(socket, userID);
-                    changed = await runtime.runPromise(
-                        changePassword(checked, password.newPassword, server.jwtSecret, client)
-                    );
-                }
-                disconnectOtherClients(userID);
-
-                callback({
-                    ok: true,
-                    ...changed,
-                    msg: "successAuthChangePassword",
-                    msgi18n: true,
-                });
-            } catch (e) {
-                callback({
-                    ok: false,
-                    msg: (e as SettingsError).message,
-                    msgi18n: !!(e as SettingsError).msgi18n,
-                });
+    onRequest(
+        runtime,
+        socket,
+        {
+            event: "changePassword",
+            args: PasswordChange,
+            refusal: ({ message, msgi18n = false }) => ({ ok: false, msg: message, msgi18n }),
+        },
+        Effect.fnUntraced(function* (userID, [{ newPassword, currentPassword }]) {
+            const login = loginOf(userID);
+            if (typeof newPassword !== "string" || newPassword === "") {
+                return yield* new RequestRefused({ message: "Invalid new password" });
             }
-        }
+            if (passwordStrength(newPassword).value === "Too weak") {
+                return yield* new RequestRefused({ message: "passwordTooWeak", msgi18n: true });
+            }
+
+            const client = {
+                // A client that has left must not get a new login for the account.
+                isPresent: () => socket.connected && socket.userID === userID,
+                startSession: (id: string) => {
+                    socket.sessionID = id;
+                },
+            };
+            const tryChange = Effect.gen(function* () {
+                const checked = yield* confirmPassword(login, currentPassword);
+                yield* checkSameLogin(socket, login);
+                return yield* changePassword(checked, newPassword, server.jwtSecret, client);
+            });
+            let changed = yield* tryChange;
+            // The stored hash changed meanwhile. The current password is checked against the new one.
+            while (changed === null) {
+                changed = yield* tryChange;
+            }
+            yield* Effect.sync(() => disconnectOtherClients(userID));
+            return { ...changed, msg: "successAuthChangePassword", msgi18n: true };
+        })
     );
 
-    socket.on("getSettings", async (callback: SettingsAck) => {
-        try {
-            checkLogin(socket);
-            const data = await settings.getSettings("general");
+    onRequest(
+        runtime,
+        socket,
+        { event: "getSettings", args: NoArguments },
+        Effect.fnUntraced(function* () {
+            const data = yield* legacyRequest(() => settings.getSettings("general"));
+            return {
+                data: data.serverTimezone
+                    ? data
+                    : { ...data, serverTimezone: yield* legacyRequest<string>(() => server.getTimezone()) },
+            };
+        })
+    );
 
-            if (!data.serverTimezone) {
-                data.serverTimezone = await server.getTimezone();
-            }
-
-            callback({
-                ok: true,
-                data: data,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: (e as SettingsError).message,
-            });
+    /** Checks the settings and stores them. It changes nothing if it refuses them. */
+    const store = Effect.fnUntraced(function* (
+        login: ClientLogin,
+        isAutomaticLoginOver: () => boolean,
+        sent: unknown,
+        currentPassword: unknown
+    ) {
+        const data = yield* Effect.flatMap(readForm(sent), (form) => decodeValues(form)).pipe(
+            Effect.catchTag("SchemaError", () => new RequestRefused({ message: "Invalid arguments." }))
+        );
+        // Only turning authentication off needs the password.
+        const needsPassword = !(yield* legacyRequest(() => settings.get("disableAuth"))) && Boolean(data.disableAuth);
+        if (needsPassword) {
+            yield* confirmPassword(login, currentPassword);
         }
+        if (data.serverTimezone && typeof data.serverTimezone !== "string") {
+            return yield* new RequestRefused({ message: "Invalid timezone" });
+        }
+        const timezone =
+            typeof data.serverTimezone === "string" && data.serverTimezone ? data.serverTimezone : undefined;
+        // A refused request must not change anything, so this comes before the store.
+        if (timezone !== undefined) {
+            yield* legacyRequest(() => server.checkTimezone(timezone));
+        }
+        const previousChromeExecutable = yield* legacyRequest(() => settings.get("chromeExecutable"));
+        const previousNSCDStatus = yield* legacyRequest(() => settings.get("nscd"));
+
+        yield* checkSameLogin(socket, login);
+        let wasDisabled = false;
+        yield* legacyRequest(() =>
+            settings.setSettings("general", data, {
+                check: {
+                    key: "disableAuth",
+                    refuse: (stored) => {
+                        wasDisabled = Boolean(stored);
+                        // Turning authentication off is also refused if the client logged out in this moment.
+                        if ((needsPassword && socket.userID !== login.userID) || isAutomaticLoginOver()) {
+                            return new Error("You are not logged in.");
+                        }
+                        return data.disableAuth && !wasDisabled && !needsPassword ? new Error(incorrectPassword) : null;
+                    },
+                },
+                // Turning authentication on ends the automatic logins.
+                // GHSA-23q2-5gf8-gjpp
+                onStored: () => {
+                    if (wasDisabled && data.disableAuth !== undefined && !data.disableAuth) {
+                        server.automaticLoginChanges += 1;
+                        disconnectOtherClients(login.userID);
+                    }
+                },
+            })
+        );
+        if (timezone !== undefined) {
+            server.timezone = timezone;
+        }
+        return {
+            newChromeExecutable:
+                data.chromeExecutable !== undefined && previousChromeExecutable !== data.chromeExecutable,
+            isNSCDChanged: data.nscd !== undefined && previousNSCDStatus !== data.nscd,
+        };
     });
 
-    socket.on(
-        "setSettings",
-        async (
-            data: Record<string, StoredValue> & { serverTimezone?: string },
-            currentPassword: string,
-            callback: SettingsAck
-        ) => {
-            try {
-                checkLogin(socket);
-                // A logout can clear the user ID of the socket while this waits.
-                const { userID } = socket;
+    const save = Effect.fnUntraced(
+        function* (userID: number, sent: unknown, currentPassword: unknown) {
+            const login = loginOf(userID);
+            const { automaticLoginChanges } = server;
+            const isAutomaticLoginOver = () =>
+                login.sessionID === null && !socket.connected && server.automaticLoginChanges !== automaticLoginChanges;
+            const saves = yield* SettingsSaves;
+            const { newChromeExecutable, isNSCDChanged } = yield* saves.inTurn(
+                store(login, isAutomaticLoginOver, sent, currentPassword)
+            );
 
-                // If currently is disabled auth, don't need to check
-                // Disabled Auth + Want to Disable Auth => No Check
-                // Disabled Auth + Want to Enable Auth => No Check
-                // Enabled Auth + Want to Disable Auth => Check!!
-                // Enabled Auth + Want to Enable Auth => No Check
-                const needsPassword = !(await settings.get("disableAuth")) && Boolean(data.disableAuth);
-                if (needsPassword) {
-                    await runtime.runPromise(checkPassword(userID, currentPassword));
-                }
-
-                // A refused request must not change anything, so check this before the first effect.
-                if (data.serverTimezone) {
-                    server.checkTimezone(data.serverTimezone);
-                }
-
-                const previousChromeExecutable = await settings.get("chromeExecutable");
-                const previousNSCDStatus = await settings.get("nscd");
-
-                let currentDisabledAuth = false;
-                await settings.setSettings("general", data, {
-                    check: {
-                        key: "disableAuth",
-                        refuse: (stored) => {
-                            currentDisabledAuth = Boolean(stored);
-                            return data.disableAuth && !currentDisabledAuth && !needsPassword
-                                ? new Error("Incorrect current password")
-                                : null;
-                        },
-                    },
-                    // Log out all clients if enabling auth
-                    // GHSA-23q2-5gf8-gjpp
-                    onStored: () => {
-                        if (currentDisabledAuth && data.disableAuth !== undefined && !data.disableAuth) {
-                            server.automaticLoginChanges += 1;
-                            disconnectOtherClients(userID);
-                        }
-                    },
-                });
-
-                // Also need to apply timezone globally
-                if (data.serverTimezone) {
-                    server.timezone = data.serverTimezone;
-                }
-                const informed = await server.applyTimezoneChange();
-
-                // If Chrome Executable is changed, need to reset the browser
-                if (data.chromeExecutable !== undefined && previousChromeExecutable !== data.chromeExecutable) {
-                    log.info("settings", "Chrome executable is changed. Resetting Chrome...");
-                    await server.getLoadedMonitorType("real-browser")?.resetChrome();
-                }
-
-                // Update nscd status
-                if (data.nscd !== undefined && previousNSCDStatus !== data.nscd) {
-                    if (data.nscd) {
-                        await server.startNSCDServices();
-                    } else {
-                        await server.stopNSCDServices();
-                    }
-                }
-
-                callback({
-                    ok: true,
-                    msg: "Saved.",
-                    msgi18n: true,
-                });
-
-                await sendInfo(server, settings, versionChecker, socket);
-                if (userID === null || !informed.has(userID)) {
-                    await server.sendMaintenanceList({ userID });
-                }
-            } catch (e) {
-                callback({
-                    ok: false,
-                    msg: (e as SettingsError).message,
-                });
+            const informed = yield* legacyRequest<ReadonlySet<number>>(() => server.applyTimezoneChange());
+            if (newChromeExecutable) {
+                yield* Effect.logInfo("Chrome executable is changed. Resetting Chrome...");
+                yield* legacyRequest(() => server.getLoadedMonitorType("real-browser")?.resetChrome());
             }
-        }
-    );
-
-    // Add or Edit
-    socket.on(
-        "addNotification",
-        async (
-            notification: Record<string, unknown> & { name: string },
-            notificationID: number | null,
-            callback: SettingsAck
-        ) => {
-            try {
-                checkLogin(socket);
-                const { userID } = socket;
-
-                const input = toNotificationInput(notification);
-                const applyExisting = Boolean(notification.applyExisting);
-                const id = await runtime.runPromise(
-                    NotificationRepository.use((notifications) =>
-                        notificationID
-                            ? notifications.change(notificationID, input, applyExisting, userID)
-                            : notifications.add(input, applyExisting, userID)
+            if (isNSCDChanged) {
+                yield* saves.inServiceTurn(
+                    Effect.flatMap(
+                        legacyRequest(() => settings.get("nscd")),
+                        (isEnabled) =>
+                            legacyRequest(() => (isEnabled ? server.startNSCDServices() : server.stopNSCDServices()))
                     )
                 );
-                await sendNotificationList(runtime, io, { userID });
-                if (applyExisting) {
-                    await server.sendMonitorList({ userID });
+            }
+            return { hasMaintenanceList: informed.has(userID) };
+        },
+        Effect.annotateLogs(logModule("settings"))
+    );
+
+    onRequest(
+        runtime,
+        socket,
+        {
+            event: "setSettings",
+            args: SettingsArguments,
+            answer: () => ({ ok: true, msg: "Saved.", msgi18n: true }),
+            afterReply: Effect.fnUntraced(function* (userID, _args, { hasMaintenanceList }) {
+                yield* legacyRequest(() => sendInfo(server, settings, versionChecker, socket));
+                if (!hasMaintenanceList) {
+                    yield* legacyRequest(() => server.sendMaintenanceList({ userID }));
                 }
-
-                callback({
-                    ok: true,
-                    msg: "Saved.",
-                    msgi18n: true,
-                    id,
-                });
-            } catch (e) {
-                callback({
-                    ok: false,
-                    msg: (e as SettingsError).message,
-                });
-            }
-        }
+            }),
+        },
+        (userID, [sent, currentPassword]) => save(userID, sent, currentPassword)
     );
-
-    socket.on("deleteNotification", async (notificationID: number, callback: SettingsAck) => {
-        try {
-            checkLogin(socket);
-            const { userID } = socket;
-
-            await runtime.runPromise(
-                NotificationRepository.use((notifications) => notifications.delete(notificationID, userID))
-            );
-            await sendNotificationList(runtime, io, { userID });
-
-            callback({
-                ok: true,
-                msg: "successDeleted",
-                msgi18n: true,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: (e as SettingsError).message,
-            });
-        }
-    });
-
-    socket.on(
-        "testNotification",
-        async (notification: Record<string, unknown> & { name: string }, callback: SettingsAck) => {
-            try {
-                checkLogin(socket);
-
-                let msg = await Notification.send(
-                    notificationProviderRegistry,
-                    notification,
-                    notification.name + " Testing"
-                );
-
-                callback({
-                    ok: true,
-                    msg,
-                });
-            } catch (e) {
-                log.error("server", e);
-
-                callback({
-                    ok: false,
-                    msg: (e as SettingsError).message,
-                });
-            }
-        }
-    );
-
-    socket.on("checkApprise", async (callback: (installed: boolean) => void) => {
-        try {
-            checkLogin(socket);
-            callback(await Notification.checkApprise());
-        } catch (e) {
-            callback(false);
-        }
-    });
-
-    socket.on("getWebpushVapidPublicKey", async (callback: SettingsAck) => {
-        try {
-            checkLogin(socket);
-            const publicVapidKey = await runtime.runPromise(VapidKeys.use((keys) => keys.publicKey));
-
-            callback({
-                ok: true,
-                msg: publicVapidKey,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: (e as SettingsError).message,
-            });
-        }
-    });
 }

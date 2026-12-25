@@ -19,6 +19,7 @@ import { dataPathsIn } from "@/server/services/data-directory";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { authSocketHandler } from "@/server/socket-handlers/auth-socket-handler";
+import { notificationSocketHandler } from "@/server/socket-handlers/notification-socket-handler";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
 import { twoFactorSocketHandler } from "@/server/socket-handlers/two-factor-socket-handler";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
@@ -121,7 +122,8 @@ export async function createSocketHandlers() {
             noStats
         );
         twoFactorSocketHandler(socket, repositories, server);
-        settingsSocketHandler(socket, repositories, server, realtime, settings, versionChecker, testRegistry());
+        settingsSocketHandler(socket, repositories, server, settings, versionChecker);
+        notificationSocketHandler(socket, repositories, realtime, server, testRegistry());
     };
 
     async function connect() {
