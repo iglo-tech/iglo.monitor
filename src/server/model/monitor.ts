@@ -1,13 +1,11 @@
 // @ts-nocheck
 
 import { parseJsonSetting } from "@/server/json-setting";
-import { describeJsonSettings, findSettingsError } from "@/server/monitor-json-settings";
+import { describeJsonSettings } from "@/server/monitor-json-settings";
 import utc from "dayjs/plugin/utc";
-import httpClient from "@/server/http-client";
 import { areGroupsActive, lineage, readMonitorTree } from "@/server/monitor-tree";
 import dayjs from "dayjs";
 import { log, writeAlways } from "@/server/logger";
-import { dockerURL } from "@/util/docker-url";
 import {
     UP,
     DOWN,
@@ -34,26 +32,14 @@ import {
     RESPONSE_BODY_LENGTH_DEFAULT,
     RESPONSE_BODY_LENGTH_MAX,
 } from "@/constants";
-import { flipStatus } from "@/util/status";
 import { getTotalClientInRoom } from "@/server/client-room";
 import { SQLiteModel } from "@/server/sqlite-model";
 import { Notification } from "@/server/notification";
-import { belongsToOtherAccount } from "@/server/account-ownership";
-import {
-    CheckError,
-    checkError,
-    describeConnectionError,
-    hostOf,
-    secretsOfMonitor,
-    SENSITIVE_SETTINGS,
-} from "@/server/connection-error";
-import { DockerHost } from "@/server/docker";
+import { SENSITIVE_SETTINGS } from "@/server/connection-error";
+import { checkMonitor } from "@/server/monitor-check";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
-import { version } from "@/package-meta";
 
-// Timer and wall-clock rounding can put a scheduled heartbeat just before its deadline.
-const RESEND_SCHEDULER_TOLERANCE_MS = 100;
 export const PUSH_RESEND_TOLERANCE_MS = 5_000;
 
 const brotliCompress = promisify(zlib.brotliCompress);
@@ -92,6 +78,16 @@ function runtimeNumber(value, fallback, { integer = false, safeInteger = false, 
         number <= max
         ? number
         : fallback;
+}
+
+/** A notification of a monitor, and when it was last sent for it. */
+interface MonitorNotification {
+    id: number;
+    name: string;
+    config: string;
+    monitor_notification_id: number;
+    last_notification_at: string | null;
+    last_notification_attempt_at: string | null;
 }
 
 /**
@@ -444,538 +440,24 @@ class Monitor extends SQLiteModel {
         const generation = (this.heartbeatGeneration || 0) + 1;
         this.heartbeatGeneration = generation;
 
-        let previousBeat = null;
-        let retries = 0;
         const isStale = () => this.isStop || this.heartbeatGeneration !== generation;
-
-        // Below a paused group a monitor checks nothing. It only looks again after its interval, so it cannot stay
-        // asleep if nobody wakes it.
-        const fallsAsleep = async () => {
-            if (await Monitor.isParentActive(this.id, store)) {
-                return false;
-            }
-            if (!isStale()) {
-                this.isAsleep = true;
-                this.scheduleHeartbeat(safeBeat, this.interval * 1000);
-            }
-            return true;
+        const monitor = this;
+        const run = {
+            previousBeat: null,
+            retries: 0,
+            isStopped: isStale,
+            get isAsleep() {
+                return monitor.isAsleep;
+            },
+            set isAsleep(isAsleep) {
+                monitor.isAsleep = isAsleep;
+            },
         };
 
         const beat = async (signal) => {
-            if (isStale() || (await fallsAsleep()) || isStale()) {
-                return;
-            }
-            if (this.isAsleep) {
-                this.isAsleep = false;
-                if (this.type === "push") {
-                    // Nobody could push during the pause, so the next push gets a full interval.
-                    this.scheduleHeartbeat(safeBeat, this.interval * 1000);
-                    return;
-                }
-            }
-            let beatInterval = this.interval;
-
-            if (!beatInterval) {
-                beatInterval = 1;
-            }
-
-            if (server.config.demoMode) {
-                if (beatInterval < 20) {
-                    log.info("monitor", "beat interval too low, reset to 20s");
-                    beatInterval = 20;
-                }
-            }
-
-            if (!previousBeat || this.type === "push") {
-                previousBeat = await heartbeatData.latest(this.id);
-                if (previousBeat) {
-                    retries = previousBeat.retries;
-                }
-            }
-
-            let isFirstBeat = !previousBeat;
-
-            let model = heartbeatData.store.createModel("heartbeat");
-            model.monitor_id = this.id;
-            model.time = heartbeatData.store.isoDateTimeMillis(dayjs.utc());
-            model.status = DOWN;
-            model.downCount = previousBeat?.downCount || 0;
-
-            if (this.isUpsideDown()) {
-                model.status = flipStatus(model.status);
-            }
-
-            const settingsError = findSettingsError(
-                this,
-                Boolean(server.monitorTypeList?.[this.type]?.supportsConditions)
-            );
-
-            try {
-                if (await Monitor.isUnderMaintenance(heartbeatData.store, this.id, server)) {
-                    model.msg = "Monitor under maintenance";
-                    model.status = MAINTENANCE;
-                } else if (settingsError) {
-                    // Also upside down: that nobody checked is no good news.
-                    model.status = DOWN;
-                    throw settingsError;
-                } else if (this.type === "http" || this.type === "keyword" || this.type === "json-query") {
-                    const { checkHttpMonitor } = await import("@/server/monitor-http");
-                    await checkHttpMonitor(this, model, store, server);
-                } else if (this.type === "ping") {
-                    const { ping } = await import("@/server/ping");
-                    model.ping = await ping(
-                        this.hostname,
-                        this.ping_count,
-                        "",
-                        this.ping_numeric,
-                        this.packetSize,
-                        this.timeout,
-                        this.ping_per_request_timeout
-                    );
-                    model.msg = "";
-                    model.status = UP;
-                } else if (this.type === "push") {
-                    // Type: Push
-                    log.debug(
-                        "monitor",
-                        `[${this.name}] Checking monitor at ${dayjs().format("YYYY-MM-DD HH:mm:ss.SSS")}`
-                    );
-                    const bufferTime = 1000; // 1s buffer to accommodate clock differences
-
-                    if (previousBeat) {
-                        const msSinceLastBeat = dayjs.utc().valueOf() - dayjs.utc(previousBeat.time).valueOf();
-
-                        log.debug("monitor", `[${this.name}] msSinceLastBeat = ${msSinceLastBeat}`);
-
-                        // If the previous beat was down or pending we use the regular
-                        // beatInterval/retryInterval in the setTimeout further below
-                        if (
-                            previousBeat.status !== (this.isUpsideDown() ? DOWN : UP) ||
-                            msSinceLastBeat > beatInterval * 1000 + bufferTime
-                        ) {
-                            model.duration = Math.round(msSinceLastBeat / 1000);
-                            throw new CheckError("No heartbeat in the time window");
-                        } else {
-                            let timeout = beatInterval * 1000 - msSinceLastBeat;
-                            if (timeout < 0) {
-                                timeout = bufferTime;
-                            } else {
-                                timeout += bufferTime;
-                            }
-                            // No need to insert successful heartbeat for push type, so end here
-                            retries = 0;
-                            log.debug("monitor", `[${this.name}] timeout = ${timeout}`);
-                            this.scheduleHeartbeat(safeBeat, timeout);
-                            return;
-                        }
-                    } else {
-                        model.duration = beatInterval;
-                        throw new CheckError("No heartbeat in the time window");
-                    }
-                } else if (this.type === "docker") {
-                    log.debug("monitor", `[${this.name}] Prepare Options for Axios`);
-
-                    // Docker reports container names with a leading slash.
-                    const container = String(this.docker_container ?? "").replace(/^\//, "");
-
-                    if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(container)) {
-                        throw new CheckError("Invalid Docker container name or ID");
-                    }
-
-                    const options = {
-                        url: `/containers/${encodeURIComponent(container)}/json`,
-                        timeout: this.timeout * 1000,
-                        headers: {
-                            Accept: "*/*",
-                        },
-                    };
-
-                    if (await belongsToOtherAccount(store, "docker_host", this.docker_host, this.user_id)) {
-                        throw new CheckError("Failed to load docker host config");
-                    }
-
-                    const dockerHost = await store.getRow(
-                        "SELECT docker_type, docker_daemon FROM docker_host WHERE id = ?",
-                        [this.docker_host]
-                    );
-
-                    if (!dockerHost) {
-                        throw new CheckError("Failed to load docker host config");
-                    }
-
-                    if (dockerHost.docker_type === "socket") {
-                        options.socketPath = dockerHost.docker_daemon;
-                        options.url = "http://localhost" + options.url;
-                    } else if (dockerHost.docker_type === "tcp") {
-                        options.baseURL = dockerURL(dockerHost.docker_daemon);
-                        options.tls = {
-                            ...(await DockerHost.getHttpsAgentOptions(
-                                dockerHost.docker_type,
-                                options.baseURL,
-                                server.dataPaths.dockerTlsDir
-                            )),
-                            rejectUnauthorized: !this.getIgnoreTls(),
-                        };
-                        // Bun fetch cannot enable SSL_OP_LEGACY_SERVER_CONNECT for older Docker daemons.
-                        log.debug(
-                            "monitor",
-                            `[${this.name}] Docker-over-TCP uses Bun fetch TLS; legacy TLS renegotiation is not supported`
-                        );
-                    }
-
-                    log.debug("monitor", `[${this.name}] HTTP Request`);
-                    let res = await httpClient.request(options);
-
-                    if (!res.data.State) {
-                        throw new CheckError("Container state is not available");
-                    }
-                    if (!res.data.State.Running) {
-                        throw checkError`Container State is ${res.data.State.Status}`;
-                    }
-                    if (res.data.State.Paused) {
-                        throw new CheckError("Container is in a paused state");
-                    }
-                    if (res.data.State.Restarting) {
-                        model.status = PENDING;
-                        model.msg = "Container is reporting it is currently restarting";
-                    } else if (res.data.State.Health && res.data.State.Health.Status !== "none") {
-                        // if healthchecks are disabled (?), Health MAY not be present
-                        if (res.data.State.Health.Status === "healthy") {
-                            model.status = UP;
-                            model.msg = "healthy";
-                        } else if (res.data.State.Health.Status === "unhealthy") {
-                            throw new CheckError("Container State is unhealthy according to its healthcheck");
-                        } else {
-                            model.status = PENDING;
-                            model.msg = res.data.State.Health.Status;
-                        }
-                    } else {
-                        model.status = UP;
-                        model.msg = `Container has not reported health and is currently ${res.data.State.Status}. As it is running, it is considered UP. Consider adding a health check for better service visibility`;
-                    }
-                } else if (this.type === "radius") {
-                    let startTime = dayjs().valueOf();
-
-                    // Handle monitors that were created before the
-                    // update and as such don't have a value for
-                    // this.port.
-                    let port;
-                    if (this.port == null) {
-                        port = 1812;
-                    } else {
-                        port = this.port;
-                    }
-
-                    const { radius } = await import("@/server/radius");
-                    const resp = await radius(
-                        this.hostname,
-                        this.radiusUsername,
-                        this.radiusPassword,
-                        this.radiusCalledStationId,
-                        this.radiusCallingStationId,
-                        this.radiusSecret,
-                        port,
-                        this.timeout * 1000 * 0.5
-                    );
-
-                    model.msg = resp.code;
-                    model.status = UP;
-                    model.ping = dayjs().valueOf() - startTime;
-                } else if (this.type in server.monitorTypeList) {
-                    let startTime = dayjs().valueOf();
-                    const monitorType = await server.getMonitorType(this.type);
-                    if (!monitorType) {
-                        throw new CheckError("Unknown Monitor Type");
-                    }
-                    await monitorType.check(this, model, server, heartbeatData);
-
-                    if (!monitorType.allowCustomStatus && model.status !== UP) {
-                        throw new CheckError(
-                            "The monitor implementation is incorrect, non-UP error must throw error inside check()"
-                        );
-                    }
-
-                    if (model.ping === undefined || model.ping === null) {
-                        model.ping = dayjs().valueOf() - startTime;
-                    }
-                } else if (this.type === "kafka-producer") {
-                    let startTime = dayjs().valueOf();
-
-                    const { kafkaProducerAsync } = await import("@/server/kafka");
-                    model.msg = await kafkaProducerAsync(
-                        parseJsonSetting(this.kafkaProducerBrokers),
-                        this.kafkaProducerTopic,
-                        this.kafkaProducerMessage,
-                        {
-                            allowAutoTopicCreation: this.kafkaProducerAllowAutoTopicCreation,
-                            ssl: this.kafkaProducerSsl,
-                            clientId: `iglo.monitor/${version}`,
-                            interval: this.interval,
-                            timeout: this.timeout,
-                            connectionTimeout: this.timeout,
-                        },
-                        parseJsonSetting(this.kafkaProducerSaslOptions)
-                    );
-                    model.status = UP;
-                    model.ping = dayjs().valueOf() - startTime;
-                } else {
-                    throw new CheckError("Unknown Monitor Type");
-                }
-
-                if (this.isUpsideDown()) {
-                    model.status = flipStatus(model.status);
-
-                    if (model.status === DOWN) {
-                        throw new CheckError("Flip UP to DOWN");
-                    }
-                }
-
-                retries = 0;
-            } catch (error) {
-                if (error?.name === "CanceledError") {
-                    model.msg = `timeout by AbortSignal (${this.timeout}s)`;
-                } else {
-                    model.msg = describeConnectionError(
-                        error,
-                        secretsOfMonitor(this),
-                        hostOf(this.databaseConnectionString || this.url)
-                    );
-                }
-
-                if (this.getSaveErrorResponse() && error?.response?.data !== undefined) {
-                    await this.saveResponseData(model, error.response.data);
-                }
-
-                // If UP come in here, it must be upside down mode
-                // Just reset the retries
-                if (this.isUpsideDown() && model.status === UP) {
-                    retries = 0;
-                } else if (this.type === "json-query" && this.retry_only_on_status_code_failure) {
-                    // For json-query monitors with retry_only_on_status_code_failure enabled,
-                    // only retry if the error is NOT from JSON query evaluation
-                    // JSON query errors have the message "JSON query does not pass..."
-                    const isJsonQueryError =
-                        typeof error.message === "string" && error.message.includes("JSON query does not pass");
-
-                    if (isJsonQueryError) {
-                        // Don't retry on JSON query failures, mark as DOWN immediately
-                        retries = 0;
-                    } else if (this.maxretries > 0 && retries < this.maxretries) {
-                        retries++;
-                        model.status = PENDING;
-                    } else {
-                        // Continue counting retries during DOWN
-                        retries++;
-                    }
-                } else {
-                    // General retry logic for all other monitor types
-                    if (this.maxretries > 0 && retries < this.maxretries) {
-                        retries++;
-                        model.status = PENDING;
-                    } else {
-                        // Continue counting retries during DOWN
-                        retries++;
-                    }
-                }
-            }
-
-            model.retries = retries;
-
-            if (isStale()) {
-                return;
-            }
-
-            if (model.status !== MAINTENANCE && Boolean(this.domainExpiryNotification)) {
-                try {
-                    const { default: DomainExpiry } = await import("@/server/domain-expiry");
-                    const supportInfo = await DomainExpiry.checkSupport(this, server.settings);
-                    const domainExpiryDate = await DomainExpiry.checkExpiry(supportInfo.domain, server);
-                    if (domainExpiryDate && (await Monitor.isParentActive(this.id, store))) {
-                        DomainExpiry.sendNotifications(
-                            server,
-                            supportInfo.domain,
-                            (await Monitor.getNotificationList(this, store)) || [],
-                            this.id
-                        ).catch((error: unknown) => {
-                            log.error("domain_expiry", `Cannot send the domain alerts of ${this.name}:`, error);
-                        });
-                    } else {
-                        log.debug("monitor", `Failed getting expiration date for domain ${supportInfo.domain}`);
-                    }
-                } catch (error) {
-                    if (
-                        error.message === "domain_expiry_unsupported_unsupported_tld_no_rdap_endpoint" &&
-                        Boolean(this.domainExpiryNotification)
-                    ) {
-                        log.warn(
-                            "domain_expiry",
-                            `Domain expiry unsupported for '.${error.meta.publicSuffix}' because its RDAP endpoint is not listed in the IANA database.`
-                        );
-                    }
-                }
-            }
-
-            if (isStale()) {
-                return;
-            }
-
-            const uptimeCalculator = await runHeartbeatWrite(signal, () =>
-                heartbeatData.runOperation(this.id, async () => {
-                    if (isStale()) {
-                        return null;
-                    }
-                    if (this.type === "push") {
-                        previousBeat = await heartbeatData.latest(this.id);
-                        retries = previousBeat?.retries || 0;
-                        isFirstBeat = !previousBeat;
-                        model = heartbeatData.store.createModel("heartbeat");
-                        model.monitor_id = this.id;
-                        model.time = heartbeatData.store.isoDateTimeMillis(dayjs.utc());
-                        model.status = this.isUpsideDown() ? UP : DOWN;
-                        model.downCount = previousBeat?.downCount || 0;
-
-                        if (await Monitor.isUnderMaintenance(heartbeatData.store, this.id, server)) {
-                            model.msg = "Monitor under maintenance";
-                            model.status = MAINTENANCE;
-                            retries = 0;
-                        } else {
-                            const bufferTime = 1000;
-                            if (previousBeat) {
-                                const msSinceLastBeat = dayjs.utc().valueOf() - dayjs.utc(previousBeat.time).valueOf();
-                                const expectedStatus = this.isUpsideDown() ? DOWN : UP;
-                                if (
-                                    previousBeat.status === expectedStatus &&
-                                    msSinceLastBeat <= beatInterval * 1000 + bufferTime
-                                ) {
-                                    retries = 0;
-                                    const timeout = Math.max(
-                                        bufferTime,
-                                        beatInterval * 1000 - msSinceLastBeat + bufferTime
-                                    );
-                                    this.scheduleHeartbeat(safeBeat, timeout);
-                                    return null;
-                                }
-                                model.duration = Math.round(msSinceLastBeat / 1000);
-                            } else {
-                                model.duration = beatInterval;
-                            }
-                            model.msg = "No heartbeat in the time window";
-                            if (this.isUpsideDown() && model.status === UP) {
-                                retries = 0;
-                            } else if (this.maxretries > 0 && retries < this.maxretries) {
-                                retries++;
-                                model.status = PENDING;
-                            } else {
-                                retries++;
-                            }
-                        }
-                        model.retries = retries;
-                    }
-
-                    log.debug("monitor", `[${this.name}] Check isImportant`);
-                    const isImportant = Monitor.isImportantBeat(isFirstBeat, previousBeat?.status, model.status);
-                    let shouldNotify = false;
-                    let notificationsToSend;
-                    model.downCount = 0;
-
-                    if (isImportant) {
-                        model.important = true;
-                        if (Monitor.isImportantForNotification(isFirstBeat, previousBeat?.status, model.status)) {
-                            shouldNotify = true;
-                        } else {
-                            log.debug(
-                                "monitor",
-                                `[${this.name}] will not sendNotification because it is (or was) under maintenance`
-                            );
-                        }
-                    } else {
-                        model.important = false;
-                        if (model.status === DOWN) {
-                            notificationsToSend = await Monitor.getNotificationListForResend(
-                                this,
-                                heartbeatData.store,
-                                model.time,
-                                this.type === "push" ? PUSH_RESEND_TOLERANCE_MS : RESEND_SCHEDULER_TOLERANCE_MS
-                            );
-                        }
-                        if (notificationsToSend?.length) {
-                            log.debug("monitor", `[${this.name}] sendNotification again`);
-                            shouldNotify = true;
-                        }
-                    }
-
-                    if (model.status === UP) {
-                        log.debug(
-                            "monitor",
-                            `Monitor #${this.id} '${this.name}': Successful Response: ${model.ping} ms | Interval: ${beatInterval} seconds | Type: ${this.type}`
-                        );
-                    } else if (model.status === PENDING) {
-                        if (this.retryInterval > 0) {
-                            beatInterval = this.retryInterval;
-                        }
-                        log.warn(
-                            "monitor",
-                            `Monitor #${this.id} '${this.name}': Pending: ${model.msg} | Max retries: ${this.maxretries} | Retry: ${retries} | Retry Interval: ${beatInterval} seconds | Type: ${this.type}`
-                        );
-                    } else if (model.status === MAINTENANCE) {
-                        log.warn(
-                            "monitor",
-                            `Monitor #${this.id} '${this.name}': Under Maintenance | Type: ${this.type}`
-                        );
-                    } else {
-                        log.warn(
-                            "monitor",
-                            `Monitor #${this.id} '${this.name}': Failing: ${model.msg} | Interval: ${beatInterval} seconds | Type: ${this.type}`
-                        );
-                    }
-
-                    if ((await fallsAsleep()) || isStale()) {
-                        return null;
-                    }
-                    const calculator = await heartbeatData.commitWrite(model);
-                    if (isStale()) {
-                        return null;
-                    }
-
-                    if (shouldNotify) {
-                        log.debug("monitor", `[${this.name}] sendNotification`);
-                        await Monitor.sendNotification(
-                            isFirstBeat,
-                            this,
-                            model,
-                            heartbeatData.store,
-                            server,
-                            notificationsToSend
-                        );
-                    }
-
-                    if (isImportant) {
-                        await server.sendMaintenanceListByUserID(this.user_id);
-                    }
-
-                    log.debug("monitor", `[${this.name}] Send to socket`);
-                    io.to(this.user_id).emit("heartbeat", model.toJSON());
-                    await Monitor.sendStats(heartbeatData, io, this.id, this.user_id, server.settings, server.runtime);
-
-                    previousBeat = model;
-                    return calculator;
-                })
-            );
-
-            if (!uptimeCalculator) {
-                return;
-            }
-
-            if (!isStale()) {
-                log.debug("monitor", `[${this.name}] SetTimeout for next check.`);
-
-                let intervalRemainingMs = Math.max(1, beatInterval * 1000 - dayjs().diff(dayjs.utc(model.time)));
-
-                log.debug("monitor", `[${this.name}] Next heartbeat in: ${intervalRemainingMs}ms`);
-
-                this.scheduleHeartbeat(safeBeat, intervalRemainingMs);
-            } else {
-                log.info("monitor", `[${this.name}] isStop = true, no next check.`);
+            const delay = await checkMonitor(this, run, signal, { io, server, heartbeatData, runHeartbeatWrite });
+            if (delay !== null && !isStale()) {
+                this.scheduleHeartbeat(safeBeat, delay);
             }
         };
 
@@ -1282,7 +764,7 @@ class Monitor extends SQLiteModel {
      * @param {const} currentBeatStatus Status of the current beat
      * @returns {boolean} True if is an important beat else false
      */
-    static isImportantBeat(isFirstBeat, previousBeatStatus, currentBeatStatus) {
+    static isImportantBeat(isFirstBeat, previousBeatStatus, currentBeatStatus): boolean {
         // * ? -> ANY STATUS = important [isFirstBeat]
         // UP -> PENDING = not important
         // * UP -> DOWN = important
@@ -1371,7 +853,7 @@ class Monitor extends SQLiteModel {
      * @param {const} currentBeatStatus Status of the current beat
      * @returns {boolean} True if is an important beat else false
      */
-    static isImportantForNotification(isFirstBeat, previousBeatStatus, currentBeatStatus) {
+    static isImportantForNotification(isFirstBeat, previousBeatStatus, currentBeatStatus): boolean {
         // * ? -> ANY STATUS = important [isFirstBeat]
         // UP -> PENDING = not important
         // * UP -> DOWN = important
@@ -1503,7 +985,12 @@ class Monitor extends SQLiteModel {
      * @param {Monitor} monitor Monitor to check
      * @returns {Promise<LooseObject<any>[]>} Due notification relations
      */
-    static async getNotificationListForResend(monitor, store, now = dayjs.utc(), toleranceMs = 0) {
+    static async getNotificationListForResend(
+        monitor,
+        store,
+        now = dayjs.utc(),
+        toleranceMs = 0
+    ): Promise<Array<MonitorNotification>> {
         const notificationList = (await Monitor.getNotificationList(monitor, store)) || [];
         return notificationList.filter((notification) => Monitor.isResendDue(notification, now, toleranceMs));
     }
@@ -1513,7 +1000,7 @@ class Monitor extends SQLiteModel {
      * @param {Monitor} monitor Monitor to get notification providers for
      * @returns {Promise<LooseObject<any>[]>} List of notifications
      */
-    static async getNotificationList(monitor, store) {
+    static async getNotificationList(monitor, store): Promise<Array<MonitorNotification>> {
         let notificationList = await store.getAll(
             `SELECT notification.*, monitor_notification.id AS monitor_notification_id,
                     monitor_notification.last_notification_at,
