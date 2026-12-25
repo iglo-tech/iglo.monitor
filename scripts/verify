@@ -56,6 +56,14 @@ case "${1:-}" in
         ;;
 esac
 
+shards=${IGLO_E2E_SHARDS:-3}
+case "$shards" in
+    *[!0-9]* | 0*)
+        echo "verify: IGLO_E2E_SHARDS must be a whole number from 1, not '$shards'" >&2
+        exit 2
+        ;;
+esac
+
 # Isolated scratch space. Tests use os.tmpdir() for their databases and data
 # directories, so a tmpfs here keeps SQLite fsyncs off the disk. Removed on exit.
 scratch_parent=${TMPDIR:-/tmp}
@@ -211,17 +219,28 @@ lint_and_typecheck() {
 # --retries=2 and --forbid-only are what config/playwright.config.ts applies when
 # CI is set; passing them here keeps local runs identical to CI. A test that only
 # passes on retry is reported as flaky in the shard summary.
+# Playwright's --shard takes neighbouring tests, and the slow files are next to each other. Here each shard gets every
+# nth test, as a list of the tests that it leaves out. At the end, the reports must show that each test passed once.
 e2e_tests() {
-    shards=${IGLO_E2E_SHARDS:-3}
+    list="$scratch/e2e-list"
+    if ! PLAYWRIGHT_JSON_OUTPUT_FILE="$list.json" "$bun" x playwright test --config ./config/playwright.config.ts \
+        --list --forbid-only --reporter=line,json > "$list.log" 2>&1; then
+        cat "$list.log"
+        return 1
+    fi
+    "$bun" scripts/test/e2e-shards.ts split "$list.json" "$shards" "$list" || return 1
+    set --
     pids=""
     i=1
     while [ "$i" -le "$shards" ]; do
+        set -- "$@" "$scratch/e2e-report-$i.json"
         (
             IGLO_E2E_PORT=$((30100 + i)) \
                 IGLO_E2E_DATA_DIR="$scratch/e2e-data-$i" \
                 IGLO_E2E_OUTPUT_DIR="$root/private/e2e-shard-$i" \
+                PLAYWRIGHT_JSON_OUTPUT_FILE="$scratch/e2e-report-$i.json" \
                 "$bun" x playwright test --config ./config/playwright.config.ts \
-                --shard="$i/$shards" --retries=2 --forbid-only --reporter=line \
+                --test-list-invert "$list-$i" --retries=2 --forbid-only --reporter=line,json \
                 > "$scratch/e2e-shard-$i.log" 2>&1
         ) &
         pids="$pids $!"
@@ -244,7 +263,7 @@ e2e_tests() {
         fi
         i=$((i + 1))
     done
-    return "$status"
+    [ "$status" = 0 ] && "$bun" scripts/test/e2e-shards.ts check "$list.json" "$@"
 }
 
 # These tests assert exact rate-limit token counts. From source the server gets a
