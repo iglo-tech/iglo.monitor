@@ -1872,6 +1872,7 @@ import TagsManager from "@/components/TagsManager.vue";
 import LockedWhileLoading from "@/components/LockedWhileLoading.vue";
 import NotFoundState from "@/components/NotFoundState.vue";
 import { withoutDeletedNotifications, withoutHiddenFields } from "@/util/monitor-payload";
+import { deletedSelections, selectableEntries } from "@/util/selectable-entries";
 import { MAX_INTERVAL_SECOND, MIN_INTERVAL_SECOND, TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD } from "@/constants";
 import { genSecret } from "@/util/random";
 import { formatDuration } from "@/util-frontend";
@@ -1963,8 +1964,6 @@ const defaultTimeouts = {
     ping: 10,
     "kafka-producer": 1,
 };
-
-const namesByID = (list, nameOf) => new Map((list || []).map((entry) => [entry.id, nameOf(entry)]));
 
 const monitorDefaults = {
     type: "http",
@@ -2395,17 +2394,11 @@ message HealthCheckResponse {
         },
 
         /**
-         * The names of the entries that a monitor can use, by field and ID.
-         * @returns {Record<string, Map<number, string>>} Entries of each field
+         * @this {{ appStore: Parameters<typeof selectableEntries>[0] }}
+         * @returns {import("@/util/selectable-entries").SelectableEntries} What a monitor can use
          */
         selectableEntries() {
-            const groups = Object.values(this.$root.monitorList).filter(({ type }) => type === "group");
-            return {
-                docker_host: namesByID(this.$root.dockerHostList, ({ name }) => name),
-                remote_browser: namesByID(this.$root.remoteBrowserList, ({ name }) => name),
-                proxyId: namesByID(this.$root.proxyList, ({ host, port, protocol }) => `${host}:${port} (${protocol})`),
-                parent: namesByID(groups, ({ pathName }) => pathName),
-            };
+            return selectableEntries(this.appStore);
         },
 
         conditionVariables() {
@@ -2478,26 +2471,21 @@ message HealthCheckResponse {
         },
 
         /**
-         * Clears a selected entry that was deleted elsewhere. One that no list ever had stays, because the server may
-         * know it.
-         * @this {{ isLoading: boolean, remoteBrowsersEnabled: boolean, monitor: Record<string, unknown>, goneSelections: Record<string, string> }}
-         * @param {Record<string, Map<unknown, string>>} entries Entries now
-         * @param {Record<string, Map<unknown, string>>} previous Entries before
+         * Clears a selected entry that was deleted elsewhere.
+         * @this {{ isLoading: boolean, remoteBrowsersEnabled: boolean, monitor: Parameters<typeof deletedSelections>[0], goneSelections: Partial<Record<import("@/util/selectable-entries").EntryField, string>> }}
+         * @param {import("@/util/selectable-entries").SelectableEntries} entries Entries now
+         * @param {import("@/util/selectable-entries").SelectableEntries} previous Entries before
          * @returns {void}
          */
         selectableEntries(entries, previous) {
             if (this.isLoading) {
                 return;
             }
-            for (const [field, before] of Object.entries(previous)) {
-                const id = this.monitor[field];
-                const name = before.get(id);
-                if (name !== undefined && !entries[field].has(id)) {
-                    this.monitor[field] = null;
-                    this.goneSelections[field] = name;
-                    if (field === "remote_browser") {
-                        this.remoteBrowsersEnabled = false;
-                    }
+            for (const { field, name } of deletedSelections(this.monitor, entries, previous)) {
+                this.monitor[field] = null;
+                this.goneSelections[field] = name;
+                if (field === "remote_browser") {
+                    this.remoteBrowsersEnabled = false;
                 }
             }
         },
@@ -2920,7 +2908,8 @@ message HealthCheckResponse {
         },
 
         /**
-         * @param {string} field Field of the monitor
+         * @this {{ monitor: Parameters<typeof deletedSelections>[0], goneSelections: Partial<Record<import("@/util/selectable-entries").EntryField, string>>, $t: (key: string, values: Array<string>) => string }}
+         * @param {import("@/util/selectable-entries").EntryField} field Field of the monitor
          * @returns {string | null} Why nothing is selected, until the user selects another entry
          */
         goneSelection(field) {
