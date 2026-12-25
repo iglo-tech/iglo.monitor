@@ -18,7 +18,7 @@ const Settings = Schema.Struct({
     optionalParameters: anySetting,
 });
 
-const isAccepted = Schema.is(Schema.Struct({ Code: Schema.Literal("OK") }));
+const hasCode = Schema.is(Schema.Struct({ Code: Schema.NonEmptyString, Message: Schema.optional(Schema.Unknown) }));
 
 /** Everything but A-Z, a-z, 0-9, "-", ".", "_" and "~", see https://help.aliyun.com/document_detail/315526.html */
 const encode = (text: string) =>
@@ -96,6 +96,14 @@ export default defineProvider(
         const { data } = yield* http.post("https://dysmsapi.aliyuncs.com/", body.toString(), {
             headers: { "Content-Type": "application/x-www-form-urlencoded" },
         });
-        return isAccepted(data) ? "Sent Successfully." : yield* failWith("Aliyun reported an error", data);
+        if (!hasCode(data)) {
+            return yield* failWith("Aliyun's answer has no result code", data);
+        }
+        const { Code: code, Message: reason } = data;
+        if (code !== "OK") {
+            const message = typeof reason === "string" ? `${code} ${reason}` : code;
+            return yield* failWith("Aliyun reported an error", { message });
+        }
+        return "Sent Successfully.";
     })
 );

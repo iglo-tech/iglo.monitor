@@ -1429,4 +1429,5 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     // JSON with the content type of a text.
     ["VKTeams", '{"ok":false,"description":"no such chat"}'],
     ["AliyunSMS", { Code: "isv.OUT_OF_SERVICE", Message: "OK" }],
+    ["AliyunSMS", { Message: "OK" }],
 ];
