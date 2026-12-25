@@ -70,6 +70,7 @@ describe("settings", () => {
             primaryBaseURL: "https://monitor.test",
             serverTimezone: "Asia/Tokyo",
             serverTimezoneOffset: "+09:00",
+            isServerTimezoneFromEnvironment: false,
             version: expect.stringMatching(/^\d+\.\d+\.\d+/),
             latestVersion: null,
             isContainer: false,

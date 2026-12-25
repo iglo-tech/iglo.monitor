@@ -16,10 +16,16 @@
 
             <!-- Server Timezone -->
             <div class="mb-4">
-                <label for="timezone" class="form-label">
+                <label for="serverTimezone" class="form-label">
                     {{ $t("Server Timezone") }}
                 </label>
-                <select id="timezone" v-model="settings.serverTimezone" class="form-select">
+                <select
+                    id="serverTimezone"
+                    v-model="serverTimezone"
+                    class="form-select"
+                    :disabled="serverInfo.isServerTimezoneFromEnvironment"
+                    aria-describedby="serverTimezoneHelp"
+                >
                     <option value="UTC">UTC</option>
                     <option v-if="unlistedServerTimezone" :value="unlistedServerTimezone">
                         {{ unlistedServerTimezone }}
@@ -28,10 +34,17 @@
                         {{ timezone.name }}
                     </option>
                 </select>
+                <div v-if="serverInfo.isServerTimezoneFromEnvironment" id="serverTimezoneHelp" class="form-text">
+                    {{ $t("serverTimezoneFromEnvironment", ["TZ"]) }}
+                </div>
             </div>
 
             <div v-if="timezoneWithoutJobs" class="alert alert-warning rounded-3" role="alert">
-                {{ $t("timezoneWithoutJobs", [timezoneWithoutJobs]) }}
+                {{
+                    serverInfo.isServerTimezoneFromEnvironment
+                        ? $t("environmentTimezoneWithoutJobs", [timezoneWithoutJobs, "TZ"])
+                        : $t("timezoneWithoutJobs", [timezoneWithoutJobs])
+                }}
             </div>
 
             <!-- Primary Base URL -->
@@ -189,16 +202,31 @@ export default {
         settingsLoaded() {
             return this.$parent.$parent.$parent.settingsLoaded;
         },
-        /** A stored timezone that the list does not have, such as an offset. */
+        /** @returns {{ serverTimezone?: string, isServerTimezoneFromEnvironment?: boolean }} What the server reports */
+        serverInfo() {
+            return this.appStore.info;
+        },
+        /** The timezone in use if the environment sets it, or else the stored one, which can be changed. */
+        serverTimezone: {
+            get() {
+                const { isServerTimezoneFromEnvironment, serverTimezone } = this.serverInfo;
+                return isServerTimezoneFromEnvironment ? serverTimezone : this.settings.serverTimezone;
+            },
+            /** @param {string} timezone */
+            set(timezone) {
+                this.settings.serverTimezone = timezone;
+            },
+        },
+        /** A timezone that the list does not have, such as an offset. */
         unlistedServerTimezone() {
-            const { serverTimezone } = this.settings;
+            const { serverTimezone } = this;
             const isListed =
                 serverTimezone === "UTC" || this.timezoneList.some(({ value }) => value === serverTimezone);
             return isListed ? null : serverTimezone;
         },
         /** The timezone in use, if the background jobs of the server cannot run in it. */
         timezoneWithoutJobs() {
-            const { serverTimezone } = this.appStore.info;
+            const { serverTimezone } = this.serverInfo;
             return serverTimezone && cronTimezone(serverTimezone) === null ? serverTimezone : null;
         },
         guessTimezone() {
