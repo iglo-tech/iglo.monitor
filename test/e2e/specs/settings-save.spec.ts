@@ -219,3 +219,36 @@ test("a save that is repeated after a lost connection does not come back later",
     await other.reload();
     await expect(otherHistory).toHaveValue("90");
 });
+
+test("a saved value is not sent again before the settings are loaded", async ({ page, context }) => {
+    const settings = await interceptSettings(page);
+    await page.goto("./dashboard");
+    await login(page);
+    await page.goto("./settings/monitor-history");
+    const history = page.locator("#keepDataPeriodDays");
+    const save = page.getByRole("button", { name: "Save" });
+    await expect(history).toHaveValue("365");
+
+    settings.hold("getSettings");
+    await history.fill("42");
+    await save.click();
+    await expect.poll(() => settings.held.length).toBe(1);
+
+    const other = await context.newPage();
+    await other.goto("./settings/monitor-history");
+    const otherHistory = other.locator("#keepDataPeriodDays");
+    await expect(otherHistory).toHaveValue("42");
+    await otherHistory.fill("90");
+    await other.getByRole("button", { name: "Save" }).click();
+    await expect(other.getByText("Saved.")).toBeVisible();
+
+    await page.getByRole("link", { name: "General" }).click();
+    await page.getByPlaceholder("https://", { exact: true }).fill("https://monitor.test");
+    await save.click();
+    await expect.poll(() => settings.held.length).toBe(2);
+    expect(settings.saved).toEqual([{ keepDataPeriodDays: 42 }, { primaryBaseURL: "https://monitor.test" }]);
+
+    settings.release();
+    await page.getByRole("link", { name: "Monitor History" }).click();
+    await expect(history).toHaveValue("90");
+});
