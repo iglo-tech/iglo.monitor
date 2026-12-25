@@ -7,7 +7,7 @@ import { defaultAppConfig } from "@/../test/app-config";
 import { makeRealtime } from "@/../test/realtime";
 import type { Connection } from "@/server/bun-websocket-server";
 import { createVersionChecker } from "@/server/check-version";
-import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
+import { makeHeartbeatData } from "@/../test/heartbeats";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { createSession } from "@/server/auth";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
@@ -99,7 +99,7 @@ export async function createSocketHandlers() {
     );
     Object.assign(server, { jwtSecret });
     const versionChecker = createVersionChecker(settings);
-    const heartbeatData = new HeartbeatDataPlane(store);
+    const heartbeatData = makeHeartbeatData(store);
     const limits = { tokensPerInterval: 100, interval: "minute", fireImmediately: true, errorMessage: "Too many" };
     const limiter = new KeyedRateLimiter(limits);
 

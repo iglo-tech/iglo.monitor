@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
-import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
+import { makeHeartbeatData } from "@/../test/heartbeats";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { checksOf } from "@/../test/monitor-checks";
@@ -28,7 +28,7 @@ async function createRuntime(name, timezone, trustProxy) {
     const settings = makeSettings(store);
     const repositories = makeRepositories(store);
     const server = new IgloMonitorServer(store, settings, defaultAppConfig, unusedDataPaths, () => {}, repositories);
-    const heartbeatData = new HeartbeatDataPlane(store);
+    const heartbeatData = makeHeartbeatData(store);
     const emissions = [];
     server.environmentTimezone = undefined;
     server.jwtSecret = `${name}-jwt`;

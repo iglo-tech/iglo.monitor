@@ -5,7 +5,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { HeartbeatCache } from "@/server/services/heartbeat-cache";
+import { Heartbeats } from "@/server/services/heartbeats";
 import { logModule } from "@/server/services/logging";
 import { SettingsStore } from "@/server/services/settings-store";
 import type { SettingsError } from "@/server/services/settings-store";
@@ -34,7 +34,7 @@ export class DataRetention extends Context.Service<
         Effect.gen(function* () {
             const sqlite = yield* Sqlite;
             const settings = yield* SettingsStore;
-            const heartbeatCache = yield* HeartbeatCache;
+            const heartbeats = yield* Heartbeats;
 
             const clearUnimportantHeartbeats = Effect.fn("DataRetention.clearUnimportantHeartbeats")(function* () {
                 const monitors = yield* sqlite.getAll(MonitorRow, "SELECT id FROM monitor");
@@ -103,7 +103,7 @@ export class DataRetention extends Context.Service<
                     );
                 }
 
-                yield* heartbeatCache.reset;
+                yield* heartbeats.reset;
                 yield* Effect.logDebug("Data cleared.");
             }).pipe(Effect.annotateLogs(logModule("clearOldData")), Effect.withSpan("DataRetention.clearOldData"));
 
