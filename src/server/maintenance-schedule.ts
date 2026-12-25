@@ -7,7 +7,7 @@ interface ScheduledMaintenance {
     id: number;
     user_id: number;
     active: boolean | number;
-    last_start_date: string | null;
+    last_start_date: string | number | null | undefined;
     /** `timezone` is the one that the jobs were made for. */
     modelMeta: { timezone?: string };
     getTimezone(server: MaintenanceServer): Promise<string>;

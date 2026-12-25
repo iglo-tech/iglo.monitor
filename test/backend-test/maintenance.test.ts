@@ -1,7 +1,7 @@
 // @ts-nocheck
 
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test, setSystemTime } from "bun:test";
 import { Cron } from "croner";
 import dayjs from "dayjs";
 import timezone from "@/modules/dayjs/plugin/timezone";
@@ -53,6 +53,7 @@ describe("maintenance validation and timer lifecycle", () => {
     });
 
     afterEach(async () => {
+        setSystemTime();
         global.clearTimeout = originalClearTimeout;
         runtimeServer.sendMaintenanceList = originals.sendMaintenanceList;
         runtimeServer.sendMaintenanceListByUserID = originals.sendMaintenanceListByUserID;
@@ -429,12 +430,14 @@ describe("maintenance validation and timer lifecycle", () => {
         let timezoneCalls = 0;
         maintenance.getTimezone = () => {
             timezoneCalls++;
-            if (timezoneCalls === 1) {
+            if (timezoneCalls !== 2) {
                 return Promise.resolve("UTC");
             }
             return new Promise((resolve) => (releaseTimezone = resolve));
         };
+        setSystemTime(new Date("2027-01-10T09:00:00Z"));
         await maintenance.run(repositories, runtimeServer, true, false);
+        setSystemTime(new Date("2027-01-10T10:00:00Z"));
         const pendingCallback = maintenance.modelMeta.job.fn();
         await Bun.sleep(0);
         maintenance.stop();
@@ -450,7 +453,7 @@ describe("maintenance validation and timer lifecycle", () => {
         expect(maintenance.last_start_date).toBeUndefined();
     });
 
-    test("does not recreate an active-window timeout after stop during duration resolution", async () => {
+    test("does not recreate an active-window timeout after stop while its end is resolved", async () => {
         const maintenance = Object.assign(new Maintenance(), {
             id: 1,
             user_id: 1,
@@ -460,17 +463,23 @@ describe("maintenance validation and timer lifecycle", () => {
             duration: 60,
             timezone: "UTC",
         });
+        setSystemTime(new Date("2027-01-10T09:00:00Z"));
         await maintenance.run(repositories, runtimeServer, true, false);
+        setSystemTime(new Date("2027-01-10T10:00:00Z"));
 
-        let releaseDuration;
-        maintenance.inferDuration = () => new Promise((resolve) => (releaseDuration = resolve));
+        // The job reads the timezone to find its window, and once more to open it.
+        let reads = 0;
+        let releaseTimezone;
+        maintenance.getTimezone = async () =>
+            ++reads === 2 ? new Promise((resolve) => (releaseTimezone = resolve)) : "UTC";
         const pendingCallback = maintenance.modelMeta.job.fn();
         await Bun.sleep(0);
         maintenance.stop();
         repositories.runPromise = async () => {
             throw new Error("stopped callbacks must not persist");
         };
-        releaseDuration(1_000);
+        expect(reads).toBe(2);
+        releaseTimezone("UTC");
 
         await expect(pendingCallback).resolves.toBeUndefined();
         expect(maintenance.modelMeta.job).toBeUndefined();
