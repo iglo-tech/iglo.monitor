@@ -8,6 +8,9 @@ class ServerUrlsError extends Schema.TaggedError<ServerUrlsError>()("ServerUrlsE
     message: Schema.String,
 }) {}
 
+const attempt = <A>(evaluate: () => A) =>
+    Effect.try({ try: evaluate, catch: (cause) => new ServerUrlsError({ message: errorMessage(cause) }) });
+
 interface Listening {
     readonly port: number;
     /** Without one the server listens on every address of the host. */
@@ -30,22 +33,23 @@ function urlOf({ port, isHTTPS }: Listening, host: string) {
     return url.origin;
 }
 
-function lines(listening: Listening) {
-    // Scripts wait for this line, see #302.
-    if (listening.hostname) {
-        return [`Listening on:  ${urlOf(listening, listening.hostname)}`];
-    }
-    const addresses = Object.values(networkInterfaces()).flatMap((list) => list ?? []);
-    const hosts = ["localhost", ...externalHosts(addresses)];
-    return ["Listening on:", ...hosts.map((host) => `-  ${urlOf(listening, host)}`)];
-}
+const logUrl = (prefix: string, listening: Listening, host: string) =>
+    Effect.flatMap(
+        attempt(() => urlOf(listening, host)),
+        (url) => Effect.logInfo(`${prefix}  ${url}`)
+    );
 
 /** Logs where the server can be reached. */
 export const logServerUrls = (listening: Listening) =>
-    Effect.try({
-        try: () => lines(listening),
-        catch: (cause) => new ServerUrlsError({ message: errorMessage(cause) }),
+    Effect.gen(function* () {
+        // Scripts wait for the first line, see #302, so it does not depend on what follows.
+        if (listening.hostname) {
+            return yield* logUrl("Listening on:", listening, listening.hostname);
+        }
+        yield* Effect.logInfo("Listening on:");
+        yield* logUrl("-", listening, "localhost");
+        const addresses = yield* attempt(() => Object.values(networkInterfaces()).flatMap((list) => list ?? []));
+        yield* Effect.forEach(externalHosts(addresses), (host) => logUrl("-", listening, host), { discard: true });
     }).pipe(
-        Effect.flatMap((texts) => Effect.forEach(texts, (text) => Effect.logInfo(text), { discard: true })),
         Effect.catchTag("ServerUrlsError", ({ message }) => Effect.logError(`Error printing server URLs: ${message}`))
     );

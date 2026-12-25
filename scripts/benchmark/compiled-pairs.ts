@@ -152,10 +152,11 @@ async function measureScheduler(pid: number, arrivals: Map<string, Array<number>
     };
 }
 
-/** Each connection sends its next request when it has the last answer. */
+/** Each connection sends its next request when it has the last answer. The last answers can come after `seconds`. */
 async function sendFor(seconds: number, url: string) {
     const latencies: Array<number> = [];
-    const end = performance.now() + seconds * 1000;
+    const begin = performance.now();
+    const end = begin + seconds * 1000;
     const connection = async () => {
         while (performance.now() < end) {
             const start = performance.now();
@@ -168,7 +169,7 @@ async function sendFor(seconds: number, url: string) {
         }
     };
     await Promise.all(Array.from({ length: HTTP_CONNECTIONS }, connection));
-    return latencies.sort((a, b) => a - b);
+    return { latencies: latencies.sort((a, b) => a - b), elapsed: (performance.now() - begin) / 1000 };
 }
 
 async function measureHttp(pid: number, origin: string): Promise<Metrics> {
@@ -176,6 +177,11 @@ async function measureHttp(pid: number, origin: string): Promise<Metrics> {
     const script = /src="[^"]*(\/assets\/[^"]+\.js)"/.exec(page)?.[1];
     if (script === undefined) {
         throw new Error("The page names no script.");
+    }
+    const compressed = await fetch(origin + script, { headers: { "Accept-Encoding": "br" }, decompress: false });
+    await compressed.arrayBuffer();
+    if (compressed.headers.get("content-encoding") !== "br") {
+        throw new Error(`${script} is not there as a Brotli file.`);
     }
     const metrics: Metrics = {};
     for (const [name, pathname] of [
@@ -185,8 +191,8 @@ async function measureHttp(pid: number, origin: string): Promise<Metrics> {
     ]) {
         await sendFor(HTTP_WARMUP_SECONDS, origin + pathname);
         const cpuBefore = cpuMs(pid);
-        const latencies = await sendFor(HTTP_WINDOW_SECONDS, origin + pathname);
-        metrics[`${name}PerSecond`] = latencies.length / HTTP_WINDOW_SECONDS;
+        const { latencies, elapsed } = await sendFor(HTTP_WINDOW_SECONDS, origin + pathname);
+        metrics[`${name}PerSecond`] = latencies.length / elapsed;
         metrics[`${name}CpuUs`] = ((cpuMs(pid) - cpuBefore) * 1000) / latencies.length;
         metrics[`${name}MedianMs`] = percentile(latencies, 0.5);
         metrics[`${name}P99Ms`] = percentile(latencies, 0.99);
