@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import dayjs from "dayjs";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import fs from "node:fs";
@@ -15,6 +16,7 @@ import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { maintenanceSocketHandler } from "@/server/socket-handlers/maintenance-socket-handler";
+import { Maintenances } from "@/server/services/maintenances";
 import { toSqliteError } from "@/server/services/sqlite";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
@@ -26,8 +28,9 @@ dayjs.extend(timezone);
 const TIME_LIMIT = 5000;
 const REPLY_LIMIT = 2000;
 
-type Socket = Parameters<typeof maintenanceSocketHandler>[0];
-type Handler = Parameters<Socket["on"]>[1];
+type SessionSocket = Parameters<typeof maintenanceSocketHandler>[0];
+type Socket = Pick<SessionSocket, "on"> & { userID: number | null };
+type Handler = Parameters<SessionSocket["on"]>[1];
 
 /** Calls a handler as the socket does, with whatever a client sends. */
 const call: (handler: Handler, socket: undefined, args: Array<unknown>) => Promise<void> = Reflect.apply;
@@ -40,6 +43,7 @@ let directory: string;
 let store: SQLiteStore;
 let settings: ReturnType<typeof makeSettings>;
 let repositories: ReturnType<typeof makeRepositories>;
+let service: Maintenances["Service"];
 let server: IgloMonitorServer;
 let handlers: Map<string, Handler>;
 let socket: Socket;
@@ -58,7 +62,8 @@ beforeEach(async () => {
     await store.exec("INSERT INTO user (id, username, password, active) VALUES (1, 'owner', 'hash', 1)");
     await store.exec("INSERT INTO setting (key, value) VALUES ('serverTimezone', '\"Asia/Tokyo\"')");
     settings = makeSettings(store);
-    repositories = makeRepositories(store);
+    repositories = makeRepositories(store, () => server);
+    service = await repositories.runPromise(Maintenances);
     server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory), () => {}, repositories);
     publishedTo = [];
     server.sendMaintenanceList = async ({ userID }: Pick<Socket, "userID">) => {
@@ -73,17 +78,19 @@ beforeEach(async () => {
 
 afterEach(async () => {
     setSystemTime();
-    for (const started of maintenances()) {
-        started.stop();
-    }
-    await settings.dispose();
     await answer(repositories.dispose());
+    await settings.dispose();
     // After a deadlock, closing would wait for the open transaction too.
     await answer(store.close());
     fs.rmSync(directory, { recursive: true, force: true });
 });
 
-const maintenances = (): Array<Maintenance> => Object.values(server.maintenanceList);
+/** Those of the first account, by ID. No test adds more than nine. */
+const maintenances = (): Array<Maintenance> =>
+    Array.from({ length: 9 }, (_, index) => Effect.runSync(Effect.option(service.find(1, index + 1)))).flatMap(
+        Option.toArray
+    );
+const readZone = () => server.getTimezone();
 
 const answer = (promise: Promise<unknown>) => Promise.race([promise, Bun.sleep(REPLY_LIMIT).then(() => "no answer")]);
 
@@ -180,7 +187,7 @@ test(
 
 const starts = () => answer(store.getCol("SELECT last_start_date FROM maintenance"));
 const nextSlots = async () => {
-    const { timeslotList } = await maintenances()[0].toJSON(server);
+    const { timeslotList } = maintenances()[0].toJSON(await readZone());
     return timeslotList.map(({ startDate }) => String(startDate));
 };
 const act = (event: "resumeMaintenance" | "pauseMaintenance" | "deleteMaintenance") =>
@@ -212,10 +219,7 @@ const refuseCommit = async () => {
 };
 
 const restart = async () => {
-    for (const started of maintenances()) {
-        started.stop();
-    }
-    server.maintenanceList = {};
+    await repositories.runPromise(service.unload);
     await server.loadMaintenanceList();
 };
 
@@ -335,7 +339,7 @@ describe.each(["UTC", "America/New_York"])("the start of a running window, on a 
             async ({ now, values, last, start, next }) => {
                 setSystemTime(now);
                 await open(values, last);
-                expect(await maintenances()[0].getStatus(server)).toBe("under-maintenance");
+                expect(maintenances()[0].getStatus(await readZone())).toBe("under-maintenance");
                 expect(await starts()).toEqual([start]);
                 const slots = await nextSlots();
                 expect(slots).toEqual([new Date(`${start.replace(" ", "T")}Z`).toISOString(), next]);
@@ -360,7 +364,7 @@ describe.each(["UTC", "America/New_York"])("the start of a running window, on a 
                 },
                 last
             );
-            expect(await maintenances()[0].getStatus(server)).toBe("scheduled");
+            expect(maintenances()[0].getStatus(await readZone())).toBe("scheduled");
             expect(await starts()).toEqual([open === paths["an add"] ? null : last]);
             expect((await nextSlots()).at(-1)).toBe("2027-01-21T03:00:00.000Z");
         },
@@ -381,11 +385,11 @@ describe.each(["UTC", "America/New_York"])("the start of a running window, on a 
             expect(await resume()).toMatchObject({ ok: false });
             expect(await stored()).toEqual(before);
             expect(maintenances()[0]).toMatchObject({ active: false, last_start_date: night.last });
-            expect(await maintenances()[0].getStatus(server)).toBe("inactive");
+            expect(maintenances()[0].getStatus(await readZone())).toBe("inactive");
             await store.exec("DROP TRIGGER refuse_start");
             setSystemTime(new Date("2027-01-20T22:30:00Z"));
             expect(await resume()).toMatchObject({ ok: true });
-            expect(await maintenances()[0].getStatus(server)).toBe("under-maintenance");
+            expect(maintenances()[0].getStatus(await readZone())).toBe("under-maintenance");
             expect(await starts()).toEqual(["2027-01-20 22:00:00"]);
         },
         TIME_LIMIT
@@ -400,7 +404,7 @@ describe.each(["UTC", "America/New_York"])("the start of a running window, on a 
             await refuseCommit();
             expect(await resume()).toMatchObject({ ok: false });
             expect(await stored()).toEqual(before);
-            expect(await maintenances()[0].getStatus(server)).toBe("under-maintenance");
+            expect(maintenances()[0].getStatus(await readZone())).toBe("under-maintenance");
         },
         TIME_LIMIT
     );
@@ -461,7 +465,7 @@ describe.each(["UTC", "America/New_York"])("the start of a running window, on a 
             const runs = second !== "pause";
             expect(rows).toEqual([{ ...running.export(), active: runs ? 1 : 0 }]);
             expect(Boolean(running.active)).toBe(runs);
-            expect(await running.getStatus(server)).toBe(runs ? "under-maintenance" : "inactive");
+            expect(running.getStatus(await readZone())).toBe(runs ? "under-maintenance" : "inactive");
             expect("job" in Object(running.modelMeta)).toBe(runs);
             expect(running.title).toBe(first === "edit" || second === "edit" ? "Edited" : "Window");
             expect(running === original || !("job" in Object(original.modelMeta))).toBe(true);
@@ -481,7 +485,7 @@ describe.each(["UTC", "America/New_York"])("the start of a running window, on a 
             const before = maintenances();
             expect(await actions[name]()).toMatchObject({ ok: false, msg: "Maintenance not found" });
             expect(maintenances()).toEqual(before);
-            expect(await before[0].getStatus(server)).toBe("under-maintenance");
+            expect(before[0].getStatus(await readZone())).toBe("under-maintenance");
         },
         TIME_LIMIT
     );
@@ -499,7 +503,7 @@ describe.each(["UTC", "America/New_York"])("the start of a running window, on a 
             for (const minutes of [0, 5, 10]) {
                 setSystemTime(new Date(night.now.getTime() + minutes * 60_000));
                 await restart();
-                expect(await maintenances()[0].getStatus(server)).toBe("under-maintenance");
+                expect(maintenances()[0].getStatus(await readZone())).toBe("under-maintenance");
             }
             expect(await answer(store.getCol("SELECT start FROM writes"))).toEqual([night.start]);
         },
@@ -625,6 +629,19 @@ describe("the log", () => {
         expect(lines()).toEqual([pattern]);
     });
 
+    test("mentions the window of a single maintenance when its timer opens it", async () => {
+        setSystemTime(new Date("2027-01-19T10:00:00Z"));
+        const later = {
+            strategy: "single",
+            timezoneOption: "UTC",
+            dateRange: ["2027-01-19 11:00:00", "2027-01-19 12:00:00"],
+        };
+        await request("addMaintenance", { ...maintenance, ...later });
+        expect(lines()).toEqual([pattern]);
+        await maintenances()[0].modelMeta.job?.trigger();
+        expect(lines()).toEqual([pattern, opening]);
+    });
+
     test("does not mention the window of a refused new maintenance", async () => {
         await refuse("INSERT");
         expect(await request("addMaintenance", daily)).toMatchObject({ ok: false });
@@ -669,7 +686,7 @@ const passDuring = async (method: "add" | "change", next = () => {}) => {
 const refuseStart = () =>
     store.exec(`CREATE TRIGGER refuse_start BEFORE UPDATE OF last_start_date ON maintenance
         BEGIN SELECT RAISE(ABORT, 'refused'); END`);
-const status = () => maintenances()[0].getStatus(server);
+const status = async () => maintenances()[0].getStatus(await readZone());
 
 const jobOf = (model: Maintenance) => ({ job: model.modelMeta.job });
 
@@ -711,38 +728,32 @@ describe("a job that is due before its maintenance is stored", () => {
         expect(maintenances()).toEqual([]);
     });
 
-    /** The second start of the maintenance waits after it has stopped the jobs. */
+    /** The second start of the maintenance waits while it stores the start of the window. */
     const addSlowly = async (change: () => Promise<void>) => {
         setSystemTime(new Date(beforeStart));
         await settings.set("serverTimezone", "UTC", "general");
-        const stopped = Promise.withResolvers<void>();
-        const readable = Promise.withResolvers<void>();
-        let isStored = false;
-        const { getTimezone } = Maintenance.prototype;
-        using _reads = spyOn(Maintenance.prototype, "getTimezone").mockImplementation(async function wait(
-            this: Maintenance,
-            ...args
-        ) {
-            if (isStored) {
-                isStored = false;
-                stopped.resolve();
-                await readable.promise;
-            }
-            return String(await getTimezone.call(this, ...args));
-        });
-        await passDuring("add", () => {
-            isStored = true;
-        });
+        const saving = Promise.withResolvers<void>();
+        const writable = Promise.withResolvers<void>();
+        await passDuring("add");
+        const repository = await repositories.runPromise(MaintenanceRepository);
+        spyOn(repository, "saveStart").mockImplementationOnce((...args) =>
+            Effect.andThen(
+                Effect.promise(async () => {
+                    saving.resolve();
+                    await writable.promise;
+                }),
+                repository.saveStart(...args)
+            )
+        );
         const added = request("addMaintenance", { ...evening, timezoneOption: "SAME_AS_SERVER" });
-        expect(await answer(stopped.promise)).toBeUndefined();
+        expect(await answer(saving.promise)).toBeUndefined();
         const [model] = maintenances();
-        expect(model.modelMeta.job).toBeUndefined();
-        const run = spyOn(model, "run");
+        const restarted = spyOn(model, "start");
         const changed = change();
         await Bun.sleep(20);
-        expect(run).not.toHaveBeenCalled();
+        expect(restarted).not.toHaveBeenCalled();
         expect(maintenances()).toEqual([model]);
-        readable.resolve();
+        writable.resolve();
         expect(await added).toMatchObject({ ok: true });
         await changed;
         return model;
@@ -890,7 +901,7 @@ test("a new maintenance stays if the timezone cannot be read after it is stored"
     expect(isStored).toBe(true);
     isStored = false;
     expect(maintenances()).toHaveLength(1);
-    expect(await maintenances()[0].getStatus(server)).toBe("under-maintenance");
+    expect(maintenances()[0].getStatus(await readZone())).toBe("under-maintenance");
     expect(await act("deleteMaintenance")).toMatchObject({ ok: true });
 });
 
@@ -923,29 +934,16 @@ describe("a job with nothing left of its window opens and stores nothing", () =>
     const beforeWindow = new Date("2027-01-19T09:00:00Z");
     beforeEach(() => settings.set("serverTimezone", "UTC", "general"));
 
-    test("because the window ends while the timezone is read to open it", async () => {
+    test("because the window ends while the job reads the timezone", async () => {
         setSystemTime(beforeWindow);
         await request("addMaintenance", evening);
         setSystemTime(new Date("2027-01-19T10:00:59.900Z"));
-        const [model] = maintenances();
-        const { getRunningTimeslot } = Maintenance.prototype;
-        const found = spyOn(model, "getRunningTimeslot").mockImplementationOnce(async (host, job) => {
-            const timeslot: Awaited<ReturnType<typeof getRunningTimeslot>> = await getRunningTimeslot.call(
-                model,
-                host,
-                job
-            );
-            expect(timeslot?.endDate).toBe("2027-01-19T10:01:00.000Z");
-            slowRead.mockImplementationOnce(async () => {
-                setSystemTime(new Date("2027-01-19T10:01:00.100Z"));
-                return "UTC";
-            });
-            return timeslot;
+        const slowRead = spyOn(server, "getTimezone").mockImplementationOnce(async () => {
+            setSystemTime(new Date("2027-01-19T10:01:00.100Z"));
+            return "UTC";
         });
-        const slowRead = spyOn(server, "getTimezone");
-        await model.modelMeta.job?.trigger();
-        expect(found).toHaveBeenCalledTimes(1);
-        expect(Date.now()).toBe(Date.parse("2027-01-19T10:01:00.100Z"));
+        await maintenances()[0].modelMeta.job?.trigger();
+        expect(slowRead).toHaveBeenCalledTimes(1);
         slowRead.mockRestore();
         expect(await status()).toBe("scheduled");
         expect(await starts()).toEqual([null]);
@@ -961,19 +959,173 @@ describe("a job with nothing left of its window opens and stores nothing", () =>
     });
 });
 
-test("a window whose end cannot be found does not open", async () => {
+test("a window does not open if its job cannot read the timezone", async () => {
     setSystemTime(new Date("2027-01-19T21:00:00Z"));
     await settings.set("serverTimezone", "UTC", "general");
     const evening = { ...maintenance, strategy: "recurring-weekday", timeRange: [time(22), time(23)] };
     await request("addMaintenance", evening);
     setSystemTime(new Date("2027-01-19T22:00:00Z"));
-    const readTimezone = spyOn(server, "getTimezone")
-        .mockResolvedValueOnce("UTC")
-        .mockRejectedValue(new Error("unreadable"));
+    const readTimezone = spyOn(server, "getTimezone").mockRejectedValue(new Error("unreadable"));
     const opened = maintenances()[0].modelMeta.job?.trigger();
     expect(await opened?.catch(String)).toContain("unreadable");
     readTimezone.mockRestore();
     expect(await status()).toBe("scheduled");
+});
+
+describe("while the opening of a window waits", () => {
+    const nightly = {
+        ...maintenance,
+        strategy: "cron",
+        cron: "0 23 * * *",
+        durationMinutes: 120,
+        timezoneOption: "UTC",
+    };
+    const opened = "2027-01-19 23:00:00";
+    let release: () => void;
+    let saved: Promise<void>;
+    let job: Promise<unknown> | undefined;
+
+    /** The job opens the window of 23:00 late, at 00:30, and then waits for the clients or for the database. */
+    async function openLate(waitsFor: "clients" | "database") {
+        setSystemTime(new Date("2027-01-19T22:00:00Z"));
+        await request("addMaintenance", nightly);
+        setSystemTime(new Date("2027-01-20T00:30:00Z"));
+        const wait = Promise.withResolvers<void>();
+        release = wait.resolve;
+        const save = Promise.withResolvers<void>();
+        saved = save.promise;
+        if (waitsFor === "clients") {
+            server.sendMaintenanceListByUserID = () => wait.promise.then(announce);
+        }
+        const repository = await repositories.runPromise(MaintenanceRepository);
+        spyOn(repository, "saveOpening").mockImplementationOnce((...args) =>
+            Effect.promise(async () => (waitsFor === "database" ? wait.promise : undefined)).pipe(
+                Effect.andThen(repository.saveOpening(...args)),
+                Effect.tap(() => Effect.sync(save.resolve))
+            )
+        );
+        job = maintenances()[0].modelMeta.job?.trigger();
+        expect(job).toBeDefined();
+        expect(maintenances()[0].last_start_date).toBe(opened);
+    }
+
+    async function finish() {
+        release();
+        expect(await answer(Promise.resolve(job).then(() => "finished"))).toBe("finished");
+        return stored();
+    }
+
+    test("for the clients, its start is stored already", async () => {
+        await openLate("clients");
+        expect(await answer(saved.then(() => "saved"))).toBe("saved");
+        expect(await stored()).toMatchObject([{ last_start_date: opened }]);
+        await finish();
+    });
+
+    test("for the database, the clients get the list already", async () => {
+        const listed = Promise.withResolvers<void>();
+        server.sendMaintenanceListByUserID = async () => {
+            if (maintenances()[0].last_start_date === opened) {
+                listed.resolve();
+            }
+            return {};
+        };
+        await openLate("database");
+        expect(await answer(listed.promise.then(() => "listed"))).toBe("listed");
+        expect(await stored()).toMatchObject([{ last_start_date: null }]);
+        await finish();
+    });
+
+    test.each(["clients", "database"] as const)("for the %s, an edit keeps its newer start", async (waitsFor) => {
+        await openLate(waitsFor);
+        const midnight = { ...nightly, id: 1, strategy: "recurring-interval", timeRange: [time(0), time(1)] };
+        expect(await request("editMaintenance", midnight)).toMatchObject({ ok: true });
+        const newer = [{ strategy: "recurring-interval", last_start_date: "2027-01-20 00:00:00" }];
+        expect(await stored()).toMatchObject(newer);
+        expect(await finish()).toMatchObject(newer);
+        expect(maintenances()).toMatchObject(newer);
+    });
+
+    test("for the database, an edit without an open window does not lose its start", async () => {
+        await openLate("database");
+        await request("editMaintenance", { ...nightly, id: 1, cron: "0 12 * * *", durationMinutes: 60 });
+        expect(await finish()).toMatchObject([{ cron: "0 12 * * *", last_start_date: opened }]);
+        expect(maintenances()).toMatchObject([{ last_start_date: opened }]);
+    });
+
+    test.each(["clients", "database"] as const)("for the %s, a pause stays", async (waitsFor) => {
+        await openLate(waitsFor);
+        expect(await act("pauseMaintenance")).toMatchObject({ ok: true });
+        expect(await finish()).toMatchObject([{ active: 0, last_start_date: opened }]);
+        expect(await status()).toBe("inactive");
+    });
+
+    test.each(["clients", "database"] as const)("for the %s, a delete stays", async (waitsFor) => {
+        await openLate(waitsFor);
+        expect(await act("deleteMaintenance")).toMatchObject({ ok: true });
+        expect(await finish()).toEqual([]);
+        expect(maintenances()).toEqual([]);
+    });
+
+    test("for the database, its start does not reach a restored one", async () => {
+        await openLate("database");
+        await repositories.runPromise(service.unload);
+        await store.exec("UPDATE maintenance SET last_start_date = '2027-01-10 23:00:00'");
+        await repositories.runPromise(service.load);
+        expect(await finish()).toMatchObject([{ last_start_date: "2027-01-10 23:00:00" }]);
+    });
+
+    test("for the database, a start of the future that was stored before is replaced", async () => {
+        await openLate("database");
+        await finish();
+        const [model] = maintenances();
+        model.last_start_date = "2030-01-01 00:00:00";
+        await store.exec("UPDATE maintenance SET last_start_date = '2030-01-01 00:00:00'");
+        await model.modelMeta.job?.trigger();
+        expect(await stored()).toMatchObject([{ last_start_date: opened }]);
+    });
+});
+
+test("a maintenance with a timezone of its own does not ask for the one of the server", async () => {
+    setSystemTime(new Date("2027-01-19T21:00:00Z"));
+    const readTimezone = spyOn(server, "getTimezone").mockRejectedValue(new Error("unreadable"));
+    const evening = {
+        ...maintenance,
+        strategy: "recurring-weekday",
+        dateRange: ["2027-01-01 00:00:00", "2027-02-01 00:00:00"],
+        timeRange: [time(22), time(23)],
+        timezoneOption: "UTC",
+    };
+    expect(await request("addMaintenance", evening)).toMatchObject({ ok: true });
+    expect(await repositories.runPromise(service.isOpen(1))).toBe(false);
+    setSystemTime(new Date("2027-01-19T22:00:00Z"));
+    await maintenances()[0].modelMeta.job?.trigger();
+    expect(await repositories.runPromise(service.isOpen(1))).toBe(true);
+    expect(await repositories.runPromise(service.list(1))).toMatchObject({
+        1: { status: "under-maintenance", timezone: "UTC" },
+    });
+    expect(await request("editMaintenance", { ...evening, id: 1 })).toMatchObject({ ok: true });
+    expect(await answer(server.applyTimezoneChange())).toEqual(new Set());
+    expect(readTimezone).not.toHaveBeenCalled();
+});
+
+test.each([
+    ["a manual", { strategy: "manual" }, true],
+    ["a paused", { strategy: "recurring-weekday", active: false }, false],
+    ["a repeating maintenance without dates", { strategy: "recurring-weekday" }, true],
+])("whether %s one is open does not depend on the timezone of the server", async (_name, values, isOpen) => {
+    setSystemTime(new Date("2027-01-19T03:00:00Z"));
+    await request("addMaintenance", { ...maintenance, ...values, dateRange: [null] });
+    using _reads = spyOn(server, "getTimezone").mockRejectedValue(new Error("unreadable"));
+    expect(await repositories.runPromise(service.isOpen(1))).toBe(isOpen);
+});
+
+test("a list with several maintenances reads the timezone of the server once", async () => {
+    await request("addMaintenance", { ...maintenance, strategy: "manual" });
+    await request("addMaintenance", { ...maintenance, strategy: "manual" });
+    using reads = spyOn(server, "getTimezone");
+    expect(Object.keys(await repositories.runPromise(service.list(1)))).toEqual(["1", "2"]);
+    expect(reads).toHaveBeenCalledTimes(1);
 });
 
 test("a new timezone that can be read only once still starts a maintenance again", async () => {
@@ -1021,13 +1173,13 @@ test("a stored pattern that is refused names its reason in the list, and the oth
         );
     }
     await restart();
-    const [refused, valid] = Object.values(await server.getMaintenanceJSONList(1));
+    const [refused, valid] = Object.values(await repositories.runPromise(service.list(1)));
     expect(refused).toMatchObject({ status: "unknown", startError: expect.stringContaining("5L"), timeslotList: [] });
     expect(valid).toMatchObject({ status: "scheduled", timeslotList: [expect.any(Object)] });
     expect(valid).not.toHaveProperty("startError");
 
     await act("pauseMaintenance");
-    expect(Object.values(await server.getMaintenanceJSONList(1))[0]).not.toHaveProperty("startError");
+    expect(Object.values(await repositories.runPromise(service.list(1)))[0]).not.toHaveProperty("startError");
 });
 
 /** Opens at 10:30 in the timezone that the maintenance has. */
@@ -1036,7 +1188,7 @@ const morning = { ...maintenance, strategy: "recurring-interval", timeRange: [{ 
 const nextStarts = async () => {
     const starts: Array<string | null> = [];
     for (const model of maintenances()) {
-        const [first] = (await model.toJSON(server)).timeslotList;
+        const [first] = model.toJSON(await readZone()).timeslotList;
         starts.push(first ? String(first.startDate).slice(11, 16) : null);
     }
     return starts;
@@ -1055,7 +1207,7 @@ describe("a new timezone of the server", () => {
         maintenances()[3].timezone = "Mars/Base";
         expect(await nextStarts()).toEqual(["01:30", "10:30", null, "01:30"]);
 
-        const runs = maintenances().map((model) => spyOn(model, "run"));
+        const runs = maintenances().map((model) => spyOn(model, "start"));
         const owners: Array<number> = [];
         server.sendMaintenanceListByUserID = async (userID: number) => {
             owners.push(userID);
@@ -1075,12 +1227,14 @@ describe("a new timezone of the server", () => {
         // 11:00 in Kolkata, so every window opens and its start has to be stored.
         setSystemTime(new Date("2026-12-24T05:30:00Z"));
         await settings.set("serverTimezone", "Asia/Kolkata", "general");
-        spyOn(maintenances()[0], "run").mockRejectedValue(new Error("cannot start"));
+        spyOn(maintenances()[0], "start").mockImplementation(() => {
+            throw new Error("cannot start");
+        });
         const stored = await repositories.runPromise(MaintenanceRepository);
         const save = spyOn(stored, "saveStart").mockReturnValue(Effect.fail(toSqliteError(new Error("disk full"))));
         expect(await answer(server.applyTimezoneChange())).toEqual(new Set([1]));
         expect(save).toHaveBeenCalledTimes(2);
-        const open = await Promise.all(maintenances().map(async (model) => model.isUnderMaintenance(server)));
+        const open = await readZone().then((zone) => maintenances().map((model) => model.isUnderMaintenance(zone)));
         expect(open).toEqual([false, true, true]);
     });
 
@@ -1136,12 +1290,12 @@ describe("a new timezone of the server", () => {
         await request("addMaintenance", morning);
         await store.exec("UPDATE maintenance SET title = 'Changed elsewhere'");
         await answer(server.setTimezone("Asia/Kolkata"));
-        expect(await maintenances()[0].isUnderMaintenance(server)).toBe(true);
+        expect(maintenances()[0].isUnderMaintenance(await readZone())).toBe(true);
         expect(await store.getRow("SELECT title, last_start_date FROM maintenance")).toEqual({
             title: "Changed elsewhere",
             last_start_date: "2026-12-24 05:00:00",
         });
         await answer(server.setTimezone("Asia/Tokyo"));
-        expect(await maintenances()[0].isUnderMaintenance(server)).toBe(false);
+        expect(maintenances()[0].isUnderMaintenance(await readZone())).toBe(false);
     });
 });

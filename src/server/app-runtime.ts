@@ -32,6 +32,7 @@ import { ErrorLog } from "@/server/services/error-log";
 import { Heartbeats } from "@/server/services/heartbeats";
 import { KumaDatabase } from "@/server/services/kuma-database";
 import { layerLogging } from "@/server/services/logging";
+import { Maintenances } from "@/server/services/maintenances";
 import { MonitorAlerts } from "@/server/services/monitor-alerts";
 import { MonitorCertificates } from "@/server/services/monitor-certificates";
 import { MonitorLifecycle } from "@/server/services/monitor-lifecycle";
@@ -54,6 +55,7 @@ interface LegacyInstances {
     alerts: Parameters<typeof MonitorAlerts.layerFromLegacy>[0];
     certificates: Parameters<typeof MonitorCertificates.layerFromLegacy>[0];
     stats: Parameters<typeof MonitorStats.layerFromLegacy>[0];
+    maintenances: Parameters<typeof Maintenances.layerFromServer>[0];
 }
 
 /** The tables of `kuma.db` that have left the models. */
@@ -81,7 +83,7 @@ export const repositories = Layer.mergeAll(
  */
 export function makeAppRuntime(
     args: Arguments,
-    { store, monitors, pushes, alerts, certificates, stats }: LegacyInstances
+    { store, monitors, pushes, alerts, certificates, stats, maintenances }: LegacyInstances
 ) {
     const foundation = Layer.mergeAll(ErrorLog.layer, DatabaseMaintenance.layer, DatabaseTemplate.layer).pipe(
         Layer.provideMerge(DataDirectory.layer),
@@ -98,6 +100,7 @@ export function makeAppRuntime(
         Layer.mergeAll(
             AuthLimits.layer,
             DataRetention.layer,
+            Maintenances.layerFromServer(maintenances),
             MonitorCertificates.layerFromLegacy(certificates),
             MonitorLifecycle.layer,
             Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer)),
@@ -125,7 +128,10 @@ export function makeAppRuntime(
 }
 
 /** What a socket handler needs to call a repository, or several of them in one transaction. */
-export type RepositoryRuntime = ManagedRuntime.ManagedRuntime<Layer.Success<typeof repositories> | Sqlite, unknown>;
+export type RepositoryRuntime = ManagedRuntime.ManagedRuntime<
+    Layer.Success<typeof repositories> | Maintenances | Sqlite,
+    unknown
+>;
 
 /** What Promise-based code needs to call a service: `runtime.runPromise(DataRetention.use(...))`. */
 export type AppRuntime = ReturnType<typeof makeAppRuntime>;

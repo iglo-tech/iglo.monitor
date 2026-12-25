@@ -87,7 +87,7 @@ export async function createSocketHandlers() {
     }
 
     const settings = makeSettings(store);
-    const repositories = makeRepositories(store);
+    const repositories = makeRepositories(store, () => server);
     const jwtSecret = "test-secret";
     const dataPaths = dataPathsIn(directory);
     const connections = await makeRealtime(store);

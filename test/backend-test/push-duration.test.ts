@@ -23,6 +23,8 @@ afterEach(async () => {
 test.each([
     ["spring", "2026-03-29 01:59:59.000", "2026-03-29T03:00:01Z"],
     ["autumn", "2026-10-25 00:30:00.000", "2026-10-25T01:30:02Z"],
+    // Read as local times, these two lie on both sides of the change.
+    ["autumn, with UTC times that look like it", "2026-10-25 02:30:00.000", "2026-10-25T03:30:02Z"],
 ])("a push after the clock change in %s stores the time that has passed", async (_season, last, now) => {
     const { store, server, heartbeats } = handlers;
     process.env.TZ = "Europe/Warsaw";

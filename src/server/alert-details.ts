@@ -25,7 +25,7 @@ export interface AlertMonitor {
 }
 
 export interface AlertHeartbeat {
-    toJSONAsync(options: { decodeResponse: true }): Promise<HeartbeatDetails>;
+    toJSONAsync(options: { decodeResponse: true }): Promise<Omit<HeartbeatDetails, "status">>;
 }
 
 /** What an alert says about the monitor and the result. Read when it is sent. */

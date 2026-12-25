@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { UP } from "@/constants";
 import { sendNotification } from "@/server/notification-provider-registry";
 import { testRegistry } from "@/../test/notification-registry";
+import type { HeartbeatDetails } from "@/server/notifications/message";
 
 const registry = testRegistry({ primaryBaseURL: "https://monitor.test" });
 const bodies: Array<unknown> = [];
@@ -13,7 +14,7 @@ const fetchMock = spyOn(globalThis, "fetch").mockImplementation(((_url: URL, { b
 afterEach(() => fetchMock.mockRestore());
 
 test("the address of the monitor stays out of the heartbeat of the next notification", async () => {
-    const heartbeat = { status: UP, msg: "fixed" };
+    const heartbeat: HeartbeatDetails = { status: UP, msg: "fixed" };
 
     await sendNotification(registry, { type: "HeiiOnCall" }, "fixed", { id: 7, name: "Contract" }, heartbeat);
 

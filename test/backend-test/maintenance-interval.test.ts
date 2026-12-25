@@ -3,16 +3,13 @@ import dayjs from "dayjs";
 import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import { Maintenance } from "@/server/maintenance/maintenance";
-import { SQLiteStore } from "@/server/sqlite-store";
-import { makeRepositories } from "@/../test/repositories";
+import { detachedHost } from "@/../test/maintenances";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
 const { TZ: originalHost } = process.env;
-// These tests look at the windows, and not at the stored rows.
-const runtime = Object.assign(makeRepositories(new SQLiteStore({ modelMapping: {} })), { runPromise: async () => {} });
-const server = { getTimezone: async () => "UTC", sendMaintenanceListByUserID: async () => ({}) };
+const host = detachedHost();
 let current: Maintenance | undefined;
 
 function setHost(zone: string | undefined) {
@@ -55,7 +52,7 @@ async function startServer(now: string, values: Schedule = {}) {
         ...values,
     });
     maintenance.generateCron();
-    await maintenance.run(runtime, server, true, true);
+    maintenance.start(host, "UTC");
     return maintenance;
 }
 
@@ -79,11 +76,11 @@ describe.each(hosts)("every three days on a host in %s", (host) => {
         const opened: Array<number> = [];
         for (let day = 10; day <= 20; day++) {
             await advanceTo(`2027-01-${day}T22:00:01Z`);
-            if ((await maintenance.getStatus(server)) === "under-maintenance") {
+            if (maintenance.getStatus("UTC") === "under-maintenance") {
                 opened.push(day);
             }
             await advanceTo(`2027-01-${day}T22:05:01Z`);
-            expect(await maintenance.getStatus(server)).toBe("scheduled");
+            expect(maintenance.getStatus("UTC")).toBe("scheduled");
         }
         expect(opened).toEqual([10, 13, 16, 19]);
     });
@@ -97,9 +94,9 @@ describe.each(hosts)("every three days on a host in %s", (host) => {
             end_time: "22:05",
         });
         await advanceTo("2027-03-28T20:00:01Z");
-        expect(await maintenance.getStatus(server)).toBe("scheduled");
+        expect(maintenance.getStatus("UTC")).toBe("scheduled");
         await advanceTo("2027-03-29T20:00:01Z");
-        expect(await maintenance.getStatus(server)).toBe("under-maintenance");
+        expect(maintenance.getStatus("UTC")).toBe("under-maintenance");
     });
 });
 
@@ -116,12 +113,12 @@ test.each(hosts.flatMap((host) => resumed.map((window) => ({ host, ...window }))
             ...window,
             last_start_date: "2027-01-16 22:00:00",
         });
-        expect(await maintenance.getStatus(server)).toBe("under-maintenance");
+        expect(maintenance.getStatus("UTC")).toBe("under-maintenance");
         await advanceTo(`2027-01-${now.slice(0, 2)}T${window.end_time}:01Z`);
         const opened: Array<number> = [];
         for (let day = first; day <= last; day++) {
             await advanceTo(`2027-01-${day}T${window.start_time}:01Z`);
-            if ((await maintenance.getStatus(server)) === "under-maintenance") {
+            if (maintenance.getStatus("UTC") === "under-maintenance") {
                 opened.push(day);
             }
             await advanceTo(`2027-01-${day}T${window.end_time}:01Z`);
@@ -166,7 +163,7 @@ describe("the slot list and a restart respect the interval", () => {
         ],
     ])("%s", async (_name, now, values, status, slots) => {
         const maintenance = await startServer(now, values);
-        const listed = await maintenance.toJSON(server);
+        const listed = maintenance.toJSON("UTC");
         expect(listed.status).toBe(status);
         const timeslotList: Array<unknown> = listed.timeslotList;
         expect(timeslotList.slice(0, slots.length)).toEqual(slots);

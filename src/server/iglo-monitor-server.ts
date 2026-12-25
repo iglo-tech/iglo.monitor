@@ -12,9 +12,6 @@ import { runCommandChecked } from "@/server/process-helper";
 import type { BackgroundJobs } from "@/server/jobs";
 import type { RepositoryRuntime } from "@/server/app-runtime";
 import type { CertificateObserver } from "@/server/certificate-observer";
-import { rescheduleMaintenances } from "@/server/maintenance-schedule";
-import { Maintenance } from "@/server/maintenance/maintenance";
-import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import { monitorList } from "@/server/monitor-json";
@@ -22,6 +19,7 @@ import { isCompiledBinary } from "@/server/app-paths";
 import { isDev } from "@/server/runtime-flags";
 import type { AppConfigValues } from "@/server/services/app-config";
 import type { DataPaths } from "@/server/services/data-directory";
+import { Maintenances } from "@/server/services/maintenances";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -29,16 +27,8 @@ dayjs.extend(timezone);
 class IgloMonitorServer {
     domainExpiryRuns = { lookups: new Map<string, Promise<string | null>>(), nextAttempts: new Map<string, number>() };
 
-    /**
-     * Main maintenance list
-     * @type {{}}
-     */
-    maintenanceList = {};
-
     /** For each list of monitors that is being read, its account and the monitors of it deleted since it began. */
     #listsBeingRead = new Set<{ userID: number | null; deleted: Set<number> }>();
-
-    maintenanceOperations = new Map<number, Promise<void>>();
 
     declare runtime: RepositoryRuntime;
 
@@ -212,15 +202,6 @@ class IgloMonitorServer {
     }
 
     /**
-     * Whether a window of a maintenance is open now
-     * @param {number} maintenanceID ID of the maintenance
-     * @returns {Promise<boolean>} False also if there is no such maintenance
-     */
-    async isMaintenanceOpen(maintenanceID) {
-        return Boolean(await this.getMaintenance(maintenanceID)?.isUnderMaintenance(this));
-    }
-
-    /**
      * Send maintenance list to client
      * @param {Socket} socket Socket.io instance to send to
      * @returns {Promise<object>} Maintenance list
@@ -235,60 +216,26 @@ class IgloMonitorServer {
      * @returns {Promise<object>} Maintenance list
      */
     async sendMaintenanceListByUserID(userID) {
-        let list = await this.getMaintenanceJSONList(userID);
+        const list = await this.runtime.runPromise(Maintenances.use((maintenances) => maintenances.list(userID)));
         this.io.to(userID).emit("maintenanceList", list);
         return list;
     }
 
     /**
-     * Get a list of maintenances for the given user.
-     * @param {string} userID - The ID of the user to get maintenances for.
-     * @returns {Promise<object>} A promise that resolves to an object with maintenance IDs as keys and maintenances objects as values.
-     */
-    async getMaintenanceJSONList(userID) {
-        let result = {};
-        for (let maintenanceID in this.maintenanceList) {
-            const maintenance = this.maintenanceList[maintenanceID];
-            if (maintenance.user_id === userID) {
-                result[maintenanceID] = await maintenance.toJSON(this);
-            }
-        }
-        return result;
-    }
-
-    /**
      * Load maintenance list and run
-     * @param {any} userID Unused
      * @returns {Promise<void>}
      */
     async loadMaintenanceList() {
-        const rows = await this.runtime.runPromise(MaintenanceRepository.use(({ list }) => list));
-
-        for (const row of rows) {
-            const maintenance = new Maintenance().import(row);
-            this.maintenanceList[row.id] = maintenance;
-            if (maintenance.active && (await maintenance.run(this.runtime, this, false, true))) {
-                // The start also fills in what a row of an old version does not have.
-                const { cron, timezone, duration, last_start_date } = maintenance;
-                await this.runtime.runPromise(
-                    MaintenanceRepository.use((maintenances) =>
-                        maintenances.saveStart(row.id, { cron, timezone, duration, last_start_date })
-                    )
-                );
-            }
-        }
+        await this.runtime.runPromise(Maintenances.use(({ load }) => load));
     }
 
     /**
-     * Retrieve a specific maintenance
-     * @param {number} maintenanceID ID of maintenance to retrieve
-     * @returns {(object|null)} Maintenance if it exists
+     * Whether a window of a maintenance is open now
+     * @param {number} maintenanceID ID of the maintenance
+     * @returns {Promise<boolean>} False also if there is no such maintenance
      */
-    getMaintenance(maintenanceID) {
-        if (this.maintenanceList[maintenanceID]) {
-            return this.maintenanceList[maintenanceID];
-        }
-        return null;
+    async isMaintenanceOpen(maintenanceID) {
+        return await this.runtime.runPromise(Maintenances.use((maintenances) => maintenances.isOpen(maintenanceID)));
     }
 
     /**
@@ -411,7 +358,7 @@ class IgloMonitorServer {
      */
     async applyTimezoneChange() {
         await this.backgroundJobs?.changeTimezone();
-        return await rescheduleMaintenances(this.runtime, this);
+        return await this.runtime.runPromise(Maintenances.use(({ followTimezone }) => followTimezone));
     }
 
     /**

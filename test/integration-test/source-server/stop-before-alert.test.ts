@@ -44,9 +44,7 @@ test("a stop between storing a new status and its alert sends the alert once", a
     await using stopped = startServer(directory, { env });
     await stopped.waitFor("The result is stored");
     stopped.child.kill("SIGTERM");
-    await stopped.waitFor("Stopping all monitors");
-    // The monitor is told to stop right after this line.
-    await Bun.sleep(300);
+    await stopped.waitFor("The monitor is told to stop");
     expect(alerts).toBe(0);
     fs.rmSync(held);
     expect(await stopped.exit()).toBe(0);
@@ -54,7 +52,9 @@ test("a stop between storing a new status and its alert sends the alert once", a
     expect(alerts).toBe(1);
 
     await using restarted = startServer(directory);
-    await restarted.waitFor("Failing");
+    while (statuses().length < 2) {
+        await Bun.sleep(20);
+    }
     restarted.child.kill("SIGTERM");
     expect(await restarted.exit()).toBe(0);
     expect(checks).toBe(2);
