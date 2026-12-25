@@ -25,7 +25,7 @@ export default defineProvider(
                 sender: { email: settings.brevoFromEmail.trim(), name: settings.brevoFromName || "iglo.monitor" },
                 to: [{ email: settings.brevoToEmail }],
                 subject: settings.brevoSubject || "Notification from Your iglo.monitor",
-                htmlContent: `<html><head></head><body><p>${text.replaceAll("\n", "<br>")}</p></body></html>`,
+                htmlContent: `<html><head></head><body><p>${Bun.escapeHTML(text).replaceAll("\n", "<br>")}</p></body></html>`,
                 cc: yield* mailAddresses(settings.brevoCcEmail),
                 bcc: yield* mailAddresses(settings.brevoBccEmail),
             },
