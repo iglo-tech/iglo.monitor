@@ -5,12 +5,12 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { makeRealtime } from "@/../test/realtime";
 import type { BunRealtimeSocket, ConnectionData } from "@/server/bun-websocket-server";
 import { createVersionChecker } from "@/server/check-version";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
-import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
@@ -54,6 +54,8 @@ async function save(
     cleanups.push(() => settings.dispose());
     const repositories = makeRepositories(store);
     cleanups.push(() => repositories.dispose());
+    // The services read the database when they start. The tests count only what the handler reads.
+    await repositories.runPromise(Effect.void);
     await store.exec("INSERT INTO setting (key, value, type) VALUES ('disableAuth', ?, 'general')", [String(before)]);
 
     const connections = await makeRealtime(store);
@@ -64,15 +66,7 @@ async function save(
     const sockets: Array<BunRealtimeSocket> = [];
     realtime.initialize = (socket) => {
         sockets.push(socket);
-        settingsSocketHandler(
-            socket,
-            repositories,
-            server,
-            realtime,
-            settings,
-            createVersionChecker(settings),
-            new NotificationProviderRegistry(settings)
-        );
+        settingsSocketHandler(socket, repositories, server, settings, createVersionChecker(settings));
         socket.emit("ready");
     };
     const http = Bun.serve<ConnectionData>({

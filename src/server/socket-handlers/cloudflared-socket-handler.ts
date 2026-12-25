@@ -52,7 +52,7 @@ export function cloudflaredSocketHandler(
     onRequest(
         runtime,
         socket,
-        { event: "cloudflared_stop", args: PasswordArgument, answersOnlyRefusals: true },
+        { event: "cloudflared_stop", args: PasswordArgument, answer: () => undefined },
         Effect.fnUntraced(function* (userID, [password]) {
             if (!(yield* SettingsStore.use((settings) => settings.read("disableAuth")))) {
                 yield* confirmPassword(userID, password);

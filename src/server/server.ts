@@ -47,6 +47,7 @@ import { chartSocketHandler } from "@/server/socket-handlers/chart-socket-handle
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
 import { authSocketHandler } from "@/server/socket-handlers/auth-socket-handler";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
+import { notificationSocketHandler } from "@/server/socket-handlers/notification-socket-handler";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
 import { tagSocketHandler } from "@/server/socket-handlers/tag-socket-handler";
 import { twoFactorSocketHandler } from "@/server/socket-handlers/two-factor-socket-handler";
@@ -219,15 +220,8 @@ async function startServer() {
             monitors
         );
         tagSocketHandler(socket, appRuntime, server);
-        settingsSocketHandler(
-            socket,
-            appRuntime,
-            server,
-            io,
-            settings,
-            versionChecker,
-            server.notificationProviderRegistry
-        );
+        settingsSocketHandler(socket, appRuntime, server, settings, versionChecker);
+        notificationSocketHandler(socket, appRuntime, io, server, settings, server.notificationProviderRegistry);
         clearSocketHandler(socket, appRuntime, heartbeatData, io, monitors);
 
         cloudflaredSocketHandler(socket, appRuntime, io);
