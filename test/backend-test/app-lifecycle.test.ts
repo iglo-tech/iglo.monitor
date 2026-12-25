@@ -133,7 +133,10 @@ async function runLifecycle(
         runApp(ManagedRuntime.make(${phases.layer ?? "Layer.empty"}), Promise.resolve({
             start: async () => { ${phases.start ?? ""} },
             afterStart: async () => { ${phases.afterStart ?? "stopSoon();"} },
-            stop: async () => { console.log("stopped"); ${phases.stop ?? ""} },
+            stop: [
+                async () => { console.log("stopping"); ${phases.stop ?? ""} },
+                async () => { console.log("stopped"); },
+            ],
             reportError: (error) => console.error("reported", error),
         }));
     `;
@@ -185,6 +188,15 @@ test.concurrent.each([
     20_000
 );
 
+test.concurrent("a failed step of the shutdown is reported at once and does not skip the next one", async () => {
+    const { code, output, errors } = await runLifecycle({ stop: fail("it broke") });
+
+    expect(code).toBe(1);
+    expect(output).toMatch(/stopping\n[^]*stopped\n/);
+    expect(output).not.toContain("Graceful shutdown successful");
+    expect(errors).toMatch(/^reported [^]*it broke[^]*Stopped by a failure/);
+}, 20_000);
+
 test.concurrent("a failed start and a failed shutdown are both logged", async () => {
     const { code, errors } = await runLifecycle({ start: fail("port in use"), stop: fail("database is locked") });
     const summary = errors.slice(errors.indexOf("Stopped by a failure"));
@@ -213,6 +225,58 @@ test.concurrent.each(["", "error_server"])(
         expect(code).toBe(1);
         expect(errors.match(/no certificate/g)).toHaveLength(1);
         expect(errors).toContain("database is locked");
+    },
+    20_000
+);
+
+// Closing the service takes a while and brings the signal.
+const closing = `Effect.addFinalizer(() => Effect.andThen(
+    Effect.sync(() => process.kill(process.pid, "SIGTERM")),
+    Effect.andThen(Effect.sleep(300), Effect.sync(() => console.log("closed")))
+))`;
+const failures = {
+    configuration: `Effect.fail(new ListenerTlsError({ message: "it broke" }))`,
+    unexpected: `Effect.die(new Error("it broke"))`,
+};
+const failingServices = [
+    // An error has to be a defect here, as in `makeDatabaseConnection`.
+    {
+        failure: "unexpected",
+        closed: "itself",
+        layer: `Layer.effectDiscard(Effect.andThen(${closing}, ${failures.unexpected})).pipe(recordStartFailure)`,
+    },
+    ...Object.entries(failures).flatMap(([failure, effect]) => [
+        {
+            failure,
+            closed: "the one below it",
+            layer: `Layer.effectDiscard(${effect}).pipe(
+                recordStartFailure,
+                Layer.provideMerge(Layer.effectDiscard(${closing}))
+            )`,
+        },
+        {
+            failure,
+            closed: "the one next to it",
+            layer: `Layer.merge(
+                Layer.effectDiscard(${closing}),
+                Layer.effectDiscard(Effect.andThen(Effect.sleep(50), ${effect})).pipe(recordStartFailure)
+            )`,
+        },
+    ]),
+];
+
+test.concurrent.each(failingServices)(
+    "a signal while a failed service closes $closed exits with 1: $failure failure",
+    async ({ layer }) => {
+        const { code, output, errors } = await runLifecycle({ layer: `${layer}.pipe(Layer.provide(errorLog))` });
+
+        expect({ code, output }).toEqual({
+            code: 1,
+            output: expect.stringMatching(/Called signal: SIGTERM[^]*closed/),
+        });
+        expect(output).not.toContain("Graceful shutdown successful");
+        expect(errors).toContain("it broke");
+        expect(errors).not.toContain("interrupted");
     },
     20_000
 );

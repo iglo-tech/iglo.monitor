@@ -14,11 +14,14 @@ export class ConfigurationError extends Schema.TaggedError<ConfigurationError>()
     message: Schema.String,
 }) {}
 
-/** Prints the reason at once, because a signal can cut the rest short. */
+/**
+ * Prints the reason at once, because a signal can cut the rest short. A defect, because a signal while the services
+ * are closed would replace an error.
+ */
 const failConfiguration = ({ message }: Error) =>
     Effect.andThen(
         Effect.sync(() => writeAlways("server", "error", `The server did not start: ${message}`)),
-        Effect.fail(new ConfigurationError({ message }))
+        Effect.die(new ConfigurationError({ message }))
     );
 
 const printDetails = (error: Error) =>
@@ -43,7 +46,7 @@ export const recordStartFailure = <A, R>(
 ) =>
     services.pipe(
         Layer.catchTag(["ListenerTlsError", "DataDirectoryError"], (error) =>
-            Layer.unwrap<unknown, never, never, ConfigurationError, ErrorLog>(recordConfigurationError(error))
+            Layer.unwrap<unknown, never, never, never, ErrorLog>(recordConfigurationError(error))
         ),
         Layer.tapCause((cause) => {
             const failure = Cause.squash(cause);

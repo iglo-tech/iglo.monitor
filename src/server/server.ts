@@ -25,6 +25,7 @@ import { listenWithBunServe } from "@/server/bun-http-server";
 import { ListenerTls } from "@/server/listener-tls";
 import { initJWTSecret } from "@/server/server-auth-helpers";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
+import { endAppriseAtStop } from "@/server/apprise-program";
 import { BackgroundJobs, scheduleBackgroundJobs } from "@/server/jobs";
 import { loginRateLimiter, twoFaRateLimiter } from "@/server/rate-limiter";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
@@ -322,38 +323,41 @@ async function initDatabase() {
     server.jwtSecret = jwtSecretModel.value;
 }
 
-/**
- * Shutdown the application
- * Stops all monitors. The database is closed afterwards, with the other services.
- * @returns {Promise<void>}
- */
-async function shutdownFunction() {
-    log.info("server", "Shutdown requested");
-    await monitors.beginShutdown();
-
-    await server.stop();
-
-    log.info("server", "Stopping all monitors");
-    await monitors.stopAll();
-    await server.getLoadedMonitorType("real-browser")?.resetChrome();
-    await sleep(2000);
-    backgroundJobs.stop();
-    versionChecker.stop();
-
-    // Maintenance needs the services to recover, and a reply may go through the tunnel.
-    const complete = await appRuntime.runPromise(
-        finishReplies(server.bunHttpServer, async () => {
-            await databaseMaintenance.finish();
-            server.io.disconnectAll();
-        })
-    );
-    if (!complete) {
-        log.warn("server", "Some clients did not finish their request or read their reply in time");
-    }
-    server.bunHttpServer?.stop(true);
-
-    await cloudflared.stop();
-}
+/** The steps of the shutdown. The database is closed afterwards, with the other services. */
+const stopSteps = [
+    async () => {
+        log.info("server", "Shutdown requested");
+        endAppriseAtStop();
+    },
+    () => monitors.beginShutdown(),
+    () => server.stop(),
+    async () => {
+        log.info("server", "Stopping all monitors");
+        await monitors.stopAll();
+    },
+    async () => {
+        await server.getLoadedMonitorType("real-browser")?.resetChrome();
+    },
+    () => sleep(2000),
+    async () => backgroundJobs.stop(),
+    async () => versionChecker.stop(),
+    async () => {
+        // Maintenance needs the services to recover, and a reply may go through the tunnel.
+        const complete = await appRuntime.runPromise(
+            finishReplies(server.bunHttpServer, async () => {
+                await databaseMaintenance.finish();
+                server.io.disconnectAll();
+            })
+        );
+        if (!complete) {
+            log.warn("server", "Some clients did not finish their request or read their reply in time");
+        }
+    },
+    async () => {
+        void server.bunHttpServer?.stop(true);
+    },
+    () => cloudflared.stop(),
+];
 
 // Catch unexpected errors here
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
@@ -368,6 +372,6 @@ process.addListener("uncaughtException", unexpectedErrorHandler);
 phases.resolve({
     start: startServer,
     afterStart: startBackgroundWork,
-    stop: shutdownFunction,
+    stop: stopSteps,
     reportError: unexpectedErrorHandler,
 });

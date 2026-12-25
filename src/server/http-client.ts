@@ -54,6 +54,9 @@ function setDefaults(options: Partial<ClientDefaults> = {}) {
     }
 }
 
+/** The time limit of a request that sets none, also for deliveries that do not go through this client. */
+const defaultTimeout = () => defaultOptions.timeout;
+
 const HEADER_NAME = /^[\w!#$%&'*+.^`|~-]+$/;
 
 class HttpClientError extends Error {
@@ -455,5 +458,5 @@ function isCancel(error: unknown) {
     return ("name" in error && error.name === "AbortError") || ("code" in error && error.code === "ECONNABORTED");
 }
 
-export { HttpClientError, parseProxy, proxyAddresses, request, get, post, put, isCancel, setDefaults };
+export { HttpClientError, defaultTimeout, parseProxy, proxyAddresses, request, get, post, put, isCancel, setDefaults };
 export default { request, get, post, put, isCancel, HttpClientError, setDefaults };
