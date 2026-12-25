@@ -4,6 +4,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import type { SentID } from "@/server/monitor-id";
 import { findsRow, IdRow, storedTable } from "@/server/repositories/stored-table";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
@@ -49,11 +50,11 @@ export class ApiKeyRepository extends Context.Service<
         list(userID: number | null): Effect.Effect<ReadonlyArray<ApiKeyEntry>, SqliteError>;
         add(input: ApiKeyInput, hash: string, userID: number | null): Effect.Effect<number, SqliteError>;
         setActive(
-            id: number,
+            id: typeof SentID.Type,
             active: boolean,
             userID: number | null
         ): Effect.Effect<void, ApiKeyNotFound | SqliteError>;
-        delete(id: number, userID: number | null): Effect.Effect<void, ApiKeyNotFound | SqliteError>;
+        delete(id: typeof SentID.Type, userID: number | null): Effect.Effect<void, ApiKeyNotFound | SqliteError>;
     }
 >()("iglo.monitor/repositories/ApiKeyRepository") {
     static readonly layer = Layer.effect(
@@ -94,14 +95,14 @@ export class ApiKeyRepository extends Context.Service<
                     return id;
                 }),
                 setActive: Effect.fn("ApiKeyRepository.setActive")(
-                    (id: number, active: boolean, userID: number | null) =>
+                    (id: typeof SentID.Type, active: boolean, userID: number | null) =>
                         changeOwn("UPDATE api_key SET active = ? WHERE id = ? AND user_id = ? RETURNING 1 AS found", [
                             active,
                             id,
                             userID,
                         ])
                 ),
-                delete: Effect.fn("ApiKeyRepository.delete")((id: number, userID: number | null) =>
+                delete: Effect.fn("ApiKeyRepository.delete")((id: typeof SentID.Type, userID: number | null) =>
                     changeOwn("DELETE FROM api_key WHERE id = ? AND user_id = ? RETURNING 1 AS found", [id, userID])
                 ),
             });

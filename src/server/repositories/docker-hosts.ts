@@ -2,6 +2,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import type { SentID } from "@/server/monitor-id";
 import { findsRow, IdRow, storedTable } from "@/server/repositories/stored-table";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
@@ -34,12 +35,12 @@ export class DockerHostRepository extends Context.Service<
         list(userID: number | null): Effect.Effect<ReadonlyArray<DockerHostEntry>, SqliteError>;
         add(input: DockerHostInput, userID: number | null): Effect.Effect<number, SqliteError>;
         change(
-            id: number,
+            id: typeof SentID.Type,
             input: DockerHostInput,
             userID: number | null
         ): Effect.Effect<number, DockerHostNotFound | SqliteError>;
         /** Its monitors keep running without a host. */
-        delete(id: number, userID: number | null): Effect.Effect<void, DockerHostNotFound | SqliteError>;
+        delete(id: typeof SentID.Type, userID: number | null): Effect.Effect<void, DockerHostNotFound | SqliteError>;
     }
 >()("iglo.monitor/repositories/DockerHostRepository") {
     static readonly layer = Layer.effect(
@@ -69,7 +70,7 @@ export class DockerHostRepository extends Context.Service<
                     return id;
                 }),
                 change: Effect.fn("DockerHostRepository.change")(function* (
-                    requested: number,
+                    requested: typeof SentID.Type,
                     input: DockerHostInput,
                     userID: number | null
                 ) {
@@ -81,7 +82,7 @@ export class DockerHostRepository extends Context.Service<
                     );
                     return host === undefined ? yield* notFound : host.id;
                 }),
-                delete: Effect.fn("DockerHostRepository.delete")((id: number, userID: number | null) =>
+                delete: Effect.fn("DockerHostRepository.delete")((id: typeof SentID.Type, userID: number | null) =>
                     sqlite.transaction(
                         Effect.gen(function* () {
                             const own = "SELECT 1 AS found FROM docker_host WHERE id = ? AND user_id = ?";

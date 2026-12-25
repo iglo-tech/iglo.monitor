@@ -91,7 +91,7 @@ test.concurrent("a stop ends a queue of alerts, and starts none of those that wa
     expect({ reached, waiting }).toEqual({ reached: 1, waiting: 0 });
 });
 
-test.concurrent("a stop ends a request of a provider that is not rewritten yet", () =>
+test.concurrent("a stop ends a request", () =>
     stopDuring("Pumble", (server) => ({
         notifications: [{ type: "pumble", webhookURL: "http://pumble.test/" }],
         isReached: () => requestsTo(server, "pumble.test") === 1,

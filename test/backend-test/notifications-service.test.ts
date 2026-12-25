@@ -11,7 +11,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { NotificationProviderRegistry, sendNotification } from "@/server/notification-provider-registry";
-import { CurrentDelivery, failDelivery, failWith } from "@/server/notifications/delivery-failed";
+import { CurrentDelivery, failDelivery, failWith, tryDelivery } from "@/server/notifications/delivery-failed";
 import type { DeliveryFailed } from "@/server/notifications/delivery-failed";
 import { Notifications } from "@/server/notifications/notifications";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
@@ -233,7 +233,7 @@ test.each(["webhook", "smtp", "apprise"] as const)(
             warnings.push(`${logLevel}: ${String(line)}`);
         });
         const runtime = makeRuntime(undefined, Logger.layer([logger]));
-        const registry = new NotificationProviderRegistry({ get: () => Promise.resolve(null) }, undefined, runtime);
+        const registry = new NotificationProviderRegistry(runtime);
         const provider = await registry.get(type);
         const failure = provider?.send({ type, ...settings }, "Contract Testing").catch(String);
         await reached.promise;
@@ -292,38 +292,27 @@ const makeStop = () => {
             Layer.provideMerge(Logger.layer([logger]))
         )
     );
-    const settings = { get: () => Promise.resolve(null) };
-    return { logged, runtime, settings, stop: () => runtime.runPromise(Notifications.use((n) => n.endAtStop)) };
+    return { logged, runtime, stop: () => runtime.runPromise(Notifications.use((n) => n.endAtStop)) };
 };
 
 describe("a stop of the server", () => {
     const failed = "The server stopped before the service confirmed the message";
 
-    test("ends the deliveries of old and new providers together after ten seconds", async () => {
-        const { logged, runtime, settings, stop } = makeStop();
+    test("ends all deliveries together after ten seconds", async () => {
+        const { logged, runtime, stop } = makeStop();
         const signals: Array<AbortSignal> = [];
-        const loaders = {
-            old: () =>
-                Promise.resolve({
-                    default: class {
-                        readonly name = "old";
-                        constructor(_settings: unknown, interruption?: AbortSignal) {
-                            signals.push(...(interruption ? [interruption] : []));
-                        }
-                        send() {
-                            return new Promise<string>(() => {});
-                        }
-                    },
-                }),
-            contract: () => Promise.resolve({ default: providerThat(Effect.never) }),
-        };
-        const registry = new NotificationProviderRegistry(settings, loaders, runtime);
+        const hanging = tryDelivery((signal) => {
+            signals.push(signal);
+            return new Promise<string>(() => {});
+        });
+        const loaders = { contract: () => Promise.resolve({ default: providerThat(hanging) }) };
+        const registry = new NotificationProviderRegistry(runtime, loaders);
         const failures: Array<string> = [];
-        const send = (type: string) =>
-            sendNotification(registry, { type }, "Contract Testing").catch((error: unknown) => {
+        const send = () =>
+            sendNotification(registry, { type: "contract" }, "Contract Testing").catch((error: unknown) => {
                 failures.push(String(error));
             });
-        const deliveries = [send("old"), send("contract")];
+        const deliveries = [send(), send()];
         await Bun.sleep(20);
         await stop();
         await runtime.runPromise(TestClock.adjust("9 seconds"));
@@ -333,14 +322,12 @@ describe("a stop of the server", () => {
         await runtime.runPromise(TestClock.adjust("1 second"));
         await Promise.all(deliveries);
         expect(failures).toEqual([`Error: ${failed}`, `Error: ${failed}`]);
-        expect(signals.at(-1)?.aborted).toBe(true);
+        expect(signals.map(({ aborted }) => aborted)).toEqual([true, true]);
         expect(logged).toEqual(["Gave up 2 messages, because the server stops"]);
 
-        const before = signals.length;
-        await send("old");
-        await send("contract");
-        expect(failures).toHaveLength(4);
-        expect(signals).toHaveLength(before);
+        await send();
+        expect(failures).toHaveLength(3);
+        expect(signals).toHaveLength(2);
         await runtime.runPromise(TestClock.adjust("1 hour"));
         expect(logged).toHaveLength(1);
         await runtime.dispose();

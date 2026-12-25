@@ -18,6 +18,8 @@ export interface MonitorDetails {
     readonly port?: number | string | null;
     /** The names of its groups, from the outermost one, and its own name at the end. */
     readonly path?: ReadonlyArray<string>;
+    /** The same names, joined for the owner to read. */
+    readonly pathName?: string;
     readonly tags?: ReadonlyArray<{ readonly name: string; readonly value?: string | null }>;
 }
 

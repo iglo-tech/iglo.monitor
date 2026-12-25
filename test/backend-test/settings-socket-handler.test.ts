@@ -10,12 +10,12 @@ import { makeRealtime } from "@/../test/realtime";
 import type { BunRealtimeSocket, ConnectionData } from "@/server/bun-websocket-server";
 import { createVersionChecker } from "@/server/check-version";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
-import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
+import { testRegistry } from "@/../test/notification-registry";
 
 const cleanups: Array<() => void | Promise<void>> = [];
 
@@ -71,7 +71,7 @@ async function save(
             realtime,
             settings,
             createVersionChecker(settings),
-            new NotificationProviderRegistry(settings)
+            testRegistry()
         );
         socket.emit("ready");
     };

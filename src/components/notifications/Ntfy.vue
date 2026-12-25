@@ -64,8 +64,12 @@
         </div>
     </div>
     <div class="mb-3">
-        <label for="authentication-method" class="form-label">{{ $t("ntfyAuthenticationMethod") }}</label>
-        <select id="authentication-method" v-model="$parent.notification.ntfyAuthenticationMethod" class="form-select">
+        <label for="ntfy-authentication-method" class="form-label">{{ $t("ntfyAuthenticationMethod") }}</label>
+        <select
+            id="ntfy-authentication-method"
+            v-model="$parent.notification.ntfyAuthenticationMethod"
+            class="form-select"
+        >
             <option v-for="(name, type) in authenticationMethods" :key="type" :value="type">{{ name }}</option>
         </select>
     </div>

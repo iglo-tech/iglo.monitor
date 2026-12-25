@@ -127,7 +127,7 @@ export class HeartbeatRepository extends Context.Service<
         /** The time of the last change to down. */
         lastDownTime(monitorID: number): Effect.Effect<unknown, SqliteError>;
         /** The last beats, the oldest first. */
-        list(monitorID: number, limit: number): Effect.Effect<ReadonlyArray<StoredBeat>, SqliteError>;
+        list(monitorID: number | string, limit: number): Effect.Effect<ReadonlyArray<StoredBeat>, SqliteError>;
         /** The beats of the last hours before `now`, in milliseconds, the oldest first. */
         recentForOwner(
             userID: UserID,
@@ -256,7 +256,7 @@ export class HeartbeatRepository extends Context.Service<
                         ),
                         (rows) => rows.at(0)?.time
                     ),
-                list: Effect.fn("HeartbeatRepository.list")((monitorID: number, limit: number) =>
+                list: Effect.fn("HeartbeatRepository.list")((monitorID: number | string, limit: number) =>
                     Effect.map(
                         sqlite.getAll(
                             BeatRow,

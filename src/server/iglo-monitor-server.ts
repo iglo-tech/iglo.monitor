@@ -5,7 +5,7 @@ import { log } from "@/server/logger";
 import dayjs from "dayjs";
 import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
-import httpClient from "@/server/http-client";
+import { USER_AGENT } from "@/server/http-client";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { clientAddress } from "@/server/client-address";
 import { runCommandChecked } from "@/server/process-helper";
@@ -15,7 +15,6 @@ import type { CertificateObserver } from "@/server/certificate-observer";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import Monitor from "@/server/model/monitor";
-import { version } from "@/package-meta";
 import { isCompiledBinary } from "@/server/app-paths";
 import { isDev } from "@/server/runtime-flags";
 import type { AppConfigValues } from "@/server/services/app-config";
@@ -70,19 +69,12 @@ class IgloMonitorServer {
         this.certificates = certificates;
         this.environmentTimezone = config.timezone;
 
-        httpClient.setDefaults({
-            headers: {
-                "User-Agent": this.getUserAgent(),
-            },
-            timeout: 300 * 1000,
-        });
-
         log.info("server", "Creating Bun realtime instance");
         log.info("server", "Server Type: Bun.serve HTTP");
         this.io = io;
 
         this.monitorRuntimeRegistry = new MonitorRuntimeRegistry(this);
-        this.notificationProviderRegistry = new NotificationProviderRegistry(settings, undefined, runtime);
+        this.notificationProviderRegistry = new NotificationProviderRegistry(runtime);
         this.monitorTypeList = this.monitorRuntimeRegistry.monitorTypeList;
     }
 
@@ -448,7 +440,7 @@ class IgloMonitorServer {
      * @returns {string} User-Agent
      */
     getUserAgent() {
-        return "iglo.monitor/" + version;
+        return USER_AGENT;
     }
 
     /**

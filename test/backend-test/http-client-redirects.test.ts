@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:https";
 import type { TLSSocket } from "node:tls";
-import httpClient, { request } from "@/server/http-client";
+import httpClient, { request, USER_AGENT } from "@/server/http-client";
 import { checkHttpMonitor } from "@/server/monitor-http";
 import { DockerHost } from "@/server/docker";
 import { dockerURL } from "@/util/docker-url";
@@ -597,7 +597,6 @@ test("a PUT redirected to a GET is not a delivery either", async () => {
 });
 
 test("a cross-origin redirect restores the default User-Agent", async () => {
-    httpClient.setDefaults({ headers: { "User-Agent": "fixture-default" } });
     const seen: Array<string | null> = [];
     const destination = serve((req) => {
         seen.push(req.headers.get("user-agent"));
@@ -608,7 +607,7 @@ test("a cross-origin redirect restores the default User-Agent", async () => {
         return redirect(destination);
     });
     await request({ url: first.href, headers: { "User-Agent": "fixture-custom" } });
-    expect(seen).toEqual(["fixture-custom", "fixture-default"]);
+    expect(seen).toEqual(["fixture-custom", USER_AGENT]);
 });
 
 test.each(["localhost:PORT", "LocalHost:PORT/x?a=1", " localhost:PORT/x", "127.0.0.1:PORT/x", "localhost:PORT#x"])(

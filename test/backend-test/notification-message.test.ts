@@ -1,19 +1,20 @@
-// @ts-nocheck
-
 import { describe, test, expect } from "bun:test";
-import NotificationProvider from "@/server/notification-providers/notification-provider";
+import { addressOf, renderText } from "@/server/notifications/message";
+import type { HeartbeatDetails, MonitorDetails } from "@/server/notifications/message";
 
-describe("NotificationProvider.renderTemplate()", () => {
-    const provider = new NotificationProvider();
+describe("a template of the owner", () => {
     const monitor = {
+        id: 7,
         type: "http",
         name: "Web <shop>",
         url: "https://shop.test/?a=1",
         tags: [{ name: "prod" }, { name: "eu" }],
     };
-    const heartbeat = { status: 0, time: "2026-02-03 04:05:06.007", duration: 125 };
-    const render = (template, monitorJSON = monitor, heartbeatJSON = heartbeat) =>
-        provider.renderTemplate(template, "Timed out\nafter 5 s", monitorJSON, heartbeatJSON);
+    const heartbeat = { status: 0 as const, time: "2026-02-03 04:05:06.007", duration: 125 };
+    const render = async (
+        template: string,
+        details: { monitor: MonitorDetails | null; heartbeat: HeartbeatDetails | null } = { monitor, heartbeat }
+    ) => renderText(template, { text: "Timed out\nafter 5 s", ...details });
 
     test.each([
         ["{{ status }} {{ name }}: {{ hostnameOrURL }}", "🔴 Down Web <shop>: https://shop.test/?a=1"],
@@ -31,7 +32,7 @@ describe("NotificationProvider.renderTemplate()", () => {
     });
 
     test("uses placeholders for a test notification", async () => {
-        expect(await render("{{ status }} {{ name }} {{ hostnameOrURL }}", null, null)).toBe(
+        expect(await render("{{ status }} {{ name }} {{ hostnameOrURL }}", { monitor: null, heartbeat: null })).toBe(
             "⚠️ Test Monitor Name not available testing.hostname"
         );
     });
@@ -50,9 +51,8 @@ describe("NotificationProvider.renderTemplate()", () => {
     });
 });
 
-describe("NotificationProvider.extractAddress()", () => {
-    const provider = new NotificationProvider();
-    const monitor = { url: "https://shop.test/", hostname: "host.test", port: 8080 };
+describe("the address of a monitor", () => {
+    const monitor = { id: 7, name: "Shop", url: "https://shop.test/", hostname: "host.test", port: 8080 };
 
     test.each([
         [null, ""],
@@ -73,6 +73,6 @@ describe("NotificationProvider.extractAddress()", () => {
         [{ ...monitor, type: "docker", url: "" }, ""],
         [{ ...monitor, type: "docker", url: null }, null],
     ])("of %j is %j", (monitorJSON, address) => {
-        expect(provider.extractAddress(monitorJSON)).toBe(address);
+        expect(addressOf(monitorJSON)).toBe(address);
     });
 });

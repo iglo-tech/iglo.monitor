@@ -18,10 +18,11 @@
 
                         <!-- Expiry -->
                         <div class="my-3">
-                            <label class="form-label">{{ $t("Expiry date") }}</label>
+                            <label for="dp-input-api-key-expires" class="form-label">{{ $t("Expiry date") }}</label>
                             <div class="d-flex flex-row align-items-center">
                                 <div class="col-6">
                                     <Datepicker
+                                        uid="api-key-expires"
                                         v-model="key.expires"
                                         :dark="isDark"
                                         :monthChangeOnScroll="false"
@@ -69,7 +70,8 @@
                             {{ $t("apiKeyAddedMsg") }}
                         </div>
                         <div class="mb-3">
-                            <CopyableInput v-model="clearKey" disabled="disabled" />
+                            <label for="api-key-added" class="visually-hidden">{{ $t("API Key") }}</label>
+                            <CopyableInput id="api-key-added" v-model="clearKey" disabled="disabled" />
                         </div>
                     </div>
 

@@ -67,7 +67,8 @@ export const useAppStore = defineStore("app", {
     getters: {
         usernameFirstChar(state) {
             if (typeof state.username === "string" && state.username.length >= 1) {
-                return state.username.charAt(0).toUpperCase();
+                // An emoji is more than one unit of a string.
+                return Array.from(state.username)[0].toUpperCase();
             }
             return "🐻";
         },
@@ -202,15 +203,6 @@ export const useAppStore = defineStore("app", {
             return this.remember ? localStorage : sessionStorage;
         },
 
-        getJWTPayload() {
-            const jwtToken = this.storage().token;
-
-            if (jwtToken && jwtToken !== "autoLogin") {
-                return jwtDecode(jwtToken);
-            }
-            return undefined;
-        },
-
         getSocket() {
             return getSocket();
         },
@@ -260,7 +252,7 @@ export const useAppStore = defineStore("app", {
                         this.storage().token = res.token;
                         this.socket.token = res.token;
                         this.loggedIn = true;
-                        this.username = this.getJWTPayload()?.username;
+                        this.username = jwtDecode(res.token).username;
 
                         history.pushState({}, "");
                     }
@@ -278,7 +270,8 @@ export const useAppStore = defineStore("app", {
                     this.logout();
                 } else {
                     this.loggedIn = true;
-                    this.username = this.getJWTPayload()?.username;
+                    // Another tab can have stored the token of another account meanwhile.
+                    this.username = jwtDecode(token).username;
                     this.socket.token = token;
                     this.connectionLogins++;
                 }

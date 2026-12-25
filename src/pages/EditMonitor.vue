@@ -361,8 +361,11 @@
                                             {{ $t("Remote Browser") }}
                                         </label>
                                         <ActionSelect
+                                            id="remote-browser"
                                             v-model="monitor.remote_browser"
+                                            :action-aria-label="$t('openModalTo', [$t('Add a Remote Browser')])"
                                             :options="remoteBrowsersOptions"
+                                            :error="remoteBrowserError"
                                             icon="plus"
                                             :action="() => $refs.remoteBrowserDialog.show()"
                                         />
@@ -1776,11 +1779,11 @@
                                     </div>
                                     <!-- Proto service name data -->
                                     <div class="my-3">
-                                        <label for="protobuf" class="form-label">
+                                        <label for="grpc-service-name" class="form-label">
                                             {{ $t("Proto Service Name") }}
                                         </label>
                                         <input
-                                            id="name"
+                                            id="grpc-service-name"
                                             v-model="monitor.grpcServiceName"
                                             type="text"
                                             class="form-control"
@@ -1791,9 +1794,9 @@
 
                                     <!-- Proto method data -->
                                     <div class="my-3">
-                                        <label for="protobuf" class="form-label">{{ $t("Proto Method") }}</label>
+                                        <label for="grpc-method" class="form-label">{{ $t("Proto Method") }}</label>
                                         <input
-                                            id="name"
+                                            id="grpc-method"
                                             v-model="monitor.grpcMethod"
                                             type="text"
                                             class="form-control"
@@ -1849,7 +1852,7 @@
             <DockerHostDialog ref="dockerHostDialog" @added="addedDockerHost" />
             <ProxyDialog ref="proxyDialog" @added="addedProxy" />
             <CreateGroupDialog ref="createGroupDialog" @added="addedDraftGroup" />
-            <RemoteBrowserDialog ref="remoteBrowserDialog" />
+            <RemoteBrowserDialog ref="remoteBrowserDialog" @added="addedRemoteBrowser" />
             <Confirm
                 ref="confirmLowIntervalValue"
                 btn-style="btn-danger"
@@ -2185,13 +2188,32 @@ export default {
             return this.$t(name);
         },
 
+        /**
+         * @this {{ $root: { remoteBrowserList: Array<{ id: number, name: string }> }, $t: (key: string) => string }}
+         * @returns {Array<{ label: string, value: number | null }>} Options, or why there are none
+         */
         remoteBrowsersOptions() {
+            if (this.$root.remoteBrowserList.length === 0) {
+                return [{ label: this.$t("noRemoteBrowserMsg"), value: null }];
+            }
             return this.$root.remoteBrowserList.map((browser) => {
                 return {
                     label: browser.name,
                     value: browser.id,
                 };
             });
+        },
+
+        /**
+         * A stored remote browser that is not in the list is left to the server.
+         * @this {{ monitor: { remote_browser?: number | null }, $root: { remoteBrowserList: Array<{ id: number }> }, $t: (key: string) => string }}
+         * @returns {string} Why the monitor cannot be saved with a remote browser
+         */
+        remoteBrowserError() {
+            if (this.monitor.remote_browser != null) {
+                return "";
+            }
+            return this.$t(this.$root.remoteBrowserList.length > 0 ? "remoteBrowserRequired" : "noRemoteBrowserMsg");
         },
 
         remoteBrowsersToggle: {
@@ -3219,20 +3241,43 @@ message HealthCheckResponse {
                 }
             }
 
-            if (this.draftGroupName && this.monitor.parent === -1) {
-                // Create Monitor with name of draft group
+            // The form can change while the server answers. What is saved is what was checked.
+            const { monitor, draftGroupName, appStore } = this;
+            const checkedMonitor = JSON.stringify(withoutHiddenFields(monitor));
+            let { parent } = monitor;
+            const draftGroup =
+                draftGroupName && parent === -1
+                    ? {
+                          ...monitorDefaults,
+                          type: "group",
+                          name: draftGroupName,
+                          interval: monitor.interval,
+                          timeout: this.clampTimeout(48),
+                          notificationIDList: this.defaultNotificationIDList(),
+                      }
+                    : null;
+
+            // The monitor is stored before its tags, so a deleted one has to stop the save here.
+            const refs =
+                /** @type {{ tagsManager: { dropDeletedTags: () => Promise<{ ok: boolean, msg?: string, goneNames: Array<string> }> } }} */ (
+                    this.$refs
+                );
+            const tagCheck = await refs.tagsManager.dropDeletedTags();
+            if (generation !== this.requestGeneration) {
+                return;
+            }
+            if (!tagCheck.ok || tagCheck.goneNames.length > 0) {
+                if (!tagCheck.ok) {
+                    appStore.toastRes(tagCheck);
+                }
+                tagCheck.goneNames.forEach((name) => toast.error(this.$t("selectedEntryGone", [name])));
+                this.processing = false;
+                return;
+            }
+
+            if (draftGroup) {
                 const res = await new Promise((resolve) => {
-                    this.$root.add(
-                        {
-                            ...monitorDefaults,
-                            type: "group",
-                            name: this.draftGroupName,
-                            interval: this.monitor.interval,
-                            timeout: this.clampTimeout(48),
-                            notificationIDList: this.defaultNotificationIDList(),
-                        },
-                        resolve
-                    );
+                    this.$root.add(draftGroup, resolve);
                 });
 
                 if (generation !== this.requestGeneration) {
@@ -3243,6 +3288,7 @@ message HealthCheckResponse {
                     // A retry after a failed save must use this group instead of creating another
                     this.draftGroupName = null;
                     this.monitor.parent = res.monitorID;
+                    parent = res.monitorID;
                 } else {
                     this.$root.toastError(res.msg);
                     this.processing = false;
@@ -3250,8 +3296,7 @@ message HealthCheckResponse {
                 }
             }
 
-            const { appStore } = this;
-            const monitorToSave = withoutDeletedNotifications(withoutHiddenFields(this.monitor), appStore);
+            const monitorToSave = withoutDeletedNotifications({ ...JSON.parse(checkedMonitor), parent }, appStore);
 
             if (this.isAdd || this.isClone) {
                 this.$root.add(monitorToSave, async (res) => {
@@ -3325,6 +3370,15 @@ message HealthCheckResponse {
          */
         addedDockerHost(id) {
             this.monitor.docker_host = id;
+        },
+
+        /**
+         * @this {{ monitor: { remote_browser?: number | null } }}
+         * @param {number} id ID of the remote browser that was added from this form
+         * @returns {void}
+         */
+        addedRemoteBrowser(id) {
+            this.monitor.remote_browser = id;
         },
 
         /**

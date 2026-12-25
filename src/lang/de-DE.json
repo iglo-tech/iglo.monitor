@@ -1326,7 +1326,6 @@
     "username": "Benutzername",
     "password": "Passwort",
     "halopsa_password_desc": "Passwort für die Authentifizierung mit dem Halo-PSA-Webhook",
-    "Basic checkbox toggle button group": "Einfache Checkbox-Schaltflächengruppe",
     "Sort by certificate expiry": "Nach Zertifikatsablauf sortieren",
     "halopsa_setup_step2": "Konfiguriere Runbook-Aktionen zur Verarbeitung von Alarmen (z. B. Ticket erstellen)",
     "domain_expiry_unsupported_is_ip": "\"{hostname}\" ist eine IP-Adresse. Die Ablaufüberwachung erfordert einen Domainnamen",

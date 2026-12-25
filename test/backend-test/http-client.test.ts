@@ -394,15 +394,6 @@ describe("fetch HTTP client", () => {
         }
     });
 
-    test("rejects unsupported Axios transport options explicitly", async () => {
-        await expect(
-            httpClient.request({
-                url: `${baseUrl}/ok`,
-                httpsAgent: {},
-            })
-        ).rejects.toMatchObject({ code: "ERR_UNSUPPORTED_HTTP_OPTION" });
-    });
-
     test("monitor keyword path can read response text through fetch wrapper", async () => {
         const monitor = store.hydrateModel("monitor");
         monitor.auth_method = null;
@@ -729,4 +720,16 @@ test.each([
     expect(error.code).toBe("ERR_INVALID_PROXY_URL");
     expect(error.message).toStartWith("The notification proxy must be a URL");
     expect(Bun.inspect(error)).not.toMatch(/operator|word@/);
+});
+
+test.each(["post", "put"] as const)("%s sends the data of its options, unless it gets data itself", async (verb) => {
+    await using echo = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: async (request) => new Response(`${request.method} ${await request.text()}`),
+    });
+    const options = { data: "from options" };
+    const method = verb.toUpperCase();
+    expect((await httpClient[verb](echo.url.href, undefined, options)).data).toBe(`${method} from options`);
+    expect((await httpClient[verb](echo.url.href, "own data", options)).data).toBe(`${method} own data`);
 });

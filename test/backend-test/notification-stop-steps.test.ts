@@ -58,7 +58,7 @@ function makeNotifications(
         )
     );
     cleanups.push(() => runtime.dispose());
-    const registry = new NotificationProviderRegistry({ get: read }, undefined, runtime);
+    const registry = new NotificationProviderRegistry(runtime);
     return {
         send: (type: string, config: StoredNotification) =>
             sendNotification(registry, { type, ...config }, "Contract Testing").then(String, String),
@@ -77,18 +77,16 @@ const settle = () => Bun.sleep(100);
 describe("the shared HTTP client", () => {
     test("starts no further request of any provider after the limit", async () => {
         const answer = Promise.withResolvers<void>();
-        const secondStep = Promise.withResolvers<void>();
         let begun = Promise.withResolvers<void>();
         let hasEnded = false;
-        const late: Array<{ url: string; isEnded: boolean | undefined }> = [];
+        const late: Array<string> = [];
         const fetched = spyOn(globalThis, "fetch");
         cleanups.push(() => fetched.mockRestore());
         // A service that answers although the request has ended.
-        const respond = async (url: unknown, init?: RequestInit) => {
+        const respond = async (url: unknown) => {
             begun.resolve();
             if (hasEnded) {
-                late.push({ url: String(url), isEnded: init?.signal?.aborted });
-                secondStep.resolve();
+                late.push(String(url));
             }
             await answer.promise;
             return Response.json({ ok: true, success: true, code: 200, data: { token: "token" } });
@@ -110,10 +108,8 @@ describe("the shared HTTP client", () => {
             expect([name, await failure]).toEqual([name, FAILED]);
         }
         answer.resolve();
-        // At least one old provider takes a second step. Without it, the test would see nothing.
-        await secondStep.promise;
         await settle();
-        expect(late.filter(({ isEnded }) => !isEnded)).toEqual([]);
+        expect(late).toEqual([]);
     });
 
     test("sends nothing for a delivery that has ended", async () => {
@@ -310,11 +306,11 @@ describe("Nostr", () => {
         const open = Promise.withResolvers<void>();
         const relay = makeRelay({ whenOpen: open.promise });
         const steps = countSteps();
-        const { send, reachLimit } = makeNotifications();
+        const { send, pass } = makeNotifications();
         const failure = send("nostr", configOf([relay]));
         await relay.reached;
-        await reachLimit();
-        expect(await failure).toBe(FAILED);
+        await pass("10 seconds");
+        expect(await failure).toBe("Error: A relay did not answer in time");
         // The limit ends the connection. It does not wait for the relay.
         await relay.givenUp;
         open.resolve();
@@ -328,12 +324,12 @@ describe("Nostr", () => {
         const { send, pass } = makeNotifications();
         const failure = send("nostr", configOf([relay]));
         await relay.reached;
-        await pass("30 seconds");
+        await pass("10 seconds");
         expect(await failure).toBe("Error: A relay did not answer in time");
         await relay.givenUp;
     });
 
-    test.each(["wss://", "wss://relay test", ""])("refuses the relay address %p", async (address) => {
+    test.each(["wss://", "wss://relay test", "", " \n"])("refuses the relay address %p", async (address) => {
         const { send } = makeNotifications();
         expect(await send("nostr", configOf([{ address }]))).toBe("Error: The address of a relay is not valid");
     });
@@ -356,6 +352,17 @@ describe("Nostr", () => {
         expect(await result).toBe("1/3 relays connected.");
     });
 
+    test("does not count a blank line as a relay", async () => {
+        const relay = makeRelay();
+        const { send } = makeNotifications();
+        const result = send("nostr", configOf([relay, { address: "" }, { address: " " }]));
+        for (const index of [0, 1]) {
+            await untilMessages(relay, index + 1);
+            relay.answers[index](true);
+        }
+        expect(await result).toBe("1/1 relays connected.");
+    });
+
     test("does not wait for a relay that hangs before it uses the others", async () => {
         const hanging = makeRelay({ whenOpen: Promise.withResolvers<void>().promise });
         const relay = makeRelay();
@@ -367,7 +374,7 @@ describe("Nostr", () => {
         }
         await relay.closed;
         await hanging.reached;
-        await pass("30 seconds");
+        await pass("10 seconds");
         expect(await result).toBe("1/2 relays connected.");
     });
 

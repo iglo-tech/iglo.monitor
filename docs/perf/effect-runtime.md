@@ -212,6 +212,44 @@ Compiled binaries, 12 alternating rounds on a quiet host (load below 1.5 in the 
 
 Raw data: [no maintenance](maintenances-startup.ndjson), [200 maintenances](maintenances-startup-200.ndjson).
 
+## All notification providers (#117)
+
+Compiled binaries, after the last provider and the removal of the old code. Before is `ec26cf5a`, as in the section
+above, after is `2bf776a6`. The control is "before" a second time.
+
+| Metric (median)               | Before   | After    | Paired difference (95% interval) | Control difference        |
+| ----------------------------- | -------- | -------- | -------------------------------- | ------------------------- |
+| Executable                    | 217.3 MB | 218.1 MB | +0.8 MB                          | 0                         |
+| Ready                         | 49 ms    | 52 ms    | +2 ms (0 to +7)                  | +2 ms (−2 to +17)         |
+| Idle, anonymous memory        | 9.99 MiB | 10.1 MiB | +32 KiB (−12 to +84)             | −4 KiB (−136 to +20)      |
+| Idle RSS                      | 60.6 MiB | 61.9 MiB | +1,278 KiB (+1,140 to +1,336)    | −78 KiB (−220 to +152)    |
+| 50 monitors, anonymous memory | 18.6 MiB | 16.9 MiB | −1,698 KiB (−2,572 to +2,308)    | −124 KiB (−740 to −36)    |
+| CPU for 30 s with 50 monitors | 990 ms   | 1,015 ms | +25 ms (0 to +40)                | −20 ms (−30 to 0)         |
+| Scheduler lag, p95            | 0.83 ms  | 0.86 ms  | +0.03 ms (+0.01 to +0.05)        | +0.01 ms (−0.02 to +0.13) |
+
+- The idle RSS grows by 1.2 MiB. These are file-backed pages, not anonymous memory.
+- Every difference is within what the [budget](#budget-for-stage-f) allows for all of Stage F.
+- "After" also contains the other changes on `main` between the two commits, so not all of the growth comes from the
+  providers.
+- The start has 8 rounds, at a load average of 3 to 13. The run with 50 monitors has 4 rounds, at 0.2 to 1.5. No message was
+  sent, so the cost of a delivery is not covered.
+
+The executable over the course of the rewrite, with a limit of 233.5 MB:
+
+| Commit                                      | Executable |
+| ------------------------------------------- | ---------- |
+| `ec26cf5a`, before                          | 217.3 MB   |
+| `39a1f2d9`, the core and three providers    | 217.3 MB   |
+| `800b116d`, 48 of 94 providers              | 217.9 MB   |
+| `2bf776a6`, all providers, old code removed | 218.1 MB   |
+| `3334e04d`, with later changes of `main`    | 218.7 MB   |
+
+The size halfway through the batches (`800b116d`, 217,860,768 bytes) was measured afterwards, from a build of that commit of
+`main`.
+
+The backend suite, which includes the contract suite, passes on `3334e04d`: 6,564 tests passed, 7 skipped, none failed.
+Raw data: [startup](notification-final-startup.ndjson), [scheduler](notification-final-scheduler.ndjson).
+
 ## Reproduction
 
 In separate clean clones of both commits, with `D` as an empty directory on disk:

@@ -194,32 +194,14 @@ async function startServer() {
         // Public Socket API
         // ***************************
 
-        const { afterLogin } = authSocketHandler(
-            socket,
-            appRuntime,
-            server,
-            io,
-            settings,
-            versionChecker,
-            heartbeatData,
-            stats
-        );
+        const { afterLogin } = authSocketHandler(socket, appRuntime, server, io, settings, versionChecker, stats);
 
         // ***************************
         // Auth Only API
         // ***************************
 
         twoFactorSocketHandler(socket, appRuntime, server);
-        monitorSocketHandler(
-            socket,
-            store,
-            appRuntime,
-            server,
-            settings,
-            heartbeatData,
-            dataPaths.screenshotDir,
-            monitors
-        );
+        monitorSocketHandler(socket, store, appRuntime, server, settings, dataPaths.screenshotDir, monitors);
         tagSocketHandler(socket, appRuntime, server);
         settingsSocketHandler(
             socket,
@@ -230,7 +212,7 @@ async function startServer() {
             versionChecker,
             server.notificationProviderRegistry
         );
-        clearSocketHandler(socket, appRuntime, heartbeatData, io, monitors);
+        clearSocketHandler(socket, appRuntime, io, monitors);
 
         cloudflared.socketHandler(socket, appRuntime);
         databaseSocketHandler(socket, appRuntime);
