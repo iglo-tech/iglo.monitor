@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { changePassword, confirmPassword } from "@/server/auth";
+import { changePassword, checkSameLogin, confirmPassword } from "@/server/auth";
 import type { createVersionChecker } from "@/server/check-version";
 import { sendInfo } from "@/server/client";
 import { readForm } from "@/server/client-form";
@@ -9,12 +9,12 @@ import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { log } from "@/server/logger";
 import { passwordStrength } from "@/server/password-strength";
 import type { AccountRepository } from "@/server/repositories/accounts";
-import { SessionRepository } from "@/server/repositories/sessions";
-import type { AuthLimits, ServerBusy } from "@/server/services/auth-limits";
+import type { SessionRepository } from "@/server/repositories/sessions";
+import type { AuthLimits, ClientLogin } from "@/server/services/auth-limits";
 import { errorMessage } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
 import { SettingsSaves } from "@/server/services/settings-saves";
-import type { Sqlite, SqliteError } from "@/server/services/sqlite";
+import type { Sqlite } from "@/server/services/sqlite";
 import type { Settings } from "@/server/settings";
 import { legacyRequest, NoArguments, onRequest, RequestRefused } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
@@ -59,20 +59,8 @@ export function settingsSocketHandler(
         }
     };
 
-    /**
-     * Refuses to continue if the client logged out or changed its account since the event began, also in another tab.
-     * A client that only lost its connection goes on.
-     */
-    const checkSameLogin = Effect.fnUntraced(function* (
-        userID: number,
-        sessionID: string | null
-    ): Effect.fn.Return<void, RequestRefused | SqliteError, SessionRepository> {
-        // A client that was logged in automatically has no session.
-        const isEnded = sessionID && !(yield* SessionRepository.use((sessions) => sessions.has(sessionID, userID)));
-        if (isEnded || socket.userID !== userID) {
-            return yield* new RequestRefused({ message: "You are not logged in." });
-        }
-    });
+    /** Who sends an event, when it arrives. A client that was logged in automatically has no session. */
+    const loginOf = (userID: number): ClientLogin => ({ userID, sessionID: socket.sessionID || null });
 
     onRequest(
         runtime,
@@ -83,7 +71,7 @@ export function settingsSocketHandler(
             refusal: ({ message, msgi18n = false }) => ({ ok: false, msg: message, msgi18n }),
         },
         Effect.fnUntraced(function* (userID, [{ newPassword, currentPassword }]) {
-            const { sessionID } = socket;
+            const login = loginOf(userID);
             if (typeof newPassword !== "string" || newPassword === "") {
                 return yield* new RequestRefused({ message: "Invalid new password" });
             }
@@ -99,8 +87,8 @@ export function settingsSocketHandler(
                 },
             };
             const tryChange = Effect.gen(function* () {
-                const checked = yield* confirmPassword(userID, currentPassword);
-                yield* checkSameLogin(userID, sessionID);
+                const checked = yield* confirmPassword(login, currentPassword);
+                yield* checkSameLogin(socket, login);
                 return yield* changePassword(checked, newPassword, server.jwtSecret, client);
             });
             let changed = yield* tryChange;
@@ -127,71 +115,86 @@ export function settingsSocketHandler(
         })
     );
 
-    const save = Effect.fnUntraced(
-        function* (
-            userID: number,
-            sessionID: string | null,
-            sent: unknown,
-            currentPassword: unknown,
-            checkTurn: Effect.Effect<void, ServerBusy>
-        ) {
-            const data = yield* Effect.flatMap(readForm(sent), (form) => decodeValues(form)).pipe(
-                Effect.catchTag("SchemaError", () => new RequestRefused({ message: "Invalid arguments." }))
-            );
-            const timezone = data.serverTimezone ? String(data.serverTimezone) : undefined;
-            // Only turning authentication off needs the password.
-            const needsPassword =
-                !(yield* legacyRequest(() => settings.get("disableAuth"))) && Boolean(data.disableAuth);
-            if (needsPassword) {
-                yield* confirmPassword(userID, currentPassword);
-            }
-            // A refused request must not change anything, so check this before the first effect.
-            if (timezone !== undefined) {
-                yield* legacyRequest(() => server.checkTimezone(timezone));
-            }
+    /** Checks the settings and stores them. It changes nothing if it refuses them. */
+    const store = Effect.fnUntraced(function* (
+        login: ClientLogin,
+        isAutomaticLoginOver: () => boolean,
+        sent: unknown,
+        currentPassword: unknown
+    ) {
+        const data = yield* Effect.flatMap(readForm(sent), (form) => decodeValues(form)).pipe(
+            Effect.catchTag("SchemaError", () => new RequestRefused({ message: "Invalid arguments." }))
+        );
+        // Only turning authentication off needs the password.
+        const needsPassword = !(yield* legacyRequest(() => settings.get("disableAuth"))) && Boolean(data.disableAuth);
+        if (needsPassword) {
+            yield* confirmPassword(login, currentPassword);
+        }
+        if (data.serverTimezone && typeof data.serverTimezone !== "string") {
+            return yield* new RequestRefused({ message: "Invalid timezone" });
+        }
+        const timezone =
+            typeof data.serverTimezone === "string" && data.serverTimezone ? data.serverTimezone : undefined;
+        // A refused request must not change anything, so this comes before the store.
+        if (timezone !== undefined) {
+            yield* legacyRequest(() => server.checkTimezone(timezone));
+        }
+        const previousChromeExecutable = yield* legacyRequest(() => settings.get("chromeExecutable"));
+        const previousNSCDStatus = yield* legacyRequest(() => settings.get("nscd"));
 
-            const previousChromeExecutable = yield* legacyRequest(() => settings.get("chromeExecutable"));
-            const previousNSCDStatus = yield* legacyRequest(() => settings.get("nscd"));
-
-            if (needsPassword) {
-                yield* checkSameLogin(userID, sessionID);
-            }
-            yield* checkTurn;
-            let wasDisabled = false;
-            yield* legacyRequest(() =>
-                settings.setSettings("general", data, {
-                    check: {
-                        key: "disableAuth",
-                        refuse: (stored) => {
-                            wasDisabled = Boolean(stored);
-                            return data.disableAuth && !wasDisabled && !needsPassword
-                                ? new Error(incorrectPassword)
-                                : null;
-                        },
-                    },
-                    // Turning authentication on ends the automatic logins.
-                    // GHSA-23q2-5gf8-gjpp
-                    onStored: () => {
-                        if (wasDisabled && data.disableAuth !== undefined && !data.disableAuth) {
-                            server.automaticLoginChanges += 1;
-                            disconnectOtherClients(userID);
+        yield* checkSameLogin(socket, login);
+        let wasDisabled = false;
+        yield* legacyRequest(() =>
+            settings.setSettings("general", data, {
+                check: {
+                    key: "disableAuth",
+                    refuse: (stored) => {
+                        wasDisabled = Boolean(stored);
+                        // Turning authentication off is also refused if the client logged out in this moment.
+                        if ((needsPassword && socket.userID !== login.userID) || isAutomaticLoginOver()) {
+                            return new Error("You are not logged in.");
                         }
+                        return data.disableAuth && !wasDisabled && !needsPassword ? new Error(incorrectPassword) : null;
                     },
-                })
+                },
+                // Turning authentication on ends the automatic logins.
+                // GHSA-23q2-5gf8-gjpp
+                onStored: () => {
+                    if (wasDisabled && data.disableAuth !== undefined && !data.disableAuth) {
+                        server.automaticLoginChanges += 1;
+                        disconnectOtherClients(login.userID);
+                    }
+                },
+            })
+        );
+        if (timezone !== undefined) {
+            server.timezone = timezone;
+        }
+        return {
+            newChromeExecutable:
+                data.chromeExecutable !== undefined && previousChromeExecutable !== data.chromeExecutable,
+            newNSCDStatus: previousNSCDStatus === data.nscd ? undefined : data.nscd,
+        };
+    });
+
+    const save = Effect.fnUntraced(
+        function* (userID: number, sent: unknown, currentPassword: unknown) {
+            const login = loginOf(userID);
+            const { automaticLoginChanges } = server;
+            const isAutomaticLoginOver = () =>
+                login.sessionID === null && !socket.connected && server.automaticLoginChanges !== automaticLoginChanges;
+            const saves = yield* SettingsSaves;
+            const { newChromeExecutable, newNSCDStatus } = yield* saves.inTurn(
+                store(login, isAutomaticLoginOver, sent, currentPassword)
             );
 
-            if (timezone !== undefined) {
-                server.timezone = timezone;
-            }
             const informed = yield* legacyRequest<ReadonlySet<number>>(() => server.applyTimezoneChange());
-
-            if (data.chromeExecutable !== undefined && previousChromeExecutable !== data.chromeExecutable) {
+            if (newChromeExecutable) {
                 yield* Effect.logInfo("Chrome executable is changed. Resetting Chrome...");
                 yield* legacyRequest(() => server.getLoadedMonitorType("real-browser")?.resetChrome());
             }
-
-            if (data.nscd !== undefined && previousNSCDStatus !== data.nscd) {
-                yield* legacyRequest(() => (data.nscd ? server.startNSCDServices() : server.stopNSCDServices()));
+            if (newNSCDStatus !== undefined) {
+                yield* legacyRequest(() => (newNSCDStatus ? server.startNSCDServices() : server.stopNSCDServices()));
             }
             return { hasMaintenanceList: informed.has(userID) };
         },
@@ -212,11 +215,6 @@ export function settingsSocketHandler(
                 }
             }),
         },
-        (userID, [sent, currentPassword]) => {
-            const { sessionID } = socket;
-            return SettingsSaves.use((saves) =>
-                saves.inTurn((checkTurn) => save(userID, sessionID, sent, currentPassword, checkTurn))
-            );
-        }
+        (userID, [sent, currentPassword]) => save(userID, sent, currentPassword)
     );
 }

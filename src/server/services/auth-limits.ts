@@ -20,8 +20,7 @@ export class ServerBusy extends Schema.TaggedError<ServerBusy>()("ServerBusy", {
 const MAX_WAIT = "10 seconds";
 const MAX_WAITING_LOGINS = 20;
 
-/** The answer to a client that cannot get its turn. */
-export const refuseAsBusy = Effect.fail(new ServerBusy({ message: "The server is busy. Try again in a moment." }));
+const isBusy = Effect.fail(new ServerBusy({ message: "The server is busy. Try again in a moment." }));
 
 interface Turns {
     readonly places: number;
@@ -44,19 +43,16 @@ function makeTurns({ places, maxWaiting, gate, stopping }: Turns) {
     let present = 0;
     const enter = Effect.suspend(() => {
         if (present >= places + maxWaiting) {
-            return refuseAsBusy;
+            return isBusy;
         }
         present += 1;
         return Effect.void;
     });
-    const refuseAtStop = Effect.suspend(() => (Deferred.isDoneUnsafe(stopping) ? refuseAsBusy : Effect.void));
+    const refuseAtStop = Effect.suspend(() => (Deferred.isDoneUnsafe(stopping) ? isBusy : Effect.void));
     const leave = Effect.sync(() => {
         present -= 1;
     });
-    const refusals = [
-        Effect.andThen(Effect.sleep(MAX_WAIT), refuseAsBusy),
-        Effect.andThen(Deferred.await(stopping), refuseAsBusy),
-    ];
+    const refusals = [Effect.andThen(Effect.sleep(MAX_WAIT), isBusy), Effect.andThen(Deferred.await(stopping), isBusy)];
     return <A, E, R, Reason = never>(
         check: Effect.Effect<A, E, R>,
         giveUp: Effect.Effect<never, Reason> = Effect.never
@@ -88,6 +84,14 @@ function makeTurns({ places, maxWaiting, gate, stopping }: Turns) {
     };
 }
 
+/** Who sent an event. A client that was logged in automatically has no session. */
+export interface ClientLogin {
+    readonly userID: number;
+    readonly sessionID: string | null;
+}
+
+const keyOf = ({ userID, sessionID }: ClientLogin) => sessionID ?? `account ${userID}`;
+
 /** How often a password or a code may be tried, and how many passwords are checked at once. All connections share the limits. A success ends the penalty. */
 export class AuthLimits extends Context.Service<
     AuthLimits,
@@ -98,6 +102,12 @@ export class AuthLimits extends Context.Service<
         /** Counts an attempt of an account that is logged in or has given its password. */
         tryAccount(userID: number): Effect.Effect<void, TooManyAttempts>;
         forgetAccount(userID: number): Effect.Effect<void>;
+        /**
+         * Counts a password that a logged-in client gives again. Each session has its own limit, so that neither a login
+         * nor another session can block it. A higher one for all sessions of the account limits those that come and go.
+         */
+        tryClient(login: ClientLogin): Effect.Effect<void, TooManyAttempts>;
+        forgetClient(login: ClientLogin): Effect.Effect<void>;
         /** Runs the password check of a login, two at once. Only a few may wait. */
         readonly inLoginTurn: ReturnType<typeof makeTurns>;
         /** Runs the password check of a logged-in client, one at once. It never waits for a login. */
@@ -118,6 +128,11 @@ export class AuthLimits extends Context.Service<
             });
             const accounts = new KeyedRateLimiter({ tokensPerInterval: 30 });
 
+            const clients = new CredentialRateLimiter({
+                tokensPerInterval: 30,
+                source: { tokensPerInterval: 120 },
+            });
+
             const attempt = Effect.fnUntraced(
                 function* (take: (now: number) => number): Effect.fn.Return<void, TooManyAttempts> {
                     const left = take(Number(yield* Clock.monotonicTimeNanos) / 1_000_000);
@@ -134,6 +149,8 @@ export class AuthLimits extends Context.Service<
                 forgetLogins: (username) => Effect.sync(() => logins.reset(username)),
                 tryAccount: (userID) => attempt((now) => accounts.take(String(userID), now)),
                 forgetAccount: (userID) => Effect.sync(() => accounts.reset(String(userID))),
+                tryClient: (login) => attempt((now) => clients.take(keyOf(login), String(login.userID), now)),
+                forgetClient: (login) => Effect.sync(() => clients.reset(keyOf(login))),
                 inLoginTurn: makeTurns({ places: 2, maxWaiting: MAX_WAITING_LOGINS, gate, stopping }),
                 inAccountTurn: makeTurns({ places: 1, maxWaiting: Infinity, gate, stopping }),
                 endAtStop: Effect.asVoid(Deferred.succeed(stopping, undefined)),

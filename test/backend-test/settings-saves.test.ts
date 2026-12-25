@@ -9,7 +9,6 @@ import {
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import passwordHash from "@/server/password-hash";
-import { AuthLimits } from "@/server/services/auth-limits";
 
 const { admin } = accounts;
 const saved = { ok: true, msg: "Saved.", msgi18n: true };
@@ -118,29 +117,120 @@ const attempts: Array<[string, (password: string) => ReturnType<Client["request"
     ["a password change", (currentPassword) => client.request("changePassword", { currentPassword, newPassword })],
 ];
 
-test.each(attempts)("%s has the limit of attempts of the account", async (_name, send) => {
-    using verify = spyOn(passwordHash, "verify");
-    const wrong = Array.from({ length: 30 }, () => client.request("prepare2FA", "wrong"));
-    await Promise.all(wrong);
-    const checks = verify.mock.calls.length;
+const countRefused = (answers: Array<{ msg?: unknown }>) => answers.filter(({ msg }) => msg === tooMany.msg).length;
+const sendWrong = (send: (password: string) => ReturnType<Client["request"]>, count: number) =>
+    Promise.all(Array.from({ length: count }, () => send("wrong")));
+
+test.each(attempts)("%s has a limit of attempts", async (_name, send) => {
+    using verify = spyOn(passwordHash, "verify").mockResolvedValue(false);
+    expect(countRefused(await sendWrong(send, 30))).toBe(0);
     expect(await send(admin.password)).toMatchObject(tooMany);
-    expect(verify.mock.calls).toHaveLength(checks);
+    expect(verify).toHaveBeenCalledTimes(30);
     // Saves that need no password go on.
     expect(await client.request("setSettings", { disableAuth: false }, "")).toEqual(saved);
 });
 
-test.each(attempts)("%s counts a wrong password, and a correct one ends the penalty", async (_name, send) => {
+test.each(attempts)("a correct password ends the penalty of %s", async (_name, send) => {
     const verify = spyOn(passwordHash, "verify").mockResolvedValue(false);
-    const answers = await Promise.all(Array.from({ length: 35 }, () => send("wrong")));
-    expect(answers.filter(({ msg }) => msg === tooMany.msg).length).toBeGreaterThanOrEqual(4);
-
-    await handlers.repositories.runPromise(AuthLimits.use((limits) => limits.forgetAccount(admin.id)));
-    for (const _ of Array.from({ length: 20 })) {
-        await send("wrong");
-    }
+    await sendWrong(send, 25);
     verify.mockRestore();
     expect(await send(admin.password)).toMatchObject({ ok: true });
     using _wrongAgain = spyOn(passwordHash, "verify").mockResolvedValue(false);
-    const later = await Promise.all(Array.from({ length: 25 }, () => client.request("prepare2FA", "wrong")));
-    expect(later.filter(({ msg }) => msg === tooMany.msg)).toEqual([]);
+    expect(countRefused(await sendWrong(attempts[1][1], 25))).toBe(0);
+});
+
+test("the settings of an account have their own limit", async () => {
+    await handlers.store.exec("UPDATE user SET twofa_status = 1, twofa_secret = 'secret' WHERE id = ?", [admin.id]);
+    const stranger = await handlers.connect();
+    const verify = spyOn(passwordHash, "verify").mockResolvedValue(true);
+    let requests = 0;
+    using _address = spyOn(handlers.server, "getClientIP").mockImplementation(async () => `198.51.100.${++requests}`);
+    for (const _ of Array.from({ length: 31 })) {
+        await stranger.request("login", { username: admin.username, password: "any", token: "wrong" });
+    }
+    const last = await stranger.request("login", { username: admin.username, password: "any", token: "wrong" });
+    expect(last).toEqual(tooMany);
+    verify.mockRestore();
+    expect(await attempts[1][1](admin.password)).toMatchObject({ ok: true });
+});
+
+test("wrong passwords of one session do not block another one", async () => {
+    const second = await handlers.connect();
+    await second.loginAs(admin);
+    const verify = spyOn(passwordHash, "verify").mockResolvedValue(false);
+    const answers = await sendWrong(
+        (currentPassword) => second.request("changePassword", { currentPassword, newPassword }),
+        40
+    );
+    expect(countRefused(answers)).toBe(10);
+    verify.mockRestore();
+    expect(await attempts[1][1](admin.password)).toMatchObject({ ok: true });
+});
+
+test("new sessions do not bring new attempts without an end", async () => {
+    using _verify = spyOn(passwordHash, "verify").mockResolvedValue(false);
+    let checked = 0;
+    for (const _ of Array.from({ length: 6 })) {
+        await client.loginAs(admin);
+        checked += 30 - countRefused(await sendWrong(attempts[1][1], 30));
+    }
+    // 120 at once, and what comes back while the test runs.
+    expect(checked).toBeGreaterThanOrEqual(120);
+    expect(checked).toBeLessThan(150);
+});
+
+test.each(endings)("a save that waits is not stored after %s", async (_name, interrupt) => {
+    const second = await handlers.connect();
+    await second.loginAs(admin);
+    using held = holdChecks();
+    const first = second.request("setSettings", { disableAuth: true }, admin.password);
+    await Bun.sleep(20);
+    const waiting = client.request("setSettings", { primaryBaseURL: "https://late.example" }, "");
+    await Bun.sleep(20);
+    await interrupt(client);
+    held.end();
+    expect(await first).toEqual(saved);
+    expect(await waiting).toEqual({ ok: false, msg: "You are not logged in." });
+    expect(await handlers.store.getCell("SELECT value FROM setting WHERE key = 'primaryBaseURL'")).toBeNull();
+});
+
+test("a save that waits is stored although its client loses the connection", async () => {
+    const second = await handlers.connect();
+    await second.loginAs(admin);
+    using held = holdChecks();
+    const first = second.request("setSettings", { disableAuth: true }, admin.password);
+    await Bun.sleep(20);
+    const waiting = client.request("setSettings", { primaryBaseURL: "https://late.example" }, "");
+    await Bun.sleep(20);
+    client.close();
+    held.end();
+    expect(await Promise.all([first, waiting])).toEqual([saved, saved]);
+});
+
+test("a save of an automatic login is not stored after another client has turned authentication on", async () => {
+    await handlers.settings.set("disableAuth", true);
+    const visitor = await handlers.connect();
+    visitor.socket.userID = admin.id;
+    const on = client.request("setSettings", { disableAuth: false }, "");
+    const late = visitor.request("setSettings", { primaryBaseURL: "https://late.example" }, "");
+    visitor.close();
+    expect(await on).toEqual(saved);
+    expect(await late).toEqual({ ok: false, msg: "You are not logged in." });
+});
+
+test("a browser that does not end holds up no later save, and an older save never wins", async () => {
+    const reset = Promise.withResolvers<void>();
+    using _type = spyOn(handlers.server, "getLoadedMonitorType").mockReturnValue(
+        Object.assign(Object.create(null), { resetChrome: () => reset.promise })
+    );
+    const hanging = client.request(
+        "setSettings",
+        { disableAuth: true, chromeExecutable: "/another/chrome" },
+        admin.password
+    );
+    expect(await client.request("setSettings", { disableAuth: false }, "")).toEqual(saved);
+    expect(await stored()).toBe("false");
+    reset.resolve();
+    expect(await hanging).toEqual(saved);
+    expect(await stored()).toBe("false");
 });

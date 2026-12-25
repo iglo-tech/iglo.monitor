@@ -340,15 +340,21 @@ describe("environment", () => {
         async () => {
             const { directory, databasePath } = createDataDirectory();
             const file = path.join(directory, "ping-environment");
+            const secrets = {
+                IGLO_MONITOR_CLOUDFLARED_TOKEN: "a-secret-token",
+                IGLO_MONITOR_SSL_KEY_PASSPHRASE: "a-secret-passphrase",
+                SSL_KEY_PASSPHRASE: "a-secret-passphrase",
+            };
             addMonitor(databasePath, { type: "ping", hostname: "127.0.0.1" });
             const PATH = withPrograms(directory, { ping: `env > "${file}.tmp" && mv "${file}.tmp" "${file}"` });
             await using _server = startServer(directory, {
-                env: { ...unset, PATH, NODE_ENV: undefined, CONFIGURATION_TEST: "from the parent" },
+                env: { ...unset, PATH, NODE_ENV: undefined, CONFIGURATION_TEST: "from the parent", ...secrets },
             });
 
             const lines = (await waitForFile(file)).split("\n");
             expect(lines).toContain("CONFIGURATION_TEST=from the parent");
             expect(lines).toContain("IGLO_MONITOR_WS_ORIGIN_CHECK=cors-like");
+            expect(lines.filter((line) => line.includes("a-secret"))).toEqual([]);
             // The build replaces NODE_ENV in the executable, so it has nothing to set.
             expect(lines.includes("NODE_ENV=production")).toBe(!isBinary);
         },
@@ -379,14 +385,16 @@ describe("environment", () => {
             const { directory } = createDataDirectory();
             const file = path.join(directory, "cloudflared-token");
             const PATH = withPrograms(directory, {
-                cloudflared: `echo "$TUNNEL_TOKEN" > "${file}.tmp" && mv "${file}.tmp" "${file}"`,
+                cloudflared: `env > "${file}.tmp" && mv "${file}.tmp" "${file}"`,
             });
             await using _server = startServer(directory, {
                 args: [...args],
                 env: { ...unset, PATH, IGLO_MONITOR_CLOUDFLARED_TOKEN: "from-variable" },
             });
 
-            expect((await waitForFile(file)).trim()).toBe(token);
+            const lines = (await waitForFile(file)).split("\n");
+            expect(lines).toContain(`TUNNEL_TOKEN=${token}`);
+            expect(lines.filter((line) => line.startsWith("IGLO_MONITOR_CLOUDFLARED_TOKEN"))).toEqual([]);
         },
         timeout
     );

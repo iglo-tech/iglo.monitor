@@ -13,3 +13,10 @@ export function setEnvironmentDefaults() {
         process.env.IGLO_MONITOR_WS_ORIGIN_CHECK = "cors-like";
     }
 }
+
+/** Takes the secrets that only this server needs out of what child processes find. Call it once they are read. */
+export function removeSecretsFromEnvironment() {
+    delete process.env.IGLO_MONITOR_CLOUDFLARED_TOKEN;
+    delete process.env.IGLO_MONITOR_SSL_KEY_PASSPHRASE;
+    delete process.env.SSL_KEY_PASSPHRASE;
+}

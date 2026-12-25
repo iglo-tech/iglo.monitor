@@ -12,6 +12,7 @@ import { SettingsStore } from "@/server/services/settings-store";
 import type { SettingsError } from "@/server/services/settings-store";
 
 const PROGRAM = "cloudflared";
+const INVALID_TOKEN = "Cloudflared error: Token is not valid";
 const TOKEN_SETTING = "cloudflaredTunnelToken";
 
 /** The clients that get the state of the tunnel. */
@@ -19,8 +20,22 @@ export const TUNNEL_ROOM = "cloudflared";
 
 class OutputError extends Schema.TaggedError<OutputError>()("OutputError", { message: Schema.String }) {}
 
-/** Also takes the whole command that Cloudflare shows, such as `cloudflared.exe service install <token>`. */
-const readToken = (text: string) => /(?:^|.* )install (?<token>[^ ]+)/.exec(text.trim())?.groups?.token ?? text.trim();
+/** Far more than a token of Cloudflare and the command around it have. */
+const MAX_TOKEN_LENGTH = 8192;
+const CONTROL_CHARACTER = /[\u0000-\u001F\u007F]/;
+
+/**
+ * Also takes the whole command that Cloudflare shows, such as `cloudflared.exe service install <token>`.
+ * @returns Null if it cannot be a token
+ */
+function readToken(text: string) {
+    const trimmed = text.trim();
+    if (text.length > MAX_TOKEN_LENGTH || CONTROL_CHARACTER.test(trimmed)) {
+        return null;
+    }
+    const words = trimmed.split(" ");
+    return words[words.lastIndexOf("install") + 1 || words.length] || trimmed;
+}
 
 /** How long a process has to end by itself when the server stops. */
 const END_TIME = "2 seconds";
@@ -147,7 +162,8 @@ export class Tunnel extends Context.Service<
                 function* (program: string, token: string) {
                     const child = yield* Effect.try({
                         try: () => spawnTunnel(program, token),
-                        catch: (error) => new OutputError({ message: errorMessage(error) }),
+                        // The error can quote the environment, and with it the token.
+                        catch: () => new OutputError({ message: `Cloudflared error: ${PROGRAM} cannot be started` }),
                     });
                     children.add(child);
                     current = child;
@@ -171,13 +187,16 @@ export class Tunnel extends Context.Service<
                 Effect.catchTag("OutputError", ({ message }) => announceError(message))
             );
 
-            const startWith = Effect.fnUntraced(function* (token: string) {
+            const startWith = Effect.fnUntraced(function* (token: string | null) {
                 if (current !== undefined) {
                     return yield* announceError("Already started");
                 }
                 const program = yield* findProgram;
                 if (program === null) {
                     return yield* announceError(`Cloudflared error: ${PROGRAM} is not found`);
+                }
+                if (token === null) {
+                    return yield* announceError(INVALID_TOKEN);
                 }
                 if (token === "") {
                     return yield* announceError("Cloudflared error: Token is not set");
@@ -198,14 +217,20 @@ export class Tunnel extends Context.Service<
                 removeToken: settings.set(TOKEN_SETTING, "", null),
                 start: Effect.fn("Tunnel.start")(function* (token: unknown) {
                     const isGiven = typeof token === "string" && token !== "";
-                    if (isGiven) {
+                    const read = isGiven ? readToken(token) : "";
+                    if (isGiven && read !== null) {
                         yield* settings.set(TOKEN_SETTING, token, null);
                     }
-                    yield* startWith(isGiven ? readToken(token) : "");
+                    yield* startWith(read);
                 }),
                 startAutomatically: Effect.gen(function* () {
-                    if (cloudflaredToken !== undefined) {
-                        yield* settings.set(TOKEN_SETTING, Redacted.value(cloudflaredToken), null);
+                    const configured = cloudflaredToken && Redacted.value(cloudflaredToken);
+                    if (configured !== undefined && readToken(configured) === null) {
+                        yield* Effect.logWarning(
+                            "The cloudflared token from args or env var is not valid, so it is ignored."
+                        );
+                    } else if (configured !== undefined) {
+                        yield* settings.set(TOKEN_SETTING, configured, null);
                         yield* Effect.logInfo("Use cloudflared token from args or env var");
                     }
                     const token = yield* storedToken;

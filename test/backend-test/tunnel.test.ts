@@ -133,12 +133,35 @@ test.each([
     ["a missing program", null, "token", "Cloudflared error: cloudflared is not found"],
     ["a missing token", "exit 0", "", "Cloudflared error: Token is not set"],
     ["a token of a wrong type", "exit 0", 7, "Cloudflared error: Token is not set"],
+    ["a token with a null character", "exit 0", "secret\0token", "Cloudflared error: Token is not valid"],
+    ["a token that is far too long", "exit 0", "install ".repeat(20_000), "Cloudflared error: Token is not valid"],
 ])("%s is reported and starts nothing", async (_name, script, token, message) => {
     const { run, events } = makeTunnel(script);
     await run((tunnel) => tunnel.start(token));
     expect(events).toEqual([["cloudflared_errorMessage", message]]);
     expect(await run(({ isInstalled }) => isInstalled)).toBe(script !== null);
     expect(await run(({ isRunning }) => isRunning)).toBeNull();
+    // Only a token that can be one is stored.
+    expect(await run(({ storedToken }) => storedToken)).toBe(token === "token" ? token : null);
+});
+
+test("a program that cannot be started is reported without the token", async () => {
+    const { run, events } = makeTunnel("exit 0");
+    using _spawn = spyOn(Bun, "spawn").mockImplementation(() => {
+        throw new Error("env TUNNEL_TOKEN is token-1");
+    });
+    await run((tunnel) => tunnel.start("token-1"));
+    expect(events).toEqual([["cloudflared_errorMessage", "Cloudflared error: cloudflared cannot be started"]]);
+});
+
+test("a token of the configuration that is not valid is ignored, and the stored one is used", async () => {
+    const first = makeTunnel("exit 0");
+    await first.run((tunnel) => tunnel.start("stored"));
+    await first.waitFor("cloudflared_message", "Stopped cloudflared");
+    const second = makeTunnel(reportToken, "bad\0token");
+    await second.run(({ startAutomatically }) => startAutomatically);
+    expect(await runs()).toBe("tunnel --no-autoupdate run | stored\n");
+    await second.run(({ stop }) => stop);
 });
 
 test("a second start is refused until a stop, and the end of the old process says nothing about the new one", async () => {

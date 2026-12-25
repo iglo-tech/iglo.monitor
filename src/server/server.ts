@@ -12,7 +12,7 @@ import { parseArgs, redactArgs } from "@/server/args";
 import { sleep } from "@/util/sleep";
 import { log, writeAlways } from "@/server/logger";
 import { finishReplies } from "@/server/http-replies";
-import { nodeEnv, setEnvironmentDefaults } from "@/server/runtime-flags";
+import { nodeEnv, removeSecretsFromEnvironment, setEnvironmentDefaults } from "@/server/runtime-flags";
 import { createVersionChecker } from "@/server/check-version";
 import { version } from "@/package-meta";
 import { SQLiteStore } from "@/server/sqlite-store";
@@ -120,6 +120,7 @@ const { config, dataPaths, tls, recordError, io } = await appRuntime
     )
     // `runApp` reports the failure and ends the process.
     .catch(() => new Promise(() => {}));
+removeSecretsFromEnvironment();
 
 log.debug("server", "Inside Container: " + config.isContainer);
 

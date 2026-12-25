@@ -123,20 +123,20 @@ function changeBeforeSave(store: SQLiteStore, disableAuth: boolean) {
 const accepted = { type: "reply", args: [{ ok: true }] };
 const nobody = { self: 0, sameAccount: 0, otherAccount: 0, loggedOut: 0 };
 
-test("turning authentication on disconnects the account's other clients, even if the socket logs out meanwhile", async () => {
-    const reads: Array<string> = [];
+test("turning authentication on disconnects the account's other clients, even if the socket logs out while it is stored", async () => {
+    let logouts = 0;
     const outcome = await turnAuthenticationOn(({ store, self }) => {
-        // Do the work of a logout while the handler waits for the stored setting, so that the order is always the same.
-        const read = spyOn(store, "getAll").mockImplementationOnce((sql, params) => {
-            reads.push(sql);
+        // Do the work of a logout while the change is stored, so that the order is always the same.
+        const change = spyOn(store, "transact").mockImplementationOnce((body, signal) => {
+            logouts++;
             self.userID = null;
-            read.mockRestore();
-            return store.getAll(sql, params);
+            change.mockRestore();
+            return store.transact(body, signal);
         });
-        cleanups.push(() => read.mockRestore());
+        cleanups.push(() => change.mockRestore());
     });
 
-    expect(reads).toEqual([expect.stringContaining("FROM setting")]);
+    expect(logouts).toBe(1);
     expect(outcome).toMatchObject({ reply: accepted, disconnected: { ...nobody, sameAccount: 1 }, stored: "false" });
 });
 
