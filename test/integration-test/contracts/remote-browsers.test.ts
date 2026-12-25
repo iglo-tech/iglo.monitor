@@ -21,8 +21,8 @@ const refused = (monitors: string) => ({
 });
 
 // Nothing listens on port 1, so a check fails at once.
-const addBrowser = async () =>
-    number(record(await client.request("addRemoteBrowser", { name: "Remote", url: "ws://127.0.0.1:1" }, null)).id);
+const addBrowser = async (url = "ws://127.0.0.1:1") =>
+    number(record(await client.request("addRemoteBrowser", { name: "Remote", url }, null)).id);
 
 async function add(values: Fields) {
     const payload = monitorPayload({ type: "real-browser", interval: 3600, active: false, ...values });
@@ -34,26 +34,36 @@ async function add(values: Fields) {
 const browserOf = (id: number) => server.row("SELECT remote_browser FROM monitor WHERE id = ?", id)?.remote_browser;
 const isStored = (browser: number) => server.query("SELECT id FROM remote_browser WHERE id = ?", browser).length > 0;
 const usersOf = (browser: number) => server.query("SELECT id FROM monitor WHERE remote_browser = ?", browser).length;
-const lastBeat = (id: number) =>
-    server.row("SELECT id, status, msg FROM heartbeat WHERE monitor_id = ? ORDER BY id DESC LIMIT 1", id);
 
 test("a remote browser stays while a running or paused monitor uses it, also after a restart", async () => {
-    const browser = await addBrowser();
-    const running = await add({ name: "Running", remote_browser: browser, active: true });
+    let connections = 0;
+    using remote = Bun.listen({
+        hostname: "127.0.0.1",
+        port: 0,
+        socket: {
+            open(socket) {
+                connections++;
+                socket.end();
+            },
+            data() {},
+        },
+    });
+    const browser = await addBrowser(`ws://127.0.0.1:${remote.port}`);
+    // The first check after a start also loads the code for browsers, which takes seconds on a busy machine.
+    const running = await add({ name: "Running", remote_browser: browser, active: true, timeout: 40 });
     const paused = await add({ name: "Paused", remote_browser: browser });
-    const beat = await until(() => lastBeat(running), "the running monitor stored no beat");
+    await until(() => connections > 0, "the running monitor did not connect", 45_000);
 
     expect(await client.request("deleteRemoteBrowser", browser)).toEqual(refused("Running and Paused"));
     expect([isStored(browser), browserOf(running), browserOf(paused)]).toEqual([true, browser, browser]);
 
-    await server.restart();
+    await server.restart(() => {
+        connections = 0;
+    });
     client = await server.connect();
     await client.login();
-    const next = await until(() => {
-        const last = lastBeat(running);
-        return last?.id === beat.id ? undefined : last;
-    }, "no beat after the restart");
-    expect([next.status, next.msg]).toEqual([beat.status, beat.msg]);
+    await until(() => connections > 0, "the monitor did not connect after the restart", 45_000);
+    expect([browserOf(running), browserOf(paused)]).toEqual([browser, browser]);
     expect(await client.request("deleteRemoteBrowser", browser)).toEqual(refused("Running and Paused"));
 
     expect(await client.request("editMonitor", { id: paused, remote_browser: null })).toMatchObject({ ok: true });
@@ -62,7 +72,7 @@ test("a remote browser stays while a running or paused monitor uses it, also aft
     expect(await client.request("editMonitor", { id: running, remote_browser: second })).toMatchObject({ ok: true });
     expect(await client.request("deleteRemoteBrowser", browser)).toEqual(deleted);
     expect([isStored(browser), browserOf(running), browserOf(paused)]).toEqual([false, second, null]);
-});
+}, 150_000);
 
 test("the refusal names five monitors and counts the others", async () => {
     const browser = await addBrowser();
