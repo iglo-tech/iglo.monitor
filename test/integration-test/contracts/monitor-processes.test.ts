@@ -36,7 +36,9 @@ const programs = {
         sip:absent:*) printf 'message received:\\nSIP/2.0 404 Not Found\\n' ;;
         sip:refused:*) echo 'connection refused' >&2; exit 3 ;;
         sip:mute:*) ;;
-        sip:odd:*) printf 'message received:\\n' ;;`
+        sip:odd:*) printf 'message received:\\n' ;;
+        sip:quoted:*) printf 'SIP/2.0 503 Service Unavailable\\nX-Note: expected 200 OK\\n' ;;
+        sip:early:*) printf 'SIP/2.0 100 Trying\\n\\nSIP/2.0 200 OK\\n' ;;`
     ),
     systemctl: script(
         "$2",
@@ -113,7 +115,9 @@ test("tailscale-ping", async () => {
 test("sip-options", async () => {
     expect(await checkSip("up")).toEqual({ status: UP, msg: "SIP/2.0 200 OK" });
     expect(calls("sipsak")).toEqual(["-s sip:up:5060 --from sip:sipsak@up -v"]);
-    for (const hostname of ["absent", "refused", "mute", "odd"]) {
+    // The answer that counts is the last one.
+    expect(await checkSip("early")).toEqual({ status: UP, msg: "SIP/2.0 200 OK" });
+    for (const hostname of ["absent", "refused", "mute", "odd", "quoted"]) {
         const result = await checkSip(hostname);
         expect(result.status).toBe(DOWN);
         expect(result.msg).toMatchSnapshot(hostname);

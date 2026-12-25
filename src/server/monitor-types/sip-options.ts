@@ -54,14 +54,13 @@ class SIPMonitorType extends MonitorType {
      */
     parseSipsakResponse(res: string, heartbeat) {
         let lines = res.split("\n");
-        for (let line of lines) {
-            if (line.includes("200 OK")) {
-                heartbeat.status = UP;
-                heartbeat.msg = line;
-                return;
-            }
-        }
+        // The last status line is the final answer. A header may quote another one.
         const answer = lines.findLast((line: string) => line.startsWith("SIP/2.0 "));
+        if (answer?.startsWith("SIP/2.0 200 ")) {
+            heartbeat.status = UP;
+            heartbeat.msg = answer;
+            return;
+        }
         if (answer) {
             throw checkError`${answer.trim()}`;
         }
