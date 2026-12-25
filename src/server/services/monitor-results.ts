@@ -53,8 +53,8 @@ export class MonitorResults extends Context.Service<
     MonitorResults,
     {
         /**
-         * Stores the result and sends the alert that it needs. Returns whether that is done. It is not if one of the
-         * conditions ended it.
+         * Stores the result and sends the alert that it needs. Returns whether it is stored. After a stop meanwhile, only
+         * the alert of a new status is still sent.
          */
         store(
             beats: BeatsInTurn,
@@ -102,10 +102,9 @@ export class MonitorResults extends Context.Service<
                         });
                         model.id = stored.id;
                         model.end_time = stored.end_time;
-                        if (isStopped()) {
-                            return false;
-                        }
-                        if (needsAlert || repeat.length > 0) {
+                        // The stored status hides the change from the next check, so a stop must not drop its alert. A
+                        // repeat stays due.
+                        if (needsAlert || (repeat.length > 0 && !isStopped())) {
                             const alert = {
                                 monitorID: monitor.id,
                                 monitorName: monitor.name,

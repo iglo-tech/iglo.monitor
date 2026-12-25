@@ -49,7 +49,7 @@ const unreadable = Effect.fnUntraced(function* (error: Schema.SchemaError) {
 export const prepareCheck = <Config>({ config, check }: MonitorCheck<Config>): PreparedCheck => {
     const decode = Schema.decodeUnknownEffect(config);
     return (monitor) =>
-        decode(monitor).pipe(
+        decode(monitor, { errors: "all" }).pipe(
             Effect.catchTag("SchemaError", unreadable),
             Effect.flatMap((settings) => Effect.scoped(check(settings)))
         );

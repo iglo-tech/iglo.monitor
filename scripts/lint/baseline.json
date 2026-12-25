@@ -421,7 +421,6 @@
             "src/stores/app.ts",
             "src/util-frontend.ts",
             "src/util/favicon-badge.ts",
-            "src/util/jwt-decode.ts",
             "src/util/native-websocket-client.ts",
             "test/integration-test/auth-security/harness.ts",
             "test/integration-test/maintenance/harness.ts"
@@ -494,7 +493,6 @@
             "src/util-frontend.ts",
             "src/util/event-emitter.ts",
             "src/util/favicon-badge.ts",
-            "src/util/jwt-decode.ts",
             "src/util/native-websocket-client.ts",
             "test/e2e/util-test.ts",
             "test/integration-test/auth-security/harness.ts",
@@ -557,7 +555,6 @@
             "src/util-frontend.ts",
             "src/util/event-emitter.ts",
             "src/util/favicon-badge.ts",
-            "src/util/jwt-decode.ts",
             "src/util/native-websocket-client.ts",
             "test/backend-test/composition-root.test.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
@@ -666,7 +663,6 @@
             "src/util-frontend.ts",
             "src/util/event-emitter.ts",
             "src/util/favicon-badge.ts",
-            "src/util/jwt-decode.ts",
             "src/util/native-websocket-client.ts",
             "test/e2e/util-test.ts",
             "test/integration-test/auth-security/harness.ts",
@@ -1028,7 +1024,6 @@
             "src/server/oauth-client-credentials.ts",
             "src/server/sqlite-store.ts",
             "src/server/tls-cert.ts",
-            "src/util/jwt-decode.ts",
             "test/backend-test/native-utils.test.ts"
         ]
     },

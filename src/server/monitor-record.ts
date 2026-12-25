@@ -2,7 +2,7 @@ import type { expectedMonitorColumns } from "@/db/schema/expected-schema";
 import type { NewBeat } from "@/server/repositories/heartbeats";
 
 type MonitorColumn = (typeof expectedMonitorColumns)[number];
-type StoredValue = string | number | Uint8Array | null;
+export type StoredValue = string | number | Uint8Array | null;
 
 /** A row of `monitor`. Only the ID is certain, because an imported database can hold anything in the other columns. */
 export type StoredMonitor = { readonly id: number } & {
