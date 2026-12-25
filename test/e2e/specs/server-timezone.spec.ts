@@ -15,10 +15,10 @@ interface Frame {
 
 /**
  * Shows the page a stored timezone that the page itself cannot save, until the page saves another one. With a timezone
- * from the environment, the server reports that one as the one in use. Returns the timezones that the page saves.
+ * from the environment, the server reports that one as the one in use. Returns what the page saves.
  */
 async function storeTimezone(page: Page, timezone: string, environmentTimezone?: string) {
-    const saved: Array<string | undefined> = [];
+    const saved: Array<object> = [];
     await page.routeWebSocket(/./, (socket) => {
         const server = socket.connectToServer();
         const requests = new Map<string, string>();
@@ -28,7 +28,7 @@ async function storeTimezone(page: Page, timezone: string, environmentTimezone?:
             requests.set(id ?? "", event ?? "");
             if (event === "setSettings") {
                 isStored = false;
-                saved.push(args?.[0]?.serverTimezone);
+                saved.push(args?.[0] ?? {});
             }
             server.send(data);
         });
@@ -99,5 +99,5 @@ test("a timezone from the environment is shown, cannot be changed, and does not 
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText("Saved.")).toBeVisible();
     expect(saved).toHaveLength(1);
-    expect(saved).not.toContain("+05:30");
+    expect(saved[0]).not.toHaveProperty("serverTimezone");
 });

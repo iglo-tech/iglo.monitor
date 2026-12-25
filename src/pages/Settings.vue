@@ -192,6 +192,15 @@ export default {
          */
 
         /**
+         * The settings that this page may save. While the environment sets the server timezone, its field is locked.
+         * @returns {Record<string, unknown>} A copy without the locked setting
+         */
+        savableSettings() {
+            const { serverTimezone, ...others } = this.settings;
+            return this.appStore.info.isServerTimezoneFromEnvironment ? others : { serverTimezone, ...others };
+        },
+
+        /**
          * Save Settings
          * @param {saveSettingsCB} callback Callback for socket response
          * @param {string} currentPassword Only need for disableAuth to true
@@ -200,7 +209,7 @@ export default {
         saveSettings(callback, currentPassword) {
             let valid = this.validateSettings();
             if (valid.success) {
-                this.$root.getSocket().emit("setSettings", this.settings, currentPassword, (res) => {
+                this.$root.getSocket().emit("setSettings", this.savableSettings(), currentPassword, (res) => {
                     this.$root.toastRes(res);
                     this.loadSettings();
 

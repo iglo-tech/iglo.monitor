@@ -79,7 +79,9 @@ The server uses one timezone for its background jobs, the times in notifications
 2. **Settings → General → Server Timezone**. The first login stores the timezone of the browser there;
 3. the timezone of the host, or else UTC.
 
-While `TZ` sets the timezone, the settings page shows it, and the field cannot be changed. An invalid `TZ` is ignored with a warning in the log.
+While `TZ` sets the timezone, the settings page shows it, and the field cannot be changed or saved. An invalid `TZ` is ignored with a warning in the log.
+
+An offset such as `+05:30` works too, and maintenance windows use it exactly. Only the daily cleanup of old data needs a named timezone: it converts offsets of whole hours, and with any other offset it runs in UTC, and the settings page shows a warning.
 
 ## Maintenance
 
