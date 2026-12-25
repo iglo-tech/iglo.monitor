@@ -60,6 +60,7 @@ export default {
     data() {
         return {
             show: true,
+            /** @type {Record<string, unknown>} */
             settings: {},
             settingsLoaded: false,
         };

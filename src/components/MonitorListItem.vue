@@ -81,7 +81,6 @@
 import HeartbeatBar from "@/components/HeartbeatBar.vue";
 import Tag from "@/components/Tag.vue";
 import Uptime from "@/components/Uptime.vue";
-import { withoutHiddenFields } from "@/util/monitor-payload";
 import { getMonitorRelativeURL } from "@/util/monitor-url";
 import { useTheme } from "@/composables/useTheme";
 
@@ -277,18 +276,15 @@ export default {
             // Save original parent so we can revert locally if server returns error
             const originalParent = draggedMonitor.parent;
 
-            // Prepare a full monitor object (clone) and set new parent
-            const monitorToSave = withoutHiddenFields(JSON.parse(JSON.stringify(draggedMonitor)));
-            monitorToSave.parent = this.monitor.id;
-            // Left out, the server keeps the stored ones. Those of the page may be old.
-            delete monitorToSave.notificationIDList;
+            // The server keeps everything that is left out. The values of the page may be old.
+            const change = { id: draggedMonitorId, parent: this.monitor.id };
 
             // Optimistically update local state so UI updates immediately
             appStore.monitorList[draggedMonitorId].parent = this.monitor.id;
 
             // Send updated monitor state via socket
             try {
-                appStore.getSocket().emit("editMonitor", monitorToSave, (res) => {
+                appStore.getSocket().emit("editMonitor", change, (res) => {
                     if (!res || !res.ok) {
                         // Revert local change on error
                         if (appStore.monitorList[draggedMonitorId]) {
