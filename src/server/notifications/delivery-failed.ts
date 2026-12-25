@@ -51,6 +51,27 @@ export const failWithNumber = <const B extends string, const A extends string>(
 export const STOPPED = "The server stopped before the service confirmed the message";
 export const failStopped = Effect.suspend(() => Effect.fail(new DeliveryFailed({ message: STOPPED })));
 
+/** Like `failWith`. The text is `otherwise` if the answer is left out of it, or has no text. */
+export const failWithAnswer = <const T extends string, const U extends string>(
+    text: T & FixedText<T>,
+    reply: unknown,
+    otherwise: U & FixedText<U>
+) =>
+    CurrentDelivery.use((delivery) => {
+        const error = new DeliveryError(text, reply);
+        const isLeftOut = describeDeliveryError(error, delivery).message === text;
+        return failDelivery(isLeftOut ? new DeliveryError(otherwise) : error);
+    });
+
+/** For a token that the service issued during the delivery. It is private like a setting. */
+export const hidingIssued =
+    (issuedToken: string) =>
+    <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        Effect.updateService(effect, CurrentDelivery, (delivery) => ({
+            ...delivery,
+            notification: Object.assign({}, delivery.notification, { issuedToken }),
+        }));
+
 /** Runs a call of a library. The signal aborts when the delivery is interrupted. */
 export const tryDelivery = <A>(run: (signal: AbortSignal) => PromiseLike<A>) =>
     Effect.tryPromise(run).pipe(Effect.catch(({ cause }) => failDelivery(cause)));
