@@ -41,7 +41,7 @@ describe("clearing the history", () => {
         onStop = async () => {};
         onRestart = async () => {};
 
-        const loaded: Array<Awaited<ReturnType<Parameters<typeof clearSocketHandler>[3]["loaded"]>>[number]> = [];
+        const loaded: Array<Awaited<ReturnType<Parameters<typeof clearSocketHandler>[4]["loaded"]>>[number]> = [];
         for (const [id, owner] of [
             [adminMonitor, admin],
             [otherMonitor, other],
@@ -66,7 +66,7 @@ describe("clearing the history", () => {
             });
         }
 
-        clearSocketHandler(client.socket, heartbeatData, realtime, {
+        clearSocketHandler(client.socket, handlers.repositories, heartbeatData, realtime, {
             loaded: async () => loaded,
             start: async (userID, monitorID) => {
                 // The same check as in the restart of the server.

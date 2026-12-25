@@ -1,0 +1,95 @@
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import { SentID } from "@/server/monitor-id";
+import { MonitorRepository } from "@/server/repositories/monitors";
+import { TagRepository } from "@/server/repositories/tags";
+import { legacyRequest, NoArguments, onRequest, RequestRefused } from "@/server/socket-session";
+import type { SessionRuntime } from "@/server/socket-session";
+
+/** The database refuses a name and a colour that it cannot store. */
+const SentTag = Schema.Struct({
+    id: Schema.optionalKey(SentID),
+    name: Schema.optionalKey(Schema.Unknown),
+    color: Schema.optionalKey(Schema.Unknown),
+});
+const MonitorTagArguments = Schema.Tuple([SentID, SentID, Schema.Unknown]);
+
+const tagNotFound = Effect.succeed({ ok: false, msg: "tagNotFound", msgi18n: true });
+
+const checkMonitorOwner = Effect.fnUntraced(function* (monitorID: typeof SentID.Type, userID: number) {
+    if (Option.isNone(yield* MonitorRepository.use((monitors) => monitors.findType(monitorID, userID)))) {
+        return yield* new RequestRefused({ message: "You do not own this monitor." });
+    }
+});
+
+/** The tags, which all accounts share, and their use by the monitors of an account. */
+export function tagSocketHandler(
+    socket: Parameters<typeof onRequest>[1],
+    runtime: SessionRuntime<TagRepository | MonitorRepository>,
+    server: Pick<IgloMonitorServer, "sendUpdateMonitorIntoList">
+): void {
+    const sendMonitor = (userID: number, monitorID: typeof SentID.Type) =>
+        legacyRequest(() => server.sendUpdateMonitorIntoList({ userID }, monitorID));
+
+    onRequest(runtime, socket, { event: "getTags", args: NoArguments }, () =>
+        Effect.map(
+            TagRepository.use(({ list }) => list),
+            (tags) => ({ tags })
+        )
+    );
+
+    onRequest(runtime, socket, { event: "addTag", args: Schema.Tuple([SentTag]) }, (_userID, [input]) =>
+        Effect.map(
+            TagRepository.use((tags) => tags.add(input)),
+            (tag) => ({ tag })
+        )
+    );
+
+    onRequest(runtime, socket, { event: "editTag", args: Schema.Tuple([SentTag]) }, (_userID, [input]) =>
+        TagRepository.use((tags) => tags.change(input.id, input)).pipe(
+            Effect.map((tag) => ({ ok: true, msg: "Saved.", msgi18n: true, tag })),
+            Effect.catchTag("TagNotFound", () => tagNotFound)
+        )
+    );
+
+    onRequest(runtime, socket, { event: "deleteTag", args: Schema.Tuple([SentID]) }, (_userID, [tagID]) =>
+        TagRepository.use((tags) => tags.delete(tagID)).pipe(
+            Effect.as({ ok: true, msg: "successDeleted", msgi18n: true }),
+            Effect.catchTag("TagNotFound", () => tagNotFound)
+        )
+    );
+
+    onRequest(
+        runtime,
+        socket,
+        { event: "addMonitorTag", args: MonitorTagArguments },
+        Effect.fnUntraced(function* (userID, [tagID, monitorID, value]) {
+            yield* checkMonitorOwner(monitorID, userID);
+            yield* TagRepository.use((tags) => tags.addToMonitor({ tagID, monitorID, value }));
+            yield* sendMonitor(userID, monitorID);
+            return { msg: "successAdded", msgi18n: true };
+        })
+    );
+
+    for (const { event, method, msg } of [
+        { event: "editMonitorTag", method: "changeOnMonitor", msg: "successEdited" },
+        { event: "deleteMonitorTag", method: "deleteFromMonitor", msg: "successDeleted" },
+    ] as const) {
+        onRequest(
+            runtime,
+            socket,
+            { event, args: MonitorTagArguments },
+            Effect.fnUntraced(function* (userID, [tagID, monitorID, value]) {
+                yield* checkMonitorOwner(monitorID, userID);
+                yield* TagRepository.use((tags) => tags[method]({ tagID, monitorID, value })).pipe(
+                    // The client still shows the tag.
+                    Effect.tapErrorTag("MonitorTagNotFound", () => sendMonitor(userID, monitorID))
+                );
+                yield* sendMonitor(userID, monitorID);
+                return { msg, msgi18n: true };
+            })
+        );
+    }
+}

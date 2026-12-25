@@ -44,6 +44,7 @@ import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handle
 import { authSocketHandler, clearTwoFAState } from "@/server/socket-handlers/auth-socket-handler";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
+import { tagSocketHandler } from "@/server/socket-handlers/tag-socket-handler";
 import { makeAppRuntime } from "@/server/app-runtime";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
@@ -209,6 +210,7 @@ async function startServer() {
             dataPaths.screenshotDir,
             monitors
         );
+        tagSocketHandler(socket, appRuntime, server);
         settingsSocketHandler(
             socket,
             appRuntime,
@@ -218,7 +220,7 @@ async function startServer() {
             versionChecker,
             server.notificationProviderRegistry
         );
-        clearSocketHandler(socket, heartbeatData, io, monitors);
+        clearSocketHandler(socket, appRuntime, heartbeatData, io, monitors);
 
         cloudflared.socketHandler(socket, appRuntime);
         databaseSocketHandler(socket, appRuntime);
