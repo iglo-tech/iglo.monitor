@@ -1,6 +1,8 @@
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import type { ManagedRuntime } from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { createSession, findSession, login } from "@/server/auth";
@@ -15,26 +17,27 @@ import {
     sendProxyList,
     sendRemoteBrowserList,
 } from "@/server/client";
+import type { InfoServer } from "@/server/client";
 import type { RepositoryRuntime } from "@/server/app-runtime";
 import { heartbeatList } from "@/server/heartbeat-list";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { describeFailure } from "@/server/listener-failure";
-import { log } from "@/server/logger";
 import type { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { AccountRepository } from "@/server/repositories/accounts";
 import type { Account } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { AuthLimits } from "@/server/services/auth-limits";
 import { logModule } from "@/server/services/logging";
+import { MonitorStats } from "@/server/services/monitor-stats";
 import { Setup } from "@/server/services/setup";
 import type { Settings } from "@/server/settings";
 import { clearTwoFAState, consumeToken } from "@/server/socket-handlers/two-factor-socket-handler";
 import type { TwoFactorSocket } from "@/server/socket-handlers/two-factor-socket-handler";
 import { isReplyFunction, onOpenRequest } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
-import type { StatsPublisher } from "@/server/stats-publisher";
 
 type AuthSocket = TwoFactorSocket & {
+    on(event: string, listener: (...args: Array<unknown>) => Promise<void> | void): void;
     readonly id: string;
     readonly rooms: ReadonlySet<number | string | null>;
     userID: number | null;
@@ -66,79 +69,88 @@ function leaveAccount(socket: AuthSocket) {
     clearTwoFAState(socket);
 }
 
+/** Makes the socket part of an account. It does not wait, so it can follow a check of the account at once. */
+function joinAccount(socket: AuthSocket, userID: number) {
+    if (socket.userID !== userID) {
+        leaveAccount(socket);
+    }
+    socket.userID = userID;
+    socket.join(userID);
+}
+
 /** Login, logout and the setup of the first account. These events work without a login. */
 export function authSocketHandler(
     socket: AuthSocket,
-    runtime: RepositoryRuntime & SessionRuntime<AccountRepository | AuthLimits | SessionRepository | Setup>,
-    server: Pick<IgloMonitorServer, "sendMonitorList" | "sendMaintenanceList"> & {
-        getClientIP(client: AuthSocket): Promise<string>;
-        jwtSecret: string | null;
-        monitorTypeList: MonitorRuntimeRegistry["monitorTypeList"];
-    },
+    runtime: SessionRuntime<AuthLimits | ManagedRuntime.Services<RepositoryRuntime> | MonitorStats | Setup>,
+    server: InfoServer &
+        Pick<IgloMonitorServer, "sendMonitorList" | "sendMaintenanceList"> & {
+            getClientIP(client: AuthSocket): Promise<string>;
+            jwtSecret: string | null;
+            monitorTypeList: MonitorRuntimeRegistry["monitorTypeList"];
+        },
     io: Pick<BunRealtimeAdapter, "to"> & {
         sockets: { sockets: ReadonlyMap<string, AuthSocket> };
     },
     settings: Settings,
-    versionChecker: ReturnType<typeof createVersionChecker>,
-    stats: StatsPublisher
+    versionChecker: ReturnType<typeof createVersionChecker>
 ) {
     const left = Deferred.makeUnsafe<void>();
-    socket.on("disconnect", async () => {
+    socket.on("disconnect", () => {
         Deferred.doneUnsafe(left, Effect.void);
         clearTwoFAState(socket);
     });
     const clientAddress = Effect.promise(() => server.getClientIP(socket));
 
-    async function sendHeartbeats(monitorID: string) {
-        const { userID } = socket;
-        const list = await runtime.runPromise(heartbeatList(monitorID));
-        if (socket.userID === userID) {
-            socket.emit("heartbeatList", monitorID, list, false);
-        }
-    }
+    const sendHeartbeats = (userID: number, monitorID: string) =>
+        Effect.map(heartbeatList(monitorID), (list) => {
+            if (socket.userID === userID) {
+                socket.emit("heartbeatList", monitorID, list, false);
+            }
+        });
 
-    /** Makes the socket part of the account before anything waits, then sends what the account has. */
-    async function afterLogin(user: { id: number }) {
-        if (socket.userID !== user.id) {
-            leaveAccount(socket);
-        }
-        socket.userID = user.id;
-        socket.join(user.id);
+    /** Sends what the account has to a socket that has just become a part of it. */
+    const sendAccount = Effect.fnUntraced(function* (userID: number) {
+        const monitorList: object = yield* Effect.promise(() => server.sendMonitorList({ userID }));
 
-        const monitorList = await server.sendMonitorList(socket);
-        await Promise.allSettled([
-            sendInfo(server, settings, versionChecker, socket),
-            server.sendMaintenanceList(socket),
-            sendNotificationList(runtime, io, socket),
-            sendProxyList(runtime, io, socket),
-            sendDockerHostList(runtime, io, socket),
-            sendAPIKeyList(runtime, io, socket),
-            sendRemoteBrowserList(runtime, io, socket),
-            sendMonitorTypeList(server.monitorTypeList, io, socket),
-        ]);
+        const current = socket.userID;
+        // A list that fails is left out, and the login goes on.
+        yield* Effect.all(
+            [
+                Effect.exit(sendInfo(server, settings, versionChecker, socket)),
+                Effect.exit(Effect.promise(() => server.sendMaintenanceList({ userID: current }))),
+                Effect.exit(sendNotificationList(io, current)),
+                Effect.exit(sendProxyList(io, current)),
+                Effect.exit(sendDockerHostList(io, current)),
+                Effect.exit(sendAPIKeyList(io, current)),
+                Effect.exit(sendRemoteBrowserList(io, current)),
+                Effect.exit(sendMonitorTypeList(io, current, server.monitorTypeList)),
+            ],
+            { concurrency: "unbounded", discard: true }
+        );
 
         // The client may have logged out or changed its account while the lists were sent.
-        if (socket.userID !== user.id) {
+        if (socket.userID !== userID) {
             return;
         }
 
-        // Push recent heartbeat history + stats so the dashboard/bars/charts are populated
-        // immediately on login, not only after the next live check arrives.
-        const monitorPromises = [];
-        for (const monitorID in monitorList) {
-            monitorPromises.push(sendHeartbeats(monitorID));
-            monitorPromises.push(stats.publish(user.id, monitorID));
-        }
+        // The bars and charts are then complete at once, and not only after the next check. If one monitor fails, the
+        // others are still sent.
+        const stats = yield* MonitorStats;
+        const sent = yield* Effect.all(
+            Object.keys(monitorList).flatMap((monitorID) => [
+                Effect.exit(sendHeartbeats(userID, monitorID)),
+                Effect.exit(stats.publish(userID, monitorID)),
+            ]),
+            { concurrency: "unbounded" }
+        );
+        yield* Exit.asVoidAll(sent);
 
-        await Promise.all(monitorPromises);
-
-        // Set server timezone from client browser if not set
-        // It should be run once only
-        if (!(await settings.get("initServerTimezone"))) {
-            log.debug("server", "emit initServerTimezone");
+        // The first browser that logs in tells the server its timezone.
+        if (!(yield* Effect.promise(() => settings.get("initServerTimezone")))) {
+            yield* Effect.annotateLogs(Effect.logDebug("emit initServerTimezone"), logModule("server"));
             socket.emit("initServerTimezone");
         }
-    }
+    });
 
     /** Starts the session of a user whose password was checked, unless the password or 2FA changed since then. */
     const finishLogin = Effect.fnUntraced(function* (user: Account, username: string, address: string) {
@@ -146,8 +158,8 @@ export function authSocketHandler(
         const session = yield* createSession(user, server.jwtSecret);
         const stored = yield* AccountRepository.use((accounts) => accounts.find(user.id));
 
-        // Nothing may wait between this check and `afterLogin`, which makes the socket part of the account:
-        // a password change disconnects only the clients of the account.
+        // Nothing may wait between this check and `joinAccount`: a password change disconnects only the clients of the
+        // account.
         if (stored === undefined || stored.password !== user.password) {
             yield* sessions.end(session.id, user.id);
             yield* Effect.logWarning(`The password changed during the login of user ${username}. IP=${address}`);
@@ -159,10 +171,9 @@ export function authSocketHandler(
             return { tokenRequired: true };
         }
 
-        yield* Effect.promise(() => {
-            socket.sessionID = session.id;
-            return afterLogin(user);
-        });
+        socket.sessionID = session.id;
+        joinAccount(socket, user.id);
+        yield* sendAccount(user.id);
         yield* Effect.logInfo(`Successfully logged in user ${username}. IP=${address}`);
         return { ok: true, token: session.token };
     });
@@ -198,30 +209,29 @@ export function authSocketHandler(
         return yield* finishLogin(user, name, address);
     });
 
+    const answerLogin = Effect.fnUntraced(
+        function* (credentials: unknown) {
+            const address = yield* clientAddress;
+            yield* Effect.logInfo(`Login by username + password. IP=${address}`);
+            return yield* loginWithPassword(
+                Option.getOrElse(decodeCredentials(credentials), () => ({})),
+                address
+            );
+        },
+        Effect.catchTags({
+            TooManyAttempts: ({ message }) => Effect.succeed({ ok: false, msg: message }),
+            ServerBusy: ({ message }) => Effect.succeed({ ok: false, msg: message }),
+            ClientLeft: () => Effect.as(Effect.logInfo("A client left before its login"), incorrectCredentials),
+        }),
+        Effect.annotateLogs(logModule("auth"))
+    );
+
     // Without credentials, or without a function for the reply, it does nothing and says nothing.
-    socket.on("login", async (credentials: unknown, reply: unknown) => {
-        if (!credentials || !isReplyFunction(reply)) {
-            return;
-        }
-        const answer = await runtime.runPromise(
-            Effect.gen(function* () {
-                const address = yield* clientAddress;
-                yield* Effect.logInfo(`Login by username + password. IP=${address}`);
-                return yield* loginWithPassword(
-                    Option.getOrElse(decodeCredentials(credentials), () => ({})),
-                    address
-                );
-            }).pipe(
-                Effect.catchTags({
-                    TooManyAttempts: ({ message }) => Effect.succeed({ ok: false, msg: message }),
-                    ServerBusy: ({ message }) => Effect.succeed({ ok: false, msg: message }),
-                    ClientLeft: () => Effect.as(Effect.logInfo("A client left before its login"), incorrectCredentials),
-                }),
-                Effect.annotateLogs(logModule("auth"))
-            )
-        );
-        reply(answer);
-    });
+    socket.on("login", (credentials: unknown, reply: unknown) =>
+        credentials && isReplyFunction(reply)
+            ? runtime.runPromise(Effect.map(answerLogin(credentials), (answer) => reply(answer)))
+            : undefined
+    );
 
     const loginByToken = Effect.fnUntraced(function* (token: unknown, address: string) {
         const { username, user, sessionID } = yield* findSession(token, server.jwtSecret);
@@ -229,10 +239,9 @@ export function authSocketHandler(
             yield* Effect.logInfo(`Inactive or deleted user ${String(username)}. IP=${address}`);
             return { ok: false, msg: "authUserInactiveOrDeleted", msgi18n: true };
         }
-        yield* Effect.promise(() => {
-            socket.sessionID = sessionID;
-            return afterLogin(user);
-        });
+        socket.sessionID = sessionID;
+        joinAccount(socket, user.id);
+        yield* sendAccount(user.id);
         yield* Effect.logInfo(`Successfully logged in user ${String(username)}. IP=${address}`);
         return { ok: true };
     });
@@ -266,10 +275,9 @@ export function authSocketHandler(
         )
     );
 
-    // Its reply is optional, and has nothing in it.
-    socket.on("logout", async (reply: unknown) => {
+    const logOut = Effect.gen(function* () {
         const { userID, sessionID } = socket;
-        await runtime.runPromise(SessionRepository.use((sessions) => sessions.end(sessionID, userID)));
+        yield* SessionRepository.use((sessions) => sessions.end(sessionID, userID));
         // Clients that are logged out, or logged in with authentication turned off, have no session.
         if (typeof sessionID === "string") {
             for (const connectedSocket of io.sockets.sockets.values()) {
@@ -281,11 +289,12 @@ export function authSocketHandler(
         leaveAccount(socket);
         socket.userID = null;
         socket.sessionID = null;
-
-        if (isReplyFunction(reply)) {
-            reply();
-        }
     });
+
+    // Its reply is optional, and has nothing in it.
+    socket.on("logout", (reply: unknown) =>
+        runtime.runPromise(Effect.map(logOut, () => (isReplyFunction(reply) ? reply() : undefined)))
+    );
 
     onOpenRequest(runtime, socket, { event: "needSetup", count: 0 }, () => Setup.use(({ isNeeded }) => isNeeded));
 
@@ -299,5 +308,11 @@ export function authSocketHandler(
         )
     );
 
-    return { afterLogin };
+    return {
+        /** For a client that needs no login. It joins the account before this returns. */
+        logInAutomatically: (user: { id: number }) => {
+            joinAccount(socket, user.id);
+            return runtime.runPromise(sendAccount(user.id));
+        },
+    };
 }

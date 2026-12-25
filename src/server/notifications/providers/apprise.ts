@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { runApprise } from "@/server/apprise-program";
-import { tryDelivery } from "@/server/notifications/delivery-failed";
+import { hidingProgramProxies, tryDelivery } from "@/server/notifications/delivery-failed";
 import { DeliveryTimeout } from "@/server/notifications/delivery-timeout";
 import { anySetting, defineProvider } from "@/server/notifications/provider";
 
@@ -15,7 +15,7 @@ export default defineProvider(
         // Nothing after `--` is read as an option.
         const args = ["-vv", "-b", text, ...title, "--", String(settings.appriseURL)];
         const limit = yield* DeliveryTimeout;
-        yield* tryDelivery((interruption) => runApprise(args, interruption, limit));
+        yield* hidingProgramProxies(tryDelivery((interruption) => runApprise(args, interruption, limit)));
         return "Sent Successfully.";
     })
 );

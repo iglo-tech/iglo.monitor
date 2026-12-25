@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import { changePassword, checkSameLogin, confirmPassword } from "@/server/auth";
 import type { createVersionChecker } from "@/server/check-version";
 import { sendInfo } from "@/server/client";
+import type { ServerInfo } from "@/server/client";
 import { readForm } from "@/server/client-form";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { log } from "@/server/logger";
@@ -20,6 +21,7 @@ import { legacyRequest, NoArguments, onRequest, RequestRefused } from "@/server/
 import type { SessionRuntime } from "@/server/socket-session";
 
 type SettingsSocket = Parameters<typeof onRequest>[1] & {
+    emit(event: string, info: ServerInfo): void;
     readonly id: string;
     userID: number | null;
     sessionID: string | null;
@@ -217,7 +219,7 @@ export function settingsSocketHandler(
             args: SettingsArguments,
             answer: () => ({ ok: true, msg: "Saved.", msgi18n: true }),
             afterReply: Effect.fnUntraced(function* (userID, _args, { hasMaintenanceList }) {
-                yield* legacyRequest(() => sendInfo(server, settings, versionChecker, socket));
+                yield* sendInfo(server, settings, versionChecker, socket);
                 if (!hasMaintenanceList) {
                     yield* legacyRequest(() => server.sendMaintenanceList({ userID }));
                 }

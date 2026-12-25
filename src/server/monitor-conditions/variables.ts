@@ -12,12 +12,12 @@ class ConditionVariable {
     /**
      * @type {string}
      */
-    id;
+    id: string;
 
     /**
      * @type {import("@/server/monitor-conditions/operators").ConditionOperator[]}
      */
-    operators = {};
+    operators: ConditionOperator[];
 
     /**
      * @param {string} id ID of variable
