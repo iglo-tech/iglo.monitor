@@ -1,3 +1,4 @@
+import { failWith } from "@/server/notifications/delivery-failed";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { anySetting, defineProvider } from "@/server/notifications/provider";
 import * as Effect from "effect/Effect";
@@ -14,7 +15,7 @@ export default defineProvider(
     Settings,
     Effect.fnUntraced(function* (settings, { text }) {
         const http = yield* OutgoingHttp;
-        yield* http.get("https://http-api.smsmanager.cz/Send", {
+        const { data } = yield* http.get("https://http-api.smsmanager.cz/Send", {
             params: {
                 apikey: settings.smsmanagerApiKey,
                 message: text.replaceAll(/\P{ASCII}/gu, ""),
@@ -22,6 +23,10 @@ export default defineProvider(
                 gateway: settings.messageType,
             },
         });
+        // One line for each recipient, with status 200 also for a refusal.
+        if (typeof data === "string" && /^ERROR\|/m.test(data)) {
+            return yield* failWith("SMSManager did not accept the message", data);
+        }
         return "Sent Successfully.";
     })
 );

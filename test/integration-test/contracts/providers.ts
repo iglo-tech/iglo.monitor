@@ -1397,6 +1397,7 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     ["promosms", { response: { status: 103 } }],
     ["serwersms", { error: { code: 1001, type: "Login", message: "no such user" } }],
     ["serwersms", { success: false }],
+    ["SMSManager", () => new Response("OK|1|100\nERROR|102")],
     ["smsc", { error: "no credit", error_code: 3 }],
     ["smsc", { error: "cannot be delivered", error_code: 8, id: 2 }],
     ["smsir", { status: 10, message: "no such key" }],

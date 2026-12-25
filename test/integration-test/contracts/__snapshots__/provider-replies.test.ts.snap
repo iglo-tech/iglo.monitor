@@ -10774,203 +10774,210 @@ exports[`the reply after a failure that the provider recognizes serwersms 22 1`]
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes smsc 23 1`] = `
+exports[`the reply after a failure that the provider recognizes SMSManager 23 1`] = `
 {
-  "msg": "Something gone wrong. Api returned code 3: no credit",
+  "msg": "SMSManager did not accept the message: OK|1|100 ERROR|102",
   "ok": false,
 }
 `;
 
 exports[`the reply after a failure that the provider recognizes smsc 24 1`] = `
 {
+  "msg": "Something gone wrong. Api returned code 3: no credit",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes smsc 25 1`] = `
+{
   "msg": "Something gone wrong. Api returned code 8: cannot be delivered",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes smsir 25 1`] = `
+exports[`the reply after a failure that the provider recognizes smsir 26 1`] = `
 {
   "msg": "SMS.ir did not accept the message: no such key",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes threema 26 1`] = `
+exports[`the reply after a failure that the provider recognizes threema 27 1`] = `
 {
   "msg": "No credits remaining (402).",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes telegram 27 1`] = `
+exports[`the reply after a failure that the provider recognizes telegram 28 1`] = `
 {
   "msg": "Sent Successfully.",
   "ok": true,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes SMSEagle 28 1`] = `
+exports[`the reply after a failure that the provider recognizes SMSEagle 29 1`] = `
 {
   "msg": "SMSEagle API returned an error",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes GoogleChat 29 1`] = `
+exports[`the reply after a failure that the provider recognizes GoogleChat 30 1`] = `
 {
   "msg": "Request failed with status code 429 (HTTP 429 Too Many Requests from googlechat.test)",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes Bark/v1 30 1`] = `
+exports[`the reply after a failure that the provider recognizes Bark/v1 31 1`] = `
 {
   "msg": "Bark did not accept the message: no such device",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes PushByTechulus 31 1`] = `
+exports[`the reply after a failure that the provider recognizes PushByTechulus 32 1`] = `
 {
   "msg": "Techulus Push did not accept the message: no device",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes PushByTechulus 32 1`] = `
+exports[`the reply after a failure that the provider recognizes PushByTechulus 33 1`] = `
 {
   "msg": "Techulus Push did not accept the message",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes PushByTechulus 33 1`] = `
+exports[`the reply after a failure that the provider recognizes PushByTechulus 34 1`] = `
 {
   "msg": "Sent Successfully.",
   "ok": true,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes PushPlus 34 1`] = `
+exports[`the reply after a failure that the provider recognizes PushPlus 35 1`] = `
 {
   "msg": "PushPlus did not accept the message: no such user",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes ServerChan 35 1`] = `
+exports[`the reply after a failure that the provider recognizes ServerChan 36 1`] = `
 {
   "msg": "ServerChan did not accept the message: no such sender",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes ServerChan 36 1`] = `
+exports[`the reply after a failure that the provider recognizes ServerChan 37 1`] = `
 {
   "msg": "Sent Successfully.",
   "ok": true,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes SpugPush 37 1`] = `
+exports[`the reply after a failure that the provider recognizes SpugPush 38 1`] = `
 {
   "msg": "SpugPush did not accept the message: no such template",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes gorush 38 1`] = `
+exports[`the reply after a failure that the provider recognizes gorush 39 1`] = `
 {
   "msg": "Gorush sent the message to no device. Check its platforms.",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes gorush 39 1`] = `
+exports[`the reply after a failure that the provider recognizes gorush 40 1`] = `
 {
   "msg": "Gorush could not send the message: Unregistered",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes gorush 40 1`] = `
+exports[`the reply after a failure that the provider recognizes gorush 41 1`] = `
 {
   "msg": "Sent Successfully.",
   "ok": true,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes PushByTechulus 41 1`] = `
+exports[`the reply after a failure that the provider recognizes PushByTechulus 42 1`] = `
 {
   "msg": "Sent Successfully.",
   "ok": true,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes Splunk/minimal 42 1`] = `
+exports[`the reply after a failure that the provider recognizes Splunk/minimal 43 1`] = `
 {
   "msg": "Splunk On-Call did not accept the message: Missing fields: message_type",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes Kook 43 1`] = `
+exports[`the reply after a failure that the provider recognizes Kook 44 1`] = `
 {
   "msg": "Kook did not accept the message: no such bot",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes bale 44 1`] = `
+exports[`the reply after a failure that the provider recognizes bale 45 1`] = `
 {
   "msg": "Bale did not accept the message: no such chat",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes OneBot 45 1`] = `
+exports[`the reply after a failure that the provider recognizes OneBot 46 1`] = `
 {
   "msg": "OneBot did not send the message",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes OneBot 46 1`] = `
+exports[`the reply after a failure that the provider recognizes OneBot 47 1`] = `
 {
   "msg": "Sent Successfully.",
   "ok": true,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes whapi 47 1`] = `
+exports[`the reply after a failure that the provider recognizes whapi 48 1`] = `
 {
   "msg": "Whapi did not send the message",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes Bitrix24 48 1`] = `
+exports[`the reply after a failure that the provider recognizes Bitrix24 49 1`] = `
 {
   "msg": "Bitrix24 did not create the notification",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes SevenIO 49 1`] = `
+exports[`the reply after a failure that the provider recognizes SevenIO 50 1`] = `
 {
   "msg": "SevenIO did not accept the message. Return code 500.",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes SevenIO 50 1`] = `
+exports[`the reply after a failure that the provider recognizes SevenIO 51 1`] = `
 {
   "msg": "SevenIO did not accept the message. Return code 900.",
   "ok": false,
 }
 `;
 
-exports[`the reply after a failure that the provider recognizes Teltonika 51 1`] = `
+exports[`the reply after a failure that the provider recognizes Teltonika 52 1`] = `
 {
   "msg": "The router reported an error",
   "ok": false,
