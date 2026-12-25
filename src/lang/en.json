@@ -516,6 +516,8 @@
     "Display Timezone": "Display Timezone",
     "Server Timezone": "Server Timezone",
     "timezoneWithoutJobs": "The daily cleanup of old data runs in UTC, because it cannot use the server timezone {0}. Choose a timezone from the list.",
+    "serverTimezoneFromEnvironment": "The environment variable {0} of the server sets this timezone. To change it here, remove the variable and restart the server.",
+    "environmentTimezoneWithoutJobs": "The daily cleanup of old data runs in UTC, because it cannot use the server timezone {0}. Set the environment variable {1} to a named timezone, such as Europe/Warsaw, and restart the server.",
     "IconUrl": "Icon URL",
     "Enable DNS Cache": "(Deprecated) Enable DNS Cache for HTTP(s) monitors",
     "Enable": "Enable",
