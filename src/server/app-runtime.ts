@@ -13,6 +13,7 @@ import { DockerHostRepository } from "@/server/repositories/docker-hosts";
 import { DomainRepository } from "@/server/repositories/domains";
 import { HeartbeatRepository } from "@/server/repositories/heartbeats";
 import { MaintenanceRepository } from "@/server/repositories/maintenances";
+import { MonitorRepository } from "@/server/repositories/monitors";
 import { NotificationRepository } from "@/server/repositories/notifications";
 import { ProxyRepository } from "@/server/repositories/proxies";
 import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
@@ -44,6 +45,7 @@ export const repositories = Layer.mergeAll(
     DomainRepository.layer,
     HeartbeatRepository.layer,
     MaintenanceRepository.layer,
+    MonitorRepository.layer,
     NotificationRepository.layer,
     ProxyRepository.layer,
     RemoteBrowserRepository.layer,

@@ -162,7 +162,7 @@
         <h2 class="mt-5 mb-2">{{ $t("Response") }}</h2>
         <div class="my-3">
             <label for="checkfor" class="form-label">{{ $t("Check for") }}</label>
-            <select id="checkfor" v-model="monitor.responsecheck" class="form-select">
+            <select id="checkfor" v-model="selectedCheck" class="form-select">
                 <option :value="null">
                     {{ $t("None") }}
                 </option>
@@ -175,7 +175,7 @@
             </select>
         </div>
         <!-- Keyword -->
-        <template v-if="monitor.responsecheck === 'keyword'">
+        <template v-if="responseCheck === 'keyword'">
             <div class="my-3">
                 <label for="keyword" class="form-label">{{ $t("Keyword") }}</label>
                 <input id="keyword" v-model="monitor.keyword" type="text" class="form-control" />
@@ -195,7 +195,7 @@
             </div>
         </template>
         <!-- Json Query -->
-        <template v-if="monitor.responsecheck === 'json-query'">
+        <template v-if="responseCheck === 'json-query'">
             <div class="my-3">
                 <div class="my-2">
                     <label for="jsonPath" class="form-label mb-0">
@@ -284,6 +284,24 @@ export default {
         headersPlaceholder: {
             type: String,
             required: true,
+        },
+        /** "keyword", "json-query" or null for none. */
+        responseCheck: {
+            type: String,
+            default: undefined,
+        },
+    },
+
+    emits: ["update:responseCheck"],
+
+    computed: {
+        selectedCheck: {
+            get() {
+                return this.responseCheck;
+            },
+            set(/** @type {string | null} */ check) {
+                this.$emit("update:responseCheck", check);
+            },
         },
     },
 };
