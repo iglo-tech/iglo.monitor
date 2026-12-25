@@ -120,7 +120,6 @@ export async function createSocketHandlers() {
             realtime,
             settings,
             versionChecker,
-            heartbeatData,
             noStats,
             { needSetup: false, setupInProgress: false },
             limiter,

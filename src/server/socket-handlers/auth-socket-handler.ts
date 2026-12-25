@@ -1,7 +1,6 @@
 import {
     sendAPIKeyList,
     sendDockerHostList,
-    sendHeartbeatList,
     sendInfo,
     sendMonitorTypeList,
     sendNotificationList,
@@ -29,7 +28,7 @@ import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { Settings } from "@/server/settings";
 import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import type { createVersionChecker } from "@/server/check-version";
-import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
+import { heartbeatList } from "@/server/heartbeat-list";
 import type { loginRateLimiter as LoginRateLimiter, twoFaRateLimiter as TwoFaRateLimiter } from "@/server/rate-limiter";
 import type { StatsPublisher } from "@/server/stats-publisher";
 
@@ -48,7 +47,7 @@ type AuthSocket = TwoFAState & {
     join(room: number | string): void;
     leave(room: number | string | null): void;
     disconnect(): void;
-    emit(event: string): void;
+    emit(event: string, ...args: Array<unknown>): void;
     on(event: string, listener: (...args: Array<never>) => Promise<void>): void;
 };
 
@@ -90,7 +89,6 @@ export function authSocketHandler(
     },
     settings: Settings,
     versionChecker: ReturnType<typeof createVersionChecker>,
-    heartbeatData: HeartbeatDataPlane,
     stats: StatsPublisher,
     authState: { needSetup: boolean; setupInProgress: boolean },
     loginRateLimiter: Pick<typeof LoginRateLimiter, "pass" | "reset">,
@@ -98,6 +96,14 @@ export function authSocketHandler(
 ) {
     const consumeToken = (userID: number, token: string) =>
         runtime.runPromise(AccountRepository.use((accounts) => accounts.consumeToken(userID, token)));
+
+    async function sendHeartbeats(monitorID: string) {
+        const { userID } = socket;
+        const list = await runtime.runPromise(heartbeatList(monitorID));
+        if (socket.userID === userID) {
+            socket.emit("heartbeatList", monitorID, list, false);
+        }
+    }
 
     async function afterLogin(user: { id: number }) {
         if (socket.userID !== user.id) {
@@ -127,7 +133,7 @@ export function authSocketHandler(
         // immediately on login, not only after the next live check arrives.
         const monitorPromises = [];
         for (let monitorID in monitorList) {
-            monitorPromises.push(sendHeartbeatList(heartbeatData, io, socket, monitorID));
+            monitorPromises.push(sendHeartbeats(monitorID));
             monitorPromises.push(stats.publish(user.id, monitorID));
         }
 

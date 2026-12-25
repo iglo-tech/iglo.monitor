@@ -45,13 +45,16 @@ const runtimes = new WeakMap<HeartbeatDataPlane, ReturnType<typeof makeRuntime>>
 const makeRuntime = (store: SQLiteStore, maxCached?: number) => ManagedRuntime.make(heartbeatLayer(store, maxCached));
 
 /** The services behind the result of `makeHeartbeatData`, with the same turns and the same uptime in memory. */
-export function heartbeatServicesOf(data: HeartbeatDataPlane) {
+export function heartbeatRuntimeOf(data: HeartbeatDataPlane) {
     const runtime = runtimes.get(data);
     if (!runtime) {
         throw new TypeError("These heartbeats were not made by `makeHeartbeatData`");
     }
-    return Layer.effectContext(Effect.orDie(runtime.contextEffect));
+    return runtime;
 }
+
+export const heartbeatServicesOf = (data: HeartbeatDataPlane) =>
+    Layer.effectContext(Effect.orDie(heartbeatRuntimeOf(data).contextEffect));
 
 /** The heartbeats of a server without its runtime. They hold nothing that has to be closed. */
 export function makeHeartbeatData(store: SQLiteStore, { now, maxCached }: Options = {}) {

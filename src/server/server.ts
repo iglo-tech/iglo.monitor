@@ -208,7 +208,6 @@ async function startServer() {
             io,
             settings,
             versionChecker,
-            heartbeatData,
             stats,
             authState,
             loginRateLimiter,
@@ -219,16 +218,7 @@ async function startServer() {
         // Auth Only API
         // ***************************
 
-        monitorSocketHandler(
-            socket,
-            store,
-            appRuntime,
-            server,
-            settings,
-            heartbeatData,
-            dataPaths.screenshotDir,
-            monitors
-        );
+        monitorSocketHandler(socket, store, appRuntime, server, settings, dataPaths.screenshotDir, monitors);
         tagSocketHandler(socket, appRuntime, server);
         settingsSocketHandler(
             socket,
@@ -239,7 +229,7 @@ async function startServer() {
             versionChecker,
             server.notificationProviderRegistry
         );
-        clearSocketHandler(socket, appRuntime, heartbeatData, io, monitors);
+        clearSocketHandler(socket, appRuntime, io, monitors);
 
         cloudflared.socketHandler(socket, appRuntime);
         databaseSocketHandler(socket, appRuntime);
