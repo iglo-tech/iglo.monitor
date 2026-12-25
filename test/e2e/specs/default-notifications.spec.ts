@@ -26,18 +26,32 @@ async function addNotification(page: Page, name: string, ...switches: string[]) 
     await expect(page.locator(".notification-list li").filter({ hasText: name })).toBeVisible();
 }
 
-function storedNotifications(monitorName: string): string[] {
+function storedNames(sql: string, monitorName: string): string[] {
     const script = [
         'import { Database } from "bun:sqlite";',
         "const db = new Database(process.argv[1]);",
-        'const rows = db.query("SELECT notification.name FROM monitor_notification JOIN notification ON notification.id = notification_id JOIN monitor ON monitor.id = monitor_id WHERE monitor.name = ? ORDER BY notification.name").all(process.argv[2]);',
+        "const rows = db.query(process.argv[2]).all(process.argv[3]);",
         "console.log(JSON.stringify(rows.map((row) => row.name)));",
         "db.close();",
     ].join(" ");
-    const result = spawnSync("bun", ["-e", script, path.join(dataDir, "kuma.db"), monitorName], { encoding: "utf8" });
+    const result = spawnSync("bun", ["-e", script, path.join(dataDir, "kuma.db"), sql, monitorName], {
+        encoding: "utf8",
+    });
     expect(result.status, result.stderr).toBe(0);
     return JSON.parse(result.stdout) as string[];
 }
+
+const storedNotifications = (monitorName: string) =>
+    storedNames(
+        "SELECT notification.name FROM monitor_notification JOIN notification ON notification.id = notification_id JOIN monitor ON monitor.id = monitor_id WHERE monitor.name = ? ORDER BY notification.name",
+        monitorName
+    );
+
+const storedGroup = (monitorName: string) =>
+    storedNames(
+        "SELECT parent.name FROM monitor JOIN monitor AS parent ON parent.id = monitor.parent WHERE monitor.name = ?",
+        monitorName
+    );
 
 /** Changes rows the way an old version may have left them, without foreign key checks. */
 function changeDatabase(sql: string) {
@@ -343,7 +357,8 @@ test.describe("Default notifications on new monitors", () => {
         const list = page.getByTestId("monitor-list");
         await list.getByText("dragged").dragTo(list.getByText("target group"));
         await expect(list.getByText("dragged")).toBeHidden();
-        await expect(page.getByText("Saved.", { exact: true }).last()).toBeVisible();
+        // The list moves the monitor before the server has saved it.
+        await expect.poll(() => storedGroup("dragged")).toEqual(["target group"]);
         expect(storedNotifications("dragged")).toEqual(["Applied alerts", defaultName]);
     });
 

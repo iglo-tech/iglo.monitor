@@ -25,6 +25,8 @@ export class SessionRepository extends Context.Service<
         endAll(userID: number): Effect.Effect<void, SqliteError>;
         /** The stored secret, or nothing in a new database. */
         readonly secret: Effect.Effect<{ readonly value: unknown } | undefined, SqliteError>;
+        /** Returns the stored secret, or stores a new one if it is missing or empty. Two starts at once get the same. */
+        readonly ensureSecret: Effect.Effect<{ readonly value: unknown; readonly isNew: boolean }, SqliteError>;
         /** Stores and returns a new secret, so that every token of before is refused. */
         readonly resetSecret: Effect.Effect<string, SqliteError>;
     }
@@ -33,6 +35,25 @@ export class SessionRepository extends Context.Service<
         SessionRepository,
         Effect.gen(function* () {
             const sqlite = yield* Sqlite;
+
+            const secret = Effect.map(
+                sqlite.getAll(SecretRow, "SELECT value FROM setting WHERE key = 'jwtSecret'"),
+                (rows): { readonly value: unknown } | undefined => rows[0]
+            );
+            const resetSecret = sqlite.transaction(
+                Effect.gen(function* () {
+                    const created = genSecret();
+                    const replaced = yield* findsRow(
+                        sqlite,
+                        "UPDATE setting SET value = ? WHERE key = 'jwtSecret' RETURNING 1 AS found",
+                        [created]
+                    );
+                    if (!replaced) {
+                        yield* sqlite.exec("INSERT INTO setting (key, value) VALUES ('jwtSecret', ?)", [created]);
+                    }
+                    return created;
+                })
+            );
 
             return SessionRepository.of({
                 start: Effect.fn("SessionRepository.start")(function* (userID: number) {
@@ -62,28 +83,18 @@ export class SessionRepository extends Context.Service<
                 endAll: Effect.fn("SessionRepository.endAll")((userID: number) =>
                     sqlite.exec("DELETE FROM setting WHERE key LIKE 'session:%' AND value = ?", [String(userID)])
                 ),
-                secret: Effect.map(
-                    sqlite.getAll(SecretRow, "SELECT value FROM setting WHERE key = 'jwtSecret'"),
-                    (rows): { readonly value: unknown } | undefined => rows[0]
-                ).pipe(Effect.withSpan("SessionRepository.secret")),
-                resetSecret: sqlite
+                secret: secret.pipe(Effect.withSpan("SessionRepository.secret")),
+                ensureSecret: sqlite
                     .transaction(
                         Effect.gen(function* () {
-                            const secret = genSecret();
-                            const replaced = yield* findsRow(
-                                sqlite,
-                                "UPDATE setting SET value = ? WHERE key = 'jwtSecret' RETURNING 1 AS found",
-                                [secret]
-                            );
-                            if (!replaced) {
-                                yield* sqlite.exec("INSERT INTO setting (key, value) VALUES ('jwtSecret', ?)", [
-                                    secret,
-                                ]);
-                            }
-                            return secret;
+                            const stored = yield* secret;
+                            return stored?.value
+                                ? { value: stored.value, isNew: false }
+                                : { value: yield* resetSecret, isNew: true };
                         })
                     )
-                    .pipe(Effect.withSpan("SessionRepository.resetSecret")),
+                    .pipe(Effect.withSpan("SessionRepository.ensureSecret")),
+                resetSecret: resetSecret.pipe(Effect.withSpan("SessionRepository.resetSecret")),
             });
         })
     );

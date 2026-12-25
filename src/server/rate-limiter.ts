@@ -1,239 +1,202 @@
-// @ts-nocheck
+const MINUTE_MS = 60_000;
 
-import { log } from "@/server/logger";
+interface Limit {
+    readonly tokensPerInterval: number;
+    readonly intervalMs?: number;
+}
 
-class TokenBucket {
-    /**
-     * @param {object} config Token bucket configuration.
-     */
-    constructor(config) {
-        this.tokensPerInterval = config.tokensPerInterval;
-        this.intervalMs = config.interval === "minute" ? 60_000 : Number(config.interval) || 60_000;
-        this.tokens = config.fireImmediately ? this.tokensPerInterval : 0;
-        this.lastRefill = Date.now();
+/** A bucket that starts full and refills steadily. The caller gives the time in milliseconds. */
+export class TokenBucket {
+    readonly #capacity: number;
+    readonly #intervalMs: number;
+    #tokens: number;
+    #lastRefill: number;
+    lastUsed: number;
+
+    constructor({ tokensPerInterval, intervalMs = MINUTE_MS }: Limit, now: number) {
+        this.#capacity = tokensPerInterval;
+        this.#intervalMs = intervalMs;
+        this.#tokens = tokensPerInterval;
+        this.#lastRefill = now;
+        this.lastUsed = now;
     }
 
-    /**
-     * Refill tokens based on elapsed time.
-     * @returns {void}
-     */
-    refill() {
-        const now = Date.now();
-        const elapsed = now - this.lastRefill;
-        if (elapsed <= 0) {
-            return;
+    #refill(now: number) {
+        const elapsed = now - this.#lastRefill;
+        if (elapsed > 0) {
+            this.#tokens = Math.min(this.#capacity, this.#tokens + (elapsed / this.#intervalMs) * this.#capacity);
+            this.#lastRefill = now;
         }
-
-        const tokensToAdd = (elapsed / this.intervalMs) * this.tokensPerInterval;
-        this.tokens = Math.min(this.tokensPerInterval, this.tokens + tokensToAdd);
-        this.lastRefill = now;
     }
 
-    /**
-     * Remove tokens from the bucket.
-     * @param {number} count Number of tokens to remove.
-     * @returns {number} Remaining tokens.
-     */
-    removeTokens(count = 1) {
-        this.refill();
-        this.tokens -= count;
-        return this.tokens;
+    /** Takes tokens, also if there are not enough, and returns how many are left. Fewer than none refuses the request. */
+    take(count: number, now: number) {
+        this.#refill(now);
+        this.#tokens -= count;
+        return this.#tokens;
+    }
+
+    available(now: number) {
+        this.#refill(now);
+        return this.#tokens;
+    }
+
+    isFull(now: number) {
+        this.#refill(now);
+        return this.#tokens >= this.#capacity;
     }
 }
 
-class KeyedRateLimiter {
-    /**
-     * @param {object} config Rate limiter configuration object
-     */
-    constructor(config) {
-        this.errorMessage = config.errorMessage;
-        this.config = config;
-        const intervalMs = config.interval === "minute" ? 60_000 : Number(config.interval) || 60_000;
-        this.maxBuckets = Math.max(1, Number(config.maxBuckets) || 100);
-        this.bucketTTL = Math.max(1, Number(config.bucketTTL) || intervalMs);
-        this.rateLimiters = new Map();
+interface KeyedLimit extends Limit {
+    readonly maxBuckets?: number;
+    /** How long a bucket stays after its last use. */
+    readonly bucketTTL?: number;
+}
+
+/**
+ * A bucket for each key, up to a number of them. A full bucket gives its place to a new key, a used one keeps it, so
+ * that nobody can clear a penalty with many other keys.
+ */
+export class KeyedRateLimiter {
+    readonly #limit: Limit;
+    readonly #maxBuckets: number;
+    readonly #bucketTTL: number;
+    /** The one that was used last is at the end. */
+    readonly #buckets = new Map<string, TokenBucket>();
+
+    constructor({ maxBuckets = 100, bucketTTL, ...limit }: KeyedLimit) {
+        this.#limit = limit;
+        this.#maxBuckets = maxBuckets;
+        this.#bucketTTL = bucketTTL ?? limit.intervalMs ?? MINUTE_MS;
     }
 
-    removeExpiredBuckets() {
-        const now = Date.now();
-        for (const [bucketKey, bucket] of this.rateLimiters) {
-            if (now - bucket.lastUsed >= this.bucketTTL) {
-                this.rateLimiters.delete(bucketKey);
+    get size() {
+        return this.#buckets.size;
+    }
+
+    has(key: string) {
+        return this.#buckets.has(key);
+    }
+
+    #removeExpired(now: number) {
+        for (const [key, { lastUsed }] of this.#buckets) {
+            if (now - lastUsed >= this.#bucketTTL) {
+                this.#buckets.delete(key);
             }
         }
     }
 
-    canPersist(key: string | number | null = "global") {
-        key = String(key);
-        this.removeExpiredBuckets();
-        return (
-            this.rateLimiters.has(key) ||
-            this.rateLimiters.size < this.maxBuckets ||
-            [...this.rateLimiters.values()].some((candidate) => this.isEvictable(candidate))
-        );
+    #findFull(now: number) {
+        return [...this.#buckets].find(([, bucket]) => bucket.isFull(now))?.[0];
     }
 
-    isEvictable(bucket) {
-        bucket.refill();
-        return bucket.tokens >= bucket.tokensPerInterval;
+    /** Whether the limiter can remember what this key takes. */
+    canPersist(key: string, now: number) {
+        this.#removeExpired(now);
+        return this.has(key) || this.size < this.#maxBuckets || this.#findFull(now) !== undefined;
     }
 
-    getRateLimiter(key: string | number | null = "global") {
-        key = String(key);
-        const now = Date.now();
-        this.removeExpiredBuckets();
-
-        let bucket = this.rateLimiters.get(key);
-        if (bucket) {
-            bucket.lastUsed = now;
-            this.rateLimiters.delete(key);
-            this.rateLimiters.set(key, bucket);
-            return bucket;
-        }
-
-        if (this.rateLimiters.size >= this.maxBuckets) {
-            const evictable = [...this.rateLimiters].find(([, candidate]) => this.isEvictable(candidate));
-            if (!evictable) {
-                return new TokenBucket(this.config);
+    /** The bucket of this key. Making one can replace a full one. */
+    bucketOf(key: string, now: number) {
+        this.#removeExpired(now);
+        const existing = this.#buckets.get(key);
+        if (existing === undefined && this.size >= this.#maxBuckets) {
+            const full = this.#findFull(now);
+            if (full === undefined) {
+                return new TokenBucket(this.#limit, now);
             }
-            this.rateLimiters.delete(evictable[0]);
+            this.#buckets.delete(full);
         }
-
-        bucket = new TokenBucket(this.config);
+        const bucket = existing ?? new TokenBucket(this.#limit, now);
         bucket.lastUsed = now;
-        this.rateLimiters.set(key, bucket);
+        this.#buckets.delete(key);
+        this.#buckets.set(key, bucket);
         return bucket;
     }
 
-    /**
-     * Callback for pass
-     * @callback passCB
-     * @param {object} err Too many requests
-     */
+    /** Returns how many tokens are left. Fewer than none refuses the request. */
+    take(key: string, now: number, count = 1) {
+        return this.bucketOf(key, now).take(count, now);
+    }
 
-    /**
-     * Should the request be passed through
-     * @param {passCB} callback Callback function to call with decision
-     * @param {number} num Number of tokens to remove
-     * @returns {Promise<boolean>} Should the request be allowed?
-     */
-    async pass(callback, num = 1, key: string | number | null = "global") {
-        const remainingRequests = await this.removeTokens(num, key);
-        log.info("rate-limit", "remaining requests: " + remainingRequests);
-        if (remainingRequests < 0) {
-            if (callback) {
-                callback({
-                    ok: false,
-                    msg: this.errorMessage,
-                });
-            }
-            return false;
+    reset(key: string) {
+        this.#buckets.delete(key);
+    }
+}
+
+/** A fixed number of buckets that all keys share, so that it never forgets a penalty. */
+class SharedRateLimiter {
+    readonly #seed = crypto.getRandomValues(new Uint32Array(1))[0] ?? 0;
+    readonly #limit: Limit;
+    readonly #buckets: Array<TokenBucket | undefined>;
+
+    constructor(limit: Limit, buckets: number) {
+        this.#limit = limit;
+        this.#buckets = Array.from({ length: buckets });
+    }
+
+    #indexOf(key: string) {
+        let hash = 2_166_136_261 ^ this.#seed;
+        for (const character of key) {
+            hash ^= character.charCodeAt(0);
+            hash = Math.imul(hash, 16_777_619);
         }
-        return true;
+        return (hash >>> 0) % this.#buckets.length;
     }
 
-    /**
-     * Remove a given number of tokens
-     * @param {number} num Number of tokens to remove
-     * @returns {Promise<number>} Number of remaining tokens
-     */
-    async removeTokens(num = 1, key: string | number | null = "global") {
-        return this.getRateLimiter(key).removeTokens(num);
-    }
-
-    reset(key: string | number | null = "global") {
-        this.rateLimiters.delete(String(key));
+    bucketOf(key: string, now: number) {
+        const index = this.#indexOf(key);
+        const bucket = this.#buckets[index] ?? new TokenBucket(this.#limit, now);
+        this.#buckets[index] = bucket;
+        return bucket;
     }
 }
 
-const RATE_LIMIT_HASH_SEED = crypto.getRandomValues(new Uint32Array(1))[0];
-
-function fixedBucketIndex(key, bucketCount) {
-    let hash = 2166136261 ^ RATE_LIMIT_HASH_SEED;
-    for (const character of String(key)) {
-        hash ^= character.charCodeAt(0);
-        hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0) % bucketCount;
+interface CredentialLimit extends KeyedLimit {
+    /** The limit of an address. */
+    readonly source: Limit;
+    readonly sharedBuckets?: number;
 }
 
-class FixedRateLimiter {
-    constructor(config, tokensPerInterval) {
-        this.errorMessage = config.errorMessage;
-        const bucketConfig = {
-            ...config,
-            tokensPerInterval,
-        };
-        this.rateLimiters = Array.from(
-            { length: Math.max(1, Number(config.fixedBuckets) || 4096) },
-            () => new TokenBucket(bucketConfig)
-        );
+/**
+ * Limits the attempts for each address of a client, and for each identity. While the buckets of the identities are all
+ * in use, an identity without one is also limited by a bucket that it may share with others. A refused attempt takes
+ * nothing, so that a client can continue soon after somebody else stops.
+ */
+export class CredentialRateLimiter {
+    readonly #identities: KeyedRateLimiter;
+    readonly #shared: SharedRateLimiter;
+    readonly #sources: SharedRateLimiter;
+
+    constructor({ source, sharedBuckets = 4096, ...limit }: CredentialLimit) {
+        this.#identities = new KeyedRateLimiter(limit);
+        this.#shared = new SharedRateLimiter(limit, sharedBuckets);
+        this.#sources = new SharedRateLimiter(source, sharedBuckets);
     }
 
-    getRateLimiter(key) {
-        return this.rateLimiters[fixedBucketIndex(key, this.rateLimiters.length)];
+    get size() {
+        return this.#identities.size;
     }
 
-    async pass(callback, num = 1, key) {
-        const remainingRequests = this.getRateLimiter(key).removeTokens(num);
-        if (remainingRequests < 0) {
-            if (callback) {
-                callback({
-                    ok: false,
-                    msg: this.errorMessage,
-                });
-            }
-            return false;
+    /** Returns how many tokens are left. Fewer than none refuses the request. */
+    take(identity: string, source: string, now: number) {
+        const address = source === "" ? undefined : this.#sources.bucketOf(source, now);
+        const shared = this.#identities.canPersist(identity, now) ? undefined : this.#shared.bucketOf(identity, now);
+        const left = Math.min(...[address, shared].map((bucket) => bucket?.available(now) ?? 1)) - 1;
+        if (left < 0) {
+            return left;
         }
-        return true;
-    }
-}
-
-class SourceRateLimiter extends FixedRateLimiter {
-    constructor(config) {
-        super(config, config.sourceTokensPerInterval);
-    }
-}
-
-class CredentialRateLimiter {
-    constructor(config) {
-        this.identity = new KeyedRateLimiter(config);
-        this.fallback = new FixedRateLimiter(config, config.tokensPerInterval);
-        this.source = new SourceRateLimiter(config);
-    }
-
-    async pass(callback, num = 1, identity = "global", source = "") {
-        if (!this.identity.canPersist(identity)) {
-            if (source && !(await this.source.pass(callback, num, source))) {
-                return false;
-            }
-            if (!(await this.fallback.pass(callback, num, identity))) {
-                return false;
+        const own = this.#identities.bucketOf(identity, now);
+        const ownLeft = own.available(now) - 1;
+        if (ownLeft >= 0) {
+            for (const bucket of [address, shared, own]) {
+                bucket?.take(1, now);
             }
         }
-        return this.identity.pass(callback, num, identity);
+        return ownLeft;
     }
 
-    reset(identity = "global") {
-        this.identity.reset(identity);
+    reset(identity: string) {
+        this.#identities.reset(identity);
     }
 }
-
-// oxlint-disable-next-line iglo/no-global-state -- Shared by every connection, until #114 gives auth a service.
-const loginRateLimiter = new CredentialRateLimiter({
-    tokensPerInterval: 20,
-    sourceTokensPerInterval: 200,
-    interval: "minute",
-    fireImmediately: true,
-    errorMessage: "Too frequently, try again later.",
-});
-
-// oxlint-disable-next-line iglo/no-global-state -- Shared by every connection, until #114 gives auth a service.
-const twoFaRateLimiter = new KeyedRateLimiter({
-    tokensPerInterval: 30,
-    interval: "minute",
-    fireImmediately: true,
-    errorMessage: "Too frequently, try again later.",
-});
-
-export { CredentialRateLimiter, TokenBucket, KeyedRateLimiter, loginRateLimiter, twoFaRateLimiter };

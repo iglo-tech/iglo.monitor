@@ -42,6 +42,8 @@ export class BunRealtimeSocket extends EventEmitter {
     pendingTwoFASecret: string | null = null;
     twoFAVerified = false;
     twoFAVerifiedSecret: string | null = null;
+    /** How many bytes the client has sent since it connected or was last logged in. */
+    lengthBeforeLogin = 0;
 
     constructor(adapter: BunRealtimeAdapter, ws: Connection) {
         super();

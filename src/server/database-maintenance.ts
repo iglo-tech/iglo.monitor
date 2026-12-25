@@ -17,6 +17,12 @@ export class DatabaseMaintenance extends Context.Service<
          */
         run<A, E, R>(work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R>;
         /**
+         * For ordinary work that has to wait for something else: maintenance may run during `wait`, so `wait` must not
+         * use the database. Afterwards the work goes on once no maintenance runs or waits, and has to read again what
+         * maintenance may have changed. Only for a call inside `run`.
+         */
+        outside<A, E, R>(wait: Effect.Effect<A, E, R>): Effect.Effect<A, E, R>;
+        /**
          * Runs maintenance alone: after the ordinary work that has started and the maintenance that was queued before,
          * and before all ordinary work that comes later. Calling it inside `run` or `maintain` waits forever.
          */
@@ -38,18 +44,30 @@ export class DatabaseMaintenance extends Context.Service<
             let queued = 0;
 
             // One step, because the scheduler may let maintenance close the gate between two.
+            const enter = () => {
+                working += 1;
+                idle.closeUnsafe();
+            };
             const tryEnter = Effect.sync(() => {
                 if (!gate.isOpen()) {
                     return false;
                 }
-                working += 1;
-                idle.closeUnsafe();
+                enter();
                 return true;
             });
             const leave = Effect.sync(() => {
                 working -= 1;
                 if (working === 0) {
                     idle.openUnsafe();
+                }
+            });
+            /** An interrupted fiber does not wait, but `run` still counts it out. */
+            const enterAgain = Effect.gen(function* () {
+                while (!(yield* tryEnter)) {
+                    if (Exit.isFailure(yield* Effect.exit(Effect.interruptible(gate.await)))) {
+                        enter();
+                        return;
+                    }
                 }
             });
             const close = Effect.sync(() => {
@@ -73,6 +91,10 @@ export class DatabaseMaintenance extends Context.Service<
                             }
                             return yield* Effect.ensuring(restore(work), leave);
                         })
+                    ),
+                outside: (wait) =>
+                    Effect.uninterruptibleMask((restore) =>
+                        Effect.andThen(leave, Effect.ensuring(restore(wait), enterAgain))
                     ),
                 maintain: (maintenance) =>
                     Effect.uninterruptibleMask((restore) =>
