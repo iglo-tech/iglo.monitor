@@ -36,6 +36,10 @@ export interface MonitorTag {
     readonly value: unknown;
 }
 
+/** A monitor that has a tag, and its account. */
+const TaggedMonitor = Schema.Struct({ monitorID: Schema.Number, userID: Schema.Number });
+export type TaggedMonitor = typeof TaggedMonitor.Type;
+
 const tags = storedTable("tag", ["name", "color"]);
 
 /** The tags, which all accounts share, and their use by monitors. The caller checks who owns the monitor. */
@@ -44,8 +48,13 @@ export class TagRepository extends Context.Service<
     {
         readonly list: Effect.Effect<ReadonlyArray<TagEntry>, SqliteError>;
         add(input: TagInput): Effect.Effect<TagEntry, SqliteError>;
-        change(id: ID, input: TagInput): Effect.Effect<TagEntry, TagNotFound | SqliteError>;
-        delete(id: ID): Effect.Effect<void, TagNotFound | SqliteError>;
+        /** Also returns the monitors that have the tag, of all accounts. */
+        change(
+            id: ID,
+            input: TagInput
+        ): Effect.Effect<{ tag: TagEntry; monitors: ReadonlyArray<TaggedMonitor> }, TagNotFound | SqliteError>;
+        /** Returns the monitors that had the tag, of all accounts. */
+        delete(id: ID): Effect.Effect<ReadonlyArray<TaggedMonitor>, TagNotFound | SqliteError>;
         addToMonitor(tag: MonitorTag): Effect.Effect<void, TagNotFound | SqliteError>;
         /** Sets the value of every use of the tag by the monitor. */
         changeOnMonitor(tag: MonitorTag): Effect.Effect<void, MonitorTagNotFound | SqliteError>;
@@ -57,6 +66,15 @@ export class TagRepository extends Context.Service<
         TagRepository,
         Effect.gen(function* () {
             const sqlite = yield* Sqlite;
+
+            const monitorsWith = (id: ID) =>
+                sqlite.query(
+                    TaggedMonitor,
+                    "SELECT DISTINCT m.id AS monitorID, m.user_id AS userID FROM monitor_tag mt " +
+                        "JOIN monitor m ON m.id = mt.monitor_id " +
+                        "WHERE mt.tag_id = ? AND m.user_id IS NOT NULL ORDER BY m.id",
+                    [id]
+                );
 
             const changeUse = Effect.fnUntraced(function* (sql: string, params: Array<unknown>) {
                 if (!(yield* findsRow(sqlite, sql, params))) {
@@ -74,22 +92,31 @@ export class TagRepository extends Context.Service<
                     );
                     return { id, name, color };
                 }),
-                change: Effect.fn("TagRepository.change")(function* (requested: ID, { name, color }: TagInput) {
-                    const [tag] = yield* sqlite.query(
-                        IdRow,
-                        "UPDATE tag SET name = ?, color = ? WHERE id = ? RETURNING id",
-                        [name, color, requested]
-                    );
-                    if (tag === undefined) {
-                        return yield* new TagNotFound({ message: "tagNotFound" });
-                    }
-                    return { id: tag.id, name, color };
-                }),
-                delete: Effect.fn("TagRepository.delete")(function* (id: ID) {
-                    if (!(yield* findsRow(sqlite, "DELETE FROM tag WHERE id = ? RETURNING 1 AS found", [id]))) {
-                        return yield* new TagNotFound({ message: "tagNotFound" });
-                    }
-                }),
+                change: Effect.fn("TagRepository.change")(
+                    function* (requested: ID, { name, color }: TagInput) {
+                        const [tag] = yield* sqlite.query(
+                            IdRow,
+                            "UPDATE tag SET name = ?, color = ? WHERE id = ? RETURNING id",
+                            [name, color, requested]
+                        );
+                        if (tag === undefined) {
+                            return yield* new TagNotFound({ message: "tagNotFound" });
+                        }
+                        return { tag: { id: tag.id, name, color }, monitors: yield* monitorsWith(tag.id) };
+                    },
+                    (changed) => sqlite.transaction(changed)
+                ),
+                delete: Effect.fn("TagRepository.delete")(
+                    function* (id: ID) {
+                        // The database deletes the uses together with the tag.
+                        const monitors = yield* monitorsWith(id);
+                        if (!(yield* findsRow(sqlite, "DELETE FROM tag WHERE id = ? RETURNING 1 AS found", [id]))) {
+                            return yield* new TagNotFound({ message: "tagNotFound" });
+                        }
+                        return monitors;
+                    },
+                    (deleted) => sqlite.transaction(deleted)
+                ),
                 addToMonitor: Effect.fn("TagRepository.addToMonitor")(function* ({
                     tagID,
                     monitorID,
