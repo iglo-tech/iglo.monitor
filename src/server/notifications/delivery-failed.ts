@@ -43,8 +43,9 @@ export const failWith = <const T extends string>(text: T & FixedText<T>, reply?:
 export const failWithNumber = <const B extends string, const A extends string>(
     before: B & FixedText<B>,
     value: number,
-    after: A & FixedText<A>
-) => failDelivery(new DeliveryError(`${before}${value}${after}`));
+    after: A & FixedText<A>,
+    reply?: unknown
+) => failDelivery(new DeliveryError(`${before}${value}${after}`, reply));
 
 /** The service can have accepted a message whose delivery was ended. */
 export const STOPPED = "The server stopped before the service confirmed the message";

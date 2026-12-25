@@ -6259,6 +6259,51 @@ exports[`the reply to a test message evolution 1`] = `
 }
 `;
 
+exports[`the reply to a test message evolution/no-template 1`] = `
+{
+  "accepted": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty body": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty list": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty object": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty text": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "created": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "delivered": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from evolapicloud.com): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
 exports[`the reply to a test message evolution/template 1`] = `
 {
   "accepted": {
@@ -10817,6 +10862,48 @@ exports[`the reply after a failure that the provider recognizes PushByTechulus 4
 exports[`the reply after a failure that the provider recognizes Splunk/minimal 41 1`] = `
 {
   "msg": "Splunk On-Call did not accept the message: Missing fields: message_type",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes Kook 42 1`] = `
+{
+  "msg": "Kook did not accept the message: no such bot",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes bale 43 1`] = `
+{
+  "msg": "Bale did not accept the message: no such chat",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes OneBot 44 1`] = `
+{
+  "msg": "OneBot did not send the message",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes OneBot 45 1`] = `
+{
+  "msg": "Sent Successfully.",
+  "ok": true,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes whapi 46 1`] = `
+{
+  "msg": "Whapi did not send the message",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes Bitrix24 47 1`] = `
+{
+  "msg": "Bitrix24 did not create the notification",
   "ok": false,
 }
 `;
