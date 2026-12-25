@@ -4,6 +4,7 @@ import { unusedDataPaths } from "@/../test/app-config";
 import { RealBrowserMonitorType } from "@/server/monitor-types/real-browser-monitor-type";
 import passwordHash from "@/server/password-hash";
 import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
+import { LoadedMonitor } from "@/server/services/monitor-runner";
 import { apiKeySocketHandler } from "@/server/socket-handlers/api-key-socket-handler";
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
 import { remoteBrowserSocketHandler } from "@/server/socket-handlers/remote-browser-socket-handler";
@@ -41,7 +42,7 @@ describe("clearing the history", () => {
         onStop = async () => {};
         onRestart = async () => {};
 
-        const loaded: Array<Awaited<ReturnType<Parameters<typeof clearSocketHandler>[3]["loaded"]>>[number]> = [];
+        const loaded: Array<LoadedMonitor> = [];
         for (const [id, owner] of [
             [adminMonitor, admin],
             [otherMonitor, other],
@@ -55,19 +56,24 @@ describe("clearing the history", () => {
                 "INSERT INTO heartbeat (monitor_id, status, msg, time) VALUES (?, 1, 'up', '2026-01-01 00:00:00')",
                 [id]
             );
-            loaded.push({
-                id,
-                user_id: owner.id,
-                active: 1,
-                async stop() {
-                    running.delete(id);
-                    await onStop();
-                },
-            });
+            loaded.push(
+                new LoadedMonitor({
+                    id,
+                    user_id: owner.id,
+                    active: 1,
+                    interval: 60,
+                    type: "http",
+                    normalizeRuntimeConfig: () => {},
+                })
+            );
         }
 
         clearSocketHandler(client.socket, heartbeatData, realtime, {
             loaded: async () => loaded,
+            stopNow: async ({ id }) => {
+                running.delete(id);
+                await onStop();
+            },
             start: async (userID, monitorID) => {
                 // The same check as in the restart of the server.
                 if (!(await store.getCell("SELECT 1 FROM monitor WHERE id = ? AND user_id = ?", [monitorID, userID]))) {

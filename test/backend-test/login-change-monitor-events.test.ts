@@ -334,12 +334,12 @@ test("a monitor of another account is not deleted, and the reply says so", async
     expect(updates(otherTab, "deleteMonitorFromList")).toEqual([]);
 });
 
-test("a reference is refused if there is no user ID", async () => {
+test("a monitor is refused if there is no user ID", async () => {
     let reads = 0;
     // The handler reads no user ID, but the login check that follows still sees one.
     Object.defineProperty(client.socket, "userID", { get: () => (reads++ === 0 ? null : admin.id) });
     const reply = await client.request("add", structuredClone(payload));
-    expect(reply).toEqual({ ok: false, msg: "notification not found" });
+    expect(reply).toEqual({ ok: false, msg: "You are not logged in." });
     expect(await monitors()).toHaveLength(2);
 });
 

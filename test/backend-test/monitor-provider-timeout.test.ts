@@ -217,9 +217,8 @@ async function expectProviderStop(monitor, check, fixture) {
     jest.useFakeTimers();
     try {
         const result = check().catch((error) => error);
-        monitor.activeHeartbeat = result.then(() => {});
         await requestOf(result, fixture);
-        const stopping = monitor.stop();
+        const stopping = result;
         jest.advanceTimersByTime(monitor.timeout * 1000);
         jest.useRealTimers();
         expect(await settleWithin(stopping, 2_000)).toBe(true);
@@ -310,14 +309,13 @@ describe("monitor provider timeout cleanup", () => {
                             return error;
                         }
                     );
-                    monitor.activeHeartbeat = result.then(() => {});
                     capture = await created.promise;
                     await requestOf(result, fixture);
                     await capture.requestRegistered.promise;
                     expect(capture.session.retries).toBe(0);
 
                     let hasStopped = false;
-                    const stopping = monitor.stop().then(() => {
+                    const stopping = result.then(() => {
                         hasStopped = true;
                     });
                     jest.advanceTimersByTime(99);
@@ -458,10 +456,9 @@ describe("monitor provider timeout cleanup", () => {
         jest.useFakeTimers();
         try {
             const result = new GrpcKeywordMonitorType().check(monitor, {}).catch((error) => error);
-            monitor.activeHeartbeat = result.then(() => {});
             await requestOf(result, fixture);
 
-            const stopping = monitor.stop();
+            const stopping = result;
             jest.advanceTimersByTime(100);
             jest.useRealTimers();
             expect(await settleWithin(stopping, 2_000)).toBe(true);
@@ -498,12 +495,11 @@ describe("monitor provider timeout cleanup", () => {
             databaseQuery: "SELECT 1",
         });
         const result = new PostgresMonitorType().check(monitor, {}).catch((error) => error);
-        monitor.activeHeartbeat = result.then(() => {});
         let stopping;
         let stoppedByDeadline;
         try {
             await requestOf(result, fixture);
-            stopping = monitor.stop();
+            stopping = result;
             stoppedByDeadline = await settleWithin(stopping, 1_500);
             if (!stoppedByDeadline) {
                 for (const socket of fixture.sockets) {

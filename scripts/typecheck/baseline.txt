@@ -20,7 +20,7 @@ src/components/EditMonitorConditions.vue	9
 src/components/HeartbeatBar.vue	52
 src/components/HiddenInput.vue	2
 src/components/Login.vue	6
-src/components/MonitorList.vue	61
+src/components/MonitorList.vue	55
 src/components/MonitorListFilter.vue	20
 src/components/MonitorListFilterDropdown.vue	1
 src/components/MonitorListItem.vue	13
@@ -127,7 +127,7 @@ src/pages/Dashboard.vue	1
 src/pages/DashboardHome.vue	30
 src/pages/Details.vue	79
 src/pages/EditMaintenance.vue	77
-src/pages/EditMonitor.vue	550
+src/pages/EditMonitor.vue	544
 src/pages/ManageMaintenance.vue	18
 src/pages/Settings.vue	33
 src/pages/Setup.vue	8
@@ -240,7 +240,6 @@ src/server/socket-handlers/cloudflared-socket-handler.ts	0	nocheck
 src/server/time-object.ts	0	nocheck
 src/server/tls-cert.ts	0	nocheck
 src/server/totp.ts	0	nocheck
-src/server/translatable-error.ts	0	nocheck
 src/server/uptime-calculator.ts	0	nocheck
 src/server/utils/array-with-key.ts	0	nocheck
 src/server/utils/limit-queue.ts	0	nocheck
@@ -272,7 +271,6 @@ test/backend-test/monitor-numeric-validation.test.ts	0	nocheck
 test/backend-test/monitor-provider-timeout.test.ts	0	nocheck
 test/backend-test/monitor-response.test.ts	0	nocheck
 test/backend-test/monitor-runtime-loading.test.ts	0	nocheck
-test/backend-test/monitor-scheduler.test.ts	0	nocheck
 test/backend-test/monitors/gamedig.test.ts	0	nocheck
 test/backend-test/monitors/grpc.test.ts	0	nocheck
 test/backend-test/monitors/kafka-producer.test.ts	0	nocheck

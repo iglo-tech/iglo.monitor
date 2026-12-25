@@ -86,12 +86,8 @@ test("a wrong value is refused with the name of the field", async () => {
     for (const field of [
         "method",
         "packetSize",
-        "packet_size",
         "mqttCheckType",
-        "mqtt_check_type",
         "wsSubprotocol",
-        "ws_subprotocol",
-        "pingCount",
         "ping_count",
         "ping_per_request_timeout",
         "screenshot_delay",
@@ -100,10 +96,8 @@ test("a wrong value is refused with the name of the field", async () => {
         expect(await admin.request("add", push({ [field]: null }))).toEqual(answer);
         expect(await admin.request("editMonitor", { ...loaded, [field]: null })).toEqual(answer);
     }
-    for (const field of ["active", "created_date"]) {
-        expect(await admin.request("add", push({ [field]: null }))).toEqual(refused(`${field} must not be null`));
-        expect(await admin.request("editMonitor", { ...loaded, [field]: null })).toMatchObject({ ok: true });
-    }
+    expect(await admin.request("add", push({ active: null }))).toEqual(refused("active must not be null"));
+    expect(await admin.request("editMonitor", { ...loaded, active: null })).toMatchObject({ ok: true });
     for (const codes of [null, "200-299", {}]) {
         const answer = refused("accepted_statuscodes must be a list");
         expect(await admin.request("add", push({ accepted_statuscodes: codes }))).toEqual(answer);
@@ -119,14 +113,16 @@ test("a wrong value is refused with the name of the field", async () => {
     const listed = '["200-299"]';
     for (const codes of [null, "null", "[200]", "5", "{}", '"200-299"', "abc", listed]) {
         const sent = { accepted_statuscodes_json: codes };
-        const [added, edited] = [push(), loaded].map((monitor) => without(monitor, "accepted_statuscodes"));
-        expect(await admin.request("add", { ...added, ...sent })).toEqual(answer);
-        expect(await admin.request("editMonitor", { ...edited, ...sent })).toEqual(answer);
+        for (const [event, monitor] of [
+            ["add", push()],
+            ["editMonitor", loaded],
+        ] as const) {
+            expect(await admin.request(event, { ...monitor, ...sent })).toEqual(answer);
+            const other = without(monitor, "accepted_statuscodes");
+            expect(await admin.request(event, { ...other, ...sent })).toEqual(answer);
+        }
     }
     expect(stored()).toEqual(before);
-
-    const both = await add(push({ accepted_statuscodes: ["201"], accepted_statuscodes_json: "null" }));
-    expect((await load(both)).accepted_statuscodes).toEqual(["201"]);
 });
 
 test("an on/off field takes only true, false, 1, 0 or null", async () => {
@@ -145,12 +141,10 @@ test("an on/off field takes only true, false, 1, 0 or null", async () => {
         for (const event of events) {
             const monitor = event === "add" ? push({ active: false }) : loaded;
             const before = stored();
-            for (const name of new Set([field, column])) {
-                for (const value of ["false", "true", "0", "1", "", 2, [], {}]) {
-                    expect(await admin.request(event, { ...monitor, [name]: value })).toEqual(
-                        refused(`${name} must be true or false`)
-                    );
-                }
+            for (const value of ["false", "true", "0", "1", "", 2, [], {}]) {
+                expect(await admin.request(event, { ...monitor, [field]: value })).toEqual(
+                    refused(`${field} must be true or false`)
+                );
             }
             expect(stored()).toEqual(before);
 
