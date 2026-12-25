@@ -28,6 +28,11 @@ async function check(values: Fields) {
     return result;
 }
 
+/** A check gives a request what is left of its timeout, which changes by a few milliseconds. */
+function withoutTime(message: string) {
+    return message.replaceAll(/\d+ms/g, "<time>ms");
+}
+
 /** Never answers. */
 function silence() {
     return new Promise<Response>(() => {});
@@ -61,7 +66,7 @@ test("steam: found, not found, a refused key and an API that does not answer", a
         server.outbound.respond = respond;
         const result = await steam();
         expect(result.status).toBe(DOWN);
-        expect(result.msg).toMatchSnapshot(name);
+        expect(withoutTime(result.msg)).toMatchSnapshot(name);
     }
 });
 
@@ -119,7 +124,7 @@ test("globalping: up, a refused token, a rate limit and an API that does not ans
         server.outbound.respond = respond;
         const result = await ping();
         expect(result.status).toBe(DOWN);
-        expect(result.msg).toMatchSnapshot(name);
+        expect(withoutTime(result.msg)).toMatchSnapshot(name);
     }
 });
 
@@ -159,7 +164,7 @@ test("real-browser: a remote browser that refuses the connection or says nothing
             remote_browser: number(remote_browser),
         });
         expect(result.status).toBe(DOWN);
-        expect(result.msg.replaceAll(String(port), "<port>")).toMatchSnapshot(name);
+        expect(withoutTime(result.msg).replaceAll(String(port), "<port>")).toMatchSnapshot(name);
     }
     expect(await silent.allClosed()).toBe(true);
 });
