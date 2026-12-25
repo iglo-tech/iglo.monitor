@@ -28,7 +28,8 @@ export interface NewBeat {
     /** The time of the check in UTC, as `YYYY-MM-DD HH:mm:ss.SSS`. */
     time: string;
     important: boolean | number;
-    msg?: string | null | undefined;
+    /** Text in the database. A real browser monitor gives the HTTP status, which clients get as a number. */
+    msg?: string | number | null | undefined;
     ping?: number | null | undefined;
     duration?: number | undefined;
     down_count?: number | undefined;
