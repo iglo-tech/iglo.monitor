@@ -93,6 +93,28 @@ describe("the push route", () => {
         );
     });
 
+    test("a login gets the current uptime, also after an earlier login and after a clear", async () => {
+        const id = await add({ type: "push", pushToken: "login-stats" });
+        const uptimeAtLogin = async () => {
+            const other = await server.connect();
+            await other.login();
+            // The login reads the ID from the keys of the monitor list, so it is text here.
+            const [, , uptime] = await other.next(
+                0,
+                "uptime",
+                ([monitor, period]) => monitor === String(id) && period === "1y"
+            );
+            other.close();
+            return uptime;
+        };
+        await push("login-stats");
+        expect(await uptimeAtLogin()).toBe(1);
+        await push("login-stats", "?status=down");
+        expect(await uptimeAtLogin()).toBe(0.5);
+        expect(await client.request("clearHeartbeats", id)).toMatchObject({ ok: true });
+        expect(await uptimeAtLogin()).toBe(0);
+    });
+
     test("sends uptime and average ping after a beat", async () => {
         const id = await add({ type: "push", pushToken: "stats" });
         const start = await client.settle();

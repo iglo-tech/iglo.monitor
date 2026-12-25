@@ -17,7 +17,12 @@ export function testRegistry(primaryBaseURL: string | null = null, notificationP
     const runtime = ManagedRuntime.make(
         Notifications.layer.pipe(
             Layer.provide(OutgoingHttp.layer),
-            Layer.provide(Layer.mock(SettingsStore, { read: () => Effect.succeed(primaryBaseURL) })),
+            Layer.provide(
+                Layer.mock(SettingsStore, {
+                    read: (key) =>
+                        settings ? Effect.promise(() => settings.get(key)) : Effect.succeed(primaryBaseURL),
+                })
+            ),
             Layer.provide(
                 Layer.succeed(AppConfig, {
                     ...defaultAppConfig,

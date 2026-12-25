@@ -80,11 +80,8 @@ log.info("server", "iglo.monitor Version:", version);
 
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const heartbeatData = new HeartbeatDataPlane(store);
 const appRuntime = makeAppRuntime(args, {
     store,
-    heartbeatData,
     monitors: {
         load: (monitorID) => store.findOne("monitor", " id = ? ", [monitorID]),
         areGroupsActive: (monitorID) => areGroupsActive(store, monitorID),
@@ -92,6 +89,8 @@ const appRuntime = makeAppRuntime(args, {
             checkMonitor(monitor, run, signal, { io, server, heartbeatData, runHeartbeatWrite }),
     },
 });
+// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
+const heartbeatData = new HeartbeatDataPlane(store, appRuntime);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const settings = new Settings(appRuntime);
 const phases = Promise.withResolvers();
@@ -231,7 +230,7 @@ async function startServer() {
         apiKeySocketHandler(socket, appRuntime, io);
         remoteBrowserSocketHandler(socket, appRuntime, io, server);
         generalSocketHandler(socket, appRuntime, server, settings, versionChecker);
-        chartSocketHandler(socket, appRuntime, heartbeatData);
+        chartSocketHandler(socket, appRuntime);
 
         log.debug("server", "added all socket handlers");
 

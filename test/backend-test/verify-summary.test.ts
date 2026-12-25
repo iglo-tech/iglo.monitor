@@ -15,7 +15,10 @@ function runGate(
 ) {
     const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "verify-summary-")));
     onTestFinished(() => fs.rmSync(repo, { recursive: true, force: true }));
-    const inherited = Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"));
+    // Playwright refuses to run where bun test --parallel has set the worker ID of Jest.
+    const inherited = Object.entries(process.env).filter(
+        ([name]) => !name.startsWith("GIT_") && name !== "JEST_WORKER_ID"
+    );
     const env = {
         ...Object.fromEntries(inherited),
         BUN_BIN: path.join(repo, "bun"),

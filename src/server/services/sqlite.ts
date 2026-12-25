@@ -3,8 +3,9 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import type { SQLiteStoreContract, SynchronousTransaction } from "@/server/sqlite-store";
+import type { SQLiteStoreContract, SynchronousTransaction, TransactionMode } from "@/server/sqlite-store";
 import { log } from "@/server/logger";
 import { errorMessage } from "@/server/services/error-message";
 
@@ -21,6 +22,7 @@ type Store = Pick<SQLiteStoreContract, "exec" | "getAll" | "transact">;
 interface RunningTransaction {
     store: Store;
     transaction: SynchronousTransaction;
+    mode: TransactionMode;
     afterCommit: Array<() => void>;
 }
 const CurrentTransaction = Context.Reference<RunningTransaction | null>(
@@ -43,8 +45,11 @@ const runWithoutWaiting = <A, E, R>(effect: Effect.Effect<A, E, R>, context: Con
     );
 };
 
-const decodeAll = <A, I>(row: Schema.Codec<A, I>, rows: Array<unknown>) =>
-    Effect.orDie(Schema.decodeUnknownEffect(Schema.Array(row))(rows));
+/** Row by row, because a schema for the whole list would be compiled again for every statement. */
+const decodeAll = <A, I>(row: Schema.Codec<A, I>, rows: Array<unknown>): Effect.Effect<ReadonlyArray<A>> => {
+    const decode = Schema.decodeUnknownResult(row);
+    return Effect.sync(() => rows.map((value) => Result.getOrThrow(decode(value))));
+};
 
 function runAfterCommit(callback: () => void) {
     try {
@@ -80,6 +85,11 @@ export class Sqlite extends Context.Service<
          */
         transaction<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E | SqliteError, R>;
         /**
+         * Runs several reads on one state of the database, in one step. Unlike `transaction` it takes no write lock, so it
+         * does not wait for a write of another program. A write inside dies.
+         */
+        readTransaction<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E | SqliteError, R>;
+        /**
          * Runs the callback in one step with the commit of the whole transaction, so no other code sees the new rows
          * before it. It does not run if the writes are undone, and runs at once outside a transaction. Its failure is
          * only logged, because the writes stay.
@@ -94,28 +104,38 @@ export class Sqlite extends Context.Service<
 >()("iglo.monitor/services/Sqlite") {
     /** Interop with the Promise-based store until #115 replaces it. */
     static readonly layerFromStore = (store: Store) => {
-        const runInside = <A>(current: RunningTransaction, inside: (transaction: SynchronousTransaction) => A) =>
+        const runInside = <A>(
+            current: RunningTransaction,
+            inside: (transaction: SynchronousTransaction) => A,
+            mode: TransactionMode = "read"
+        ) => {
             // The other database would keep its write when this transaction fails.
-            current.store === store
-                ? Effect.try({ try: () => inside(current.transaction), catch: toSqliteError })
-                : Effect.die(new Error("A transaction cannot use another database. Do that before or after it."));
+            if (current.store !== store) {
+                return Effect.die(new Error("A transaction cannot use another database. Do that before or after it."));
+            }
+            // It would fail at once whenever another program writes, instead of waiting for it.
+            return current.mode === "read" && mode === "write"
+                ? Effect.die(new Error("A read transaction cannot write"))
+                : Effect.try({ try: () => inside(current.transaction), catch: toSqliteError });
+        };
 
         const run = <A>(
             inside: (transaction: SynchronousTransaction) => A,
-            outside: (signal: AbortSignal) => Promise<A>
+            outside: (signal: AbortSignal) => Promise<A>,
+            mode?: TransactionMode
         ) =>
             Effect.flatMap(CurrentTransaction, (current) =>
                 current === null
                     ? Effect.tryPromise({ try: outside, catch: toSqliteError })
-                    : runInside(current, inside)
+                    : runInside(current, inside, mode)
             );
 
-        const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        const transactionFor = <A, E, R>(mode: TransactionMode, effect: Effect.Effect<A, E, R>) =>
             Effect.flatMap(Effect.context<R>(), (context) => {
                 const afterCommit: RunningTransaction["afterCommit"] = [];
                 const body = (transaction: SynchronousTransaction) => {
                     const exit = runWithoutWaiting(
-                        Effect.provideService(effect, CurrentTransaction, { store, transaction, afterCommit }),
+                        Effect.provideService(effect, CurrentTransaction, { store, transaction, mode, afterCommit }),
                         context
                     );
                     return {
@@ -129,7 +149,8 @@ export class Sqlite extends Context.Service<
                     Effect.flatten(
                         run(
                             (transaction) => transaction.nested(body),
-                            (signal) => store.transact(body, signal)
+                            (signal) => store.transact(body, signal, mode),
+                            mode
                         )
                     ),
                     () =>
@@ -139,12 +160,15 @@ export class Sqlite extends Context.Service<
                 );
             });
 
+        const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>) => transactionFor("write", effect);
+
         return Layer.succeed(Sqlite, {
             exec: (sql, params) =>
                 Effect.asVoid(
                     run<unknown>(
                         (transaction) => transaction.exec(sql, params),
-                        () => store.exec(sql, params)
+                        () => store.exec(sql, params),
+                        "write"
                     )
                 ),
             getAll: (row, sql, params) =>
@@ -161,6 +185,7 @@ export class Sqlite extends Context.Service<
                     ).pipe(Effect.flatMap((rows) => decodeAll(row, rows)))
                 ),
             transaction,
+            readTransaction: <A, E, R>(effect: Effect.Effect<A, E, R>) => transactionFor("read", effect),
             afterCommit: (callback) =>
                 Effect.map(CurrentTransaction, (current) => {
                     if (current === null) {
