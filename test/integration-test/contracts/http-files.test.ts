@@ -156,7 +156,7 @@ test("a part of a file can be requested, also of its Brotli version", async () =
 
     const compressed = await get(script, { Range: "bytes=0-9", "Accept-Encoding": "br" });
     expect([compressed.status, compressed.headers.get("content-encoding")]).toEqual([206, "br"]);
-    expect((await compressed.arrayBuffer()).byteLength).toBe(10);
+    expect(Buffer.from(await compressed.arrayBuffer()).equals(fileOf(`${script}.br`).subarray(0, 10))).toBe(true);
 
     const outside = await get(script, { Range: `bytes=${content.length}-` });
     expect([outside.status, outside.headers.get("content-range")]).toEqual([416, `bytes */${content.length}`]);
