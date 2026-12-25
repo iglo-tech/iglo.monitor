@@ -99,8 +99,7 @@ const otherConfigurations: Array<[string, Settings]> = [
     ["nostr/one-refused", { ...nostr, relays: "wss://relay.test\nwss://refused.test" }],
     ["nostr/login", { ...nostr, relays: "wss://login.test" }],
     ["nostr/closed", { ...nostr, relays: "wss://closed.test\nwss://relay.test" }],
-    ["nostr/other-sender", { ...nostr, sender: nostr.recipients.split("\n")[0] }],
-    ["nostr/keys", { ...nostr, sender: nostr.recipients.split("\n")[0], recipients: nostr.sender }],
+    ["nostr/keys", { ...nostr, recipients: nostr.sender }],
     ["apprise", { appriseURL: "json://target.test", title: "Title; $(id)" }],
     ["apprise/minimal", { appriseURL: "json://target.test" }],
 ];

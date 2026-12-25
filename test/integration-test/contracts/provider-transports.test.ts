@@ -456,12 +456,17 @@ test("Nostr publishes an encrypted direct message for each recipient", async () 
         refused: await send("nostr", config),
         "a private key as the recipient": await send("nostr", { ...config, recipients: config.sender }),
         "no key as the sender": await send("nostr", { ...config, sender: "sender" }),
+        "another key as the sender": await send("nostr", { ...config, sender: config.recipients.split("\n")[0] }),
     };
     await relay.stop(true);
     expect(replies).toMatchInlineSnapshot(`
       {
         "a private key as the recipient": {
           "msg": "Recipient 1 is not an npub",
+          "ok": false,
+        },
+        "another key as the sender": {
+          "msg": "The sender key must be a private key (nsec)",
           "ok": false,
         },
         "no key as the sender": {

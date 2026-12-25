@@ -12,14 +12,11 @@ const Settings = Schema.Struct({ sender: Schema.String, recipients: Schema.Strin
 const senderKey = (sender: string) =>
     Effect.try(() => nip19.decode(sender)).pipe(
         Effect.catch(() => failWith("Failed to decode the private key of the sender")),
-        Effect.flatMap((decoded) => {
-            if (decoded.type === "nsec") {
-                return Effect.succeed(decoded.data);
-            }
-            return typeof decoded.data === "string"
-                ? Effect.succeed(Uint8Array.fromHex(decoded.data))
-                : failWith("Failed to create a gift-wrapped event for a recipient");
-        })
+        Effect.flatMap((decoded) =>
+            decoded.type === "nsec"
+                ? Effect.succeed(decoded.data)
+                : failWith("The sender key must be a private key (nsec)")
+        )
     );
 
 const recipientKey = Effect.fnUntraced(function* (recipient: string, index: number) {
