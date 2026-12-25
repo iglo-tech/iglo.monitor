@@ -150,6 +150,7 @@
 </template>
 
 <script lang="ts">
+import { request } from "@/util/requests";
 import { createModalPreservingFocus } from "@/util/modal-focus";
 
 import Confirm from "@/components/Confirm.vue";
@@ -268,7 +269,7 @@ export default {
          */
         submit() {
             this.processing = true;
-            this.appStore.getSocket().emit("addProxy", this.proxy, this.id, (res) => {
+            request("addProxy", [this.proxy, this.id], this.id ? "repeat" : "add").then((res) => {
                 this.appStore.toastRes(res);
                 this.processing = false;
 
@@ -289,7 +290,7 @@ export default {
          */
         deleteProxy() {
             this.processing = true;
-            this.appStore.getSocket().emit("deleteProxy", this.id, (res) => {
+            request("deleteProxy", [this.id], "repeat").then((res) => {
                 this.appStore.toastRes(res);
                 this.processing = false;
 

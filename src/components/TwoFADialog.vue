@@ -126,6 +126,7 @@
 </template>
 
 <script lang="ts">
+import { request } from "@/util/requests";
 import { createModalPreservingFocus } from "@/util/modal-focus";
 import Confirm from "@/components/Confirm.vue";
 import VueQrcode from "vue-qrcode";
@@ -188,7 +189,7 @@ export default {
         prepare2FA() {
             this.processing = true;
 
-            this.appStore.getSocket().emit("prepare2FA", this.currentPassword, (res) => {
+            request("prepare2FA", [this.currentPassword], "repeat").then((res) => {
                 this.processing = false;
 
                 if (res.ok) {
@@ -206,7 +207,7 @@ export default {
         save2FA() {
             this.processing = true;
 
-            this.appStore.getSocket().emit("save2FA", this.currentPassword, (res) => {
+            request("save2FA", [this.currentPassword], "repeat").then((res) => {
                 this.processing = false;
 
                 if (res.ok) {
@@ -227,7 +228,7 @@ export default {
         disable2FA() {
             this.processing = true;
 
-            this.appStore.getSocket().emit("disable2FA", this.currentPassword, (res) => {
+            request("disable2FA", [this.currentPassword], "repeat").then((res) => {
                 this.processing = false;
 
                 if (res.ok) {
@@ -246,7 +247,7 @@ export default {
          * @returns {void}
          */
         verifyToken() {
-            this.appStore.getSocket().emit("verifyToken", this.token, this.currentPassword, (res) => {
+            request("verifyToken", [this.token, this.currentPassword], "repeat").then((res) => {
                 if (res.ok) {
                     this.tokenValid = res.valid;
                 } else {

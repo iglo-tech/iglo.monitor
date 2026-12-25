@@ -5,6 +5,7 @@ import { useToast } from "vue-toastification";
 import jwtDecode from "@/util/jwt-decode";
 import { createEventEmitter } from "@/util/event-emitter";
 import { getSocket, initSocket, socketEmit } from "@/composables/useSocket";
+import { request } from "@/util/requests";
 import { updateFaviconBadge } from "@/util/favicon-badge";
 import { getDevBaseURL } from "@/util/dev-base-url";
 import { i18n } from "@/i18n";
@@ -236,30 +237,22 @@ export const useAppStore = defineStore("app", {
         },
 
         login(username, password, token, callback) {
-            socketEmit(
-                "login",
-                {
-                    username,
-                    password,
-                    token,
-                },
-                (res) => {
-                    if (res.tokenRequired) {
-                        callback(res);
-                    }
-
-                    if (res.ok) {
-                        this.storage().token = res.token;
-                        this.socket.token = res.token;
-                        this.loggedIn = true;
-                        this.username = jwtDecode(res.token).username;
-
-                        history.pushState({}, "");
-                    }
-
+            void request("login", [{ username, password, token }], "repeat").then((res) => {
+                if (res.tokenRequired) {
                     callback(res);
                 }
-            );
+
+                if (res.ok) {
+                    this.storage().token = res.token;
+                    this.socket.token = res.token;
+                    this.loggedIn = true;
+                    this.username = jwtDecode(res.token).username;
+
+                    history.pushState({}, "");
+                }
+
+                callback(res);
+            });
         },
 
         loginByToken(token) {
@@ -331,7 +324,7 @@ export const useAppStore = defineStore("app", {
         },
 
         add(monitor, callback) {
-            socketEmit("add", monitor, callback);
+            void request("add", [monitor], "add").then(callback);
         },
 
         addMaintenance(maintenance, relations, callback) {
@@ -339,7 +332,7 @@ export const useAppStore = defineStore("app", {
                 callback = relations;
                 relations = null;
             }
-            socketEmit("addMaintenance", maintenance, relations, callback);
+            void request("addMaintenance", [maintenance, relations], "add").then(callback);
         },
 
         addMonitorMaintenance(maintenanceID, monitors, callback) {
@@ -359,7 +352,7 @@ export const useAppStore = defineStore("app", {
         },
 
         addAPIKey(key, callback) {
-            socketEmit("addAPIKey", key, callback);
+            void request("addAPIKey", [key], "addKey").then(callback);
         },
 
         deleteAPIKey(keyID, callback) {

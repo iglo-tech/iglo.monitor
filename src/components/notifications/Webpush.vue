@@ -17,6 +17,7 @@
 </template>
 
 <script>
+import { request } from "@/util/requests";
 import { i18n } from "@/i18n";
 export default {
     data() {
@@ -50,15 +51,11 @@ export default {
             this.processing = true;
 
             try {
-                const publicKey = await new Promise((resolve, reject) => {
-                    this.appStore.getSocket().emit("getWebpushVapidPublicKey", (resp) => {
-                        if (!resp.ok) {
-                            reject(new Error(resp.msg));
-                        }
-                        console.log(resp.msg);
-                        resolve(resp.msg);
-                    });
-                });
+                const res = await request("getWebpushVapidPublicKey", [], "repeat");
+                if (!res.ok) {
+                    this.appStore.toastRes(res);
+                    return;
+                }
 
                 const permission = await Notification.requestPermission();
                 if (permission !== "granted") {
@@ -74,7 +71,7 @@ export default {
 
                 const subscription = await registration.pushManager.subscribe({
                     userVisibleOnly: true,
-                    applicationServerKey: publicKey,
+                    applicationServerKey: res.msg,
                 });
 
                 this.$parent.notification.subscription = subscription;

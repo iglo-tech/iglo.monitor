@@ -73,6 +73,7 @@
 </template>
 
 <script>
+import { request } from "@/util/requests";
 import { useLang } from "@/composables/useLang";
 
 export default {
@@ -111,14 +112,17 @@ export default {
                 return;
             }
 
-            this.appStore.getSocket().emit("setup", this.username, this.password, (res) => {
+            request("setup", [this.username, this.password], "repeat").then((res) => {
                 this.processing = false;
                 this.appStore.toastRes(res);
 
                 if (res.ok) {
                     this.processing = true;
 
-                    this.appStore.login(this.username, this.password, "", () => {
+                    this.appStore.login(this.username, this.password, "", (login) => {
+                        if (login.lost) {
+                            this.appStore.toastRes(login);
+                        }
                         this.processing = false;
                         this.$router.push("/");
                     });

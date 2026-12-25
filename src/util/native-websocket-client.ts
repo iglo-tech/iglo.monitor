@@ -1,55 +1,80 @@
-// @ts-nocheck
+type Listener = (...args: Array<unknown>) => void;
+
+interface EventMessage {
+    type: "event";
+    event: string;
+    args: Array<unknown>;
+    id?: string;
+}
+
+interface ServerMessage {
+    type?: string;
+    event?: string;
+    id?: string;
+    args?: Array<unknown>;
+    message?: string;
+}
+
+/** The reply of the server, or whether a request was sent before its connection was lost. */
+export type RequestResult = { reply: unknown } | { lost: "unsent" | "unanswered" };
+
+const isListener = (value: unknown): value is Listener => typeof value === "function";
+
 class NativeWebSocketClient {
-    constructor(url) {
+    private readonly baseURL: string | undefined;
+    private readonly handlers = new Map<string, Set<Listener>>();
+    private readonly callbacks = new Map<string, Listener>();
+    /** The requests that end when the connection is lost. */
+    private readonly requests = new Map<string, (result: RequestResult) => void>();
+    private readonly queue: Array<EventMessage> = [];
+    private nextID = 1;
+    private manuallyClosed = false;
+    private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+    private connectionAttempt = 0;
+    private ws: WebSocket;
+
+    constructor(url?: string) {
         this.baseURL = url;
-        this.handlers = new Map();
-        this.callbacks = new Map();
-        this.queue = [];
-        this.nextID = 1;
-        this.manuallyClosed = false;
-        this.reconnectTimer = null;
-        this.connectionAttempt = 0;
-        this.connect();
+        this.ws = this.connect();
     }
 
-    on(event, handler) {
-        if (!this.handlers.has(event)) {
-            this.handlers.set(event, new Set());
-        }
-        this.handlers.get(event).add(handler);
+    on(event: string, handler: Listener) {
+        const handlers = this.handlers.get(event) ?? new Set();
+        this.handlers.set(event, handlers.add(handler));
     }
 
-    emit(event, ...args) {
-        let callback;
-        if (typeof args[args.length - 1] === "function") {
-            callback = args.pop();
+    /** Sends an event, or keeps it until there is a connection. The callback is never called if the reply is lost. */
+    emit(event: string, ...args: Array<unknown>) {
+        const callback = args.at(-1);
+        if (!isListener(callback)) {
+            this.send({ type: "event", event, args });
+            return;
         }
+        const id = String(this.nextID++);
+        this.callbacks.set(id, callback);
+        this.send({ type: "event", event, args: args.slice(0, -1), id });
+    }
 
-        const message = {
-            type: "event",
-            event,
-            args,
-        };
-
-        if (callback) {
-            message.id = String(this.nextID++);
-            this.callbacks.set(message.id, callback);
+    /** Sends an event only over the current connection, and always ends: with the reply, or when the connection is lost. */
+    request(event: string, args: Array<unknown>): Promise<RequestResult> {
+        if (this.ws.readyState !== WebSocket.OPEN) {
+            return Promise.resolve({ lost: "unsent" });
         }
-
-        this.send(message);
+        return new Promise((resolve) => {
+            const id = String(this.nextID++);
+            this.requests.set(id, resolve);
+            this.send({ type: "event", event, args, id });
+        });
     }
 
     disconnect() {
         this.manuallyClosed = true;
-        if (this.ws) {
-            this.ws.close();
-        }
+        this.ws.close();
     }
 
-    connect() {
-        const wsURL = this.resolveWebSocketURL();
+    private connect() {
         const attempt = ++this.connectionAttempt;
-        const ws = new WebSocket(wsURL);
+        const ws = new WebSocket(this.resolveWebSocketURL());
         this.ws = ws;
 
         ws.addEventListener("open", () => {
@@ -62,18 +87,16 @@ class NativeWebSocketClient {
             }
         });
 
-        ws.addEventListener("message", (event) => {
-            if (attempt !== this.connectionAttempt) {
-                return;
+        ws.addEventListener("message", ({ data }) => {
+            if (attempt === this.connectionAttempt) {
+                this.handleMessage(String(data));
             }
-            this.handleMessage(event.data);
         });
 
         ws.addEventListener("error", (event) => {
-            if (attempt !== this.connectionAttempt) {
-                return;
+            if (attempt === this.connectionAttempt) {
+                this.dispatch("connect_error", event);
             }
-            this.dispatch("connect_error", event);
         });
 
         ws.addEventListener("close", () => {
@@ -81,14 +104,18 @@ class NativeWebSocketClient {
                 return;
             }
             this.dispatch("disconnect");
+            const unanswered = Array.from(this.requests.values());
+            this.requests.clear();
+            unanswered.forEach((end) => end({ lost: "unanswered" }));
             if (!this.manuallyClosed) {
                 clearTimeout(this.reconnectTimer);
                 this.reconnectTimer = setTimeout(() => this.connect(), 2000);
             }
         });
+        return ws;
     }
 
-    resolveWebSocketURL() {
+    private resolveWebSocketURL() {
         const base = this.baseURL ? new URL(this.baseURL, window.location.href) : new URL(window.location.href);
         base.protocol = base.protocol === "https:" ? "wss:" : "ws:";
         base.pathname = "/ws";
@@ -97,16 +124,16 @@ class NativeWebSocketClient {
         return base.toString();
     }
 
-    send(message) {
-        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    private send(message: EventMessage) {
+        if (this.ws.readyState === WebSocket.OPEN) {
             this.ws.send(JSON.stringify(message));
         } else {
             this.queue.push(message);
         }
     }
 
-    handleMessage(raw) {
-        let message;
+    private handleMessage(raw: string) {
+        let message: ServerMessage;
         try {
             message = JSON.parse(raw);
         } catch (error) {
@@ -114,40 +141,35 @@ class NativeWebSocketClient {
             return;
         }
 
-        if (message.type === "event") {
-            this.dispatch(message.event, ...(message.args || []));
-        } else if (message.type === "reply" && message.id) {
-            const callback = this.callbacks.get(message.id);
-            if (callback) {
-                this.callbacks.delete(message.id);
-                callback(...(message.args || []));
-            }
-        } else if (message.type === "error") {
-            const callback = message.id ? this.callbacks.get(message.id) : null;
-            if (callback) {
-                this.callbacks.delete(message.id);
-                callback({
-                    ok: false,
-                    msg: message.message,
-                });
-            } else {
+        const { type, event, id, args = [] } = message;
+        if (type === "event" && event !== undefined) {
+            this.dispatch(event, ...args);
+        } else if (type === "reply" && id !== undefined) {
+            this.answer(id, args);
+        } else if (type === "error") {
+            const isAnswer = id !== undefined && this.answer(id, [{ ok: false, msg: message.message }]);
+            if (!isAnswer) {
                 console.error("WebSocket protocol error", message.message);
             }
         }
     }
 
-    dispatch(event, ...args) {
-        const handlers = this.handlers.get(event);
-        if (!handlers) {
-            return;
-        }
+    /** Whether something still waited for this answer. */
+    private answer(id: string, args: Array<unknown>) {
+        const callback = this.callbacks.get(id);
+        const end = this.requests.get(id);
+        this.callbacks.delete(id);
+        this.requests.delete(id);
+        callback?.(...args);
+        end?.({ reply: args[0] });
+        return callback !== undefined || end !== undefined;
+    }
 
-        for (const handler of handlers) {
-            handler(...args);
-        }
+    private dispatch(event: string, ...args: Array<unknown>) {
+        this.handlers.get(event)?.forEach((handler) => handler(...args));
     }
 }
 
-export function createNativeWebSocket(url) {
+export function createNativeWebSocket(url?: string) {
     return new NativeWebSocketClient(url);
 }

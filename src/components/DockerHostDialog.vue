@@ -85,6 +85,7 @@
 </template>
 
 <script lang="ts">
+import { request } from "@/util/requests";
 import { createModalPreservingFocus } from "@/util/modal-focus";
 import Confirm from "@/components/Confirm.vue";
 
@@ -162,7 +163,7 @@ export default {
          */
         submit() {
             this.processing = true;
-            this.appStore.getSocket().emit("addDockerHost", this.dockerHost, this.id, (res) => {
+            request("addDockerHost", [this.dockerHost, this.id], this.id ? "repeat" : "add").then((res) => {
                 this.appStore.toastRes(res);
                 this.processing = false;
 
@@ -183,7 +184,7 @@ export default {
          */
         test() {
             this.processing = true;
-            this.appStore.getSocket().emit("testDockerHost", this.dockerHost, (res) => {
+            request("testDockerHost", [this.dockerHost], "repeat").then((res) => {
                 this.appStore.toastRes(res);
                 this.processing = false;
             });
@@ -195,7 +196,7 @@ export default {
          */
         deleteDockerHost() {
             this.processing = true;
-            this.appStore.getSocket().emit("deleteDockerHost", this.id, (res) => {
+            request("deleteDockerHost", [this.id], "repeat").then((res) => {
                 this.appStore.toastRes(res);
                 this.processing = false;
 

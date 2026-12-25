@@ -140,6 +140,7 @@
 </template>
 
 <script>
+import { request } from "@/util/requests";
 import { createModalPreservingFocus } from "@/util/modal-focus";
 
 import Confirm from "@/components/Confirm.vue";
@@ -287,7 +288,7 @@ export default {
          */
         submit() {
             this.processing = true;
-            this.appStore.getSocket().emit("addNotification", this.notification, this.id, (res) => {
+            request("addNotification", [this.notification, this.id], this.id ? "repeat" : "add").then((res) => {
                 this.appStore.toastRes(res);
                 this.processing = false;
 
@@ -308,7 +309,7 @@ export default {
          */
         test() {
             this.processing = true;
-            this.appStore.getSocket().emit("testNotification", this.notification, (res) => {
+            request("testNotification", [this.notification], "repeat").then((res) => {
                 this.appStore.toastRes(res);
                 this.processing = false;
             });
@@ -320,7 +321,7 @@ export default {
          */
         deleteNotification() {
             this.processing = true;
-            this.appStore.getSocket().emit("deleteNotification", this.id, (res) => {
+            request("deleteNotification", [this.id], "repeat").then((res) => {
                 this.appStore.toastRes(res);
                 this.processing = false;
 

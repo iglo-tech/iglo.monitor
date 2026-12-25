@@ -72,6 +72,7 @@
 </template>
 
 <script>
+import { request } from "@/util/requests";
 import { createModalPreservingFocus } from "@/util/modal-focus";
 import Confirm from "@/components/Confirm.vue";
 
@@ -146,7 +147,7 @@ export default {
          */
         submit() {
             this.processing = true;
-            this.appStore.getSocket().emit("addRemoteBrowser", this.remoteBrowser, this.id, (res) => {
+            request("addRemoteBrowser", [this.remoteBrowser, this.id], this.id ? "repeat" : "add").then((res) => {
                 this.appStore.toastRes(res);
                 this.processing = false;
 
@@ -167,7 +168,7 @@ export default {
          */
         test() {
             this.processing = true;
-            this.appStore.getSocket().emit("testRemoteBrowser", this.remoteBrowser, (res) => {
+            request("testRemoteBrowser", [this.remoteBrowser], "repeat").then((res) => {
                 this.appStore.toastRes(res);
                 this.processing = false;
             });
@@ -179,7 +180,7 @@ export default {
          */
         deleteDockerHost() {
             this.processing = true;
-            this.appStore.getSocket().emit("deleteRemoteBrowser", this.id, (res) => {
+            request("deleteRemoteBrowser", [this.id], "repeat").then((res) => {
                 this.appStore.toastRes(res);
                 this.processing = false;
 

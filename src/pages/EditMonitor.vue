@@ -1868,6 +1868,7 @@
 </template>
 
 <script>
+import { request } from "@/util/requests";
 import VueMultiselect from "vue-multiselect";
 import { useToast } from "vue-toastification";
 import ActionSelect from "@/components/ActionSelect.vue";
@@ -3322,18 +3323,18 @@ message HealthCheckResponse {
                 const tagsManager = this.$refs.tagsManager;
                 const monitorID = this.monitor.id;
 
-                appStore.getSocket().emit("editMonitor", monitorToSave, async (res) => {
+                request("editMonitor", [monitorToSave], "repeat").then(async (res) => {
                     // Tags go after the monitor, so that a rejected edit stores nothing
-                    if (res.ok) {
-                        await tagsManager.submit(monitorID);
+                    const isComplete = !res.ok || (await tagsManager.submit(monitorID));
+                    if (isComplete) {
+                        this.$root.toastRes(res);
                     }
-                    this.$root.toastRes(res);
                     if (generation !== this.requestGeneration) {
                         return;
                     }
                     this.processing = false;
-                    // A rejected edit keeps what the user typed
-                    if (res.ok) {
+                    // A rejected edit keeps what the user typed, and so does a lost one
+                    if (res.ok && isComplete) {
                         this.init();
                     }
                 });
