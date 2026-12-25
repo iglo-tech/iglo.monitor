@@ -19,13 +19,18 @@ const check = (port: number, values: Fields = {}) =>
     checkOnce(client, { type: "port", hostname: "127.0.0.1", port, timeout: PATIENT, ...values });
 
 /** Speaks SMTP up to the answer to STARTTLS. */
-const mailServer = (answer: string, capability = "250-STARTTLS\r\n250 HELP") =>
+const mailServer = (answer: string, capability = "250-STARTTLS\r\n250 HELP", isSplit = false) =>
     new StandIn({
         open: (socket) => void socket.write("220 mail.test ESMTP\r\n"),
         data: (socket, data) => {
             const command = data.toString();
             if (command.startsWith("EHLO")) {
-                socket.write(`250-mail.test\r\n${capability}\r\n`);
+                if (isSplit) {
+                    socket.write("250-mail.test ESMTP\r\n");
+                    setTimeout(() => socket.write(`${capability}\r\n`), 50);
+                } else {
+                    socket.write(`250-mail.test\r\n${capability}\r\n`);
+                }
             } else if (command.startsWith("STARTTLS")) {
                 socket.write(answer);
             }
@@ -91,6 +96,13 @@ test("STARTTLS: an offer in the last line of the answer to EHLO", async () => {
     const result = await check(target.port, { ...byName, smtpSecurity: "starttls" });
     expect(result.status).toBe(DOWN);
     expect(result.msg).toMatchSnapshot();
+});
+
+test("STARTTLS: an answer to EHLO that arrives line by line", async () => {
+    using target = mailServer("454 TLS not available\r\n", "250 STARTTLS", true);
+    const result = await check(target.port, { ...byName, smtpSecurity: "starttls" });
+    expect(result.status).toBe(DOWN);
+    expect(result.msg).toBe("Unexpected response: 454 TLS not available\r\n");
 });
 
 test("an expected TLS alert: a server that answers without TLS, and one that says nothing", async () => {

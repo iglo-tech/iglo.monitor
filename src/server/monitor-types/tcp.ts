@@ -160,6 +160,8 @@ class TCPMonitorType extends MonitorType {
         return new Promise((resolve, reject) => {
             let dialogTimeout;
             let bannerTimeout;
+            /** The answer to EHLO so far. It has several lines, which can arrive one by one. */
+            let ehloAnswer: string | null = null;
             const timeout = (monitor.timeout ?? TIMEOUT) * 1000;
             const socket_ = net.connect(monitor.port, monitor.hostname);
 
@@ -201,6 +203,21 @@ class TCPMonitorType extends MonitorType {
                 const response_ = response.toLowerCase();
                 log.debug(this.name, `[${monitor.name}] Pre-TLS response: ${response.length} characters`);
                 clearTimeout(bannerTimeout);
+                if (ehloAnswer !== null) {
+                    ehloAnswer += response;
+                    // Its last line has a space after the code. More lines of a long greeting do not end it.
+                    if (!/^(?!220)\d{3}( .*)?\r?\n/m.test(ehloAnswer)) {
+                        return;
+                    }
+                    const answer = ehloAnswer;
+                    ehloAnswer = null;
+                    if (/^250[ -]STARTTLS\s*$/im.test(answer)) {
+                        socket_.write("STARTTLS\r\n");
+                    } else {
+                        doReject(`Unexpected response: ${answer}`);
+                    }
+                    return;
+                }
                 switch (true) {
                     case response_.includes("start tls") || response_.includes("begin tls"):
                         doResolve();
@@ -212,10 +229,8 @@ class TCPMonitorType extends MonitorType {
                         doResolve();
                         break;
                     case response.startsWith("220") || response.includes("ESMTP"):
+                        ehloAnswer = "";
                         socket_.write(`EHLO ${monitor.hostname}\r\n`);
-                        break;
-                    case /^250[ -]STARTTLS\s*$/im.test(response):
-                        socket_.write("STARTTLS\r\n");
                         break;
                     case response_.includes("<proceed"):
                         doResolve();
