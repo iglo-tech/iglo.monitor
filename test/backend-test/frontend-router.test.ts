@@ -52,6 +52,8 @@ test("everything else is left to the next handler", async () => {
 
 test("a file that is gone since the start is left to the next handler", async () => {
     const init = { headers: { "Accept-Encoding": "br" } };
+    // The runtime lists the files with the first request.
+    expect((await answer("/old.js", init))?.headers.get("content-encoding")).toBe("br");
     fs.rmSync(path.join(directory, "old.js.br"));
     const uncompressed = await answer("/old.js", init);
     expect([await uncompressed?.text(), uncompressed?.headers.get("content-encoding")]).toEqual([
