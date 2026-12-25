@@ -18,7 +18,7 @@ const Settings = Schema.Struct({
     optionalParameters: anySetting,
 });
 
-const isAccepted = Schema.is(Schema.Struct({ Message: Schema.Literal("OK") }));
+const isAccepted = Schema.is(Schema.Struct({ Code: Schema.Literal("OK") }));
 
 /** Everything but A-Z, a-z, 0-9, "-", ".", "_" and "~", see https://help.aliyun.com/document_detail/315526.html */
 const encode = (text: string) =>

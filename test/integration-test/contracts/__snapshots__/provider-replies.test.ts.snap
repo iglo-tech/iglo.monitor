@@ -10959,3 +10959,10 @@ exports[`the reply after a failure that the provider recognizes VKTeams 48 1`] =
   "ok": false,
 }
 `;
+
+exports[`the reply after a failure that the provider recognizes AliyunSMS 49 1`] = `
+{
+  "msg": "Aliyun reported an error: OK",
+  "ok": false,
+}
+`;

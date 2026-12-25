@@ -39,7 +39,7 @@ const recorded = {
             templateCode: "SMS_1",
             optionalParameters: true,
         },
-        answer: json({ Message: "OK" }),
+        answer: json({ Code: "OK", Message: "OK" }),
     },
     "AliyunSMS/minimal": {
         config: {
@@ -49,7 +49,7 @@ const recorded = {
             signName: "sign",
             templateCode: "SMS_1",
         },
-        answer: json({ Message: "OK" }),
+        answer: json({ Code: "OK", Message: "OK" }),
     },
     Bark: {
         config: { apiVersion: "v2", barkEndpoint: "https://bark.test/key", barkGroup: "group", barkSound: "bell" },
@@ -1428,4 +1428,5 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     ["Bitrix24", { result: false }],
     // JSON with the content type of a text.
     ["VKTeams", '{"ok":false,"description":"no such chat"}'],
+    ["AliyunSMS", { Code: "isv.OUT_OF_SERVICE", Message: "OK" }],
 ];
