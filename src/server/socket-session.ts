@@ -10,16 +10,23 @@ import { logModule } from "@/server/services/logging";
 /** An event that the server does not carry out. The client reads the message. */
 export class RequestRefused extends Schema.TaggedError<RequestRefused>()("RequestRefused", {
     message: Schema.String,
+    /** The message is a key of the translations. */
+    msgi18n: Schema.optional(Schema.Boolean),
     cause: Schema.optional(Schema.Defect()),
 }) {}
 
 class ReplyMissing extends Schema.TaggedError<ReplyMissing>()("ReplyMissing", { message: Schema.String }) {}
 
+/** Whether the message of an error is a key of the translations. */
+const isTranslated = (error: unknown) =>
+    typeof error === "object" && error !== null && "msgi18n" in error && error.msgi18n === true;
+
 /** Code that is not rewritten yet. The client reads the message of whatever it throws. */
 export const legacyRequest = <A>(run: () => PromiseLike<A> | A) =>
     Effect.tryPromise({
         try: async () => run(),
-        catch: (cause) => new RequestRefused({ message: errorMessage(cause), cause }),
+        catch: (cause) =>
+            new RequestRefused({ message: errorMessage(cause), cause, ...(isTranslated(cause) && { msgi18n: true }) }),
     });
 
 /** For an event without arguments. */
@@ -45,6 +52,7 @@ interface SessionEvent<Args extends Arguments> {
 /** Why an event is refused. `cause` is what code that is not rewritten yet has thrown. */
 interface Refusal {
     readonly message: string;
+    readonly msgi18n?: boolean | undefined;
     readonly cause?: unknown;
 }
 
@@ -87,7 +95,11 @@ interface Reply {
     readonly ok: boolean;
 }
 
-const messageOnly = ({ message }: Refusal): Reply & { readonly msg: string } => ({ ok: false, msg: message });
+const messageOnly = (refusal: Refusal): Reply & { readonly msg: string } => ({
+    ok: false,
+    msg: refusal.message,
+    ...(isTranslated(refusal) && { msgi18n: true }),
+});
 
 /** The client already has its reply, so a failure must not reach the transport, which would send a second one. */
 const logLateFailure = (event: string) => (cause: Cause.Cause<Refusal>) => {

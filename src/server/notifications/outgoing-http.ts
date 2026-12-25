@@ -30,6 +30,7 @@ export class OutgoingHttp extends Context.Service<
         get(url: unknown, options?: Options): Request;
         /** An object is sent as JSON. */
         post(url: unknown, body: unknown, options?: Options): Request;
+        put(url: unknown, body: unknown, options?: Options): Request;
     }
 >()("iglo.monitor/notifications/OutgoingHttp") {
     static readonly layer = Layer.effect(
@@ -44,6 +45,8 @@ export class OutgoingHttp extends Context.Service<
                     request((transport) => httpClient.get(url, { ...optionsOf(options), ...transport })),
                 post: (url, body, options) =>
                     request((transport) => httpClient.post(url, body, { ...optionsOf(options), ...transport })),
+                put: (url, body, options) =>
+                    request((transport) => httpClient.put(url, body, { ...optionsOf(options), ...transport })),
             };
         })
     );

@@ -26,18 +26,22 @@ type Send = (
 /** A provider that is not rewritten yet. */
 type LegacyProvider = new (
     settings: Settings,
-    interruption?: AbortSignal
+    interruption?: AbortSignal,
+    runtime?: Runtime
 ) => { readonly name: string; readonly send: Send };
 type Loader = () => Promise<{ readonly default: LegacyProvider | Provider }>;
 type LoadedProvider = { readonly name: string; readonly send: Send };
 /** The part of the runtime of the server that sends a message. */
-type Runtime = { runPromiseExit<A, E>(effect: Effect.Effect<A, E, Notifications>): Promise<Exit.Exit<A, E>> };
+type Runtime = {
+    runPromise<A, E>(effect: Effect.Effect<A, E>): Promise<A>;
+    runPromiseExit<A, E>(effect: Effect.Effect<A, E, Notifications>): Promise<Exit.Exit<A, E>>;
+};
 
 // IMPORTANT: every provider must use a static import() path.
 // Template-string dynamic imports cannot be resolved by bun build --compile,
 // and fail at runtime with: Cannot find module './notification-providers/....ts' from '/$bunfs/root/server.js'.
 const providerLoaders = {
-    apprise: () => import("@/server/notification-providers/apprise"),
+    apprise: () => import("@/server/notifications/providers/apprise"),
     webhook: () => import("@/server/notifications/providers/webhook"),
     bale: () => import("@/server/notifications/providers/bale"),
     Bitrix24: () => import("@/server/notifications/providers/bitrix24"),
@@ -54,10 +58,10 @@ const providerLoaders = {
     Keep: () => import("@/server/notifications/providers/keep"),
     Kook: () => import("@/server/notifications/providers/kook"),
     line: () => import("@/server/notification-providers/line"),
-    matrix: () => import("@/server/notification-providers/matrix"),
+    matrix: () => import("@/server/notifications/providers/matrix"),
     mattermost: () => import("@/server/notification-providers/mattermost"),
-    nextcloudtalk: () => import("@/server/notification-providers/nextcloudtalk"),
-    nostr: () => import("@/server/notification-providers/nostr"),
+    nextcloudtalk: () => import("@/server/notifications/providers/nextcloudtalk"),
+    nostr: () => import("@/server/notifications/providers/nostr"),
     OneChat: () => import("@/server/notification-providers/onechat"),
     OneBot: () => import("@/server/notifications/providers/onebot"),
     pumble: () => import("@/server/notification-providers/pumble"),
@@ -67,7 +71,7 @@ const providerLoaders = {
     stackfield: () => import("@/server/notification-providers/stackfield"),
     teams: () => import("@/server/notifications/providers/teams"),
     telegram: () => import("@/server/notification-providers/telegram"),
-    threema: () => import("@/server/notification-providers/threema"),
+    threema: () => import("@/server/notifications/providers/threema"),
     ZohoCliq: () => import("@/server/notification-providers/zoho-cliq"),
     CallMeBot: () => import("@/server/notification-providers/call-me-bot"),
     whapi: () => import("@/server/notifications/providers/whapi"),
@@ -83,21 +87,21 @@ const providerLoaders = {
     pushover: () => import("@/server/notifications/providers/pushover"),
     pushy: () => import("@/server/notifications/providers/pushy"),
     Webpush: () => import("@/server/notification-providers/Webpush"),
-    clicksendsms: () => import("@/server/notification-providers/clicksendsms"),
+    clicksendsms: () => import("@/server/notifications/providers/clicksendsms"),
     Elks: () => import("@/server/notification-providers/46elks"),
     Cellsynt: () => import("@/server/notification-providers/cellsynt"),
     gtxmessaging: () => import("@/server/notification-providers/gtx-messaging"),
-    octopush: () => import("@/server/notification-providers/octopush"),
+    octopush: () => import("@/server/notifications/providers/octopush"),
     Onesender: () => import("@/server/notifications/providers/onesender"),
-    SevenIO: () => import("@/server/notification-providers/sevenio"),
-    SMSEagle: () => import("@/server/notification-providers/smseagle"),
+    SevenIO: () => import("@/server/notifications/providers/sevenio"),
+    SMSEagle: () => import("@/server/notifications/providers/smseagle"),
     SMSPartner: () => import("@/server/notification-providers/smspartner"),
     telnyx: () => import("@/server/notification-providers/telnyx"),
-    Teltonika: () => import("@/server/notification-providers/teltonika"),
+    Teltonika: () => import("@/server/notifications/providers/teltonika"),
     twilio: () => import("@/server/notification-providers/twilio"),
-    Brevo: () => import("@/server/notification-providers/brevo"),
-    Resend: () => import("@/server/notification-providers/resend"),
-    SendGrid: () => import("@/server/notification-providers/send-grid"),
+    Brevo: () => import("@/server/notifications/providers/brevo"),
+    Resend: () => import("@/server/notifications/providers/resend"),
+    SendGrid: () => import("@/server/notifications/providers/send-grid"),
     smtp: () => import("@/server/notifications/providers/smtp"),
     alerta: () => import("@/server/notifications/providers/alerta"),
     AlertNow: () => import("@/server/notifications/providers/alertnow"),
@@ -110,22 +114,22 @@ const providerLoaders = {
     Splunk: () => import("@/server/notifications/providers/splunk"),
     squadcast: () => import("@/server/notifications/providers/squadcast"),
     GoogleSheets: () => import("@/server/notifications/providers/google-sheets"),
-    AliyunSMS: () => import("@/server/notification-providers/aliyun-sms"),
+    AliyunSMS: () => import("@/server/notifications/providers/aliyun-sms"),
     egosms: () => import("@/server/notification-providers/egosms"),
     DingDing: () => import("@/server/notification-providers/dingding"),
     Feishu: () => import("@/server/notification-providers/feishu"),
     FlashDuty: () => import("@/server/notifications/providers/flashduty"),
     FreeMobile: () => import("@/server/notification-providers/freemobile"),
     PushDeer: () => import("@/server/notifications/providers/pushdeer"),
-    promosms: () => import("@/server/notification-providers/promosms"),
-    serwersms: () => import("@/server/notification-providers/serwersms"),
+    promosms: () => import("@/server/notifications/providers/promosms"),
+    serwersms: () => import("@/server/notifications/providers/serwersms"),
     SMSManager: () => import("@/server/notification-providers/smsmanager"),
     WeCom: () => import("@/server/notification-providers/wecom"),
     ServerChan: () => import("@/server/notifications/providers/serverchan"),
     PushPlus: () => import("@/server/notifications/providers/pushplus"),
     SpugPush: () => import("@/server/notifications/providers/spugpush"),
     smsc: () => import("@/server/notification-providers/smsc"),
-    smsir: () => import("@/server/notification-providers/smsir"),
+    smsir: () => import("@/server/notifications/providers/smsir"),
     WPush: () => import("@/server/notifications/providers/wpush"),
     YZJ: () => import("@/server/notification-providers/yzj"),
     SMSPlanet: () => import("@/server/notification-providers/sms-planet"),
@@ -172,7 +176,7 @@ class NotificationProviderRegistry {
     }
 
     #adapt(name: string, provider: LegacyProvider | Provider | undefined): LoadedProvider {
-        const loaded = typeof provider === "function" ? new provider(this.settings) : provider;
+        const loaded = typeof provider === "function" ? new provider(this.settings, undefined, this.runtime) : provider;
         const loadedName = loaded && ("type" in loaded ? loaded.type : loaded.name);
         if (loadedName !== name || typeof loaded?.send !== "function") {
             throw new Error(`Invalid notification provider factory for "${name}": expected name "${name}" and send()`);
@@ -193,7 +197,9 @@ class NotificationProviderRegistry {
                 this.#run((service) =>
                     service.deliver(
                         name,
-                        Effect.tryPromise((interruption) => new provider(this.settings, interruption).send(...message))
+                        Effect.tryPromise((interruption) =>
+                            new provider(this.settings, interruption, this.runtime).send(...message)
+                        )
                     )
                 ),
         };

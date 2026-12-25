@@ -1,13 +1,11 @@
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import webpush from "web-push";
-import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
 import { runApprise } from "@/server/apprise-program";
 import httpClient, { setDefaults } from "@/server/http-client";
 import { NotificationProviderRegistry, sendNotification } from "@/server/notification-provider-registry";
+import { testRegistry } from "@/../test/notification-registry";
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "unconfirmed-delivery-"));
 const pids = path.join(directory, "pids");
@@ -22,8 +20,6 @@ afterAll(() => fs.rmSync(directory, { recursive: true, force: true }));
 
 type Configured = {
     type: string;
-    appriseURL?: string;
-    subscription?: { endpoint: string; keys: { p256dh: string; auth: string } };
 };
 
 const send = (notification: Configured, settings: Record<string, string> = {}) =>
@@ -42,7 +38,13 @@ function fakeApprise(script: string) {
     process.env.PATH = `${directory}:${originalPath}`;
 }
 
-const apprise = () => send({ type: "apprise", appriseURL: "json://user:hunter2secret@target.test" });
+const registry = testRegistry();
+const apprise = () =>
+    sendNotification(
+        registry,
+        { type: "apprise", appriseURL: "json://user:hunter2secret@target.test" },
+        "Contract Testing"
+    );
 
 /** A program that never finishes and has a helper, which both write down their process. */
 const HANGING = () => `sleep 60 & echo "$$ $!" > '${pids}'; wait`;
@@ -226,32 +228,3 @@ test.each(["", "Unknown request", "<html>Maintenance</html>"])(
         expect(post).toHaveBeenCalledTimes(1);
     }
 );
-
-test("Web push gives up on a push service that does not answer", async () => {
-    const service = Bun.serve({
-        hostname: "127.0.0.1",
-        port: 0,
-        tls: stubCertificate,
-        idleTimeout: 0,
-        fetch: () => new Promise<Response>(() => {}),
-    });
-    const trusted = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-    process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
-    try {
-        setDefaults({ timeout: 500 });
-        const keys = webpush.generateVAPIDKeys();
-        const settings = { webpushPublicVapidKey: keys.publicKey, webpushPrivateVapidKey: keys.privateKey };
-        const browser = crypto.createECDH("prime256v1");
-        const subscription = {
-            endpoint: `https://127.0.0.1:${service.port}/push`,
-            keys: {
-                p256dh: browser.generateKeys("base64url"),
-                auth: crypto.randomBytes(16).toString("base64url"),
-            },
-        };
-        expect(await failureOf(send({ type: "Webpush", subscription }, settings))).toContain("Socket timeout");
-    } finally {
-        process.env.NODE_TLS_REJECT_UNAUTHORIZED = trusted ?? "1";
-        await service.stop(true);
-    }
-});

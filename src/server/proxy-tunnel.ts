@@ -33,8 +33,12 @@ export function describeProxyFailure(error: unknown) {
     return error;
 }
 
-/** Connects to a host, given with its port, through an HTTP or HTTPS proxy. */
-export function openProxyTunnel(proxy: HttpProxy, target: string, timeoutMs: number) {
+/**
+ * Connects to a host, given with its port, through an HTTP or HTTPS proxy. The signal ends the request, and also a
+ * tunnel that is already there.
+ */
+export function openProxyTunnel(proxy: HttpProxy, target: string, timeoutMs: number, signal?: AbortSignal) {
+    signal?.throwIfAborted();
     const { promise, resolve, reject } = Promise.withResolvers<Socket>();
     const headers: http.OutgoingHttpHeaders = { Host: target };
     if (proxy.auth) {
@@ -59,7 +63,18 @@ export function openProxyTunnel(proxy: HttpProxy, target: string, timeoutMs: num
         reject(new CheckError("The proxy did not answer in time"));
         request.destroy();
     }, timeoutMs);
+    let tunnel: Socket | undefined;
+    signal?.addEventListener(
+        "abort",
+        () => {
+            reject(new CheckError("The request for a tunnel was given up"));
+            request.destroy();
+            tunnel?.destroy();
+        },
+        { once: true }
+    );
     request.once("connect", (response, socket: Socket) => {
+        tunnel = socket;
         // Whoever uses the tunnel notices when it closes.
         socket.on("error", () => socket.destroy());
         const status = response.statusCode ?? 0;

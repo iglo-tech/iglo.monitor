@@ -4,6 +4,7 @@ src/server/repositories
 src/server/services
 src/server/maintenance/pattern.ts
 src/server/app-lifecycle.ts
+src/server/web-push-delivery.ts
 src/server/app-runtime.ts
 src/server/jobs/clear-old-data.ts
 src/server/listener-tls.ts

@@ -355,6 +355,8 @@ The handlers of unexpected errors use `makeRecordError`: it never fails and also
 | A request                                       | `OutgoingHttp`: it has the proxy, the timeout, the redirect rule and the interruption |
 | A failure with our own text                     | `yield* failWith(text, reply)`: only a text written in the code; an answer is `reply` |
 | Our own text with a number of the answer        | `yield* failWithNumber(before, value, after, reply)`: both texts written in the code  |
+| Our own text if the answer is hidden or empty   | `yield* failWithAnswer(text, reply, otherwise)`: `text` shows the answer              |
+| A token that the service issued                 | `effect.pipe(hidingIssued(token))`: no error text has it                              |
 | A call of a library                             | `tryDelivery((signal) => ...)`                                                        |
 | Another status than 2xx that is no failure yet  | the option `isAccepted` of `OutgoingHttp`, see `google-chat.ts`                       |
 | The address of a monitor, a template, our links | `addressOf`, `renderTemplate`, `linkTo` and `linkToApp` in `message.ts`               |
@@ -363,7 +365,9 @@ Never put a setting or an answer of a service into a text or a log line yourself
 yourself. `failWith`, `failDelivery` and `tryDelivery` clean the text with `notification-error.ts` before they make the
 error. It has only that text, and not the error of the library as its cause. `failWith` shows its first argument as it
 is, so a `string` or a template with a value does not compile. A template with a boolean does, because both of its texts
-are known. Lint keeps `DeliveryError` and `DeliveryFailed` out of a provider.
+are known. Lint keeps `DeliveryError` and `DeliveryFailed` out of a provider. One exception: a provider whose old text
+quotes parts of an answer (ClickSend, SerwerSMS) passes the whole text to `failDelivery`, which cleans it as text from
+outside.
 
 **A batch changes the structure, not the behaviour.** Per provider:
 
