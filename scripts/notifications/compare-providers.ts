@@ -84,6 +84,11 @@ const nostr = {
     relays: "wss://relay.test\nwss://relay2.test",
 };
 const vapid = webpush.generateVAPIDKeys();
+interface StoredKeys {
+    webpushPublicVapidKey: StoredValue;
+    webpushPrivateVapidKey: StoredValue;
+}
+const vapidSettings = { webpushPublicVapidKey: vapid.publicKey, webpushPrivateVapidKey: vapid.privateKey };
 const subscription = {
     endpoint: "https://push.test:8443/send/token?a=1",
     expirationTime: null,
@@ -93,8 +98,13 @@ const subscription = {
     },
 };
 const { p256dh, auth: subscriptionAuth } = subscription.keys;
+/** The library does not use the keys of the server for this address. */
+const gcm = { ...subscription, endpoint: "https://android.googleapis.com/gcm/send/token" };
+const wrongKeys = Object.keys(vapidSettings).flatMap((name) =>
+    [null, "", "not a key", "AAAA", 5].map((value) => ({ ...vapidSettings, [name]: value }))
+);
 /** Configurations of the providers that do not use the shared HTTP client. */
-const otherConfigurations: Array<[string, Settings]> = [
+const otherConfigurations: Array<[string, Settings, StoredKeys?]> = [
     ["smtp", smtp],
     ["smtp/old", { smtpHost: "mail.test", smtpPort: "465", smtpFrom: "from@mail.test", smtpTo: "to@mail.test" }],
     [
@@ -138,6 +148,11 @@ const otherConfigurations: Array<[string, Settings]> = [
     ["Webpush/no-auth", { subscription: { ...subscription, keys: { p256dh } } }],
     ["Webpush/short-auth", { subscription: { ...subscription, keys: { p256dh, auth: "AAAA" } } }],
     ["Webpush/wrong-key", { subscription: { ...subscription, keys: { p256dh: "AAAA", auth: subscriptionAuth } } }],
+    ["Webpush/gcm", { subscription: gcm }],
+    ...wrongKeys.flatMap((stored, index): Array<[string, Settings, StoredKeys]> => [
+        [`Webpush/keys-${index}`, { subscription }, stored],
+        [`Webpush/gcm-keys-${index}`, { subscription: gcm }, stored],
+    ]),
 ];
 
 const monitor = {
@@ -421,9 +436,9 @@ const wrongTypes = new Set<string>();
 const SCHEMA_REFUSAL = "Error: A setting of the notification has the wrong type";
 
 try {
-    const allConfigurations: Array<{ name: string; config: Settings; reply?: Reply }> = [
+    const allConfigurations: Array<{ name: string; config: Settings; reply?: Reply; stored?: StoredKeys }> = [
         ...[...httpProviders].map(([name, { config, answer: reply }]) => ({ name, config, reply })),
-        ...otherConfigurations.map(([name, config]) => ({ name, config })),
+        ...otherConfigurations.map(([name, config, stored]) => ({ name, config, stored })),
     ];
     const configurations = allConfigurations.flatMap((configuration) => {
         const [type] = configuration.name.split("/");
@@ -458,8 +473,11 @@ try {
             sent.push({ type, values });
             storedURL = values.primaryBaseURL;
         };
-        const read = (key: string) =>
-            ({ webpushPublicVapidKey: vapid.publicKey, webpushPrivateVapidKey: vapid.privateKey })[key] ?? storedURL;
+        let storedKeys: StoredKeys = vapidSettings;
+        const read = (key: string) => {
+            const values = new Map<string, StoredValue>(Object.entries(storedKeys));
+            return values.has(key) ? values.get(key) : storedURL;
+        };
         const settings = {
             get: (key: string) => Promise.resolve(read(key)),
             setSettings: (type: string, values: Readonly<Record<string, StoredValue>>) =>
@@ -557,7 +575,8 @@ try {
             differences.push(`${type} ${show(config)}\n${message.text}\nOLD ${show(before)}\nNEW ${show(after)}`);
         };
 
-        for (const { name, type, config, reply: success } of configurations) {
+        for (const { name, type, config, reply: success, stored } of configurations) {
+            storedKeys = stored ?? vapidSettings;
             const respond =
                 success ??
                 (() => Response.json({ ok: true, success: true, code: 200, avatar: name.length % 2 ? 1 : null }));

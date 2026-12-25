@@ -10,6 +10,7 @@ import { SettingsStore } from "@/server/services/settings-store";
 import { sendWebPush } from "@/server/web-push-delivery";
 
 const Settings = Schema.Struct({ subscription: anySetting });
+const SUBJECT = "https://github.com/iglo-tech/iglo.monitor";
 
 export default defineProvider(
     "Webpush",
@@ -18,19 +19,20 @@ export default defineProvider(
         function* ({ subscription }, { text }) {
             const stored = yield* SettingsStore;
             const { proxy } = yield* OutgoingHttp;
-            const keys = {
-                publicKey: yield* stored.read("webpushPublicVapidKey"),
-                privateKey: yield* stored.read("webpushPrivateVapidKey"),
-            };
-            const request = yield* Effect.try(() =>
-                webpush.generateRequestDetails(
-                    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The library checks the subscription and the keys.
+            const publicKey = yield* stored.read("webpushPublicVapidKey");
+            const privateKey = yield* stored.read("webpushPrivateVapidKey");
+            const request = yield* Effect.try(() => {
+                // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The library checks the keys.
+                const keys = { publicKey, privateKey } as VapidKeys;
+                // Without this, the library sends to an endpoint of GCM without a look at the keys.
+                webpush.getVapidHeaders(SUBJECT, SUBJECT, keys.publicKey, keys.privateKey, "aes128gcm");
+                return webpush.generateRequestDetails(
+                    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The library checks the subscription.
                     subscription as PushSubscription,
                     JSON.stringify({ title: "iglo.monitor", body: text }),
-                    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- See above.
-                    { vapidDetails: { subject: "https://github.com/iglo-tech/iglo.monitor", ...(keys as VapidKeys) } }
-                )
-            );
+                    { vapidDetails: { subject: SUBJECT, ...keys } }
+                );
+            });
             return yield* sendWebPush(request, proxy && Redacted.value(proxy)).pipe(Effect.as("Sent Successfully."));
         },
         Effect.catchTag(["SettingsError", "UnknownError", "WebPushFailed"], ({ cause }) => failDelivery(cause))

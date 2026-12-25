@@ -153,10 +153,10 @@ function subscriptionTo(host: string, port = service.port) {
 }
 
 /** The result of a delivery as the owner sees it. */
-function deliver(host = "127.0.0.1") {
-    const subscription = subscriptionTo(host);
+function deliver(host = "127.0.0.1", stored = settings, endpoint = subscriptionTo(host).endpoint) {
+    const subscription = { ...subscriptionTo(host), endpoint };
     return sendNotification(
-        testRegistry(null, process.env.notification_proxy, { get: async (name: string) => settings.get(name) }),
+        testRegistry(null, process.env.notification_proxy, { get: async (name: string) => stored.get(name) ?? null }),
         { type: "Webpush", subscription },
         "Contract Testing"
     ).then(String, String);
@@ -305,6 +305,27 @@ describe("through the notification proxy", () => {
         expect(requests).toBe(0);
         await expectClosed();
     });
+
+    test.each(["https://push.test/send/token", "https://android.googleapis.com/gcm/send/token"])(
+        "nothing is sent without valid keys of the server: %s",
+        async (endpoint) => {
+            for (const name of settings.keys()) {
+                for (const key of [undefined, "", "not a key", "AAAA"]) {
+                    const stored = new Map(settings);
+                    stored.delete(name);
+                    if (key !== undefined) {
+                        stored.set(name, key);
+                    }
+                    expect(await deliver("push.test", stored, endpoint)).toMatch(/^Error: .*key/);
+                }
+            }
+            expect(tunnels).toEqual([]);
+            expect(requests).toBe(0);
+            // The same endpoint is reached with valid keys.
+            expect(await deliver("push.test", settings, endpoint)).toBe("Sent Successfully.");
+            expect(requests).toBe(1);
+        }
+    );
 
     test("a proxy that does not answer is given up on", async () => {
         proxyMode = "silence";
