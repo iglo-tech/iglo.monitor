@@ -1,4 +1,4 @@
-/** What the HTTP, keyword and JSON query monitors do with a target that refuses, redirects, retries or stalls. */
+/** What the HTTP, keyword, JSON query, Docker and push monitors do where no other contract test looks. */
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { ContractServer, number, record, until } from "./harness";
 import type { Client, Fields } from "./harness";
@@ -23,6 +23,8 @@ const answers = new Map<string, () => Response>([
     ["/broken", () => new Response("gone", { status: 500 })],
     ["/flaky", () => new Response(isHealthy ? "ok" : "gone", { status: isHealthy ? 200 : 500 })],
     ["/token-refused", () => Response.json({ error: "invalid_client" }, { status: 401 })],
+    // A Docker daemon that says nothing about the state.
+    ["/containers/web/json", () => Response.json({ Name: "/web" })],
     // The head arrives, the body never ends.
     ["/endless", () => new Response(new ReadableStream({ start: (stream) => stream.enqueue("a") }))],
 ]);
@@ -190,6 +192,20 @@ test("a JSON query that does not pass can be left out of the retries", async () 
     expect(beats(refused)).toMatchObject([{ status: PENDING, retries: 1 }]);
     await client.request("deleteMonitor", mismatched, false);
     await client.request("deleteMonitor", refused, false);
+});
+
+test("a Docker monitor without a host, or with a daemon that gives no state, is down", async () => {
+    const docker = { type: "docker", docker_container: "web" };
+    requests.length = 0;
+    expect(await check({ ...docker, docker_host: null })).toEqual({
+        status: DOWN,
+        msg: "Failed to load docker host config",
+    });
+    expect(requests).toEqual([]);
+
+    const host = { name: "no state", dockerType: "tcp", dockerDaemon: `tcp://127.0.0.1:${target.port}` };
+    const docker_host = number(record(await client.request("addDockerHost", host, null)).id);
+    expect(await check({ ...docker, docker_host })).toEqual({ status: DOWN, msg: "Container state is not available" });
 });
 
 test("a push that stays away is retried before the monitor is down", async () => {
