@@ -271,6 +271,7 @@ describe("commit and rollback", () => {
         });
         expect(await connecting.refused).toContain("Code inside a transaction called the SQLite store directly");
         expect(fs.existsSync(sqlitePath)).toBe(false);
+        expect(store.sqlitePath).toBe(path.join(directory, "kuma.db"));
         expect(await stored()).toEqual([1]);
     });
 
