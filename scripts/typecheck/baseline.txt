@@ -240,7 +240,6 @@ src/server/socket-handlers/cloudflared-socket-handler.ts	0	nocheck
 src/server/time-object.ts	0	nocheck
 src/server/tls-cert.ts	0	nocheck
 src/server/totp.ts	0	nocheck
-src/server/translatable-error.ts	0	nocheck
 src/server/uptime-calculator.ts	0	nocheck
 src/server/utils/array-with-key.ts	0	nocheck
 src/server/utils/limit-queue.ts	0	nocheck
@@ -272,7 +271,6 @@ test/backend-test/monitor-numeric-validation.test.ts	0	nocheck
 test/backend-test/monitor-provider-timeout.test.ts	0	nocheck
 test/backend-test/monitor-response.test.ts	0	nocheck
 test/backend-test/monitor-runtime-loading.test.ts	0	nocheck
-test/backend-test/monitor-scheduler.test.ts	0	nocheck
 test/backend-test/monitors/gamedig.test.ts	0	nocheck
 test/backend-test/monitors/grpc.test.ts	0	nocheck
 test/backend-test/monitors/kafka-producer.test.ts	0	nocheck

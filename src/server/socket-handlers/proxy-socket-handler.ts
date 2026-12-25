@@ -16,7 +16,7 @@ type ProxySocket = {
 type Ack = (reply: { ok: boolean; msg?: string; msgi18n?: boolean; id?: number }) => void;
 
 interface LoadedMonitors {
-    loaded(): Promise<ReadonlyArray<{ id: number; proxy_id?: unknown }>>;
+    loaded(): Promise<ReadonlyArray<{ id: number; model: { proxy_id?: unknown } }>>;
 }
 
 /** Gives the running monitors the proxies that are stored for them. */
@@ -27,7 +27,7 @@ async function reloadProxies(runtime: RepositoryRuntime, monitors: LoadedMonitor
     const proxyIDs = new Map(stored.map(({ id, proxy_id }) => [id, proxy_id]));
     for (const monitor of loaded) {
         if (proxyIDs.has(monitor.id)) {
-            monitor.proxy_id = proxyIDs.get(monitor.id);
+            monitor.model.proxy_id = proxyIDs.get(monitor.id);
         }
     }
 }

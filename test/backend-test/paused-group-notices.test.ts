@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { checksOf } from "@/../test/monitor-checks";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import { DOWN } from "@/constants";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
@@ -22,9 +23,7 @@ const beats = () => handlers.store.getCol("SELECT status FROM heartbeat WHERE mo
 /** Runs one check that ends as down. */
 async function check() {
     const { heartbeatData, server } = handlers;
-    await monitor.start(server.io, heartbeatData, server);
-    await monitor.activeHeartbeat;
-    await monitor.stop();
+    await checksOf(monitor, { io: server.io, server, heartbeatData })();
 }
 
 beforeEach(async () => {
@@ -52,7 +51,6 @@ afterEach(async () => {
     for (const spy of restore) {
         spy.mockRestore();
     }
-    await monitor.stop();
     await handlers.dispose();
 });
 

@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 import { KumaDatabase } from "@/server/services/kuma-database";
 import { makeDatabaseConnection } from "@/server/services/database-connection";
 import { MonitorLifecycle, MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
-import { MonitorRunner } from "@/server/services/monitor-runner";
+import { fakeRunnerLayer } from "@/../test/monitor-checks";
 import { Sqlite } from "@/server/services/sqlite";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
@@ -107,10 +107,11 @@ async function runtimeWithMonitors(connection, store, monitors, io) {
         MonitorLifecycle.layer.pipe(
             Layer.provide(Sqlite.layerFromStore(store)),
             Layer.provide(
-                MonitorRunner.layerFromModels({
+                fakeRunnerLayer({
                     load: async () => null,
                     loadActive: async () => monitors,
                     start: (monitor) => monitor.start(io),
+                    stop: (monitor) => monitor.stop(),
                 })
             )
         )
