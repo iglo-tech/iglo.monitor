@@ -4,7 +4,7 @@ import { makeAlerts } from "@/../test/alerts";
 import { certificate, makeCertificates } from "@/../test/certificates";
 import { checksOf } from "@/../test/monitor-checks";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
-import { DOWN } from "@/constants";
+import { DOWN, UP } from "@/constants";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import DomainExpiry from "@/server/domain-expiry";
 import Monitor from "@/server/model/monitor";
@@ -114,6 +114,61 @@ test("a pause during the domain lookup sends no expiry notice", async () => {
     });
     await check();
     expect(notices).toHaveBeenCalledTimes(1);
+});
+
+test("a monitor below a paused group looks again after its interval", async () => {
+    const { heartbeatData, server } = handlers;
+    await pauseGroup();
+    expect(await checksOf(monitor, { server, heartbeatData })()).toBe(60_000);
+    expect(await beats()).toEqual([]);
+});
+
+test("a push monitor gets a full interval for its next push when its group runs again", async () => {
+    const { heartbeatData, server, store } = handlers;
+    const lastPush = new Date(Date.now() - 300_000).toISOString().replace("T", " ").replace("Z", "");
+    await store.exec("INSERT INTO heartbeat (monitor_id, status, time, msg) VALUES (?, ?, ?, 'OK')", [
+        child,
+        UP,
+        lastPush,
+    ]);
+    monitor.type = "push";
+    const checkAgain = checksOf(monitor, { server, heartbeatData });
+    await pauseGroup();
+    await checkAgain();
+    await store.exec("UPDATE monitor SET active = 1 WHERE id = ?", [group]);
+    expect(await checkAgain()).toBe(60_000);
+    expect(await beats()).toEqual([UP]);
+    expect(sent).toEqual([]);
+    await checkAgain();
+    expect(await beats()).toEqual([UP, DOWN]);
+    expect(sent).toHaveLength(1);
+});
+
+test("a monitor that is stopped while its result is stored sends no alert", async () => {
+    // The first transaction of a check stores its result.
+    const saving = spyOn(handlers.store, "transact");
+    restore.push(saving);
+    const isSaved = () =>
+        saving.mock.results.length > 0 && Bun.peek.status(saving.mock.results[0].value) === "fulfilled";
+    await check({ isStopped: isSaved });
+    expect(await beats()).toEqual([DOWN]);
+    expect(sent).toEqual([]);
+});
+
+test("a monitor that stays down alerts once, and once when it is up again", async () => {
+    const { heartbeatData, server } = handlers;
+    const checkAgain = checksOf(monitor, { server, heartbeatData });
+    const alertsAfter = async (status: number) => {
+        sent = [];
+        monitor.manual_status = status;
+        await checkAgain();
+        return sent.length;
+    };
+    const alerts = [];
+    for (const status of [UP, DOWN, DOWN, DOWN, UP, UP]) {
+        alerts.push(await alertsAfter(status));
+    }
+    expect(alerts).toEqual([0, 1, 0, 0, 1, 0]);
 });
 
 test("a certificate notice is sent only while the group runs", async () => {

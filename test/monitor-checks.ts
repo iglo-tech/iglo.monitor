@@ -29,6 +29,8 @@ interface Parts {
     io?: { to(userID: number): { emit(...event: ReadonlyArray<unknown>): void } };
     alerts?: ReturnType<typeof makeAlerts>;
     gate?: DatabaseMaintenance["Service"];
+    /** Whether the monitor was paused or removed meanwhile. */
+    isStopped?: () => boolean;
 }
 
 type Models = Parameters<typeof pushModels>;
@@ -93,7 +95,7 @@ export function checksOf(model: SQLiteModel | null, parts: Parts) {
     const run: CheckRun = {
         previousBeat: undefined,
         retries: 0,
-        isStopped: () => false,
+        isStopped: parts.isStopped ?? (() => false),
         fallAsleep: () => {
             isAsleep = true;
         },
