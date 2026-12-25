@@ -1077,7 +1077,7 @@
     },
     "unicorn/no-useless-promise-resolve-reject": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
-        "files": ["test/backend-test/heartbeat-data-plane.test.ts", "test/backend-test/monitor-lifecycle.test.ts"]
+        "files": ["test/backend-test/monitor-lifecycle.test.ts"]
     },
     "unicorn/no-useless-spread": {
         "reason": "temporary: the event emitter copies its handlers on purpose, so one can unsubscribe during dispatch; decided when the file is rewritten",
