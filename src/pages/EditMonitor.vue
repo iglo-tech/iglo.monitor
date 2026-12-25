@@ -3257,6 +3257,24 @@ message HealthCheckResponse {
                       }
                     : null;
 
+            // The monitor is stored before its tags, so a deleted one has to stop the save here.
+            const refs =
+                /** @type {{ tagsManager: { dropDeletedTags: () => Promise<{ ok: boolean, msg?: string, goneNames: Array<string> }> } }} */ (
+                    this.$refs
+                );
+            const tagCheck = await refs.tagsManager.dropDeletedTags();
+            if (generation !== this.requestGeneration) {
+                return;
+            }
+            if (!tagCheck.ok || tagCheck.goneNames.length > 0) {
+                if (!tagCheck.ok) {
+                    appStore.toastRes(tagCheck);
+                }
+                tagCheck.goneNames.forEach((name) => toast.error(this.$t("selectedEntryGone", [name])));
+                this.processing = false;
+                return;
+            }
+
             if (draftGroup) {
                 const res = await new Promise((resolve) => {
                     this.$root.add(draftGroup, resolve);
