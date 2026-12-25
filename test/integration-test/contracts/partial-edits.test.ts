@@ -75,6 +75,17 @@ test("each field can be left out, and only its own column then keeps the old val
     expect(new Set(kept)).toEqual(new Set(differences(before, after)));
 });
 
+test("a monitor whose stored name is empty can be moved into a group and keeps that name", async () => {
+    const group = await add({ type: "group" });
+    for (const name of ["", "  "]) {
+        const id = await add({});
+        server.execute("UPDATE monitor SET name = ? WHERE id = ?", name, id);
+        const before = row(id);
+        expect(await edit(id, { parent: group })).toEqual(saved(id));
+        expect(row(id)).toEqual({ ...before, parent: group });
+    }
+});
+
 test("null clears a field or is refused by name, and changes nothing else", async () => {
     const fields: Fields = { ...everyField(1), parent: await add({ type: "group" }), manual_status: 1 };
     const id = await add(fields);
@@ -149,9 +160,10 @@ test("a monitor with an address without a scheme can be added, edited and moved"
         expect(await edit(id, { name: "Renamed" })).toEqual(saved(id));
         expect(await edit(id, { parent: group })).toEqual(saved(id));
         expect(row(id)).toMatchObject({ name: "Renamed", parent: group, url: "monitored.test:8080/health" });
-        for (const url of ["monitored.test", "[::1]:8080", "monitored.test:99999", ["https://monitored.test"]]) {
+        for (const url of ["monitored.test", "[::1]:8080", "monitored.test:99999"]) {
             expect(await edit(id, { url })).toEqual(refused("Monitor URL must use HTTP or HTTPS"));
         }
+        expect(await edit(id, { url: ["https://monitored.test"] })).toEqual(refused("url must be text or a number"));
     }
     const node = await add({ type: "rabbitmq", rabbitmqNodes: ["http://node.test:15672"] });
     expect(await edit(node, { rabbitmqNodes: ["node.test:15672"] })).toEqual(

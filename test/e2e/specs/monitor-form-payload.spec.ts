@@ -92,25 +92,25 @@ test("the form for a new, an edited and a cloned monitor sends these fields", as
     const describeNames = ({ event, names }: (typeof sent)[number]) => ({
         event,
         readOnly: names.filter((name) => readOnly.has(name)),
-        // Fields of the form alone, and stored fields that `getMonitor` leaves out while they are empty. A new field of
-        // the form shows up here.
+        // Stored fields that `getMonitor` leaves out while they are empty. The server refuses a field of the form alone,
+        // which would show up here.
         notLoaded: names.filter((name) => !known.has(name)),
     });
     expect([added, edited, cloned].map(describeNames)).toEqual([
         {
             event: "add",
             readOnly: [],
-            notLoaded: ["authMethod", "httpBodyEncoding", "humanReadableInterval", "ipFamily"],
+            notLoaded: ["authMethod", "httpBodyEncoding", "ipFamily"],
         },
         {
             event: "editMonitor",
             readOnly: [...readOnly],
-            notLoaded: ["httpBodyEncoding", "humanReadableInterval"],
+            notLoaded: ["httpBodyEncoding"],
         },
         {
             event: "add",
             readOnly: ["active", "dns_last_result", "weight"],
-            notLoaded: ["httpBodyEncoding", "humanReadableInterval"],
+            notLoaded: ["httpBodyEncoding"],
         },
     ]);
 });

@@ -1,22 +1,32 @@
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import type { ManagedRuntime } from "effect/ManagedRuntime";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { describeFailure } from "@/server/listener-failure";
 import { errorMessage } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
 
 /** An event that the server does not carry out. The client reads the message. */
 export class RequestRefused extends Schema.TaggedError<RequestRefused>()("RequestRefused", {
     message: Schema.String,
+    /** The message is a key of the translations. */
+    msgi18n: Schema.optional(Schema.Boolean),
     cause: Schema.optional(Schema.Defect()),
 }) {}
 
 class ReplyMissing extends Schema.TaggedError<ReplyMissing>()("ReplyMissing", { message: Schema.String }) {}
 
+/** Whether the message of an error is a key of the translations. */
+const isTranslated = (error: unknown) =>
+    typeof error === "object" && error !== null && "msgi18n" in error && error.msgi18n === true;
+
 /** Code that is not rewritten yet. The client reads the message of whatever it throws. */
 export const legacyRequest = <A>(run: () => PromiseLike<A> | A) =>
     Effect.tryPromise({
         try: async () => run(),
-        catch: (cause) => new RequestRefused({ message: errorMessage(cause), cause }),
+        catch: (cause) =>
+            new RequestRefused({ message: errorMessage(cause), cause, ...(isTranslated(cause) && { msgi18n: true }) }),
     });
 
 /** For an event without arguments. */
@@ -39,10 +49,23 @@ interface SessionEvent<Args extends Arguments> {
     readonly invalid?: string;
 }
 
-type Handle<Args extends Arguments, A, R> = (
-    userID: number,
-    args: Args["Type"]
-) => Effect.Effect<A, { readonly message: string }, R>;
+/** Why an event is refused. `cause` is what code that is not rewritten yet has thrown. */
+interface Refusal {
+    readonly message: string;
+    readonly msgi18n?: boolean | undefined;
+    readonly cause?: unknown;
+}
+
+interface SessionRequest<Args extends Arguments, R> extends SessionEvent<Args> {
+    /** A client may leave out the last argument. The function for the reply then comes in its place. */
+    readonly isLastOptional?: boolean;
+    /** The reply to a refused event, for an event whose clients expect more or less than the message. */
+    readonly refusal?: (refusal: Refusal) => Reply;
+    /** What the clients hear only after the reply, if the event was carried out. A failure is only logged. */
+    readonly afterReply?: (userID: number, args: Args["Type"]) => Effect.Effect<unknown, Refusal, R>;
+}
+
+type Handle<Args extends Arguments, A, R> = (userID: number, args: Args["Type"]) => Effect.Effect<A, Refusal, R>;
 
 const loggedInUser = (socket: SessionSocket) =>
     Effect.suspend(() =>
@@ -72,6 +95,21 @@ interface Reply {
     readonly ok: boolean;
 }
 
+const messageOnly = (refusal: Refusal): Reply & { readonly msg: string } => ({
+    ok: false,
+    msg: refusal.message,
+    ...(isTranslated(refusal) && { msgi18n: true }),
+});
+
+/** The client already has its reply, so a failure must not reach the transport, which would send a second one. */
+const logLateFailure = (event: string) => (cause: Cause.Cause<Refusal>) => {
+    const thrown = Option.match(Cause.findErrorOption(cause), {
+        onNone: () => Cause.squash(cause),
+        onSome: (refusal) => refusal.cause ?? refusal,
+    });
+    return Effect.logError(`${event} was carried out, but not everything after its reply: ${describeFailure(thrown)}`);
+};
+
 const isReplyFunction = (value: unknown): value is (reply: Reply) => void => typeof value === "function";
 
 /**
@@ -82,26 +120,33 @@ const isReplyFunction = (value: unknown): value is (reply: Reply) => void => typ
 export function onRequest<Args extends Arguments, A extends object, R>(
     runtime: SessionRuntime<R>,
     socket: SessionSocket,
-    definition: SessionEvent<Args>,
+    definition: SessionRequest<Args, R>,
     handle: Handle<Args, A, R>
 ) {
-    const { event, args } = definition;
-    socket.on(event, (...sent) =>
-        runtime.runPromise(
-            handleEvent(socket, definition, sent, handle).pipe(
-                Effect.match({
-                    onSuccess: (result) => ({ ok: true, ...result }),
-                    onFailure: ({ message }) => ({ ok: false, msg: message }),
-                }),
-                Effect.flatMap((answer) => {
-                    const reply = sent[args.elements.length];
-                    return isReplyFunction(reply)
-                        ? Effect.sync(() => reply(answer))
-                        : Effect.fail(new ReplyMissing({ message: `There is no function for the reply to ${event}` }));
-                })
+    const { event, args, isLastOptional = false, refusal = messageOnly, afterReply } = definition;
+    socket.on(event, (...sent) => {
+        const last = args.elements.length - 1;
+        const count = isLastOptional && isReplyFunction(sent[last]) ? last : last + 1;
+        const respond = Effect.fnUntraced(function* (answer: Reply) {
+            const reply = sent[count];
+            if (!isReplyFunction(reply)) {
+                return yield* new ReplyMissing({ message: `There is no function for the reply to ${event}` });
+            }
+            yield* Effect.sync(() => reply(answer));
+        });
+        return runtime.runPromise(
+            handleEvent(socket, definition, sent.slice(0, count), (userID, decoded) =>
+                Effect.map(handle(userID, decoded), (result) => ({
+                    answer: { ok: true, ...result },
+                    after: Effect.catchCause(afterReply?.(userID, decoded) ?? Effect.void, logLateFailure(event)),
+                }))
+            ).pipe(
+                Effect.catch((error) => Effect.succeed({ answer: refusal(error), after: Effect.void })),
+                Effect.flatMap(({ answer, after }) => Effect.andThen(respond(answer), after)),
+                Effect.asVoid
             )
-        )
-    );
+        );
+    });
 }
 
 /** Registers an event that only a logged-in client may send, and that has no reply. The log gets the error. */

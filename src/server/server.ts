@@ -31,6 +31,8 @@ import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { BackgroundJobs, scheduleBackgroundJobs } from "@/server/jobs";
 import { loginRateLimiter, twoFaRateLimiter } from "@/server/rate-limiter";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
+import { checkMonitor } from "@/server/monitor-check";
+import { areGroupsActive } from "@/server/monitor-tree";
 import { databaseSocketHandler } from "@/server/socket-handlers/database-socket-handler";
 import { remoteBrowserSocketHandler } from "@/server/socket-handlers/remote-browser-socket-handler";
 import { createCloudflaredRuntime } from "@/server/socket-handlers/cloudflared-socket-handler";
@@ -44,6 +46,7 @@ import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handle
 import { authSocketHandler, clearTwoFAState } from "@/server/socket-handlers/auth-socket-handler";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
+import { tagSocketHandler } from "@/server/socket-handlers/tag-socket-handler";
 import { makeAppRuntime } from "@/server/app-runtime";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
@@ -85,9 +88,9 @@ const appRuntime = makeAppRuntime(args, {
     monitors: {
         load: (monitorID) => store.findOne("monitor", " id = ? ", [monitorID]),
         loadActive: () => store.find("monitor", " active = 1 "),
-        start: async (monitor, { firstDelay, isShuttingDown }) => {
-            await monitor.start(io, heartbeatData, server, runHeartbeatWrite, firstDelay, isShuttingDown);
-        },
+        areGroupsActive: (monitorID) => areGroupsActive(store, monitorID),
+        check: (monitor, run, signal) =>
+            checkMonitor(monitor, run, signal, { io, server, heartbeatData, runHeartbeatWrite }),
     },
 });
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
@@ -209,6 +212,7 @@ async function startServer() {
             dataPaths.screenshotDir,
             monitors
         );
+        tagSocketHandler(socket, appRuntime, server);
         settingsSocketHandler(
             socket,
             appRuntime,
@@ -218,7 +222,7 @@ async function startServer() {
             versionChecker,
             server.notificationProviderRegistry
         );
-        clearSocketHandler(socket, heartbeatData, io, monitors);
+        clearSocketHandler(socket, appRuntime, heartbeatData, io, monitors);
 
         cloudflared.socketHandler(socket, appRuntime);
         databaseSocketHandler(socket, appRuntime);
