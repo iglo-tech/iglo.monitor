@@ -51,7 +51,7 @@ const connectTo = (address: string) =>
         Effect.tap((relay) =>
             tryDelivery(() => relay.connect()).pipe(
                 Effect.timeoutOrElse({
-                    duration: "30 seconds",
+                    duration: "10 seconds",
                     orElse: () => failWith("A relay did not answer in time"),
                 })
             )

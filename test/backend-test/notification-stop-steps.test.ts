@@ -324,7 +324,7 @@ describe("Nostr", () => {
         const { send, pass } = makeNotifications();
         const failure = send("nostr", configOf([relay]));
         await relay.reached;
-        await pass("30 seconds");
+        await pass("10 seconds");
         expect(await failure).toBe("Error: A relay did not answer in time");
         await relay.givenUp;
     });
@@ -363,7 +363,7 @@ describe("Nostr", () => {
         }
         await relay.closed;
         await hanging.reached;
-        await pass("30 seconds");
+        await pass("10 seconds");
         expect(await result).toBe("1/2 relays connected.");
     });
 
