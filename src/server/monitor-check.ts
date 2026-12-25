@@ -1,6 +1,7 @@
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
 import { version } from "@/package-meta";
 import { belongsToOtherAccount } from "@/server/account-ownership";
@@ -16,7 +17,10 @@ import { parseJsonSetting } from "@/server/json-setting";
 import { log } from "@/server/logger";
 import Monitor from "@/server/model/monitor";
 import type { checkHttpMonitor } from "@/server/monitor-http";
+import type { CheckFindings } from "@/server/monitor-record";
 import { findSettingsError } from "@/server/monitor-json-settings";
+import type { CheckFailed, PreparedCheck } from "@/server/monitor-types/check";
+import { fromLegacy } from "@/server/monitor-types/from-legacy";
 import { NotificationLinkRepository } from "@/server/repositories/notification-links";
 import type { AppConfigValues } from "@/server/services/app-config";
 import { areGroupsActive } from "@/server/services/active-groups";
@@ -99,7 +103,8 @@ export interface CheckRun {
     wakeUp(): boolean;
 }
 
-interface MonitorType {
+/** A type that is not rewritten yet. */
+interface LegacyType {
     readonly allowCustomStatus: boolean;
     /** The signal aborts when the monitor is stopped. */
     check(
@@ -116,7 +121,7 @@ interface CheckServer extends DomainServer, AlertServer {
     readonly config: Pick<AppConfigValues, "demoMode" | "logResponseBodyMonitorID">;
     readonly dataPaths: Pick<DataPaths, "dockerTlsDir">;
     readonly monitorTypeList: Record<string, { readonly supportsConditions: boolean } | undefined>;
-    getMonitorType(type: string): Promise<MonitorType | null | undefined>;
+    getMonitorType(type: string): Promise<LegacyType | { readonly run: PreparedCheck } | null | undefined>;
     sendMaintenanceListByUserID(userID: number): Promise<void>;
 }
 
@@ -282,6 +287,30 @@ async function checkKafkaProducer(monitor: CheckedMonitor, model: Heartbeat) {
     model.ping = dayjs().valueOf() - startTime;
 }
 
+/** Runs a registry type and puts what it found into the beat. Throws if it failed. */
+async function runType(
+    type: LegacyType | { readonly run: PreparedCheck },
+    monitor: CheckedMonitor,
+    model: Heartbeat,
+    signal: AbortSignal,
+    { server, store }: CheckContext
+) {
+    let check: Effect.Effect<CheckFindings, CheckFailed>;
+    if ("run" in type) {
+        check = type.run(monitor);
+    } else {
+        // An old class writes into a beat of its own, which starts as this one did.
+        const beat = newHeartbeat(store, monitor);
+        check = fromLegacy(type, beat, [monitor, beat, server, { store }, signal]);
+    }
+    const outcome = await server.runtime.runPromise(Effect.result(check));
+    if (Result.isFailure(outcome)) {
+        Object.assign(model, outcome.failure.findings);
+        throw outcome.failure.cause;
+    }
+    Object.assign(model, outcome.success);
+}
+
 /** Asks the target. Throws if it is down. */
 async function checkTarget(monitor: CheckedMonitor, model: Heartbeat, signal: AbortSignal, context: CheckContext) {
     const { server, store } = context;
@@ -311,13 +340,7 @@ async function checkTarget(monitor: CheckedMonitor, model: Heartbeat, signal: Ab
         if (!monitorType) {
             throw new CheckError("Unknown Monitor Type");
         }
-        await monitorType.check(monitor, model, server, { store }, signal);
-
-        if (!monitorType.allowCustomStatus && model.status !== UP) {
-            throw new CheckError(
-                "The monitor implementation is incorrect, non-UP error must throw error inside check()"
-            );
-        }
+        await runType(monitorType, monitor, model, signal, context);
 
         model.ping ??= dayjs().valueOf() - startTime;
     } else if (monitor.type === "kafka-producer") {

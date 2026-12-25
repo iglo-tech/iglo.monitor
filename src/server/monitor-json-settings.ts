@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { CheckError } from "@/server/connection-error";
-import { normalizeRowForStore } from "@/server/sqlite-model-hydration";
-import type { ModelRow } from "@/server/sqlite-model-hydration";
+import type { SavedValue } from "@/server/monitor-record";
 
 /**
  * The settings of a monitor that are stored as JSON text. The application writes them as they should be, but a row can
@@ -10,15 +9,15 @@ import type { ModelRow } from "@/server/sqlite-model-hydration";
 
 type JsonValue = string | number | boolean | null | Array<JsonValue> | { [name: string]: JsonValue };
 
+type SettingColumn =
+    | "accepted_statuscodes_json"
+    | "conditions"
+    | "kafka_producer_brokers"
+    | "kafka_producer_sasl_options"
+    | "rabbitmq_nodes";
+
 /** The columns of a monitor with JSON text. */
-interface StoredSettings {
-    id?: unknown;
-    accepted_statuscodes_json?: unknown;
-    conditions?: unknown;
-    kafkaProducerBrokers?: unknown;
-    kafkaProducerSaslOptions?: unknown;
-    rabbitmqNodes?: unknown;
-}
+type StoredSettings = { readonly [Column in SettingColumn]?: SavedValue };
 
 const isRecord = (value: unknown): value is { [name: string]: JsonValue } =>
     typeof value === "object" && value !== null && !Array.isArray(value);
@@ -41,9 +40,7 @@ export type JsonSettingName =
 
 interface Setting {
     name: JsonSettingName;
-    /** Its name in a loaded monitor. */
-    property: Exclude<keyof StoredSettings, "id">;
-    column: string;
+    column: SettingColumn;
     label: string;
     isValid: (value: unknown) => value is JsonValue;
     /** What clients read if the value has another shape. */
@@ -57,7 +54,6 @@ interface Setting {
 const settings: ReadonlyArray<Setting> = [
     {
         name: "accepted_statuscodes",
-        property: "accepted_statuscodes_json",
         column: "accepted_statuscodes_json",
         label: "accepted status codes",
         isValid: isTextList,
@@ -66,7 +62,6 @@ const settings: ReadonlyArray<Setting> = [
     },
     {
         name: "conditions",
-        property: "conditions",
         column: "conditions",
         label: "conditions",
         isValid: isConditionList,
@@ -75,7 +70,6 @@ const settings: ReadonlyArray<Setting> = [
     },
     {
         name: "kafkaProducerBrokers",
-        property: "kafkaProducerBrokers",
         column: "kafka_producer_brokers",
         label: "Kafka brokers",
         isValid: isTextList,
@@ -85,7 +79,6 @@ const settings: ReadonlyArray<Setting> = [
     },
     {
         name: "kafkaProducerSaslOptions",
-        property: "kafkaProducerSaslOptions",
         column: "kafka_producer_sasl_options",
         label: "Kafka SASL options",
         isValid: isRecord,
@@ -94,7 +87,6 @@ const settings: ReadonlyArray<Setting> = [
     },
     {
         name: "rabbitmqNodes",
-        property: "rabbitmqNodes",
         column: "rabbitmq_nodes",
         label: "RabbitMQ nodes",
         isValid: isTextList,
@@ -127,7 +119,7 @@ function read(stored: unknown, { isValid, empty }: Setting) {
 }
 
 const unreadable = (monitor: StoredSettings) =>
-    settings.filter((setting) => read(monitor[setting.property], setting) === undefined);
+    settings.filter((setting) => read(monitor[setting.column], setting) === undefined);
 
 /** What clients get. An unreadable setting is `null`, and `unreadableSettings` names it. */
 export function describeJsonSettings(monitor: StoredSettings) {
@@ -135,7 +127,7 @@ export function describeJsonSettings(monitor: StoredSettings) {
     return {
         value: (name: JsonSettingName) => {
             const setting = settings.find((candidate) => candidate.name === name);
-            return (setting && read(monitor[setting.property], setting)) ?? null;
+            return (setting && read(monitor[setting.column], setting)) ?? null;
         },
         // Left out of the message to clients if every setting can be read.
         unreadableSettings: names.length > 0 ? names : undefined,
@@ -165,20 +157,19 @@ function findProblem(stored: unknown, { isValid, shape, entries = shape, empty }
 }
 
 /**
- * Checks a monitor before it is saved, by what the store will write, whichever names the client used. An edit that
+ * Checks a monitor before it is saved. An edit that
  * leaves out a setting keeps it, also if it is unreadable. `previous` is the stored monitor, or null for a new one.
  */
-export function checkJsonSettings(monitor: ModelRow, sent: SentSettings, previous: StoredSettings | null) {
-    const row = normalizeRowForStore("monitor", monitor);
+export function checkJsonSettings(monitor: StoredSettings, sent: SentSettings, previous: StoredSettings | null) {
     for (const setting of settings.filter(({ name }) => previous === null || sent[name] !== undefined)) {
-        const { name, property, column, label } = setting;
-        const before = previous ? read(previous[property], setting) : undefined;
+        const { name, column, label } = setting;
+        const before = previous ? read(previous[column], setting) : undefined;
         if (previous && before === undefined && (sent[name] ?? null) === null) {
             throw new Error(`The stored ${label} cannot be read. Edit the monitor and set them again.`);
         }
         // A readable value stays allowed as it is, also if new ones must not look like that.
-        const isKept = before !== undefined && isDeepStrictEqual(read(row[column], setting), before);
-        const problem = row[column] === undefined || isKept ? null : findProblem(row[column], setting);
+        const isKept = before !== undefined && isDeepStrictEqual(read(monitor[column], setting), before);
+        const problem = monitor[column] === undefined || isKept ? null : findProblem(monitor[column], setting);
         if (problem !== null) {
             throw new Error(problem);
         }

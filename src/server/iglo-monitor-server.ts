@@ -35,6 +35,7 @@ class IgloMonitorServer {
     /** Goes up when login is turned on. */
     automaticLoginChanges = 0;
 
+    config: AppConfigValues;
     httpServer = undefined;
     bunHttpServer = undefined;
     io = undefined;

@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createECDH, randomBytes } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { ContractServer } from "./harness";
 import type { Client } from "./harness";
 import { OutboundStub } from "./outbound-stub";
@@ -117,5 +119,56 @@ describe("a proxy with a login", () => {
         expect(countErrors(server)).toBe(4);
         const login = Buffer.from(`${user}:${password}`).toString("base64");
         expect([user, password, login].filter((part) => server.output().includes(part))).toEqual([]);
+    });
+});
+
+// Apprise takes the proxies from its environment, and never the one for notifications.
+describe("Apprise with proxies that have a login", () => {
+    const logins = {
+        HTTP_PROXY: ["upperUser1", "upperPassword2"],
+        http_proxy: ["lowerUser3", "lowerPassword4"],
+        https_proxy: ["secureUser5", "securePassword6"],
+        ALL_PROXY: ["otherUser7", "otherPassword8"],
+    };
+    const parts = Object.entries(logins).flatMap(([name, [user = "", password = ""]]) => [
+        [`the user name of ${name}`, user],
+        [`the password of ${name}`, password],
+        [`the header of ${name}`, Buffer.from(`${user}:${password}`).toString("base64")],
+    ]);
+    let server: ContractServer;
+    let client: Client;
+
+    beforeAll(async () => {
+        const { host } = new URL(notificationProxy.proxyUrl);
+        const env = Object.fromEntries(
+            Object.entries(logins).map(([name, [user, password]]) => [name, `http://${user}:${password}@${host}`])
+        );
+        ({ server, client } = await ContractServer.startWithAdmin({
+            env: { ...env, NOTIFICATION_PROXY: notificationProxy.proxyUrl },
+            programs: { apprise: 'cat "$HOME/answer"; exit 1' },
+        }));
+    });
+
+    afterAll(() => server?.dispose());
+
+    const answerWith = (text: string) => {
+        fs.writeFileSync(path.join(server.dataDir, "answer"), `ERROR: denied: ${text}\n`);
+        return client.request("testNotification", {
+            name: "Contract",
+            type: "apprise",
+            appriseURL: "json://target.test",
+        });
+    };
+
+    test.each(parts)("does not show %s", async (_name, text) => {
+        expect(await answerWith(text)).toEqual({ ok: false, msg: "Apprise failed with exit code 1" });
+        expect(server.output()).not.toContain(text);
+    });
+
+    test("shows another answer", async () => {
+        expect(await answerWith("no route")).toEqual({
+            ok: false,
+            msg: "Apprise failed with exit code 1: ERROR: denied: no route",
+        });
     });
 });

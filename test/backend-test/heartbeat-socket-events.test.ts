@@ -51,6 +51,17 @@ test("the chart refuses a monitor or period of the wrong kind before it reads an
     expect(await client.request("getMonitorChartData", "1", "24")).toMatchObject({ ok: true });
 });
 
+test("the chart and the clearing of events refuse the monitor of another account", async () => {
+    const { heartbeats, realtime } = handlers;
+    chartSocketHandler(client.socket, heartbeats.runtime);
+    clearSocketHandler(client.socket, heartbeats.runtime, realtime, { suspend: async () => async () => {} });
+    await heartbeats.record(3, { msg: "theirs", important: true });
+    const refused = { ok: false, msg: "You do not own this monitor." };
+    expect(await client.request("getMonitorChartData", 3, 24)).toEqual(refused);
+    expect(await client.request("clearEvents", 3)).toEqual(refused);
+    expect(await heartbeats.latest(3)).toMatchObject({ msg: "theirs", important: 1 });
+});
+
 const lists = ({ received }: Client) => received.filter((message) => message.includes('"heartbeatList"'));
 
 const whileListsAreRead: Array<[string, (reading: Client) => Promise<object>, boolean]> = [

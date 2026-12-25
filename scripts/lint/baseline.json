@@ -203,7 +203,6 @@
         "files": [
             "src/server/bun-http-server.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/model/monitor.ts",
             "src/server/monitor-types/gamedig.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts"
         ]
@@ -379,7 +378,6 @@
             "src/server/bun-http-server.ts",
             "src/server/bun-response.ts",
             "src/server/check-version.ts",
-            "src/server/client.ts",
             "src/server/docker.ts",
             "src/server/encoding.ts",
             "src/server/hash.ts",
@@ -517,7 +515,6 @@
             "src/server/bun-http-server.ts",
             "src/server/bun-response.ts",
             "src/server/check-version.ts",
-            "src/server/client.ts",
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/model/monitor.ts",
@@ -562,7 +559,6 @@
             "test/backend-test/http-client.test.ts",
             "test/backend-test/maintenance.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
-            "test/backend-test/monitor-numeric-validation.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
             "test/backend-test/monitor-response.test.ts",
             "test/backend-test/monitor-runtime-loading.test.ts",
@@ -613,7 +609,6 @@
             "src/server/bun-http-server.ts",
             "src/server/bun-response.ts",
             "src/server/check-version.ts",
-            "src/server/client.ts",
             "src/server/docker.ts",
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
@@ -684,7 +679,6 @@
             "src/server/bun-response.ts",
             "src/server/bun-websocket-server.ts",
             "src/server/check-version.ts",
-            "src/server/client.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/json-query.ts",
             "src/server/jwt.ts",
@@ -719,7 +713,6 @@
             "test/backend-test/http-client.test.ts",
             "test/backend-test/maintenance.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
-            "test/backend-test/monitor-numeric-validation.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
             "test/backend-test/monitor-runtime-loading.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
@@ -750,7 +743,6 @@
             "scripts/build/generate-embedded-assets.ts",
             "scripts/build/release.test.ts",
             "src/server/monitor-http.ts",
-            "src/server/socket-handlers/monitor-socket-handler.ts",
             "src/server/sqlite-store.ts",
             "test/backend-test/public-feature-removal.test.ts",
             "test/backend-test/schema-upgrade-paths.test.ts",
@@ -791,7 +783,6 @@
             "src/server/iglo-monitor-server.ts",
             "src/server/jobs/incremental-vacuum.ts",
             "src/server/json-query.ts",
-            "src/server/model/monitor.ts",
             "src/server/monitor-http.ts",
             "src/server/monitor-types/gamedig.ts",
             "src/server/monitor-types/globalping.ts",
@@ -865,7 +856,6 @@
             "src/components/notifications/notification-form-schemas.ts",
             "src/constants.ts",
             "src/pages/EditMaintenance.vue",
-            "src/server/model/monitor.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/monitor-types/tcp.ts",
             "src/server/proxy-validation.ts",
@@ -879,7 +869,6 @@
             "test/backend-test/docker/snmp.test.ts",
             "test/backend-test/globalping.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
-            "test/backend-test/monitor-numeric-validation.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
             "test/backend-test/monitors/gamedig.test.ts",
             "test/backend-test/monitors/steam.test.ts",
@@ -963,7 +952,6 @@
             "src/server/time-object.ts",
             "src/util-frontend.ts",
             "src/util/time.ts",
-            "test/backend-test/monitor-numeric-validation.test.ts",
             "test/backend-test/user-resources-injection.test.ts"
         ]
     },
@@ -996,7 +984,6 @@
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/socket-handlers/auth-socket-handler.ts",
             "src/server/tls-cert.ts",
             "test/backend-test/runtime-registry-callsite.test.ts"
         ]
