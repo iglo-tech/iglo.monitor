@@ -767,6 +767,41 @@ describe("GlobalpingMonitorType", () => {
             ]);
         });
 
+        test("does not save the result of a check that was given up", async () => {
+            const monitorType = createMonitorType();
+            const mockClient = createGlobalpingClientMock();
+            const createResponse = createMockResponse({
+                id: "2g8T7V3OwXG3JV6Y10011zF2v",
+            });
+            const measurement = createDnsMeasurement();
+            const awaitResponse = createMockResponse(measurement);
+
+            mockClient.createMeasurement.mockImplementation(() => createMockResponse(createResponse));
+            mockClient.awaitMeasurement.mockImplementation(() => awaitResponse);
+
+            const storeMock = createStoreMock();
+            storeMock.exec.mockImplementation(() => Promise.resolve());
+
+            const monitor = {
+                id: "1",
+                hostname: "example.com",
+                location: "us-east-1",
+                dns_resolve_type: "A",
+                port: 53,
+                protocol: "udp",
+            };
+
+            const heartbeat = {
+                status: PENDING,
+                msg: "",
+                ping: null,
+            };
+
+            await monitorType.dns(mockClient, monitor, heartbeat, false, storeMock, {}, undefined, AbortSignal.abort());
+
+            expect(storeMock.exec.mock.calls).toEqual([]);
+        });
+
         test("should handle failed dns with status failed", async () => {
             const monitorType = createMonitorType();
             const mockClient = createGlobalpingClientMock();

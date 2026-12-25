@@ -138,3 +138,22 @@ test.concurrent("a pause does not wait for the second connection of a certificat
         expectNoResult(server);
     });
 });
+
+test.concurrent("a pause does not wait for a certificate notice that gets no answer", async () => {
+    using target = Bun.serve({ hostname: "127.0.0.1", port: 0, tls: stubCertificate, fetch: () => new Response("ok") });
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        const limits = { tlsExpiryNotifyDays: [1_000_000] };
+        expect(await client.request("setSettings", limits, "")).toMatchObject({ ok: true });
+        let notices = 0;
+        server.outbound.respond = () => {
+            notices++;
+            return new Promise<Response>(() => {});
+        };
+        const url = `https://127.0.0.1:${target.port}/`;
+        const { id } = await add(client, { type: "http", url, ignoreTls: false, expiryNotification: true });
+        await until(() => notices > 0, "the certificate notice");
+
+        expect(record(await within(5, () => client.request("pauseMonitor", id))).ok).toBe(true);
+    });
+});
