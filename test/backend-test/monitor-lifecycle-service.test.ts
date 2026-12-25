@@ -32,6 +32,7 @@ let logged: Array<string>;
 let slowStops: Map<number, Deferred.Deferred<void>>;
 let failingLoads: Set<number>;
 let failingStops: Set<number>;
+let failingStarts: Set<number>;
 let isShuttingDown: () => boolean;
 
 beforeEach(async () => {
@@ -54,6 +55,7 @@ beforeEach(async () => {
     slowStops = new Map();
     failingLoads = new Set();
     failingStops = new Set();
+    failingStarts = new Set();
 });
 
 afterEach(async () => {
@@ -107,6 +109,9 @@ const runner = {
     loadActive: () => load("active = 1"),
     async start(monitor: LoadedMonitor, options: StartOptions) {
         calls.push(`start ${monitor.id}`);
+        if (failingStarts.has(monitor.id)) {
+            throw new Error("not started");
+        }
         delays.push(options.firstDelay);
         monitor.isStop = false;
         ({ isShuttingDown } = options);
@@ -439,11 +444,30 @@ test("a suspended server starts the same monitors again, but no paused one", () 
             const before = yield* lifecycle.loaded;
             expect(before.map(({ active }) => active)).toEqual([1, 0]);
             calls = [];
-            const resume = yield* lifecycle.suspend;
+            const resume = yield* lifecycle.suspend();
             expect(calls).toEqual(["stop 1"]);
             yield* resume;
             expect(calls).toEqual(["stop 1", "start 1"]);
             expect(yield* lifecycle.loaded).toEqual(before);
+        })
+    ));
+
+test("only the selected monitors are suspended, without waiting for a change of another one", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* add(2, { owner: stranger });
+            yield* lifecycle.start(user, 1);
+            yield* lifecycle.start(stranger, 2);
+            const release = yield* slowStop(2);
+            const pausing = yield* fork(lifecycle.pause(stranger, 2));
+            yield* settle;
+            calls = [];
+            const resume = yield* lifecycle.suspend((monitor) => monitor.user_id === user);
+            yield* resume;
+            expect(calls).toEqual(["stop 1", "start 1"]);
+            yield* release;
+            yield* Fiber.join(pausing);
         })
     ));
 
@@ -454,7 +478,7 @@ test("a suspended server starts no monitor again that was replaced or removed me
                 yield* add(id);
                 yield* lifecycle.start(user, id);
             }
-            const resume = yield* lifecycle.suspend;
+            const resume = yield* lifecycle.suspend();
             yield* lifecycle.start(user, 1);
             yield* lifecycle.remove(user, 2);
             calls = [];
@@ -471,7 +495,7 @@ test("a monitor that a waiting change starts is suspended as well", () =>
             const changing = yield* fork(
                 lifecycle.change(user, 1, ({ restart }) => Effect.andThen(Deferred.await(saved), restart))
             );
-            const suspending = yield* fork(lifecycle.suspend);
+            const suspending = yield* fork(lifecycle.suspend());
             yield* settle;
             expect(calls).toEqual([]);
             yield* Deferred.succeed(saved, undefined);
@@ -492,8 +516,38 @@ test("a server that cannot be suspended starts again what it has stopped", () =>
             }
             failingStops.add(2);
             calls = [];
-            expect(Exit.isFailure(yield* Effect.exit(lifecycle.suspend))).toBe(true);
+            expect(Exit.isFailure(yield* Effect.exit(lifecycle.suspend()))).toBe(true);
             expect([...calls].sort()).toEqual(["start 1", "start 2", "stop 1", "stop 2"]);
+        })
+    ));
+
+test("a suspended server starts the other monitors again after one that fails", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            for (const id of [1, 2, 3]) {
+                yield* add(id);
+                yield* lifecycle.start(user, id);
+            }
+            const resume = yield* lifecycle.suspend();
+            failingStarts.add(1);
+            calls = [];
+            const exit = yield* Effect.exit(resume);
+            expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toEqual(new Error("not started"));
+            expect([...calls].sort()).toEqual(["start 1", "start 2", "start 3"]);
+        })
+    ));
+
+test("a suspension that fails reports the stop, not a restart", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            for (const id of [1, 2]) {
+                yield* add(id);
+                yield* lifecycle.start(user, id);
+            }
+            failingStops.add(2);
+            failingStarts.add(1);
+            const exit = yield* Effect.exit(lifecycle.suspend());
+            expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toEqual(new Error("not stopped"));
         })
     ));
 
@@ -573,7 +627,9 @@ test("a monitor that wakes up while the database is replaced or suspended is sto
                 const release = yield* slowStop(2);
                 calls = [];
                 yield* lifecycle.refresh([2]);
-                const stopping = yield* fork(method === "unload" ? lifecycle.unload : Effect.asVoid(lifecycle.suspend));
+                const stopping = yield* fork(
+                    method === "unload" ? lifecycle.unload : Effect.asVoid(lifecycle.suspend())
+                );
                 yield* settle;
                 yield* release;
                 yield* Fiber.join(stopping);

@@ -3,7 +3,6 @@ import * as Schema from "effect/Schema";
 import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { sendHeartbeatList } from "@/server/client";
 import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
-import { clearWithStoppedMonitors } from "@/server/monitor-clear";
 import { MonitorID, SentID } from "@/server/monitor-id";
 import { logModule } from "@/server/services/logging";
 import type { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
@@ -11,7 +10,7 @@ import type { LoadedMonitor } from "@/server/services/monitor-runner";
 import { legacyRequest, NoArguments, onRequest } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
 
-type ClearableMonitors = Pick<MonitorLifecycleClient, "loaded" | "start" | "stopNow">;
+type ClearableMonitors = Pick<MonitorLifecycleClient, "suspend">;
 
 export function clearSocketHandler(
     socket: Parameters<typeof onRequest>[1],
@@ -20,18 +19,19 @@ export function clearSocketHandler(
     io: BunRealtimeAdapter,
     monitors: ClearableMonitors
 ): void {
-    const clearStopped = Effect.fnUntraced(function* (
+    /** The monitors go on afterwards, also if the clearing fails. Its failure counts before that of a restart. */
+    const clearSuspended = Effect.fnUntraced(function* (
         userID: number,
         isAffected: (monitor: LoadedMonitor) => boolean,
         clear: () => Promise<void>
     ) {
-        const loaded = yield* legacyRequest(() => monitors.loaded());
-        const affected = loaded.filter((monitor) => monitor.user_id === userID && isAffected(monitor));
-        yield* clearWithStoppedMonitors(affected, {
-            stop: (monitor) => legacyRequest(() => monitors.stopNow(monitor)),
-            clear: legacyRequest(clear),
-            restart: ({ id }) => legacyRequest(() => monitors.start(userID, id)),
-        });
+        const resume = yield* legacyRequest(() =>
+            monitors.suspend((monitor) => monitor.user_id === userID && isAffected(monitor))
+        );
+        const cleared = yield* Effect.exit(legacyRequest(clear));
+        const resumed = yield* Effect.exit(legacyRequest(resume));
+        yield* cleared;
+        yield* resumed;
     });
 
     onRequest(
@@ -55,7 +55,7 @@ export function clearSocketHandler(
         Effect.fnUntraced(
             function* (userID, [monitorID]) {
                 yield* Effect.logInfo(`Clear Heartbeats Monitor: ${monitorID} User ID: ${userID}`);
-                yield* clearStopped(
+                yield* clearSuspended(
                     userID,
                     ({ id }) => id === monitorID,
                     () => heartbeatData.clearMonitor(userID, monitorID)
@@ -74,7 +74,7 @@ export function clearSocketHandler(
         Effect.fnUntraced(
             function* (userID) {
                 yield* Effect.logInfo(`Clear Statistics User ID: ${userID}`);
-                yield* clearStopped(
+                yield* clearSuspended(
                     userID,
                     () => true,
                     () => heartbeatData.clearAll(userID)

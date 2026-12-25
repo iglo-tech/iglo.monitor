@@ -78,14 +78,12 @@ export class MonitorLifecycle extends Context.Service<
         refresh(monitorIDs: ReadonlyArray<number>): Effect.Effect<void, SqliteError>;
         /** Starts the active monitors one after the other. A client may change them meanwhile. */
         readonly startAll: Effect.Effect<void, MonitorRunError>;
-        /** Stops a monitor outside its turn. Only for clearing, until that takes its turn too (#112). */
-        stopNow(monitor: LoadedMonitor): Effect.Effect<void>;
         /** From now on no monitor and no check starts. */
         readonly beginShutdown: Effect.Effect<void>;
         /** Stops the monitors one after the other, by ID, also after one of them could not be stopped. */
         readonly stopAll: Effect.Effect<void>;
-        /** Stops the monitors that run, and returns the effect that starts the same ones again. */
-        readonly suspend: Effect.Effect<Effect.Effect<void>>;
+        /** Stops the monitors that run, or only the selected ones. Returns the effect that starts the same ones again. */
+        suspend(isSelected?: (monitor: LoadedMonitor) => boolean): Effect.Effect<Effect.Effect<void>>;
         /** Stops and forgets every monitor, because the database is about to be replaced. */
         readonly unload: Effect.Effect<void>;
         /** Loads the active monitors of the new database and starts them at once. */
@@ -290,22 +288,32 @@ export class MonitorLifecycle extends Context.Service<
                     Effect.annotateLogs(logModule("monitor"))
                 );
 
-            /** Runs `work` in the turn of each monitor that is loaded by then. A change that waits may load another one. */
-            const forEachLoaded = (work: (monitor: LoadedMonitor) => Effect.Effect<void>) =>
-                Effect.suspend(() =>
-                    Effect.forEach(
-                        new Set([...monitors.keys(), ...lastChanges.keys()]),
+            /**
+             * Runs `work` in the turn of each selected monitor that is loaded by then. A change that waits may load another
+             * one. It does not wait for the turns of the others.
+             */
+            const forEachLoaded = (
+                work: (monitor: LoadedMonitor) => Effect.Effect<void>,
+                isSelected: (monitor: LoadedMonitor) => boolean = () => true
+            ) =>
+                Effect.suspend(() => {
+                    const mayMatch = (monitorID: number) => {
+                        const monitor = monitors.get(monitorID);
+                        return monitor === undefined || isSelected(monitor);
+                    };
+                    return Effect.forEach(
+                        [...new Set([...monitors.keys(), ...lastChanges.keys()])].filter(mayMatch),
                         (monitorID) =>
                             inTurn(
                                 monitorID,
                                 Effect.suspend(() => {
                                     const monitor = monitors.get(monitorID);
-                                    return monitor ? work(monitor) : Effect.void;
+                                    return monitor && isSelected(monitor) ? work(monitor) : Effect.void;
                                 })
                             ),
                         { concurrency: "unbounded", discard: true }
-                    )
-                );
+                    );
+                });
 
             /** Starts these monitors in their turns, unless a change has replaced or removed them. */
             const startAgain = (loaded: Iterable<LoadedMonitor>, concurrency: "unbounded" | 1) =>
@@ -349,7 +357,6 @@ export class MonitorLifecycle extends Context.Service<
                         { discard: true }
                     )
                 ),
-                stopNow: (monitor) => runner.stop(monitor),
                 beginShutdown: Effect.sync(() => {
                     isShuttingDown = true;
                 }),
@@ -357,22 +364,23 @@ export class MonitorLifecycle extends Context.Service<
                 stopAll: Effect.suspend(() =>
                     Effect.forEach(byID(), (monitor) => Effect.exit(runner.stop(monitor)))
                 ).pipe(Effect.flatMap(Exit.asVoidAll)),
-                suspend: Effect.suspend(() => {
-                    const stopped = new Set<LoadedMonitor>();
-                    const stopRunning = forEachLoaded((monitor) => {
-                        if (monitor.isStop !== false) {
-                            return Effect.void;
-                        }
-                        stopped.add(monitor);
-                        return runner.stop(monitor);
-                    });
-                    const resume = Effect.suspend(() => startAgain(stopped, "unbounded"));
-                    // Without a result nobody else could start them again.
-                    return Effect.as(
-                        Effect.onError(stopRunning, () => Effect.ignore(resume)),
-                        resume
-                    );
-                }),
+                suspend: (isSelected) =>
+                    Effect.suspend(() => {
+                        const stopped = new Set<LoadedMonitor>();
+                        const stopRunning = forEachLoaded((monitor) => {
+                            if (monitor.isStop !== false) {
+                                return Effect.void;
+                            }
+                            stopped.add(monitor);
+                            return runner.stop(monitor);
+                        }, isSelected);
+                        const resume = Effect.suspend(() => startAgain(stopped, "unbounded"));
+                        // Without a result nobody else could start them again.
+                        return Effect.as(
+                            Effect.onError(stopRunning, () => Effect.ignore(resume)),
+                            resume
+                        );
+                    }),
                 // Forgotten in the same turn, so that nothing wakes it up afterwards.
                 unload: forEachLoaded((monitor) =>
                     Effect.andThen(
@@ -444,10 +452,6 @@ export class MonitorLifecycleClient {
         return this.#run(({ startAll }) => startAll);
     }
 
-    stopNow(monitor: LoadedMonitor) {
-        return this.#run((lifecycle) => lifecycle.stopNow(monitor));
-    }
-
     beginShutdown() {
         return this.#run(({ beginShutdown }) => beginShutdown);
     }
@@ -457,8 +461,10 @@ export class MonitorLifecycleClient {
     }
 
     /** Resolves to the function that starts the same monitors again. */
-    suspend() {
-        return this.#run(({ suspend }) => Effect.map(suspend, (resume) => () => this.#runtime.runPromise(resume)));
+    suspend(isSelected?: (monitor: LoadedMonitor) => boolean) {
+        return this.#run((lifecycle) =>
+            Effect.map(lifecycle.suspend(isSelected), (resume) => () => this.#runtime.runPromise(resume))
+        );
     }
 
     unload() {
