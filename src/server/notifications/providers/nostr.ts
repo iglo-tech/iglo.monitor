@@ -93,7 +93,10 @@ export default defineProvider(
             )
         ).pipe(Effect.catch(() => failWith("Failed to create a gift-wrapped event for a recipient")));
 
-        const relays = settings.relays.split("\n");
+        const relays = settings.relays.split("\n").filter((address) => address.trim() !== "");
+        if (relays.length === 0) {
+            return yield* failWith("The address of a relay is not valid");
+        }
         // At the same time, so that a relay that hangs does not delay the others.
         const results = yield* Effect.forEach(
             relays,

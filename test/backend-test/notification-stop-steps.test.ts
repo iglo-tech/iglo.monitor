@@ -329,7 +329,7 @@ describe("Nostr", () => {
         await relay.givenUp;
     });
 
-    test.each(["wss://", "wss://relay test", ""])("refuses the relay address %p", async (address) => {
+    test.each(["wss://", "wss://relay test", "", " \n"])("refuses the relay address %p", async (address) => {
         const { send } = makeNotifications();
         expect(await send("nostr", configOf([{ address }]))).toBe("Error: The address of a relay is not valid");
     });
@@ -350,6 +350,17 @@ describe("Nostr", () => {
             relay.answers[index](true);
         }
         expect(await result).toBe("1/3 relays connected.");
+    });
+
+    test("does not count a blank line as a relay", async () => {
+        const relay = makeRelay();
+        const { send } = makeNotifications();
+        const result = send("nostr", configOf([relay, { address: "" }, { address: " " }]));
+        for (const index of [0, 1]) {
+            await untilMessages(relay, index + 1);
+            relay.answers[index](true);
+        }
+        expect(await result).toBe("1/1 relays connected.");
     });
 
     test("does not wait for a relay that hangs before it uses the others", async () => {
