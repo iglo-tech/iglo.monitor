@@ -150,6 +150,7 @@
 </template>
 
 <script lang="ts">
+import type { Reply } from "@/util/requests";
 import { request } from "@/util/requests";
 import { createModalPreservingFocus } from "@/util/modal-focus";
 
@@ -166,6 +167,8 @@ export default {
             model: null,
             modalShowing: false,
             processing: false,
+            /** Counts how often the dialog was opened, so that a late reply leaves the entry after it alone. */
+            opening: 0,
             id: null,
             proxy: {
                 protocol: null,
@@ -190,6 +193,23 @@ export default {
     },
     methods: {
         /**
+         * Unlocks the form after a reply, and closes it if the request succeeded.
+         * Does nothing if the dialog was opened again since.
+         * @param {number} opening The opening that sent the request
+         * @param {Reply} res Reply to the request
+         * @returns {void}
+         */
+        finish(opening: number, res: Reply) {
+            if (opening !== this.opening) {
+                return;
+            }
+            this.processing = false;
+            if (res.ok) {
+                this.hideModal();
+            }
+        },
+
+        /**
          * Show dialog to confirm deletion
          * @returns {void}
          */
@@ -204,6 +224,8 @@ export default {
          * @returns {void}
          */
         show(proxyID) {
+            this.opening++;
+            this.processing = false;
             if (proxyID) {
                 this.id = proxyID;
 
@@ -237,6 +259,8 @@ export default {
          * @returns {void}
          */
         showClone(proxyID) {
+            this.opening++;
+            this.processing = false;
             if (proxyID) {
                 for (let proxy of this.appStore.proxyList) {
                     if (proxy.id === proxyID) {
@@ -268,18 +292,15 @@ export default {
          * @returns {void}
          */
         submit() {
+            const { id, opening } = this;
             this.processing = true;
-            request("addProxy", [this.proxy, this.id], this.id ? "repeat" : "add").then((res) => {
+            request("addProxy", [this.proxy, id], id ? "repeat" : "add").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
+                this.finish(opening, res);
 
-                if (res.ok) {
-                    this.hideModal();
-
-                    // Emit added event, doesn't emit edit.
-                    if (!this.id) {
-                        this.$emit("added", res.id);
-                    }
+                // Emit added event, doesn't emit edit.
+                if (res.ok && !id) {
+                    this.$emit("added", res.id);
                 }
             });
         },
@@ -289,14 +310,11 @@ export default {
          * @returns {void}
          */
         deleteProxy() {
+            const { id, opening } = this;
             this.processing = true;
-            request("deleteProxy", [this.id], "repeat").then((res) => {
+            request("deleteProxy", [id], "repeat").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
-
-                if (res.ok) {
-                    this.hideModal();
-                }
+                this.finish(opening, res);
             });
         },
 

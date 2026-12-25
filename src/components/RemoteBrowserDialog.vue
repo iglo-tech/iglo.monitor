@@ -86,6 +86,8 @@ export default {
         return {
             modal: null,
             processing: false,
+            /** Counts how often the dialog was opened, so that a late reply leaves the entry after it alone. */
+            opening: 0,
             id: null,
             remoteBrowser: {
                 name: "",
@@ -99,6 +101,31 @@ export default {
         this.modal = createModalPreservingFocus(this.$refs.modal);
     },
     methods: {
+        /**
+         * Unlocks the form, unless the dialog was opened again since the request.
+         * @param {number} opening The opening that sent the request
+         * @returns {boolean} Whether the dialog still shows what was sent
+         */
+        unlock(opening) {
+            const isCurrent = opening === this.opening;
+            if (isCurrent) {
+                this.processing = false;
+            }
+            return isCurrent;
+        },
+
+        /**
+         * Unlocks the form after a reply, and closes it if the request succeeded.
+         * @param {number} opening The opening that sent the request
+         * @param {import("@/util/requests").Reply} res Reply to the request
+         * @returns {void}
+         */
+        finish(opening, res) {
+            if (this.unlock(opening) && res.ok) {
+                this.modal.hide();
+            }
+        },
+
         /**
          * Confirm deletion of docker host
          * @returns {void}
@@ -114,6 +141,8 @@ export default {
          * @returns {void}
          */
         show(remoteBrowserID) {
+            this.opening++;
+            this.processing = false;
             if (remoteBrowserID) {
                 let found = false;
 
@@ -146,18 +175,15 @@ export default {
          * @returns {void}
          */
         submit() {
+            const { id, opening } = this;
             this.processing = true;
-            request("addRemoteBrowser", [this.remoteBrowser, this.id], this.id ? "repeat" : "add").then((res) => {
+            request("addRemoteBrowser", [this.remoteBrowser, id], id ? "repeat" : "add").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
+                this.finish(opening, res);
 
-                if (res.ok) {
-                    this.modal.hide();
-
-                    // Emit added event, doesn't emit edit.
-                    if (!this.id) {
-                        this.$emit("added", res.id);
-                    }
+                // Emit added event, doesn't emit edit.
+                if (res.ok && !id) {
+                    this.$emit("added", res.id);
                 }
             });
         },
@@ -167,10 +193,11 @@ export default {
          * @returns {void}
          */
         test() {
+            const { opening } = this;
             this.processing = true;
             request("testRemoteBrowser", [this.remoteBrowser], "repeat").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
+                this.unlock(opening);
             });
         },
 
@@ -179,14 +206,11 @@ export default {
          * @returns {void}
          */
         deleteDockerHost() {
+            const { id, opening } = this;
             this.processing = true;
-            request("deleteRemoteBrowser", [this.id], "repeat").then((res) => {
+            request("deleteRemoteBrowser", [id], "repeat").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
-
-                if (res.ok) {
-                    this.modal.hide();
-                }
+                this.finish(opening, res);
             });
         },
     },

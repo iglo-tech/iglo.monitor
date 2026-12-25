@@ -233,6 +233,8 @@ export default {
             newTags: [],
             /** @type {Tag[]} */
             deleteTags: [],
+            /** Whether the last save lost its connection, so that one of the changes may be stored already. */
+            isRetry: false,
             /** @type {string[]} Names of the chosen tags that were deleted before the save */
             goneTags: [],
             /**
@@ -511,6 +513,7 @@ export default {
             this.processing = true;
             const lost = await this.sendChanges(monitorId);
             this.processing = false;
+            this.isRetry = lost !== null;
             if (lost) {
                 this.appStore.toastRes(lost);
                 return false;
@@ -519,10 +522,16 @@ export default {
             return true;
         },
         /**
+         * @this {{ isRetry: boolean, newTags: Array<Tag>, deleteTags: Array<Tag>, appStore: { monitorList: Record<number, { tags?: Array<Tag> }>, toastRes: (res: object) => void, toastError: (msg?: string) => void } }}
          * @param {number} monitorId ID of monitor this change affects
          * @returns {Promise<import("@/util/requests").Reply | null>} What to tell the user if the connection was lost
          */
         async sendChanges(monitorId) {
+            // The save of the monitor, which comes first, has brought its current tags.
+            const isOnMonitor = (/** @type {number | undefined} */ id, /** @type {string} */ value) =>
+                (this.appStore.monitorList[monitorId]?.tags ?? []).some(
+                    (tag) => tag.tag_id === id && tag.value === value
+                );
             for (const newTag of this.newTags) {
                 let tagId = newTag.id;
                 if (tagId == null) {
@@ -544,8 +553,13 @@ export default {
                     });
                 }
 
+                if (this.isRetry && isOnMonitor(tagId, newTag.value)) {
+                    this.newTags = this.newTags.filter((tag) => tag !== newTag);
+                    continue;
+                }
+
                 // Assign tag to monitor
-                const assigned = await request("addMonitorTag", [tagId, monitorId, newTag.value], "add");
+                const assigned = await request("addMonitorTag", [tagId, monitorId, newTag.value], "repeat");
                 if (assigned.lost) {
                     return assigned;
                 }
@@ -558,6 +572,10 @@ export default {
 
             for (const deleteTag of this.deleteTags) {
                 const { tag_id: tagId, monitor_id: tagMonitorId, value } = deleteTag;
+                if (this.isRetry && !isOnMonitor(tagId, value)) {
+                    this.deleteTags = this.deleteTags.filter((tag) => tag !== deleteTag);
+                    continue;
+                }
                 const deleted = await request("deleteMonitorTag", [tagId, tagMonitorId, value], "repeat");
                 if (deleted.lost) {
                     return deleted;

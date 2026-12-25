@@ -2116,6 +2116,8 @@ export default {
                 mongodb: "mongodb://username:password@host:port/database",
             },
             draftGroupName: null,
+            /** The new monitor, if it is stored but some of its tags are not. The next save changes it. */
+            savedMonitorID: /** @type {number | null} */ (null),
             /** What a Globalping HTTP monitor looks for in the response, or undefined for every other monitor. */
             responseCheck: /** @type {"keyword" | "json-query" | null | undefined} */ (undefined),
             // Names of settings that the server could not read, until the user replaces them.
@@ -2940,6 +2942,7 @@ message HealthCheckResponse {
             }
 
             this.draftGroupName = null;
+            this.savedMonitorID = null;
             this.remoteBrowsersEnabled = false;
             this.goneSelections = {};
             this.processing = false;
@@ -3300,25 +3303,31 @@ message HealthCheckResponse {
             const monitorToSave = withoutDeletedNotifications({ ...JSON.parse(checkedMonitor), parent }, appStore);
 
             if (this.isAdd || this.isClone) {
-                this.$root.add(monitorToSave, async (res) => {
+                const { savedMonitorID } = this;
+                const res = await (savedMonitorID === null
+                    ? request("add", [monitorToSave], "add")
+                    : request("editMonitor", [{ ...monitorToSave, id: savedMonitorID }], "repeat"));
+                if (generation !== this.requestGeneration) {
+                    this.$root.toastRes(res);
+                    return;
+                }
+
+                if (res.ok) {
+                    this.savedMonitorID = res.monitorID;
+                    const isComplete = await this.$refs.tagsManager.submit(res.monitorID);
                     if (generation !== this.requestGeneration) {
-                        this.$root.toastRes(res);
                         return;
                     }
-
-                    if (res.ok) {
-                        await this.$refs.tagsManager.submit(res.monitorID);
-                        if (generation !== this.requestGeneration) {
-                            return;
-                        }
-                        this.processing = false;
-                        this.$router.push("/dashboard/" + res.monitorID);
-                    } else {
-                        this.processing = false;
+                    this.processing = false;
+                    if (!isComplete) {
+                        return;
                     }
+                    this.$router.push("/dashboard/" + res.monitorID);
+                } else {
+                    this.processing = false;
+                }
 
-                    this.$root.toastRes(res);
-                });
+                this.$root.toastRes(res);
             } else {
                 const tagsManager = this.$refs.tagsManager;
                 const monitorID = this.monitor.id;

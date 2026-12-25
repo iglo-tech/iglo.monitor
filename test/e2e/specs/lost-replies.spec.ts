@@ -16,15 +16,21 @@ const checkList = "The connection was lost. The entry may already be saved. Chec
 interface NextLoss {
     event?: string | undefined;
     lost?: "request" | "reply";
+    /** The request whose reply waits for its release. */
+    held?: string | undefined;
 }
 
 /** Closes the connection instead of the next request with this event, or instead of its reply. */
 async function interceptConnection(page: Page) {
     const next: NextLoss = {};
     const sent: Array<string> = [];
+    let release: (() => void) | undefined;
+    let losesList = false;
     await page.routeWebSocket(/./, (socket) => {
         const server = socket.connectToServer();
         let lostID: string | undefined;
+        let heldID: string | undefined;
+        let withholdsList = losesList;
         const closeBoth = () => {
             void socket.close();
             void server.close();
@@ -39,14 +45,26 @@ async function interceptConnection(page: Page) {
                 }
                 lostID = id;
             }
+            if (event === next.held) {
+                next.held = undefined;
+                heldID = id;
+            }
+            if (event === "getMonitorList") {
+                withholdsList = false;
+            }
             sent.push(event);
             server.send(data);
         });
         server.onMessage((data) => {
-            const { type, id } = JSON.parse(String(data));
+            const { type, id, event } = JSON.parse(String(data));
             if (type === "reply" && id !== undefined && id === lostID) {
                 closeBoth();
-            } else {
+            } else if (type === "reply" && id !== undefined && id === heldID) {
+                release = () => socket.send(data);
+            } else if (
+                !(event === "monitorList" && withholdsList) &&
+                !(event === "updateMonitorIntoList" && losesList && lostID !== undefined)
+            ) {
                 socket.send(data);
             }
         });
@@ -55,6 +73,19 @@ async function interceptConnection(page: Page) {
         sent,
         lose: (lost: "request" | "reply", event: string) => {
             Object.assign(next, { event, lost });
+        },
+        /** Keeps the next reply to this event. The result passes it on, once the server has sent it. */
+        hold: (event: string) => {
+            next.held = event;
+            release = undefined;
+            return async () => {
+                await expect.poll(() => release).toBeDefined();
+                release?.();
+            };
+        },
+        /** Loses the update of the monitor list too, and keeps the list of the next connection until the page asks for it. */
+        withholdList: () => {
+            losesList = true;
         },
     };
 }
@@ -135,9 +166,9 @@ test.describe("after a login", () => {
         await expect(names(page, "before")).toHaveCount(1);
         await expect(name).toHaveValue("after");
 
-        connection.lose("request", "addMonitorTag");
+        connection.lose("reply", "addMonitorTag");
         await save.click();
-        await expectLost(page, checkList);
+        await expect(toast(page, tryAgain)).toHaveCount(2);
         await expect(save).toBeEnabled();
         await reconnect(page);
         await expect(names(page, "after")).toHaveCount(1);
@@ -148,7 +179,67 @@ test.describe("after a login", () => {
         await expect(page.getByTestId("monitor-list").getByText("late tag")).toHaveCount(1);
         await expect(formTags(page)).toHaveText(["late tag"]);
         expect(connection.sent.filter((event) => event === "addTag")).toHaveLength(1);
+        expect(connection.sent.filter((event) => event === "addMonitorTag")).toHaveLength(1);
     });
+
+    test("a removed tag whose reply was lost is not removed again", async ({ page }) => {
+        await page.goto("./add");
+        await page.getByTestId("monitor-type-select").selectOption("manual");
+        await page.getByTestId("friendly-name-input").fill("untagged");
+        await addTag(page, "old tag");
+        await page.getByTestId("save-button").click();
+        await page.waitForURL("/dashboard/*");
+        await openFromDetails(page, "Edit");
+        await expect(formTags(page)).toHaveText(["old tag"]);
+        await formTags(page).locator(".btn-remove").click();
+
+        connection.lose("reply", "deleteMonitorTag");
+        await page.getByTestId("save-button").click();
+        await expectLost(page, tryAgain);
+        await reconnect(page);
+        await page.getByTestId("save-button").click();
+        await expect(toast(page, "Saved.")).toHaveCount(1);
+        await expect(formTags(page)).toHaveCount(0);
+        expect(connection.sent.filter((event) => event === "deleteMonitorTag")).toHaveLength(1);
+    });
+
+    for (const lost of ["request", "reply"] as const) {
+        test(`a new monitor stays in the form until its tags are stored, after a lost ${lost}`, async ({ page }) => {
+            await createManualMonitor(page, "original");
+            const path = lost === "request" ? "./add" : page.url().replace("dashboard", "clone");
+            await page.goto(path);
+            const name = page.getByTestId("friendly-name-input");
+            const save = page.getByTestId("save-button");
+            if (lost === "request") {
+                await page.getByTestId("monitor-type-select").selectOption("manual");
+            } else {
+                await expect(name).toHaveValue(/original/);
+            }
+            await name.fill("tagged later");
+            await addTag(page, "first tag");
+            await addTag(page, "second tag");
+
+            connection.lose(lost, "addMonitorTag");
+            await save.click();
+            await expectLost(page, tryAgain);
+            await expect(save).toBeEnabled();
+            await expect(toast(page, "Added")).toHaveCount(0);
+            expect(new URL(page.url()).pathname).toMatch(/^\/(add|clone\/\d+)$/);
+            await reconnect(page);
+            await expect(formTags(page)).toHaveText(["first tag", "second tag"]);
+
+            await name.fill("renamed");
+            await save.click();
+            await page.waitForURL("/dashboard/*");
+            const list = page.getByTestId("monitor-list");
+            await expect(list.getByText("first tag")).toHaveCount(1);
+            await expect(list.getByText("second tag")).toHaveCount(1);
+            await expect(names(page, "renamed")).toHaveCount(1);
+            await expect(names(page, "tagged later")).toHaveCount(0);
+            // The original, which was added on the page before, and this one.
+            expect(connection.sent.filter((event) => event === "add")).toHaveLength(2);
+        });
+    }
 
     test("a new maintenance stays in the form", async ({ page }) => {
         await createManualMonitor(page, "target");
@@ -196,6 +287,79 @@ test.describe("after a login", () => {
         await expect(page.locator(".dockerHost-list li", { hasText: "Local" })).toHaveCount(1);
     });
 
+    test("a late reply leaves the next Docker host alone", async ({ page }) => {
+        await page.goto("./settings/docker-hosts");
+        const add = page.getByRole("button", { name: "Set Up Docker Host" });
+        const dialog = page.locator(".modal.show");
+        const name = dialog.locator("#docker-name");
+        const save = dialog.getByRole("button", { name: "Save" });
+        const entries = page.locator(".dockerHost-list li");
+        await add.click();
+        await name.fill("slow");
+        const release = connection.hold("addDockerHost");
+        await save.click();
+        await expect(save).toBeDisabled();
+        await dialog.getByRole("button", { name: "Close" }).click();
+        await expect(dialog).toHaveCount(0);
+
+        await add.click();
+        await name.fill("next");
+        await expect(save).toBeEnabled();
+        await release();
+        await expect(toast(page, "Saved")).toHaveCount(1);
+        // A dialog that closes would be gone by then.
+        await page.waitForTimeout(500);
+        await expect(name).toHaveValue("next");
+        await save.click();
+        await expect(dialog).toHaveCount(0);
+        await expect(entries).toHaveCount(2);
+        await expect(entries.filter({ hasText: "slow" })).toHaveCount(1);
+        await expect(entries.filter({ hasText: "next" })).toHaveCount(1);
+    });
+
+    test("a late reply leaves the next tag alone", async ({ page }) => {
+        await createManualMonitor(page, "target");
+        await page.goto("./settings/tags");
+        const add = page.getByRole("button", { name: "Add New Tag" });
+        const dialog = page.locator(".modal.show");
+        const name = dialog.locator("#tag-name");
+        const save = dialog.getByRole("button", { name: "Save" });
+        const rows = page.locator(".tags-list-row");
+        await add.click();
+        await name.fill("other");
+        await dialog.locator("#tag-color-hex").fill("#112233");
+        await save.click();
+        await expect(dialog).toHaveCount(0);
+        await expect(rows).toHaveText([/other/]);
+
+        await add.click();
+        await name.fill("slow");
+        await dialog.locator("#tag-color-hex").fill("#445566");
+        await dialog.locator(".multiselect").last().click();
+        await dialog.getByRole("option", { name: "target" }).click();
+        const release = connection.hold("addTag");
+        await save.click();
+        await expect(save).toBeDisabled();
+        await dialog.getByRole("button", { name: "Close" }).click();
+        await expect(dialog).toHaveCount(0);
+
+        await rows.filter({ hasText: "other" }).click();
+        await expect(name).toHaveValue("other");
+        await name.fill("other renamed");
+        await expect(save).toBeEnabled();
+        await release();
+        await expect(rows.filter({ hasText: "slow" })).toContainText("1 Monitor");
+        await expect.poll(() => connection.sent.filter((event) => event === "editTag").length).toBe(2);
+        await page.waitForTimeout(500);
+        await expect(name).toHaveValue("other renamed");
+        await expect(dialog).toContainText("0 Monitors");
+        await save.click();
+        await expect(dialog).toHaveCount(0);
+        await expect(rows).toHaveCount(2);
+        await expect(rows.filter({ hasText: "other renamed" })).toContainText("0 Monitors");
+        await expect(rows.filter({ hasText: "slow" })).toContainText("1 Monitor");
+    });
+
     test("a tag is put on a monitor only once if the reply was lost", async ({ page }) => {
         await createManualMonitor(page, "tagged");
         await page.goto("./settings/tags");
@@ -207,6 +371,7 @@ test.describe("after a login", () => {
         await dialog.locator(".multiselect").last().click();
         await dialog.getByRole("option", { name: "tagged" }).click();
         connection.lose("reply", "addMonitorTag");
+        connection.withholdList();
         await save.click();
         await expectLost(page, tryAgain);
         await expect(save).toBeEnabled();
@@ -236,6 +401,25 @@ test.describe("after a login", () => {
         await reconnect(page);
         await dialog.getByRole("button", { name: "Close" }).click();
         await expect(page.getByText("lost key", { exact: true })).toHaveCount(1);
+    });
+
+    test("the API key dialog stays open until the reply with the key", async ({ page }) => {
+        await page.goto("./settings/api-keys");
+        await page.getByRole("button", { name: "Add API Key" }).click();
+        const dialog = page.locator(".modal.show");
+        const name = dialog.locator("#name");
+        await name.fill("slow key");
+        await dialog.getByLabel("Don't expire").check();
+        const release = connection.hold("addAPIKey");
+        await dialog.getByRole("button", { name: "Generate" }).click();
+        await expect(dialog.getByRole("button", { name: "Close" })).toBeDisabled();
+        await name.press("Escape");
+        await page.waitForTimeout(500);
+        await expect(name).toHaveValue("slow key");
+        await release();
+        await expect(dialog).toContainText("Key Added");
+        await page.keyboard.press("Escape");
+        await expect(dialog).toHaveCount(0);
     });
 
     test("the 2FA dialog can be used again", async ({ page }) => {

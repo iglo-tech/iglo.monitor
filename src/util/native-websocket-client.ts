@@ -43,7 +43,7 @@ class NativeWebSocketClient {
         this.handlers.set(event, handlers.add(handler));
     }
 
-    /** Sends an event, or keeps it until there is a connection. The callback is never called if the reply is lost. */
+    /** Sends an event, or keeps it until there is a connection. The callback is dropped if the reply is lost. */
     emit(event: string, ...args: Array<unknown>) {
         const callback = args.at(-1);
         if (!isListener(callback)) {
@@ -104,6 +104,13 @@ class NativeWebSocketClient {
                 return;
             }
             this.dispatch("disconnect");
+            // An event that was sent gets no reply any more. One that still waits for a connection does.
+            const queued = new Set(this.queue.map(({ id }) => id));
+            for (const id of this.callbacks.keys()) {
+                if (!queued.has(id)) {
+                    this.callbacks.delete(id);
+                }
+            }
             const unanswered = Array.from(this.requests.values());
             this.requests.clear();
             unanswered.forEach((end) => end({ lost: "unanswered" }));

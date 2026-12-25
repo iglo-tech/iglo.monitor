@@ -86,5 +86,7 @@ test("every open request ends when the connection is lost, and is not sent again
     expect(await client.request("again", [])).toEqual({ reply: { ok: true, args: [] } });
     expect(received.map(({ event }) => event)).toEqual(["kept", "first", "second", "queued", "again"]);
     expect(kept).toEqual([{ ok: true, args: [] }]);
+    // The event that was sent before the loss does not wait for a reply any more.
+    expect(client).toHaveProperty("callbacks.size", 0);
     expect(connections).toHaveLength(2);
 });

@@ -238,10 +238,6 @@ export const useAppStore = defineStore("app", {
 
         login(username, password, token, callback) {
             void request("login", [{ username, password, token }], "repeat").then((res) => {
-                if (res.tokenRequired) {
-                    callback(res);
-                }
-
                 if (res.ok) {
                     this.storage().token = res.token;
                     this.socket.token = res.token;

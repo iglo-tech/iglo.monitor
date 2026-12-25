@@ -13,7 +13,7 @@ src/components/Confirm.vue	4
 src/components/CopyableInput.vue	8
 src/components/CountUp.vue	3
 src/components/CreateGroupDialog.vue	5
-src/components/DockerHostDialog.vue	14
+src/components/DockerHostDialog.vue	13
 src/components/EditMonitorCondition.vue	7
 src/components/EditMonitorConditionGroup.vue	2
 src/components/EditMonitorConditions.vue	9
@@ -24,14 +24,14 @@ src/components/MonitorList.vue	55
 src/components/MonitorListFilter.vue	20
 src/components/MonitorListFilterDropdown.vue	1
 src/components/MonitorListItem.vue	13
-src/components/NotificationDialog.vue	30
+src/components/NotificationDialog.vue	29
 src/components/PingChart.vue	50
 src/components/ProxyDialog.vue	21
-src/components/RemoteBrowserDialog.vue	14
+src/components/RemoteBrowserDialog.vue	13
 src/components/ScreenshotDialog.vue	3
 src/components/Tag.vue	10
-src/components/TagEditDialog.vue	48
-src/components/TagsManager.vue	107
+src/components/TagEditDialog.vue	42
+src/components/TagsManager.vue	96
 src/components/TemplatedField.vue	2
 src/components/TemplatedInput.vue	1
 src/components/TemplatedTextarea.vue	1

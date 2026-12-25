@@ -180,6 +180,8 @@ export default {
         return {
             modal: null,
             processing: false,
+            /** Counts how often the dialog was opened, so that a late reply leaves the entry after it alone. */
+            opening: 0,
             selectedColor: {
                 name: null,
                 color: null,
@@ -191,7 +193,9 @@ export default {
                 // Do not set default value here, please scroll to show()
             },
             monitors: [],
+            /** @type {number[]} */
             removingMonitor: [],
+            /** @type {number[]} */
             addingMonitor: [],
             selectedAddMonitor: null,
             nameInvalid: false,
@@ -309,6 +313,8 @@ export default {
          * @returns {void}
          */
         show(tag) {
+            this.opening++;
+            this.processing = false;
             if (tag) {
                 this.selectedColor = this.colorOptions.find((x) => x.color === tag.color) ?? {
                     name: this.$t("Custom"),
@@ -334,40 +340,73 @@ export default {
             if (!this.validate()) {
                 return;
             }
+            const { opening } = this;
             this.processing = true;
-            const isStored = await this.sendChanges();
-            this.processing = false;
+            const isStored = await this.sendChanges(opening);
             if (isStored) {
                 this.updated();
+            }
+            this.finish(opening, isStored);
+        },
+
+        /**
+         * Unlocks the form after a reply. Does nothing if the dialog was opened again since.
+         * @param {number} opening The opening that sent the request
+         * @param {boolean} isStored Whether the dialog can close
+         * @returns {void}
+         */
+        finish(opening, isStored) {
+            if (opening !== this.opening) {
+                return;
+            }
+            this.processing = false;
+            if (isStored) {
                 this.modal.hide();
             }
         },
 
         /**
          * Stops at a lost connection. Other refusals do not stop the rest.
+         * @param {number} opening The opening whose changes are sent, also if the dialog shows another tag meanwhile
          * @returns {Promise<boolean>} Whether everything is stored
          */
-        async sendChanges() {
-            if (this.tag.id == null) {
-                const res = await request("addTag", [this.tag], "add");
+        async sendChanges(opening) {
+            const addingMonitor = [...this.addingMonitor];
+            const removingMonitor = [...this.removingMonitor];
+            /** @type {{ id: number | null, name: string, color: string }} */
+            const tag = { ...this.tag };
+            if (tag.id == null) {
+                const res = await request("addTag", [tag], "add");
                 if (!res.ok) {
                     this.appStore.toastRes(res);
                     return false;
                 }
-                this.tag.id = res.tag.id;
+                tag.id = res.tag.id;
+                if (opening === this.opening) {
+                    this.tag.id = tag.id;
+                }
                 this.updated();
+            }
+
+            // After a lost connection the list can be older than an earlier try.
+            if (!this.appStore.monitorListReceived && addingMonitor.length + removingMonitor.length > 0) {
+                const res = await request("getMonitorList", [], "repeat");
+                if (!res.ok) {
+                    this.appStore.toastRes(res);
+                    return false;
+                }
             }
 
             // The current lists, because they may have changed since the dialog opened.
             const usesOf = (monitorId) =>
-                (this.appStore.monitorList[monitorId]?.tags ?? []).filter((tag) => tag.tag_id === this.tag.id);
+                (this.appStore.monitorList[monitorId]?.tags ?? []).filter((use) => use.tag_id === tag.id);
             // A monitor can have the tag already if only the reply to an earlier try was lost.
-            const adding = this.addingMonitor.filter((id) => usesOf(id).length === 0);
-            const changes = adding.map((id) => ["addMonitorTag", [this.tag.id, id, ""]]);
-            for (const id of this.removingMonitor) {
+            const adding = addingMonitor.filter((id) => usesOf(id).length === 0);
+            const changes = adding.map((id) => ["addMonitorTag", [tag.id, id, ""]]);
+            for (const id of removingMonitor) {
                 // One request removes every copy of the tag with the same value.
-                for (const value of new Set(usesOf(id).map((tag) => tag.value))) {
-                    changes.push(["deleteMonitorTag", [this.tag.id, id, value]]);
+                for (const value of new Set(usesOf(id).map((use) => use.value))) {
+                    changes.push(["deleteMonitorTag", [tag.id, id, value]]);
                 }
             }
 
@@ -383,7 +422,7 @@ export default {
                 }
             }
 
-            const res = await request("editTag", [this.tag], "repeat");
+            const res = await request("editTag", [tag], "repeat");
             this.appStore.toastRes(res);
             return res.ok && isStored;
         },
@@ -393,17 +432,15 @@ export default {
          * @returns {Promise<void>}
          */
         async deleteTag() {
+            const { opening } = this;
             this.processing = true;
             const res = await request("deleteTag", [this.tag.id], "repeat");
             this.appStore.toastRes(res);
-            this.processing = false;
             // Also after a refusal, because the tag may be gone.
             if (!res.lost) {
                 this.updated();
             }
-            if (res.ok) {
-                this.modal.hide();
-            }
+            this.finish(opening, res.ok);
         },
 
         /**

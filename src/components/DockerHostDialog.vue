@@ -85,6 +85,7 @@
 </template>
 
 <script lang="ts">
+import type { Reply } from "@/util/requests";
 import { request } from "@/util/requests";
 import { createModalPreservingFocus } from "@/util/modal-focus";
 import Confirm from "@/components/Confirm.vue";
@@ -99,6 +100,8 @@ export default {
         return {
             modal: null,
             processing: false,
+            /** Counts how often the dialog was opened, so that a late reply leaves the entry after it alone. */
+            opening: 0,
             id: null,
             connectionTypes: ["socket", "tcp"],
             dockerHost: {
@@ -115,6 +118,31 @@ export default {
     },
     methods: {
         /**
+         * Unlocks the form, unless the dialog was opened again since the request.
+         * @param {number} opening The opening that sent the request
+         * @returns {boolean} Whether the dialog still shows what was sent
+         */
+        unlock(opening: number) {
+            const isCurrent = opening === this.opening;
+            if (isCurrent) {
+                this.processing = false;
+            }
+            return isCurrent;
+        },
+
+        /**
+         * Unlocks the form after a reply, and closes it if the request succeeded.
+         * @param {number} opening The opening that sent the request
+         * @param {Reply} res Reply to the request
+         * @returns {void}
+         */
+        finish(opening: number, res: Reply) {
+            if (this.unlock(opening) && res.ok) {
+                this.modal.hide();
+            }
+        },
+
+        /**
          * Confirm deletion of docker host
          * @returns {void}
          */
@@ -129,6 +157,8 @@ export default {
          * @returns {void}
          */
         show(dockerHostID) {
+            this.opening++;
+            this.processing = false;
             if (dockerHostID) {
                 let found = false;
 
@@ -162,18 +192,15 @@ export default {
          * @returns {void}
          */
         submit() {
+            const { id, opening } = this;
             this.processing = true;
-            request("addDockerHost", [this.dockerHost, this.id], this.id ? "repeat" : "add").then((res) => {
+            request("addDockerHost", [this.dockerHost, id], id ? "repeat" : "add").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
+                this.finish(opening, res);
 
-                if (res.ok) {
-                    this.modal.hide();
-
-                    // Emit added event, doesn't emit edit.
-                    if (!this.id) {
-                        this.$emit("added", res.id);
-                    }
+                // Emit added event, doesn't emit edit.
+                if (res.ok && !id) {
+                    this.$emit("added", res.id);
                 }
             });
         },
@@ -183,10 +210,11 @@ export default {
          * @returns {void}
          */
         test() {
+            const { opening } = this;
             this.processing = true;
             request("testDockerHost", [this.dockerHost], "repeat").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
+                this.unlock(opening);
             });
         },
 
@@ -195,14 +223,14 @@ export default {
          * @returns {void}
          */
         deleteDockerHost() {
+            const { id, opening } = this;
             this.processing = true;
-            request("deleteDockerHost", [this.id], "repeat").then((res) => {
+            request("deleteDockerHost", [id], "repeat").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
+                this.finish(opening, res);
 
                 if (res.ok) {
-                    this.$emit("deleted", this.id);
-                    this.modal.hide();
+                    this.$emit("deleted", id);
                 }
             });
         },

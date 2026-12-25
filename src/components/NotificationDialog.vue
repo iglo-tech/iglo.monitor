@@ -157,6 +157,8 @@ export default {
         return {
             model: null,
             processing: false,
+            /** Counts how often the dialog was opened, so that a late reply leaves the entry after it alone. */
+            opening: 0,
             id: null,
             notificationTypes: [...notificationProviderTypes].sort((a, b) => {
                 return a.toLowerCase().localeCompare(b.toLowerCase());
@@ -224,6 +226,31 @@ export default {
     },
     methods: {
         /**
+         * Unlocks the form, unless the dialog was opened again since the request.
+         * @param {number} opening The opening that sent the request
+         * @returns {boolean} Whether the dialog still shows what was sent
+         */
+        unlock(opening) {
+            const isCurrent = opening === this.opening;
+            if (isCurrent) {
+                this.processing = false;
+            }
+            return isCurrent;
+        },
+
+        /**
+         * Unlocks the form after a reply, and closes it if the request succeeded.
+         * @param {number} opening The opening that sent the request
+         * @param {import("@/util/requests").Reply} res Reply to the request
+         * @returns {void}
+         */
+        finish(opening, res) {
+            if (this.unlock(opening) && res.ok) {
+                this.modal.hide();
+            }
+        },
+
+        /**
          * Show dialog to confirm deletion
          * @returns {void}
          */
@@ -238,6 +265,8 @@ export default {
          * @returns {void}
          */
         show(notificationID) {
+            this.opening++;
+            this.processing = false;
             this.returnFocus = document.activeElement;
 
             if (notificationID) {
@@ -287,18 +316,15 @@ export default {
          * @returns {void}
          */
         submit() {
+            const { id, opening } = this;
             this.processing = true;
-            request("addNotification", [this.notification, this.id], this.id ? "repeat" : "add").then((res) => {
+            request("addNotification", [this.notification, id], id ? "repeat" : "add").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
+                this.finish(opening, res);
 
-                if (res.ok) {
-                    this.modal.hide();
-
-                    // Emit added event, doesn't emit edit.
-                    if (!this.id) {
-                        this.$emit("added", res.id);
-                    }
+                // Emit added event, doesn't emit edit.
+                if (res.ok && !id) {
+                    this.$emit("added", res.id);
                 }
             });
         },
@@ -308,10 +334,11 @@ export default {
          * @returns {void}
          */
         test() {
+            const { opening } = this;
             this.processing = true;
             request("testNotification", [this.notification], "repeat").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
+                this.unlock(opening);
             });
         },
 
@@ -320,14 +347,11 @@ export default {
          * @returns {void}
          */
         deleteNotification() {
+            const { id, opening } = this;
             this.processing = true;
-            request("deleteNotification", [this.id], "repeat").then((res) => {
+            request("deleteNotification", [id], "repeat").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
-
-                if (res.ok) {
-                    this.modal.hide();
-                }
+                this.finish(opening, res);
             });
         },
         /**
