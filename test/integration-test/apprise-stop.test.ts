@@ -3,6 +3,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { ContractServer } from "@/../test/integration-test/contracts/harness";
 
+const isRunning = (pid: string) => {
+    try {
+        // A process that has ended but that nothing has collected yet is gone as well.
+        return !/\) Z /.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8"));
+    } catch {
+        return false;
+    }
+};
+
 test("a stop of the server ends a delivery through Apprise that does not finish", async () => {
     const { server, client } = await ContractServer.startWithAdmin({
         programs: { apprise: 'sleep 60 & echo "$$ $!" > "$HOME/pids"; wait' },
@@ -21,9 +30,13 @@ test("a stop of the server ends a delivery through Apprise that does not finish"
         const started = fs.readFileSync(pids, "utf8").trim().split(" ");
 
         // Waits for the server to end.
-        await server.restart(() => {
-            const left = started.filter((pid) => fs.existsSync(`/proc/${pid}`));
-            expect(left).toEqual([]);
+        await server.restart(async () => {
+            // A killed process is gone a moment later. The `sleep` would run for much longer.
+            const deadline = Date.now() + 10_000;
+            while (started.some(isRunning) && Date.now() < deadline) {
+                await Bun.sleep(50);
+            }
+            expect(started.filter(isRunning)).toEqual([]);
         });
     } finally {
         await server.dispose();

@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { log } from "@/server/logger";
 import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import { finalizeEvent, Relay, nip19, nip59 } from "nostr-tools";
@@ -38,29 +39,44 @@ class Nostr extends NotificationProvider {
         const relays = notification.relays.split("\n");
         let successfulRelays = 0;
         for (const relayUrl of relays) {
-            const relay = await Relay.connect(relayUrl);
-            let eventIndex = 0;
-
-            // Authenticate to the relay, if required
+            this.interruption?.throwIfAborted();
+            const relay = new Relay(relayUrl);
+            const giveUp = () => {
+                relay.close();
+                // `close` leaves a connection alone that is not open yet.
+                relay.ws?.close();
+            };
+            this.interruption?.addEventListener("abort", giveUp, { once: true });
             try {
-                await relay.publish(events[0]);
-                eventIndex = 1;
-            } catch (error) {
-                if (relay.challenge) {
-                    await relay.auth(async (evt) => {
-                        return finalizeEvent(evt, senderPrivateKey);
-                    });
-                }
-            }
+                await relay.connect();
+                this.interruption?.throwIfAborted();
+                let eventIndex = 0;
 
-            try {
-                for (let i = eventIndex; i < events.length; i++) {
-                    await relay.publish(events[i]);
+                // Authenticate to the relay, if required
+                try {
+                    await relay.publish(events[0]);
+                    eventIndex = 1;
+                } catch (error) {
+                    this.interruption?.throwIfAborted();
+                    if (relay.challenge) {
+                        await relay.auth(async (evt) => {
+                            return finalizeEvent(evt, senderPrivateKey);
+                        });
+                    }
                 }
-                successfulRelays++;
-            } catch (error) {
-                console.error(`Failed to publish event to ${URL.parse(relayUrl)?.host ?? "a relay"}`);
+
+                try {
+                    for (let i = eventIndex; i < events.length; i++) {
+                        this.interruption?.throwIfAborted();
+                        await relay.publish(events[i]);
+                    }
+                    successfulRelays++;
+                } catch (error) {
+                    this.interruption?.throwIfAborted();
+                    log.error("nostr", `Failed to publish event to ${URL.parse(relayUrl)?.host ?? "a relay"}`);
+                }
             } finally {
+                this.interruption?.removeEventListener("abort", giveUp);
                 relay.close();
             }
         }

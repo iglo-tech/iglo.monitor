@@ -413,6 +413,21 @@ test("a shutdown starts nothing more and stops the monitors by ID", () =>
         })
     ));
 
+test("a shutdown stops the monitors after one that could not be stopped, and fails", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            for (const id of [1, 2, 3]) {
+                yield* add(id);
+                yield* lifecycle.start(user, id);
+            }
+            failingStops.add(1);
+            calls = [];
+            const error = yield* Effect.flip(lifecycle.stopAll);
+            expect(error.message).toBe("not stopped");
+            expect(calls).toEqual(["stop 1", "stop 2", "stop 3"]);
+        })
+    ));
+
 test("a suspended server starts the same monitors again, but no paused one", () =>
     run(
         Effect.fnUntraced(function* (lifecycle) {

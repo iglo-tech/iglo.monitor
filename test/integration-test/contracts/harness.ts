@@ -399,10 +399,10 @@ export class ContractServer {
     }
 
     /** Stops the server the way an operator does, so that it flushes its state, and starts it again. */
-    async restart(between?: () => void) {
+    async restart(between?: () => void | Promise<void>) {
         this.#process?.kill("SIGTERM");
         await this.#process?.exited;
-        between?.();
+        await between?.();
         await this.boot();
     }
 

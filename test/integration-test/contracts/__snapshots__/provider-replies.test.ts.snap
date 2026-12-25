@@ -138,31 +138,31 @@ exports[`the reply to a test message AliyunSMS/minimal 1`] = `
 exports[`the reply to a test message Bark 1`] = `
 {
   "accepted": {
-    "msg": "Bark notification succeed: Accepted",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty body": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty list": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty object": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty text": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "created": {
-    "msg": "Bark notification succeed: Created",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "delivered": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "no answer": {
@@ -170,7 +170,7 @@ exports[`the reply to a test message Bark 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "Bark notification succeed: No Content",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "refused": {
@@ -183,31 +183,31 @@ exports[`the reply to a test message Bark 1`] = `
 exports[`the reply to a test message Bark/v2-minimal 1`] = `
 {
   "accepted": {
-    "msg": "Bark notification succeed: Accepted",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty body": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty list": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty object": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty text": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "created": {
-    "msg": "Bark notification succeed: Created",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "delivered": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "no answer": {
@@ -215,7 +215,7 @@ exports[`the reply to a test message Bark/v2-minimal 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "Bark notification succeed: No Content",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "refused": {
@@ -228,31 +228,31 @@ exports[`the reply to a test message Bark/v2-minimal 1`] = `
 exports[`the reply to a test message Bark/v1 1`] = `
 {
   "accepted": {
-    "msg": "Bark notification succeed: Accepted",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty body": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty list": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty object": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty text": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "created": {
-    "msg": "Bark notification succeed: Created",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "delivered": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "no answer": {
@@ -260,7 +260,7 @@ exports[`the reply to a test message Bark/v1 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "Bark notification succeed: No Content",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "refused": {
@@ -273,31 +273,31 @@ exports[`the reply to a test message Bark/v1 1`] = `
 exports[`the reply to a test message Bark/minimal 1`] = `
 {
   "accepted": {
-    "msg": "Bark notification succeed: Accepted",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty body": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty list": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty object": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty text": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "created": {
-    "msg": "Bark notification succeed: Created",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "delivered": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "no answer": {
@@ -305,7 +305,7 @@ exports[`the reply to a test message Bark/minimal 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "Bark notification succeed: No Content",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "refused": {
@@ -318,31 +318,31 @@ exports[`the reply to a test message Bark/minimal 1`] = `
 exports[`the reply to a test message Bark/no-version 1`] = `
 {
   "accepted": {
-    "msg": "Bark notification succeed: Accepted",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty body": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty list": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty object": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty text": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "created": {
-    "msg": "Bark notification succeed: Created",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "delivered": {
-    "msg": "Bark notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "no answer": {
@@ -350,7 +350,7 @@ exports[`the reply to a test message Bark/no-version 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "Bark notification succeed: No Content",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "refused": {
@@ -858,31 +858,31 @@ exports[`the reply to a test message Feishu 1`] = `
 exports[`the reply to a test message FlashDuty 1`] = `
 {
   "accepted": {
-    "msg": "FlashDuty notification succeed: Accepted",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty body": {
-    "msg": "FlashDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty list": {
-    "msg": "FlashDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty object": {
-    "msg": "FlashDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty text": {
-    "msg": "FlashDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "created": {
-    "msg": "FlashDuty notification succeed: Created",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "delivered": {
-    "msg": "FlashDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "no answer": {
@@ -890,7 +890,7 @@ exports[`the reply to a test message FlashDuty 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "FlashDuty notification succeed: No Content",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "refused": {
@@ -903,31 +903,31 @@ exports[`the reply to a test message FlashDuty 1`] = `
 exports[`the reply to a test message FlashDuty/address 1`] = `
 {
   "accepted": {
-    "msg": "FlashDuty notification succeed: Accepted",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty body": {
-    "msg": "FlashDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty list": {
-    "msg": "FlashDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty object": {
-    "msg": "FlashDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty text": {
-    "msg": "FlashDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "created": {
-    "msg": "FlashDuty notification succeed: Created",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "delivered": {
-    "msg": "FlashDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "no answer": {
@@ -935,7 +935,7 @@ exports[`the reply to a test message FlashDuty/address 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "FlashDuty notification succeed: No Content",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "refused": {
@@ -2298,31 +2298,31 @@ exports[`the reply to a test message Opsgenie/minimal 1`] = `
 exports[`the reply to a test message PagerDuty 1`] = `
 {
   "accepted": {
-    "msg": "PagerDuty notification succeed: Accepted",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty body": {
-    "msg": "PagerDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty list": {
-    "msg": "PagerDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty object": {
-    "msg": "PagerDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty text": {
-    "msg": "PagerDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "created": {
-    "msg": "PagerDuty notification succeed: Created",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "delivered": {
-    "msg": "PagerDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "no answer": {
@@ -2330,7 +2330,7 @@ exports[`the reply to a test message PagerDuty 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "PagerDuty notification succeed: No Content",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "refused": {
@@ -2343,31 +2343,31 @@ exports[`the reply to a test message PagerDuty 1`] = `
 exports[`the reply to a test message PagerDuty/minimal 1`] = `
 {
   "accepted": {
-    "msg": "PagerDuty notification succeed: Accepted",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty body": {
-    "msg": "PagerDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty list": {
-    "msg": "PagerDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty object": {
-    "msg": "PagerDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty text": {
-    "msg": "PagerDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "created": {
-    "msg": "PagerDuty notification succeed: Created",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "delivered": {
-    "msg": "PagerDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "no answer": {
@@ -2375,7 +2375,7 @@ exports[`the reply to a test message PagerDuty/minimal 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "PagerDuty notification succeed: No Content",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "refused": {
@@ -2388,31 +2388,31 @@ exports[`the reply to a test message PagerDuty/minimal 1`] = `
 exports[`the reply to a test message PagerDuty/unresolved 1`] = `
 {
   "accepted": {
-    "msg": "PagerDuty notification succeed: Accepted",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty body": {
-    "msg": "PagerDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty list": {
-    "msg": "PagerDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty object": {
-    "msg": "PagerDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty text": {
-    "msg": "PagerDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "created": {
-    "msg": "PagerDuty notification succeed: Created",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "delivered": {
-    "msg": "PagerDuty notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "no answer": {
@@ -2420,7 +2420,7 @@ exports[`the reply to a test message PagerDuty/unresolved 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "PagerDuty notification succeed: No Content",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "refused": {
@@ -2433,31 +2433,31 @@ exports[`the reply to a test message PagerDuty/unresolved 1`] = `
 exports[`the reply to a test message PagerTree 1`] = `
 {
   "accepted": {
-    "msg": "PagerTree notification succeed: Accepted",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty body": {
-    "msg": "PagerTree notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty list": {
-    "msg": "PagerTree notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty object": {
-    "msg": "PagerTree notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty text": {
-    "msg": "PagerTree notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "created": {
-    "msg": "PagerTree notification succeed: Created",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "delivered": {
-    "msg": "PagerTree notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "no answer": {
@@ -2465,7 +2465,7 @@ exports[`the reply to a test message PagerTree 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "PagerTree notification succeed: No Content",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "refused": {
@@ -2478,31 +2478,31 @@ exports[`the reply to a test message PagerTree 1`] = `
 exports[`the reply to a test message PagerTree/minimal 1`] = `
 {
   "accepted": {
-    "msg": "PagerTree notification succeed: Accepted",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty body": {
-    "msg": "PagerTree notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty list": {
-    "msg": "PagerTree notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty object": {
-    "msg": "PagerTree notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty text": {
-    "msg": "PagerTree notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "created": {
-    "msg": "PagerTree notification succeed: Created",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "delivered": {
-    "msg": "PagerTree notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "no answer": {
@@ -2510,7 +2510,7 @@ exports[`the reply to a test message PagerTree/minimal 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "PagerTree notification succeed: No Content",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "refused": {
@@ -4278,31 +4278,31 @@ exports[`the reply to a test message SMSPlanet/lines 1`] = `
 exports[`the reply to a test message Splunk 1`] = `
 {
   "accepted": {
-    "msg": "Splunk notification succeed: Accepted",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty body": {
-    "msg": "Splunk notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty list": {
-    "msg": "Splunk notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty object": {
-    "msg": "Splunk notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty text": {
-    "msg": "Splunk notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "created": {
-    "msg": "Splunk notification succeed: Created",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "delivered": {
-    "msg": "Splunk notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "no answer": {
@@ -4310,7 +4310,7 @@ exports[`the reply to a test message Splunk 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "Splunk notification succeed: No Content",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "refused": {
@@ -4323,31 +4323,31 @@ exports[`the reply to a test message Splunk 1`] = `
 exports[`the reply to a test message Splunk/minimal 1`] = `
 {
   "accepted": {
-    "msg": "Splunk notification succeed: Accepted",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty body": {
-    "msg": "Splunk notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty list": {
-    "msg": "Splunk notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty object": {
-    "msg": "Splunk notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty text": {
-    "msg": "Splunk notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "created": {
-    "msg": "Splunk notification succeed: Created",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "delivered": {
-    "msg": "Splunk notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "no answer": {
@@ -4355,7 +4355,7 @@ exports[`the reply to a test message Splunk/minimal 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "Splunk notification succeed: No Content",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "refused": {
@@ -4368,31 +4368,31 @@ exports[`the reply to a test message Splunk/minimal 1`] = `
 exports[`the reply to a test message Splunk/unresolved 1`] = `
 {
   "accepted": {
-    "msg": "Splunk notification succeed: Accepted",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty body": {
-    "msg": "Splunk notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty list": {
-    "msg": "Splunk notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty object": {
-    "msg": "Splunk notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "an empty text": {
-    "msg": "Splunk notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "created": {
-    "msg": "Splunk notification succeed: Created",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "delivered": {
-    "msg": "Splunk notification succeed: OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "no answer": {
@@ -4400,7 +4400,7 @@ exports[`the reply to a test message Splunk/unresolved 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "Splunk notification succeed: No Content",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "refused": {
@@ -6254,6 +6254,51 @@ exports[`the reply to a test message evolution 1`] = `
   },
   "refused": {
     "msg": "Request failed with status code 403 (HTTP 403 Forbidden from evolution.test): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
+exports[`the reply to a test message evolution/no-template 1`] = `
+{
+  "accepted": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty body": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty list": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty object": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty text": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "created": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "delivered": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from evolapicloud.com): refused by the service",
     "ok": false,
   },
 }
@@ -10811,5 +10856,54 @@ exports[`the reply after a failure that the provider recognizes PushByTechulus 4
 {
   "msg": "Sent Successfully.",
   "ok": true,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes Splunk/minimal 41 1`] = `
+{
+  "msg": "Splunk On-Call did not accept the message: Missing fields: message_type",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes Kook 42 1`] = `
+{
+  "msg": "Kook did not accept the message: no such bot",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes bale 43 1`] = `
+{
+  "msg": "Bale did not accept the message: no such chat",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes OneBot 44 1`] = `
+{
+  "msg": "OneBot did not send the message",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes OneBot 45 1`] = `
+{
+  "msg": "Sent Successfully.",
+  "ok": true,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes whapi 46 1`] = `
+{
+  "msg": "Whapi did not send the message",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes Bitrix24 47 1`] = `
+{
+  "msg": "Bitrix24 did not create the notification",
+  "ok": false,
 }
 `;

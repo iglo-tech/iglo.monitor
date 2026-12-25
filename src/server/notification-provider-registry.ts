@@ -2,6 +2,8 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { DeliveryError, describeDeliveryError } from "@/server/notification-error";
+import { STOPPED } from "@/server/notifications/delivery-failed";
+import type { DeliveryFailed } from "@/server/notifications/delivery-failed";
 import type { HeartbeatDetails, MonitorDetails } from "@/server/notifications/message";
 import { Notifications } from "@/server/notifications/notifications";
 import type { Provider } from "@/server/notifications/provider";
@@ -22,7 +24,11 @@ type Send = (
     // oxlint-disable-next-line quality/no-unknown-returns -- An old provider can return the reply of its service, until #117 has rewritten it.
 ) => Promise<unknown>;
 /** A provider that is not rewritten yet. */
-type LegacyProvider = new (settings: Settings, runtime?: Runtime) => { readonly name: string; readonly send: Send };
+type LegacyProvider = new (
+    settings: Settings,
+    interruption?: AbortSignal,
+    runtime?: Runtime
+) => { readonly name: string; readonly send: Send };
 type Loader = () => Promise<{ readonly default: LegacyProvider | Provider }>;
 type LoadedProvider = { readonly name: string; readonly send: Send };
 /** The part of the runtime of the server that sends a message. */
@@ -37,30 +43,30 @@ type Runtime = {
 const providerLoaders = {
     apprise: () => import("@/server/notification-providers/apprise"),
     webhook: () => import("@/server/notifications/providers/webhook"),
-    bale: () => import("@/server/notification-providers/bale"),
-    Bitrix24: () => import("@/server/notification-providers/bitrix24"),
+    bale: () => import("@/server/notifications/providers/bale"),
+    Bitrix24: () => import("@/server/notifications/providers/bitrix24"),
     discord: () => import("@/server/notification-providers/discord"),
-    max: () => import("@/server/notification-providers/max"),
+    max: () => import("@/server/notifications/providers/max"),
     fluxer: () => import("@/server/notification-providers/fluxer"),
-    GoogleChat: () => import("@/server/notification-providers/google-chat"),
+    GoogleChat: () => import("@/server/notifications/providers/google-chat"),
     gorush: () => import("@/server/notifications/providers/gorush"),
     gotify: () => import("@/server/notifications/providers/gotify"),
-    GrafanaOncall: () => import("@/server/notification-providers/grafana-oncall"),
-    HaloPSA: () => import("@/server/notification-providers/HaloPSA"),
-    HeiiOnCall: () => import("@/server/notification-providers/heii-oncall"),
-    HomeAssistant: () => import("@/server/notification-providers/home-assistant"),
-    Keep: () => import("@/server/notification-providers/keep"),
-    Kook: () => import("@/server/notification-providers/kook"),
+    GrafanaOncall: () => import("@/server/notifications/providers/grafana-oncall"),
+    HaloPSA: () => import("@/server/notifications/providers/halopsa"),
+    HeiiOnCall: () => import("@/server/notifications/providers/heii-oncall"),
+    HomeAssistant: () => import("@/server/notifications/providers/home-assistant"),
+    Keep: () => import("@/server/notifications/providers/keep"),
+    Kook: () => import("@/server/notifications/providers/kook"),
     line: () => import("@/server/notification-providers/line"),
     matrix: () => import("@/server/notification-providers/matrix"),
     mattermost: () => import("@/server/notification-providers/mattermost"),
     nextcloudtalk: () => import("@/server/notification-providers/nextcloudtalk"),
     nostr: () => import("@/server/notification-providers/nostr"),
     OneChat: () => import("@/server/notification-providers/onechat"),
-    OneBot: () => import("@/server/notification-providers/onebot"),
+    OneBot: () => import("@/server/notifications/providers/onebot"),
     pumble: () => import("@/server/notification-providers/pumble"),
     "rocket.chat": () => import("@/server/notification-providers/rocket-chat"),
-    signal: () => import("@/server/notification-providers/signal"),
+    signal: () => import("@/server/notifications/providers/signal"),
     slack: () => import("@/server/notification-providers/slack"),
     stackfield: () => import("@/server/notification-providers/stackfield"),
     teams: () => import("@/server/notification-providers/teams"),
@@ -68,13 +74,13 @@ const providerLoaders = {
     threema: () => import("@/server/notification-providers/threema"),
     ZohoCliq: () => import("@/server/notification-providers/zoho-cliq"),
     CallMeBot: () => import("@/server/notification-providers/call-me-bot"),
-    whapi: () => import("@/server/notification-providers/whapi"),
-    evolution: () => import("@/server/notification-providers/evolution"),
-    waha: () => import("@/server/notification-providers/waha"),
-    Whatsapp360messenger: () => import("@/server/notification-providers/360messenger"),
+    whapi: () => import("@/server/notifications/providers/whapi"),
+    evolution: () => import("@/server/notifications/providers/evolution"),
+    waha: () => import("@/server/notifications/providers/waha"),
+    Whatsapp360messenger: () => import("@/server/notifications/providers/360messenger"),
     Bark: () => import("@/server/notifications/providers/bark"),
     lunasea: () => import("@/server/notifications/providers/lunasea"),
-    notifery: () => import("@/server/notification-providers/notifery"),
+    notifery: () => import("@/server/notifications/providers/notifery"),
     ntfy: () => import("@/server/notifications/providers/ntfy"),
     pushbullet: () => import("@/server/notifications/providers/pushbullet"),
     PushByTechulus: () => import("@/server/notifications/providers/techulus-push"),
@@ -86,7 +92,7 @@ const providerLoaders = {
     Cellsynt: () => import("@/server/notification-providers/cellsynt"),
     gtxmessaging: () => import("@/server/notification-providers/gtx-messaging"),
     octopush: () => import("@/server/notification-providers/octopush"),
-    Onesender: () => import("@/server/notification-providers/onesender"),
+    Onesender: () => import("@/server/notifications/providers/onesender"),
     SevenIO: () => import("@/server/notification-providers/sevenio"),
     SMSEagle: () => import("@/server/notification-providers/smseagle"),
     SMSPartner: () => import("@/server/notification-providers/smspartner"),
@@ -97,22 +103,22 @@ const providerLoaders = {
     Resend: () => import("@/server/notification-providers/resend"),
     SendGrid: () => import("@/server/notification-providers/send-grid"),
     smtp: () => import("@/server/notifications/providers/smtp"),
-    alerta: () => import("@/server/notification-providers/alerta"),
-    AlertNow: () => import("@/server/notification-providers/alertnow"),
-    GoAlert: () => import("@/server/notification-providers/goalert"),
-    Opsgenie: () => import("@/server/notification-providers/opsgenie"),
-    JiraServiceManagement: () => import("@/server/notification-providers/jira-service-management"),
-    PagerDuty: () => import("@/server/notification-providers/pagerduty"),
-    PagerTree: () => import("@/server/notification-providers/pagertree"),
-    SIGNL4: () => import("@/server/notification-providers/signl4"),
-    Splunk: () => import("@/server/notification-providers/splunk"),
-    squadcast: () => import("@/server/notification-providers/squadcast"),
-    GoogleSheets: () => import("@/server/notification-providers/google-sheets"),
+    alerta: () => import("@/server/notifications/providers/alerta"),
+    AlertNow: () => import("@/server/notifications/providers/alertnow"),
+    GoAlert: () => import("@/server/notifications/providers/goalert"),
+    Opsgenie: () => import("@/server/notifications/providers/opsgenie"),
+    JiraServiceManagement: () => import("@/server/notifications/providers/jira-service-management"),
+    PagerDuty: () => import("@/server/notifications/providers/pagerduty"),
+    PagerTree: () => import("@/server/notifications/providers/pagertree"),
+    SIGNL4: () => import("@/server/notifications/providers/signl4"),
+    Splunk: () => import("@/server/notifications/providers/splunk"),
+    squadcast: () => import("@/server/notifications/providers/squadcast"),
+    GoogleSheets: () => import("@/server/notifications/providers/google-sheets"),
     AliyunSMS: () => import("@/server/notification-providers/aliyun-sms"),
     egosms: () => import("@/server/notification-providers/egosms"),
     DingDing: () => import("@/server/notification-providers/dingding"),
     Feishu: () => import("@/server/notification-providers/feishu"),
-    FlashDuty: () => import("@/server/notification-providers/flashduty"),
+    FlashDuty: () => import("@/server/notifications/providers/flashduty"),
     FreeMobile: () => import("@/server/notification-providers/freemobile"),
     PushDeer: () => import("@/server/notifications/providers/pushdeer"),
     promosms: () => import("@/server/notification-providers/promosms"),
@@ -127,8 +133,8 @@ const providerLoaders = {
     WPush: () => import("@/server/notifications/providers/wpush"),
     YZJ: () => import("@/server/notification-providers/yzj"),
     SMSPlanet: () => import("@/server/notification-providers/sms-planet"),
-    VK: () => import("@/server/notification-providers/vk"),
-    VKTeams: () => import("@/server/notification-providers/vkteams"),
+    VK: () => import("@/server/notifications/providers/vk"),
+    VKTeams: () => import("@/server/notifications/providers/vkteams"),
 } satisfies Record<string, Loader>;
 
 const OPTIONAL_NOTIFICATION_PROVIDERS = Object.keys(providerLoaders);
@@ -170,32 +176,55 @@ class NotificationProviderRegistry {
     }
 
     #adapt(name: string, provider: LegacyProvider | Provider | undefined): LoadedProvider {
-        const loaded = typeof provider === "function" ? new provider(this.settings, this.runtime) : provider;
+        const loaded = typeof provider === "function" ? new provider(this.settings, undefined, this.runtime) : provider;
         const loadedName = loaded && ("type" in loaded ? loaded.type : loaded.name);
         if (loadedName !== name || typeof loaded?.send !== "function") {
             throw new Error(`Invalid notification provider factory for "${name}": expected name "${name}" and send()`);
         }
-        return "type" in loaded ? { name, send: this.#sendWith(loaded) } : loaded;
+        if ("type" in loaded) {
+            return {
+                name,
+                send: (notification, text, monitor = null, heartbeat = null) =>
+                    this.#run((service) => service.send(loaded, notification, { text, monitor, heartbeat })),
+            };
+        }
+        if (typeof provider !== "function" || !this.runtime) {
+            return loaded;
+        }
+        return {
+            name,
+            send: (...message) =>
+                this.#run((service) =>
+                    service.deliver(
+                        name,
+                        Effect.tryPromise((interruption) =>
+                            new provider(this.settings, interruption, this.runtime).send(...message)
+                        )
+                    )
+                ),
+        };
     }
 
-    #sendWith(provider: Provider): Send {
-        return async (notification, text, monitor = null, heartbeat = null) => {
-            if (!this.runtime) {
-                throw new Error("The notification provider registry has no runtime");
-            }
-            const exit = await this.runtime.runPromiseExit(
-                Notifications.use((service) => service.send(provider, notification, { text, monitor, heartbeat })).pipe(
-                    // Its text is ready for the owner.
-                    Effect.mapError(({ message, stack }) => Object.assign(new DeliveryError(message), { stack }))
+    async #run<A>(
+        delivery: (service: Notifications["Service"]) => Effect.Effect<A, DeliveryFailed | Cause.UnknownError>
+    ) {
+        if (!this.runtime) {
+            throw new Error("The notification provider registry has no runtime");
+        }
+        const exit = await this.runtime.runPromiseExit(
+            Notifications.use(delivery).pipe(
+                Effect.mapError((error) =>
+                    error._tag === "DeliveryFailed"
+                        ? // Its text is ready for the owner.
+                          Object.assign(new DeliveryError(error.message), { stack: error.stack })
+                        : error.cause
                 )
-            );
-            if (Exit.isSuccess(exit)) {
-                return exit.value;
-            }
-            throw Cause.hasInterruptsOnly(exit.cause)
-                ? new DeliveryError("The server stopped before the message was delivered")
-                : Cause.squash(exit.cause);
-        };
+            )
+        );
+        if (Exit.isSuccess(exit)) {
+            return exit.value;
+        }
+        throw Cause.hasInterruptsOnly(exit.cause) ? new DeliveryError(STOPPED) : Cause.squash(exit.cause);
     }
 
     getLoadedProviders() {

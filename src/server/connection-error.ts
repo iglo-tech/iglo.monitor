@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { parse as parseOptions } from "@tediousjs/connection-string";
 import { HttpClientError } from "@/server/http-client";
 import { PrivateText } from "@/server/private-text";
@@ -60,7 +61,7 @@ const textOf = (value: unknown) => (value instanceof Error ? value.message : Str
  * setting, so it is checked.
  *
  * `message` has the raw text with everything in it. Only `describe` hides what is private, so format an error with
- * `describeConnectionError` before it is logged or stored.
+ * `describeConnectionError` before it is stored. The log does not know the settings, so it hides all that was inserted.
  */
 export class CheckError extends Error {
     readonly #texts: ReadonlyArray<string>;
@@ -84,6 +85,20 @@ export class CheckError extends Error {
             return visibleText(String(value), secrets) ?? HIDDEN;
         });
         return this.#texts.map((part, index) => part + (shown[index] ?? "")).join("");
+    }
+
+    /** The stack with our own words only. */
+    get logText() {
+        const { message, stack = "" } = this;
+        // The message can have lines in it that look like a place, so the places start after the whole message.
+        const header = `: ${message}\n`;
+        const start = stack.indexOf(header);
+        const places = start === -1 ? "" : stack.slice(start + header.length - 1);
+        return `${this.name}: ${this.#texts.join(HIDDEN)}${places}`;
+    }
+
+    [inspect.custom]() {
+        return this.logText;
     }
 }
 

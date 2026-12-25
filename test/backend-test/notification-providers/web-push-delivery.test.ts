@@ -2,11 +2,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import crypto from "node:crypto";
 import http from "node:http";
 import net from "node:net";
+import path from "node:path";
 import * as Effect from "effect/Effect";
 import webpush from "web-push";
 import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
+import { testRegistry } from "@/../test/notification-registry";
 import { setDefaults } from "@/server/http-client";
-import { NotificationProviderRegistry, sendNotification } from "@/server/notification-provider-registry";
+import { sendNotification } from "@/server/notification-provider-registry";
 import { sendWebPush } from "@/server/web-push-delivery";
 
 /** The part of the endpoint that lets anyone send to this subscription. */
@@ -15,12 +17,13 @@ const ENVIRONMENT = ["notification_proxy", "NO_PROXY", "NODE_TLS_REJECT_UNAUTHOR
 const original = ENVIRONMENT.map((name) => [name, process.env[name]] as const);
 
 /** What the push service does with a request. */
-let answer: "accept" | "trickle" | "silence" | "refuse" = "accept";
+let answer: "accept" | "trickle" | "silence" | "refuse" | "redirect" = "accept";
 let requests = 0;
+let requestLine = "";
 let openAtService = 0;
 let openAtMute = 0;
 /** What the proxy does with a tunnel. */
-let proxyMode: "connect" | "mute" | "silence" | "late" | "refuse" = "connect";
+let proxyMode: "connect" | "mute" | "silence" | "slow" | "late" | "refuse" = "connect";
 let tunnels: Array<{ target: string; authorization: string }> = [];
 const openAtProxy = new Set<net.Socket>();
 const timers = new Set<Timer>();
@@ -38,12 +41,15 @@ const service = Bun.listen<{ timer?: Timer }>({
             openAtService--;
             clearInterval(socket.data.timer);
         },
-        data(socket) {
+        data(socket, data) {
             requests++;
+            requestLine = data.toString().split("\r\n")[0] ?? "";
             const end = (status: string, body = "") =>
                 socket.end(`HTTP/1.1 ${status}\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`);
             if (answer === "accept") {
                 end("201 Created");
+            } else if (answer === "redirect") {
+                end("301 Moved Permanently");
             } else if (answer === "refuse") {
                 end("410 Gone", `No subscription ${TOKEN}`);
             } else if (answer === "trickle") {
@@ -85,6 +91,8 @@ proxy.on("connect", (request, socket: net.Socket) => {
     };
     if (proxyMode === "connect" || proxyMode === "mute") {
         connect();
+    } else if (proxyMode === "slow") {
+        timers.add(setTimeout(connect, 2000));
     } else if (proxyMode === "late") {
         timers.add(setTimeout(connect, 1000));
     } else if (proxyMode === "refuse") {
@@ -99,7 +107,7 @@ beforeAll(async () => {
         proxy.listen(0, "127.0.0.1", resolve);
     });
     const address = proxy.address();
-    proxyAddress = `http://owner:hunter2secret@127.0.0.1:${typeof address === "object" && address?.port}`;
+    proxyAddress = `http://owner:hunter2%40secret@127.0.0.1:${typeof address === "object" && address?.port}`;
 });
 
 beforeEach(() => {
@@ -129,6 +137,7 @@ afterAll(() => {
     mute.stop(true);
 });
 
+const certificateFile = path.join(import.meta.dirname, "../../integration-test/contracts/fixtures/stub.crt");
 const keys = webpush.generateVAPIDKeys();
 const settings = new Map([
     ["webpushPublicVapidKey", keys.publicKey],
@@ -147,10 +156,7 @@ function subscriptionTo(host: string, port = service.port) {
 function deliver(host = "127.0.0.1") {
     const subscription = subscriptionTo(host);
     return sendNotification(
-        new NotificationProviderRegistry({ get: async (name: string) => settings.get(name) }, undefined, {
-            runPromise: Effect.runPromise,
-            runPromiseExit: Effect.runPromiseExit,
-        }),
+        testRegistry(null, undefined, { get: async (name: string) => settings.get(name) }),
         { type: "Webpush", subscription },
         "Contract Testing"
     ).then(String, String);
@@ -170,6 +176,24 @@ describe("without a proxy", () => {
     test("delivers", async () => {
         expect(await deliver()).toBe("Sent Successfully.");
         expect(requests).toBe(1);
+    });
+
+    test("checks the certificate of the service", async () => {
+        process.env.NODE_TLS_REJECT_UNAUTHORIZED = "1";
+        expect(await deliver()).toContain("certificate");
+        expect(requests).toBe(0);
+        await expectClosed();
+    });
+
+    test("a redirect is a failure", async () => {
+        answer = "redirect";
+        expect(await deliver()).toContain("Request failed with status code 301");
+    });
+
+    test("the request has the whole path of the endpoint", async () => {
+        const request = requestTo("127.0.0.1");
+        await Effect.runPromise(sendWebPush({ ...request, endpoint: `${request.endpoint}?key=value` }, undefined));
+        expect(requestLine).toBe(`POST /push/${TOKEN}?key=value HTTP/1.1`);
     });
 
     test.each(["silence", "trickle"] as const)("a service that answers with %s is given up on", async (mode) => {
@@ -248,7 +272,7 @@ describe("through the notification proxy", () => {
         expect(tunnels).toEqual([
             {
                 target: `push.test:${service.port}`,
-                authorization: `Basic ${Buffer.from("owner:hunter2secret").toString("base64")}`,
+                authorization: `Basic ${Buffer.from("owner:hunter2@secret").toString("base64")}`,
             },
         ]);
         expect(requests).toBe(1);
@@ -264,6 +288,40 @@ describe("through the notification proxy", () => {
     test("a proxy that does not answer is given up on", async () => {
         proxyMode = "silence";
         expect(await deliver("push.test")).toBe("Error: The proxy did not answer in time");
+        await expectClosed();
+    });
+
+    test("the tunnel and the answer share one time limit", async () => {
+        setDefaults({ timeout: 3000 });
+        proxyMode = "slow";
+        answer = "silence";
+        const started = Date.now();
+        expect(await deliver("push.test")).toBe("Error: timeout of 3000ms exceeded (code=ECONNABORTED)");
+        // A limit for each part would take 5 s.
+        expect(Date.now() - started).toBeLessThan(4500);
+        await expectClosed();
+    });
+
+    test.each([
+        ["contract-stub.test", "delivered"],
+        ["push.test", "ERR_TLS_CERT_ALTNAME_INVALID"],
+    ])("a trusted certificate counts only for its name: %s", async (host, result) => {
+        const { endpoint, keys: browser } = subscriptionTo(host);
+        const child = Bun.spawn(
+            [
+                process.execPath,
+                path.join(import.meta.dirname, "web-push-delivery-client.ts"),
+                endpoint,
+                browser.p256dh,
+                browser.auth,
+                keys.publicKey,
+                keys.privateKey,
+                proxyAddress,
+            ],
+            { env: { PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: certificateFile }, stdout: "pipe", stderr: "inherit" }
+        );
+        expect((await new Response(child.stdout).text()).trim()).toBe(result);
+        expect(requests).toBe(result === "delivered" ? 1 : 0);
         await expectClosed();
     });
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import * as Effect from "effect/Effect";
 import { Liquid } from "liquidjs";
 import { DOWN, UP } from "@/constants";
@@ -19,6 +20,7 @@ export interface MonitorDetails {
 
 /** What `Heartbeat.toJSON` returns, with the time in the time zone of the server. */
 export interface HeartbeatDetails {
+    readonly monitorID?: number | string;
     readonly status: number;
     readonly msg?: string | null;
     readonly ping?: number | null;
@@ -73,6 +75,21 @@ export function addressOf(monitor: MonitorDetails | null) {
     }
 }
 
+/** The host that a monitor checks, or its address if it has none. */
+export function targetOf({ type, hostname, port, url }: MonitorDetails) {
+    if (type === "port") {
+        return port ? `${hostname}:${port}` : hostname;
+    }
+    return hostname ?? url;
+}
+
+/** What an incident of a service is for: a monitor, or a message without one, so that another message gets its own. */
+export function incidentIdOf({ text, monitor }: Message) {
+    const id = `iglo.monitor/${monitor ? monitor.id : text}`;
+    // PagerDuty takes 255 characters, and Splunk On-Call 512.
+    return id.length <= 255 ? id : `iglo.monitor/${createHash("sha256").update(text).digest("hex")}`;
+}
+
 /** A title for a service that shows the text of the message below it. */
 export function statusTitle({ monitor, heartbeat }: Message) {
     return monitor && heartbeat
@@ -120,9 +137,20 @@ export function renderText(template: string, { text, monitor, heartbeat }: Messa
 
 export const renderTemplate = (template: string, message: Message) => tryDelivery(() => renderText(template, message));
 
-/** The address of the page of a monitor, if the server knows its own address and the message has a monitor. */
-export const linkTo = Effect.fn("linkTo")(function* (monitor: MonitorDetails | null) {
+const readBaseURL = Effect.fnUntraced(function* () {
     const settings = yield* SettingsStore;
     const baseURL = yield* settings.read("primaryBaseURL").pipe(Effect.catch(({ cause }) => failDelivery(cause)));
-    return baseURL && monitor ? `${String(baseURL)}${getMonitorRelativeURL(String(monitor.id))}` : undefined;
+    return baseURL ? String(baseURL) : undefined;
+});
+
+/** The address of the page of a monitor, if the server knows its own address and the message has a monitor. */
+export const linkTo = Effect.fn("linkTo")(function* (monitor: MonitorDetails | null) {
+    const baseURL = yield* readBaseURL();
+    return baseURL && monitor ? baseURL + getMonitorRelativeURL(String(monitor.id)) : undefined;
+});
+
+/** The same, but a message without a monitor leads to the start page. */
+export const linkToApp = Effect.fn("linkToApp")(function* (monitor: MonitorDetails | null) {
+    const baseURL = yield* readBaseURL();
+    return baseURL && baseURL + (monitor ? getMonitorRelativeURL(String(monitor.id)) : "/");
 });

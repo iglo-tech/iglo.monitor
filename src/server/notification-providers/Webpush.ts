@@ -8,8 +8,8 @@ import * as Effect from "effect/Effect";
 class Webpush extends NotificationProvider {
     name = "Webpush";
 
-    constructor(settings, runtime) {
-        super(settings);
+    constructor(settings, interruption, runtime) {
+        super(settings, interruption);
         this.runtime = runtime;
     }
 
@@ -32,7 +32,11 @@ class Webpush extends NotificationProvider {
 
             const { proxy } = this.getAxiosConfigWithProxy();
             const request = webpush.generateRequestDetails(notification.subscription, data);
-            await this.runtime.runPromise(sendWebPush(request, proxy).pipe(Effect.mapError(({ cause }) => cause)));
+            // A fiber runs up to its first wait before it sees an aborted signal, which would open a connection.
+            this.interruption?.throwIfAborted();
+            await this.runtime.runPromise(sendWebPush(request, proxy).pipe(Effect.mapError(({ cause }) => cause)), {
+                signal: this.interruption,
+            });
 
             return okMsg;
         } catch (error) {

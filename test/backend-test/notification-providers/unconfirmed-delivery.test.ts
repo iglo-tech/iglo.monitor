@@ -2,7 +2,7 @@ import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { endAppriseAtStop } from "@/server/apprise-program";
+import { runApprise } from "@/server/apprise-program";
 import httpClient, { setDefaults } from "@/server/http-client";
 import { NotificationProviderRegistry, sendNotification } from "@/server/notification-provider-registry";
 
@@ -192,18 +192,18 @@ describe("Apprise", () => {
         await expectNothingLeft();
     });
 
-    // Last, because a stop is final.
-    test("a stop of the server ends a program that still delivers", async () => {
+    test("an interruption ends a program that still delivers", async () => {
         fakeApprise(HANGING());
         fs.rmSync(pids, { force: true });
-        const delivery = failureOf(apprise());
+        const interruption = new AbortController();
+        const delivery = failureOf(runApprise([], interruption.signal));
         while (!fs.existsSync(pids) || fs.readFileSync(pids, "utf8") === "") {
             await Bun.sleep(10);
         }
-        endAppriseAtStop(100);
-        expect(await delivery).toBe("Error: Apprise was ended because the server stops");
+        interruption.abort();
+        expect(await delivery).toBe("DeliveryError: Apprise was ended because the server stops");
         await expectNothingLeft();
-        expect(await failureOf(apprise())).toContain("Apprise was not started");
+        expect(await failureOf(runApprise([], interruption.signal))).toContain("Apprise was not started");
     });
 });
 

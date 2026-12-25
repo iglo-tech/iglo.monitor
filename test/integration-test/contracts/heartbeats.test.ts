@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import fs from "node:fs";
+import path from "node:path";
 import { brotliDecompressSync } from "node:zlib";
 import { ContractServer, number, record, string, until } from "./harness";
 import type { Client, Fields } from "./harness";
@@ -486,8 +488,44 @@ test.each(["http", "https"] as const)("a check through an %s proxy sends all its
     await Promise.all([secure.stop(true), plain.stop(true)]);
 });
 
+test("an HTTPS monitor is down if the certificate of its site is not valid", async () => {
+    const fixtures = path.join(import.meta.dirname, "fixtures");
+    const trusted = path.join(fixtures, "proxy-name.crt");
+    const forLocalhost = {
+        cert: fs.readFileSync(trusted, "utf8"),
+        key: fs.readFileSync(path.join(fixtures, "proxy-name.key"), "utf8"),
+    };
+    // The other tests here run without certificate checks.
+    const env = { NODE_TLS_REJECT_UNAUTHORIZED: "1", NODE_EXTRA_CA_CERTS: trusted };
+    const strict = await ContractServer.startWithAdmin({ env });
+    await strict.server.during(async () => {
+        const site = { hostname: "127.0.0.1", port: 0, fetch: () => new Response("ok") };
+        const valid = Bun.serve({ ...site, tls: forLocalhost });
+        const untrusted = Bun.serve({ ...site, tls: stubCertificate });
+        try {
+            const cases: Array<[string, Fields, number, RegExp]> = [
+                [`https://localhost:${valid.port}/`, {}, UP, /^200 - OK$/],
+                [`https://127.0.0.1:${valid.port}/`, {}, DOWN, /altname|certificate/i],
+                [`https://localhost:${untrusted.port}/`, {}, DOWN, /certificate/i],
+                [`https://localhost:${untrusted.port}/`, { ignoreTls: true }, UP, /^200 - OK$/],
+            ];
+            for (const [url, values, status, msg] of cases) {
+                const mark = strict.client.mark();
+                const payload = monitorPayload({ interval: 3600, url, ...values });
+                const id = record(await strict.client.request("add", payload)).monitorID;
+                const isOwn = ([value]: Array<unknown>) => record(value).monitorID === id;
+                const [heartbeat] = await strict.client.next(mark, "heartbeat", isOwn);
+                expect([url, record(heartbeat)]).toMatchObject([url, { status, msg: expect.stringMatching(msg) }]);
+            }
+        } finally {
+            await Promise.all([valid.stop(true), untrusted.stop(true)]);
+        }
+    });
+});
+
 test("a group reports the worst state of its active children", async () => {
-    const group = await add({ type: "group", name: "Group" });
+    // Its first check must end before the others, or its result is taken for one of them.
+    const { id: group } = await firstBeat({ type: "group", name: "Group" });
     await firstBeat({ type: "manual", name: "Good", manual_status: UP, parent: group });
     const states: Array<[Fields | null, number, string]> = [
         [null, UP, "All children up and running"],

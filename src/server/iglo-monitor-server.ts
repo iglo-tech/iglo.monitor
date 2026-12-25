@@ -7,9 +7,13 @@ import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import httpClient from "@/server/http-client";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
+import { clientAddress } from "@/server/client-address";
 import { runCommandChecked } from "@/server/process-helper";
 import type { BackgroundJobs } from "@/server/jobs";
+import type { RepositoryRuntime } from "@/server/app-runtime";
 import { rescheduleMaintenances } from "@/server/maintenance-schedule";
+import { Maintenance } from "@/server/maintenance/maintenance";
+import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import Monitor from "@/server/model/monitor";
@@ -49,11 +53,8 @@ class IgloMonitorServer {
      */
     indexHTML = "";
 
-    /**
-     * Use for decode the auth object
-     * @type {null}
-     */
-    jwtSecret = null;
+    /** Signs the tokens of the sessions. */
+    jwtSecret: string | null = null;
 
     timezone: string | null = null;
 
@@ -65,13 +66,15 @@ class IgloMonitorServer {
         config: AppConfigValues,
         dataPaths: DataPaths,
         recordError: (error: unknown) => void = () => {},
-        runtime = undefined
+        runtime?: RepositoryRuntime,
+        io = new BunRealtimeAdapter()
     ) {
         this.recordError = recordError;
         this.store = store;
         this.settings = settings;
         this.config = config;
         this.dataPaths = dataPaths;
+        this.runtime = runtime;
         this.environmentTimezone = config.timezone;
 
         httpClient.setDefaults({
@@ -83,7 +86,7 @@ class IgloMonitorServer {
 
         log.info("server", "Creating Bun realtime instance");
         log.info("server", "Server Type: Bun.serve HTTP");
-        this.io = new BunRealtimeAdapter(this, settings);
+        this.io = io;
 
         this.monitorRuntimeRegistry = new MonitorRuntimeRegistry(this);
         this.notificationProviderRegistry = new NotificationProviderRegistry(settings, undefined, runtime);
@@ -270,12 +273,19 @@ class IgloMonitorServer {
      * @returns {Promise<void>}
      */
     async loadMaintenanceList() {
-        let maintenanceList = await this.store.findAll("maintenance", " ORDER BY end_date DESC, title", []);
+        const rows = await this.runtime.runPromise(MaintenanceRepository.use(({ list }) => list));
 
-        for (let maintenance of maintenanceList) {
-            this.maintenanceList[maintenance.id] = maintenance;
-            if (maintenance.active && (await maintenance.run(this.store, this, false, true))) {
-                await this.store.saveModel(maintenance);
+        for (const row of rows) {
+            const maintenance = new Maintenance().import(row);
+            this.maintenanceList[row.id] = maintenance;
+            if (maintenance.active && (await maintenance.run(this.runtime, this, false, true))) {
+                // The start also fills in what a row of an old version does not have.
+                const { cron, timezone, duration, last_start_date } = maintenance;
+                await this.runtime.runPromise(
+                    MaintenanceRepository.use((maintenances) =>
+                        maintenances.saveStart(row.id, { cron, timezone, duration, last_start_date })
+                    )
+                );
             }
         }
     }
@@ -307,21 +317,7 @@ class IgloMonitorServer {
      * @returns {Promise<string>} Client IP with proxy (if trusted)
      */
     async getClientIPwithProxy(clientIP, headers) {
-        if (clientIP === undefined) {
-            clientIP = "";
-        }
-
-        if (await this.settings.get("trustProxy")) {
-            const forwardedFor = headers["x-forwarded-for"];
-
-            return (
-                (typeof forwardedFor === "string" ? forwardedFor.split(",")[0].trim() : null) ||
-                headers["x-real-ip"] ||
-                clientIP.replace(/^::ffff:/, "")
-            );
-        } else {
-            return clientIP.replace(/^::ffff:/, "");
-        }
+        return clientAddress(clientIP ?? "", headers, Boolean(await this.settings.get("trustProxy")));
     }
 
     /**
@@ -418,7 +414,7 @@ class IgloMonitorServer {
      */
     async applyTimezoneChange() {
         await this.backgroundJobs?.changeTimezone();
-        return await rescheduleMaintenances(this.store, this);
+        return await rescheduleMaintenances(this.runtime, this);
     }
 
     /**

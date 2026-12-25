@@ -1,44 +1,54 @@
-// @ts-nocheck
-"use strict";
+import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
+import type { ServerWebSocket } from "bun";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { describeFailure } from "@/server/listener-failure";
 
-import { randomUUID } from "crypto";
-import { EventEmitter } from "events";
-import { log } from "@/server/logger";
-import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
-
-const WS_PATH = "/ws";
-
-function headersToObject(headers) {
-    const result = {};
-    for (const [key, value] of headers.entries()) {
-        result[key.toLowerCase()] = value;
-    }
-    return result;
+/** What the server knows about a client from the request that opened its connection. */
+export interface ConnectionData {
+    headers: Record<string, string>;
+    remoteAddress: string;
+    socket?: BunRealtimeSocket;
 }
 
-function toMessage(type, fields) {
-    return JSON.stringify({
-        type,
-        ...fields,
-    });
-}
+export type Connection = Pick<ServerWebSocket<ConnectionData>, "data" | "readyState" | "send" | "close">;
 
-class BunRealtimeSocket extends EventEmitter {
-    constructor(adapter, ws) {
+/** The ID of an account, or the name of a group of clients. `null` is no room. */
+type Room = number | string | null;
+
+type Frame =
+    | { type: "event"; event: string; args: ReadonlyArray<unknown> }
+    | { type: "reply"; id: unknown; args: ReadonlyArray<unknown> }
+    | { type: "error"; id?: unknown; message: string };
+
+type Listener = Parameters<EventEmitter["on"]>[1];
+
+/** Its message goes to the log, so it has nothing in it that the client sent. */
+export class ListenerError extends Schema.TaggedError<ListenerError>()("ListenerError", {
+    message: Schema.String,
+}) {}
+
+/** A client. The events that it sends go to the listeners that the handlers register with `on`. */
+export class BunRealtimeSocket extends EventEmitter {
+    readonly id: string = randomUUID();
+    readonly rooms = new Set<Room>([this.id]);
+    readonly ws: Connection;
+    readonly client;
+    readonly #adapter: BunRealtimeAdapter;
+
+    userID: number | null = null;
+    sessionID: string | null = null;
+    pendingTwoFASecret: string | null = null;
+    twoFAVerified = false;
+    twoFAVerifiedSecret: string | null = null;
+
+    constructor(adapter: BunRealtimeAdapter, ws: Connection) {
         super();
-        this.adapter = adapter;
+        this.#adapter = adapter;
         this.ws = ws;
-        this.id = randomUUID();
-        this.userID = null;
-        this.rooms = new Set([this.id]);
-        this.client = {
-            conn: {
-                remoteAddress: ws.data.remoteAddress || "",
-                request: {
-                    headers: ws.data.headers,
-                },
-            },
-        };
+        const { remoteAddress, headers } = ws.data;
+        this.client = { conn: { remoteAddress, request: { headers } } };
     }
 
     /** Whether the client can still get a reply. It is false as soon as either side closes the connection. */
@@ -46,226 +56,126 @@ class BunRealtimeSocket extends EventEmitter {
         return this.ws.readyState === WebSocket.OPEN;
     }
 
-    emit(event, ...args) {
-        if (event === "disconnect") {
-            return super.emit(event, ...args);
+    send(frame: Frame) {
+        if (this.connected) {
+            this.ws.send(JSON.stringify(frame));
         }
+    }
 
-        this.sendEvent(event, args);
+    /** Registers a listener for an event that the client sends. */
+    override on(event: string, listener: (...args: Array<never>) => void | Promise<void>) {
+        return super.on(event, listener as Listener);
+    }
+
+    /** Sends an event to the client. */
+    override emit(event: string, ...args: ReadonlyArray<unknown>) {
+        this.send({ type: "event", event, args });
         return true;
     }
 
-    sendEvent(event, args) {
-        if (this.ws.readyState === WebSocket.OPEN) {
-            this.ws.send(toMessage("event", { event, args }));
+    /**
+     * Runs the listeners of an event that the client sent. A listener cannot be stopped, so an interruption waits for
+     * it.
+     */
+    dispatch(event: string, args: ReadonlyArray<unknown>) {
+        // The listeners exist once the connection is prepared, which can be after this call.
+        return Effect.suspend(() =>
+            Effect.forEach(
+                this.listeners(event),
+                (listener) =>
+                    Effect.tryPromise({
+                        try: async () => listener.apply(this, args),
+                        catch: (cause) =>
+                            new ListenerError({
+                                message: `The event ${event} failed: ${describeFailure(cause)}`,
+                            }),
+                    }),
+                { concurrency: "unbounded", discard: true }
+            )
+        ).pipe(Effect.uninterruptible);
+    }
+
+    /** Runs the listeners of `disconnect`. */
+    disconnected() {
+        super.emit("disconnect");
+    }
+
+    /** Only an open connection can be in a room. */
+    join(room: Room) {
+        if (this.#adapter.sockets.sockets.has(this.id)) {
+            this.rooms.add(room);
+            this.#adapter.join(this, room);
         }
     }
 
-    sendReply(id, args) {
-        if (this.ws.readyState === WebSocket.OPEN) {
-            this.ws.send(toMessage("reply", { id, args }));
-        }
-    }
-
-    sendError(id, error) {
-        if (this.ws.readyState === WebSocket.OPEN) {
-            this.ws.send(
-                toMessage("error", {
-                    id,
-                    message: error && error.message ? error.message : String(error),
-                })
-            );
-        }
-    }
-
-    join(room) {
-        this.adapter.join(this, room);
-    }
-
-    leave(room) {
-        this.adapter.leave(this, room);
+    leave(room: Room) {
+        this.rooms.delete(room);
+        this.#adapter.leave(this, room);
     }
 
     disconnect() {
         this.ws.close();
     }
-
-    async dispatch(message) {
-        if (!message || message.type !== "event" || typeof message.event !== "string") {
-            this.sendError(message && message.id, new Error("Invalid WebSocket message envelope"));
-            return;
-        }
-
-        const args = Array.isArray(message.args) ? message.args : [];
-        if (message.id) {
-            args.push((...replyArgs) => this.sendReply(message.id, replyArgs));
-        }
-
-        try {
-            const listeners = this.listeners(message.event);
-            await Promise.all(listeners.map((listener) => listener(...args)));
-        } catch (error) {
-            this.sendError(message.id, error);
-            log.error("socket", error);
-        }
-    }
 }
 
-class BunRealtimeAdapter {
-    databaseMaintenance: DatabaseMaintenanceCoordinator | null = null;
-    maintenanceEvents = new Set();
-    connectionInitializer = null;
+/** The connected clients and their rooms. */
+export class BunRealtimeAdapter {
+    readonly sockets = { sockets: new Map<string, BunRealtimeSocket>() };
+    readonly #rooms = new Map<Room, Set<BunRealtimeSocket>>();
+    /** Only rooms with a client in them. */
+    readonly rooms: ReadonlyMap<Room, ReadonlySet<BunRealtimeSocket>> = this.#rooms;
 
-    constructor(server, settings) {
-        this.server = server;
-        this.settings = settings;
-        this.rooms = new Map();
-        this.sockets = {
-            sockets: new Map(),
-            adapter: {
-                rooms: this.rooms,
-            },
-        };
-    }
+    /** Registers the handlers of a new client and tells it whether it has to log in. */
+    initialize: (socket: BunRealtimeSocket) => PromiseLike<void> | void = () => {};
 
-    setDatabaseMaintenanceCoordinator(coordinator: DatabaseMaintenanceCoordinator) {
-        this.databaseMaintenance = coordinator;
-    }
-
-    setMaintenanceEvents(events) {
-        this.maintenanceEvents = new Set(events);
-    }
-
-    setConnectionInitializer(initializer) {
-        this.connectionInitializer = initializer;
-    }
-
-    async canUpgrade(request, bunServer) {
-        const url = new URL(request.url);
-        if (url.pathname !== WS_PATH) {
-            return false;
-        }
-
-        const headers = headersToObject(request.headers);
-        const clientIP = await this.server.getClientIPwithProxy(bunServer.requestIP(request)?.address || "", headers);
-        log.info("socket", `New websocket connection, IP = ${clientIP}`);
-
-        const bypass = this.server.config.bypassWebSocketOriginCheck;
-        const origin = request.headers.get("origin");
-        if (!bypass && origin) {
-            try {
-                const originURL = new URL(origin);
-                const host = request.headers.get("host");
-                let xForwardedFor;
-                if (await this.settings.get("trustProxy")) {
-                    xForwardedFor = request.headers.get("x-forwarded-for");
-                }
-
-                if (host !== originURL.host && xForwardedFor !== originURL.host) {
-                    log.error("auth", `Origin (${origin}) does not match host (${host}), IP: ${clientIP}`);
-                    return false;
-                }
-            } catch (_) {
-                log.error("auth", `Invalid origin url (${origin}), IP: ${clientIP}`);
-                return false;
-            }
-        }
-
-        return bunServer.upgrade(request, {
-            data: {
-                headers,
-                remoteAddress: clientIP,
-            },
-        });
-    }
-
-    to(room) {
+    /** `emit` sends an event to every client in the room. */
+    to(room: Room) {
         return {
-            emit: (event, ...args) => {
-                const sockets = this.rooms.get(room);
-                if (!sockets) {
-                    return;
-                }
-
-                for (const socket of sockets) {
-                    socket.sendEvent(event, args);
+            emit: (event: string, ...args: ReadonlyArray<unknown>) => {
+                for (const socket of this.#rooms.get(room) ?? []) {
+                    socket.emit(event, ...args);
                 }
             },
         };
     }
 
-    join(socket, room) {
-        socket.rooms.add(room);
-        if (!this.rooms.has(room)) {
-            this.rooms.set(room, new Set());
-        }
-        this.rooms.get(room).add(socket);
+    join(socket: BunRealtimeSocket, room: Room) {
+        const members = this.#rooms.get(room) ?? new Set();
+        this.#rooms.set(room, members.add(socket));
     }
 
-    leave(socket, room) {
-        socket.rooms.delete(room);
-        const sockets = this.rooms.get(room);
-        if (sockets) {
-            sockets.delete(socket);
-            if (sockets.size === 0) {
-                this.rooms.delete(room);
-            }
+    leave(socket: BunRealtimeSocket, room: Room) {
+        const members = this.#rooms.get(room);
+        members?.delete(socket);
+        if (members?.size === 0) {
+            this.#rooms.delete(room);
         }
     }
 
-    /** Sends what is still queued for each client, then closes the connection. Does not wait for the client. */
-    disconnectAll() {
-        for (const socket of this.sockets.sockets.values()) {
-            socket.ws.close(1001);
-        }
-    }
-
-    async open(ws) {
+    add(ws: Connection) {
         const socket = new BunRealtimeSocket(this, ws);
         ws.data.socket = socket;
         this.sockets.sockets.set(socket.id, socket);
         this.join(socket, socket.id);
-
-        const initialize = () => this.connectionInitializer?.(socket);
-        if (this.databaseMaintenance) {
-            await this.databaseMaintenance.run(initialize);
-        } else {
-            await initialize();
-        }
+        return socket;
     }
 
-    async message(ws, rawMessage) {
-        let message;
-        try {
-            message = JSON.parse(String(rawMessage));
-        } catch (error) {
-            ws.send(toMessage("error", { message: "Invalid JSON WebSocket message" }));
-            return;
-        }
-
-        const dispatch = () => ws.data.socket.dispatch(message);
-        if (this.databaseMaintenance) {
-            const coordinate = this.maintenanceEvents.has(message.event)
-                ? this.databaseMaintenance.maintain.bind(this.databaseMaintenance)
-                : this.databaseMaintenance.run.bind(this.databaseMaintenance);
-            await coordinate(dispatch);
-        } else {
-            await dispatch();
-        }
-    }
-
-    close(ws) {
-        const socket = ws.data.socket;
+    remove(ws: Connection) {
+        const { socket } = ws.data;
         if (!socket) {
             return;
         }
-
-        for (const room of Array.from(socket.rooms)) {
-            this.leave(socket, room);
+        for (const room of socket.rooms) {
+            socket.leave(room);
         }
         this.sockets.sockets.delete(socket.id);
-        socket.emit("disconnect");
+        socket.disconnected();
+    }
+
+    /** Sends what is still queued for each client, then closes the connection. Does not wait for the client. */
+    disconnectAll() {
+        for (const { ws } of this.sockets.sockets.values()) {
+            ws.close(1001);
+        }
     }
 }
-
-export { BunRealtimeAdapter, WS_PATH };

@@ -571,7 +571,7 @@
     "emailTemplateMsg": "通知の内容",
     "To Email": "Email へ",
     "emailTemplateLimitedToUpDownNotification": "UP/DOWN 死活監視 (heartbeat) の場合のみ有効",
-    "deleteRemoteBrowserMessage": "本当にこのリモートブラウザをすべての監視から削除しますか？",
+    "deleteRemoteBrowserMessage": "本当にこのリモートブラウザを削除しますか？",
     "wayToGetLineChannelToken": "まず {0} にアクセスし、プロバイダーとチャネル（Messaging API）を作成します。次に、上記のメニューからアクセストークンとチャネルのユーザー ID を取得します。",
     "aboutMattermostChannelName": "「チャンネル名」フィールドにチャンネル名を入力することで、Webhook から送信されるデフォルトのチャンネル名を上書きできます。これは Mattermost の Webhook 設定で有効にしておく必要があります。例 #other-channel",
     "Saved.": "保存しました。",

@@ -1,7 +1,7 @@
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import readline from "readline";
-import TwoFA from "@/server/2fa";
+import { AccountRepository } from "@/server/repositories/accounts";
 import { parseArgs } from "@/server/args";
 import { makeDatabaseRuntime } from "./database";
 
@@ -23,7 +23,7 @@ const main = async () => {
         await database.context();
         // No need to actually reset the password for testing, just make sure no connection problem. It is ok for now.
         if (!process.env.TEST_BACKEND) {
-            const user = await store.findOne("user");
+            const user = await database.runPromise(AccountRepository.use(({ first }) => first));
             if (!user) {
                 throw new Error("user not found, have you installed?");
             }
@@ -33,7 +33,7 @@ const main = async () => {
             let ans = await question("Are you sure want to remove 2FA? [y/N]");
 
             if (ans.toLowerCase() === "y") {
-                await TwoFA.disable2FA(store, user.id);
+                await database.runPromise(AccountRepository.use((accounts) => accounts.disableTwoFactor(user.id)));
                 console.log("2FA has been removed successfully.");
             }
         }

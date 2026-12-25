@@ -818,7 +818,7 @@
     "Browser Screenshot": "Capture d'écran du navigateur",
     "setup a new monitor group": "configurer un nouveau groupe de sondes",
     "remoteBrowsersDescription": "Les navigateurs distants sont une alternative à l'exécution de Chromium localement. Configurez avec un service comme browserless.io ou connectez-vous au vôtre",
-    "deleteRemoteBrowserMessage": "Êtes-vous sûr de vouloir supprimer ce navigateur distant pour toutes les sondes ?",
+    "deleteRemoteBrowserMessage": "Êtes-vous sûr de vouloir supprimer ce navigateur distant ?",
     "Add a new expiry notification day": "Ajouter un nouveau jour de notification d'expiration",
     "Remove the expiry notification": "Supprimer le jour de notification d'expiration",
     "openModalTo": "Ouvrir la fenêtre modale pour {0}",

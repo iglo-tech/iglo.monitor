@@ -1,11 +1,12 @@
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { MonitorRuntimeRegistry, OPTIONAL_MONITOR_TYPES } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry, OPTIONAL_NOTIFICATION_PROVIDERS } from "@/server/notification-provider-registry";
-import DomainExpiry from "@/server/model/domain_expiry";
+import DomainExpiry from "@/server/domain-expiry";
 import { createCloudflaredRuntime } from "@/server/socket-handlers/cloudflared-socket-handler";
 import { getWebpushVapidPublicKey } from "@/server/webpush-vapid";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
+import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 
 const settings = { get: async () => null };
@@ -41,7 +42,7 @@ cloudflared.socketHandler(
         leave() {},
         on: (event, handler) => cloudflaredHandlers.set(event, handler),
     },
-    {}
+    makeRepositories(store)
 );
 await cloudflaredHandlers.get("cloudflared_join")();
 if (!cloudflaredJoined) {

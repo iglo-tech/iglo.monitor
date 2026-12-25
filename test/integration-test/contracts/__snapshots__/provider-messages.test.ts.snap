@@ -2216,7 +2216,7 @@ exports[`the requests for a certificate and a domain that expire PagerDuty: cert
 [
   {
     "body": {
-      "dedup_key": "iglo.monitor/test",
+      "dedup_key": "iglo.monitor/[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
       "event_action": "trigger",
       "payload": {
         "severity": "critical",
@@ -2239,7 +2239,7 @@ exports[`the requests for a certificate and a domain that expire PagerDuty: doma
 [
   {
     "body": {
-      "dedup_key": "iglo.monitor/test",
+      "dedup_key": "iglo.monitor/Domain name example.com will expire in 5 days",
       "event_action": "trigger",
       "payload": {
         "severity": "critical",
@@ -2262,7 +2262,7 @@ exports[`the requests for a certificate and a domain that expire PagerDuty/minim
 [
   {
     "body": {
-      "dedup_key": "iglo.monitor/test",
+      "dedup_key": "iglo.monitor/[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
       "event_action": "trigger",
       "payload": {
         "severity": "warning",
@@ -2285,7 +2285,7 @@ exports[`the requests for a certificate and a domain that expire PagerDuty/minim
 [
   {
     "body": {
-      "dedup_key": "iglo.monitor/test",
+      "dedup_key": "iglo.monitor/Domain name example.com will expire in 5 days",
       "event_action": "trigger",
       "payload": {
         "severity": "warning",
@@ -2308,7 +2308,7 @@ exports[`the requests for a certificate and a domain that expire PagerDuty/unres
 [
   {
     "body": {
-      "dedup_key": "iglo.monitor/test",
+      "dedup_key": "iglo.monitor/[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
       "event_action": "trigger",
       "payload": {
         "severity": "warning",
@@ -2331,7 +2331,7 @@ exports[`the requests for a certificate and a domain that expire PagerDuty/unres
 [
   {
     "body": {
-      "dedup_key": "iglo.monitor/test",
+      "dedup_key": "iglo.monitor/Domain name example.com will expire in 5 days",
       "event_action": "trigger",
       "payload": {
         "severity": "warning",
@@ -3900,8 +3900,8 @@ exports[`the requests for a certificate and a domain that expire Splunk: certifi
 [
   {
     "body": {
-      "entity_display_name": "iglo.monitor Alert: undefined",
-      "entity_id": "iglo.monitor/undefined",
+      "entity_display_name": "iglo.monitor Alert: [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+      "entity_id": "iglo.monitor/[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
       "message_type": "CRITICAL",
       "routing_key": "key",
       "state_message": "[iglo.monitor Alert] [iglo.monitor Test Button] [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
@@ -3920,8 +3920,8 @@ exports[`the requests for a certificate and a domain that expire Splunk: domain 
 [
   {
     "body": {
-      "entity_display_name": "iglo.monitor Alert: undefined",
-      "entity_id": "iglo.monitor/undefined",
+      "entity_display_name": "iglo.monitor Alert: Domain name example.com will expire in 5 days",
+      "entity_id": "iglo.monitor/Domain name example.com will expire in 5 days",
       "message_type": "CRITICAL",
       "routing_key": "key",
       "state_message": "[iglo.monitor Alert] [iglo.monitor Test Button] Domain name example.com will expire in 5 days",
@@ -3940,8 +3940,8 @@ exports[`the requests for a certificate and a domain that expire Splunk/minimal:
 [
   {
     "body": {
-      "entity_display_name": "iglo.monitor Alert: undefined",
-      "entity_id": "iglo.monitor/undefined",
+      "entity_display_name": "iglo.monitor Alert: [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+      "entity_id": "iglo.monitor/[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
       "state_message": "[iglo.monitor Alert] [iglo.monitor Test Button] [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
     },
     "headers": {
@@ -3958,8 +3958,8 @@ exports[`the requests for a certificate and a domain that expire Splunk/minimal:
 [
   {
     "body": {
-      "entity_display_name": "iglo.monitor Alert: undefined",
-      "entity_id": "iglo.monitor/undefined",
+      "entity_display_name": "iglo.monitor Alert: Domain name example.com will expire in 5 days",
+      "entity_id": "iglo.monitor/Domain name example.com will expire in 5 days",
       "state_message": "[iglo.monitor Alert] [iglo.monitor Test Button] Domain name example.com will expire in 5 days",
     },
     "headers": {
@@ -3976,8 +3976,8 @@ exports[`the requests for a certificate and a domain that expire Splunk/unresolv
 [
   {
     "body": {
-      "entity_display_name": "iglo.monitor Alert: undefined",
-      "entity_id": "iglo.monitor/undefined",
+      "entity_display_name": "iglo.monitor Alert: [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+      "entity_id": "iglo.monitor/[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
       "message_type": "WARNING",
       "state_message": "[iglo.monitor Alert] [iglo.monitor Test Button] [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
     },
@@ -3995,8 +3995,8 @@ exports[`the requests for a certificate and a domain that expire Splunk/unresolv
 [
   {
     "body": {
-      "entity_display_name": "iglo.monitor Alert: undefined",
-      "entity_id": "iglo.monitor/undefined",
+      "entity_display_name": "iglo.monitor Alert: Domain name example.com will expire in 5 days",
+      "entity_id": "iglo.monitor/Domain name example.com will expire in 5 days",
       "message_type": "WARNING",
       "state_message": "[iglo.monitor Alert] [iglo.monitor Test Button] Domain name example.com will expire in 5 days",
     },
@@ -5814,6 +5814,42 @@ exports[`the requests for a certificate and a domain that expire evolution: doma
       "user-agent": "iglo.monitor/<version>",
     },
     "request": "POST https://evolution.test/message/sendText/instance",
+  },
+]
+`;
+
+exports[`the requests for a certificate and a domain that expire evolution/no-template: certificate 1`] = `
+[
+  {
+    "body": {
+      "number": "100",
+      "text": "[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+    },
+    "headers": {
+      "accept": "application/json",
+      "apikey": "token",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://evolapicloud.com/message/sendText/instance",
+  },
+]
+`;
+
+exports[`the requests for a certificate and a domain that expire evolution/no-template: domain 1`] = `
+[
+  {
+    "body": {
+      "number": "100",
+      "text": "Domain name example.com will expire in 5 days",
+    },
+    "headers": {
+      "accept": "application/json",
+      "apikey": "token",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://evolapicloud.com/message/sendText/instance",
   },
 ]
 `;
@@ -9965,6 +10001,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "event_status": "Warning",
       "labels": {
         "check": "Web & <shop>",
+        "monitor_url": "https://monitor.test/dashboard/4",
         "prod": "",
         "resource": "http://monitored.test/page?a=1&b=2",
         "team": "web",
@@ -9990,6 +10027,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "event_status": "Ok",
       "labels": {
         "check": "Web & <shop>",
+        "monitor_url": "https://monitor.test/dashboard/4",
         "prod": "",
         "resource": "http://monitored.test/page?a=1&b=2",
         "team": "web",
@@ -10015,6 +10053,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "event_status": "Critical",
       "labels": {
         "check": "Web & <shop>",
+        "monitor_url": "https://monitor.test/dashboard/4",
         "prod": "",
         "resource": "http://monitored.test/page?a=1&b=2",
         "team": "web",
@@ -10040,6 +10079,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "event_status": "Ok",
       "labels": {
         "check": "Web & <shop>",
+        "monitor_url": "https://monitor.test/dashboard/4",
         "prod": "",
         "resource": "http://monitored.test/page?a=1&b=2",
         "team": "web",
@@ -10550,6 +10590,8 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
 [
   {
     "body": {
+      "client": "iglo.monitor",
+      "client_url": "https://monitor.test/dashboard/4",
       "dedup_key": "iglo.monitor/4",
       "event_action": "trigger",
       "payload": {
@@ -10573,6 +10615,8 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
 [
   {
     "body": {
+      "client": "iglo.monitor",
+      "client_url": "https://monitor.test/dashboard/4",
       "dedup_key": "iglo.monitor/4",
       "event_action": "resolve",
       "payload": {
@@ -10596,6 +10640,8 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
 [
   {
     "body": {
+      "client": "iglo.monitor",
+      "client_url": "https://monitor.test/dashboard/4",
       "dedup_key": "iglo.monitor/4",
       "event_action": "trigger",
       "payload": {
@@ -10619,6 +10665,8 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
 [
   {
     "body": {
+      "client": "iglo.monitor",
+      "client_url": "https://monitor.test/dashboard/4",
       "dedup_key": "iglo.monitor/4",
       "payload": {
         "severity": "warning",
@@ -10641,6 +10689,8 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
 [
   {
     "body": {
+      "client": "iglo.monitor",
+      "client_url": "https://monitor.test/dashboard/4",
       "dedup_key": "iglo.monitor/4",
       "event_action": "trigger",
       "payload": {
@@ -10671,7 +10721,10 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "important": true,
         "localDateTime": "<Tokyo time>",
         "monitorID": 4,
-        "msg": "Request failed with status code 503",
+        "msg": 
+"Request failed with status code 503
+https://monitor.test/dashboard/4"
+,
         "response": "ok",
         "retries": 1,
         "status": 0,
@@ -10912,7 +10965,10 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
         "important": true,
         "localDateTime": "<Tokyo time>",
         "monitorID": 4,
-        "msg": "Request failed with status code 503",
+        "msg": 
+"Request failed with status code 503
+https://monitor.test/dashboard/4"
+,
         "response": "ok",
         "retries": 1,
         "status": 0,
@@ -11354,6 +11410,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "message_type": "CRITICAL",
       "routing_key": "key",
       "state_message": "[iglo.monitor Monitor 🔴 Down] [http://monitored.test/page?a=1&b=2] Request failed with status code 503",
+      "vo_annotate.u.Monitor": "https://monitor.test/dashboard/4",
     },
     "headers": {
       "accept": "*/*",
@@ -11374,6 +11431,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "message_type": "RECOVERY",
       "routing_key": "key",
       "state_message": "[iglo.monitor Monitor ✅ Up] [http://monitored.test/page?a=1&b=2] 200 - OK",
+      "vo_annotate.u.Monitor": "https://monitor.test/dashboard/4",
     },
     "headers": {
       "accept": "*/*",
@@ -11392,6 +11450,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "entity_display_name": "iglo.monitor Alert: Web & <shop>",
       "entity_id": "iglo.monitor/4",
       "state_message": "[iglo.monitor Monitor 🔴 Down] [http://monitored.test/page?a=1&b=2] Request failed with status code 503",
+      "vo_annotate.u.Monitor": "https://monitor.test/dashboard/4",
     },
     "headers": {
       "accept": "*/*",
@@ -11410,6 +11469,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "entity_display_name": "iglo.monitor Alert: Web & <shop>",
       "entity_id": "iglo.monitor/4",
       "state_message": "[iglo.monitor Monitor ✅ Up] [http://monitored.test/page?a=1&b=2] 200 - OK",
+      "vo_annotate.u.Monitor": "https://monitor.test/dashboard/4",
     },
     "headers": {
       "accept": "*/*",
@@ -11429,6 +11489,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "entity_id": "iglo.monitor/4",
       "message_type": "WARNING",
       "state_message": "[iglo.monitor Monitor 🔴 Down] [http://monitored.test/page?a=1&b=2] Request failed with status code 503",
+      "vo_annotate.u.Monitor": "https://monitor.test/dashboard/4",
     },
     "headers": {
       "accept": "*/*",
@@ -16281,6 +16342,7 @@ exports[`the requests for a port and a group that go down FlashDuty: port 1`] = 
       "event_status": "Warning",
       "labels": {
         "check": "Port",
+        "monitor_url": "https://monitor.test/dashboard/5",
         "resource": "127.0.0.1:1",
       },
       "title": "iglo.monitor Monitor 🔴 Down",
@@ -16304,6 +16366,7 @@ exports[`the requests for a port and a group that go down FlashDuty: group 1`] =
       "event_status": "Warning",
       "labels": {
         "check": "Services",
+        "monitor_url": "https://monitor.test/dashboard/6",
         "resource": "old.test",
       },
       "title": "iglo.monitor Monitor 🔴 Down",
@@ -16327,6 +16390,7 @@ exports[`the requests for a port and a group that go down FlashDuty/address: por
       "event_status": "Critical",
       "labels": {
         "check": "Port",
+        "monitor_url": "https://monitor.test/dashboard/5",
         "resource": "127.0.0.1:1",
       },
       "title": "iglo.monitor Monitor 🔴 Down",
@@ -16350,6 +16414,7 @@ exports[`the requests for a port and a group that go down FlashDuty/address: gro
       "event_status": "Critical",
       "labels": {
         "check": "Services",
+        "monitor_url": "https://monitor.test/dashboard/6",
         "resource": "old.test",
       },
       "title": "iglo.monitor Monitor 🔴 Down",
@@ -16834,6 +16899,8 @@ exports[`the requests for a port and a group that go down PagerDuty: port 1`] = 
 [
   {
     "body": {
+      "client": "iglo.monitor",
+      "client_url": "https://monitor.test/dashboard/5",
       "dedup_key": "iglo.monitor/5",
       "event_action": "trigger",
       "payload": {
@@ -16857,6 +16924,8 @@ exports[`the requests for a port and a group that go down PagerDuty: group 1`] =
 [
   {
     "body": {
+      "client": "iglo.monitor",
+      "client_url": "https://monitor.test/dashboard/6",
       "dedup_key": "iglo.monitor/6",
       "event_action": "trigger",
       "payload": {
@@ -16880,6 +16949,8 @@ exports[`the requests for a port and a group that go down PagerDuty/minimal: por
 [
   {
     "body": {
+      "client": "iglo.monitor",
+      "client_url": "https://monitor.test/dashboard/5",
       "dedup_key": "iglo.monitor/5",
       "event_action": "trigger",
       "payload": {
@@ -16903,6 +16974,8 @@ exports[`the requests for a port and a group that go down PagerDuty/minimal: gro
 [
   {
     "body": {
+      "client": "iglo.monitor",
+      "client_url": "https://monitor.test/dashboard/6",
       "dedup_key": "iglo.monitor/6",
       "event_action": "trigger",
       "payload": {
@@ -16926,6 +16999,8 @@ exports[`the requests for a port and a group that go down PagerDuty/unresolved: 
 [
   {
     "body": {
+      "client": "iglo.monitor",
+      "client_url": "https://monitor.test/dashboard/5",
       "dedup_key": "iglo.monitor/5",
       "event_action": "trigger",
       "payload": {
@@ -16949,6 +17024,8 @@ exports[`the requests for a port and a group that go down PagerDuty/unresolved: 
 [
   {
     "body": {
+      "client": "iglo.monitor",
+      "client_url": "https://monitor.test/dashboard/6",
       "dedup_key": "iglo.monitor/6",
       "event_action": "trigger",
       "payload": {
@@ -16977,7 +17054,10 @@ exports[`the requests for a port and a group that go down PagerTree: port 1`] = 
         "important": true,
         "localDateTime": "<Tokyo time>",
         "monitorID": 5,
-        "msg": "Connection failed",
+        "msg": 
+"Connection failed
+https://monitor.test/dashboard/5"
+,
         "retries": 1,
         "status": 0,
         "time": "<UTC time in ms>",
@@ -17080,7 +17160,10 @@ exports[`the requests for a port and a group that go down PagerTree: group 1`] =
         "important": true,
         "localDateTime": "<Tokyo time>",
         "monitorID": 6,
-        "msg": "Child monitors down: Service",
+        "msg": 
+"Child monitors down: Service
+https://monitor.test/dashboard/6"
+,
         "retries": 1,
         "status": 0,
         "time": "<UTC time in ms>",
@@ -17185,7 +17268,10 @@ exports[`the requests for a port and a group that go down PagerTree/minimal: por
         "important": true,
         "localDateTime": "<Tokyo time>",
         "monitorID": 5,
-        "msg": "Connection failed",
+        "msg": 
+"Connection failed
+https://monitor.test/dashboard/5"
+,
         "retries": 1,
         "status": 0,
         "time": "<UTC time in ms>",
@@ -17287,7 +17373,10 @@ exports[`the requests for a port and a group that go down PagerTree/minimal: gro
         "important": true,
         "localDateTime": "<Tokyo time>",
         "monitorID": 6,
-        "msg": "Child monitors down: Service",
+        "msg": 
+"Child monitors down: Service
+https://monitor.test/dashboard/6"
+,
         "retries": 1,
         "status": 0,
         "time": "<UTC time in ms>",
@@ -17679,6 +17768,7 @@ exports[`the requests for a port and a group that go down Splunk: port 1`] = `
       "message_type": "CRITICAL",
       "routing_key": "key",
       "state_message": "[iglo.monitor Monitor 🔴 Down] [127.0.0.1:1] Connection failed",
+      "vo_annotate.u.Monitor": "https://monitor.test/dashboard/5",
     },
     "headers": {
       "accept": "*/*",
@@ -17699,6 +17789,7 @@ exports[`the requests for a port and a group that go down Splunk: group 1`] = `
       "message_type": "CRITICAL",
       "routing_key": "key",
       "state_message": "[iglo.monitor Monitor 🔴 Down] [old.test] Child monitors down: Service",
+      "vo_annotate.u.Monitor": "https://monitor.test/dashboard/6",
     },
     "headers": {
       "accept": "*/*",
@@ -17717,6 +17808,7 @@ exports[`the requests for a port and a group that go down Splunk/minimal: port 1
       "entity_display_name": "iglo.monitor Alert: Port",
       "entity_id": "iglo.monitor/5",
       "state_message": "[iglo.monitor Monitor 🔴 Down] [127.0.0.1:1] Connection failed",
+      "vo_annotate.u.Monitor": "https://monitor.test/dashboard/5",
     },
     "headers": {
       "accept": "*/*",
@@ -17735,6 +17827,7 @@ exports[`the requests for a port and a group that go down Splunk/minimal: group 
       "entity_display_name": "iglo.monitor Alert: Services",
       "entity_id": "iglo.monitor/6",
       "state_message": "[iglo.monitor Monitor 🔴 Down] [old.test] Child monitors down: Service",
+      "vo_annotate.u.Monitor": "https://monitor.test/dashboard/6",
     },
     "headers": {
       "accept": "*/*",
@@ -17754,6 +17847,7 @@ exports[`the requests for a port and a group that go down Splunk/unresolved: por
       "entity_id": "iglo.monitor/5",
       "message_type": "WARNING",
       "state_message": "[iglo.monitor Monitor 🔴 Down] [127.0.0.1:1] Connection failed",
+      "vo_annotate.u.Monitor": "https://monitor.test/dashboard/5",
     },
     "headers": {
       "accept": "*/*",
@@ -17773,6 +17867,7 @@ exports[`the requests for a port and a group that go down Splunk/unresolved: gro
       "entity_id": "iglo.monitor/6",
       "message_type": "WARNING",
       "state_message": "[iglo.monitor Monitor 🔴 Down] [old.test] Child monitors down: Service",
+      "vo_annotate.u.Monitor": "https://monitor.test/dashboard/6",
     },
     "headers": {
       "accept": "*/*",
@@ -23669,7 +23764,7 @@ exports[`the requests without an address of the server PagerDuty: certificate 1`
 [
   {
     "body": {
-      "dedup_key": "iglo.monitor/test",
+      "dedup_key": "iglo.monitor/[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
       "event_action": "trigger",
       "payload": {
         "severity": "critical",
@@ -23692,7 +23787,7 @@ exports[`the requests without an address of the server PagerDuty: domain 1`] = `
 [
   {
     "body": {
-      "dedup_key": "iglo.monitor/test",
+      "dedup_key": "iglo.monitor/Domain name example.com will expire in 5 days",
       "event_action": "trigger",
       "payload": {
         "severity": "critical",
@@ -24038,8 +24133,8 @@ exports[`the requests without an address of the server Splunk: certificate 1`] =
 [
   {
     "body": {
-      "entity_display_name": "iglo.monitor Alert: undefined",
-      "entity_id": "iglo.monitor/undefined",
+      "entity_display_name": "iglo.monitor Alert: [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+      "entity_id": "iglo.monitor/[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
       "message_type": "CRITICAL",
       "routing_key": "key",
       "state_message": "[iglo.monitor Alert] [iglo.monitor Test Button] [Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
@@ -24058,8 +24153,8 @@ exports[`the requests without an address of the server Splunk: domain 1`] = `
 [
   {
     "body": {
-      "entity_display_name": "iglo.monitor Alert: undefined",
-      "entity_id": "iglo.monitor/undefined",
+      "entity_display_name": "iglo.monitor Alert: Domain name example.com will expire in 5 days",
+      "entity_id": "iglo.monitor/Domain name example.com will expire in 5 days",
       "message_type": "CRITICAL",
       "routing_key": "key",
       "state_message": "[iglo.monitor Alert] [iglo.monitor Test Button] Domain name example.com will expire in 5 days",

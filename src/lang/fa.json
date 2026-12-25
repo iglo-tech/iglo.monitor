@@ -793,7 +793,7 @@
     "self-hosted container": "کانتیر سلف-هاست شده",
     "remoteBrowserToggle": "به‌طور پیش‌فرض Chromium در کانتینر iglo.monitor اجرا می‌شود. با تغییر دادن این سوئیچ می توانید از یک مرورگر ریموت استفاده کنید.",
     "useRemoteBrowser": "استفاده از یک مرورگر ریموت",
-    "deleteRemoteBrowserMessage": "آیا مطمئن هستید که می خواهید این مرورگر ریموت را برای همه مانیتورها حذف کنید؟",
+    "deleteRemoteBrowserMessage": "آیا مطمئن هستید که می خواهید این مرورگر ریموت را حذف کنید؟",
     "smtpLiquidIntroduction": "دو فیلد زیر از طریق Liquid templating Language قابل قالب بندی هستند. لطفاً برای نحوه استفاده به {0} مراجعه کنید. متغیرهای موجو:",
     "emailTemplateMonitorJSON": "شیء توصیف کننده پایشگر(JSON)",
     "emailTemplateHeartbeatJSON": "شیء توصیف کننده Heartbeat",
