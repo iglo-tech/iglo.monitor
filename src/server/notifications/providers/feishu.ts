@@ -1,11 +1,15 @@
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { DOWN, UP } from "@/constants";
+import { failWith } from "@/server/notifications/delivery-failed";
 import type { Message } from "@/server/notifications/message";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
-import { anySetting, defineProvider } from "@/server/notifications/provider";
+import { anySetting, answerOf, defineProvider } from "@/server/notifications/provider";
 
 const Settings = Schema.Struct({ feishuWebHookUrl: anySetting });
+
+const readAnswer = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.Number, msg: Schema.String }));
 
 const headers = new Map([
     [DOWN, { title: "[Down]", template: "red" }],
@@ -48,7 +52,11 @@ export default defineProvider(
         if (!body) {
             return "No action required";
         }
-        yield* http.post(settings.feishuWebHookUrl, body);
+        const response = yield* http.post(settings.feishuWebHookUrl, body);
+        const answer = answerOf(response);
+        if (Option.getOrUndefined(readAnswer(answer))?.code) {
+            return yield* failWith("Feishu did not accept the message", answer);
+        }
         return "Sent Successfully.";
     })
 );

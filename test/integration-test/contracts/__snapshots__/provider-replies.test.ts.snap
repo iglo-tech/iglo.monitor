@@ -11004,3 +11004,10 @@ exports[`the reply after a failure that the provider recognizes AliyunSMS 55 1`]
   "ok": false,
 }
 `;
+
+exports[`the reply after a failure that the provider recognizes Feishu 56 1`] = `
+{
+  "msg": "Feishu did not accept the message: sign match fail",
+  "ok": false,
+}
+`;

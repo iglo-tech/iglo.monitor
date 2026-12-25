@@ -1444,4 +1444,5 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     ["VKTeams", '{"ok":false,"description":"no such chat"}'],
     ["AliyunSMS", { Code: "isv.OUT_OF_SERVICE", Message: "OK" }],
     ["AliyunSMS", { Message: "OK" }],
+    ["Feishu", { code: 19_021, msg: "sign match fail" }],
 ];
