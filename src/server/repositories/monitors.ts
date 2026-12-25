@@ -124,7 +124,7 @@ export class MonitorRepository extends Context.Service<
                 references: MonitorReferences,
                 userID: number,
                 monitorID: number | null
-            ) {
+            ): Effect.fn.Return<void, MonitorReferenceRefused | SqliteError> {
                 const { docker_host: dockerHost, remote_browser: remoteBrowser, parent, newProxyId } = references;
                 if (isSet(dockerHost) && !(yield* canUse("docker_host", dockerHost, userID))) {
                     return yield* refuse("docker host not found");
@@ -154,7 +154,10 @@ export class MonitorRepository extends Context.Service<
             });
 
             /** Refuses a parent that does not exist or that would make the monitor its own ancestor. */
-            const checkParent = Effect.fnUntraced(function* (parent: unknown, monitorID: number | null) {
+            const checkParent = Effect.fnUntraced(function* (
+                parent: unknown,
+                monitorID: number | null
+            ): Effect.fn.Return<void, MonitorReferenceRefused | SqliteError> {
                 // SQLite compares the ID as it would store it, so a string cannot get past this.
                 const allowed = `SELECT 1 AS found FROM monitor WHERE id = ? AND ? NOT IN ${lineage("?")}`;
                 if (isSet(parent) && !(yield* exists(allowed, [parent, monitorID ?? 0, parent]))) {
