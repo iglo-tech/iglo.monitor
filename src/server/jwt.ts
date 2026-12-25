@@ -1,88 +1,42 @@
-// @ts-nocheck
+import type * as Schema from "effect/Schema";
 
-function base64UrlEncode(bytes) {
-    const binary = String.fromCharCode(...bytes);
-    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+const encode = (bytes: Uint8Array) => bytes.toBase64({ alphabet: "base64url", omitPadding: true });
+const decodeText = (text: string) => new TextDecoder().decode(decode(text));
+
+/** Also accepts the alphabet of plain Base64. */
+function decode(text: string) {
+    return Uint8Array.fromBase64(text.replaceAll("+", "-").replaceAll("/", "_"), { alphabet: "base64url" });
 }
 
-function base64UrlDecode(str) {
-    let normalized = str.replace(/-/g, "+").replace(/_/g, "/");
-    while (normalized.length % 4 !== 0) {
-        normalized += "=";
-    }
-    const binary = atob(normalized);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
-    }
-    return bytes;
+const parse = (text: string): Schema.Json => JSON.parse(text);
+
+const encodePart = (value: unknown) => encode(new TextEncoder().encode(JSON.stringify(value)));
+
+const signatureOf = (input: string, secret: string | null) =>
+    new Bun.CryptoHasher("sha256", secret ?? undefined).update(input).digest();
+
+/** Signs a payload with HS256. */
+export function sign(payload: unknown, secret: string | null) {
+    const input = `${encodePart({ alg: "HS256", typ: "JWT" })}.${encodePart(payload)}`;
+    return `${input}.${encode(signatureOf(input, secret))}`;
 }
 
-function encodePart(value) {
-    return base64UrlEncode(new TextEncoder().encode(JSON.stringify(value)));
-}
-
-function signHmacSha256(signingInput, secret) {
-    const hasher = new Bun.CryptoHasher("sha256", secret);
-    hasher.update(signingInput);
-    return hasher.digest();
-}
-
-/**
- * Sign a JWT payload with HS256.
- * @param {unknown} payload JWT payload.
- * @param {string} secret Signing secret.
- * @param {object} options Optional signing options.
- * @returns {string} Signed JWT.
- */
-function sign(payload, secret, options = {}) {
-    const header = { alg: "HS256", typ: "JWT", ...(options.header || {}) };
-    const encodedHeader = encodePart(header);
-    const encodedPayload = encodePart(payload);
-    const signingInput = `${encodedHeader}.${encodedPayload}`;
-    const signature = signHmacSha256(signingInput, secret);
-    return `${signingInput}.${base64UrlEncode(signature)}`;
-}
-
-/**
- * Verify a JWT and return its payload.
- * @param {string} token JWT to verify.
- * @param {string} secret Signing secret.
- * @returns {object} Decoded payload.
- */
-function verify(token, secret) {
-    const parts = token.split(".");
-    if (parts.length !== 3) {
+/** Returns the payload of a token, or throws if it was not signed with this secret. */
+export function verify(token: string, secret: string | null): Schema.Json {
+    const [header, payload, signature, ...rest] = token.split(".");
+    if (header === undefined || payload === undefined || signature === undefined || rest.length > 0) {
         throw new Error("jwt malformed");
     }
-
-    const [encodedHeader, encodedPayload, encodedSignature] = parts;
-    const header = JSON.parse(new TextDecoder().decode(base64UrlDecode(encodedHeader)));
-
-    if (!header || header.alg !== "HS256") {
+    const parsed = parse(decodeText(header));
+    if (typeof parsed !== "object" || parsed === null || !("alg" in parsed) || parsed.alg !== "HS256") {
         throw new Error("invalid algorithm");
     }
-
-    const signingInput = `${encodedHeader}.${encodedPayload}`;
-    const expected = signHmacSha256(signingInput, secret);
-    const actual = base64UrlDecode(encodedSignature);
-
-    if (expected.length !== actual.length) {
+    const expected = signatureOf(`${header}.${payload}`, secret);
+    const actual = decode(signature);
+    if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
         throw new Error("invalid signature");
     }
-
-    let valid = 0;
-    for (let i = 0; i < expected.length; i++) {
-        valid |= expected[i] ^ actual[i];
-    }
-
-    if (valid !== 0) {
-        throw new Error("invalid signature");
-    }
-
-    return JSON.parse(new TextDecoder().decode(base64UrlDecode(encodedPayload)));
+    return parse(decodeText(payload));
 }
-
-export { sign, verify };
 
 export default { sign, verify };

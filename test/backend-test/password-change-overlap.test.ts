@@ -108,7 +108,7 @@ test("a password change refuses a login by token that has not checked its sessio
     if (!user) {
         throw new Error("There is no account");
     }
-    const { token } = await createSession(repositories, user, "test-secret");
+    const { token } = await repositories.runPromise(createSession(user, "test-secret"));
     let changed;
     // The password change checks its own session with the same function, so the original is back by then.
     const check = spyOn(sessions, "has").mockImplementationOnce((...args) =>
