@@ -3,8 +3,7 @@ import { log } from "@/server/logger";
 import { Notification, toNotificationInput } from "@/server/notification";
 import { NotificationRepository } from "@/server/repositories/notifications";
 import { passwordStrength } from "@/server/password-strength";
-import { changePassword, createSession } from "@/server/auth";
-import type { Account } from "@/server/repositories/accounts";
+import { changePassword } from "@/server/auth";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { doubleCheckPassword } from "@/server/server-auth-helpers";
 import { errorMessage } from "@/server/services/error-message";
@@ -65,9 +64,16 @@ export function settingsSocketHandler(
                     throw new TranslatableError("passwordTooWeak");
                 }
 
-                let user: Account | null = null;
+                const client = {
+                    // A client that has left must not get a new login for the account.
+                    isPresent: () => socket.connected && socket.userID === userID,
+                    startSession: (id: string) => {
+                        socket.sessionID = id;
+                    },
+                };
+                let changed: Awaited<ReturnType<typeof changePassword>> = null;
                 // The stored hash can change meanwhile. Then the current password is checked against the new one.
-                while (!user) {
+                while (!changed) {
                     const checked = await doubleCheckPassword(runtime, userID, password.currentPassword);
                     // Another tab may have ended the session. A client that was logged in automatically has none.
                     if (
@@ -79,24 +85,13 @@ export function settingsSocketHandler(
                         throw new Error("You are not logged in.");
                     }
                     checkSameLogin(socket, userID);
-                    user = await changePassword(runtime, checked, password.newPassword);
+                    changed = await changePassword(runtime, checked, password.newPassword, server.jwtSecret, client);
                 }
-                const { id } = user;
-                await runtime.runPromise(SessionRepository.use((sessions) => sessions.endAll(id)));
-                const session = await createSession(runtime, user, server.jwtSecret);
-                // The password is changed, but a client that has left must not get a new login for the account.
-                const stayed = socket.connected && socket.userID === userID;
-                if (stayed) {
-                    socket.sessionID = session.id;
-                } else {
-                    await runtime.runPromise(SessionRepository.use((sessions) => sessions.end(session.id, id)));
-                }
-
-                server.disconnectAllSocketClients(id, socket.id);
+                disconnectOtherClients(userID);
 
                 callback({
                     ok: true,
-                    ...(stayed && { token: session.token }),
+                    ...changed,
                     msg: "successAuthChangePassword",
                     msgi18n: true,
                 });

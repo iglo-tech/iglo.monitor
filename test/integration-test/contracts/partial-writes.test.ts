@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { ContractServer, number, record, until } from "./harness";
+import { ContractServer, credentials, number, record, until } from "./harness";
 import type { Client, Fields } from "./harness";
 import { manualMaintenance, monitorPayload } from "./payloads";
 
@@ -269,4 +269,35 @@ test("a refused domain lookup keeps the old date and the record of its alerts", 
     await checked(await add(values));
     expect([lookups, stored()]).toEqual([2, [[{ expiry: sqlTime(renewed), last_check: expect.any(String) }], []]]);
     expect(server.query("SELECT domain FROM domain_expiry WHERE last_check >= ?", start)).toEqual([{ domain }]);
+});
+
+describe("a password change", () => {
+    test.each([
+        ["the new password", "UPDATE ON user"],
+        ["the end of the old sessions", "DELETE ON setting WHEN OLD.key LIKE 'session:%'"],
+        ["the new session", "INSERT ON setting WHEN NEW.key LIKE 'session:%'"],
+    ])("that cannot store %s changes nothing", async (_write, writes) => {
+        const other = await server.connect();
+        const token = await other.login();
+        const mark = other.mark();
+        const stored = () => [
+            server.query("SELECT * FROM user"),
+            server.query("SELECT * FROM setting WHERE key LIKE 'session:%' ORDER BY id"),
+        ];
+        const before = stored();
+
+        const change = { currentPassword: credentials.password, newPassword: "contract-password-2" };
+        expect(await refusing(writes, "changePassword", change)).toEqual({ ...failed, msgi18n: false });
+        expect(stored()).toEqual(before);
+
+        await other.settle();
+        expect(other.since(mark, "refresh")).toEqual([]);
+        for (const [event, login] of [
+            ["login", credentials],
+            ["loginByToken", token],
+        ]) {
+            const next = await server.connect();
+            expect(await next.request(String(event), login)).toMatchObject({ ok: true });
+        }
+    });
 });

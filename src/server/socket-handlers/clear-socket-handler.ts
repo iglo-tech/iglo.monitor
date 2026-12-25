@@ -6,21 +6,12 @@ import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { clearWithStoppedMonitors } from "@/server/monitor-clear";
 import { MonitorID, SentID } from "@/server/monitor-id";
 import { logModule } from "@/server/services/logging";
+import type { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
+import type { LoadedMonitor } from "@/server/services/monitor-runner";
 import { legacyRequest, NoArguments, onRequest } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
 
-interface ClearableMonitor {
-    readonly id: number;
-    readonly user_id: number | null;
-    readonly active: number;
-    stop(): Promise<void>;
-}
-
-/** The clearing stops monitors outside their turns, so a pause during it is undone by the restart (#112). */
-interface ClearableMonitors {
-    loaded(): Promise<ReadonlyArray<ClearableMonitor>>;
-    start(userID: number, monitorID: number): Promise<void>;
-}
+type ClearableMonitors = Pick<MonitorLifecycleClient, "loaded" | "start" | "stopNow">;
 
 export function clearSocketHandler(
     socket: Parameters<typeof onRequest>[1],
@@ -31,13 +22,13 @@ export function clearSocketHandler(
 ): void {
     const clearStopped = Effect.fnUntraced(function* (
         userID: number,
-        isAffected: (monitor: ClearableMonitor) => boolean,
+        isAffected: (monitor: LoadedMonitor) => boolean,
         clear: () => Promise<void>
     ) {
         const loaded = yield* legacyRequest(() => monitors.loaded());
         const affected = loaded.filter((monitor) => monitor.user_id === userID && isAffected(monitor));
         yield* clearWithStoppedMonitors(affected, {
-            stop: (monitor) => legacyRequest(() => monitor.stop()),
+            stop: (monitor) => legacyRequest(() => monitors.stopNow(monitor)),
             clear: legacyRequest(clear),
             restart: ({ id }) => legacyRequest(() => monitors.start(userID, id)),
         });

@@ -805,7 +805,7 @@
     "successDisabled": "Kytketty pois päältä onnistuneesti.",
     "successEnabled": "Kytketty päälle onnistuneesti.",
     "useRemoteBrowser": "Käytä etäselainta",
-    "deleteRemoteBrowserMessage": "Oletko varma että haluat poistaa tämän etäselaimen kaikilta seuraimilta?",
+    "deleteRemoteBrowserMessage": "Oletko varma että haluat poistaa tämän etäselaimen?",
     "wayToWriteWhapiRecipient": "Puhelinnumero kansainvälisellä etuliitteellä, mutta ilman plus-merkkiä alussa ({0}), kontaktin tunnusta ({1}) tai ryhmän tunnusta ({2}).",
     "Alphanumeric (recommended)": "Aakkosnumeerinen (suositeltu)",
     "wayToGetWhapiUrlAndToken": "Voit saada API URLin ja token-avaimen käymällä haluamallasi kanavalla osoitteessa {0}",

@@ -34,6 +34,7 @@ import { tagSocketHandler } from "@/server/socket-handlers/tag-socket-handler";
 import { DockerHostRepository } from "@/server/repositories/docker-hosts";
 import httpClient from "@/server/http-client";
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
+import { checksOf } from "@/../test/monitor-checks";
 import { fakeMonitorLifecycle } from "@/../test/backend-test/socket-handler-harness";
 
 const resources = [];
@@ -153,9 +154,7 @@ describe("heartbeat data plane", () => {
                 server.io = io;
 
                 const monitor = await store.load("monitor", 1);
-                monitor.scheduleHeartbeat = () => {};
-                await monitor.start(io, data, server);
-                await monitor.activeHeartbeat;
+                await checksOf(monitor, { io, server, heartbeatData: data })();
 
                 return {
                     beat: (await data.latest(1)).toJSON(),
@@ -226,14 +225,10 @@ describe("heartbeat data plane", () => {
             deliveries.push(Date.now() - start);
         };
         const monitor = await store.load("monitor", 1);
-        let scheduled;
-        monitor.scheduleHeartbeat = (callback) => {
-            scheduled = callback;
-        };
-        await monitor.start(server.io, data, server);
-        await monitor.activeHeartbeat;
+        const check = checksOf(monitor, { io: server.io, server, heartbeatData: data });
+        await check();
         setSystemTime(start + 60_000 - earlyMs);
-        await scheduled();
+        await check();
         expect(deliveries).toEqual(expected);
     });
 
@@ -255,15 +250,9 @@ describe("heartbeat data plane", () => {
             deliveries.push(Date.now());
         };
         const monitor = await store.load("monitor", 1);
-        let scheduled;
-        monitor.scheduleHeartbeat = (callback, delay) => {
-            scheduled = { callback, due: Date.now() + delay };
-        };
+        const check = checksOf(monitor, { io: server.io, server, heartbeatData: data });
         const start = Date.UTC(2026, 7, 7, 12);
         const firstRepeat = start + 55_000;
-        setSystemTime(firstRepeat - 90_000);
-        await monitor.start(server.io, data, server);
-        expect(scheduled.due).toBe(firstRepeat);
 
         async function push(at) {
             setSystemTime(at);
@@ -280,8 +269,7 @@ describe("heartbeat data plane", () => {
         await push(firstRepeat - 1);
         expect(deliveries).toEqual([]);
         setSystemTime(firstRepeat);
-        scheduled.callback();
-        await monitor.activeHeartbeat;
+        await check();
         expect(deliveries).toEqual([firstRepeat]);
         await push(firstRepeat);
         expect(deliveries).toEqual([firstRepeat]);
@@ -316,15 +304,11 @@ describe("heartbeat data plane", () => {
                 setSystemTime(Date.now() + deliveryMs);
             };
             const monitor = await store.load("monitor", 1);
-            let scheduled;
-            monitor.scheduleHeartbeat = (callback, delay) => {
-                scheduled = { callback, due: Date.now() + delay };
-            };
-            await monitor.start(server.io, data, server);
-            await monitor.activeHeartbeat;
+            const check = checksOf(monitor, { io: server.io, server, heartbeatData: data });
+            let delay = await check();
             for (let beat = 1; beat <= 60 / interval; beat++) {
-                setSystemTime(scheduled.due - (beat === 60 / interval ? 40 : 0));
-                await scheduled.callback();
+                setSystemTime(Date.now() + delay - (beat === 60 / interval ? 40 : 0));
+                delay = await check();
             }
             expect(deliveries).toEqual([0, 59_960]);
             expect(
@@ -670,6 +654,7 @@ describe("heartbeat data plane", () => {
         };
         clearSocketHandler(socket, makeRepositories(store), data, io, {
             loaded: async () => [monitor],
+            stopNow: (loaded) => loaded.stop(),
             start: async (userID, monitorID) => {
                 trace.push(`restart:${userID}:${monitorID}`);
             },
@@ -1177,12 +1162,7 @@ describe("heartbeat data plane", () => {
         server.io = io;
         server.sendMaintenanceListByUserID = async () => {};
         const monitor = await store.load("monitor", 1);
-        let scheduled;
-        monitor.scheduleHeartbeat = (callback, delay) => {
-            scheduled = { callback, delay };
-        };
-        await monitor.start(io, data, server);
-        scheduled.callback();
+        const checking = checksOf(monitor, { io, server, heartbeatData: data })();
         await schedulerPaused.promise;
 
         const pushed = await handleApiRequest(
@@ -1191,7 +1171,7 @@ describe("heartbeat data plane", () => {
         );
         expect(await pushed.json()).toEqual({ ok: true });
         resumeScheduler.resolve();
-        await monitor.activeHeartbeat;
+        await checking;
 
         expect((await data.list(1)).map((model) => model.status)).toEqual([UP, UP]);
         expect((await data.latest(1)).msg).toBe("fresh-api-beat");
@@ -1227,13 +1207,7 @@ describe("heartbeat data plane", () => {
         };
         runtimeServer.sendMaintenanceListByUserID = async () => {};
         const monitor = await store.load("monitor", 1);
-        let scheduled;
-        monitor.scheduleHeartbeat = (callback, delay) => {
-            scheduled = { callback, delay };
-        };
-        await monitor.start(io, data, runtimeServer);
-        scheduled.callback();
-        await monitor.activeHeartbeat;
+        await checksOf(monitor, { io, server: runtimeServer, heartbeatData: data })();
 
         expect((await data.list(1)).map((model) => model.status)).toEqual([UP, DOWN]);
         expect(notifications).toEqual([DOWN]);
@@ -1269,13 +1243,7 @@ describe("heartbeat data plane", () => {
         runtimeServer.sendMaintenanceListByUserID = async () => {};
         Monitor.isUnderMaintenance = async () => true;
         const monitor = await store.load("monitor", 1);
-        let scheduled;
-        monitor.scheduleHeartbeat = (callback, delay) => {
-            scheduled = { callback, delay };
-        };
-        await monitor.start(io, data, runtimeServer);
-        scheduled.callback();
-        await monitor.activeHeartbeat;
+        await checksOf(monitor, { io, server: runtimeServer, heartbeatData: data })();
 
         expect((await data.list(1)).map((model) => model.status)).toEqual([UP, MAINTENANCE]);
         expect(notifications).toEqual([]);
@@ -1433,6 +1401,7 @@ describe("heartbeat data plane", () => {
         await expect(
             clearStopped(
                 [first, second, inactive],
+                (monitor) => monitor.stop(),
                 async () => {},
                 async ({ id }) => restarted.push(id)
             )
@@ -1444,6 +1413,7 @@ describe("heartbeat data plane", () => {
         await expect(
             clearStopped(
                 [first, second, inactive],
+                (monitor) => monitor.stop(),
                 async () => Promise.reject(new Error("clear failed")),
                 async ({ id }) => restarted.push(id)
             )
@@ -1484,6 +1454,7 @@ describe("heartbeat data plane", () => {
         const clear = coordinator.maintain(() =>
             clearStopped(
                 [running],
+                (monitor) => monitor.stop(),
                 async () => {
                     events.push("clear");
                     await data.clearMonitor(1, 1);

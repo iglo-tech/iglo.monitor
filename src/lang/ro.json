@@ -819,7 +819,7 @@
     "foundChromiumVersion": "S-a găsit Chromium/Chrome. Versiune: {0}",
     "remoteBrowserToggle": "În mod implicit, Chromium rulează în containerul iglo.monitor. Puteți utiliza un browser remote activând acest comutator.",
     "useRemoteBrowser": "Utilizați un Browser Remote",
-    "deleteRemoteBrowserMessage": "Sigur doriți să ștergeți acest browser remote pentru toate monitoarele?",
+    "deleteRemoteBrowserMessage": "Sigur doriți să ștergeți acest browser remote?",
     "lunaseaTarget": "Țintă",
     "telegramMessageThreadID": "(Opțional) ID Thread Mesaje",
     "telegramMessageThreadIDDescription": "Opțional Identificator unic pentru threadul de mesaje țintă (subiect) al forumului; numai pentru supergrupuri de forum",

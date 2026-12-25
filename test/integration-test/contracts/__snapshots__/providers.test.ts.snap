@@ -10530,6 +10530,60 @@ exports[`the requests for a test message, a down alert and an up alert evolution
 ]
 `;
 
+exports[`the requests for a test message, a down alert and an up alert evolution/no-template: test 1`] = `
+[
+  {
+    "body": {
+      "number": "100",
+      "text": "Contract Testing",
+    },
+    "headers": {
+      "accept": "application/json",
+      "apikey": "token",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://evolapicloud.com/message/sendText/instance",
+  },
+]
+`;
+
+exports[`the requests for a test message, a down alert and an up alert evolution/no-template: down 1`] = `
+[
+  {
+    "body": {
+      "number": "100",
+      "text": "[Contract] [🔴 Down] broken",
+    },
+    "headers": {
+      "accept": "application/json",
+      "apikey": "token",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://evolapicloud.com/message/sendText/instance",
+  },
+]
+`;
+
+exports[`the requests for a test message, a down alert and an up alert evolution/no-template: up 1`] = `
+[
+  {
+    "body": {
+      "number": "100",
+      "text": "[Contract] [✅ Up] fixed",
+    },
+    "headers": {
+      "accept": "application/json",
+      "apikey": "token",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://evolapicloud.com/message/sendText/instance",
+  },
+]
+`;
+
 exports[`the requests for a test message, a down alert and an up alert evolution/template: test 1`] = `
 [
   {
