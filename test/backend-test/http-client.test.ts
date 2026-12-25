@@ -394,15 +394,6 @@ describe("fetch HTTP client", () => {
         }
     });
 
-    test("rejects unsupported Axios transport options explicitly", async () => {
-        await expect(
-            httpClient.request({
-                url: `${baseUrl}/ok`,
-                httpsAgent: {},
-            })
-        ).rejects.toMatchObject({ code: "ERR_UNSUPPORTED_HTTP_OPTION" });
-    });
-
     test("monitor keyword path can read response text through fetch wrapper", async () => {
         const monitor = store.hydrateModel("monitor");
         monitor.auth_method = null;

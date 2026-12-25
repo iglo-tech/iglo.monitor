@@ -3,13 +3,10 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { DeliveryError, describeDeliveryError } from "@/server/notification-error";
 import { STOPPED } from "@/server/notifications/delivery-failed";
-import type { DeliveryFailed } from "@/server/notifications/delivery-failed";
-import type { HeartbeatDetails, MonitorDetails } from "@/server/notifications/message";
+import type { HeartbeatDetails, Message, MonitorDetails } from "@/server/notifications/message";
 import { Notifications } from "@/server/notifications/notifications";
 import type { Provider } from "@/server/notifications/provider";
-import type { StoredValue } from "@/server/services/settings-store";
 
-type Settings = { get(key: string): Promise<StoredValue> };
 /** The settings of a notification. Each provider reads its own. */
 export interface StoredNotification {
     readonly type?: unknown;
@@ -21,25 +18,17 @@ type Send = (
     message: string,
     monitor?: MonitorDetails | null,
     heartbeat?: HeartbeatDetails | null
-    // oxlint-disable-next-line quality/no-unknown-returns -- An old provider can return the reply of its service, until #117 has rewritten it.
-) => Promise<unknown>;
-/** A provider that is not rewritten yet. */
-type LegacyProvider = new (
-    settings: Settings,
-    interruption?: AbortSignal,
-    runtime?: Runtime
-) => { readonly name: string; readonly send: Send };
-type Loader = () => Promise<{ readonly default: LegacyProvider | Provider }>;
+) => Promise<string>;
+type Loader = () => Promise<{ readonly default: Provider }>;
 type LoadedProvider = { readonly name: string; readonly send: Send };
 /** The part of the runtime of the server that sends a message. */
 type Runtime = {
-    runPromise<A, E>(effect: Effect.Effect<A, E>): Promise<A>;
     runPromiseExit<A, E>(effect: Effect.Effect<A, E, Notifications>): Promise<Exit.Exit<A, E>>;
 };
 
 // IMPORTANT: every provider must use a static import() path.
 // Template-string dynamic imports cannot be resolved by bun build --compile,
-// and fail at runtime with: Cannot find module './notification-providers/....ts' from '/$bunfs/root/server.js'.
+// and fail at runtime with: Cannot find module './notifications/providers/....ts' from '/$bunfs/root/server.js'.
 const providerLoaders = {
     apprise: () => import("@/server/notifications/providers/apprise"),
     webhook: () => import("@/server/notifications/providers/webhook"),
@@ -145,9 +134,8 @@ class NotificationProviderRegistry {
     readonly #loading = new Map<string, Promise<LoadedProvider>>();
 
     constructor(
-        private readonly settings: Settings,
-        private readonly loaders: Record<string, Loader> = providerLoaders,
-        private readonly runtime?: Runtime
+        private readonly runtime: Runtime,
+        private readonly loaders: Record<string, Loader> = providerLoaders
     ) {}
 
     get(name: string): Promise<LoadedProvider | null> {
@@ -175,50 +163,22 @@ class NotificationProviderRegistry {
         return loading;
     }
 
-    #adapt(name: string, provider: LegacyProvider | Provider | undefined): LoadedProvider {
-        const loaded = typeof provider === "function" ? new provider(this.settings, undefined, this.runtime) : provider;
-        const loadedName = loaded && ("type" in loaded ? loaded.type : loaded.name);
-        if (loadedName !== name || typeof loaded?.send !== "function") {
+    #adapt(name: string, provider: Provider | undefined): LoadedProvider {
+        if (provider?.type !== name || typeof provider.send !== "function") {
             throw new Error(`Invalid notification provider factory for "${name}": expected name "${name}" and send()`);
-        }
-        if ("type" in loaded) {
-            return {
-                name,
-                send: (notification, text, monitor = null, heartbeat = null) =>
-                    this.#run((service) => service.send(loaded, notification, { text, monitor, heartbeat })),
-            };
-        }
-        if (typeof provider !== "function" || !this.runtime) {
-            return loaded;
         }
         return {
             name,
-            send: (...message) =>
-                this.#run((service) =>
-                    service.deliver(
-                        name,
-                        Effect.tryPromise((interruption) =>
-                            new provider(this.settings, interruption, this.runtime).send(...message)
-                        )
-                    )
-                ),
+            send: (notification, text, monitor = null, heartbeat = null) =>
+                this.#run(provider, notification, { text, monitor, heartbeat }),
         };
     }
 
-    async #run<A>(
-        delivery: (service: Notifications["Service"]) => Effect.Effect<A, DeliveryFailed | Cause.UnknownError>
-    ) {
-        if (!this.runtime) {
-            throw new Error("The notification provider registry has no runtime");
-        }
+    async #run(provider: Provider, notification: StoredNotification, message: Message) {
         const exit = await this.runtime.runPromiseExit(
-            Notifications.use(delivery).pipe(
-                Effect.mapError((error) =>
-                    error._tag === "DeliveryFailed"
-                        ? // Its text is ready for the owner.
-                          Object.assign(new DeliveryError(error.message), { stack: error.stack })
-                        : error.cause
-                )
+            Notifications.use((service) => service.send(provider, notification, message)).pipe(
+                // Its text is ready for the owner.
+                Effect.mapError((error) => Object.assign(new DeliveryError(error.message), { stack: error.stack }))
             )
         );
         if (Exit.isSuccess(exit)) {

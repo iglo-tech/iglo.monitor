@@ -236,10 +236,6 @@
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": ["scripts/test/run-backend.ts"]
     },
-    "quality/no-chained-type-assertions": {
-        "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
-        "files": ["src/server/webpush-vapid.ts"]
-    },
     "quality/no-conditional-empty-object-spread": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
@@ -272,7 +268,6 @@
             "src/server/sqlite-model-hydration.ts",
             "src/server/sqlite-model.ts",
             "src/server/sqlite-store.ts",
-            "src/server/webpush-vapid.ts",
             "test/backend-test/optional-startup-integrations.test.ts",
             "test/backend-test/sqlite-store.test.ts",
             "test/e2e/specs/default-notifications.spec.ts"
@@ -377,7 +372,6 @@
             "src/server/assets/push-examples/typescript-fetch/index.ts",
             "src/server/check-version.ts",
             "src/server/monitor-runtime-registry.ts",
-            "src/server/webpush-vapid.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/http-client.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
@@ -435,7 +429,6 @@
             "src/server/monitor-types/tailscale-ping.ts",
             "src/server/monitor-types/tcp.ts",
             "src/server/monitor-types/websocket-upgrade.ts",
-            "src/server/notification-providers/notification-provider.ts",
             "src/server/oauth-client-credentials.ts",
             "src/server/ping.ts",
             "src/server/process-helper.ts",
@@ -507,7 +500,6 @@
             "src/server/monitor-types/tailscale-ping.ts",
             "src/server/monitor-types/tcp.ts",
             "src/server/monitor-types/websocket-upgrade.ts",
-            "src/server/notification-providers/notification-provider.ts",
             "src/server/oauth-client-credentials.ts",
             "src/server/ping.ts",
             "src/server/process-helper.ts",
@@ -690,7 +682,6 @@
             "src/server/monitor-types/tailscale-ping.ts",
             "src/server/monitor-types/tcp.ts",
             "src/server/monitor-types/websocket-upgrade.ts",
-            "src/server/notification-providers/notification-provider.ts",
             "src/server/oauth-client-credentials.ts",
             "src/server/ping.ts",
             "src/server/process-helper.ts",
@@ -750,7 +741,6 @@
             "src/server/monitor-types/steam.ts",
             "src/server/monitor-types/system-service.ts",
             "src/server/monitor-types/tcp.ts",
-            "src/server/notification-providers/notification-provider.ts",
             "src/server/oauth-client-credentials.ts",
             "src/server/ping.ts",
             "src/server/process-helper.ts",
@@ -804,7 +794,6 @@
             "src/server/socket-handlers/monitor-socket-handler.ts",
             "src/server/socket-handlers/settings-socket-handler.ts",
             "src/server/sqlite-store.ts",
-            "src/server/webpush-vapid.ts",
             "test/backend-test/public-feature-removal.test.ts",
             "test/backend-test/schema-upgrade-paths.test.ts",
             "test/backend-test/sqlite-store.test.ts",

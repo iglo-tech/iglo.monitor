@@ -6,7 +6,7 @@ import DomainExpiry from "@/server/domain-expiry";
 import Monitor from "@/server/model/monitor";
 import { areGroupsActive, readMonitorTree } from "@/server/monitor-tree";
 import { Notification } from "@/server/notification";
-import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
+import { testRegistry } from "@/../test/notification-registry";
 
 const group = 1;
 const child = 2;
@@ -126,7 +126,7 @@ test("a pause during the domain lookup sends no expiry notice", async () => {
 });
 
 test("a certificate notice is sent only while the group runs", async () => {
-    const { settings, store } = handlers;
+    const { store } = handlers;
     const notifications = await store.getAll("SELECT * FROM notification");
     const notify = (days: number) =>
         monitor.sendCertNotificationByTargetDays(
@@ -135,7 +135,7 @@ test("a certificate notice is sent only while the group runs", async () => {
             days,
             days,
             notifications,
-            new NotificationProviderRegistry(settings),
+            testRegistry(),
             store
         );
     await notify(14);

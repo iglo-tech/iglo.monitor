@@ -3,12 +3,11 @@
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { describe, test, expect } from "bun:test";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
-import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { sendMonitorTypeList } from "@/server/client";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
-import { fakeProvider } from "@/../test/notification-registry";
+import { fakeProvider, testRegistry } from "@/../test/notification-registry";
 import { makeSettings } from "@/../test/settings";
 
 function createServer() {
@@ -33,14 +32,13 @@ describe("runtime-owned lazy registries", () => {
                 },
             }
         );
-        const providers = new NotificationProviderRegistry(
-            {},
-            {
+        const providers = testRegistry({
+            loaders: {
                 heavy: () => {
                     providerLoads++;
                 },
-            }
-        );
+            },
+        });
 
         expect(monitors.monitorTypeList.heavy).toEqual({
             supportsConditions: true,
@@ -107,8 +105,8 @@ describe("runtime-owned lazy registries", () => {
         };
         const firstMonitors = new MonitorRuntimeRegistry({}, monitorDefinitions);
         const secondMonitors = new MonitorRuntimeRegistry({}, monitorDefinitions);
-        const firstProviders = new NotificationProviderRegistry({}, providerLoaders);
-        const secondProviders = new NotificationProviderRegistry({}, providerLoaders);
+        const firstProviders = testRegistry({ loaders: providerLoaders });
+        const secondProviders = testRegistry({ loaders: providerLoaders });
 
         await expect(firstMonitors.get("retry")).rejects.toThrow("monitor failed");
         await expect(firstProviders.get("retry")).rejects.toThrow("provider failed");
@@ -157,9 +155,8 @@ describe("runtime-owned lazy registries", () => {
         expect(monitors.getLoadedTypes()).toEqual(["retry"]);
 
         let providerAttempt = 0;
-        const providers = new NotificationProviderRegistry(
-            {},
-            {
+        const providers = testRegistry({
+            loaders: {
                 retry: () => {
                     providerAttempt++;
                     if (providerAttempt === 1) {
@@ -189,8 +186,8 @@ describe("runtime-owned lazy registries", () => {
                     }
                     return { default: fakeProvider("retry", () => "sent") };
                 },
-            }
-        );
+            },
+        });
 
         await expect(providers.get("retry")).rejects.toThrow("sync provider failure");
         await expect(providers.get("retry")).rejects.toThrow("async provider failure");
@@ -204,19 +201,18 @@ describe("runtime-owned lazy registries", () => {
         expect(providers.getLoadedProviders()).toEqual(["retry"]);
 
         const otherMonitors = new MonitorRuntimeRegistry({}, { retry: { load: () => ({ check() {} }) } });
-        const otherProviders = new NotificationProviderRegistry(
-            {},
-            {
+        const otherProviders = testRegistry({
+            loaders: {
                 retry: () => ({ default: fakeProvider("retry", () => "sent") }),
-            }
-        );
+            },
+        });
         expect(typeof (await otherMonitors.get("retry")).check).toBe("function");
         expect((await otherProviders.get("retry")).name).toBe("retry");
     });
 
     test("unknown keys return null without changing owner caches", async () => {
         const monitors = new MonitorRuntimeRegistry({}, {});
-        const providers = new NotificationProviderRegistry({}, {});
+        const providers = testRegistry({ loaders: {} });
 
         expect(await monitors.get("missing")).toBeNull();
         expect(await providers.get("missing")).toBeNull();

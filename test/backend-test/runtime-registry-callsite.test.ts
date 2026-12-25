@@ -17,7 +17,7 @@ import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { handleApiRequest } from "@/server/routers/api-router";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { fakeProvider, fakeRegistry } from "@/../test/notification-registry";
+import { fakeProvider, testRegistry } from "@/../test/notification-registry";
 import { makeSettings } from "@/../test/settings";
 import { checkCertExpiryNotifications } from "@/server/tls-cert";
 import { UP } from "@/constants";
@@ -71,10 +71,12 @@ function createServer(owner, store, settings, monitorInstances = [], sends = [])
             return "sent";
         }),
     });
-    server.notificationProviderRegistry = fakeRegistry({
-        domain: provider("domain"),
-        normal: provider("normal"),
-        cert: provider("cert"),
+    server.notificationProviderRegistry = testRegistry({
+        loaders: {
+            domain: provider("domain"),
+            normal: provider("normal"),
+            cert: provider("cert"),
+        },
     });
     server.io = {
         rooms: new Map(),

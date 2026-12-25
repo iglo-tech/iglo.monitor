@@ -2,8 +2,10 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Redacted from "effect/Redacted";
+import { DEFAULT_TIMEOUT } from "@/server/http-client";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import type { StoredNotification } from "@/server/notification-provider-registry";
+import { DeliveryTimeout } from "@/server/notifications/delivery-timeout";
 import { Notifications } from "@/server/notifications/notifications";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import type { Provider } from "@/server/notifications/provider";
@@ -11,26 +13,36 @@ import { AppConfig } from "@/server/services/app-config";
 import { SettingsStore } from "@/server/services/settings-store";
 import { defaultAppConfig } from "@/../test/app-config";
 
-type Settings = ConstructorParameters<typeof NotificationProviderRegistry>[0];
 type Loaders = ConstructorParameters<typeof NotificationProviderRegistry>[1];
+
+interface ServerParts {
+    readonly primaryBaseURL?: string | null;
+    readonly notificationProxy?: string;
+    /** All settings of the server. Without them, `primaryBaseURL` is the only one. */
+    readonly settings?: ReadonlyMap<string, string>;
+    /** Providers of the test instead of the real ones. */
+    readonly loaders?: Loaders;
+    /** Milliseconds. */
+    readonly timeout?: number;
+}
 
 /** A provider that calls `send` instead of a service. */
 export const fakeProvider = (type: string, send: () => string): Provider => ({ type, send: () => Effect.sync(send) });
 
-/** The providers with what they need of the server. `primaryBaseURL` is its only setting, unless a test gives others. */
-export function testRegistry(
-    primaryBaseURL: string | null = null,
-    notificationProxy?: string,
-    settings?: Settings,
-    loaders?: Loaders
-) {
+/** The providers with what they need of the server. */
+export function testRegistry({
+    primaryBaseURL,
+    notificationProxy,
+    settings,
+    loaders,
+    timeout = DEFAULT_TIMEOUT,
+}: ServerParts = {}) {
     const runtime = ManagedRuntime.make(
         Notifications.layer.pipe(
             Layer.provide(OutgoingHttp.layer),
             Layer.provide(
                 Layer.mock(SettingsStore, {
-                    read: (key) =>
-                        settings ? Effect.promise(() => settings.get(key)) : Effect.succeed(primaryBaseURL),
+                    read: (key) => Effect.succeed((settings ? settings.get(key) : primaryBaseURL) ?? null),
                 })
             ),
             Layer.provide(
@@ -38,18 +50,12 @@ export function testRegistry(
                     ...defaultAppConfig,
                     notificationProxy: notificationProxy === undefined ? undefined : Redacted.make(notificationProxy),
                 })
-            )
+            ),
+            Layer.provide(Layer.succeed(DeliveryTimeout, timeout))
         )
     );
-    return new NotificationProviderRegistry(
-        settings ?? { get: () => Promise.resolve(primaryBaseURL) },
-        loaders,
-        runtime
-    );
+    return new NotificationProviderRegistry(runtime, loaders);
 }
-
-/** The same with providers of the test. */
-export const fakeRegistry = (loaders: Loaders) => testRegistry(null, undefined, undefined, loaders);
 
 /** Sends a message without a monitor. It fails with the original error of the provider. */
 export async function sendDirectly(type: string, settings: StoredNotification, message: string) {

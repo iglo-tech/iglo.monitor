@@ -296,13 +296,14 @@ secret in `Redacted`, and take the service as a dependency. Modules that are not
 
 These reads stay outside:
 
-| Read                                                                         | Reason                                                                                                       |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `NODE_ENV` in `runtime-flags.ts`                                             | The build replaces the literal. `Config` would let the environment open the `/_e2e` routes of the executable |
-| The defaults set in `runtime-flags.ts`                                       | Child processes inherit them                                                                                 |
-| `process-helper.ts`                                                          | Passes the environment on to child processes                                                                 |
-| `logger.ts`                                                                  | It prints before the services exist. It reads the environment once, when it loads                            |
-| Windows browser paths, `notification_proxy`, the test hooks of `tls-cert.ts` | Until the rewrite of these modules (#113, #117)                                                              |
+| Read                                                   | Reason                                                                                                       |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `NODE_ENV` in `runtime-flags.ts`                       | The build replaces the literal. `Config` would let the environment open the `/_e2e` routes of the executable |
+| The defaults set in `runtime-flags.ts`                 | Child processes inherit them                                                                                 |
+| `process-helper.ts`                                    | Passes the environment on to child processes                                                                 |
+| `logger.ts`                                            | It prints before the services exist. It reads the environment once, when it loads                            |
+| The proxies in `http-client.ts`                        | An error hides their logins. `fetch` of Bun reads `http_proxy` and `https_proxy` itself                      |
+| Windows browser paths, the test hooks of `tls-cert.ts` | Until the rewrite of these modules (#113)                                                                    |
 
 Embedded files have two owners. [`DatabaseTemplate`](../src/server/services/database-template.ts) provides the template
 of `kuma.db`; the generated entry registers its path. `iglo-monitor-server.ts` and `bun-http-server.ts` still read the
@@ -347,8 +348,7 @@ The handlers of unexpected errors use `makeRecordError`: it never fails and also
 
 ## Notification providers
 
-#117 rewrites them in batches. The new ones are in `src/server/notifications/providers/`, the old ones in
-`src/server/notification-providers/`. Start from
+They are in `src/server/notifications/providers/`. Start a new one from
 [`pushover.ts`](../src/server/notifications/providers/pushover.ts), and from
 [`webhook.ts`](../src/server/notifications/providers/webhook.ts) if the provider has templates or headers.
 
@@ -372,31 +372,20 @@ are known. Lint keeps `DeliveryError` and `DeliveryFailed` out of a provider. On
 quotes parts of an answer (ClickSend, SerwerSMS) passes the whole text to `failDelivery`, which cleans it as text from
 outside.
 
-**A batch changes the structure, not the behaviour.** Per provider:
+When you add or change a provider:
 
-1. Read the old class. Every stored value that it can deliver today must pass the new `Schema`, also values of old
-   versions and of imported databases: `null`, numbers as text, missing settings. Use `anySetting` for a value that is
-   only passed on or checked for being set, and `textSetting` for one that is read as text. `textOr` reads an
-   optional text with a default.
-2. Write the new provider, delete the old class and change its line in `notification-provider-registry.ts`.
-3. Run `bun scripts/notifications/compare-providers.ts <type>`. It sends messages with the old code (from a fixed
-   commit) and the new code and compares the requests, their bytes and headers, and the errors. The result must be
-   `0 different`. It also lists the values that only the new code refuses: each has to be one that could never work, for
-   any message. A library may have a default for a wrong type, or make text of it. If you are not sure, use `anySetting`
-   and pass the value on unchanged. It fails for a provider without a configuration. The configurations of providers
-   that use the shared HTTP client are those of `contracts/providers.ts`. For another provider (Nostr, Apprise, Web
-   push), add one to `otherConfigurations` in the script, and replace what its library uses to connect, as the script
-   does with `createTransport` for SMTP: record in `sent` everything that would leave the process, and answer from there.
-4. Run `bun scripts/notifications/change-conditions.ts <type>`. It changes every condition and lists the changes that no
-   recording notices. If a stored setting can reach such a line, record that setting in `contracts/providers.ts`, and
-   check the new recording against the old code first.
-5. Run `bun run test:contracts`. The recordings stay as they are, with one exception: where they say
-   `<unclear error of the engine>`, the provider misread an answer. Give it a clear text and update the recording.
+- Every stored value that can be delivered today must pass the `Schema`, also values of old versions and of imported
+  databases: `null`, numbers as text, missing settings. Use `anySetting` for a value that is only passed on or checked
+  for being set, and `textSetting` for one that is read as text. `textOr` reads an optional text with a default. A library
+  may have a default for a wrong type, or make text of it. If you are not sure, use `anySetting` and pass the value on.
+- Add a new provider to `notification-provider-registry.ts`, with a static `import()`, and to
+  `notification-provider-metadata.ts`.
+- Record its messages in `contracts/providers.ts`. A stored setting that decides something needs a recording for both
+  cases.
+- Compare with the documentation of the service when a message counts as delivered. If the service can answer 2xx and
+  still refuse it, fail. If in doubt, count it as delivered, because a wrong failure sends the alert again.
 
-6. Compare with the documentation of the service when a message counts as delivered. If the service can answer 2xx and
-   still refuse it, fix it in a commit of its own, with its recording.
-
-Any other wrong behaviour stays, with an issue of its own. A comment `Bug #...` next to the recording marks it.
+`DeliveryTimeout` is the time limit of a service. A test sets it with `testRegistry({ timeout })`.
 
 A stop waits for the alerts of running checks, but at most 10 seconds from its start (`Notifications.endAtStop`). Then
 every delivery fails with one text, which does not say that the message was lost: the service can have accepted it. A

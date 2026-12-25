@@ -58,7 +58,7 @@ function makeNotifications(
         )
     );
     cleanups.push(() => runtime.dispose());
-    const registry = new NotificationProviderRegistry({ get: read }, undefined, runtime);
+    const registry = new NotificationProviderRegistry(runtime);
     return {
         send: (type: string, config: StoredNotification) =>
             sendNotification(registry, { type, ...config }, "Contract Testing").then(String, String),
