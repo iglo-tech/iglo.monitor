@@ -5818,6 +5818,42 @@ exports[`the requests for a certificate and a domain that expire evolution: doma
 ]
 `;
 
+exports[`the requests for a certificate and a domain that expire evolution/no-template: certificate 1`] = `
+[
+  {
+    "body": {
+      "number": "100",
+      "text": "[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+    },
+    "headers": {
+      "accept": "application/json",
+      "apikey": "token",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://evolapicloud.com/message/sendText/instance",
+  },
+]
+`;
+
+exports[`the requests for a certificate and a domain that expire evolution/no-template: domain 1`] = `
+[
+  {
+    "body": {
+      "number": "100",
+      "text": "Domain name example.com will expire in 5 days",
+    },
+    "headers": {
+      "accept": "application/json",
+      "apikey": "token",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://evolapicloud.com/message/sendText/instance",
+  },
+]
+`;
+
 exports[`the requests for a certificate and a domain that expire evolution/template: certificate 1`] = `
 [
   {

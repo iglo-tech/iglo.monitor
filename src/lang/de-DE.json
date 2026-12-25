@@ -826,7 +826,7 @@
     "self-hosted container": "Selbstgehosteter Container",
     "remoteBrowserToggle": "Standardmäßig läuft Chromium im iglo.monitor-Container. Du kannst einen Remote-Browser verwenden, indem du diesen Schalter aktivierst.",
     "useRemoteBrowser": "Remote-Browser verwenden",
-    "deleteRemoteBrowserMessage": "Möchtest du diesen Remote-Browser wirklich für alle Monitore löschen?",
+    "deleteRemoteBrowserMessage": "Möchtest du diesen Remote-Browser wirklich löschen?",
     "Remove the expiry notification": "Ablaufbenachrichtigungstag entfernen",
     "openModalTo": "Modal öffnen für {0}",
     "successKeyword": "Erfolgs-Schlüsselwort",

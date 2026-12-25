@@ -1865,6 +1865,13 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                     "remote-browser monitor did not use its edited connection"
                 );
 
+                expect(await realtime.request("deleteRemoteBrowser", remoteBrowserID)).toMatchObject({
+                    ok: false,
+                    msg: expect.stringContaining("Pending remote-browser lifecycle"),
+                });
+                expect((await realtime.request("pauseMonitor", monitorID)).ok).toBe(true);
+                const released = await realtime.request("editMonitor", { id: monitorID, remote_browser: null });
+                expect(released.ok).toBe(true);
                 expect((await realtime.request("deleteRemoteBrowser", remoteBrowserID)).ok).toBe(true);
                 remoteBrowserID = null;
                 await withTimeout(secondFixture.socketClosed, 1_000, "remote-browser delete left its WebSocket open");

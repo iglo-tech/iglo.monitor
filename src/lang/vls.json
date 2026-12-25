@@ -1011,7 +1011,7 @@
     "self-hosted container": "Self-hosted container",
     "remoteBrowserToggle": "Chromium draait standaard in de iglo.monitor container. Door dit aan te zetten kun ge een remote browser gebruiken.",
     "useRemoteBrowser": "Gebruik een Remote Browser",
-    "deleteRemoteBrowserMessage": "Zijt ge zeker dat ge deze Remote Browser voor alle monitors wil wegdoen?",
+    "deleteRemoteBrowserMessage": "Zijt ge zeker dat ge deze Remote Browser wil wegdoen?",
     "Screenshot Delay": "Screenshot vertraging (wacht {milliseconds})",
     "milliseconds": "{n} millisecond | {n} milliseconden",
     "screenshotDelayDescription": "Wacht eventueel zoveel milliseconden voordat ge de schermafbeelding maakt. Maximaal: {maxValueMs} ms (0,5 × interval).",

@@ -821,7 +821,7 @@
     "self-hosted container": "kontainer self-hosted",
     "remoteBrowserToggle": "Secara default, Chromium berjalan di dalam kontainer iglo.monitor. Anda dapat menggunakan remote browser dengan menekan tombol ini.",
     "useRemoteBrowser": "Gunakan Remote Browser",
-    "deleteRemoteBrowserMessage": "Apakah Anda yakin ingin menghapus Remote Browser ini untuk semua monitor?",
+    "deleteRemoteBrowserMessage": "Apakah Anda yakin ingin menghapus Remote Browser ini?",
     "Add a new expiry notification day": "Tambahkan hari pemberitahuan kedaluwarsa baru",
     "setup a new monitor group": "menyiapkan grup monitor baru",
     "openModalTo": "buka modal ke {0}",

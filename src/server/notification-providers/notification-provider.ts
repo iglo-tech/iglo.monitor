@@ -8,9 +8,11 @@ class NotificationProvider {
      * @type {string}
      */
     name = undefined;
+    interruption?: AbortSignal;
 
-    constructor(settings) {
+    constructor(settings, interruption?: AbortSignal) {
         this.settings = settings;
+        this.interruption = interruption;
     }
 
     /**
@@ -133,6 +135,9 @@ class NotificationProvider {
         const proxyEnv = process.env.notification_proxy || process.env.NOTIFICATION_PROXY;
         if (proxyEnv) {
             axiosConfig.proxy = proxyEnv;
+        }
+        if (this.interruption) {
+            axiosConfig.interruption = this.interruption;
         }
         return axiosConfig;
     }

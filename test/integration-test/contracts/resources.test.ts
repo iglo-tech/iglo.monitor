@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
@@ -76,6 +77,7 @@ describe("settings", () => {
             primaryBaseURL: "https://monitor.test",
             serverTimezone: "Asia/Tokyo",
             serverTimezoneOffset: "+09:00",
+            isServerTimezoneFromEnvironment: false,
             version: expect.stringMatching(/^\d+\.\d+\.\d+/),
             latestVersion: null,
             isContainer: false,
@@ -489,8 +491,14 @@ test("the server lists games and push examples, and measures and shrinks the dat
         expect(await client.request("getPushExample", unknown)).toEqual({ ok: false, msg: "Unknown push example." });
     }
 
+    // Leaves free pages in the file, so that there is something to shrink.
+    const database = new Database(server.databasePath);
+    database.run("CREATE TABLE filler AS SELECT zeroblob(1000000) AS content");
+    database.run("DROP TABLE filler");
+    database.close();
     const size = record(await client.request("getDatabaseSize"));
     expect(size).toEqual({ ok: true, size: fs.statSync(server.databasePath).size });
+    expect(server.row("PRAGMA freelist_count")).not.toEqual({ freelist_count: 0 });
     expect(await client.request("shrinkDatabase")).toEqual({ ok: true });
     expect(server.row("PRAGMA freelist_count")).toEqual({ freelist_count: 0 });
 });

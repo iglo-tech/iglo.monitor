@@ -53,6 +53,14 @@
 import { useRoute } from "vue-router";
 import { useMobile } from "@/composables/useMobile";
 
+/**
+ * @param {Record<string, unknown>} settings
+ * @returns {Record<string, string>} Each value as JSON, to compare lists too
+ */
+function settingsAsJSON(settings) {
+    return Object.fromEntries(Object.entries(settings).map(([key, value]) => [key, JSON.stringify(value)]));
+}
+
 export default {
     setup() {
         return useMobile();
@@ -66,6 +74,14 @@ export default {
              * @type {Record<string, string>}
              */
             loadedSettings: {},
+            /**
+             * The settings as the last save or load left them, each as JSON, to keep what was edited since.
+             * @type {Record<string, string>}
+             */
+            untouchedSettings: {},
+            /** @type {Set<string[]>} The keys of each save that the server has not answered yet */
+            unansweredSaves: new Set(),
+            loads: 0,
             settingsLoaded: false,
         };
     },
@@ -154,41 +170,55 @@ export default {
         },
 
         /**
-         * Load settings from server
+         * Load the settings from the server. What was edited since the last save, or is still being saved, stays.
          * @returns {void}
          */
         loadSettings() {
+            const load = ++this.loads;
             this.$root.getSocket().emit("getSettings", (res) => {
-                this.settings = res.data;
+                if (load !== this.loads) {
+                    return;
+                }
+                const settings = res.data;
 
-                if (this.settings.checkUpdate === undefined) {
-                    this.settings.checkUpdate = true;
+                if (settings.checkUpdate === undefined) {
+                    settings.checkUpdate = true;
                 }
 
-                if (this.settings.nscd === undefined) {
-                    this.settings.nscd = true;
+                if (settings.nscd === undefined) {
+                    settings.nscd = true;
                 }
 
-                if (this.settings.keepDataPeriodDays === undefined) {
+                if (settings.keepDataPeriodDays === undefined) {
                     // The cleanup of the server stores this value if there is none.
-                    this.settings.keepDataPeriodDays = 365;
+                    settings.keepDataPeriodDays = 365;
                 }
 
-                if (this.settings.tlsExpiryNotifyDays === undefined) {
-                    this.settings.tlsExpiryNotifyDays = [7, 14, 21];
+                if (settings.tlsExpiryNotifyDays === undefined) {
+                    settings.tlsExpiryNotifyDays = [7, 14, 21];
                 }
 
-                if (this.settings.domainExpiryNotifyDays === undefined) {
-                    this.settings.domainExpiryNotifyDays = [7, 14, 21];
+                if (settings.domainExpiryNotifyDays === undefined) {
+                    settings.domainExpiryNotifyDays = [7, 14, 21];
                 }
 
-                if (this.settings.trustProxy === undefined) {
-                    this.settings.trustProxy = false;
+                if (settings.trustProxy === undefined) {
+                    settings.trustProxy = false;
                 }
 
-                this.loadedSettings = Object.fromEntries(
-                    Object.entries(this.settings).map(([key, value]) => [key, JSON.stringify(value)])
+                const saving = new Set([...this.unansweredSaves].flat());
+                const kept = Object.entries(this.settings).filter(
+                    ([key, value]) => saving.has(key) || JSON.stringify(value) !== this.untouchedSettings[key]
                 );
+                this.loadedSettings = settingsAsJSON(settings);
+                for (const key of saving) {
+                    delete this.loadedSettings[key];
+                }
+                this.untouchedSettings = {
+                    ...settingsAsJSON(settings),
+                    ...Object.fromEntries(kept.map(([key]) => [key, this.untouchedSettings[key]])),
+                };
+                this.settings = { ...settings, ...Object.fromEntries(kept) };
                 this.settingsLoaded = true;
             });
         },
@@ -201,6 +231,15 @@ export default {
          */
 
         /**
+         * The settings that this page may save. While the environment sets the server timezone, its field is locked.
+         * @returns {Record<string, unknown>} A copy without the locked setting
+         */
+        savableSettings() {
+            const { serverTimezone, ...others } = this.settings;
+            return this.appStore.info.isServerTimezoneFromEnvironment ? others : { serverTimezone, ...others };
+        },
+
+        /**
          * Save the settings that were changed. Another tab can have changed the other ones in the meantime.
          * @param {saveSettingsCB} callback Callback for socket response
          * @param {string} currentPassword Only need for disableAuth to true
@@ -209,12 +248,20 @@ export default {
         saveSettings(callback, currentPassword) {
             let valid = this.validateSettings();
             if (valid.success) {
+                this.untouchedSettings = settingsAsJSON(this.settings);
                 const changed = Object.fromEntries(
-                    Object.entries(this.settings).filter(
-                        ([key, value]) => JSON.stringify(value) !== this.loadedSettings[key]
+                    Object.entries(this.savableSettings()).filter(
+                        ([key]) => this.untouchedSettings[key] !== this.loadedSettings[key]
                     )
                 );
+                const save = Object.keys(changed);
+                this.unansweredSaves.add(save);
+                // Until the server answers, a change back to the loaded value is a change too.
+                for (const key of save) {
+                    delete this.loadedSettings[key];
+                }
                 this.$root.getSocket().emit("setSettings", changed, currentPassword, (res) => {
+                    this.unansweredSaves.delete(save);
                     this.$root.toastRes(res);
                     this.loadSettings();
 

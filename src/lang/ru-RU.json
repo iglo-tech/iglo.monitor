@@ -840,7 +840,7 @@
     "Search monitored sites": "Поиск отслеживаемых сайтов",
     "ntfyPriorityHelptextAllEvents": "Все события отправляются с максимальным приоритетом",
     "useRemoteBrowser": "Использовать удаленный браузер",
-    "deleteRemoteBrowserMessage": "Вы уверены, что хотите удалить этот удаленный браузер для всех мониторов?",
+    "deleteRemoteBrowserMessage": "Вы уверены, что хотите удалить этот удаленный браузер?",
     "Remove the expiry notification": "Удалить дату истечения срока действия уведомления",
     "Add a new expiry notification day": "Добавить новый день уведомления об истечении срока действия",
     "What is a Remote Browser?": "Что такое удаленный браузер?",

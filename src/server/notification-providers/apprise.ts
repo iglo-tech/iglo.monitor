@@ -19,7 +19,7 @@ class Apprise extends NotificationProvider {
         }
         // Nothing after `--` is read as an option.
         args.push("--", String(notification.appriseURL));
-        await runApprise(args);
+        await runApprise(args, this.interruption);
         return okMsg;
     }
 }
