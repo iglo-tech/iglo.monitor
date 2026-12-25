@@ -4,8 +4,16 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Schema from "effect/Schema";
+import { errorMessage } from "@/server/services/error-message";
 import { layerLoggingWith } from "@/server/services/logging";
-import { legacyRequest, onNotice, onRequest, RequestRefused } from "@/server/socket-session";
+import {
+    checkSameClient,
+    legacyRequest,
+    onNotice,
+    onOpenRequest,
+    onRequest,
+    RequestRefused,
+} from "@/server/socket-session";
 
 class Answers extends Context.Service<Answers, { readonly text: string }>()("test/Answers") {}
 
@@ -217,4 +225,32 @@ describe("an event without a reply", () => {
             expect(logs).toEqual([`asked warn ${message}`]);
         }
     });
+});
+
+describe("an event that needs no login", () => {
+    test("answers with exactly what its work returns, for a client that is not logged in", async () => {
+        const { runtime, socket, request } = start(null);
+        onOpenRequest(runtime, socket, { event: "ask", count: 1 }, ([value]) =>
+            Answers.useSync(({ text }) => [value, text])
+        );
+        expect(await request("value")).toEqual([[["value", "answer"]]]);
+        expect(await request(null)).toEqual([[[null, "answer"]]]);
+    });
+
+    test("does its work without a function for the reply, then fails", async () => {
+        const { runtime, socket, send } = start(null);
+        const done: Array<unknown> = [];
+        onOpenRequest(runtime, socket, { event: "ask", count: 1 }, (sent) => Effect.sync(() => done.push(sent)));
+        expect(await send("value").catch(errorMessage)).toBe("There is no function for the reply to ask");
+        expect(done).toEqual([["value"]]);
+    });
+});
+
+test.each([
+    [{ userID: 1, connected: true }, true],
+    [{ userID: 2, connected: true }, false],
+    [{ userID: null, connected: true }, false],
+    [{ userID: 1, connected: false }, false],
+])("work that waited goes on only for the same client: %p", async (socket, isSame) => {
+    expect(await Effect.runPromise(Effect.isSuccess(checkSameClient(socket, 1)))).toBe(isSame);
 });

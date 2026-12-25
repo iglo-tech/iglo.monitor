@@ -1,0 +1,47 @@
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import { CredentialRateLimiter, KeyedRateLimiter } from "@/server/rate-limiter";
+import { logModule } from "@/server/services/logging";
+
+export class TooManyAttempts extends Schema.TaggedError<TooManyAttempts>()("TooManyAttempts", {
+    message: Schema.String,
+}) {}
+
+/** How often a password or a code may be tried. All connections share the limits. A success ends the penalty. */
+export class AuthLimits extends Context.Service<
+    AuthLimits,
+    {
+        /** Counts an attempt to log in with this name from this address, before the password is checked. */
+        tryLogin(username: string, address: string): Effect.Effect<void, TooManyAttempts>;
+        forgetLogins(username: string): Effect.Effect<void>;
+        /** Counts an attempt of an account that is logged in or has given its password. */
+        tryAccount(userID: number): Effect.Effect<void, TooManyAttempts>;
+        forgetAccount(userID: number): Effect.Effect<void>;
+    }
+>()("iglo.monitor/services/AuthLimits") {
+    static readonly layer = Layer.sync(AuthLimits, () => {
+        const logins = new CredentialRateLimiter({ tokensPerInterval: 20, sourceTokensPerInterval: 200 });
+        const accounts = new KeyedRateLimiter({ tokensPerInterval: 30 });
+
+        const attempt = Effect.fnUntraced(
+            function* (take: (now: number) => number): Effect.fn.Return<void, TooManyAttempts> {
+                const left = take(yield* Clock.currentTimeMillis);
+                yield* Effect.logInfo(`remaining requests: ${left}`);
+                if (left < 0) {
+                    return yield* new TooManyAttempts({ message: "Too frequently, try again later." });
+                }
+            },
+            Effect.annotateLogs(logModule("rate-limit"))
+        );
+
+        return AuthLimits.of({
+            tryLogin: (username, address) => attempt((now) => logins.take(username, address, now)),
+            forgetLogins: (username) => Effect.sync(() => logins.reset(username)),
+            tryAccount: (userID) => attempt((now) => accounts.take(String(userID), now)),
+            forgetAccount: (userID) => Effect.sync(() => accounts.reset(String(userID))),
+        });
+    });
+}

@@ -1,9 +1,16 @@
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { repositories } from "@/server/app-runtime";
+import { AuthLimits } from "@/server/services/auth-limits";
+import { Setup } from "@/server/services/setup";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SQLiteStore } from "@/server/sqlite-store";
 
-/** The repositories of a server without its runtime. Dispose of them before the store closes. */
+/** The repositories and the login of a server without its runtime. Dispose of them before the store closes. */
 export const makeRepositories = (store: SQLiteStore) =>
-    ManagedRuntime.make(repositories.pipe(Layer.provideMerge(Sqlite.layerFromStore(store))));
+    ManagedRuntime.make(
+        Layer.merge(AuthLimits.layer, Setup.layer).pipe(
+            Layer.provideMerge(repositories),
+            Layer.provideMerge(Sqlite.layerFromStore(store))
+        )
+    );

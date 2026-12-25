@@ -55,6 +55,12 @@ describe("setup", () => {
             msg: "passwordTooWeak",
             msgi18n: true,
         });
+        for (const password of [null, 1_234_567_890, ["Abc12345!@"], { length: 10 }]) {
+            expect<unknown>([password, await visitor.request("setup", "admin", password)]).toEqual([
+                password,
+                { ok: false, msg: "passwordTooWeak", msgi18n: true },
+            ]);
+        }
         expect(server.query("SELECT * FROM user")).toEqual([]);
     });
 
@@ -93,6 +99,9 @@ describe("login", () => {
         expect(await client.request("login", { ...credentials, password: "wrong" })).toEqual(incorrect);
         expect(await client.request("login", { ...credentials, username: "nobody" })).toEqual(incorrect);
         expect(await client.request("login", { ...credentials, password: null })).toEqual(incorrect);
+        for (const sent of ["text", 1, true, [], {}, { username: { toString: 1 }, password: [] }]) {
+            expect<unknown>([sent, await client.request("login", sent)]).toEqual([sent, incorrect]);
+        }
         expect(await client.request("getTags")).toEqual({ ok: false, msg: "You are not logged in." });
     });
 
@@ -225,7 +234,7 @@ describe("login", () => {
         const [header, claims] = token.split(".");
         const unsigned = `${Buffer.from('{"alg":"none","typ":"JWT"}').toString("base64url")}.${claims}.`;
         const stranger = await server.connect();
-        for (const forged of ["", null, "a.b.c", `${header}.${claims}.AAAA`, unsigned]) {
+        for (const forged of ["", null, 1, [token], "a.b.c", `${header}.${claims}.AAAA`, unsigned]) {
             expect(await stranger.request("loginByToken", forged)).toEqual(invalidToken);
         }
         expect(await stranger.request("getTags")).toMatchObject({ ok: false });

@@ -143,7 +143,6 @@ src/server/heartbeat-data-plane.ts	0	nocheck
 src/server/http-utils.ts	0	nocheck
 src/server/iglo-monitor-server.ts	0	nocheck
 src/server/jobs/incremental-vacuum.ts	0	nocheck
-src/server/jwt.ts	0	nocheck
 src/server/kafka.ts	0	nocheck
 src/server/model/heartbeat.ts	0	nocheck
 src/server/model/monitor.ts	0	nocheck
@@ -225,10 +224,8 @@ src/server/notification-providers/wecom.ts	0	nocheck
 src/server/notification-providers/yzj.ts	0	nocheck
 src/server/notification-providers/zoho-cliq.ts	0	nocheck
 src/server/oauth-client-credentials.ts	11
-src/server/password-hash.ts	0	nocheck
 src/server/ping.ts	0	nocheck
 src/server/process-helper.ts	0	nocheck
-src/server/rate-limiter.ts	0	nocheck
 src/server/routers/api-router.ts	0	nocheck
 src/server/runtime.ts	0	nocheck
 src/server/server-urls.ts	0	nocheck
@@ -238,7 +235,6 @@ src/server/socket-auth.ts	1
 src/server/socket-handlers/cloudflared-socket-handler.ts	0	nocheck
 src/server/time-object.ts	0	nocheck
 src/server/tls-cert.ts	0	nocheck
-src/server/totp.ts	0	nocheck
 src/server/uptime-calculator.ts	0	nocheck
 src/server/utils/array-with-key.ts	0	nocheck
 src/server/utils/limit-queue.ts	0	nocheck

@@ -29,7 +29,6 @@ import { AccountRepository } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { BackgroundJobs, scheduleBackgroundJobs } from "@/server/jobs";
-import { loginRateLimiter, twoFaRateLimiter } from "@/server/rate-limiter";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { checkMonitor } from "@/server/monitor-check";
 import { areGroupsActive } from "@/server/monitor-tree";
@@ -43,15 +42,17 @@ import { apiKeySocketHandler } from "@/server/socket-handlers/api-key-socket-han
 import { generalSocketHandler } from "@/server/socket-handlers/general-socket-handler";
 import { chartSocketHandler } from "@/server/socket-handlers/chart-socket-handler";
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
-import { authSocketHandler, clearTwoFAState } from "@/server/socket-handlers/auth-socket-handler";
+import { authSocketHandler } from "@/server/socket-handlers/auth-socket-handler";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
 import { tagSocketHandler } from "@/server/socket-handlers/tag-socket-handler";
+import { clearTwoFAState, twoFactorSocketHandler } from "@/server/socket-handlers/two-factor-socket-handler";
 import { makeAppRuntime } from "@/server/app-runtime";
 import { AppConfig } from "@/server/services/app-config";
 import { DataDirectory } from "@/server/services/data-directory";
 import { makeRecordError } from "@/server/services/error-log";
 import { errorMessage } from "@/server/services/error-message";
+import { Setup } from "@/server/services/setup";
 import { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
 import { runApp } from "@/server/app-lifecycle";
 
@@ -153,8 +154,6 @@ if (hostname) {
     log.info("server", "Custom hostname: " + hostname);
 }
 
-const authState = { needSetup: false, setupInProgress: false };
-
 /**
  * Start the server and resolve once it listens
  * @returns {Promise<void>}
@@ -176,11 +175,6 @@ async function startServer() {
         clearTwoFAState(socket);
         socket.on("disconnect", () => clearTwoFAState(socket));
 
-        if (authState.needSetup) {
-            log.info("server", "Redirect to setup page");
-            socket.emit("setup");
-        }
-
         // ***************************
         // Public Socket API
         // ***************************
@@ -192,16 +186,14 @@ async function startServer() {
             io,
             settings,
             versionChecker,
-            heartbeatData,
-            authState,
-            loginRateLimiter,
-            twoFaRateLimiter
+            heartbeatData
         );
 
         // ***************************
         // Auth Only API
         // ***************************
 
+        twoFactorSocketHandler(socket, appRuntime, server);
         monitorSocketHandler(
             socket,
             store,
@@ -239,6 +231,11 @@ async function startServer() {
         // ***************************
         // Better do anything after added all socket handlers here
         // ***************************
+
+        if (await appRuntime.runPromise(Setup.use(({ isNeeded }) => isNeeded))) {
+            log.info("server", "Redirect to setup page");
+            socket.emit("setup");
+        }
 
         log.debug("auth", "check auto login");
         let changes;
@@ -317,12 +314,6 @@ async function initDatabase() {
     } else {
         log.debug("server", "Load JWT secret from database.");
         server.jwtSecret = stored.value;
-    }
-
-    // If there is no record in user table, it is a new iglo.monitor instance, need to setup
-    if (await appRuntime.runPromise(AccountRepository.use(({ none }) => none))) {
-        log.info("server", "No user, need setup");
-        authState.needSetup = true;
     }
 }
 

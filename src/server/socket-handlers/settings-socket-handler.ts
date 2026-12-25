@@ -1,11 +1,11 @@
+import type * as Effect from "effect/Effect";
 import { sendInfo, sendNotificationList } from "@/server/client";
 import { log } from "@/server/logger";
 import { Notification, toNotificationInput } from "@/server/notification";
 import { NotificationRepository } from "@/server/repositories/notifications";
 import { passwordStrength } from "@/server/password-strength";
-import { changePassword } from "@/server/auth";
+import { changePassword, checkPassword } from "@/server/auth";
 import { SessionRepository } from "@/server/repositories/sessions";
-import { doubleCheckPassword } from "@/server/server-auth-helpers";
 import { errorMessage } from "@/server/services/error-message";
 import type { StoredValue } from "@/server/services/settings-store";
 import { checkLogin, checkSameLogin } from "@/server/socket-auth";
@@ -71,10 +71,10 @@ export function settingsSocketHandler(
                         socket.sessionID = id;
                     },
                 };
-                let changed: Awaited<ReturnType<typeof changePassword>> = null;
+                let changed: Effect.Success<ReturnType<typeof changePassword>> = null;
                 // The stored hash can change meanwhile. Then the current password is checked against the new one.
                 while (!changed) {
-                    const checked = await doubleCheckPassword(runtime, userID, password.currentPassword);
+                    const checked = await runtime.runPromise(checkPassword(userID, password.currentPassword));
                     // Another tab may have ended the session. A client that was logged in automatically has none.
                     if (
                         sessionID &&
@@ -85,7 +85,9 @@ export function settingsSocketHandler(
                         throw new Error("You are not logged in.");
                     }
                     checkSameLogin(socket, userID);
-                    changed = await changePassword(runtime, checked, password.newPassword, server.jwtSecret, client);
+                    changed = await runtime.runPromise(
+                        changePassword(checked, password.newPassword, server.jwtSecret, client)
+                    );
                 }
                 disconnectOtherClients(userID);
 
@@ -145,7 +147,7 @@ export function settingsSocketHandler(
                 // Enabled Auth + Want to Enable Auth => No Check
                 const needsPassword = !(await settings.get("disableAuth")) && Boolean(data.disableAuth);
                 if (needsPassword) {
-                    await doubleCheckPassword(runtime, userID, currentPassword);
+                    await runtime.runPromise(checkPassword(userID, currentPassword));
                 }
 
                 // A refused request must not change anything, so check this before the first effect.

@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import type { RepositoryRuntime } from "@/server/app-runtime";
+import * as Schema from "effect/Schema";
 import { shake256, SHAKE256_LENGTH } from "@/server/hash";
 import jwt from "@/server/jwt";
 import passwordHash from "@/server/password-hash";
@@ -7,39 +7,71 @@ import { AccountRepository } from "@/server/repositories/accounts";
 import type { Account } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { Sqlite } from "@/server/services/sqlite";
+import type { SqliteError } from "@/server/services/sqlite";
+import { RequestRefused } from "@/server/socket-session";
 
-/** The active account with this name and password, or null. */
-export async function login(runtime: RepositoryRuntime, username: unknown, password: unknown): Promise<Account | null> {
+/** A token that logs nobody in. The message is for the log only. */
+export class TokenRefused extends Schema.TaggedError<TokenRefused>()("TokenRefused", { message: Schema.String }) {}
+
+/** What a token says about its session. A token of an old version has less in it. */
+const Claims = Schema.Struct({
+    username: Schema.optionalKey(Schema.Unknown),
+    h: Schema.optionalKey(Schema.Unknown),
+    sid: Schema.optionalKey(Schema.Unknown),
+});
+const decodeClaims = Schema.decodeUnknownEffect(Claims);
+
+const matches = (password: string, { password: hash }: Account) =>
+    Effect.promise(() => passwordHash.verify(password, hash));
+const hashOf = (password: string) => Effect.promise(() => passwordHash.generate(password));
+
+/** A password change makes the token invalid. */
+const signToken = (
+    { username, password }: Pick<Account, "username" | "password">,
+    sessionID: string,
+    jwtSecret: string | null
+) => jwt.sign({ username, h: shake256(password, SHAKE256_LENGTH), sid: sessionID }, jwtSecret);
+
+/** The active account with this name and password, if there is one. */
+export const login = Effect.fn("login")(function* (
+    username: unknown,
+    password: unknown
+): Effect.fn.Return<Account | undefined, SqliteError, AccountRepository> {
     if (typeof username !== "string" || typeof password !== "string") {
-        return null;
+        return undefined;
     }
 
-    const user = await runtime.runPromise(
-        AccountRepository.use((accounts) => accounts.findActiveByTypedName(username))
-    );
-    if (!user || !(await passwordHash.verify(password, user.password))) {
-        return null;
+    const accounts = yield* AccountRepository;
+    const user = yield* accounts.findActiveByTypedName(username);
+    if (user === undefined || !(yield* matches(password, user))) {
+        return undefined;
+    }
+    if (!passwordHash.needRehash(user.password)) {
+        return user;
     }
 
-    // Upgrade legacy or non-native password hashes after successful login.
-    if (passwordHash.needRehash(user.password)) {
-        // If a password change or another login was faster, the password is checked against the new hash.
-        return (await rehashPassword(runtime, user, password)) ?? login(runtime, username, password);
+    // An old hash is replaced after a login. If a password change or another login was faster, the password is checked
+    // against the new hash.
+    const hash = yield* hashOf(password);
+    return (yield* accounts.replacePassword(user.id, user.password, hash))
+        ? { ...user, password: hash }
+        : yield* login(username, password);
+});
+
+/** Checks the password of a logged-in user again. */
+export const checkPassword = Effect.fn("checkPassword")(function* (
+    userID: number | null,
+    password: unknown
+): Effect.fn.Return<Account, RequestRefused | SqliteError, AccountRepository> {
+    if (typeof password !== "string") {
+        return yield* new RequestRefused({ message: "Wrong data type?" });
+    }
+    const user = yield* AccountRepository.use((accounts) => accounts.findActive(userID));
+    if (user === undefined || !(yield* matches(password, user))) {
+        return yield* new RequestRefused({ message: "Incorrect current password" });
     }
     return user;
-}
-
-/**
- * Stores a new hash of the same password, unless the stored one changed since `user` was read.
- * @returns The account with the new hash, or null
- */
-async function rehashPassword(runtime: RepositoryRuntime, user: Account, password: string): Promise<Account | null> {
-    const hash = await passwordHash.generate(password);
-    const changed = await runtime.runPromise(
-        AccountRepository.use((accounts) => accounts.replacePassword(user.id, user.password, hash))
-    );
-    return changed ? { ...user, password: hash } : null;
-}
+});
 
 /** The client that changes its password. */
 interface PasswordChanger {
@@ -54,51 +86,65 @@ interface PasswordChanger {
  * A client that has left meanwhile gets no new session.
  * @returns The token of the new session, if there is one, or null if the stored password changed since `user` was read
  */
-export async function changePassword(
-    runtime: RepositoryRuntime,
+export const changePassword = Effect.fn("changePassword")(function* (
     user: Account,
     newPassword: string,
     jwtSecret: string | null,
     client: PasswordChanger
-): Promise<{ token?: string } | null> {
-    const hash = await passwordHash.generate(newPassword);
-    return runtime.runPromise(
-        Effect.gen(function* () {
-            const sqlite = yield* Sqlite;
-            const accounts = yield* AccountRepository;
-            const sessions = yield* SessionRepository;
+) {
+    const sqlite = yield* Sqlite;
+    const accounts = yield* AccountRepository;
+    const sessions = yield* SessionRepository;
+    const hash = yield* hashOf(newPassword);
 
-            return yield* sqlite.transaction(
-                Effect.gen(function* () {
-                    if (!(yield* accounts.replacePassword(user.id, user.password, hash))) {
-                        return null;
-                    }
-                    yield* sessions.endAll(user.id);
-                    if (!client.isPresent()) {
-                        return {};
-                    }
-                    const sessionID = yield* sessions.start(user.id);
-                    yield* sqlite.afterCommit(() => client.startSession(sessionID));
-                    return { token: signToken({ ...user, password: hash }, sessionID, jwtSecret) };
-                })
-            );
+    return yield* sqlite.transaction(
+        Effect.gen(function* (): Effect.fn.Return<{ token?: string } | null, SqliteError> {
+            if (!(yield* accounts.replacePassword(user.id, user.password, hash))) {
+                return null;
+            }
+            yield* sessions.endAll(user.id);
+            if (!client.isPresent()) {
+                return {};
+            }
+            const sessionID = yield* sessions.start(user.id);
+            yield* sqlite.afterCommit(() => client.startSession(sessionID));
+            return { token: signToken({ ...user, password: hash }, sessionID, jwtSecret) };
         })
     );
-}
-
-/** A password change makes the token invalid. */
-const signToken = (
-    { username, password }: Pick<Account, "username" | "password">,
-    sessionID: string,
-    jwtSecret: string | null
-): string => jwt.sign({ username, h: shake256(password, SHAKE256_LENGTH), sid: sessionID }, jwtSecret);
+});
 
 /** Starts a session of an account and signs its token. */
-export async function createSession(
-    runtime: RepositoryRuntime,
-    user: Pick<Account, "id" | "username" | "password">,
-    jwtSecret: string | null
-) {
-    const id = await runtime.runPromise(SessionRepository.use((sessions) => sessions.start(user.id)));
-    return { id, token: signToken(user, id, jwtSecret) };
-}
+export const createSession = (user: Pick<Account, "id" | "username" | "password">, jwtSecret: string | null) =>
+    Effect.map(
+        SessionRepository.use((sessions) => sessions.start(user.id)),
+        (id) => ({ id, token: signToken(user, id, jwtSecret) })
+    );
+
+/** Finds the session of a token. There is no account in the result if it is disabled or deleted. */
+export const findSession = Effect.fn("findSession")(function* (token: unknown, jwtSecret: string | null) {
+    if (typeof token !== "string") {
+        return yield* new TokenRefused({ message: "The token is not a text" });
+    }
+    const payload = yield* Effect.try({
+        try: () => jwt.verify(token, jwtSecret),
+        // The error can quote the token.
+        catch: () => new TokenRefused({ message: "The token is malformed, or this server did not sign it" }),
+    });
+    const { username, h, sid } = yield* Effect.mapError(
+        decodeClaims(payload),
+        () => new TokenRefused({ message: "The token belongs to no login" })
+    );
+    yield* Effect.logInfo(`Username from JWT: ${String(username)}`);
+
+    const user = yield* AccountRepository.use((accounts) => accounts.findActiveByName(username));
+    if (user === undefined) {
+        return { username };
+    }
+    if (h !== shake256(user.password, SHAKE256_LENGTH)) {
+        return yield* new TokenRefused({ message: "The token is invalid due to password change or old token" });
+    }
+    if (typeof sid !== "string" || !(yield* SessionRepository.use((sessions) => sessions.has(sid, user.id)))) {
+        return yield* new TokenRefused({ message: "The session has been revoked" });
+    }
+    return { username, user, sessionID: sid };
+});

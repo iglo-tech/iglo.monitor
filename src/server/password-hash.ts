@@ -1,43 +1,31 @@
-// @ts-nocheck
-
-/**
- * Hash a password
- * @param {string} password Password to hash
- * @returns {Promise<string>} Hash
- */
 import crypto from "node:crypto";
 
-export async function generate(password) {
+export async function generate(password: string) {
     return await Bun.password.hash(password, {
         algorithm: "argon2id",
     });
 }
 
-/**
- * Verify a password against a hash
- * @param {string} password Password to verify
- * @param {string} hash Hash to verify against
- * @returns {boolean} Does the password match the hash?
- */
-export async function verify(password, hash) {
+/** Whether the password matches the hash. A value that is no hash matches nothing. */
+export async function verify(password: string, hash: unknown) {
     if (isSHA1(hash)) {
         return verifyLegacySHA1(password, hash);
     }
 
     try {
-        return await Bun.password.verify(password, hash);
-    } catch (e) {
+        return typeof hash === "string" && (await Bun.password.verify(password, hash));
+    } catch {
         return false;
     }
 }
 
-function verifyLegacySHA1(password, hash) {
+function verifyLegacySHA1(password: string, hash: string) {
     const parts = makeLegacySHA1BackwardCompatible(hash).split("$");
-    if (parts.length !== 4) {
+    const [algorithm, salt, iterations, digest] = parts;
+    if (algorithm !== "sha1" || salt === undefined || digest === undefined || parts.length !== 4) {
         return false;
     }
 
-    const [algorithm, salt, iterations, digest] = parts;
     let candidate = password;
     for (let i = 0; i < Number(iterations); i++) {
         candidate = crypto.createHmac(algorithm, salt).update(candidate).digest("hex");
@@ -49,7 +37,7 @@ function verifyLegacySHA1(password, hash) {
     return crypto.timingSafeEqual(Buffer.from(candidate), Buffer.from(digest));
 }
 
-function makeLegacySHA1BackwardCompatible(hash) {
+function makeLegacySHA1BackwardCompatible(hash: string) {
     const parts = hash.split("$");
     if (parts.length === 3) {
         parts.splice(2, 0, "1");
@@ -58,25 +46,16 @@ function makeLegacySHA1BackwardCompatible(hash) {
     return hash;
 }
 
-/**
- * Is the hash a SHA1 hash
- * @param {string} hash Hash to check
- * @returns {boolean} Is SHA1 hash?
- */
-function isSHA1(hash) {
+function isSHA1(hash: unknown): hash is string {
     return typeof hash === "string" && hash.startsWith("sha1");
 }
 
-/**
- * Does the hash need to be rehashed?
- * @param {string} hash Hash to check
- * @returns {boolean} Needs to be rehashed?
- */
-export function needRehash(hash) {
+/** Whether the hash comes from an old version, so that a login should replace it. */
+export function needRehash(hash: unknown) {
     return !isBunPasswordHash(hash);
 }
 
-function isBunPasswordHash(hash) {
+function isBunPasswordHash(hash: unknown) {
     return typeof hash === "string" && hash.startsWith("$argon2id$");
 }
 

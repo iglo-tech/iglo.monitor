@@ -157,7 +157,7 @@ test.each(["login", "loginByToken"])("a connection that closes during %s is clea
     if (!user) {
         throw new Error("There is no account");
     }
-    const { token } = await createSession(handlers.repositories, user, "test-secret");
+    const { token } = await handlers.repositories.runPromise(createSession(user, "test-secret"));
     const login = client.request(event, event === "login" ? admin : token);
     client.close();
     expect(await login).toMatchObject({ ok: true });

@@ -1,7 +1,7 @@
 // @ts-nocheck
 
 import { checkLogin } from "@/server/socket-auth";
-import { doubleCheckPassword } from "@/server/server-auth-helpers";
+import { checkPassword } from "@/server/auth";
 import { log } from "@/server/logger";
 import type { RepositoryRuntime } from "@/server/app-runtime";
 
@@ -76,7 +76,7 @@ export function createCloudflaredRuntime(io, settings, loadCloudflared = () => i
                 checkLogin(socket);
                 const userID: number | null = socket.userID;
                 if (!(await settings.get("disableAuth"))) {
-                    await doubleCheckPassword(runtime, userID, currentPassword);
+                    await runtime.runPromise(checkPassword(userID, currentPassword));
                 }
                 const cloudflared = await getCloudflared();
                 cloudflared.stop();

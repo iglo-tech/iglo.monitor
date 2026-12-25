@@ -25,9 +25,12 @@ export const legacyRequest = <A>(run: () => PromiseLike<A> | A) =>
 /** For an event without arguments. */
 export const NoArguments = Schema.Tuple([]);
 
-interface SessionSocket {
-    readonly userID: number | null;
+interface ListeningSocket {
     on(event: string, listener: (...args: Array<unknown>) => Promise<void>): void;
+}
+
+interface SessionSocket extends ListeningSocket {
+    readonly userID: number | null;
 }
 
 export type SessionRuntime<R> = Pick<ManagedRuntime<R, unknown>, "runPromise">;
@@ -59,12 +62,20 @@ interface SessionRequest<Args extends Arguments, R> extends SessionEvent<Args> {
 
 type Handle<Args extends Arguments, A, R> = (userID: number, args: Args["Type"]) => Effect.Effect<A, Refusal, R>;
 
+const notLoggedIn = () => new RequestRefused({ message: "You are not logged in." });
+
 const loggedInUser = (socket: SessionSocket) =>
-    Effect.suspend(() =>
-        socket.userID
-            ? Effect.succeed(socket.userID)
-            : Effect.fail(new RequestRefused({ message: "You are not logged in." }))
-    );
+    Effect.suspend(() => (socket.userID ? Effect.succeed(socket.userID) : Effect.fail(notLoggedIn())));
+
+/**
+ * Refuses to continue if the client logged out or changed its account since the event began, or if its connection is
+ * closed. A logout in another tab closes it.
+ */
+export const checkSameClient = (
+    socket: Pick<SessionSocket, "userID"> & { readonly connected: boolean },
+    userID: number
+): Effect.Effect<void, RequestRefused> =>
+    Effect.suspend(() => (socket.userID === userID && socket.connected ? Effect.void : Effect.fail(notLoggedIn())));
 
 /**
  * Checks the login, then the arguments, and only then starts the work. The account is read before that, because the
@@ -98,7 +109,18 @@ const logLateFailure = (event: string) => (cause: Cause.Cause<Refusal>) => {
     return Effect.logError(`${event} was carried out, but not everything after its reply: ${describeFailure(thrown)}`);
 };
 
-const isReplyFunction = (value: unknown): value is (reply: Reply) => void => typeof value === "function";
+export const isReplyFunction = (value: unknown): value is (reply?: unknown) => void => typeof value === "function";
+
+const respond = Effect.fnUntraced(function* (
+    event: string,
+    reply: unknown,
+    answer: unknown
+): Effect.fn.Return<void, ReplyMissing> {
+    if (!isReplyFunction(reply)) {
+        return yield* new ReplyMissing({ message: `There is no function for the reply to ${event}` });
+    }
+    yield* Effect.sync(() => reply(answer));
+});
 
 /**
  * Registers an event that only a logged-in client may send, and that has a reply: what `handle` returns, or the message
@@ -115,13 +137,6 @@ export function onRequest<Args extends Arguments, A extends object, R>(
     socket.on(event, (...sent) => {
         const last = args.elements.length - 1;
         const count = isLastOptional && isReplyFunction(sent[last]) ? last : last + 1;
-        const respond = Effect.fnUntraced(function* (answer: Reply) {
-            const reply = sent[count];
-            if (!isReplyFunction(reply)) {
-                return yield* new ReplyMissing({ message: `There is no function for the reply to ${event}` });
-            }
-            yield* Effect.sync(() => reply(answer));
-        });
         return runtime.runPromise(
             handleEvent(socket, definition, sent.slice(0, count), (userID, decoded) =>
                 Effect.map(handle(userID, decoded), (result) => ({
@@ -130,7 +145,7 @@ export function onRequest<Args extends Arguments, A extends object, R>(
                 }))
             ).pipe(
                 Effect.catch((error) => Effect.succeed({ answer: refusal(error), after: Effect.void })),
-                Effect.flatMap(({ answer, after }) => Effect.andThen(respond(answer), after)),
+                Effect.flatMap(({ answer, after }) => Effect.andThen(respond(event, sent[count], answer), after)),
                 Effect.asVoid
             )
         );
@@ -153,6 +168,23 @@ export function onNotice<Args extends Arguments, A, R>(
                 }),
                 Effect.annotateLogs(logModule(definition.module))
             )
+        )
+    );
+}
+
+/**
+ * Registers an event that every client may send, also without a login. `handle` checks the arguments and returns the
+ * whole reply. A missing function for the reply is an error only after the work, as in `onRequest`.
+ */
+export function onOpenRequest<R>(
+    runtime: SessionRuntime<R>,
+    socket: ListeningSocket,
+    { event, count }: { readonly event: string; readonly count: number },
+    handle: (args: ReadonlyArray<unknown>) => Effect.Effect<unknown, unknown, R>
+) {
+    socket.on(event, (...sent) =>
+        runtime.runPromise(
+            Effect.flatMap(handle(sent.slice(0, count)), (answer) => respond(event, sent[count], answer))
         )
     );
 }

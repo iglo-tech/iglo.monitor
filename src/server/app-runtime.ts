@@ -19,6 +19,7 @@ import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { TagRepository } from "@/server/repositories/tags";
 import { AppConfig } from "@/server/services/app-config";
+import { AuthLimits } from "@/server/services/auth-limits";
 import { DataDirectory } from "@/server/services/data-directory";
 import { DatabaseTemplate } from "@/server/services/database-template";
 import { ErrorLog } from "@/server/services/error-log";
@@ -28,6 +29,7 @@ import { layerLogging } from "@/server/services/logging";
 import { MonitorLifecycle } from "@/server/services/monitor-lifecycle";
 import { MonitorRunner } from "@/server/services/monitor-runner";
 import { SettingsStore } from "@/server/services/settings-store";
+import { Setup } from "@/server/services/setup";
 import type { Sqlite } from "@/server/services/sqlite";
 import { recordStartFailure } from "@/server/start-failure";
 
@@ -75,10 +77,12 @@ export function makeAppRuntime(args: Arguments, { store, heartbeatData, monitors
     );
     return ManagedRuntime.make(
         Layer.mergeAll(
+            AuthLimits.layer,
             DataRetention.layer,
             MonitorLifecycle.layer,
             Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer)),
-            Realtime.layer
+            Realtime.layer,
+            Setup.layer
         ).pipe(
             Layer.provide(interop),
             Layer.provideMerge(SettingsStore.layer),
