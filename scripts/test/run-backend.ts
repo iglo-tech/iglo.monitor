@@ -23,7 +23,10 @@ const helpers = new Set([
     "test/e2e/tag-helpers.ts",
     "test/e2e/util-test.ts",
     "test/integration-test/auth-security/harness.ts",
+    "test/integration-test/contracts/monitor-checks.ts",
     "test/integration-test/contracts/provider-recording.ts",
+    "test/integration-test/contracts/stand-ins/postgres.ts",
+    "test/integration-test/contracts/stand-ins/redis.ts",
     "test/integration-test/maintenance/harness.ts",
 ]);
 const testGlobals = { test: "__test", it: "__it", describe: "__describe" };
