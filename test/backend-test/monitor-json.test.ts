@@ -78,6 +78,7 @@ beforeEach(async () => {
     handlers = await createSocketHandlers();
     lastID = 0;
     await handlers.store.exec("PRAGMA foreign_keys = OFF");
+    await handlers.store.exec("PRAGMA synchronous = OFF");
     const info = await handlers.store.getAll("PRAGMA table_info(monitor)");
     const kinds = new Map(info.map((column) => [column.name, String(column.type)]));
     usualValues = Object.fromEntries(
@@ -130,7 +131,10 @@ async function describeForAlert(monitorID: number): Promise<Json> {
 const without = (json: Json, names: ReadonlyArray<string>) =>
     Object.fromEntries(Object.entries(json).filter(([name]) => !names.includes(name)));
 
-const missing = (whole: Json, part: Json) => Object.keys(whole).filter((name) => !(name in part));
+const missing = (whole: Json, part: Json) =>
+    Object.keys(whole)
+        .filter((name) => !(name in part))
+        .sort();
 
 test("every type has the same fields, and an alert leaves out the secret ones", async () => {
     const ids: Array<number> = [];
