@@ -228,6 +228,25 @@ describe("login", () => {
         }
     );
 
+    test("a client that leaves during its login disturbs nobody", async () => {
+        const sessions = () => server.query("SELECT key FROM setting WHERE key LIKE 'session:%'").length;
+        const other = await server.connect();
+        await other.login();
+        const before = sessions();
+        const leaving = await server.connect();
+        const replies = leaving.track("login", credentials);
+        leaving.close();
+
+        // The login goes on without the client, which never gets its token.
+        await until(() => sessions() > before, "the login to finish");
+        await until(() => leaving.closed, "the client to be gone");
+        expect(replies).toEqual([]);
+        expect(await other.request("twoFAStatus")).toEqual({ ok: true, status: false });
+        expect(other.closed).toBe(false);
+        expect(await (await server.connect()).login()).toBeString();
+        expect(sessions()).toBe(before + 2);
+    });
+
     test("refuses malformed, forged and inactive tokens", async () => {
         const client = await server.connect();
         const token = await client.login();
