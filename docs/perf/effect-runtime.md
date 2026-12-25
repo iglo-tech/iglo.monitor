@@ -198,8 +198,12 @@ The executable over the course of the rewrite, with a limit of 233.5 MB:
 | ------------------------------------------- | ---------- |
 | `ec26cf5a`, before                          | 217.3 MB   |
 | `39a1f2d9`, the core and three providers    | 217.3 MB   |
+| `800b116d`, 48 of 94 providers              | 217.9 MB   |
 | `2bf776a6`, all providers, old code removed | 218.1 MB   |
 | `3334e04d`, with later changes of `main`    | 218.7 MB   |
+
+The size halfway through the batches (`800b116d`, 217,860,768 bytes) was measured afterwards, from a build of that commit of
+`main`.
 
 The backend suite, which includes the contract suite, passes on `3334e04d`: 6,564 tests passed, 7 skipped, none failed.
 Raw data: [startup](notification-final-startup.ndjson), [scheduler](notification-final-scheduler.ndjson).
