@@ -2405,21 +2405,23 @@ message HealthCheckResponse {
         },
 
         /**
-         * Selects the default notifications that appear while the form of a new monitor is open, such as those of
+         * Selects the notifications that become a default while the form of a new monitor is open, such as those of
          * another account that logged in. One that the user already switched has a value, which stays.
          * @this {{ isAdd: boolean, isClone: boolean, isLoading: boolean, monitor: { notificationIDList: Record<string, boolean> }, defaultNotificationIDList: () => Record<string, boolean> }}
          * @param {Array<{ id: number }>} list Notifications now
-         * @param {Array<{ id: number }>} previous Notifications before
+         * @param {Array<{ id: number, isDefault?: boolean }>} previous Notifications before
          * @returns {void}
          */
         "$root.notificationList"(list, previous) {
             if (!(this.isAdd || this.isClone) || this.isLoading) {
                 return;
             }
-            const known = new Set(previous.map(({ id }) => String(id)));
+            const wasDefault = new Set(
+                previous.filter(({ isDefault }) => isDefault === true).map(({ id }) => String(id))
+            );
             const { notificationIDList } = this.monitor;
             for (const id of Object.keys(this.defaultNotificationIDList())) {
-                if (!known.has(id) && !(id in notificationIDList)) {
+                if (!wasDefault.has(id) && !(id in notificationIDList)) {
                     notificationIDList[id] = true;
                 }
             }

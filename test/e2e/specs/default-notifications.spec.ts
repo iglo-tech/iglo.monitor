@@ -88,6 +88,49 @@ async function logInOtherAccount(context: BrowserContext) {
     await otherTab.close();
 }
 
+async function chooseNewGroup(page: Page, name: string) {
+    await page
+        .locator(".input-group", { has: page.locator("#monitorGroupSelector") })
+        .getByRole("button")
+        .click();
+    await page.getByLabel("Group Name").fill(name);
+    await page.getByRole("button", { name: "Confirm" }).click();
+    await expect(page.getByLabel("Group Name")).toBeHidden();
+}
+
+/** Switches "Default enabled" of a stored notification from another tab. */
+async function setDefaultElsewhere(context: BrowserContext, name: string, isDefault: boolean) {
+    const otherTab = await context.newPage();
+    await otherTab.goto("./settings/notifications");
+    await otherTab
+        .locator(".notification-list li")
+        .filter({ hasText: name })
+        .getByText("Edit", { exact: true })
+        .click();
+    const modal = otherTab.locator(".modal.show");
+    await modal
+        .locator(".form-check")
+        .filter({ hasText: "Default enabled" })
+        .getByRole("checkbox")
+        .setChecked(isDefault);
+    await modal.getByRole("button", { name: "Save" }).click();
+    await expect(modal).toBeHidden();
+    await otherTab.close();
+}
+
+/** Opens Add, or Clone of a monitor that has the default notification. */
+async function openNewForm(page: Page, form: string) {
+    await page.goto("./add");
+    if (form === "Clone") {
+        await fillManualMonitor(page, "source");
+        await save(page);
+        await openFromDetails(page, "Clone");
+    } else {
+        await page.getByTestId("monitor-type-select").selectOption("manual");
+    }
+    await expect(page.getByLabel(defaultName)).toBeChecked();
+}
+
 const routes: Record<string, (page: Page) => Promise<unknown>> = {
     "in-app navigation": openAddFormInApp,
     reload: async (page) => {
@@ -366,6 +409,44 @@ test.describe("Default notifications on new monitors", () => {
             expect(storedNotifications("after the change")).toEqual([otherName]);
         });
     }
+
+    for (const form of ["Add", "Clone"]) {
+        test(`selects a notification that becomes a default while ${form} is open, like its new group`, async ({
+            page,
+            context,
+        }) => {
+            await openNewForm(page, form);
+            await expect(page.getByLabel(optionalName)).not.toBeChecked();
+            await chooseNewGroup(page, "new group");
+            await page.getByTestId("friendly-name-input").fill("child");
+
+            await setDefaultElsewhere(context, optionalName, true);
+            await expect(page.getByLabel(optionalName)).toBeChecked();
+
+            await save(page);
+            expect(storedNotifications("child")).toEqual([defaultName, optionalName]);
+            expect(storedNotifications("new group")).toEqual([defaultName, optionalName]);
+        });
+    }
+
+    test("keeps the shown selection if a notification stops being a default while Add is open", async ({
+        page,
+        context,
+    }) => {
+        await openNewForm(page, "Add");
+        await chooseNewGroup(page, "new group");
+        await page.getByTestId("friendly-name-input").fill("child");
+
+        await setDefaultElsewhere(context, defaultName, false);
+        await expect(
+            page.locator(".form-switch", { hasText: defaultName }).getByText("Default", { exact: true })
+        ).toHaveCount(0);
+        await expect(page.getByLabel(defaultName)).toBeChecked();
+
+        await save(page);
+        expect(storedNotifications("child")).toEqual([defaultName]);
+        expect(storedNotifications("new group")).toEqual([]);
+    });
 
     test("keeps a choice made after the account change over a reconnect", async ({ page, context }) => {
         const connections: Array<WebSocketRoute> = [];
