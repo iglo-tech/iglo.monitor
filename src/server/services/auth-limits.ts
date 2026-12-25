@@ -18,26 +18,48 @@ export class TooManyAttempts extends Schema.TaggedError<TooManyAttempts>()("TooM
 export class ServerBusy extends Schema.TaggedError<ServerBusy>()("ServerBusy", { message: Schema.String }) {}
 
 const MAX_WAIT = "10 seconds";
+const MAX_WAITING_LOGINS = 20;
+
+const isBusy = Effect.fail(new ServerBusy({ message: "The server is busy. Try again in a moment." }));
+
+interface Turns {
+    readonly places: number;
+    readonly maxWaiting: number;
+    readonly gate: DatabaseMaintenance["Service"];
+    /** Ends when the server stops. */
+    readonly stopping: Deferred.Deferred<void>;
+}
 
 /**
  * Runs a few checks at once, because a check takes much time and memory. The others wait for a limited time, or until
- * `giveUp` fails. A check that already runs cannot be stopped, and keeps its place until it is done.
+ * `giveUp` fails, or until the server stops. If too many wait, the next one is refused at once. A check that already runs
+ * cannot be stopped, and keeps its place until it is done.
  *
  * The wait does not hold up the maintenance of the database, so `check` has to read what it needs.
  */
-function makeTurns(places: number, { outside }: Pick<DatabaseMaintenance["Service"], "outside">) {
+function makeTurns({ places, maxWaiting, gate, stopping }: Turns) {
     const semaphore = Semaphore.makeUnsafe(places);
+    /** Those that wait and those that run. */
+    let present = 0;
+    const enter = Effect.suspend(() => {
+        if (present >= places + maxWaiting || Deferred.isDoneUnsafe(stopping)) {
+            return isBusy;
+        }
+        present += 1;
+        return Effect.void;
+    });
+    const leave = Effect.sync(() => {
+        present -= 1;
+    });
+    const refusals = [Effect.andThen(Effect.sleep(MAX_WAIT), isBusy), Effect.andThen(Deferred.await(stopping), isBusy)];
     return <A, E, R, Reason = never>(
         check: Effect.Effect<A, E, R>,
         giveUp: Effect.Effect<never, Reason> = Effect.never
     ): Effect.Effect<A, E | Reason | ServerBusy, R> => {
-        const waitedTooLong = Effect.andThen(
-            Effect.sleep(MAX_WAIT),
-            Effect.fail(new ServerBusy({ message: "The server is busy. Try again in a moment." }))
-        );
         const checkPresence = Effect.raceFirst(giveUp, Effect.void);
         return Effect.uninterruptibleMask((restore) =>
             Effect.gen(function* () {
+                yield* enter;
                 const hasPlace = yield* Deferred.make<void>();
                 // Its own fiber holds the place, so that the place is free again however the wait or the check ends.
                 const holder = yield* Effect.forkChild(
@@ -46,13 +68,13 @@ function makeTurns(places: number, { outside }: Pick<DatabaseMaintenance["Servic
                     )
                 );
                 return yield* restore(
-                    outside(Effect.raceAllFirst([giveUp, Deferred.await(hasPlace), waitedTooLong]))
+                    gate.outside(Effect.raceAllFirst([giveUp, Deferred.await(hasPlace), ...refusals]))
                 ).pipe(
                     // The client may have left while maintenance ran.
                     Effect.andThen(checkPresence),
                     Effect.andThen(check),
                     Effect.tap(checkPresence),
-                    Effect.ensuring(Fiber.interrupt(holder))
+                    Effect.ensuring(Effect.andThen(Fiber.interrupt(holder), leave))
                 );
             })
         );
@@ -69,16 +91,19 @@ export class AuthLimits extends Context.Service<
         /** Counts an attempt of an account that is logged in or has given its password. */
         tryAccount(userID: number): Effect.Effect<void, TooManyAttempts>;
         forgetAccount(userID: number): Effect.Effect<void>;
-        /** Runs the password check of a login, two at once. */
+        /** Runs the password check of a login, two at once. Only a few may wait. */
         readonly inLoginTurn: ReturnType<typeof makeTurns>;
         /** Runs the password check of a logged-in client, one at once. It never waits for a login. */
         readonly inAccountTurn: ReturnType<typeof makeTurns>;
+        /** Refuses the checks that wait and all later ones. Those that run go on. */
+        readonly endAtStop: Effect.Effect<void>;
     }
 >()("iglo.monitor/services/AuthLimits") {
     static readonly layer = Layer.effect(
         AuthLimits,
         Effect.gen(function* () {
             const gate = yield* DatabaseMaintenance;
+            const stopping = yield* Deferred.make<void>();
             const logins = new CredentialRateLimiter({
                 tokensPerInterval: 20,
                 // 60 a minute, but not all of them at once.
@@ -102,8 +127,9 @@ export class AuthLimits extends Context.Service<
                 forgetLogins: (username) => Effect.sync(() => logins.reset(username)),
                 tryAccount: (userID) => attempt((now) => accounts.take(String(userID), now)),
                 forgetAccount: (userID) => Effect.sync(() => accounts.reset(String(userID))),
-                inLoginTurn: makeTurns(2, gate),
-                inAccountTurn: makeTurns(1, gate),
+                inLoginTurn: makeTurns({ places: 2, maxWaiting: MAX_WAITING_LOGINS, gate, stopping }),
+                inAccountTurn: makeTurns({ places: 1, maxWaiting: Infinity, gate, stopping }),
+                endAtStop: Effect.asVoid(Deferred.succeed(stopping, undefined)),
             });
         })
     );

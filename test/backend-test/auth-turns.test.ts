@@ -84,3 +84,53 @@ test("a logged-in client does not wait for a login, only for another logged-in c
         })
     );
 });
+
+test("at most 20 logins wait, and the next one hears at once that the server is busy", async () => {
+    await run(
+        Effect.gen(function* () {
+            const { inLoginTurn, inAccountTurn } = yield* AuthLimits;
+            const logins = yield* Effect.forEach(Array.from({ length: 22 }), () =>
+                Effect.forkChild(inLoginTurn(seconds(1)))
+            );
+            yield* TestClock.adjust("0 seconds");
+            expect(yield* Effect.exit(inLoginTurn(Effect.void))).toEqual(busy);
+            expect(yield* inAccountTurn(Effect.succeed("done"))).toBe("done");
+
+            // Two are done, so two more may wait.
+            yield* TestClock.adjust("1 second");
+            const later = yield* Effect.forEach([1, 2], () => Effect.forkChild(inLoginTurn(Effect.succeed("later"))));
+            yield* TestClock.adjust("0 seconds");
+            expect(yield* Effect.exit(inLoginTurn(Effect.void))).toEqual(busy);
+            // A client that leaves makes room.
+            yield* Fiber.interrupt(logins[21]!);
+            const last = yield* Effect.forkChild(inLoginTurn(Effect.succeed("last")));
+            yield* TestClock.adjust("9 seconds");
+            yield* Effect.forEach(logins.slice(0, 20), Fiber.join);
+            yield* TestClock.adjust("1 second");
+            expect(yield* Effect.forEach([...later, last], Fiber.join)).toEqual(["later", "later", "last"]);
+        })
+    );
+});
+
+test("a stop ends the wait of all checks at once, and only those that run go on", async () => {
+    await run(
+        Effect.gen(function* () {
+            const { inLoginTurn, inAccountTurn, endAtStop } = yield* AuthLimits;
+            const check = Effect.as(seconds(5), "done");
+            const running = yield* Effect.forEach([inLoginTurn, inLoginTurn, inAccountTurn], (inTurn) =>
+                Effect.forkChild(inTurn(check))
+            );
+            yield* TestClock.adjust("0 seconds");
+            const waiting = yield* Effect.forEach([inLoginTurn, inLoginTurn, inAccountTurn], (inTurn) =>
+                Effect.forkChild(inTurn(check))
+            );
+            yield* TestClock.adjust("0 seconds");
+            yield* endAtStop;
+            // The clock stands still, so nothing but the stop can end the wait.
+            expect(yield* Effect.forEach(waiting, Fiber.await)).toEqual([busy, busy, busy]);
+            yield* TestClock.adjust("5 seconds");
+            expect(yield* Effect.forEach(running, Fiber.join)).toEqual(["done", "done", "done"]);
+            expect(yield* Effect.exit(inLoginTurn(check))).toEqual(busy);
+        })
+    );
+});

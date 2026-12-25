@@ -24,6 +24,7 @@ import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { listenWithBunServe } from "@/server/bun-http-server";
 import { ListenerTls } from "@/server/listener-tls";
 import { Notifications } from "@/server/notifications/notifications";
+import { AuthLimits } from "@/server/services/auth-limits";
 import { Realtime } from "@/server/realtime";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
@@ -320,6 +321,7 @@ const stopSteps = [
     },
     // First, because it limits how long the others wait for notifications.
     () => appRuntime.runPromise(Notifications.use(({ endAtStop }) => endAtStop)),
+    () => appRuntime.runPromise(AuthLimits.use(({ endAtStop }) => endAtStop)),
     () => monitors.beginShutdown(),
     () => server.stop(),
     async () => {
