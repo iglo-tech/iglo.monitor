@@ -95,9 +95,9 @@ test("the read-only fields are those that getMonitor returns and an edit cannot 
     ).toEqual([...READ_ONLY_FIELDS].sort());
 });
 
-async function expectNothingChanged(event: string, monitor: Payload, msg: string) {
+async function expectNothingChanged(event: string, monitor: Payload, msg: string, more: { msgi18n?: true } = {}) {
     const before = await stored();
-    expect(await client.request(event, structuredClone(monitor))).toEqual({ ok: false, msg });
+    expect(await client.request(event, structuredClone(monitor))).toEqual({ ok: false, msg, ...more });
     expect(await stored()).toEqual(before);
     expect(runs).toEqual([]);
     expect(client.received.filter((message) => message.includes("updateMonitorIntoList"))).toEqual([]);
@@ -111,6 +111,13 @@ test.each(requests)("%s stores the monitor and its notifications together", asyn
     expect(await handlers.store.getCell("SELECT parent FROM monitor WHERE id = ?", [child])).toBe(
         event === "add" ? group : null
     );
+});
+
+test.each(requests)("%s starts the monitor even if the client cannot be told", async (event, monitor) => {
+    const send = spyOn(handlers.server, "sendUpdateMonitorIntoList").mockRejectedValue(new Error("not sent"));
+    expect(await client.request(event, structuredClone(monitor))).toEqual({ ok: false, msg: "not sent" });
+    send.mockRestore();
+    expect(runs).toEqual([event === "add" ? child + 1 : group]);
 });
 
 test.each(requests)("%s stores nothing if a notification cannot be linked", async (event, monitor) => {
@@ -127,7 +134,7 @@ test.each(requests)("%s stores nothing if a notification is deleted after the ch
         await store.exec("DELETE FROM notification WHERE id = ?", [chosen]);
         return await store.transact(body, signal);
     });
-    await expectNothingChanged(event, monitor, "notification not found");
+    await expectNothingChanged(event, monitor, "notificationNotFound", { msgi18n: true });
     transact.mockRestore();
 });
 

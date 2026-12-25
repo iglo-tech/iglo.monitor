@@ -88,7 +88,6 @@ const appRuntime = makeAppRuntime(args, {
     heartbeatData,
     monitors: {
         load: (monitorID) => store.findOne("monitor", " id = ? ", [monitorID]),
-        loadActive: () => store.find("monitor", " active = 1 "),
         areGroupsActive: (monitorID) => areGroupsActive(store, monitorID),
         check: (monitor, run, signal) =>
             checkMonitor(monitor, run, signal, { io, server, heartbeatData, runHeartbeatWrite }),
