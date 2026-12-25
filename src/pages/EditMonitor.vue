@@ -1060,8 +1060,11 @@
                                             v-model="monitor.docker_host"
                                             :action-aria-label="$t('openModalTo', [$t('Setup Docker Host')])"
                                             :options="dockerHostOptionsList"
-                                            :disabled="
-                                                $root.dockerHostList == null || $root.dockerHostList.length === 0
+                                            :disabled="!hasDockerHosts && monitor.docker_host != null"
+                                            :error="
+                                                !hasDockerHosts && monitor.docker_host == null
+                                                    ? $t('noDockerHostMsg')
+                                                    : ''
                                             "
                                             :icon="'plus'"
                                             :action="() => $refs.dockerHostDialog.show()"
@@ -1873,7 +1876,7 @@ import TagsManager from "@/components/TagsManager.vue";
 import LockedWhileLoading from "@/components/LockedWhileLoading.vue";
 import NotFoundState from "@/components/NotFoundState.vue";
 import { withoutDeletedNotifications, withoutHiddenFields } from "@/util/monitor-payload";
-import { deletedSelections, selectableEntries } from "@/util/selectable-entries";
+import { deletedSelections, seenEntries, selectableEntries } from "@/util/selectable-entries";
 import { MAX_INTERVAL_SECOND, MIN_INTERVAL_SECOND, TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD } from "@/constants";
 import { genSecret } from "@/util/random";
 import {
@@ -2096,6 +2099,10 @@ export default {
             remoteBrowsersEnabled: false,
             // Names of selected entries that were deleted while the form was open, by field.
             goneSelections: {},
+            // Every entry that a list has had since the form opened, by field.
+            seenEntries: null,
+            // Whether the list with the default proxy of a new monitor is still to come.
+            awaitsDefaultProxy: false,
             lowIntervalConfirmation: {
                 confirmed: false,
                 editedValue: false,
@@ -2362,8 +2369,12 @@ message HealthCheckResponse {
             return list;
         },
 
+        hasDockerHosts() {
+            return this.$root.dockerHostList?.length > 0;
+        },
+
         dockerHostOptionsList() {
-            if (this.$root.dockerHostList && this.$root.dockerHostList.length > 0) {
+            if (this.hasDockerHosts) {
                 return this.$root.dockerHostList.map((host) => {
                     return {
                         label: host.name,
@@ -2460,35 +2471,25 @@ message HealthCheckResponse {
         },
 
         "$root.proxyList"() {
-            if (this.isAdd) {
-                if (this.$root.proxyList && !this.monitor.proxyId) {
-                    const proxy = this.supportedHttpProxyList.find((proxy) => proxy.default);
-
-                    if (proxy) {
-                        this.monitor.proxyId = proxy.id;
-                    }
-                }
+            if (this.isAdd && this.awaitsDefaultProxy) {
+                this.awaitsDefaultProxy = false;
+                this.selectDefaultProxy();
             }
         },
 
-        /**
-         * Clears a selected entry that was deleted elsewhere.
-         * @this {{ isLoading: boolean, remoteBrowsersEnabled: boolean, monitor: Parameters<typeof deletedSelections>[0], goneSelections: Partial<Record<import("@/util/selectable-entries").EntryField, string>> }}
-         * @param {import("@/util/selectable-entries").SelectableEntries} entries Entries now
-         * @param {import("@/util/selectable-entries").SelectableEntries} previous Entries before
-         * @returns {void}
-         */
-        selectableEntries(entries, previous) {
-            if (this.isLoading) {
-                return;
-            }
-            for (const { field, name } of deletedSelections(this.monitor, entries, previous)) {
-                this.monitor[field] = null;
-                this.goneSelections[field] = name;
-                if (field === "remote_browser") {
-                    this.remoteBrowsersEnabled = false;
+        selectableEntries: {
+            /**
+             * @this {{ isLoading: boolean, seenEntries: import("@/util/selectable-entries").SelectableEntries | null, clearDeletedSelections: () => void }}
+             * @param {import("@/util/selectable-entries").SelectableEntries} entries Entries now
+             * @returns {void}
+             */
+            handler(entries) {
+                this.seenEntries = seenEntries(this.seenEntries, entries);
+                if (!this.isLoading) {
+                    this.clearDeletedSelections();
                 }
-            }
+            },
+            immediate: true,
         },
 
         "$route.fullPath"() {
@@ -2809,13 +2810,8 @@ message HealthCheckResponse {
                     ping_per_request_timeout: 2,
                 };
 
-                if (this.$root.proxyList && !this.monitor.proxyId) {
-                    const proxy = this.supportedHttpProxyList.find((proxy) => proxy.default);
-
-                    if (proxy) {
-                        this.monitor.proxyId = proxy.id;
-                    }
-                }
+                this.awaitsDefaultProxy = this.$root.proxyList.length === 0;
+                this.selectDefaultProxy();
 
                 Object.assign(this.monitor.notificationIDList, this.defaultNotificationIDList());
             } else if ((this.isEdit || this.isClone) && this.monitorListReceived) {
@@ -2886,6 +2882,8 @@ message HealthCheckResponse {
                                 this.monitor.timeout = ~~(this.monitor.interval * 8) / 10;
                             }
                         }
+                        // The lists can be newer than this reply.
+                        this.clearDeletedSelections();
                         this.loadedPath = this.$route.fullPath;
                     } else {
                         this.loadError = res.msgi18n ? this.$t(res.msg) : res.msg;
@@ -2901,6 +2899,33 @@ message HealthCheckResponse {
             this.remoteBrowsersEnabled = false;
             this.goneSelections = {};
             this.processing = false;
+        },
+
+        /**
+         * @this {{ monitor: { proxyId?: number | null }, supportedHttpProxyList: Array<{ id: number, default: boolean }> }}
+         * @returns {void}
+         */
+        selectDefaultProxy() {
+            const proxy = this.supportedHttpProxyList.find((proxy) => proxy.default);
+            if (proxy && !this.monitor.proxyId) {
+                this.monitor.proxyId = proxy.id;
+            }
+        },
+
+        /**
+         * Clears each selected entry that a list had and no longer has.
+         * @this {{ appStore: Parameters<typeof selectableEntries>[0], seenEntries: import("@/util/selectable-entries").SelectableEntries | null, remoteBrowsersEnabled: boolean, monitor: Parameters<typeof deletedSelections>[0], goneSelections: Partial<Record<import("@/util/selectable-entries").EntryField, string>> }}
+         * @returns {void}
+         */
+        clearDeletedSelections() {
+            const now = selectableEntries(this.appStore);
+            for (const { field, name } of deletedSelections(this.monitor, now, this.seenEntries ?? now)) {
+                this.monitor[field] = null;
+                this.goneSelections[field] = name;
+                if (field === "remote_browser") {
+                    this.remoteBrowsersEnabled = false;
+                }
+            }
         },
 
         /**

@@ -51,6 +51,38 @@ async function deleteEntryElsewhere(context: BrowserContext, settings: string, n
     await otherTab.close();
 }
 
+/** Holds back the replies with a monitor until the returned function is called. */
+async function holdMonitorReplies(page: Page) {
+    const requested = new Set<string>();
+    const held: Array<() => void> = [];
+    let holding = true;
+    await page.routeWebSocket(/\/ws$/, (socket) => {
+        const server = socket.connectToServer();
+        socket.onMessage((message) => {
+            const frame = JSON.parse(String(message));
+            if (frame.event === "getMonitor") {
+                requested.add(frame.id);
+            }
+            server.send(message);
+        });
+        server.onMessage((message) => {
+            const frame = JSON.parse(String(message));
+            if (holding && frame.type === "reply" && requested.has(frame.id)) {
+                held.push(() => socket.send(message));
+            } else {
+                socket.send(message);
+            }
+        });
+    });
+    return {
+        held,
+        release: () => {
+            holding = false;
+            held.forEach((send) => send());
+        },
+    };
+}
+
 async function openForm(page: Page, type: string, name: string) {
     await page.goto("./add");
     await page.getByTestId("monitor-type-select").selectOption(type);
@@ -60,6 +92,14 @@ async function openForm(page: Page, type: string, name: string) {
 async function save(page: Page) {
     await page.getByTestId("save-button").click();
     await page.waitForURL("**/dashboard/*");
+}
+
+/** Tries to save a Docker monitor although there is no Docker host. */
+async function expectNoDockerHost(page: Page) {
+    const select = page.getByLabel("Docker Host", { exact: true });
+    await page.getByTestId("save-button").click();
+    await expect(select).toBeFocused();
+    await expect(select).toHaveJSProperty("validationMessage", "Not Available. Set Up a Docker Host First.");
 }
 
 test.describe("Entries that are deleted while the monitor form is open", () => {
@@ -98,6 +138,42 @@ test.describe("Entries that are deleted while the monitor form is open", () => {
         ).toEqual([{ name: "New host" }]);
     });
 
+    test("asks for a new Docker host after the only one was deleted", async ({ page, context }) => {
+        await addDockerHost(page, "Old host");
+        await openForm(page, "docker", "container");
+        await page.locator("#docker_container").fill("web");
+        await page.getByLabel("Docker Host", { exact: true }).selectOption("Old host");
+        await deleteEntryElsewhere(context, "docker-hosts", "Old host");
+        await expect(page.getByText(gone("Old host"))).toBeVisible();
+        await expectNoDockerHost(page);
+        await expect(page).toHaveURL(/\/add$/);
+
+        await page.getByRole("button", { name: "open modal to Set Up Docker Host" }).click();
+        const modal = page.locator(".modal.show");
+        await modal.locator("#docker-name").fill("New host");
+        await modal.getByRole("button", { name: "Save" }).click();
+        await expect(modal).toBeHidden();
+        await page.getByLabel("Docker Host", { exact: true }).selectOption("New host");
+        await save(page);
+    });
+
+    test("asks for a Docker host when a stored monitor has none, and can still pause it", async ({ page }) => {
+        await openForm(page, "manual", "container");
+        await save(page);
+        database("UPDATE monitor SET type = 'docker', docker_container = 'web', docker_host = NULL");
+        await page.reload();
+        await openFromDetails(page, "Edit");
+        await expect(page.locator("#docker_container")).toHaveValue("web");
+        await page.getByTestId("friendly-name-input").fill("renamed");
+        await expectNoDockerHost(page);
+        expect(database("SELECT name FROM monitor")).toEqual([{ name: "container" }]);
+
+        await page.goto(page.url().replace("edit", "dashboard"));
+        await page.getByRole("button", { name: "Pause", exact: true }).click();
+        await page.locator(".modal.show").getByRole("button", { name: "Yes" }).click();
+        await expect(page.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
+    });
+
     test("saves an edited monitor without its deleted group", async ({ page, context }) => {
         await openForm(page, "group", "Production");
         await save(page);
@@ -133,6 +209,58 @@ test.describe("Entries that are deleted while the monitor form is open", () => {
         await expect(page.getByLabel("No Proxy")).toBeChecked();
         await save(page);
         expect(database("SELECT name, proxy_id FROM monitor")).toEqual([{ name: "site", proxy_id: null }]);
+    });
+
+    for (const form of ["edit", "clone"]) {
+        test(`clears a Docker host that was deleted before the monitor to ${form} arrived`, async ({
+            page,
+            context,
+        }) => {
+            await addDockerHost(page, "Old host");
+            await addDockerHost(page, "New host");
+            await openForm(page, "docker", "container");
+            await page.locator("#docker_container").fill("web");
+            await page.getByLabel("Docker Host", { exact: true }).selectOption("Old host");
+            await save(page);
+
+            const { held, release } = await holdMonitorReplies(page);
+            const lists = page
+                .waitForEvent("websocket")
+                .then((socket) =>
+                    socket.waitForEvent("framereceived", ({ payload }) => String(payload).includes('"dockerHostList"'))
+                );
+            await page.goto(page.url().replace("dashboard", form));
+            await lists;
+            await expect.poll(() => held.length).toBeGreaterThan(0);
+            await deleteEntryElsewhere(context, "docker-hosts", "Old host");
+            release();
+            await expect(page.getByText(gone("Old host"))).toBeVisible();
+            await expect(page.getByLabel("Docker Host", { exact: true })).toHaveValue("");
+        });
+    }
+
+    test("does not replace a deleted proxy with the default one", async ({ page, context }) => {
+        await addProxy(page, "chosen-proxy.test");
+        await page.goto("./settings/proxies");
+        await page.getByRole("button", { name: "Set Up Proxy" }).click();
+        const modal = page.locator(".modal.show");
+        await modal.locator("#proxy-host").fill("default-proxy.test");
+        await modal.locator("input[type=number]").fill("8080");
+        await modal.locator("#mark-default").check();
+        await modal.getByRole("button", { name: "Save" }).click();
+        await expect(modal).toBeHidden();
+
+        await openForm(page, "http", "site");
+        await expect(page.getByLabel("default-proxy.test")).toBeChecked();
+        await page.getByLabel("chosen-proxy.test").check();
+        await deleteEntryElsewhere(context, "proxies", "chosen-proxy.test");
+        await expect(page.getByText(gone("chosen-proxy.test:8080 (https)"))).toBeVisible();
+
+        const otherTab = await context.newPage();
+        await addProxy(otherTab, "third-proxy.test");
+        await expect(page.getByLabel("third-proxy.test")).toBeVisible();
+        await expect(page.getByLabel("No Proxy")).toBeChecked();
+        await expect(page.getByText(gone("chosen-proxy.test:8080 (https)"))).toBeVisible();
     });
 
     test("turns off a deleted remote browser", async ({ page, context }) => {
