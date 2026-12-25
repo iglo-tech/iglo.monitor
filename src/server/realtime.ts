@@ -10,6 +10,7 @@ import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { describeFailure } from "@/server/listener-failure";
 import { AppConfig } from "@/server/services/app-config";
 import { ErrorLog } from "@/server/services/error-log";
+import { REQUEST_FAILED } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
 import { SettingsStore } from "@/server/services/settings-store";
 import type { SettingsError } from "@/server/services/settings-store";
@@ -18,9 +19,6 @@ const WS_PATH = "/ws";
 
 /** The events that must have the database for themselves. */
 const maintenanceEvents = new Set(["clearEvents", "clearHeartbeats", "clearStatistics"]);
-
-/** What a client gets if an event fails without a reply. The server log says why. */
-const LISTENER_FAILED = "The server could not process the request. See the server log for details.";
 
 /** In bytes. A login needs less than this. A client that sends more before it is disconnected. */
 const MAX_LENGTH_BEFORE_LOGIN = 64 * 1024;
@@ -155,7 +153,7 @@ export class Realtime extends Context.Service<
                         const work = run(socket, event);
                         yield* (maintenanceEvents.has(event.event) ? gate.maintain(work) : gate.run(work)).pipe(
                             Effect.catchTag("ListenerError", (error) => {
-                                socket.send({ type: "error", id: event.id, message: LISTENER_FAILED });
+                                socket.send({ type: "error", id: event.id, message: REQUEST_FAILED });
                                 return Effect.logError(error.message);
                             })
                         );

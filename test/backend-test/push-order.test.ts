@@ -98,7 +98,10 @@ test("concurrent pushes are published in the order in which they are stored, and
 
     await store.exec(`CREATE TRIGGER refuse BEFORE INSERT ON stat_daily
                       BEGIN SELECT RAISE(ABORT, 'forced push failure'); END`);
-    expect(await push("status=down")).toMatchObject({ ok: false, msg: "forced push failure" });
+    expect(await push("status=down")).toEqual({
+        ok: false,
+        msg: "The server could not process the request. See the server log for details.",
+    });
     expect([alerted, shown]).toEqual([
         [DOWN, UP],
         [DOWN, UP],
