@@ -45,7 +45,8 @@ export function makeDomains(store: SQLiteStore, { deliver = async () => {}, link
         logged,
         observe,
         /** Waits also for the alerts. */
-        check: (monitor: Parameters<typeof observe>[0]) => runtime.runPromise(Effect.flatten(observe(monitor))),
+        check: (monitor: Parameters<typeof observe>[0]) =>
+            runtime.runPromise(Effect.flatMap(observe(monitor), ({ sent }) => sent)),
         support: (target: DomainTarget) => runtime.runPromise(DomainExpiry.use((domains) => domains.support(target))),
         find: (target: DomainTarget) => runtime.runPromise(DomainExpiry.use((domains) => domains.find(target))),
         setLimits: (limits: unknown) =>

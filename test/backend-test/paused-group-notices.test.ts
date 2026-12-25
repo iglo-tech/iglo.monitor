@@ -102,7 +102,8 @@ test("a pause during the first of several notices does not stop the others", asy
 
 test("the domain of a monitor is not looked up during its maintenance", async () => {
     monitor.domain_expiry_notification = true;
-    const observeDomain = mock(() => Effect.succeed(Effect.void));
+    // The check would never end if it waited for the alerts.
+    const observeDomain = mock(() => Effect.succeed({ sent: Effect.never }));
     await check({ observeDomain, isMaintained: async () => true });
     expect(observeDomain).not.toHaveBeenCalled();
     await check({ observeDomain });
@@ -131,7 +132,7 @@ test("a pause during the domain lookup sends no expiry notice", async () => {
     /** Goes on when the notices are sent. */
     const observing = (hostname: string) => ({
         observeDomain: ({ id, name }: { readonly id: number; readonly name: string }) =>
-            Effect.as(Effect.flatten(domains.observe({ id, name, type: "ping", hostname })), Effect.void),
+            Effect.tap(domains.observe({ id, name, type: "ping", hostname }), ({ sent }) => sent),
     });
     await check(observing("first.com"));
     expect(notices).toEqual(["Domain name first.com will expire in 5 days"]);

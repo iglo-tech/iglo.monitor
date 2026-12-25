@@ -99,6 +99,13 @@ function outdatedAlerts(now: number, expiry: number, storedExpiry: StoredDate | 
     return isRenewed ? "all" : daysBetween(now, expiry) - LARGEST_CORRECTION_DAYS;
 }
 
+interface StartedAlerts {
+    /** Waits until they are sent. */
+    readonly sent: Effect.Effect<void>;
+}
+
+const noAlerts: StartedAlerts = { sent: Effect.void };
+
 /** Knows when the domains of the monitors expire, and tells their owners before that. */
 export class DomainExpiry extends Context.Service<
     DomainExpiry,
@@ -115,10 +122,10 @@ export class DomainExpiry extends Context.Service<
             DomainUnsupported | SqliteError
         >;
         /**
-         * Looks the domain of a monitor up at most once a day, and starts the alerts that are due. The effect that it
-         * returns waits for them. A failure must not fail the check, so it is only logged.
+         * Looks the domain of a monitor up at most once a day, and starts the alerts that are due, without waiting for
+         * them. A failure must not fail the check, so it is only logged.
          */
-        observe(monitor: WatchedMonitor): Effect.Effect<Effect.Effect<void>>;
+        observe(monitor: WatchedMonitor): Effect.Effect<StartedAlerts>;
     }
 >()("iglo.monitor/services/DomainExpiry") {
     static readonly layerFromLegacy = ({ deliver }: LegacyAlerts) =>
@@ -309,7 +316,7 @@ export class DomainExpiry extends Context.Service<
                     const expiry = domain && (yield* lookUp(server, domain));
                     if (!domain || !expiry || !(yield* areGroupsActive(sqlite, monitor.id))) {
                         yield* Effect.logDebug(`Failed getting expiration date for domain ${domain}`);
-                        return Effect.void;
+                        return noAlerts;
                     }
                     const notifications = yield* links.list(monitor.id);
                     const alerts = yield* sendAlerts(domain, notifications, monitor.id).pipe(
@@ -319,7 +326,7 @@ export class DomainExpiry extends Context.Service<
                         // The end of the server waits for them, so that no alert is sent but not recorded.
                         Effect.forkIn(scope, { startImmediately: true, uninterruptible: true })
                     );
-                    return Fiber.join(alerts);
+                    return { sent: Fiber.join(alerts) };
                 });
 
                 return DomainExpiry.of({
@@ -344,12 +351,12 @@ export class DomainExpiry extends Context.Service<
                                                   `Domain expiry unsupported for '.${meta.publicSuffix}' because its RDAP endpoint is not listed in the IANA database.`
                                               )
                                             : Effect.void,
-                                        Effect.void
+                                        noAlerts
                                     ),
                                 SqliteError: ({ message }) =>
                                     Effect.as(
                                         Effect.logDebug(`Cannot check the domain of ${monitor.name}: ${message}`),
-                                        Effect.void
+                                        noAlerts
                                     ),
                             }),
                             Effect.annotateLogs(logModule("domain_expiry"))
