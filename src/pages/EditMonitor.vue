@@ -2006,6 +2006,23 @@ const monitorDefaults = {
 
 import { useMobile } from "@/composables/useMobile";
 
+/**
+ * If the monitor shows an HTTP URL, put the default one in the place of none or the untouched one of WebSocket Upgrade
+ * @param {{ type?: string, subtype?: string, url?: ?string }} monitor Monitor of the form
+ * @returns {void}
+ */
+function replaceWebsocketUrl(monitor) {
+    const showsHttpUrl =
+        ["http", "keyword", "json-query", "real-browser"].includes(monitor.type) ||
+        (monitor.type === "globalping" && monitor.subtype === "http");
+    if (!showsHttpUrl) {
+        return;
+    }
+    if (!monitor.url || monitor.url === defaultValueList["websocket-upgrade"].url) {
+        monitor.url = defaultValueList.http.url;
+    }
+}
+
 export default {
     setup() {
         return {
@@ -2497,9 +2514,7 @@ message HealthCheckResponse {
             // Change to http (override websocket-upgrade defaults)
             // Because user may see wss:// and default to http code 1000, which is strange for http monitor.
             if (["http", "keyword", "real-browser"].includes(newType)) {
-                if (!this.monitor.url || this.monitor.url === defaultValueList["websocket-upgrade"].url) {
-                    this.monitor.url = defaultValueList.http.url;
-                }
+                replaceWebsocketUrl(this.monitor);
             }
 
             if (this.monitor.type === "push") {
@@ -2688,6 +2703,8 @@ message HealthCheckResponse {
             this.monitor.timeout = defaultTimeouts[type] ?? monitorDefaults.timeout;
             this.monitor.conditions = [];
 
+            replaceWebsocketUrl(this.monitor);
+
             if (wasWebsocket !== isWebsocket) {
                 const before = defaultValueList[wasWebsocket ? "websocket-upgrade" : "http"].accepted_statuscodes;
                 const after = defaultValueList[isWebsocket ? "websocket-upgrade" : "http"].accepted_statuscodes;
@@ -2714,6 +2731,7 @@ message HealthCheckResponse {
                 monitor.port = "53";
             } else if (monitor.subtype === "http") {
                 monitor.protocol = null;
+                replaceWebsocketUrl(monitor);
             }
         },
 
