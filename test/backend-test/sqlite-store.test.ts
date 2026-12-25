@@ -101,7 +101,7 @@ describe("SQLite store", () => {
         const forbidden = [
             "src/server/model/",
             "src/server/monitor-types/",
-            "src/server/notification-providers/",
+            "src/server/notifications/",
             "src/server/monitor-runtime-registry.ts",
             "src/server/notification-provider-registry.ts",
             "src/server/socket-handlers/",

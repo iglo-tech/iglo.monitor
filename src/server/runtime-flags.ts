@@ -13,3 +13,12 @@ export function setEnvironmentDefaults() {
         process.env.IGLO_MONITOR_WS_ORIGIN_CHECK = "cors-like";
     }
 }
+
+/** Child programs get only the settings they need. Call it once the configuration is read. */
+export function removeOwnSettingsFromEnvironment() {
+    delete process.env.IGLO_MONITOR_CLOUDFLARED_TOKEN;
+    delete process.env.IGLO_MONITOR_SSL_KEY_PASSPHRASE;
+    delete process.env.SSL_KEY_PASSPHRASE;
+    delete process.env.notification_proxy;
+    delete process.env.NOTIFICATION_PROXY;
+}

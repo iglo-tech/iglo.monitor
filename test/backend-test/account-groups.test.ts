@@ -1,9 +1,8 @@
-import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import { createSession } from "@/server/auth";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { MonitorRepository } from "@/server/repositories/monitors";
-import { createCloudflaredRuntime } from "@/server/socket-handlers/cloudflared-socket-handler";
 import { accounts, createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
 
@@ -137,22 +136,6 @@ test("all clients of one account get its updates, also after logging in to it ag
     }
     await third.request("logout");
     expect(await receivedDuring(second, () => saveNotification(first))).toHaveLength(1);
-});
-
-test("a logout while the tunnel is loaded does not join its group", async () => {
-    const client = await handlers.connect();
-    await login(client, admin);
-    const load = mock(async () => {
-        await client.request("logout");
-        return { CloudflaredTunnel: class {} };
-    });
-    createCloudflaredRuntime(handlers.realtime, handlers.settings, load).socketHandler(
-        client.socket,
-        handlers.repositories
-    );
-    await Effect.runPromise(client.socket.dispatch("cloudflared_join", []));
-    expect(load).toHaveBeenCalled();
-    expect([...client.socket.rooms]).toEqual([client.socket.id]);
 });
 
 test.each(["login", "loginByToken"])("a connection that closes during %s is cleaned up", async (event) => {

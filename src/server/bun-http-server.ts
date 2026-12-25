@@ -410,6 +410,18 @@ async function serveFile(root, urlPathname, request, disableFrameSameOrigin, opt
     return new Response(request.method === "HEAD" ? null : picked.file, { headers });
 }
 
+/**
+ * Bun gives a request without a usable host name only its path as URL. HTTP/1.0 allows a request without any host name,
+ * and some health checks send one. Null if there is a host name that cannot be used. Bun knows the address of a client
+ * only by the request that it gave, not by a copy.
+ */
+function withUsableURL(request: Request) {
+    if (URL.canParse(request.url)) {
+        return request;
+    }
+    return request.headers.has("host") ? null : new Request(`http://localhost${request.url}`, request);
+}
+
 function isSnapshotControlRequest(request) {
     if (request.method !== "GET") {
         return false;
@@ -497,15 +509,16 @@ function createBunFetchHandler({
     snapshotRuntime = createSnapshotMonitorRuntime(new MonitorLifecycleClient(appRuntime)),
 }) {
     const snapshotState = { phase: "idle" };
-    const fetch = async function (request, bunServer) {
+    const fetch = async function (request, received, bunServer) {
         const url = new URL(request.url);
 
         if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
-            const peer = bunServer.requestIP(request)?.address ?? "";
+            const peer = bunServer.requestIP(received)?.address ?? "";
             const data = Option.getOrUndefined(
                 await appRuntime.runPromise(Realtime.use((realtime) => realtime.accept(request, peer)))
             );
-            if (data && bunServer.upgrade(request, { data })) {
+            // A WebSocket needs a host name.
+            if (data && request === received && bunServer.upgrade(request, { data })) {
                 return undefined;
             }
             return textResponse("WebSocket upgrade rejected.", {
@@ -546,7 +559,11 @@ function createBunFetchHandler({
         return textResponse("Not found.", { status: 404, disableFrameSameOrigin });
     };
 
-    return async function gatedFetch(request, bunServer) {
+    return async function gatedFetch(received, bunServer) {
+        const request = withUsableURL(received);
+        if (request === null) {
+            return textResponse("The request has no usable host name.", { status: 400, disableFrameSameOrigin });
+        }
         if (development && isSnapshotControlRequest(request)) {
             return handleDevRequest(
                 request,
@@ -564,7 +581,7 @@ function createBunFetchHandler({
             );
         }
 
-        return databaseMaintenance.run(() => fetch(request, bunServer));
+        return databaseMaintenance.run(() => fetch(request, received, bunServer));
     };
 }
 

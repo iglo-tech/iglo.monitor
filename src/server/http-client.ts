@@ -1,37 +1,35 @@
+import { version } from "@/package-meta";
 import { redactHttpErrorUrls } from "@/server/http-error-url";
 
-type ClientDefaults = {
-    timeout: number;
-    headers: Record<string, string>;
-};
-
-const UNSUPPORTED_OPTIONS = ["httpAgent", "httpsAgent", "transport", "agent"] as const;
+/** The time limit of a request that sets none, in milliseconds. */
+export const DEFAULT_TIMEOUT = 300_000;
+export const USER_AGENT = `iglo.monitor/${version}`;
 
 type TransportOptions = Pick<BunFetchRequestInit, "proxy" | "tls">;
 
-export type HttpClientOptions = Partial<ClientDefaults> &
-    TransportOptions &
-    // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- These options are only refused, never read, until #117 owns the outgoing client.
-    Partial<Record<(typeof UNSUPPORTED_OPTIONS)[number], unknown>> & {
-        url?: string;
-        baseURL?: string;
-        // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Callers pass any value and it is sent as text, until #117 owns the outgoing client.
-        params?: Record<string, unknown>;
-        method?: string;
-        accept?: string;
-        body?: unknown;
-        data?: unknown;
-        signal?: AbortSignal | null;
-        /** Ends the request as well, but does not replace the timeout. */
-        interruption?: AbortSignal;
-        socketPath?: string;
-        cert?: Bun.TLSOptions["cert"];
-        key?: Bun.TLSOptions["key"];
-        ca?: Bun.TLSOptions["ca"];
-        rejectUnauthorized?: boolean;
-        maxRedirects?: number;
-        validateStatus?: (status: number) => boolean;
-    };
+export type HttpClientOptions = TransportOptions & {
+    timeout?: number;
+    headers?: Record<string, string>;
+    /** It can be a stored setting of any type. What is not an HTTP address is refused. */
+    url?: unknown;
+    baseURL?: string;
+    // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- A value can be a stored setting of any type, and is sent as text.
+    params?: Record<string, unknown>;
+    method?: string;
+    accept?: string;
+    body?: unknown;
+    data?: unknown;
+    signal?: AbortSignal | null;
+    /** Ends the request as well, but does not replace the timeout. */
+    interruption?: AbortSignal;
+    socketPath?: string;
+    cert?: Bun.TLSOptions["cert"];
+    key?: Bun.TLSOptions["key"];
+    ca?: Bun.TLSOptions["ca"];
+    rejectUnauthorized?: boolean;
+    maxRedirects?: number;
+    validateStatus?: (status: number) => boolean;
+};
 
 export type HttpClientResponse = {
     data: unknown;
@@ -41,21 +39,6 @@ export type HttpClientResponse = {
     url: string;
     request: null;
 };
-
-// oxlint-disable-next-line iglo/no-global-state -- Client-wide defaults, until #117 owns the outgoing client.
-const defaultOptions: ClientDefaults = { timeout: 300_000, headers: {} };
-
-function setDefaults(options: Partial<ClientDefaults> = {}) {
-    if (options.timeout !== undefined) {
-        defaultOptions.timeout = options.timeout;
-    }
-    if (options.headers) {
-        defaultOptions.headers = { ...defaultOptions.headers, ...options.headers };
-    }
-}
-
-/** The time limit of a request that sets none, also for deliveries that do not go through this client. */
-const defaultTimeout = () => defaultOptions.timeout;
 
 const HEADER_NAME = /^[\w!#$%&'*+.^`|~-]+$/;
 
@@ -144,6 +127,7 @@ function normalizeBody(body: unknown, headers: Headers): RequestInit["body"] {
     if (body === null || body === undefined) {
         return undefined;
     }
+    // oxlint-disable-next-line @nkzw/no-instanceof -- Only `fetch` can encode these two, and only as real instances.
     if (typeof body === "string" || body instanceof URLSearchParams || body instanceof FormData) {
         return body;
     }
@@ -160,7 +144,7 @@ function normalizeBody(body: unknown, headers: Headers): RequestInit["body"] {
     throw new HttpClientError("The request body does not match its content type", null, "ERR_UNSUPPORTED_REQUEST_BODY");
 }
 
-// oxlint-disable-next-line quality/no-unknown-returns -- Every caller expects another shape, until #117 owns the outgoing client.
+// oxlint-disable-next-line quality/no-unknown-returns -- An answer is any JSON or text. The caller reads what it needs.
 async function readResponse(response: Response): Promise<unknown> {
     const text = await response.text();
     const contentType = response.headers.get("content-type") || "";
@@ -186,18 +170,6 @@ function timeoutSignal(timeout: number) {
     const controller = new AbortController();
     setTimeout(() => controller.abort(), timeout);
     return controller.signal;
-}
-
-function assertSupportedOptions(options: HttpClientOptions) {
-    for (const option of UNSUPPORTED_OPTIONS) {
-        if (options[option] !== undefined) {
-            throw new HttpClientError(
-                `Unsupported fetch HTTP client option: ${option}`,
-                null,
-                "ERR_UNSUPPORTED_HTTP_OPTION"
-            );
-        }
-    }
 }
 
 function buildFetchTransportOptions(options: HttpClientOptions) {
@@ -244,6 +216,8 @@ async function fetchWithRedirects(
     maxRedirects: number | undefined,
     isNotification: boolean
 ) {
+    // `transport` must not keep the first `method`, `headers` and `body`: a redirect would send them again.
+    // oxlint-disable-next-line prefer-const -- A second destructuring for the constants would leave them in `transport`.
     let { method, headers, body, signal, ...transport } = init;
     const limit = maxRedirects ?? NATIVE_REDIRECT_LIMIT;
     let crossedOrigin = false;
@@ -352,14 +326,14 @@ async function fetchWithRedirects(
     throw new HttpClientError("max redirects exceeded", null, "ERR_FR_TOO_MANY_REDIRECTS");
 }
 
-async function send(options: HttpClientOptions, isNotification: boolean): Promise<HttpClientResponse> {
-    assertSupportedOptions(options);
+function defaultHeaders(accept: string | undefined): Record<string, string> {
+    const headers = { "User-Agent": USER_AGENT };
+    return accept ? { ...headers, Accept: accept } : headers;
+}
 
+async function send(options: HttpClientOptions, isNotification: boolean): Promise<HttpClientResponse> {
     const method = (options.method || "GET").toUpperCase();
-    const defaults = {
-        ...defaultOptions.headers,
-        ...(options.accept ? { Accept: options.accept } : {}),
-    };
+    const defaults = defaultHeaders(options.accept);
     // The error of `Headers` repeats the name.
     if (Object.keys(options.headers ?? {}).some((name) => !HEADER_NAME.test(name))) {
         throw new HttpClientError("Invalid header name", null, "ERR_INVALID_HEADER_NAME");
@@ -376,7 +350,7 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
     }
     const url = resolveRequestUrl(options);
     const normalizedBody = normalizeBody(options.data ?? options.body, headers);
-    const timeout = options.timeout ?? defaultOptions.timeout;
+    const timeout = options.timeout ?? DEFAULT_TIMEOUT;
     const limit = options.signal || timeoutSignal(timeout);
     const { interruption } = options;
     const signal = interruption && limit ? AbortSignal.any([interruption, limit]) : (interruption ?? limit);
@@ -434,31 +408,26 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
     return result;
 }
 
+// oxlint-disable-next-line iglo/no-process-env -- `fetch` of Bun reads them from there too (docs/effect.md).
 const variable = (name: string) => process.env[name] || process.env[name.toUpperCase()];
 
 /** The proxies that the request of a notification can go through. */
-function proxyAddresses() {
-    const proxy = variable("notification_proxy");
-    return (proxy ? [proxy] : [variable("http_proxy"), variable("https_proxy")]).filter(
+function proxyAddresses(notificationProxy: string | undefined) {
+    return (notificationProxy ? [notificationProxy] : [variable("http_proxy"), variable("https_proxy")]).filter(
         (address) => address !== undefined
     );
 }
 
 const request = (options: HttpClientOptions) => send(options, false);
 
-// Callers without types pass a stored setting of any kind. `resolveRequestUrl` refuses what is not a URL.
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Parsed on use, until #117 has rewritten all providers.
-const untypedUrl = (url: unknown) => url as string;
-
 // For notification providers: a redirect must not drop the payload, and errors omit URL paths, which often
 // contain a token. Monitors that report on a user's URL call request().
 const verb =
     (method: string) =>
     (url: unknown, data?: unknown, options: HttpClientOptions = {}) =>
-        send({ ...options, url: untypedUrl(url), ...(data !== undefined ? { data } : {}), method }, true);
+        send({ ...options, url, data: data === undefined ? options.data : data, method }, true);
 
-const get = (url: unknown, options: HttpClientOptions = {}) =>
-    send({ ...options, url: untypedUrl(url), method: "GET" }, true);
+const get = (url: unknown, options: HttpClientOptions = {}) => send({ ...options, url, method: "GET" }, true);
 const post = verb("POST");
 const put = verb("PUT");
 
@@ -469,5 +438,5 @@ function isCancel(error: unknown) {
     return ("name" in error && error.name === "AbortError") || ("code" in error && error.code === "ECONNABORTED");
 }
 
-export { HttpClientError, defaultTimeout, parseProxy, proxyAddresses, request, get, post, put, isCancel, setDefaults };
-export default { request, get, post, put, isCancel, HttpClientError, setDefaults };
+export { HttpClientError, parseProxy, proxyAddresses, request, get, post, put, isCancel };
+export default { request, get, post, put, isCancel, HttpClientError };

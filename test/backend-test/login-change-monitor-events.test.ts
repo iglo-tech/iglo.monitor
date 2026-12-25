@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import os from "node:os";
 import * as Effect from "effect/Effect";
 import { MaintenanceRepository } from "@/server/repositories/maintenances";
@@ -65,6 +65,13 @@ let onRun: () => Promise<void>;
 const monitors = () => handlers.store.getAll("SELECT id, name, user_id FROM monitor ORDER BY id");
 
 const updates = ({ received }: Client, event: string) => received.filter((message) => message.includes(`"${event}"`));
+
+/** The names of the tags in each monitor update that a client got. */
+const updatedTags = (tab: Client) =>
+    updates(tab, "updateMonitorIntoList").map((message) => {
+        const { args }: { args: [Record<string, { tags: Array<{ name: string }> }>] } = JSON.parse(message);
+        return Object.entries(args[0]).map(([id, { tags }]) => [Number(id), tags.map(({ name }) => name)]);
+    });
 
 /** Runs `action` once, right after a request has asked the repository of the monitors this. */
 async function afterMonitorRead(method: "check" | "findType", action: () => Promise<object>) {
@@ -244,7 +251,7 @@ describe.each(interruptions)("after %s", (_name, interrupt) => {
     });
 
     test.each([
-        ["addMonitorTag", "exec", ["old", "new"]],
+        ["addMonitorTag", "transact", ["old", "new"]],
         ["editMonitorTag", "transact", ["new"]],
         ["deleteMonitorTag", "transact", []],
     ] as const)("%s sends the monitor to the account that sent it", async (event, method, tags) => {
@@ -314,6 +321,104 @@ test("a tag without a value can be removed from a monitor", async () => {
     await store.exec("INSERT INTO monitor_tag (tag_id, monitor_id, value) VALUES (1, ?, NULL)", [adminMonitor]);
     expect(await client.request("deleteMonitorTag", 1, adminMonitor, null)).toMatchObject({ ok: true });
     expect(await store.getAll("SELECT * FROM monitor_tag")).toEqual([]);
+});
+
+test("a changed or deleted tag reaches the lists of all accounts whose monitors have it", async () => {
+    const { store } = handlers;
+    await store.exec("INSERT INTO tag (id, name, color) VALUES (1, 'used', '#000000'), (2, 'unused', '#000000')");
+    // One monitor has the tag twice, one has no account.
+    await store.exec("INSERT INTO monitor (id, name, user_id, type) VALUES (3, 'nobody', NULL, 'manual')");
+    await store.exec(
+        "INSERT INTO monitor_tag (tag_id, monitor_id, value) VALUES (1, ?, 'one'), (1, ?, 'two'), (1, ?, ''), (1, 3, '')",
+        [adminMonitor, adminMonitor, otherMonitor]
+    );
+    const tabs = [
+        [adminTab, adminMonitor, 2],
+        [otherTab, otherMonitor, 1],
+    ] as const;
+
+    expect(await client.request("editTag", { id: 2, name: "changed", color: "#ffffff" })).toMatchObject({ ok: true });
+    expect(await client.request("deleteTag", 2)).toMatchObject({ ok: true });
+    expect(await client.request("editTag", { id: 999, name: "missing", color: "#ffffff" })).toMatchObject({
+        ok: false,
+    });
+    for (const [tab] of tabs) {
+        expect(updatedTags(tab)).toEqual([]);
+    }
+
+    expect(await client.request("editTag", { id: 1, name: "new", color: "#ffffff" })).toMatchObject({ ok: true });
+    for (const [tab, monitor, uses] of tabs) {
+        expect(updatedTags(tab)).toEqual([[[monitor, Array(uses).fill("new")]]]);
+    }
+
+    expect(await client.request("deleteTag", 1)).toMatchObject({ ok: true });
+    for (const [tab, monitor] of tabs) {
+        expect(updatedTags(tab).slice(1)).toEqual([[[monitor, []]]]);
+    }
+});
+
+describe("a stored change of a tag succeeds although a list cannot be sent", () => {
+    const secret = "text of the error";
+    let logged: Array<string>;
+
+    beforeEach(async () => {
+        const { store, server } = handlers;
+        await store.exec("INSERT INTO tag (id, name, color) VALUES (1, 'old', '#000000'), (2, 'other', '#000000')");
+        await store.exec("INSERT INTO monitor_tag (tag_id, monitor_id, value) VALUES (1, ?, 'one'), (1, ?, 'one')", [
+            adminMonitor,
+            otherMonitor,
+        ]);
+        spyOn(server, "getMonitorJSONList").mockImplementationOnce(async () => {
+            throw new Error(secret);
+        });
+        logged = [];
+        for (const method of ["log", "info", "warn", "error"] as const) {
+            spyOn(console, method).mockImplementation((...parts: Array<unknown>) => {
+                logged.push(Bun.inspect(parts));
+            });
+        }
+    });
+
+    afterEach(() => {
+        mock.restore();
+    });
+
+    function expectOneFailureLogged() {
+        const failures = logged.filter((line) => line.includes("Could not send monitors after a change of their tags"));
+        expect(failures).toHaveLength(1);
+        expect(logged.join("\n")).not.toContain(secret);
+    }
+
+    test.each([
+        { event: "editTag", arg: { id: 1, name: "new", color: "#ffffff" }, tags: ["new"] },
+        { event: "deleteTag", arg: 1, tags: [] },
+    ])("$event, and the other account still gets its list", async ({ event, arg, tags }) => {
+        expect(await client.request(event, arg)).toMatchObject({ ok: true });
+        expect(updatedTags(adminTab)).toEqual([]);
+        expect(updatedTags(otherTab)).toEqual([[[otherMonitor, Array.from(tags)]]]);
+        expectOneFailureLogged();
+    });
+
+    const uses = [
+        ["addMonitorTag", [2, adminMonitor, "two"], ["1 one", "2 two"]],
+        ["editMonitorTag", [1, adminMonitor, "two"], ["1 two"]],
+        ["deleteMonitorTag", [1, adminMonitor, "one"], []],
+    ] as const;
+    test.each(uses)("%s", async (event, args, stored) => {
+        expect(await client.request(event, ...args)).toMatchObject({ ok: true });
+        const rows = await handlers.store.getAll(
+            "SELECT tag_id || ' ' || value AS tag FROM monitor_tag WHERE monitor_id = ? ORDER BY id",
+            [adminMonitor]
+        );
+        expect(rows).toEqual(stored.map((tag) => ({ tag })));
+        expectOneFailureLogged();
+    });
+
+    test("a refused change keeps its own message", async () => {
+        const reply = await client.request("deleteMonitorTag", 2, adminMonitor, "two");
+        expect(reply).toEqual({ ok: false, msg: "The monitor does not have this tag." });
+        expectOneFailureLogged();
+    });
 });
 
 test("deleteTag refuses a tag that does not exist", async () => {

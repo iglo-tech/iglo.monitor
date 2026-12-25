@@ -601,6 +601,8 @@ describe("the log", () => {
     const lines = () => info.mock.calls.map(([, text]) => text);
 
     beforeEach(() => {
+        // The window is closed from 00:00 to 01:00 in Tokyo, the timezone of this server.
+        setSystemTime(new Date("2027-01-19T03:00:00Z"));
         info = spyOn(log, "info");
         debug = spyOn(log, "debug");
         error = spyOn(log, "error");

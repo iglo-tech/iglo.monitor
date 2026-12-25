@@ -5,8 +5,10 @@ import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { SentID } from "@/server/monitor-id";
 import { MonitorRepository } from "@/server/repositories/monitors";
 import { TagRepository } from "@/server/repositories/tags";
+import type { TaggedMonitor } from "@/server/repositories/tags";
+import { logModule } from "@/server/services/logging";
 import type { SqliteError } from "@/server/services/sqlite";
-import { legacyRequest, NoArguments, onRequest, RequestRefused } from "@/server/socket-session";
+import { describeCause, legacyRequest, NoArguments, onRequest, RequestRefused } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
 
 /** The database refuses a name and a colour that it cannot store. */
@@ -34,8 +36,26 @@ export function tagSocketHandler(
     runtime: SessionRuntime<TagRepository | MonitorRepository>,
     server: Pick<IgloMonitorServer, "sendUpdateMonitorIntoList">
 ): void {
-    const sendMonitor = (userID: number, monitorID: typeof SentID.Type) =>
-        legacyRequest(() => server.sendUpdateMonitorIntoList({ userID }, monitorID));
+    /** The change is already stored, or refused, so a failure here must not become the reply. */
+    const sendMonitors = (userID: number, monitorIDs: ReadonlyArray<typeof SentID.Type>) =>
+        legacyRequest(() => server.sendUpdateMonitorIntoList({ userID }, ...monitorIDs)).pipe(
+            Effect.catchCause((cause) =>
+                Effect.logError(`Could not send monitors after a change of their tags: ${describeCause(cause)}`)
+            ),
+            Effect.annotateLogs(logModule("tags"))
+        );
+
+    /** All accounts share the tags, so a change can concern the monitors of several. */
+    const sendToAccounts = (monitors: ReadonlyArray<TaggedMonitor>) =>
+        Effect.forEach(
+            new Set(monitors.map(({ userID }) => userID)),
+            (userID) =>
+                sendMonitors(
+                    userID,
+                    monitors.flatMap((monitor) => (monitor.userID === userID ? [monitor.monitorID] : []))
+                ),
+            { discard: true }
+        );
 
     onRequest(runtime, socket, { event: "getTags", args: NoArguments }, () =>
         Effect.map(
@@ -53,13 +73,15 @@ export function tagSocketHandler(
 
     onRequest(runtime, socket, { event: "editTag", args: Schema.Tuple([SentTag]) }, (_userID, [input]) =>
         TagRepository.use((tags) => tags.change(input.id, input)).pipe(
-            Effect.map((tag) => ({ ok: true, msg: "Saved.", msgi18n: true, tag })),
+            Effect.tap(({ monitors }) => sendToAccounts(monitors)),
+            Effect.map(({ tag }) => ({ ok: true, msg: "Saved.", msgi18n: true, tag })),
             Effect.catchTag("TagNotFound", () => tagNotFound)
         )
     );
 
     onRequest(runtime, socket, { event: "deleteTag", args: Schema.Tuple([SentID]) }, (_userID, [tagID]) =>
         TagRepository.use((tags) => tags.delete(tagID)).pipe(
+            Effect.tap(sendToAccounts),
             Effect.as({ ok: true, msg: "successDeleted", msgi18n: true }),
             Effect.catchTag("TagNotFound", () => tagNotFound)
         )
@@ -69,12 +91,15 @@ export function tagSocketHandler(
         runtime,
         socket,
         { event: "addMonitorTag", args: MonitorTagArguments },
-        Effect.fnUntraced(function* (userID, [tagID, monitorID, value]) {
-            yield* checkMonitorOwner(monitorID, userID);
-            yield* TagRepository.use((tags) => tags.addToMonitor({ tagID, monitorID, value }));
-            yield* sendMonitor(userID, monitorID);
-            return { msg: "successAdded", msgi18n: true };
-        })
+        Effect.fnUntraced(
+            function* (userID, [tagID, monitorID, value]) {
+                yield* checkMonitorOwner(monitorID, userID);
+                yield* TagRepository.use((tags) => tags.addToMonitor({ tagID, monitorID, value }));
+                yield* sendMonitors(userID, [monitorID]);
+                return { ok: true, msg: "successAdded", msgi18n: true };
+            },
+            Effect.catchTag("TagNotFound", () => tagNotFound)
+        )
     );
 
     const changeUse = (method: "changeOnMonitor" | "deleteFromMonitor", msg: string) =>
@@ -82,9 +107,9 @@ export function tagSocketHandler(
             yield* checkMonitorOwner(monitorID, userID);
             yield* TagRepository.use((tags) => tags[method]({ tagID, monitorID, value })).pipe(
                 // The client still shows the tag.
-                Effect.tapErrorTag("MonitorTagNotFound", () => sendMonitor(userID, monitorID))
+                Effect.tapErrorTag("MonitorTagNotFound", () => sendMonitors(userID, [monitorID]))
             );
-            yield* sendMonitor(userID, monitorID);
+            yield* sendMonitors(userID, [monitorID]);
             return { msg, msgi18n: true };
         });
 

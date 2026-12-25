@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { runApprise } from "@/server/apprise-program";
-import httpClient, { setDefaults } from "@/server/http-client";
+import httpClient from "@/server/http-client";
 import { sendNotification } from "@/server/notification-provider-registry";
 import { testRegistry } from "@/../test/notification-registry";
 
@@ -13,7 +13,6 @@ const originalPath = process.env.PATH;
 
 afterEach(() => {
     process.env.PATH = originalPath;
-    setDefaults({ timeout: 300_000 });
 });
 
 afterAll(() => fs.rmSync(directory, { recursive: true, force: true }));
@@ -27,10 +26,9 @@ function fakeApprise(script: string) {
     process.env.PATH = `${directory}:${originalPath}`;
 }
 
-const registry = testRegistry();
-const apprise = () =>
+const apprise = (timeout?: number) =>
     sendNotification(
-        registry,
+        testRegistry({ timeout }),
         { type: "apprise", appriseURL: "json://user:hunter2secret@target.test" },
         "Contract Testing"
     );
@@ -115,8 +113,7 @@ describe("Apprise", () => {
         fakeApprise(
             `i=0; while [ $i -lt 30 ]; do sleep 60 & echo $! >> '${pids}'; sleep 0.2; i=$((i + 1)); done; wait`
         );
-        setDefaults({ timeout: 2000 });
-        expect(await failureOf(apprise())).toContain("Apprise did not finish in time");
+        expect(await failureOf(apprise(2000))).toContain("Apprise did not finish in time");
         const started = fs.readFileSync(pids, "utf8").trim().split("\n").map(Number);
         expect(started.length).toBeGreaterThan(1);
         expect(started.length).toBeLessThan(30);
@@ -139,10 +136,9 @@ describe("Apprise", () => {
         fakeApprise(
             `setsid sh -c 'echo $$ > "${pids}"; exec sleep 60' & while [ ! -s '${pids}' ]; do sleep 0.05; done`
         );
-        setDefaults({ timeout: 2000 });
         const startedAt = Date.now();
         try {
-            expect(await apprise()).toBe("Sent Successfully.");
+            expect(await apprise(2000)).toBe("Sent Successfully.");
             expect(Date.now() - startedAt).toBeLessThan(20_000);
         } finally {
             // Out of reach of the app, so the test ends it.
@@ -180,9 +176,8 @@ describe("Apprise", () => {
     test("the time limit ends the program and its helpers", async () => {
         fakeApprise(HANGING());
         // Enough for the program to start and write its processes down, also on a busy machine.
-        setDefaults({ timeout: 4000 });
         using kill = spyOn(process, "kill");
-        expect(await failureOf(apprise())).toContain("Apprise did not finish in time");
+        expect(await failureOf(apprise(4000))).toContain("Apprise did not finish in time");
         expect(kill).toHaveBeenCalledTimes(1);
         await expectNothingLeft();
     });

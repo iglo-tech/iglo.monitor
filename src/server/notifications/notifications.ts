@@ -17,8 +17,6 @@ export class Notifications extends Context.Service<
     Notifications,
     {
         send(provider: Provider, settings: unknown, message: Message): Effect.Effect<string, DeliveryFailed>;
-        /** Runs the delivery of a provider that is not rewritten yet, with the same end at a stop as `send`. */
-        deliver<A, E>(type: string, delivery: Effect.Effect<A, E>): Effect.Effect<A, E | DeliveryFailed>;
         /** Starts the time limit of a stop. Then all deliveries fail, also those that would start later. */
         readonly endAtStop: Effect.Effect<void>;
     }
@@ -63,7 +61,6 @@ export class Notifications extends Context.Service<
             return Notifications.of({
                 send: (provider, settings, message) =>
                     deliver(provider.type, provider.send(settings, message).pipe(Effect.provideContext(services))),
-                deliver,
                 endAtStop: Effect.gen(function* () {
                     if (!(yield* Ref.getAndSet(isStopping, true))) {
                         yield* Effect.forkIn(endDeliveries, scope);

@@ -7,7 +7,6 @@ import * as Effect from "effect/Effect";
 import webpush from "web-push";
 import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
 import { testRegistry } from "@/../test/notification-registry";
-import { setDefaults } from "@/server/http-client";
 import { sendNotification } from "@/server/notification-provider-registry";
 import { sendWebPush } from "@/server/web-push-delivery";
 
@@ -118,7 +117,6 @@ beforeEach(() => {
     delete process.env.notification_proxy;
     delete process.env.NO_PROXY;
     process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
-    setDefaults({ timeout: 1000 });
 });
 
 afterAll(() => {
@@ -129,7 +127,6 @@ afterAll(() => {
             process.env[name] = value;
         }
     }
-    setDefaults({ timeout: 300_000 });
     timers.forEach(clearTimeout);
     openAtProxy.forEach((socket) => socket.destroy());
     proxy.close();
@@ -153,10 +150,10 @@ function subscriptionTo(host: string, port = service.port) {
 }
 
 /** The result of a delivery as the owner sees it. */
-function deliver(host = "127.0.0.1", stored = settings, endpoint = subscriptionTo(host).endpoint) {
+function deliver(host = "127.0.0.1", stored = settings, endpoint = subscriptionTo(host).endpoint, timeout = 1000) {
     const subscription = { ...subscriptionTo(host), endpoint };
     return sendNotification(
-        testRegistry(null, process.env.notification_proxy, { get: async (name: string) => stored.get(name) ?? null }),
+        testRegistry({ notificationProxy: process.env.notification_proxy, settings: stored, timeout }),
         { type: "Webpush", subscription },
         "Contract Testing"
     ).then(String, String);
@@ -227,7 +224,6 @@ const STAGES = [
 
 for (const at of STAGES) {
     test(`an interruption ends ${at.stage} at once`, async () => {
-        setDefaults({ timeout: 30_000 });
         proxyMode = at.proxy;
         answer = at.service;
         const interruption = new AbortController();
@@ -252,7 +248,6 @@ test.each([
     { route: "direct", proxied: false },
     { route: "through a proxy", proxied: true },
 ])("an interruption right after the start leaves no connection open: $route", async ({ proxied }) => {
-    setDefaults({ timeout: 30_000 });
     const interruption = new AbortController();
     const outcome = Effect.runPromise(
         sendWebPush(requestTo(proxied ? "push.test" : "127.0.0.1"), proxied ? proxyAddress : undefined),
@@ -334,11 +329,12 @@ describe("through the notification proxy", () => {
     });
 
     test("the tunnel and the answer share one time limit", async () => {
-        setDefaults({ timeout: 3000 });
         proxyMode = "slow";
         answer = "silence";
         const started = Date.now();
-        expect(await deliver("push.test")).toBe("Error: timeout of 3000ms exceeded (code=ECONNABORTED)");
+        expect(await deliver("push.test", settings, undefined, 3000)).toBe(
+            "Error: timeout of 3000ms exceeded (code=ECONNABORTED)"
+        );
         // A limit for each part would take 5 s.
         expect(Date.now() - started).toBeLessThan(4500);
         await expectClosed();
