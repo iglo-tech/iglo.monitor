@@ -1,7 +1,7 @@
 // @ts-nocheck
 class ConditionOperator {
-    id = undefined;
-    caption = undefined;
+    id: string = undefined;
+    caption: string = undefined;
 
     /**
      * @type {mixed} variable
