@@ -230,3 +230,54 @@ test("a browser that does not end holds up no later save, and an older save neve
     expect(await hanging).toEqual(saved);
     expect(await stored()).toBe("false");
 });
+
+/** The commands for the system service nscd that a server would run. */
+function recordService(start: () => Promise<void> = async () => {}) {
+    const commands: Array<string> = [];
+    const starts = spyOn(handlers.server, "startNSCDServices").mockImplementation(async () => {
+        commands.push("start");
+        await start();
+    });
+    const stops = spyOn(handlers.server, "stopNSCDServices").mockImplementation(async () => {
+        commands.push("stop");
+    });
+    return {
+        commands,
+        [Symbol.dispose]: () => {
+            starts.mockRestore();
+            stops.mockRestore();
+        },
+    };
+}
+
+test("an older save that waits for the browser does not turn nscd on again", async () => {
+    await handlers.settings.set("nscd", false, "general");
+    using service = recordService();
+    const reset = Promise.withResolvers<void>();
+    using _type = spyOn(handlers.server, "getLoadedMonitorType").mockReturnValue(
+        Object.assign(Object.create(null), { resetChrome: () => reset.promise })
+    );
+    const older = client.request("setSettings", { chromeExecutable: "/another/chrome", nscd: true }, "");
+    expect(await client.request("setSettings", { nscd: false }, "")).toEqual(saved);
+    expect(service.commands).toEqual(["stop"]);
+    reset.resolve();
+    expect(await older).toEqual(saved);
+    expect(service.commands).not.toContain("start");
+});
+
+test("a slow start of nscd ends before a later save stops it, and holds up no other save", async () => {
+    await handlers.settings.set("nscd", false, "general");
+    const start = Promise.withResolvers<void>();
+    using service = recordService(() => start.promise);
+    const on = client.request("setSettings", { nscd: true }, "");
+    const deadline = performance.now() + 5000;
+    while (service.commands.length === 0 && performance.now() < deadline) {
+        await Bun.sleep(5);
+    }
+    const off = client.request("setSettings", { nscd: false }, "");
+    expect(await client.request("setSettings", { primaryBaseURL: "https://other.example" }, "")).toEqual(saved);
+    expect(service.commands).toEqual(["start"]);
+    start.resolve();
+    expect(await Promise.all([on, off])).toEqual([saved, saved]);
+    expect(service.commands).toEqual(["start", "stop"]);
+});

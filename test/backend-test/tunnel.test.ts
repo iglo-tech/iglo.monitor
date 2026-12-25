@@ -132,6 +132,7 @@ test("a token that the process reports in two parts is left out too", async () =
 test.each([
     ["a missing program", null, "token", "Cloudflared error: cloudflared is not found"],
     ["a missing token", "exit 0", "", "Cloudflared error: Token is not set"],
+    ["a blank token", "exit 0", "   ", "Cloudflared error: Token is not set"],
     ["a token of a wrong type", "exit 0", 7, "Cloudflared error: Token is not set"],
     ["a token with a null character", "exit 0", "secret\0token", "Cloudflared error: Token is not valid"],
     ["a token that is far too long", "exit 0", "install ".repeat(20_000), "Cloudflared error: Token is not valid"],
@@ -154,11 +155,23 @@ test("a program that cannot be started is reported without the token", async () 
     expect(events).toEqual([["cloudflared_errorMessage", "Cloudflared error: cloudflared cannot be started"]]);
 });
 
-test("a token of the configuration that is not valid is ignored, and the stored one is used", async () => {
+test("a blank token does not replace the stored one", async () => {
+    const { run, events, waitFor } = makeTunnel("exit 0");
+    await run((tunnel) => tunnel.start("stored"));
+    await waitFor("cloudflared_message", "Stopped cloudflared");
+    await run((tunnel) => tunnel.start("   "));
+    expect(events.at(-1)).toEqual(["cloudflared_errorMessage", "Cloudflared error: Token is not set"]);
+    expect(await run(({ storedToken }) => storedToken)).toBe("stored");
+});
+
+test.each([
+    ["not valid", "bad\0token"],
+    ["blank", "   "],
+])("a token of the configuration that is %s is ignored, and the stored one is used", async (_name, configured) => {
     const first = makeTunnel("exit 0");
     await first.run((tunnel) => tunnel.start("stored"));
     await first.waitFor("cloudflared_message", "Stopped cloudflared");
-    const second = makeTunnel(reportToken, "bad\0token");
+    const second = makeTunnel(reportToken, configured);
     await second.run(({ startAutomatically }) => startAutomatically);
     expect(await runs()).toBe("tunnel --no-autoupdate run | stored\n");
     await second.run(({ stop }) => stop);

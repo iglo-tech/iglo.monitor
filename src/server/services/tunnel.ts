@@ -26,7 +26,7 @@ const CONTROL_CHARACTER = /[\u0000-\u001F\u007F]/;
 
 /**
  * Also takes the whole command that Cloudflare shows, such as `cloudflared.exe service install <token>`.
- * @returns Null if it cannot be a token
+ * @returns Null if it cannot be a token, and an empty text if there is none
  */
 function readToken(text: string) {
     const trimmed = text.trim();
@@ -223,16 +223,15 @@ export class Tunnel extends Context.Service<
                 storedToken,
                 removeToken: settings.set(TOKEN_SETTING, "", null),
                 start: Effect.fn("Tunnel.start")(function* (token: unknown) {
-                    const isGiven = typeof token === "string" && token !== "";
-                    const read = isGiven ? readToken(token) : "";
-                    if (isGiven && read !== null) {
+                    const read = typeof token === "string" ? readToken(token) : "";
+                    if (read) {
                         yield* settings.set(TOKEN_SETTING, token, null);
                     }
                     yield* startWith(read);
                 }),
                 startAutomatically: Effect.gen(function* () {
                     const configured = cloudflaredToken && Redacted.value(cloudflaredToken);
-                    if (configured !== undefined && readToken(configured) === null) {
+                    if (configured !== undefined && !readToken(configured)) {
                         yield* Effect.logWarning(
                             "The cloudflared token from args or env var is not valid, so it is ignored."
                         );

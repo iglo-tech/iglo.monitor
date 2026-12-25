@@ -14,21 +14,28 @@ export class SettingsSaves extends Context.Service<
          * hold up the maintenance of the database. A save before this one may itself wait for that.
          */
         inTurn<A, E, R>(save: Effect.Effect<A, E, R>): Effect.Effect<A, E, R>;
+        /**
+         * Brings the system service nscd in line with the stored setting, one save after another. The setting has to be
+         * read in here: a later save can already have stored and applied another one.
+         */
+        inServiceTurn<A, E, R>(apply: Effect.Effect<A, E, R>): Effect.Effect<A, E, R>;
     }
 >()("iglo.monitor/services/SettingsSaves") {
     static readonly layer = Layer.effect(
         SettingsSaves,
         Effect.gen(function* () {
             const gate = yield* DatabaseMaintenance;
-            const turn = yield* Semaphore.make(1);
-            return SettingsSaves.of({
-                inTurn: (save) =>
-                    Effect.acquireUseRelease(
-                        gate.outside(turn.take(1)),
-                        () => save,
-                        () => turn.release(1)
-                    ),
-            });
+            const makeTurn = Effect.map(
+                Semaphore.make(1),
+                (turn) =>
+                    <A, E, R>(work: Effect.Effect<A, E, R>) =>
+                        Effect.acquireUseRelease(
+                            gate.outside(turn.take(1)),
+                            () => work,
+                            () => turn.release(1)
+                        )
+            );
+            return SettingsSaves.of({ inTurn: yield* makeTurn, inServiceTurn: yield* makeTurn });
         })
     );
 }

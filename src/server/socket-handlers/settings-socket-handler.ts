@@ -173,7 +173,7 @@ export function settingsSocketHandler(
         return {
             newChromeExecutable:
                 data.chromeExecutable !== undefined && previousChromeExecutable !== data.chromeExecutable,
-            newNSCDStatus: previousNSCDStatus === data.nscd ? undefined : data.nscd,
+            isNSCDChanged: data.nscd !== undefined && previousNSCDStatus !== data.nscd,
         };
     });
 
@@ -184,7 +184,7 @@ export function settingsSocketHandler(
             const isAutomaticLoginOver = () =>
                 login.sessionID === null && !socket.connected && server.automaticLoginChanges !== automaticLoginChanges;
             const saves = yield* SettingsSaves;
-            const { newChromeExecutable, newNSCDStatus } = yield* saves.inTurn(
+            const { newChromeExecutable, isNSCDChanged } = yield* saves.inTurn(
                 store(login, isAutomaticLoginOver, sent, currentPassword)
             );
 
@@ -193,8 +193,14 @@ export function settingsSocketHandler(
                 yield* Effect.logInfo("Chrome executable is changed. Resetting Chrome...");
                 yield* legacyRequest(() => server.getLoadedMonitorType("real-browser")?.resetChrome());
             }
-            if (newNSCDStatus !== undefined) {
-                yield* legacyRequest(() => (newNSCDStatus ? server.startNSCDServices() : server.stopNSCDServices()));
+            if (isNSCDChanged) {
+                yield* saves.inServiceTurn(
+                    Effect.flatMap(
+                        legacyRequest(() => settings.get("nscd")),
+                        (isEnabled) =>
+                            legacyRequest(() => (isEnabled ? server.startNSCDServices() : server.stopNSCDServices()))
+                    )
+                );
             }
             return { hasMaintenanceList: informed.has(userID) };
         },
