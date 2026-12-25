@@ -712,6 +712,12 @@ describe("the sensitive settings of a monitor", () => {
         expect(secretsOfMonitor({ [name]: values[reading] }).isIn(`a ${SECRET} b`)).toBe(reading !== "public");
     });
 
+    test("the token that a type keeps in its memory is hidden in an error", () => {
+        const memory = { oauthAccessToken: { access_token: SECRET } };
+        const error = new Error(`the server repeats ${SECRET}`);
+        expect(describeConnectionError(error, secretsOfMonitor({}, memory))).not.toContain(SECRET);
+    });
+
     test.each([
         ["XML with a prefix", `<ns:user>ordinary</ns:user><wsse:Password Type="t">${SECRET}</wsse:Password>`],
         ["XML with attributes", `<user>ordinary</user><password type="t">${SECRET}</password>`],

@@ -443,12 +443,12 @@ const responseDataOf = (error: unknown) => (error instanceof HttpClientError ? e
 const isTimeout = (error: unknown) => error instanceof Error && error.name === "CanceledError";
 
 /** Puts a failed check into the heartbeat. */
-async function describeFailure(monitor: CheckedMonitor, model: CheckedBeat, error: unknown) {
+async function describeFailure(monitor: CheckedMonitor, model: CheckedBeat, error: unknown, memory: TypeMemory) {
     model.msg = isTimeout(error)
         ? `timeout by AbortSignal (${monitor.timeout}s)`
         : describeConnectionError(
               error,
-              secretsOfMonitor(monitor),
+              secretsOfMonitor(monitor, memory),
               hostOf(monitor.databaseConnectionString || monitor.url)
           );
 
@@ -515,7 +515,7 @@ async function runCheck(
         if (run.isStopped()) {
             return null;
         }
-        await describeFailure(checked, model, error);
+        await describeFailure(checked, model, error, run.memory);
         const isJsonQueryError =
             monitor.type === "json-query" &&
             monitor.retry_only_on_status_code_failure &&

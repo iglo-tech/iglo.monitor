@@ -512,6 +512,7 @@ test("a token that arrives after the check was given up does not replace the one
         oauth_token_url: tokens.url.href,
         oauth_client_id: "a",
         oauth_client_secret: "b",
+        oauth_auth_method: "client_secret_basic",
     };
     await expect(webSocketType(memory).check(monitor, {}, {}, undefined, stop.signal)).rejects.toThrow();
     expect(memory).toEqual({});

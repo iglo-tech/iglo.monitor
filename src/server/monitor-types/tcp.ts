@@ -273,6 +273,11 @@ function awaitAlert(options: tls.ConnectionOptions, timeoutMs: number, readsCert
     socket.on("timeout", timedOut);
     socket.on("secureConnect", () => {
         const ping = Date.now() - start;
+        // The limit of the handshake has done its work: the late alert gets the whole of its own time.
+        for (const timer of timers) {
+            clearTimeout(timer);
+        }
+        socket.setTimeout(0);
         let info: AlertAnswer["info"] = null;
         if (readsCertificate) {
             try {
@@ -394,24 +399,23 @@ export const makePortCheck = (certificates: CertificateObserver): MonitorCheck<P
             options = { socket: plain, host, servername: serverName(host) };
         }
 
-        yield* withConnection(
-            {
-                name: "TLS",
-                open: Effect.try({ try: () => handshake(options, timeoutMs), catch: checkFailed }),
-                cut: (connection) => destroy(connection),
-            },
-            timeoutMs,
-            (connection) =>
-                Effect.gen(function* () {
-                    const info = yield* connection.outcome;
-                    yield* observe(settings, info ?? {});
-                    if (!info?.valid) {
-                        return yield* checkFailed(new CheckError("Certificate is invalid"));
-                    }
-                    yield* goodbye(connection);
-                    return info;
-                })
-        ).pipe(
+        // The time limit is for the handshake only: a slow notice must not turn a healthy target down.
+        yield* Effect.gen(function* () {
+            const info = yield* withConnection(
+                {
+                    name: "TLS",
+                    open: Effect.try({ try: () => handshake(options, timeoutMs), catch: checkFailed }),
+                    cut: (connection) => destroy(connection),
+                },
+                timeoutMs,
+                (connection) => Effect.tap(connection.outcome, () => goodbye(connection))
+            );
+            yield* observe(settings, info ?? {});
+            if (!info?.valid) {
+                return yield* checkFailed(new CheckError("Certificate is invalid"));
+            }
+            return info;
+        }).pipe(
             Effect.mapError(({ cause }) => {
                 const reason = cause instanceof Error ? cause : new CheckError("Unknown error");
                 return checkFailed(checkError`TLS Connection failed: ${reason}`);
