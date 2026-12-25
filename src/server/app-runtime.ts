@@ -8,6 +8,7 @@ import { makeMonitorChecks } from "@/server/monitor-check";
 import type { CheckContext } from "@/server/monitor-check";
 import { Notifications } from "@/server/notifications/notifications";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
+import { VapidKeys } from "@/server/notifications/vapid-keys";
 import { Realtime } from "@/server/realtime";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { ApiKeyRepository } from "@/server/repositories/api-keys";
@@ -99,7 +100,8 @@ export function makeAppRuntime(
             MonitorLifecycle.layer,
             Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer)),
             Pushes.layerFromModels(pushes),
-            Setup.layer
+            Setup.layer,
+            VapidKeys.layer
         ).pipe(
             Layer.provide(
                 MonitorRunner.layerFromModels({

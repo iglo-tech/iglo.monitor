@@ -373,7 +373,11 @@ export class ContractServer {
     /** The memory that the server uses now, in KiB. */
     memory() {
         const { stdout } = Bun.spawnSync(["ps", "-o", "rss=", "-p", String(this.#process?.pid)]);
-        return Number(stdout.toString());
+        const memory = Number(stdout.toString());
+        if (!memory) {
+            throw new Error("ps did not say how much memory the server uses");
+        }
+        return memory;
     }
 
     /** Everything that the server has printed, also before a restart. */

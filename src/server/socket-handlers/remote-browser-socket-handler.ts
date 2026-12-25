@@ -1,110 +1,76 @@
-import { checkForm } from "@/server/client-form";
-import { sendRemoteBrowserList } from "@/server/client";
-import { checkLogin } from "@/server/socket-auth";
-import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
-import { errorMessage } from "@/server/services/error-message";
-import type { RemoteBrowserInput } from "@/server/repositories/remote-browsers";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import type { RepositoryRuntime } from "@/server/app-runtime";
 import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
-import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import { sendRemoteBrowserList } from "@/server/client";
+import { readForm } from "@/server/client-form";
 import { log } from "@/server/logger";
+import { SentID } from "@/server/monitor-id";
+import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
+import type { RemoteBrowserInput } from "@/server/repositories/remote-browsers";
+import { legacyRequest, onRequest } from "@/server/socket-session";
 
-type RemoteBrowserSocket = {
-    userID: number | null;
-    on(event: string, listener: (...args: Array<never>) => Promise<void>): void;
-};
+interface BrowserMonitors {
+    resetRemoteBrowser(browserID: typeof SentID.Type, userID: number): Promise<void>;
+    testRemoteBrowser(url: unknown): Promise<boolean>;
+}
 
-type Ack = (reply: { ok: boolean; msg?: string; msgi18n?: boolean; id?: number }) => void;
-
-export const remoteBrowserSocketHandler = (
-    socket: RemoteBrowserSocket,
+/** The remote browsers of an account. */
+export function remoteBrowserSocketHandler(
+    socket: Parameters<typeof onRequest>[1],
     runtime: RepositoryRuntime,
     io: Pick<BunRealtimeAdapter, "to">,
-    server: Pick<IgloMonitorServer, "getLoadedMonitorType" | "getMonitorType">
-) => {
-    socket.on(
-        "addRemoteBrowser",
-        async (remoteBrowser: RemoteBrowserInput, remoteBrowserID: number | null, callback: Ack) => {
-            try {
-                checkLogin(socket);
+    server: {
+        getLoadedMonitorType(type: "real-browser"): BrowserMonitors | undefined;
+        getMonitorType(type: "real-browser"): Promise<BrowserMonitors>;
+    }
+): void {
+    const sendBrowsers = (userID: number) => legacyRequest(() => sendRemoteBrowserList(runtime, io, { userID }));
 
-                const { userID } = socket;
-                checkForm(remoteBrowser);
-                const id = await runtime.runPromise(
-                    RemoteBrowserRepository.use((browsers) =>
-                        remoteBrowserID
-                            ? browsers.change(remoteBrowserID, remoteBrowser, userID)
-                            : browsers.add(remoteBrowser, userID)
-                    )
-                );
-                if (remoteBrowserID) {
-                    await server.getLoadedMonitorType("real-browser")?.resetRemoteBrowser(remoteBrowserID, userID);
-                }
-                await sendRemoteBrowserList(runtime, io, { userID });
+    /** Ends the open connections to a browser that was changed or deleted. */
+    const reset = (browserID: typeof SentID.Type, userID: number) =>
+        legacyRequest(() => server.getLoadedMonitorType("real-browser")?.resetRemoteBrowser(browserID, userID));
 
-                callback({
-                    ok: true,
-                    msg: "Saved.",
-                    msgi18n: true,
-                    id,
-                });
-            } catch (e) {
-                callback({
-                    ok: false,
-                    msg: errorMessage(e),
-                });
+    onRequest(
+        runtime,
+        socket,
+        { event: "addRemoteBrowser", args: Schema.Tuple([Schema.Unknown, SentID]) },
+        Effect.fnUntraced(function* (userID, [sent, browserID]) {
+            const browser = yield* readForm(sent);
+            const id = yield* RemoteBrowserRepository.use((browsers) =>
+                browserID ? browsers.change(browserID, browser, userID) : browsers.add(browser, userID)
+            );
+            if (browserID) {
+                yield* reset(id, userID);
             }
-        }
+            yield* sendBrowsers(userID);
+            return { msg: "Saved.", msgi18n: true, id };
+        })
     );
 
-    socket.on("deleteRemoteBrowser", async (remoteBrowserID: number, callback: Ack) => {
-        try {
-            checkLogin(socket);
+    onRequest(
+        runtime,
+        socket,
+        { event: "deleteRemoteBrowser", args: Schema.Tuple([SentID]) },
+        Effect.fnUntraced(function* (userID, [browserID]) {
+            const id = yield* RemoteBrowserRepository.use((browsers) => browsers.delete(browserID, userID));
+            yield* reset(id, userID);
+            yield* sendBrowsers(userID);
+            return { msg: "successDeleted", msgi18n: true };
+        })
+    );
 
-            const { userID } = socket;
-            await runtime.runPromise(
-                RemoteBrowserRepository.use((browsers) => browsers.delete(remoteBrowserID, userID))
+    onRequest(
+        runtime,
+        socket,
+        { event: "testRemoteBrowser", args: Schema.Tuple([Schema.Unknown]) },
+        Effect.fnUntraced(function* (_userID, [sent]) {
+            const { url }: RemoteBrowserInput = yield* readForm(sent);
+            yield* legacyRequest(() => server.getMonitorType("real-browser")).pipe(
+                Effect.flatMap((monitors) => legacyRequest(() => monitors.testRemoteBrowser(url))),
+                Effect.tapError(({ cause }) => Effect.sync(() => log.error("remoteBrowser", cause)))
             );
-            await server.getLoadedMonitorType("real-browser")?.resetRemoteBrowser(remoteBrowserID, userID);
-            await sendRemoteBrowserList(runtime, io, { userID });
-
-            callback({
-                ok: true,
-                msg: "successDeleted",
-                msgi18n: true,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: errorMessage(e),
-            });
-        }
-    });
-
-    socket.on("testRemoteBrowser", async (remoteBrowser: { url: string }, callback: Ack) => {
-        try {
-            checkLogin(socket);
-
-            const monitorType = await server.getMonitorType("real-browser");
-            let check = await monitorType.testRemoteBrowser(remoteBrowser.url);
-            log.info("remoteBrowser", "Tested remote browser: " + check);
-            let msg;
-
-            if (check) {
-                msg = "Connected Successfully.";
-            }
-
-            callback({
-                ok: true,
-                msg,
-            });
-        } catch (e) {
-            log.error("remoteBrowser", e);
-
-            callback({
-                ok: false,
-                msg: errorMessage(e),
-            });
-        }
-    });
-};
+            return { msg: "Connected Successfully." };
+        })
+    );
+}

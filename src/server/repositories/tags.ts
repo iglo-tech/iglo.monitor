@@ -46,7 +46,7 @@ export class TagRepository extends Context.Service<
         add(input: TagInput): Effect.Effect<TagEntry, SqliteError>;
         change(id: ID, input: TagInput): Effect.Effect<TagEntry, TagNotFound | SqliteError>;
         delete(id: ID): Effect.Effect<void, TagNotFound | SqliteError>;
-        addToMonitor(tag: MonitorTag): Effect.Effect<void, SqliteError>;
+        addToMonitor(tag: MonitorTag): Effect.Effect<void, TagNotFound | SqliteError>;
         /** Sets the value of every use of the tag by the monitor. */
         changeOnMonitor(tag: MonitorTag): Effect.Effect<void, MonitorTagNotFound | SqliteError>;
         /** Removes only the uses with this value. */
@@ -90,13 +90,21 @@ export class TagRepository extends Context.Service<
                         return yield* new TagNotFound({ message: "tagNotFound" });
                     }
                 }),
-                addToMonitor: Effect.fn("TagRepository.addToMonitor")(({ tagID, monitorID, value }: MonitorTag) =>
-                    sqlite.exec("INSERT INTO monitor_tag (tag_id, monitor_id, value) VALUES (?, ?, ?)", [
-                        tagID,
-                        monitorID,
-                        value,
-                    ])
-                ),
+                addToMonitor: Effect.fn("TagRepository.addToMonitor")(function* ({
+                    tagID,
+                    monitorID,
+                    value,
+                }: MonitorTag) {
+                    const isAdded = yield* findsRow(
+                        sqlite,
+                        `INSERT INTO monitor_tag (tag_id, monitor_id, value)
+                        SELECT id, ?, ? FROM tag WHERE id = ? RETURNING 1 AS found`,
+                        [monitorID, value, tagID]
+                    );
+                    if (!isAdded) {
+                        return yield* new TagNotFound({ message: "tagNotFound" });
+                    }
+                }),
                 changeOnMonitor: Effect.fn("TagRepository.changeOnMonitor")(({ tagID, monitorID, value }: MonitorTag) =>
                     changeUse(
                         "UPDATE monitor_tag SET value = ? WHERE tag_id = ? AND monitor_id = ? RETURNING 1 AS found",
