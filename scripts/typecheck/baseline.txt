@@ -175,7 +175,7 @@ src/server/monitor-types/system-service.ts	0	nocheck
 src/server/monitor-types/tailscale-ping.ts	0	nocheck
 src/server/monitor-types/tcp.ts	0	nocheck
 src/server/monitor-types/websocket-upgrade.ts	0	nocheck
-src/server/notification-provider-registry.ts	47
+src/server/notification-provider-registry.ts	42
 src/server/notification-providers/46elks.ts	0	nocheck
 src/server/notification-providers/Webpush.ts	0	nocheck
 src/server/notification-providers/aliyun-sms.ts	0	nocheck
@@ -185,10 +185,8 @@ src/server/notification-providers/call-me-bot.ts	0	nocheck
 src/server/notification-providers/cellsynt.ts	0	nocheck
 src/server/notification-providers/clicksendsms.ts	0	nocheck
 src/server/notification-providers/dingding.ts	0	nocheck
-src/server/notification-providers/discord.ts	0	nocheck
 src/server/notification-providers/egosms.ts	0	nocheck
 src/server/notification-providers/feishu.ts	0	nocheck
-src/server/notification-providers/fluxer.ts	0	nocheck
 src/server/notification-providers/freemobile.ts	0	nocheck
 src/server/notification-providers/gtx-messaging.ts	0	nocheck
 src/server/notification-providers/line.ts	0	nocheck
@@ -202,11 +200,9 @@ src/server/notification-providers/onechat.ts	0	nocheck
 src/server/notification-providers/promosms.ts	0	nocheck
 src/server/notification-providers/pumble.ts	0	nocheck
 src/server/notification-providers/resend.ts	0	nocheck
-src/server/notification-providers/rocket-chat.ts	0	nocheck
 src/server/notification-providers/send-grid.ts	0	nocheck
 src/server/notification-providers/serwersms.ts	0	nocheck
 src/server/notification-providers/sevenio.ts	0	nocheck
-src/server/notification-providers/slack.ts	0	nocheck
 src/server/notification-providers/sms-planet.ts	0	nocheck
 src/server/notification-providers/smsc.ts	0	nocheck
 src/server/notification-providers/smseagle.ts	0	nocheck
@@ -214,7 +210,6 @@ src/server/notification-providers/smsir.ts	0	nocheck
 src/server/notification-providers/smsmanager.ts	0	nocheck
 src/server/notification-providers/smspartner.ts	0	nocheck
 src/server/notification-providers/stackfield.ts	0	nocheck
-src/server/notification-providers/teams.ts	0	nocheck
 src/server/notification-providers/telegram.ts	0	nocheck
 src/server/notification-providers/telnyx.ts	0	nocheck
 src/server/notification-providers/teltonika.ts	0	nocheck
