@@ -427,6 +427,11 @@ test("tags can be created, changed, put on a monitor and removed", async () => {
     expect(listed()).toEqual([{ ...tag, color: "#333333", value: "last" }]);
     expect(await client.request("deleteTag", tagID)).toEqual(deleted);
     expect(listed()).toEqual([]);
+    expect(await client.request("addMonitorTag", tagID, id, "late")).toEqual({
+        ok: false,
+        msg: "tagNotFound",
+        msgi18n: true,
+    });
     expect(record(await get(id)).tags).toEqual([]);
     expect(server.query("SELECT * FROM monitor_tag")).toEqual([]);
 });

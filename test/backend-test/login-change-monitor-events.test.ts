@@ -254,7 +254,7 @@ describe.each(interruptions)("after %s", (_name, interrupt) => {
     });
 
     test.each([
-        ["addMonitorTag", "exec", ["old", "new"]],
+        ["addMonitorTag", "transact", ["old", "new"]],
         ["editMonitorTag", "transact", ["new"]],
         ["deleteMonitorTag", "transact", []],
     ] as const)("%s sends the monitor to the account that sent it", async (event, method, tags) => {
