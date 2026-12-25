@@ -77,18 +77,16 @@ const settle = () => Bun.sleep(100);
 describe("the shared HTTP client", () => {
     test("starts no further request of any provider after the limit", async () => {
         const answer = Promise.withResolvers<void>();
-        const secondStep = Promise.withResolvers<void>();
         let begun = Promise.withResolvers<void>();
         let hasEnded = false;
-        const late: Array<{ url: string; isEnded: boolean | undefined }> = [];
+        const late: Array<string> = [];
         const fetched = spyOn(globalThis, "fetch");
         cleanups.push(() => fetched.mockRestore());
         // A service that answers although the request has ended.
-        const respond = async (url: unknown, init?: RequestInit) => {
+        const respond = async (url: unknown) => {
             begun.resolve();
             if (hasEnded) {
-                late.push({ url: String(url), isEnded: init?.signal?.aborted });
-                secondStep.resolve();
+                late.push(String(url));
             }
             await answer.promise;
             return Response.json({ ok: true, success: true, code: 200, data: { token: "token" } });
@@ -110,10 +108,8 @@ describe("the shared HTTP client", () => {
             expect([name, await failure]).toEqual([name, FAILED]);
         }
         answer.resolve();
-        // At least one old provider takes a second step. Without it, the test would see nothing.
-        await secondStep.promise;
         await settle();
-        expect(late.filter(({ isEnded }) => !isEnded)).toEqual([]);
+        expect(late).toEqual([]);
     });
 
     test("sends nothing for a delivery that has ended", async () => {
