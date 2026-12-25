@@ -250,6 +250,20 @@ describe("a message", () => {
             socket.userID = null;
             expect(await receive(messageOf(limit))).toEqual([4, true]);
         });
+
+        test("starts to count again after a login", async () => {
+            const { socket, receive } = await connectListener();
+            for (const count of [1, 2, 3, 4]) {
+                expect(await receive(messageOf(limit))).toEqual([count, true]);
+            }
+            socket.userID = 1;
+            expect(await receive(messageOf(100))).toEqual([5, true]);
+            socket.userID = null;
+            for (const count of [6, 7, 8, 9]) {
+                expect(await receive(messageOf(limit))).toEqual([count, true]);
+            }
+            expect(await receive(messageOf(100))).toEqual([9, false]);
+        });
     });
 
     test("whose listener fails gets a fixed text, and the log says why", async () => {

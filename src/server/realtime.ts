@@ -138,6 +138,8 @@ export class Realtime extends Context.Service<
                                 socket.disconnect();
                                 return;
                             }
+                        } else {
+                            socket.lengthBeforeLogin = 0;
                         }
                         const decoded = decodeMessage(String(message));
                         if (Option.isNone(decoded)) {
