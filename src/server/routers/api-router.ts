@@ -5,19 +5,19 @@ import { describeFailure } from "@/server/listener-failure";
 import { REQUEST_FAILED } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
 import { Pushes } from "@/server/services/pushes";
-import { SqliteError } from "@/server/services/sqlite";
 
 interface ApiContext {
     readonly runtime: { runPromise<A>(effect: Effect.Effect<A, never, Pushes>): Promise<A> };
     readonly disableFrameSameOrigin: boolean;
 }
 
-/** An error of the database names tables and columns, but no values. */
+const DATABASE_CODE = /^SQLITE_[A-Z_]+$/;
+
+/** The text of an error can have the token or the message of the push in it, so the log gets the code and the class. */
 function describe(error: unknown) {
-    if (error instanceof SqliteError) {
-        return error.message;
-    }
-    return describeFailure(error instanceof Error ? (error.cause ?? error) : error);
+    const cause = error instanceof Error ? (error.cause ?? error) : error;
+    const code = cause instanceof Error && "code" in cause ? String(cause.code) : "";
+    return DATABASE_CODE.test(code) ? `${code}. ${describeFailure(cause)}` : describeFailure(cause);
 }
 
 /** Answers a push. Null if the request is something else. */

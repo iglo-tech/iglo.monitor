@@ -412,7 +412,8 @@ async function serveFile(root, urlPathname, request, disableFrameSameOrigin, opt
 
 /**
  * Bun gives a request without a usable host name only its path as URL. HTTP/1.0 allows a request without any host name,
- * and some health checks send one. Null if there is a host name that cannot be used.
+ * and some health checks send one. Null if there is a host name that cannot be used. Bun knows the address of a client
+ * only by the request that it gave, not by a copy.
  */
 function withUsableURL(request: Request) {
     if (URL.canParse(request.url)) {
@@ -508,15 +509,16 @@ function createBunFetchHandler({
     snapshotRuntime = createSnapshotMonitorRuntime(new MonitorLifecycleClient(appRuntime)),
 }) {
     const snapshotState = { phase: "idle" };
-    const fetch = async function (request, bunServer) {
+    const fetch = async function (request, received, bunServer) {
         const url = new URL(request.url);
 
         if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
-            const peer = bunServer.requestIP(request)?.address ?? "";
+            const peer = bunServer.requestIP(received)?.address ?? "";
             const data = Option.getOrUndefined(
                 await appRuntime.runPromise(Realtime.use((realtime) => realtime.accept(request, peer)))
             );
-            if (data && bunServer.upgrade(request, { data })) {
+            // A WebSocket needs a host name.
+            if (data && request === received && bunServer.upgrade(request, { data })) {
                 return undefined;
             }
             return textResponse("WebSocket upgrade rejected.", {
@@ -579,7 +581,7 @@ function createBunFetchHandler({
             );
         }
 
-        return databaseMaintenance.run(() => fetch(request, bunServer));
+        return databaseMaintenance.run(() => fetch(request, received, bunServer));
     };
 }
 
