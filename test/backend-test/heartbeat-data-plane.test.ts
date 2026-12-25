@@ -1198,8 +1198,8 @@ describe("heartbeat data plane", () => {
         const secondSettings = second.settings;
         const firstServer = first.server;
         const secondServer = second.server;
-        firstServer.maintenanceList = { 1: { isUnderMaintenance: async () => true } };
-        secondServer.maintenanceList = {};
+        firstServer.isMaintenanceOpen = async () => true;
+        secondServer.isMaintenanceOpen = async () => false;
         firstServer.getTimezone = secondServer.getTimezone = async () => "UTC";
         firstServer.getTimezoneOffset = secondServer.getTimezoneOffset = () => "+00:00";
         const sent = [];

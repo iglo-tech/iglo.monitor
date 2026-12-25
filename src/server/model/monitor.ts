@@ -504,8 +504,7 @@ class Monitor extends SQLiteModel {
         );
 
         for (const maintenanceID of maintenanceIDList) {
-            const maintenance = await server.getMaintenance(maintenanceID);
-            if (maintenance && (await maintenance.isUnderMaintenance(server))) {
+            if (await server.isMaintenanceOpen(maintenanceID)) {
                 return true;
             }
         }
@@ -528,7 +527,7 @@ class Monitor extends SQLiteModel {
         const links = await store.getAll("SELECT monitor_id, maintenance_id FROM monitor_maintenance");
         const running = new Set();
         for (const id of new Set(links.map((link) => link.maintenance_id))) {
-            if (await server.getMaintenance(id)?.isUnderMaintenance(server)) {
+            if (await server.isMaintenanceOpen(id)) {
                 running.add(id);
             }
         }

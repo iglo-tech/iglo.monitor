@@ -10,6 +10,7 @@ import { log } from "@/server/logger";
 import { Realtime } from "@/server/realtime";
 import { printServerUrls } from "@/server/server-urls";
 import { KumaDatabase } from "@/server/services/kuma-database";
+import { Maintenances } from "@/server/services/maintenances";
 import { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
 import type { DataPaths } from "@/server/services/data-directory";
 import type { SQLiteStoreContract } from "@/server/sqlite-store";
@@ -64,14 +65,12 @@ function validateSqliteSnapshot(snapshotPath) {
     }
 }
 
-async function stopRuntimeForSnapshot(server, monitors, settings, heartbeatData, backgroundJobs) {
+async function stopRuntimeForSnapshot(server, monitors, settings, heartbeatData, backgroundJobs, appRuntime) {
     backgroundJobs.stop();
-    for (const maintenance of Object.values(server.maintenanceList)) {
-        maintenance.stop();
-    }
     await monitors.unload();
+    // Only now, because the last checks still ask for the maintenances.
+    await appRuntime.runPromise(Maintenances.use(({ unload }) => unload));
     await server.getLoadedMonitorType("real-browser")?.resetChrome();
-    server.maintenanceList = {};
     await heartbeatData.reset();
     await settings.clearCache();
 }
@@ -190,7 +189,7 @@ async function restoreSqliteSnapshot(
 ) {
     const monitors = new MonitorLifecycleClient(appRuntime);
     runtime ||= {
-        stop: () => stopRuntimeForSnapshot(server, monitors, settings, heartbeatData, backgroundJobs),
+        stop: () => stopRuntimeForSnapshot(server, monitors, settings, heartbeatData, backgroundJobs, appRuntime),
         reload: () => reloadRuntimeAfterSnapshot(server, monitors, settings, backgroundJobs, appRuntime),
     };
     return databaseMaintenance.maintain(async () => {

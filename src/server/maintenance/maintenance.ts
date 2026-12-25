@@ -1,22 +1,23 @@
 import { Cron } from "croner";
 import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
+import * as Effect from "effect/Effect";
 import { SQL_DATETIME_FORMAT } from "@/constants";
-import type { RepositoryRuntime } from "@/server/app-runtime";
 import { log } from "@/server/logger";
 import { readList, readTime, repeatingWindow, STRATEGIES, windowLength } from "@/server/maintenance/pattern";
-import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import type { MaintenanceRow, MaintenanceValues } from "@/server/repositories/maintenances";
 import { errorMessage } from "@/server/services/error-message";
 import { isTimeOfDay, parseTimeObject } from "@/util/time";
 
-/** What a maintenance needs from the server that runs it. */
+/** What the jobs of a maintenance need from the service that runs it. */
 export interface MaintenanceHost {
-    getTimezone(): Promise<string>;
-    sendMaintenanceListByUserID(userID: number): Promise<object>;
+    readonly serverTimezone: Effect.Effect<string, Error>;
+    /** Sends the list of maintenances to the pages of an account. */
+    publish(userID: number): Effect.Effect<unknown>;
+    saveStart(id: number, values: Pick<MaintenanceValues, "last_start_date">): Effect.Effect<void, Error>;
+    /** Runs the work of a job or timer. */
+    run(work: Effect.Effect<void, Error>): Promise<void>;
 }
-
-type TimezoneSource = Pick<MaintenanceHost, "getTimezone">;
 
 /** An imported row can hold a number instead of a text. */
 type StoredDate = string | number | null | undefined;
@@ -100,8 +101,8 @@ export class Maintenance {
     }
 
     /** What clients see. */
-    async toJSON(host: TimezoneSource) {
-        const status = await this.getStatus(host);
+    toJSON(serverTimezone: string) {
+        const status = this.getStatus(serverTimezone);
         // Only a recurring maintenance uses its times. It must not get others when it is saved again, and neither must
         // one with an unknown strategy, because the user can make it a recurring one.
         const needsTimes = this.isRepeatingByTime || !STRATEGIES.has(this.strategy);
@@ -122,14 +123,14 @@ export class Maintenance {
             timeRange: [readableTime(this.start_time), readableTime(this.end_time)],
             weekdays: readList(this.weekdays),
             daysOfMonth: readList(this.days_of_month),
-            timeslotList: await this.getTimeslotList(host, status),
+            timeslotList: this.getTimeslotList(serverTimezone, status),
             cron: this.cron,
             duration: this.duration,
             durationMinutes: Math.trunc(Number(this.duration) / 60),
-            timezone: await this.getTimezone(host),
+            timezone: this.getTimezone(serverTimezone),
             // The choice in the form, which can be "SAME_AS_SERVER".
             timezoneOption: this.timezone,
-            timezoneOffset: await this.getTimezoneOffset(host),
+            timezoneOffset: this.getTimezoneOffset(serverTimezone),
             status,
         };
         const { startError } = this.modelMeta;
@@ -137,7 +138,7 @@ export class Maintenance {
     }
 
     /** The running and the next window. */
-    async getTimeslotList(host: TimezoneSource, status: string) {
+    getTimeslotList(serverTimezone: string, status: string) {
         if (this.strategy === "manual") {
             return [];
         }
@@ -149,15 +150,15 @@ export class Maintenance {
             return [];
         }
         // A window whose opening was skipped, for example before the range began, is not running.
-        const running = status === "under-maintenance" ? await this.getRunningTimeslot(host, job) : null;
-        const list = running ? [this.clipTimeslot(await this.getDateRange(host), running)] : [];
-        const next = await this.getNextTimeslot(host, job);
+        const running = status === "under-maintenance" ? this.getRunningTimeslot(serverTimezone, job) : null;
+        const list = running ? [this.clipTimeslot(this.getDateRange(serverTimezone), running)] : [];
+        const next = this.getNextTimeslot(serverTimezone, job);
         return next ? [...list, next] : list;
     }
 
     /** The window of a recurring maintenance that starts at this instant. A clock change can move its end. */
-    async getTimeslot(host: TimezoneSource, startDate: Date): Promise<Timeslot> {
-        const timezone = await this.getTimezone(host);
+    getTimeslot(serverTimezone: string, startDate: Date): Timeslot {
+        const timezone = this.getTimezone(serverTimezone);
         const start = dayjs(startDate);
         const { hour, minute } = readTime(this.end_time);
         const endJob = new Cron(`${minute} ${hour} * * *`, { timezone, paused: true });
@@ -198,8 +199,8 @@ export class Maintenance {
     }
 
     /** The dates that limit the windows, or null where the range is open. */
-    async getDateRange(host: TimezoneSource): Promise<DateRange> {
-        const timezone = await this.getTimezone(host);
+    getDateRange(serverTimezone: string): DateRange {
+        const timezone = this.getTimezone(serverTimezone);
         const parse = (value: StoredDate) => {
             const date = value ? dayjs.tz(value, timezone) : null;
             return date?.isValid() ? date : null;
@@ -214,11 +215,11 @@ export class Maintenance {
         };
     }
 
-    async getNextTimeslot(host: TimezoneSource, job: Cron) {
-        const range = await this.getDateRange(host);
+    getNextTimeslot(serverTimezone: string, job: Cron) {
+        const range = this.getDateRange(serverTimezone);
         // The job of an interval runs daily, so days off are skipped here.
-        const dueDate = await this.getDueDate(host);
-        const dueFrom = dueDate ? dayjs.tz(`${dueDate} 00:00:00`, await this.getTimezone(host)) : null;
+        const dueDate = this.getDueDate(serverTimezone);
+        const dueFrom = dueDate ? dayjs.tz(`${dueDate} 00:00:00`, this.getTimezone(serverTimezone)) : null;
         const earliest = Math.max(range.start?.valueOf() ?? 0, dueFrom?.valueOf() ?? 0);
         // Croner looks for runs after the given time, and a window may open at the earliest one.
         const nextRun = job.nextRun(new Date(Math.max(Date.now(), earliest - 1)));
@@ -226,7 +227,7 @@ export class Maintenance {
             return null;
         }
         const timeslot = this.isRepeatingByTime
-            ? await this.getTimeslot(host, nextRun)
+            ? this.getTimeslot(serverTimezone, nextRun)
             : {
                   startDate: nextRun.toISOString(),
                   endDate: dayjs(nextRun).add(this.duration, "second").toISOString(),
@@ -235,7 +236,7 @@ export class Maintenance {
     }
 
     /** The first local date on which the interval allows another window, or null if every date is allowed. */
-    async getDueDate(host: TimezoneSource) {
+    getDueDate(serverTimezone: string) {
         if (this.strategy !== "recurring-interval" || this.interval_day === 1 || !this.last_start_date) {
             return null;
         }
@@ -243,16 +244,16 @@ export class Maintenance {
         if (!lastStart.isValid()) {
             return null;
         }
-        const lastDate = lastStart.tz(await this.getTimezone(host)).format("YYYY-MM-DD");
+        const lastDate = lastStart.tz(this.getTimezone(serverTimezone)).format("YYYY-MM-DD");
         return dayjs.utc(lastDate).add(this.interval_day, "day").format("YYYY-MM-DD");
     }
 
     /** Whether the interval allows a window, or has already opened it. */
-    async isWindowDue(host: TimezoneSource, start: Dayjs) {
-        const dueDate = await this.getDueDate(host);
+    isWindowDue(serverTimezone: string, start: Dayjs) {
+        const dueDate = this.getDueDate(serverTimezone);
         return (
             !dueDate ||
-            start.tz(await this.getTimezone(host)).format("YYYY-MM-DD") >= dueDate ||
+            start.tz(this.getTimezone(serverTimezone)).format("YYYY-MM-DD") >= dueDate ||
             !dayjs.utc(this.last_start_date).isBefore(start)
         );
     }
@@ -302,15 +303,16 @@ export class Maintenance {
     }
 
     /** Wraps the work of a job or timer of this start. It does nothing once the maintenance is stopped. */
-    #whileCurrent(work: () => Promise<void> | void) {
+    #whileCurrent(host: MaintenanceHost, work: Effect.Effect<void, Error>) {
         const { generation } = this.modelMeta;
-        return async () => {
+        const current = Effect.suspend(() => {
             if (this.modelMeta.isHeld) {
                 this.modelMeta.hasMissedTick = true;
-            } else if (this.#isCurrent(generation)) {
-                await work();
+                return Effect.void;
             }
-        };
+            return this.#isCurrent(generation) ? work : Effect.void;
+        });
+        return () => host.run(current);
     }
 
     #isCurrent(generation: number | undefined) {
@@ -318,27 +320,22 @@ export class Maintenance {
     }
 
     /**
-     * Starts the jobs, and opens a window that is already running.
-     * @param isRefusedOnError Whether an invalid schedule throws an error. Otherwise it is only logged and shown.
-     * @param isRecovery Whether a running window opens without being stored and published
-     * @returns True if a recovery changed the last start, which the caller has to save
+     * Starts the jobs, and opens a window that is already running without publishing it. `modelMeta.startError` says why
+     * an invalid schedule does not run.
+     * @returns True if this changed the last start, which the caller has to save
      */
-    async run(runtime: RepositoryRuntime, host: MaintenanceHost, isRefusedOnError = false, isRecovery = false) {
+    start(host: MaintenanceHost, serverTimezone: string) {
         this.stop();
         if (!this.active) {
             return false;
         }
-        const { generation } = this.modelMeta;
-        let timezone = await this.getTimezone(host);
+        let timezone = this.getTimezone(serverTimezone);
         this.modelMeta.timezone = timezone;
 
         const scheduleError = this.getScheduleError();
         if (scheduleError) {
             this.modelMeta.startError = scheduleError;
             log.error("maintenance", `Maintenance id: ${this.id ?? "new"} does not run: ${scheduleError}`);
-            if (isRefusedOnError) {
-                throw new Error(scheduleError);
-            }
             return false;
         }
 
@@ -370,16 +367,13 @@ export class Maintenance {
             return false;
         }
         try {
-            return await this.#scheduleWindows(runtime, host, { cron: this.cron, timezone, generation, isRecovery });
+            return this.#scheduleWindows(host, this.cron, timezone);
         } catch (error) {
             this.stop();
             this.modelMeta.startError = errorMessage(error);
             log.error("maintenance", `Error in maintenance id: ${this.id ?? "new"}`);
             log.error("maintenance", `Cron: ${this.cron}`);
             log.error("maintenance", error);
-            if (isRefusedOnError) {
-                throw error;
-            }
             return false;
         }
     }
@@ -388,49 +382,45 @@ export class Maintenance {
         const start = dayjs.tz(this.start_date, timezone);
         const end = dayjs.tz(this.end_date, timezone);
         if (dayjs().isBefore(start)) {
-            const begin = this.#whileCurrent(async () => {
+            const begin = Effect.suspend(() => {
                 delete this.modelMeta.job;
                 this.#logOpening();
-                await host.sendMaintenanceListByUserID(this.user_id);
+                return host.publish(this.user_id);
             });
-            this.modelMeta.job = new Cron(start.toISOString(), { timezone: "UTC" }, begin);
+            this.modelMeta.job = new Cron(start.toISOString(), { timezone: "UTC" }, this.#whileCurrent(host, begin));
         }
-        const finish = this.#whileCurrent(async () => {
+        const finish = Effect.suspend(() => {
             delete this.modelMeta.endJob;
             log.info("maintenance", `Maintenance id: ${this.id} has ended`);
-            await host.sendMaintenanceListByUserID(this.user_id);
+            return host.publish(this.user_id);
         });
-        this.modelMeta.endJob = new Cron(end.toISOString(), { timezone: "UTC" }, finish);
+        this.modelMeta.endJob = new Cron(end.toISOString(), { timezone: "UTC" }, this.#whileCurrent(host, finish));
     }
 
-    async #scheduleWindows(
-        runtime: RepositoryRuntime,
-        host: MaintenanceHost,
-        {
-            cron,
-            timezone,
-            generation,
-            isRecovery,
-        }: { cron: string; timezone: string; generation: number | undefined; isRecovery: boolean }
-    ) {
+    #scheduleWindows(host: MaintenanceHost, cron: string, timezone: string) {
         this.modelMeta.status = "scheduled";
+        const { generation } = this.modelMeta;
 
-        const openAndStore = async ({ startDate, endDate }: Timeslot) => {
-            if (!(await this.#openWindow(host, generation, endDate))) {
-                return;
+        const openDueWindow = (serverTimezone: string) => {
+            // The job can be late, for example after the host was suspended.
+            const running = this.getRunningTimeslot(serverTimezone, job);
+            if (!running) {
+                log.debug("maintenance", `Maintenance id: ${this.id} has no window now, skipping start event`);
+                return Effect.void;
+            }
+            // The maintenance may have been stopped while the timezone was read.
+            if (!this.#isCurrent(generation) || !this.#openWindow(host, running.endDate, serverTimezone)) {
+                return Effect.void;
             }
             // An interval counts from the date on which the window started, also if the job runs after midnight.
-            this.last_start_date = dayjs.utc(startDate).format(SQL_DATETIME_FORMAT);
-            void host.sendMaintenanceListByUserID(this.user_id);
-            // Only this column: an edit may store the others while this write waits.
+            this.last_start_date = dayjs.utc(running.startDate).format(SQL_DATETIME_FORMAT);
             const { id, last_start_date } = this;
-            await runtime.runPromise(
-                MaintenanceRepository.use((maintenances) => maintenances.saveStart(id, { last_start_date }))
-            );
+            // Only this column: an edit may store the others while this write waits.
+            return Effect.andThen(host.publish(this.user_id), host.saveStart(id, { last_start_date }));
         };
 
         const isInterval = this.strategy === "recurring-interval";
-        const { start } = isInterval ? await this.getDateRange(host) : { start: null };
+        const { start } = isInterval ? this.getDateRange(timezone) : { start: null };
         const job = new Cron(
             cron,
             {
@@ -440,47 +430,29 @@ export class Maintenance {
                 // Stored patterns such as "5/15 * * * *" were valid before Croner 10.
                 sloppyRanges: !isInterval,
             },
-            this.#whileCurrent(async () => {
-                // The job can be late, for example after the host was suspended.
-                const running = await this.getRunningTimeslot(host, job);
-                if (running) {
-                    await openAndStore(running);
-                } else {
-                    log.debug("maintenance", `Maintenance id: ${this.id} has no window now, skipping start event`);
-                }
-            })
+            this.#whileCurrent(host, Effect.flatMap(host.serverTimezone, openDueWindow))
         );
         this.modelMeta.job = job;
 
-        const running = await this.getRunningTimeslot(host, job);
+        const running = this.getRunningTimeslot(timezone, job);
         if (!running) {
             return false;
         }
         log.debug("maintenance", `Maintenance id: ${this.id ?? "new"} is in a window that ends at ${running.endDate}`);
-        if (!isRecovery) {
-            await openAndStore(running);
-            return false;
-        }
-        const isOpen = await this.#openWindow(host, generation, running.endDate);
-        return isOpen && this.recordResumedWindow(running.startDate);
+        return this.#openWindow(host, running.endDate, timezone) && this.recordResumedWindow(running.startDate);
     }
 
     /**
      * Opens a window and sets the timer that ends it.
-     * @returns False if nothing is left of the window, or if the maintenance was stopped or is outside its date range
+     * @returns False if nothing is left of the window, or if the maintenance is outside its date range
      */
-    async #openWindow(host: MaintenanceHost, generation: number | undefined, endDate: string) {
-        const timezone = await this.getTimezone(host);
-        // From here on nothing may wait or fail until the timer is set, so that every open window has its end.
+    #openWindow(host: MaintenanceHost, endDate: string, serverTimezone: string) {
+        const timezone = this.getTimezone(serverTimezone);
         const now = dayjs();
         const windowEnd = dayjs(endDate);
         const lastEnd = this.end_date ? dayjs.tz(this.end_date, timezone) : windowEnd;
         const remaining = Math.min(windowEnd.diff(now), lastEnd.diff(now));
-        if (
-            !this.#isCurrent(generation) ||
-            remaining <= 0 ||
-            (this.start_date && now.isBefore(dayjs.tz(this.start_date, timezone)))
-        ) {
+        if (remaining <= 0 || (this.start_date && now.isBefore(dayjs.tz(this.start_date, timezone)))) {
             return false;
         }
 
@@ -489,28 +461,31 @@ export class Maintenance {
         }
         this.modelMeta.status = "under-maintenance";
         clearTimeout(this.modelMeta.durationTimeout);
-        const close = this.#whileCurrent(() => {
-            this.modelMeta.status = "scheduled";
-            delete this.modelMeta.durationTimeout;
-            void host.sendMaintenanceListByUserID(this.user_id);
-        });
+        const close = this.#whileCurrent(
+            host,
+            Effect.suspend(() => {
+                this.modelMeta.status = "scheduled";
+                delete this.modelMeta.durationTimeout;
+                return host.publish(this.user_id);
+            })
+        );
         this.modelMeta.durationTimeout = setTimeout(() => void close(), remaining);
         return true;
     }
 
     /** The window that is open now, or null. */
-    async getRunningTimeslot(host: TimezoneSource, job: Cron): Promise<Timeslot | null> {
+    getRunningTimeslot(serverTimezone: string, job: Cron): Timeslot | null {
         const current = dayjs();
-        const window = await this.#getLastWindow(host, job, current);
+        const window = this.#getLastWindow(serverTimezone, job, current);
         if (
             !window ||
             current.isBefore(window.start) ||
             !current.isBefore(window.end) ||
-            !(await this.isWindowDue(host, window.start))
+            !this.isWindowDue(serverTimezone, window.start)
         ) {
             return null;
         }
-        const range = await this.getDateRange(host);
+        const range = this.getDateRange(serverTimezone);
         if (range.start?.isAfter(current) || range.end?.isBefore(current)) {
             return null;
         }
@@ -518,21 +493,21 @@ export class Maintenance {
     }
 
     /** The window that started last, or a recurring one that comes next. The end is invalid if the length is. */
-    async #getLastWindow(host: TimezoneSource, job: Cron, current: Dayjs) {
+    #getLastWindow(serverTimezone: string, job: Cron, current: Dayjs) {
         if (!this.isRepeatingByTime) {
             // Windows can overlap. All are equally long, so the one that started last also ends last.
             const lastRun = job.previousRuns(1, current.add(1, "millisecond").toDate()).at(0);
             return lastRun ? { start: dayjs(lastRun), end: dayjs(lastRun).add(this.duration, "second") } : null;
         }
-        const windowFrom = async (run: Date) => ({
+        const windowFrom = (run: Date) => ({
             start: dayjs(run),
-            end: dayjs((await this.getTimeslot(host, run)).endDate),
+            end: dayjs(this.getTimeslot(serverTimezone, run).endDate),
         });
         const previousRun = job.nextRun(current.subtract(25, "hour").toDate());
         if (!previousRun) {
             return null;
         }
-        const previous = await windowFrom(previousRun);
+        const previous = windowFrom(previousRun);
         if (previous.end.isAfter(current)) {
             return previous;
         }
@@ -555,28 +530,28 @@ export class Maintenance {
         delete this.modelMeta.hasMissedTick;
     }
 
-    async isUnderMaintenance(host: TimezoneSource) {
-        return (await this.getStatus(host)) === "under-maintenance";
+    isUnderMaintenance(serverTimezone: string) {
+        return this.getStatus(serverTimezone) === "under-maintenance";
     }
 
-    async getTimezone(host: TimezoneSource) {
+    getTimezone(serverTimezone: string) {
         if (!this.timezone || this.timezone === "SAME_AS_SERVER") {
-            return host.getTimezone();
+            return serverTimezone;
         }
         try {
             Intl.DateTimeFormat(undefined, { timeZone: this.timezone });
             return this.timezone;
         } catch {
             log.warn("maintenance", `Invalid legacy timezone ${this.timezone}; using server timezone`);
-            return host.getTimezone();
+            return serverTimezone;
         }
     }
 
-    async getTimezoneOffset(host: TimezoneSource) {
-        return dayjs.tz(dayjs(), await this.getTimezone(host)).format("Z");
+    getTimezoneOffset(serverTimezone: string) {
+        return dayjs.tz(dayjs(), this.getTimezone(serverTimezone)).format("Z");
     }
 
-    async getStatus(host: TimezoneSource): Promise<string> {
+    getStatus(serverTimezone: string): string {
         if (!this.active) {
             return "inactive";
         }
@@ -587,10 +562,10 @@ export class Maintenance {
         if (this.getScheduleError()) {
             return "unknown";
         }
-        if (this.start_date && dayjs().isBefore(dayjs.tz(this.start_date, await this.getTimezone(host)))) {
+        if (this.start_date && dayjs().isBefore(dayjs.tz(this.start_date, this.getTimezone(serverTimezone)))) {
             return "scheduled";
         }
-        if (this.end_date && dayjs().isAfter(dayjs.tz(this.end_date, await this.getTimezone(host)))) {
+        if (this.end_date && dayjs().isAfter(dayjs.tz(this.end_date, this.getTimezone(serverTimezone)))) {
             return "ended";
         }
         if (this.strategy === "single") {

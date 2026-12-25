@@ -3,15 +3,12 @@ import dayjs from "dayjs";
 import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import { Maintenance } from "@/server/maintenance/maintenance";
-import { SQLiteStore } from "@/server/sqlite-store";
-import { makeRepositories } from "@/../test/repositories";
+import { detachedHost } from "@/../test/maintenances";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
-// These tests look at the windows, and not at the stored rows.
-const runtime = Object.assign(makeRepositories(new SQLiteStore({ modelMapping: {} })), { runPromise: async () => {} });
-const server = { getTimezone: async () => "UTC", sendMaintenanceListByUserID: async () => ({}) };
+const host = detachedHost();
 let current: Maintenance | undefined;
 
 type Schedule = {
@@ -51,7 +48,7 @@ async function runMaintenance(now: string, values: Schedule) {
         ...values,
     });
     maintenance.generateCron();
-    await maintenance.run(runtime, server, true);
+    maintenance.start(host, "UTC");
     return maintenance;
 }
 
@@ -108,7 +105,7 @@ describe("the first window of a recurring interval", () => {
         ],
     ])("is the first slot: %s", async (_name, values, startDate, endDate) => {
         const maintenance = await runMaintenance("2027-01-01T00:00:00Z", values);
-        expect(await maintenance.toJSON(server)).toHaveProperty("timeslotList", [{ startDate, endDate }]);
+        expect(maintenance.toJSON("UTC")).toHaveProperty("timeslotList", [{ startDate, endDate }]);
     });
 
     test("opens on time, and the next one follows after the interval", async () => {
@@ -128,7 +125,7 @@ describe("the first window of a recurring interval", () => {
         ];
         for (const [time, status] of statuses) {
             await advanceTo(time);
-            expect(await maintenance.getStatus(server), time).toBe(status);
+            expect(maintenance.getStatus("UTC"), time).toBe(status);
         }
     });
 
@@ -138,20 +135,20 @@ describe("the first window of a recurring interval", () => {
             interval_day: 3,
             last_start_date: "2027-01-08 22:30:00",
         });
-        expect(await maintenance.toJSON(server)).toHaveProperty("timeslotList", [
+        expect(maintenance.toJSON("UTC")).toHaveProperty("timeslotList", [
             { startDate: "2027-01-11T22:30:00.000Z", endDate: "2027-01-12T01:15:00.000Z" },
         ]);
         await advanceTo("2027-01-10T22:30:01Z");
-        expect(await maintenance.getStatus(server)).toBe("scheduled");
+        expect(maintenance.getStatus("UTC")).toBe("scheduled");
         await advanceTo("2027-01-11T22:30:01Z");
-        expect(await maintenance.getStatus(server)).toBe("under-maintenance");
+        expect(maintenance.getStatus("UTC")).toBe("under-maintenance");
     });
 
     test("is running when the server starts in the middle of it, past midnight", async () => {
         const maintenance = await runMaintenance("2027-01-11T01:00:00Z", { start_date: "2027-01-10 00:00:00" });
-        expect(await maintenance.getStatus(server)).toBe("under-maintenance");
+        expect(maintenance.getStatus("UTC")).toBe("under-maintenance");
         await advanceTo("2027-01-11T01:15:01Z");
-        expect(await maintenance.getStatus(server)).toBe("scheduled");
+        expect(maintenance.getStatus("UTC")).toBe("scheduled");
     });
 });
 
@@ -168,8 +165,8 @@ test("a stored window that ends at its start time still lasts a day", async () =
         start_time: "10:00",
         end_time: "10:00",
     });
-    expect(await maintenance.getStatus(server)).toBe("under-maintenance");
-    const { timeslotList }: { timeslotList: Array<unknown> } = await maintenance.toJSON(server);
+    expect(maintenance.getStatus("UTC")).toBe("under-maintenance");
+    const { timeslotList }: { timeslotList: Array<unknown> } = maintenance.toJSON("UTC");
     expect(timeslotList[0]).toEqual({ startDate: "2027-01-10T10:00:00.000Z", endDate: "2027-01-11T10:00:00.000Z" });
 });
 
@@ -193,9 +190,9 @@ describe("a window that ends in the hour that the clock skips", () => {
                 start_time: "01:30",
                 end_time: "02:30",
             });
-            expect(await maintenance.getStatus(server)).toBe("under-maintenance");
+            expect(maintenance.getStatus("UTC")).toBe("under-maintenance");
             await advanceTo("2027-03-28T01:30:01Z");
-            expect(await maintenance.getStatus(server)).toBe("scheduled");
+            expect(maintenance.getStatus("UTC")).toBe("scheduled");
         }
     );
 });
@@ -268,19 +265,19 @@ describe("the slot list stays inside the date range", () => {
 
     test.each(cases)("%s", async (_name, now, values, slots) => {
         const maintenance = await runMaintenance(now, values);
-        expect(await maintenance.toJSON(server)).toHaveProperty("timeslotList", slots);
+        expect(maintenance.toJSON("UTC")).toHaveProperty("timeslotList", slots);
     });
 
     test("is empty once the range has ended on a running server", async () => {
         const maintenance = await runMaintenance(midWindow, { ...everyDay, end_date: "2027-01-06T00:30" });
-        expect(await maintenance.getStatus(server)).toBe("under-maintenance");
+        expect(maintenance.getStatus("UTC")).toBe("under-maintenance");
         await advanceTo("2027-01-06T00:30:01Z");
-        expect(await maintenance.toJSON(server)).toMatchObject({ status: "ended", timeslotList: [] });
+        expect(maintenance.toJSON("UTC")).toMatchObject({ status: "ended", timeslotList: [] });
     });
 
     test("a range that begins now, in the middle of a window, still silences the rest of it", async () => {
         const maintenance = await runMaintenance(midWindow, { ...everyDay, start_date: "2027-01-05T23:00" });
-        expect(await maintenance.getStatus(server)).toBe("under-maintenance");
+        expect(maintenance.getStatus("UTC")).toBe("under-maintenance");
     });
 
     test("a server that starts just before the range ends keeps the maintenance until the end", async () => {
@@ -289,7 +286,7 @@ describe("the slot list stays inside the date range", () => {
             end_date: "2027-01-05T23:01",
         });
         await advanceTo("2027-01-05T23:00:59.900Z");
-        expect(await maintenance.getStatus(server)).toBe("under-maintenance");
+        expect(maintenance.getStatus("UTC")).toBe("under-maintenance");
     });
 
     test("a window that opened before the range began is not listed as running", async () => {
@@ -299,7 +296,7 @@ describe("the slot list stays inside the date range", () => {
         });
         await advanceTo("2027-01-05T22:31:00Z");
         await advanceTo("2027-01-05T23:00:00Z");
-        expect(await maintenance.toJSON(server)).toMatchObject({
+        expect(maintenance.toJSON("UTC")).toMatchObject({
             status: "scheduled",
             timeslotList: [windowOf("01-06", "01-07")],
         });

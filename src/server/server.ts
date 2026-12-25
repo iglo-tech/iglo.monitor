@@ -99,6 +99,7 @@ const appRuntime = makeAppRuntime(args, {
     stats: {
         domainExpiry: (target) => findDomainExpiry(target, settings, appRuntime),
     },
+    maintenances: () => server,
 });
 const stats = makeStatsPublisher(appRuntime);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.

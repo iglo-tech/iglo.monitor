@@ -26,7 +26,7 @@ async function createRuntime(name, timezone, trustProxy) {
         testMode: true,
     });
     const settings = makeSettings(store);
-    const repositories = makeRepositories(store);
+    const repositories = makeRepositories(store, () => server);
     const server = new IgloMonitorServer(store, settings, defaultAppConfig, unusedDataPaths, () => {}, repositories);
     const heartbeatData = makeHeartbeatData(store);
     const emissions = [];
