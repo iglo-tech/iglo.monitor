@@ -71,7 +71,7 @@ const publishAll = Effect.fnUntraced(function* (address: string, events: Array<N
         );
     }
     yield* Effect.forEach(isFirstPublished ? others : events, publish, { discard: true }).pipe(
-        Effect.catch(() => failWith("Failed to connect to any relays."))
+        Effect.catch(() => failWith("A relay did not take the message"))
     );
 }, Effect.scoped);
 
@@ -94,14 +94,20 @@ export default defineProvider(
         ).pipe(Effect.catch(() => failWith("Failed to create a gift-wrapped event for a recipient")));
 
         const relays = settings.relays.split("\n");
-        const results = yield* Effect.forEach(relays, (address) =>
-            publishAll(address, events, key).pipe(
-                Effect.tapError(({ message }) =>
-                    Effect.logError(`Failed to publish event to ${URL.parse(address)?.host ?? "a relay"}: ${message}`)
+        // At the same time, so that a relay that hangs does not delay the others.
+        const results = yield* Effect.forEach(
+            relays,
+            (address) =>
+                publishAll(address, events, key).pipe(
+                    Effect.tapError(({ message }) =>
+                        Effect.logError(
+                            `Failed to publish event to ${URL.parse(address)?.host ?? "a relay"}: ${message}`
+                        )
+                    ),
+                    // The other relays can still take the message.
+                    Effect.result
                 ),
-                // The other relays can still take the message.
-                Effect.result
-            )
+            { concurrency: "unbounded" }
         ).pipe(Effect.annotateLogs(logModule("nostr")));
         const [successful, failures] = Arr.separate(results);
         if (successful.length === 0) {

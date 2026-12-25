@@ -181,14 +181,12 @@ function makeRelay({ whenOpen = Promise.resolve(), asksForLogin = true } = {}) {
     const givenUp = Promise.withResolvers<void>();
     const messages: Array<string> = [];
     const answers: Array<(isAccepted: boolean) => void> = [];
-    let connections = 0;
     const server = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,
         // Or the relay itself ends a connection that waits, after 10 seconds.
         idleTimeout: 0,
         async fetch(request, bun) {
-            connections++;
             request.signal.addEventListener("abort", () => givenUp.resolve());
             reached.resolve();
             await whenOpen;
@@ -219,7 +217,6 @@ function makeRelay({ whenOpen = Promise.resolve(), asksForLogin = true } = {}) {
         givenUp: givenUp.promise,
         messages,
         answers,
-        connections: () => connections,
     };
 }
 
@@ -252,41 +249,37 @@ function countSteps() {
 
 describe("Nostr", () => {
     test.each([true, false])(
-        "ends at the limit while a relay is busy (it asks for a login: %p)",
+        "ends at the limit while the relays are busy (it asks for a login: %p)",
         async (asksForLogin) => {
-            const first = makeRelay({ asksForLogin });
-            const second = makeRelay();
+            const relays = [makeRelay({ asksForLogin }), makeRelay({ asksForLogin })];
             const steps = countSteps();
             const { send, reachLimit } = makeNotifications();
-            const failure = send("nostr", configOf([first, second]));
-            await untilMessages(first, 1);
+            const failure = send("nostr", configOf(relays));
+            await Promise.all(relays.map((relay) => untilMessages(relay, 1)));
             await reachLimit();
             expect(await failure).toBe(FAILED);
-            await first.closed;
+            await Promise.all(relays.map(({ closed }) => closed));
             await settle();
-            expect(steps()).toEqual([1, 1, 0]);
-            expect(first.messages).toEqual(["EVENT"]);
-            expect(second.connections()).toBe(0);
+            expect(steps()).toEqual([2, 2, 0]);
+            expect(relays.map(({ messages }) => messages)).toEqual([["EVENT"], ["EVENT"]]);
         }
     );
 
     test("publishes nothing to a relay that lets it in only after the limit", async () => {
         const open = Promise.withResolvers<void>();
-        const first = makeRelay({ whenOpen: open.promise });
-        const second = makeRelay();
+        const relay = makeRelay({ whenOpen: open.promise });
         const steps = countSteps();
         const { send, reachLimit } = makeNotifications();
-        const failure = send("nostr", configOf([first, second]));
-        await first.reached;
+        const failure = send("nostr", configOf([relay]));
+        await relay.reached;
         await reachLimit();
         expect(await failure).toBe(FAILED);
         // The limit ends the connection. It does not wait for the relay.
-        await first.givenUp;
+        await relay.givenUp;
         open.resolve();
         await settle();
         expect(steps()).toEqual([1, 0, 0]);
-        expect(first.messages).toEqual([]);
-        expect(second.connections()).toBe(0);
+        expect(relay.messages).toEqual([]);
     });
 
     test("gives up a relay that does not let it in", async () => {
@@ -305,14 +298,36 @@ describe("Nostr", () => {
     });
 
     test("uses the other relays if one is not reached or has no valid address", async () => {
+        const refusing = Bun.serve({
+            hostname: "127.0.0.1",
+            port: 0,
+            fetch: () => new Response("", { status: 503 }),
+        });
+        cleanups.push(() => refusing.stop(true));
         const relay = makeRelay();
         const { send } = makeNotifications();
-        const result = send("nostr", configOf([{ address: "ws://127.0.0.1:1" }, { address: "wss://" }, relay]));
+        const failing = [{ address: `ws://127.0.0.1:${refusing.port}` }, { address: "wss://" }];
+        const result = send("nostr", configOf([...failing, relay]));
         for (const index of [0, 1]) {
             await untilMessages(relay, index + 1);
             relay.answers[index](true);
         }
         expect(await result).toBe("1/3 relays connected.");
+    });
+
+    test("does not wait for a relay that hangs before it uses the others", async () => {
+        const hanging = makeRelay({ whenOpen: Promise.withResolvers<void>().promise });
+        const relay = makeRelay();
+        const { send, pass } = makeNotifications();
+        const result = send("nostr", configOf([hanging, relay]));
+        for (const index of [0, 1]) {
+            await untilMessages(relay, index + 1);
+            relay.answers[index](true);
+        }
+        await relay.closed;
+        await hanging.reached;
+        await pass("30 seconds");
+        expect(await result).toBe("1/2 relays connected.");
     });
 
     test("uses every relay when nothing stops it, and writes no notice to the console", async () => {
