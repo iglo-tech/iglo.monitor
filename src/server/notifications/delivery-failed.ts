@@ -47,6 +47,10 @@ export const failWithNumber = <const B extends string, const A extends string>(
     reply?: unknown
 ) => failDelivery(new DeliveryError(`${before}${value}${after}`, reply));
 
+/** The service can have accepted a message whose delivery was ended. */
+export const STOPPED = "The server stopped before the service confirmed the message";
+export const failStopped = Effect.suspend(() => Effect.fail(new DeliveryFailed({ message: STOPPED })));
+
 /** Runs a call of a library. The signal aborts when the delivery is interrupted. */
 export const tryDelivery = <A>(run: (signal: AbortSignal) => PromiseLike<A>) =>
     Effect.tryPromise(run).pipe(Effect.catch(({ cause }) => failDelivery(cause)));

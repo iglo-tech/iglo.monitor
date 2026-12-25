@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterAll, describe, expect, test } from "bun:test";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -6,7 +9,8 @@ import * as Logger from "effect/Logger";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
+import * as TestClock from "effect/testing/TestClock";
+import { NotificationProviderRegistry, sendNotification } from "@/server/notification-provider-registry";
 import { CurrentDelivery, failDelivery, failWith } from "@/server/notifications/delivery-failed";
 import type { DeliveryFailed } from "@/server/notifications/delivery-failed";
 import { Notifications } from "@/server/notifications/notifications";
@@ -160,7 +164,7 @@ describe("Notifications", () => {
     });
 });
 
-/** A service that takes a request or a connection and never answers. */
+/** A service that takes a request or a connection and never answers, or a program that never ends. */
 const silentServices = {
     webhook(reached: () => void, closed: () => void) {
         const service = Bun.serve({
@@ -188,28 +192,59 @@ const silentServices = {
         };
         return { settings, stop: () => service.stop(true) };
     },
+    apprise(reached: () => void, closed: () => void) {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "silent-apprise-"));
+        const started = path.join(directory, "started");
+        fs.writeFileSync(path.join(directory, "apprise"), `#!/bin/sh\necho $$ > '${started}'\nexec sleep 60\n`, {
+            mode: 0o755,
+        });
+        const originalPath = process.env.PATH;
+        process.env.PATH = `${directory}:${originalPath}`;
+        const pid = () => (fs.existsSync(started) ? fs.readFileSync(started, "utf8").trim() : "");
+        const watch = async () => {
+            while (pid() === "") {
+                await Bun.sleep(10);
+            }
+            reached();
+            while (fs.existsSync(`/proc/${pid()}`)) {
+                await Bun.sleep(10);
+            }
+            closed();
+        };
+        void watch();
+        return {
+            settings: { appriseURL: "json://target.test" },
+            stop: () => {
+                process.env.PATH = originalPath;
+                fs.rmSync(directory, { recursive: true });
+            },
+        };
+    },
 };
 
-test.each(["webhook", "smtp"] as const)("a message through %s ends with the runtime, with a warning", async (type) => {
-    const reached = Promise.withResolvers<void>();
-    const closed = Promise.withResolvers<void>();
-    const { settings, stop } = silentServices[type](reached.resolve, closed.resolve);
-    const warnings: Array<string> = [];
-    const logger = Logger.make(({ logLevel, message: line }) => {
-        warnings.push(`${logLevel}: ${String(line)}`);
-    });
-    const runtime = makeRuntime(undefined, Logger.layer([logger]));
-    const registry = new NotificationProviderRegistry({ get: () => Promise.resolve(null) }, undefined, runtime);
-    const provider = await registry.get(type);
-    const failure = provider?.send({ type, ...settings }, "Contract Testing").catch(String);
-    await reached.promise;
-    await runtime.dispose();
-    expect(await failure).toContain("The server stopped before the message was delivered");
-    // The connection ends too, instead of going on without anyone who waits for it.
-    await closed.promise;
-    await stop();
-    expect(warnings).toEqual([`Warn: A message was given up before it was delivered (${type})`]);
-});
+test.each(["webhook", "smtp", "apprise"] as const)(
+    "a message through %s ends with the runtime, with a warning",
+    async (type) => {
+        const reached = Promise.withResolvers<void>();
+        const closed = Promise.withResolvers<void>();
+        const { settings, stop } = silentServices[type](reached.resolve, closed.resolve);
+        const warnings: Array<string> = [];
+        const logger = Logger.make(({ logLevel, message: line }) => {
+            warnings.push(`${logLevel}: ${String(line)}`);
+        });
+        const runtime = makeRuntime(undefined, Logger.layer([logger]));
+        const registry = new NotificationProviderRegistry({ get: () => Promise.resolve(null) }, undefined, runtime);
+        const provider = await registry.get(type);
+        const failure = provider?.send({ type, ...settings }, "Contract Testing").catch(String);
+        await reached.promise;
+        await runtime.dispose();
+        expect(await failure).toContain("The server stopped before the service confirmed the message");
+        // The connection ends too, instead of going on without anyone who waits for it.
+        await closed.promise;
+        await stop();
+        expect(warnings).toEqual([`Warn: A message was given up before the service confirmed it (${type})`]);
+    }
+);
 
 test("the client sends through the proxy for notifications", async () => {
     const requests: Array<string> = [];
@@ -240,4 +275,93 @@ test("additional headers have to be JSON", async () => {
     expect((await Effect.runPromise(Effect.flip(parse("X-A: 1")))).message).toBe(
         "Additional Headers is not a valid JSON"
     );
+});
+
+/** The notifications with a clock that only the test moves, and what they log. */
+const makeStop = () => {
+    const logged: Array<string> = [];
+    const logger = Logger.make(({ message: line }) => {
+        logged.push(String(line));
+    });
+    const runtime = ManagedRuntime.make(
+        Notifications.layer.pipe(
+            Layer.provide(OutgoingHttp.layer),
+            Layer.provide(settingsStore),
+            Layer.provide(Layer.succeed(AppConfig, defaultAppConfig)),
+            Layer.provideMerge(TestClock.layer()),
+            Layer.provideMerge(Logger.layer([logger]))
+        )
+    );
+    const settings = { get: () => Promise.resolve(null) };
+    return { logged, runtime, settings, stop: () => runtime.runPromise(Notifications.use((n) => n.endAtStop)) };
+};
+
+describe("a stop of the server", () => {
+    const failed = "The server stopped before the service confirmed the message";
+
+    test("ends the deliveries of old and new providers together after ten seconds", async () => {
+        const { logged, runtime, settings, stop } = makeStop();
+        const signals: Array<AbortSignal> = [];
+        const loaders = {
+            old: () =>
+                Promise.resolve({
+                    default: class {
+                        readonly name = "old";
+                        constructor(_settings: unknown, interruption?: AbortSignal) {
+                            signals.push(...(interruption ? [interruption] : []));
+                        }
+                        send() {
+                            return new Promise<string>(() => {});
+                        }
+                    },
+                }),
+            contract: () => Promise.resolve({ default: providerThat(Effect.never) }),
+        };
+        const registry = new NotificationProviderRegistry(settings, loaders, runtime);
+        const failures: Array<string> = [];
+        const send = (type: string) =>
+            sendNotification(registry, { type }, "Contract Testing").catch((error: unknown) => {
+                failures.push(String(error));
+            });
+        const deliveries = [send("old"), send("contract")];
+        await Bun.sleep(20);
+        await stop();
+        await runtime.runPromise(TestClock.adjust("9 seconds"));
+        // A second call does not start the time again.
+        await stop();
+        expect(failures).toEqual([]);
+        await runtime.runPromise(TestClock.adjust("1 second"));
+        await Promise.all(deliveries);
+        expect(failures).toEqual([`Error: ${failed}`, `Error: ${failed}`]);
+        expect(signals.at(-1)?.aborted).toBe(true);
+        expect(logged).toEqual(["Gave up 2 messages, because the server stops"]);
+
+        const before = signals.length;
+        await send("old");
+        await send("contract");
+        expect(failures).toHaveLength(4);
+        expect(signals).toHaveLength(before);
+        await runtime.runPromise(TestClock.adjust("1 hour"));
+        expect(logged).toHaveLength(1);
+        await runtime.dispose();
+    });
+
+    test("lets a delivery finish, and says nothing without one", async () => {
+        const { logged, runtime, stop } = makeStop();
+        const slow = runtime.runPromise(deliver(Effect.as(Effect.sleep("9 seconds"), "Sent.")));
+        await Bun.sleep(20);
+        await stop();
+        await runtime.runPromise(TestClock.adjust("9 seconds"));
+        expect(await slow).toBe("Sent.");
+        await runtime.runPromise(TestClock.adjust("1 second"));
+        expect(logged).toEqual([]);
+        await runtime.dispose();
+    });
+
+    test("does not hold the end of the runtime until the limit", async () => {
+        const { logged, runtime, stop } = makeStop();
+        await stop();
+        await runtime.dispose();
+        expect(logged).toEqual([]);
+    });
 });

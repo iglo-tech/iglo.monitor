@@ -674,13 +674,7 @@ describe("SQLite store", () => {
     });
 
     test("uses the explicit immutable model mapping and falls back for unknown tables", () => {
-        expect(Object.keys(SQLITE_MODEL_MAPPING).sort()).toEqual([
-            "domain_expiry",
-            "heartbeat",
-            "maintenance",
-            "monitor",
-            "user",
-        ]);
+        expect(Object.keys(SQLITE_MODEL_MAPPING).sort()).toEqual(["heartbeat", "monitor"]);
         expect(store.createModel("monitor")).toBeInstanceOf(SQLITE_MODEL_MAPPING.monitor);
         expect(store.createModel("not_a_model")).toBeInstanceOf(SQLiteModel);
     });
