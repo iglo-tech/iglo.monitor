@@ -46,11 +46,13 @@ async function start(config?: Parameters<typeof makeRealtime>[1]) {
 
 type Realtime = Awaited<ReturnType<typeof start>>;
 
-/** An event as text of this length. */
-function messageOf(length: number) {
-    const message = { type: "event", event: "ask", args: [""] };
-    message.args = ["x".repeat(length - JSON.stringify(message).length)];
-    return JSON.stringify(message);
+/** An event of this many bytes, filled with `character`. */
+function messageOf(length: number, character = "x") {
+    const envelope = JSON.stringify({ type: "event", event: "ask", args: [""] });
+    const space = length - envelope.length;
+    const count = Math.floor(space / Buffer.byteLength(character));
+    const text = character.repeat(count) + "x".repeat(space - count * Buffer.byteLength(character));
+    return envelope.replace('""', `"${text}"`);
 }
 
 /** The server side of a connection, without a network. */
@@ -73,6 +75,29 @@ async function connect(realtime: Realtime) {
         throw new Error("The server did not create a socket");
     }
     return { ws, sent, socket, receive: (message: unknown) => realtime.receive(ws, JSON.stringify(message)) };
+}
+
+/** A client whose connection can close, and an event that counts what reaches it. */
+async function connectListener() {
+    const realtime = await start();
+    let received = 0;
+    realtime.adapter.initialize = (socket) => {
+        socket.on("ask", () => {
+            received++;
+        });
+    };
+    const { ws, sent, socket } = await connect(realtime);
+    let state: Connection["readyState"] = WebSocket.OPEN;
+    Object.defineProperty(ws, "readyState", { get: () => state });
+    ws.close = () => {
+        state = WebSocket.CLOSING;
+    };
+    /** Sends the message and returns how many have reached the listener, and whether the client is connected. */
+    const receive = async (message: string | Buffer) => {
+        await realtime.receive(ws, message);
+        return [received, socket.connected];
+    };
+    return { realtime, sent, socket, receive };
 }
 
 async function addressOf(realtime: Realtime, peer: string, headers: Record<string, string>) {
@@ -187,29 +212,58 @@ describe("a message", () => {
         expect(realtime.logs).toEqual([]);
     });
 
-    test("has a limit for its length before the login", async () => {
-        const realtime = await start();
-        const lengths: Array<number> = [];
-        realtime.adapter.initialize = (socket) => {
-            socket.on("ask", (value: string) => {
-                lengths.push(value.length);
-            });
-        };
-        const { ws, sent, socket, receive } = await connect(realtime);
-        const limit = 256 * 1024;
-        await realtime.receive(ws, messageOf(limit));
-        expect(lengths.splice(0)).toHaveLength(1);
-        for (const message of [messageOf(limit + 1), Buffer.from(messageOf(limit + 1))]) {
-            await realtime.receive(ws, message);
-            expect(sent.splice(0)).toEqual([{ type: "error", message: "Invalid WebSocket message envelope" }]);
-        }
-        expect(lengths).toEqual([]);
+    describe("before the login", () => {
+        const limit = 64 * 1024;
 
-        await receive({ type: "event", event: "ask", args: ["short"] });
-        socket.userID = 1;
-        await realtime.receive(ws, messageOf(limit + 1));
-        expect(lengths).toHaveLength(2);
-        expect(sent).toEqual([]);
+        const characters = ["x", "é", "€", "😀"];
+        const encodings: Array<[string, (text: string) => string | Buffer]> = [
+            ["text", (text) => text],
+            ["a buffer", (text) => Buffer.from(text)],
+        ];
+
+        test.each(characters.flatMap((character) => encodings.map((encoding) => [character, ...encoding] as const)))(
+            "closes the connection if it has too many bytes: %s as %s",
+            async (character, _name, encode) => {
+                const { realtime, sent, receive } = await connectListener();
+                expect(await receive(encode(messageOf(limit, character)))).toEqual([1, true]);
+                expect(await receive(encode(messageOf(limit + 1, character)))).toEqual([1, false]);
+                expect(await receive(encode(messageOf(100)))).toEqual([1, false]);
+                expect(sent).toEqual([]);
+                expect(realtime.logs).toEqual([expect.stringContaining("A client sent too much before its login")]);
+            }
+        );
+
+        test.each(characters)("closes the connection if all of them together are too long: %s", async (character) => {
+            const { receive } = await connectListener();
+            for (const count of [1, 2, 3, 4]) {
+                expect(await receive(messageOf(limit, character))).toEqual([count, true]);
+            }
+            expect(await receive(messageOf(100))).toEqual([4, false]);
+        });
+
+        test("does not count what comes after the login", async () => {
+            const { socket, receive } = await connectListener();
+            socket.userID = 1;
+            for (const count of [1, 2, 3]) {
+                expect(await receive(messageOf(limit * 4))).toEqual([count, true]);
+            }
+            socket.userID = null;
+            expect(await receive(messageOf(limit))).toEqual([4, true]);
+        });
+
+        test("starts to count again after a login", async () => {
+            const { socket, receive } = await connectListener();
+            for (const count of [1, 2, 3, 4]) {
+                expect(await receive(messageOf(limit))).toEqual([count, true]);
+            }
+            socket.userID = 1;
+            expect(await receive(messageOf(100))).toEqual([5, true]);
+            socket.userID = null;
+            for (const count of [6, 7, 8, 9]) {
+                expect(await receive(messageOf(limit))).toEqual([count, true]);
+            }
+            expect(await receive(messageOf(100))).toEqual([9, false]);
+        });
     });
 
     test("whose listener fails gets a fixed text, and the log says why", async () => {

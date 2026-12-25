@@ -6,7 +6,9 @@ import net from "node:net";
 import jwt from "@/server/jwt";
 import passwordHash from "@/server/password-hash";
 import { verify as verifyTotp, encodeSecretForUri } from "@/server/totp";
-import { CredentialRateLimiter, KeyedRateLimiter, TokenBucket } from "@/server/rate-limiter";
+
+/** The parameters of a hash, and how long its salt and digest are. */
+const shape = (hash: string) => hash.split("$").map((part, index) => (index < 4 ? part : part.length));
 
 const PASSWORD_DIVERSITY_PATTERNS = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/];
 const PASSWORD_STRENGTH_LEVELS = [
@@ -96,6 +98,17 @@ describe("native JWT", () => {
         expect(() => jwt.verify(token, "wrong-secret")).toThrow("invalid signature");
     });
 
+    test.each(["", "a.b", "a.b.c", "a.b.c.d", "!.!.!"])("rejects the malformed token %p", (token) => {
+        expect(() => jwt.verify(token, "secret")).toThrow();
+    });
+
+    test("reads a token whose text needs both alphabets and no padding", () => {
+        const claims = { username: "Pąsswörd-熊-🔐???>>>", h: "x" };
+        const token = jwt.sign(claims, "secret");
+        expect(token).not.toMatch(/[+/=]/);
+        expect(jwt.verify(token, "secret")).toEqual(claims);
+    });
+
     test("rejects non-HS256 algorithms", () => {
         const header = btoa(JSON.stringify({ alg: "none", typ: "JWT" })).replace(/=+$/, "");
         const payload = btoa(JSON.stringify({ user: "x" })).replace(/=+$/, "");
@@ -128,7 +141,15 @@ describe("native TOTP", () => {
             (digest[offset + 3] & 0xff);
         const token = String(code % 1000000).padStart(6, "0");
 
-        expect(verifyTotp(token, secret, { window: 0, time: step })).toBe(true);
+        expect(verifyTotp(token, secret, counter * step * 1000)).toBe(true);
+        for (const [offset, isValid] of [
+            [-2, false],
+            [-1, true],
+            [1, true],
+            [2, false],
+        ]) {
+            expect([offset, verifyTotp(token, secret, (counter + offset) * step * 1000)]).toEqual([offset, isValid]);
+        }
     });
 });
 
@@ -174,6 +195,12 @@ describe("native password hashes", () => {
         expect(await passwordHash.verify("production-cosT", hash)).toBe(false);
     });
 
+    test("the placeholder is a valid hash with the parameters of a new one", async () => {
+        expect(shape(passwordHash.placeholder)).toEqual(shape(await passwordHash.generate("password")));
+        // An invalid hash would be an error here.
+        expect(await Bun.password.verify("password", passwordHash.placeholder)).toBe(false);
+    });
+
     test("verifies legacy SHA-1 hashes and marks them for migration", async () => {
         const password = "legacy-password";
         const salt = "legacy-salt";
@@ -183,313 +210,15 @@ describe("native password hashes", () => {
         expect(await passwordHash.verify(password, hash)).toBe(true);
         expect(await passwordHash.verify("wrong-password", hash)).toBe(false);
         expect(passwordHash.needRehash(hash)).toBe(true);
+        expect(await passwordHash.verify(password, `sha1$${salt}$${digest}`)).toBe(true);
     });
-});
 
-describe("token bucket rate limiter", () => {
-    test("depletes tokens and refills over time", () => {
-        const realNow = Date.now;
-        let now = 10_000;
-        Date.now = () => now;
-        try {
-            const bucket = new TokenBucket({
-                tokensPerInterval: 2,
-                interval: 1000,
-                fireImmediately: true,
-            });
-
-            expect(bucket.removeTokens(1)).toBe(1);
-            expect(bucket.removeTokens(1)).toBe(0);
-            expect(bucket.removeTokens(1)).toBe(-1);
-
-            now += 2000;
-            expect(bucket.removeTokens(1)).toBe(1);
-        } finally {
-            Date.now = realNow;
+    test.each([null, undefined, 1, "", "text", "sha1", "sha1$salt", "sha1-other$salt$1$digest"])(
+        "no password matches %p",
+        async (hash) => {
+            expect(await passwordHash.verify("password", hash)).toBe(false);
         }
-    });
-
-    test("isolates keys and resets a successful identity", async () => {
-        const limiter = new KeyedRateLimiter({
-            tokensPerInterval: 2,
-            interval: 1000,
-            fireImmediately: true,
-            errorMessage: "limited",
-        });
-
-        await limiter.removeTokens(3, "user-a");
-        expect(await limiter.pass(null, 0, "user-a")).toBe(false);
-        expect(await limiter.pass(null, 0, "user-b")).toBe(true);
-        limiter.reset("user-a");
-        expect(await limiter.pass(null, 0, "user-a")).toBe(true);
-    });
-
-    test("evicts identities with bounded LRU/TTL state instead of a shared overflow bucket", async () => {
-        const limiter = new KeyedRateLimiter({
-            tokensPerInterval: 2,
-            interval: 1000,
-            bucketTTL: 10_000,
-            maxBuckets: 3,
-            fireImmediately: true,
-            errorMessage: "limited",
-        });
-
-        await limiter.removeTokens(3, "blocked");
-        await limiter.pass(null, 0, "recent");
-        await limiter.pass(null, 0, "identity-0");
-        await limiter.pass(null, 0, "blocked");
-        await limiter.pass(null, 0, "identity-1");
-        await limiter.pass(null, 0, "identity-new");
-
-        expect(limiter.rateLimiters.size).toBe(3);
-        expect(limiter.rateLimiters.has("overflow")).toBe(false);
-        expect(await limiter.pass(null, 0, "blocked")).toBe(false);
-
-        const ttlLimiter = new KeyedRateLimiter({
-            tokensPerInterval: 1,
-            interval: 1000,
-            bucketTTL: 1,
-            maxBuckets: 3,
-            fireImmediately: true,
-            errorMessage: "limited",
-        });
-        await ttlLimiter.removeTokens(1, "expired");
-        await Bun.sleep(5);
-        expect(await ttlLimiter.pass(null, 0, "expired")).toBe(true);
-
-        const bounded = new KeyedRateLimiter({
-            tokensPerInterval: 1,
-            interval: "minute",
-            fireImmediately: true,
-            errorMessage: "limited",
-        });
-        for (let index = 0; index < 150; index++) {
-            await bounded.removeTokens(1, `identity-${index}`);
-        }
-        expect(bounded.rateLimiters.size).toBe(100);
-        expect(bounded.rateLimiters.has("overflow")).toBe(false);
-        bounded.reset("identity-0");
-        expect(bounded.rateLimiters.size).toBe(99);
-    });
-
-    test("preserves login and API partial penalties through exact-LRU churn", async () => {
-        for (const { identity, capacity, initialFailures, remaining } of [
-            { identity: "login-admin-1", capacity: 20, initialFailures: 1, remaining: 19 },
-            { identity: "login-admin-5", capacity: 20, initialFailures: 5, remaining: 15 },
-            { identity: "login-admin-19", capacity: 20, initialFailures: 19, remaining: 1 },
-            { identity: "api-key:1", capacity: 60, initialFailures: 1, remaining: 59 },
-            { identity: "api-key:30", capacity: 60, initialFailures: 30, remaining: 30 },
-            { identity: "api-key:59", capacity: 60, initialFailures: 59, remaining: 1 },
-        ]) {
-            const limiter = new KeyedRateLimiter({
-                tokensPerInterval: capacity,
-                interval: "minute",
-                fireImmediately: true,
-                errorMessage: "limited",
-            });
-
-            for (let attempt = 0; attempt < initialFailures; attempt++) {
-                expect(await limiter.pass(null, 1, identity)).toBe(true);
-            }
-            for (let churn = 0; churn < 1001; churn++) {
-                await limiter.pass(null, 1, `churn-${churn}`);
-            }
-
-            const attemptsAfterChurn = await Promise.all(
-                Array.from({ length: capacity }, () => limiter.pass(null, 1, identity))
-            );
-            expect(attemptsAfterChurn.filter(Boolean)).toHaveLength(remaining);
-            expect(limiter.rateLimiters.size).toBe(100);
-        }
-    });
-
-    test("evicts a partial bucket only at the deterministic full-refill boundary", async () => {
-        const realNow = Date.now;
-        let now = 10_000;
-        Date.now = () => now;
-        try {
-            const limiter = new KeyedRateLimiter({
-                tokensPerInterval: 2,
-                interval: 1_000,
-                maxBuckets: 1,
-                fireImmediately: true,
-                errorMessage: "limited",
-            });
-
-            await limiter.pass(null, 1, "partial");
-            now += 499;
-            expect(limiter.isEvictable(limiter.rateLimiters.get("partial"))).toBe(false);
-            await limiter.pass(null, 1, "before-full");
-            expect(limiter.rateLimiters.has("partial")).toBe(true);
-            expect(limiter.rateLimiters.has("before-full")).toBe(false);
-
-            now += 1;
-            expect(limiter.isEvictable(limiter.rateLimiters.get("partial"))).toBe(true);
-            await limiter.pass(null, 1, "at-full");
-            expect(limiter.rateLimiters.has("partial")).toBe(false);
-            expect(limiter.rateLimiters.has("at-full")).toBe(true);
-        } finally {
-            Date.now = realNow;
-        }
-    });
-
-    test("derives the bounded production credential limiter pair", () => {
-        const limiters = [
-            { tokensPerInterval: 20, sourceTokensPerInterval: 200 },
-            { tokensPerInterval: 60, sourceTokensPerInterval: 600 },
-        ].map(
-            ({ tokensPerInterval, sourceTokensPerInterval }) =>
-                new CredentialRateLimiter({
-                    tokensPerInterval,
-                    sourceTokensPerInterval,
-                    interval: "minute",
-                    fireImmediately: true,
-                    errorMessage: "limited",
-                })
-        );
-        const perLimiterBounds = limiters.map(
-            (limiter) =>
-                limiter.identity.maxBuckets + limiter.fallback.rateLimiters.length + limiter.source.rateLimiters.length
-        );
-
-        expect(perLimiterBounds).toEqual([8_292, 8_292]);
-        expect(perLimiterBounds.reduce((total, bound) => total + bound, 0)).toBe(16_584);
-    });
-
-    test("keeps a fully blocked identity through adversarial identity churn", async () => {
-        const limiter = new KeyedRateLimiter({
-            tokensPerInterval: 20,
-            interval: "minute",
-            fireImmediately: true,
-            errorMessage: "limited",
-        });
-
-        for (let index = 0; index < 21; index++) {
-            await limiter.pass(null, 1, "admin");
-        }
-        for (let index = 0; index < 1001; index++) {
-            await limiter.pass(null, 1, `churn-${index}`);
-        }
-
-        expect(limiter.rateLimiters.size).toBe(100);
-        expect(await limiter.pass(null, 1, "admin")).toBe(false);
-    });
-
-    test("evicts only an exact identity reset or fully regenerated to capacity", async () => {
-        const limiter = new KeyedRateLimiter({
-            tokensPerInterval: 2,
-            interval: 1_000,
-            maxBuckets: 2,
-            fireImmediately: true,
-            errorMessage: "limited",
-        });
-
-        await limiter.pass(null, 1, "partial");
-        await limiter.pass(null, 1, "other");
-        await limiter.pass(null, 1, "new");
-        expect(limiter.rateLimiters.has("partial")).toBe(true);
-
-        limiter.reset("partial");
-        expect(limiter.rateLimiters.has("partial")).toBe(false);
-
-        await limiter.pass(null, 1, "refilled");
-        limiter.rateLimiters.get("refilled").lastRefill -= 2_000;
-        await limiter.pass(null, 1, "another");
-        expect(limiter.rateLimiters.has("refilled")).toBe(false);
-    });
-
-    test("throttles a late identity after protected capacity is full", async () => {
-        const limiter = new CredentialRateLimiter({
-            tokensPerInterval: 3,
-            sourceTokensPerInterval: 3,
-            interval: "minute",
-            maxBuckets: 3,
-            fixedBuckets: 7,
-            fireImmediately: true,
-            errorMessage: "limited",
-        });
-
-        for (let identity = 0; identity < 3; identity++) {
-            await limiter.identity.removeTokens(3, `blocked-${identity}`);
-        }
-        expect(limiter.identity.rateLimiters.size).toBe(3);
-
-        for (let attempt = 0; attempt < 3; attempt++) {
-            await limiter.pass(null, 1, "late-admin", "origin-a");
-        }
-        expect(await limiter.pass(null, 1, "late-admin", "origin-a")).toBe(false);
-        expect(limiter.identity.rateLimiters.size).toBe(3);
-        expect(limiter.fallback.rateLimiters).toHaveLength(7);
-        expect(limiter.source.rateLimiters).toHaveLength(7);
-
-        const otherIdentity = Array.from({ length: 100 }, (_, index) => `real-user-${index}`).find(
-            (identity) => limiter.fallback.getRateLimiter(identity) !== limiter.fallback.getRateLimiter("late-admin")
-        );
-        expect(otherIdentity).toBeDefined();
-        expect(await limiter.pass(null, 1, otherIdentity, "origin-b")).toBe(true);
-    });
-
-    test("does not reset a late victim's source admission after another identity succeeds", async () => {
-        const limiter = new CredentialRateLimiter({
-            tokensPerInterval: 3,
-            sourceTokensPerInterval: 3,
-            interval: "minute",
-            maxBuckets: 3,
-            fireImmediately: true,
-            errorMessage: "limited",
-        });
-
-        for (let identity = 0; identity < 3; identity++) {
-            await limiter.identity.removeTokens(3, `blocked-${identity}`);
-        }
-        for (let attempt = 0; attempt < 3; attempt++) {
-            expect(await limiter.pass(null, 1, "late-admin", "origin-a")).toBe(true);
-        }
-        expect(await limiter.pass(null, 1, "late-admin", "origin-a")).toBe(false);
-
-        limiter.reset("attacker-owned-account", "origin-a");
-        expect(await limiter.pass(null, 1, "late-admin", "origin-a")).toBe(false);
-        expect(limiter.identity.rateLimiters.size).toBe(3);
-    });
-
-    test("rejects at source admission before consuming a late identity bucket", async () => {
-        const limiter = new CredentialRateLimiter({
-            tokensPerInterval: 3,
-            sourceTokensPerInterval: 1,
-            interval: "minute",
-            maxBuckets: 1,
-            fixedBuckets: 1,
-            fireImmediately: true,
-            errorMessage: "limited",
-        });
-
-        await limiter.identity.removeTokens(3, "protected");
-        expect(await limiter.pass(null, 1, "late-one", "source-a")).toBe(true);
-        expect(await limiter.pass(null, 1, "late-two", "source-a")).toBe(false);
-        expect(limiter.identity.rateLimiters.size).toBe(1);
-        expect(limiter.identity.rateLimiters.has("late-two")).toBe(false);
-    });
-
-    test("throttles a late identity across many sources after protected capacity is full", async () => {
-        const limiter = new CredentialRateLimiter({
-            tokensPerInterval: 20,
-            sourceTokensPerInterval: 100,
-            interval: "minute",
-            maxBuckets: 3,
-            fireImmediately: true,
-            errorMessage: "limited",
-        });
-
-        for (let identity = 0; identity < 3; identity++) {
-            await limiter.identity.removeTokens(3, `blocked-${identity}`);
-        }
-
-        for (let attempt = 0; attempt < 20; attempt++) {
-            expect(await limiter.pass(null, 1, "late-api-key:77", `origin-${attempt}`)).toBe(true);
-        }
-        expect(await limiter.pass(null, 1, "late-api-key:77", "origin-20")).toBe(false);
-        expect(limiter.identity.rateLimiters.size).toBe(3);
-    });
+    );
 });
 
 describe("validator replacements", () => {

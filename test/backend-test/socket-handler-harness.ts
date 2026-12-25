@@ -7,19 +7,20 @@ import { defaultAppConfig } from "@/../test/app-config";
 import { makeRealtime } from "@/../test/realtime";
 import type { Connection } from "@/server/bun-websocket-server";
 import { createVersionChecker } from "@/server/check-version";
+import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { makeHeartbeatData } from "@/../test/heartbeats";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { createSession } from "@/server/auth";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import passwordHash from "@/server/password-hash";
-import { KeyedRateLimiter } from "@/server/rate-limiter";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { dataPathsIn } from "@/server/services/data-directory";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
-import { authSocketHandler, clearTwoFAState } from "@/server/socket-handlers/auth-socket-handler";
+import { authSocketHandler } from "@/server/socket-handlers/auth-socket-handler";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
+import { twoFactorSocketHandler } from "@/server/socket-handlers/two-factor-socket-handler";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
@@ -101,11 +102,8 @@ export async function createSocketHandlers() {
     Object.assign(server, { jwtSecret });
     const versionChecker = createVersionChecker(settings);
     const heartbeatData = makeHeartbeatData(store);
-    const limits = { tokensPerInterval: 100, interval: "minute", fireImmediately: true, errorMessage: "Too many" };
-    const limiter = new KeyedRateLimiter(limits);
 
     realtime.initialize = (socket) => {
-        clearTwoFAState(socket);
         authSocketHandler(
             socket,
             repositories,
@@ -119,11 +117,9 @@ export async function createSocketHandlers() {
             realtime,
             settings,
             versionChecker,
-            heartbeatData,
-            { needSetup: false, setupInProgress: false },
-            limiter,
-            limiter
+            heartbeatData
         );
+        twoFactorSocketHandler(socket, repositories, server);
         settingsSocketHandler(
             socket,
             repositories,
@@ -152,11 +148,12 @@ export async function createSocketHandlers() {
             throw new Error("The server did not create a socket");
         }
 
-        /** Runs an event with its real handler and resolves to the reply. */
+        /** Runs an event with its real handler, inside the gate for database work, and resolves to the reply. */
         async function request(event: string, ...args: Array<unknown>) {
             const { promise, resolve } = Promise.withResolvers<Reply>();
             if (socket) {
-                await Effect.runPromise(socket.dispatch(event, [...args, resolve]));
+                const work = socket.dispatch(event, [...args, resolve]);
+                await repositories.runPromise(DatabaseMaintenance.use((gate) => gate.run(work)));
             }
             return promise;
         }
@@ -167,7 +164,7 @@ export async function createSocketHandlers() {
             if (!user) {
                 throw new Error(`There is no account ${id}`);
             }
-            const { token } = await createSession(repositories, user, jwtSecret);
+            const { token } = await repositories.runPromise(createSession(user, jwtSecret));
             return request("loginByToken", token);
         }
 
