@@ -247,18 +247,28 @@ async function startServer() {
 
     await server.start();
 
+    // The build replaces the literal `process.env.NODE_ENV`, so the executable has neither this branch nor its module.
+    const answerSnapshot =
+        process.env.NODE_ENV === "development"
+            ? (await import("@/server/snapshot-routes")).makeSnapshotRoutes({
+                  runtime: appRuntime,
+                  server,
+                  backgroundJobs,
+                  store,
+                  sqlitePath: dataPaths.sqlitePath,
+                  disableFrameSameOrigin: config.disableFrameSameOrigin,
+              })
+            : undefined;
+
     listenWithBunServe({
         server,
-        store: store,
         databaseMaintenance,
-        backgroundJobs,
         appRuntime,
-        settings,
         hostname,
         port,
         tls,
         disableFrameSameOrigin: config.disableFrameSameOrigin,
-        dataPaths,
+        answerSnapshot,
     });
 }
 
