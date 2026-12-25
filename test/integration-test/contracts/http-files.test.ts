@@ -75,7 +75,8 @@ test("HEAD has the status and the type of GET, and no body", async () => {
     }
     expect((await get("/dashboard", {}, "HEAD")).headers.get("content-length")).toBe(String(Buffer.byteLength(page)));
     // Bug #592: the length of a file is wrong from the binary, and missing from source.
-    expect([null, "0"]).toContain((await get("/icon.svg", {}, "HEAD")).headers.get("content-length"));
+    const wrongLength = process.env.IGLO_MONITOR_BINARY ? "0" : null;
+    expect((await get("/icon.svg", {}, "HEAD")).headers.get("content-length")).toBe(wrongLength);
 });
 
 test("the path of a page ignores case and one slash at the end, but is not decoded", async () => {
@@ -151,7 +152,7 @@ test("a part of a file can be requested, also of its Brotli version", async () =
 
     const compressed = await get(script, { Range: "bytes=0-9", "Accept-Encoding": "br" });
     expect([compressed.status, compressed.headers.get("content-encoding")]).toEqual([206, "br"]);
-    expect((await compressed.arrayBuffer()).byteLength).toBe(10);
+    expect(Buffer.from(await compressed.arrayBuffer()).equals(fileOf(`${script}.br`).subarray(0, 10))).toBe(true);
 
     const outside = await get(script, { Range: `bytes=${content.length}-` });
     expect([outside.status, outside.headers.get("content-range")]).toEqual([416, `bytes */${content.length}`]);
