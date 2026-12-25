@@ -1,7 +1,7 @@
 // @ts-nocheck
 
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,6 +10,7 @@ import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { SQLiteStore } from "@/server/sqlite-store";
+import { checksOf } from "@/../test/monitor-checks";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { UP } from "@/constants";
@@ -29,7 +30,6 @@ async function createRuntime(name, timezone, trustProxy) {
     const server = new IgloMonitorServer(store, settings, defaultAppConfig, unusedDataPaths, () => {}, repositories);
     const heartbeatData = new HeartbeatDataPlane(store);
     const emissions = [];
-    const scheduled = [];
     server.environmentTimezone = undefined;
     server.jwtSecret = `${name}-jwt`;
     server.io = {
@@ -56,7 +56,7 @@ async function createRuntime(name, timezone, trustProxy) {
     await settings.set("primaryBaseURL", `https://${name}.example`, "general");
     await settings.set("apiKey", `${name}-token`, "general");
 
-    const runtime = { directory, emissions, heartbeatData, name, scheduled, server, settings, repositories, store };
+    const runtime = { directory, emissions, heartbeatData, name, server, settings, repositories, store };
     runtimes.push(runtime);
     return runtime;
 }
@@ -133,7 +133,7 @@ describe("explicit composition root", () => {
             monitor_id: 1,
             status: UP,
             msg: "second-heartbeat",
-            time: second.store.isoDateTimeMillis(new Date("2026-01-01T00:00:00Z")),
+            time: second.store.isoDateTimeMillis(new Date("2025-12-31T23:59:50Z")),
             ping: 22,
             duration: 60,
             important: 1,
@@ -147,14 +147,18 @@ describe("explicit composition root", () => {
 
         const firstMonitor = await first.store.load("monitor", 1);
         const secondMonitor = await second.store.load("monitor", 1);
-        firstMonitor.scheduleHeartbeat = (_callback, delay) => first.scheduled.push(delay);
-        secondMonitor.scheduleHeartbeat = (_callback, delay) => second.scheduled.push(delay);
-        await Promise.all([
-            firstMonitor.start(first.server.io, first.heartbeatData, first.server),
-            secondMonitor.start(second.server.io, second.heartbeatData, second.server),
+        // A push is not due yet, so each check only finds out when to look again, from its own last heartbeat.
+        setSystemTime(new Date("2026-01-01T00:00:20Z"));
+        const delays = await Promise.all([
+            checksOf(firstMonitor, { io: first.server.io, server: first.server, heartbeatData: first.heartbeatData })(),
+            checksOf(secondMonitor, {
+                io: second.server.io,
+                server: second.server,
+                heartbeatData: second.heartbeatData,
+            })(),
         ]);
-        expect(first.scheduled).toEqual([60_000]);
-        expect(second.scheduled).toEqual([60_000]);
+        setSystemTime();
+        expect(delays).toEqual([41_000, 31_000]);
 
         await Promise.all([first.server.loadMaintenanceList(), second.server.loadMaintenanceList()]);
         await Promise.all([

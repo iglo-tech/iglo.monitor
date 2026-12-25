@@ -18,7 +18,7 @@ import { Kafka } from "kafkajs";
  * Authentication (SASL) (defaults to {})
  * @returns {Promise<string>} Status message
  */
-export function kafkaProducerAsync(brokers, topic, message, options = {}, saslOptions = {}) {
+export function kafkaProducerAsync(brokers, topic, message, options = {}, saslOptions: unknown = {}) {
     const {
         interval = 20,
         timeout = interval * 0.8,
@@ -48,10 +48,10 @@ export function kafkaProducerAsync(brokers, topic, message, options = {}, saslOp
         retry: { retries: 0 },
     });
 
-    return new Promise((resolve, reject) => {
+    return new Promise<string>((resolve, reject) => {
         let settled = false;
         let connected = false;
-        const finish = async (error, result) => {
+        const finish = async (error: unknown, result?: string) => {
             if (settled) {
                 return;
             }

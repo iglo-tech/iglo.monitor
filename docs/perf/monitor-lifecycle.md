@@ -45,8 +45,8 @@ Twelve rounds with an empty database, load 2 to 92, because other work on the ho
 
 ## Not measured
 
-- The check loop is still the old one, so scheduler lag, memory with 50 monitors and the cost of a check were not
-  measured again. They belong to the change that rewrites the loop.
+- The check loop was still the old one at that time, so scheduler lag, memory with 50 monitors and the cost of a check were not
+  measured again. See [the check loop](monitor-loop.md) for them.
 - A server start with 200 active monitors was not timed: it waits 300 to 1000 ms between two monitors on purpose.
 
 ## Reproduce

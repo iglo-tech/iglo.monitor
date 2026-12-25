@@ -899,7 +899,7 @@
     "receiverInfoSevenIO": "如果接收號碼不在德國，您必須在號碼前面添加國家代碼（例如，對於來自美國的國家代碼 1，請使用 117612121212 而不是 017612121212）",
     "callMeBotGet": "您可以在此處填寫您生成的用於 {0}、{1} 或 {2} 的端點。 請注意您可能會受到速率限制。 速率限制被推測為：{3}（僅供參考）",
     "gtxMessagingFromHint": "在手機上，收件人會看到 TPOA 地址作為消息的發送者。TPOA 允許的格式包括：至多11個字母或數字、短代碼、當地長代碼或國際號碼（{e164}、{e212} 或 {e214} 格式）",
-    "deleteRemoteBrowserMessage": "您確定要為所有監控器刪除此遠端瀏覽器嗎？",
+    "deleteRemoteBrowserMessage": "您確定要刪除此遠端瀏覽器嗎？",
     "Command": "命令",
     "wayToGetSevenIOApiKey": "造訪儀表板，位於 app.seven.io > 開發人員 > API 金鑰 > 綠色新增按鈕下方",
     "senderSevenIO": "發信人號碼或名稱",

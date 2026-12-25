@@ -867,7 +867,7 @@
     "Remote Browser not found!": "Távoli böngésző nem található!",
     "self-hosted container": "Helyi futtatású konténer",
     "useRemoteBrowser": "Távoli böngésző használata",
-    "deleteRemoteBrowserMessage": "Biztos-e Ön benne, hogy törölni akarja ezt a távoli böngészőt az összes monitorozandó számára?",
+    "deleteRemoteBrowserMessage": "Biztos-e Ön benne, hogy törölni akarja ezt a távoli böngészőt?",
     "GrafanaOncallUrl": "Grafana Hívás URL",
     "Browser Screenshot": "Böngésző képernyőkép",
     "Command": "Utasítás",
