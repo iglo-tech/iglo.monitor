@@ -1022,6 +1022,20 @@ describe("while the opening of a window waits", () => {
         await finish();
     });
 
+    test("for the database, the clients get the list already", async () => {
+        const listed = Promise.withResolvers<void>();
+        server.sendMaintenanceListByUserID = async () => {
+            if (maintenances()[0].last_start_date === opened) {
+                listed.resolve();
+            }
+            return {};
+        };
+        await openLate("database");
+        expect(await answer(listed.promise.then(() => "listed"))).toBe("listed");
+        expect(await stored()).toMatchObject([{ last_start_date: null }]);
+        await finish();
+    });
+
     test.each(["clients", "database"] as const)("for the %s, an edit keeps its newer start", async (waitsFor) => {
         await openLate(waitsFor);
         const midnight = { ...nightly, id: 1, strategy: "recurring-interval", timeRange: [time(0), time(1)] };
