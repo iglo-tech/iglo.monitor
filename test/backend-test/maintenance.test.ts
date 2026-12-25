@@ -9,7 +9,8 @@ import utc from "dayjs/plugin/utc";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import Maintenance from "@/server/model/maintenance";
+import { readMaintenanceInput } from "@/server/maintenance/input";
+import { Maintenance } from "@/server/maintenance/maintenance";
 import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
@@ -116,7 +117,7 @@ describe("maintenance validation and timer lifecycle", () => {
                 ],
             },
         ]) {
-            await expect(Maintenance.jsonToModel(new Maintenance(), invalid)).rejects.toThrow();
+            expect(() => readMaintenanceInput(invalid)).toThrow();
         }
     });
 
@@ -244,13 +245,12 @@ describe("maintenance validation and timer lifecycle", () => {
         ];
 
         for (const [strategy, overrides, expectedCron, expectedDuration] of cases) {
-            const model = await Maintenance.jsonToModel(new Maintenance(), schedule(strategy, overrides));
+            const model = readMaintenanceInput(schedule(strategy, overrides));
             expect(model.cron).toBe(expectedCron);
             expect(model.duration).toBe(expectedDuration);
         }
 
-        const crossMidnight = await Maintenance.jsonToModel(
-            new Maintenance(),
+        const crossMidnight = readMaintenanceInput(
             schedule("recurring-weekday", {
                 weekdays: [1],
                 timeRange: [
@@ -436,6 +436,7 @@ describe("maintenance validation and timer lifecycle", () => {
         };
         await maintenance.run(repositories, runtimeServer, true, false);
         const pendingCallback = maintenance.modelMeta.job.fn();
+        await Bun.sleep(0);
         maintenance.stop();
         repositories.runPromise = async () => {
             throw new Error("stopped callbacks must not persist");

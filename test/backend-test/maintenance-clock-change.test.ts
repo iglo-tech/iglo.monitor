@@ -2,18 +2,23 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import timezone from "@/modules/dayjs/plugin/timezone";
-import Maintenance from "@/server/model/maintenance";
+import { Maintenance } from "@/server/maintenance/maintenance";
+import { SQLiteStore } from "@/server/sqlite-store";
+import { makeRepositories } from "@/../test/repositories";
+import { checkPattern } from "@/server/maintenance/pattern";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
 const { TZ: originalHost } = process.env;
-const runtime = { runPromise: async () => {} };
+// These tests look at the windows, and not at the stored rows.
+const runtime = Object.assign(makeRepositories(new SQLiteStore({ modelMapping: {} })), { runPromise: async () => {} });
 const published: Array<number> = [];
 const server = {
     getTimezone: async () => "UTC",
     sendMaintenanceListByUserID: async () => {
         published.push(Date.now());
+        return {};
     },
 };
 let current: Maintenance | undefined;
@@ -43,7 +48,7 @@ async function startServer(now: string, values: Schedule) {
     const maintenance = new Maintenance();
     current = maintenance;
     Object.assign(maintenance, { id: 1, user_id: 1, active: 1, timezone: "Europe/Warsaw", ...values });
-    await maintenance.generateCron();
+    maintenance.generateCron();
     await maintenance.run(runtime, server, true, true);
     return maintenance;
 }
@@ -124,7 +129,7 @@ describe.each(["UTC", "Europe/London", "Europe/Lisbon", "Europe/Warsaw"])("on a 
         const maintenance = await startServer(new Date(opens - 20 * 3_600_000).toISOString(), values);
         await advanceTo(opens - 60_000);
         expect(await maintenance.getStatus(server)).toBe("scheduled");
-        expect(await maintenance.getNextTimeslot(server)).toEqual({
+        expect(await maintenance.toJSON(server).then(({ timeslotList }) => timeslotList.at(-1))).toEqual({
             startDate: new Date(opens).toISOString(),
             endDate: new Date(closes).toISOString(),
         });
@@ -158,9 +163,9 @@ describe.each(["UTC", "Europe/London", "Europe/Lisbon", "Europe/Warsaw"])("on a 
 
 test("a stored pattern that steps from a single value stays valid", async () => {
     const cron = "5/15 * * * *";
-    expect(() => Maintenance.validateCron(cron)).not.toThrow();
+    expect(() => checkPattern(cron)).not.toThrow();
     const maintenance = await startServer("2027-01-10T12:00:00Z", { strategy: "cron", cron, duration: 60 });
-    expect(await maintenance.getNextTimeslot(server)).toEqual({
+    expect(await maintenance.toJSON(server).then(({ timeslotList }) => timeslotList.at(-1))).toEqual({
         startDate: "2027-01-10T12:05:00.000Z",
         endDate: "2027-01-10T12:06:00.000Z",
     });

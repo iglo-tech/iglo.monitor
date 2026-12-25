@@ -11,7 +11,7 @@ import { runCommandChecked } from "@/server/process-helper";
 import type { BackgroundJobs } from "@/server/jobs";
 import type { RepositoryRuntime } from "@/server/app-runtime";
 import { rescheduleMaintenances } from "@/server/maintenance-schedule";
-import Maintenance from "@/server/model/maintenance";
+import { Maintenance } from "@/server/maintenance/maintenance";
 import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";

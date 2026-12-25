@@ -2,7 +2,8 @@ import type { RepositoryRuntime } from "@/server/app-runtime";
 import { log } from "@/server/logger";
 import { queueMaintenanceOperation, releaseMaintenance, rescheduleMaintenance } from "@/server/maintenance-schedule";
 import type { MaintenanceServer } from "@/server/maintenance-schedule";
-import Maintenance from "@/server/model/maintenance";
+import { readMaintenanceInput } from "@/server/maintenance/input";
+import { Maintenance } from "@/server/maintenance/maintenance";
 import { MaintenanceRepository, newerStart } from "@/server/repositories/maintenances";
 import type { MaintenanceValues } from "@/server/repositories/maintenances";
 import { errorMessage } from "@/server/services/error-message";
@@ -92,8 +93,9 @@ async function runMaintenanceOperation<Result>(
 }
 
 /**
- * Starts and stores a new maintenance. One that cannot start is refused before anything is stored. The
- * caller holds it, so its jobs do nothing until it is in the list, and from then on an error belongs to its schedule and no longer to this request.
+ * Starts and stores a new maintenance. One that cannot start is refused before anything is stored. The caller holds it,
+ * so its jobs do nothing until it is in the list, and from then on an error belongs to its schedule and no longer to
+ * this request.
  */
 async function addMaintenance(
     runtime: RepositoryRuntime,
@@ -133,7 +135,7 @@ async function replaceMaintenance(
     server: Server,
     id: number,
     running: Maintenance,
-    change: (draft: Maintenance) => Promise<void>,
+    change: (draft: Maintenance) => void,
     monitorIDs: ReadonlyArray<number> | null = null
 ) {
     const row = await runtime.runPromise(MaintenanceRepository.use((maintenances) => maintenances.find(id)));
@@ -142,7 +144,7 @@ async function replaceMaintenance(
     const draft = new Maintenance().import(running.export()).import(Object.fromEntries(stored));
     draft.hold();
     try {
-        await change(draft);
+        change(draft);
         const isWindowOpen = await draft.run(runtime, server, true, true);
         const { last_start_date, ...values }: MaintenanceValues = draft.export();
         const changed = isWindowOpen ? { ...values, last_start_date } : values;
@@ -180,8 +182,7 @@ export const maintenanceSocketHandler = (socket: MaintenanceSocket, runtime: Rep
             const monitorIDs = await getChosenMonitorIDs(runtime, relations, userID);
             const model = new Maintenance();
             model.hold();
-            await Maintenance.jsonToModel(model, maintenance);
-            model.import({ user_id: userID });
+            model.importInput({ ...readMaintenanceInput(maintenance), user_id: userID });
             maintenanceID = await addMaintenance(runtime, server, model, monitorIDs ?? []);
         } catch (e) {
             callback({
@@ -217,8 +218,8 @@ export const maintenanceSocketHandler = (socket: MaintenanceSocket, runtime: Rep
                         server,
                         id,
                         running,
-                        async (draft) => {
-                            await Maintenance.jsonToModel(draft, maintenance);
+                        (draft) => {
+                            draft.importInput(readMaintenanceInput(maintenance));
                         },
                         monitorIDs
                     );
@@ -397,7 +398,7 @@ export const maintenanceSocketHandler = (socket: MaintenanceSocket, runtime: Rep
             log.debug("maintenance", `Resume Maintenance: ${maintenanceID} User ID: ${userID}`);
 
             await runMaintenanceOperation(server, maintenanceID, userID, (id, maintenance) =>
-                replaceMaintenance(runtime, server, id, maintenance, async (draft) => {
+                replaceMaintenance(runtime, server, id, maintenance, (draft) => {
                     draft.active = true;
                 })
             );

@@ -2,6 +2,7 @@ test/integration-test/contracts
 test/integration-test/source-server
 src/server/repositories
 src/server/services
+src/server/maintenance/pattern.ts
 src/server/app-lifecycle.ts
 src/server/app-runtime.ts
 src/server/jobs/clear-old-data.ts

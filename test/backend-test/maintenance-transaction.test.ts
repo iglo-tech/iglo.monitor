@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { defaultAppConfig } from "@/../test/app-config";
-import Maintenance from "@/server/model/maintenance";
+import { Maintenance } from "@/server/maintenance/maintenance";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { log } from "@/server/logger";
 import { dataPathsIn } from "@/server/services/data-directory";
@@ -180,7 +180,7 @@ test(
 const starts = () => answer(store.getCol("SELECT last_start_date FROM maintenance"));
 const nextSlots = async () => {
     const { timeslotList } = await maintenances()[0].toJSON(server);
-    return timeslotList.map(({ startDate }: { startDate: string }) => startDate);
+    return timeslotList.map(({ startDate }) => String(startDate));
 };
 const act = (event: "resumeMaintenance" | "pauseMaintenance" | "deleteMaintenance") =>
     answer(
@@ -811,6 +811,20 @@ describe("a job that is due before its maintenance is stored", () => {
     });
 });
 
+test("a new maintenance that is refused leaves no job behind", async () => {
+    await refuseCommit();
+    const drafts: Array<Maintenance> = [];
+    using _hold = spyOn(Maintenance.prototype, "hold").mockImplementation(function hold(this: Maintenance) {
+        drafts.push(this);
+    });
+    const input = { ...maintenance, strategy: "cron", title: "Refused" };
+    expect(await request("addMaintenance", input)).toMatchObject({ ok: false });
+    expect(drafts).toHaveLength(1);
+    const [draft] = drafts;
+    expect(jobOf(draft)).toEqual({ job: undefined });
+    expect(draft.modelMeta).not.toHaveProperty("durationTimeout");
+});
+
 test("a new maintenance is refused if the timezone cannot be read", async () => {
     server.getTimezone = async () => {
         throw new Error("unreadable");
@@ -921,8 +935,8 @@ const morning = { ...maintenance, strategy: "recurring-interval", timeRange: [{ 
 const nextStarts = async () => {
     const starts: Array<string | null> = [];
     for (const model of maintenances()) {
-        const { timeslotList }: { timeslotList: Array<{ startDate: string }> } = await model.toJSON(server);
-        starts.push(timeslotList[0]?.startDate.slice(11, 16) ?? null);
+        const [first] = (await model.toJSON(server)).timeslotList;
+        starts.push(first ? String(first.startDate).slice(11, 16) : null);
     }
     return starts;
 };
@@ -994,6 +1008,15 @@ describe("a new timezone of the server", () => {
         };
         await request("addMaintenance", morning);
         expect(await nextStarts()).toEqual(["05:00"]);
+    });
+
+    test("leaves jobs that read the timezone of the moment when they run", async () => {
+        await request("addMaintenance", { ...maintenance, strategy: "cron" });
+        await answer(server.setTimezone("Asia/Kolkata"));
+        const readTimezone = spyOn(server, "getTimezone");
+        await maintenances()[0].modelMeta.job?.trigger();
+        expect(readTimezone).toHaveBeenCalled();
+        readTimezone.mockRestore();
     });
 
     test("ends with the stored one if two changes meet", async () => {

@@ -2,13 +2,16 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import timezone from "@/modules/dayjs/plugin/timezone";
-import Maintenance from "@/server/model/maintenance";
+import { Maintenance } from "@/server/maintenance/maintenance";
+import { SQLiteStore } from "@/server/sqlite-store";
+import { makeRepositories } from "@/../test/repositories";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
-const runtime = { runPromise: async () => {} };
-const server = { getTimezone: async () => "UTC", sendMaintenanceListByUserID: async () => {} };
+// These tests look at the windows, and not at the stored rows.
+const runtime = Object.assign(makeRepositories(new SQLiteStore({ modelMapping: {} })), { runPromise: async () => {} });
+const server = { getTimezone: async () => "UTC", sendMaintenanceListByUserID: async () => ({}) };
 const range = { start_date: "2027-01-01 00:00:00", end_date: "2027-02-01 00:00:00" };
 const recurring = { start_time: "10:00", end_time: "14:00" };
 let current: Maintenance | undefined;
