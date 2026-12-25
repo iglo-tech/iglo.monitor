@@ -378,7 +378,6 @@
             "src/notification-provider-metadata.ts",
             "src/server/bun-http-server.ts",
             "src/server/check-version.ts",
-            "src/server/client.ts",
             "src/server/docker.ts",
             "src/server/encoding.ts",
             "src/server/hash.ts",
@@ -513,7 +512,6 @@
             "src/notification-provider-metadata.ts",
             "src/server/bun-http-server.ts",
             "src/server/check-version.ts",
-            "src/server/client.ts",
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/model/monitor.ts",
@@ -607,7 +605,6 @@
             "src/notification-provider-metadata.ts",
             "src/server/bun-http-server.ts",
             "src/server/check-version.ts",
-            "src/server/client.ts",
             "src/server/docker.ts",
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
@@ -677,7 +674,6 @@
             "src/server/bun-http-server.ts",
             "src/server/bun-websocket-server.ts",
             "src/server/check-version.ts",
-            "src/server/client.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/json-query.ts",
             "src/server/jwt.ts",
@@ -983,7 +979,6 @@
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/socket-handlers/auth-socket-handler.ts",
             "src/server/tls-cert.ts",
             "test/backend-test/runtime-registry-callsite.test.ts"
         ]

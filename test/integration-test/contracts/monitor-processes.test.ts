@@ -35,7 +35,11 @@ const programs = {
         `sip:up:*) printf 'message received:\\nSIP/2.0 200 OK\\n' ;;
         sip:absent:*) printf 'message received:\\nSIP/2.0 404 Not Found\\n' ;;
         sip:refused:*) echo 'connection refused' >&2; exit 3 ;;
-        sip:mute:*) ;;`
+        sip:mute:*) ;;
+        sip:odd:*) printf 'message received:\\n' ;;
+        sip:denied:*) printf 'error: request:\\nOPTIONS sip:denied SIP/2.0\\n\\nSIP/2.0 401 Unauthorized\\n' >&2; exit 1 ;;
+        sip:quoted:*) printf 'SIP/2.0 503 Service Unavailable\\nX-Note: expected 200 OK\\n' ;;
+        sip:early:*) printf 'SIP/2.0 100 Trying\\n\\nSIP/2.0 200 OK\\n' ;;`
     ),
     systemctl: script(
         "$2",
@@ -112,8 +116,9 @@ test("tailscale-ping", async () => {
 test("sip-options", async () => {
     expect(await checkSip("up")).toEqual({ status: UP, msg: "SIP/2.0 200 OK" });
     expect(calls("sipsak")).toEqual(["-s sip:up:5060 --from sip:sipsak@up -v"]);
-    // Bug #561: another answer than 200 is reported as a mistake of the program.
-    for (const hostname of ["absent", "refused", "mute"]) {
+    // The answer that counts is the last one.
+    expect(await checkSip("early")).toEqual({ status: UP, msg: "SIP/2.0 200 OK" });
+    for (const hostname of ["absent", "refused", "mute", "odd", "quoted", "denied"]) {
         const result = await checkSip(hostname);
         expect(result.status).toBe(DOWN);
         expect(result.msg).toMatchSnapshot(hostname);

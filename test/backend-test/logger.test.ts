@@ -270,18 +270,18 @@ describe("IGLO_MONITOR_HIDE_LOG", () => {
     });
 });
 
-describe("TimeLogger", () => {
-    test("prints the elapsed time in development when TIMELOGGER is 1", async () => {
-        const { stdout } = await run("timeLogger", { NODE_ENV: "development", TIMELOGGER: "1" });
+describe("the time that a list takes", () => {
+    test("is logged in development when TIMELOGGER is 1", async () => {
+        const { stdout } = await run("timings", { NODE_ENV: "development", TIMELOGGER: "1" });
 
-        expect(stdout).toMatch(/^query: \d+ms\n$/);
+        expect(messages(stdout)).toEqual([expect.stringMatching(/^Sent proxyList: \d+ms$/)]);
     });
 
     test.each([
         { NODE_ENV: "production", TIMELOGGER: "1" },
         { NODE_ENV: "development", TIMELOGGER: "true" },
-    ])("prints nothing with %p", async (env) => {
-        expect((await run("timeLogger", env)).stdout).toBe("");
+    ])("logs nothing with %p", async (env) => {
+        expect((await run("timings", env)).stdout).toBe("");
     });
 });
 

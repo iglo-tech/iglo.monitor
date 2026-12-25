@@ -31,15 +31,11 @@ test("the notification list payload carries the stored default flag", async () =
             );
         }
 
-        const emissions: [string, { name: string }[]][] = [];
+        const emissions: Array<ReadonlyArray<unknown>> = [];
         const io = {
-            to: () => ({ emit: (event: string, payload: { name: string }[]) => emissions.push([event, payload]) }),
+            to: () => ({ emit: (...event: ReadonlyArray<unknown>) => void emissions.push(event) }),
         };
-        await sendNotificationList(repositories, io, { userID: 1 });
-
-        for (const [, list] of emissions) {
-            list.sort((a, b) => a.name.localeCompare(b.name));
-        }
+        await repositories.runPromise(sendNotificationList(io, 1));
 
         expect(emissions).toEqual([
             [

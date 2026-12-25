@@ -1,38 +1,28 @@
-// @ts-nocheck
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { DOWN, PENDING, UP } from "@/constants";
+import type { CheckFindings } from "@/server/monitor-record";
+import type { MonitorCheck } from "@/server/monitor-types/check";
 
-import { MonitorType } from "@/server/monitor-types/monitor-type";
-import { UP, DOWN, PENDING } from "@/constants";
+/** Any value, because an imported database can hold anything. */
+const ManualSettings = Schema.Struct({ manual_status: Schema.optionalKey(Schema.Unknown) });
 
-class ManualMonitorType extends MonitorType {
-    name = "Manual";
-    type = "manual";
-    description = "A monitor that allows manual control of the status";
-    supportsConditions = false;
-    conditionVariables = [];
+const MESSAGES = new Map([
+    [UP, "Up"],
+    [DOWN, "Down"],
+]);
 
-    allowCustomStatus = true;
-
-    /**
-     * @inheritdoc
-     */
-    async check(monitor, heartbeat) {
-        if (monitor.manual_status !== null) {
-            heartbeat.status = monitor.manual_status;
-            switch (monitor.manual_status) {
-                case UP:
-                    heartbeat.msg = "Up";
-                    break;
-                case DOWN:
-                    heartbeat.msg = "Down";
-                    break;
-                default:
-                    heartbeat.msg = "Pending";
-            }
-        } else {
-            heartbeat.status = PENDING;
-            heartbeat.msg = "Manual monitoring - No status set";
-        }
+/** The status that the owner has set. */
+function findingsOf(manualStatus: unknown): CheckFindings {
+    if (typeof manualStatus !== "number") {
+        const isUnset = manualStatus === null || manualStatus === undefined;
+        return { status: PENDING, msg: isUnset ? "Manual monitoring - No status set" : "Pending" };
     }
+    return { status: manualStatus, msg: MESSAGES.get(manualStatus) ?? "Pending" };
 }
 
-export { ManualMonitorType };
+/** A monitor that asks nothing: its owner says how it is. */
+export const manualCheck: MonitorCheck<typeof ManualSettings.Type> = {
+    config: ManualSettings,
+    check: ({ manual_status }) => Effect.sync(() => findingsOf(manual_status)),
+};

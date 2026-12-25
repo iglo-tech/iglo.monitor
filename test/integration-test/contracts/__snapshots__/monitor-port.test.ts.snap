@@ -2,7 +2,7 @@
 
 exports[`TLS: a certificate that is not trusted 1`] = `"TLS Connection failed: Certificate is invalid"`;
 
-exports[`TLS: a host that is an IP address 1`] = `"TLS Connection failed: The property 'options.servername' Setting the TLS ServerName to an IP address is not permitted.. Received '127.0.0.1'"`;
+exports[`TLS: a host that is an IP address 1`] = `"TLS Connection failed: Certificate is invalid"`;
 
 exports[`STARTTLS: a server that refuses it, and one that never answers 1`] = `
 "Unexpected response: 454 TLS not available
@@ -12,8 +12,7 @@ exports[`STARTTLS: a server that refuses it, and one that never answers 1`] = `
 exports[`STARTTLS: a server that refuses it, and one that never answers 2`] = `"Connection timed out"`;
 
 exports[`STARTTLS: an offer in the last line of the answer to EHLO 1`] = `
-"Unexpected response: 250-mail.test
-250 STARTTLS
+"Unexpected response: 454 TLS not available
 "
 `;
 
@@ -21,4 +20,4 @@ exports[`an expected TLS alert: a server that answers without TLS, and one that 
 
 exports[`an expected TLS alert: a server that answers without TLS, and one that says nothing 2`] = `"TLS connection timed out"`;
 
-exports[`an expected TLS alert: a host that is an IP address 1`] = `"The property 'options.servername' Setting the TLS ServerName to an IP address is not permitted.. Received '127.0.0.1'"`;
+exports[`an expected TLS alert: a host that is an IP address 1`] = `"TLS connection timed out"`;

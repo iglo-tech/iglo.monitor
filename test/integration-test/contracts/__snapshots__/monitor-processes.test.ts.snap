@@ -17,7 +17,7 @@ exports[`tailscale-ping: mute 1`] = `"Error checking Tailscale ping: Error: No o
 
 exports[`tailscale-ping: hang 1`] = `"Error checking Tailscale ping: Error: No output from Tailscale ping"`;
 
-exports[`sip-options: absent 1`] = `"The monitor implementation is incorrect, non-UP error must throw error inside check()"`;
+exports[`sip-options: absent 1`] = `"SIP/2.0 404 Not Found"`;
 
 exports[`sip-options: refused 1`] = `
 "Error in output: connection refused
@@ -54,3 +54,12 @@ exports[`ping: odd 1`] = `
 `;
 
 exports[`ping: hang 1`] = `"ping hang failed with exit code 137"`;
+
+exports[`sip-options: odd 1`] = `
+"No SIP answer in the output of sipsak: message received:
+"
+`;
+
+exports[`sip-options: quoted 1`] = `"SIP/2.0 503 Service Unavailable"`;
+
+exports[`sip-options: denied 1`] = `"SIP/2.0 401 Unauthorized"`;

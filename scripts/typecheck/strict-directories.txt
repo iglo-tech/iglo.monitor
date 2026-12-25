@@ -12,7 +12,7 @@ src/server/args.ts
 src/server/app-paths.ts
 src/server/runtime-flags.ts
 src/server/logger.ts
-src/server/time-logger.ts
+src/server/client.ts
 src/server/settings.ts
 src/server/notification-error.ts
 src/server/notifications
@@ -32,6 +32,7 @@ src/server/client-address.ts
 src/server/realtime.ts
 src/server/listener-failure.ts
 src/server/socket-session.ts
+src/server/socket-handlers/auth-socket-handler.ts
 src/server/socket-handlers/chart-socket-handler.ts
 src/server/socket-handlers/clear-socket-handler.ts
 src/server/socket-handlers/database-socket-handler.ts
@@ -63,3 +64,7 @@ src/server/socket-handlers/settings-socket-handler.ts
 src/server/bun-response.ts
 src/server/embedded-assets.ts
 src/server/routers
+src/server/monitor-types/check.ts
+src/server/monitor-types/from-legacy.ts
+src/server/monitor-types/manual.ts
+src/server/monitor-types/group.ts
