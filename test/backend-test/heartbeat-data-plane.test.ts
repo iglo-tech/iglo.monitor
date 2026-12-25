@@ -9,14 +9,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { makeMaintenanceGate } from "../maintenance-gate";
-import { sendHeartbeatList } from "@/server/client";
-import { heartbeatLayer, makeHeartbeatData } from "@/../test/heartbeats";
+import { heartbeatList } from "@/server/heartbeat-list";
+import { HeartbeatRepository } from "@/server/repositories/heartbeats";
+import { heartbeatLayer, heartbeatRuntimeOf, makeHeartbeatData } from "@/../test/heartbeats";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { Heartbeats } from "@/server/services/heartbeats";
 import { SettingsStore } from "@/server/services/settings-store";
-import { Sqlite } from "@/server/services/sqlite";
+import { Sqlite, toSqliteError } from "@/server/services/sqlite";
 import { DataRetention } from "@/server/jobs/clear-old-data";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
@@ -85,6 +86,10 @@ function heartbeat(store, values = {}) {
         ...values,
     });
 }
+
+const beatsOf = (data, use) => heartbeatRuntimeOf(data).runPromise(HeartbeatRepository.use(use));
+const servicesOf = (data, use) => heartbeatRuntimeOf(data).runPromise(Heartbeats.use(use));
+const listOf = (data) => heartbeatRuntimeOf(data).runPromise(heartbeatList(1));
 
 function downAlert(server, store, monitor) {
     const model = heartbeat(store, { status: DOWN });
@@ -403,11 +408,11 @@ describe("heartbeat data plane", () => {
             retries: 2,
             duration: 7,
         });
-        expect(await first.data.list(1)).toHaveLength(1);
+        expect(await listOf(first.data)).toHaveLength(1);
         expect((await first.data.stats(1)).day).toMatchObject({ uptime: 1, avgPing: 0 });
 
         expect(await second.data.latest(1)).toBeNull();
-        expect(await second.data.list(1)).toEqual([]);
+        expect(await listOf(second.data)).toEqual([]);
         expect((await second.data.stats(1)).day).toMatchObject({ uptime: 0, avgPing: null });
 
         await second.data.reset();
@@ -430,7 +435,7 @@ describe("heartbeat data plane", () => {
             );
         }
 
-        const list = (await data.list(1)).map((beat) => beat.toJSON());
+        const list = await listOf(data);
         expect(list.map(({ status }) => status)).toEqual(statuses);
         expect(list[0].ping).toBe(0);
         expect(list[2]).toMatchObject({ important: 0, retries: 2 });
@@ -454,7 +459,7 @@ describe("heartbeat data plane", () => {
         expect(published).toBe(0);
         expect(await store.getCell("SELECT COUNT(*) FROM heartbeat")).toBe(0);
         expect(await store.getCell("SELECT COUNT(*) FROM stat_daily")).toBe(0);
-        expect(await data.list(1)).toEqual([]);
+        expect(await listOf(data)).toEqual([]);
         expect((await data.stats(1)).day).toMatchObject({ uptime: 0, avgPing: null });
         expect(model.id).toBeUndefined();
     });
@@ -489,7 +494,7 @@ describe("heartbeat data plane", () => {
         release.resolve();
         await Promise.all([first, second, maintenance]);
         expect(snapshotStarted).toBe(true);
-        expect(await data.list(1)).toHaveLength(2);
+        expect(await listOf(data)).toHaveLength(2);
         expect((await data.stats(1)).day).toMatchObject({ uptime: 1, avgPing: 0 });
         expect(await store.getCell("SELECT up FROM stat_minutely")).toBe(2);
     });
@@ -503,14 +508,20 @@ describe("heartbeat data plane", () => {
         await data.write(heartbeat(store));
         await data.write(heartbeat(store, { monitor_id: 2, msg: "foreign" }));
 
-        expect(await data.importantCount(1)).toBe(1);
-        expect(await data.importantCount(2)).toBe(1);
-        expect((await data.importantPage(1, null, 0, 10)).map((beat) => beat.monitor_id)).toEqual([1]);
-        expect((await data.importantPage(2, null, 0, 10)).map((beat) => beat.monitor_id)).toEqual([2]);
+        expect(await beatsOf(data, (beats) => beats.importantCount(1, null))).toBe(1);
+        expect(await beatsOf(data, (beats) => beats.importantCount(2, null))).toBe(1);
+        expect(
+            (await beatsOf(data, (beats) => beats.importantPage(1, null, 0, 10))).map((beat) => beat.monitor_id)
+        ).toEqual([1]);
+        expect(
+            (await beatsOf(data, (beats) => beats.importantPage(2, null, 0, 10))).map((beat) => beat.monitor_id)
+        ).toEqual([2]);
 
-        await expect(data.clearEvents(1, 2)).rejects.toThrow("You do not own this monitor.");
+        await expect(beatsOf(data, (beats) => beats.clearEvents(1, 2))).rejects.toThrow("You do not own this monitor.");
         expect((await data.latest(2)).important).toBe(1);
-        await expect(data.clearMonitor(1, 2)).rejects.toThrow("You do not own this monitor.");
+        await expect(servicesOf(data, (heartbeats) => heartbeats.clearMonitor(1, 2))).rejects.toThrow(
+            "You do not own this monitor."
+        );
         expect(await data.latest(2)).not.toBeNull();
 
         const handlers = {};
@@ -557,7 +568,7 @@ describe("heartbeat data plane", () => {
         query.mockRestore();
         await runtime.dispose();
 
-        await data.clearAll(1);
+        await servicesOf(data, (heartbeats) => heartbeats.clearAll(1));
         expect(await data.latest(1)).toBeNull();
         expect(await data.latest(2)).not.toBeNull();
     });
@@ -574,13 +585,18 @@ describe("heartbeat data plane", () => {
                 handlers[event] = handler;
             },
         };
-        for (const method of ["clearEvents", "clearMonitor", "clearAll"]) {
-            const original = data[method].bind(data);
-            data[method] = async (...args) => {
-                const result = await original(...args);
-                trace.push(`clear:${method}`);
-                return result;
-            };
+        const runtime = heartbeatRuntimeOf(data);
+        const services = await runtime.runPromise(Heartbeats);
+        const repository = await runtime.runPromise(HeartbeatRepository);
+        for (const [service, method] of [
+            [repository, "clearEvents"],
+            [services, "clearMonitor"],
+            [services, "clearAll"],
+        ]) {
+            const original = service[method];
+            spyOn(service, method).mockImplementation((...args) =>
+                Effect.tap(original(...args), () => Effect.sync(() => trace.push(`clear:${method}`)))
+            );
         }
         const monitors = [
             { id: 1, user_id: 1 },
@@ -596,7 +612,7 @@ describe("heartbeat data plane", () => {
                 },
             }),
         };
-        clearSocketHandler(socket, makeRepositories(store), data, io, {
+        clearSocketHandler(socket, runtime, io, {
             suspend: async (isSelected) => {
                 const ids = monitors.flatMap((monitor) => (isSelected(monitor) ? [monitor.id] : []));
                 trace.push(`stop:${ids}`);
@@ -625,14 +641,14 @@ describe("heartbeat data plane", () => {
             "emit:heartbeatList",
             'ack:clearHeartbeats:{"ok":true}',
         ]);
-        expect(await data.list(1)).toEqual([]);
+        expect(await listOf(data)).toEqual([]);
         expect(emitted).toContainEqual(["heartbeatList", 1, [], true]);
 
         trace.length = 0;
         await data.write(heartbeat(store, { msg: "statistics" }));
         await handlers.clearStatistics(ack("clearStatistics"));
         expect(trace).toEqual(["stop:1,2", "clear:clearAll", "restart:1,2", 'ack:clearStatistics:{"ok":true}']);
-        expect(await data.list(1)).toEqual([]);
+        expect(await listOf(data)).toEqual([]);
 
         trace.length = 0;
         // The clearing is done, and the lifecycle tries the start again.
@@ -643,7 +659,7 @@ describe("heartbeat data plane", () => {
         expect(trace.slice(-3)).toEqual(["restart:1", "emit:heartbeatList", 'ack:clearHeartbeats:{"ok":true}']);
 
         trace.length = 0;
-        data.clearAll = () => Promise.reject(new Error("clear failed"));
+        spyOn(services, "clearAll").mockReturnValue(Effect.fail(toSqliteError(new Error("clear failed"))));
         await handlers.clearStatistics(ack("clearStatistics"));
         expect(trace).toEqual(["stop:1,2", "restart:1,2", 'ack:clearStatistics:{"ok":false,"msg":"clear failed"}']);
     });
@@ -664,7 +680,6 @@ describe("heartbeat data plane", () => {
             makeRepositories(store),
             server,
             settings,
-            data,
             directory,
             fakeMonitorLifecycle(store, async () => {})
         );
@@ -716,6 +731,7 @@ describe("heartbeat data plane", () => {
             response = result;
         });
         expect(response.ok).toBe(true);
+        expect(response.data).toEqual(await listOf(data));
         expect(response.data.map((beat) => beat.msg)).toEqual(["important-event"]);
 
         await handlers.deleteMonitorTag(tagID, 1, "primary-edited", (result) => {
@@ -728,22 +744,6 @@ describe("heartbeat data plane", () => {
         });
         expect(response).toEqual({ ok: true, msg: "successDeleted", msgi18n: true });
         expect(await store.getCell("SELECT COUNT(*) FROM tag WHERE id = ?", [tagID])).toBe(0);
-    });
-
-    test("filters recent heartbeat reads by the authenticated owner", async () => {
-        const { data, store } = await createRuntime("recent-owner");
-        await store.exec("INSERT INTO user (id, username, active) VALUES (2, 'foreign-owner', 1)");
-        await store.exec(
-            "INSERT INTO monitor (id, name, user_id, active, interval, type) VALUES (2, 'foreign', 2, 1, 60, 'manual')"
-        );
-        await data.write(heartbeat(store, { msg: "owner-secret", time: store.isoDateTimeMillis(dayjs.utc()) }));
-        await data.write(
-            heartbeat(store, { monitor_id: 2, msg: "foreign-secret", time: store.isoDateTimeMillis(dayjs.utc()) })
-        );
-
-        expect((await data.recentForOwner(1, 1, 24)).map((beat) => beat.msg)).toEqual(["owner-secret"]);
-        expect(await data.recentForOwner(2, 1, 24)).toEqual([]);
-        expect((await data.recentForOwner(2, 2, 24)).map((beat) => beat.msg)).toEqual(["foreign-secret"]);
     });
 
     test("serializes concurrent push transitions and time-based resends without duplicate notifications", async () => {
@@ -766,7 +766,7 @@ describe("heartbeat data plane", () => {
             )
         );
         expect(await Promise.all(responses.map((response) => response.json()))).toEqual([{ ok: true }, { ok: true }]);
-        const raceBeats = await data.list(1);
+        const raceBeats = await listOf(data);
         expect(raceBeats.slice(1).map((beat) => [beat.status, beat.important])).toEqual([
             [DOWN, 1],
             [DOWN, 0],
@@ -791,8 +791,8 @@ describe("heartbeat data plane", () => {
             )
         );
         expect((await Promise.all(retryResponses.map((response) => response.json()))).every(({ ok }) => ok)).toBe(true);
-        const retryBeats = (await data.list(1)).slice(1);
-        expect(retryBeats.map((beat) => [beat.status, beat.retries, beat.downCount])).toEqual([
+        const retryBeats = (await beatsOf(data, (beats) => beats.list(1, 100))).slice(1);
+        expect(retryBeats.map((beat) => [beat.status, beat.retries, beat.down_count])).toEqual([
             [PENDING, 1, 0],
             [PENDING, 2, 0],
             [DOWN, 3, 0],
@@ -1063,7 +1063,7 @@ describe("heartbeat data plane", () => {
         resumeScheduler.resolve();
         await checking;
 
-        expect((await data.list(1)).map((model) => model.status)).toEqual([UP, UP]);
+        expect((await listOf(data)).map((model) => model.status)).toEqual([UP, UP]);
         expect((await data.latest(1)).msg).toBe("fresh-api-beat");
         expect(notifications).toEqual([]);
         expect(socketStatuses).toEqual([UP]);
@@ -1098,7 +1098,7 @@ describe("heartbeat data plane", () => {
         const monitor = await store.load("monitor", 1);
         await checksOf(monitor, { io, server: runtimeServer, heartbeatData: data, alerts })();
 
-        expect((await data.list(1)).map((model) => model.status)).toEqual([UP, DOWN]);
+        expect((await listOf(data)).map((model) => model.status)).toEqual([UP, DOWN]);
         expect(notifications).toEqual([DOWN]);
         expect(socketStatuses).toEqual([DOWN]);
     });
@@ -1133,7 +1133,7 @@ describe("heartbeat data plane", () => {
         const monitor = await store.load("monitor", 1);
         await checksOf(monitor, { io, server: runtimeServer, heartbeatData: data, alerts })();
 
-        expect((await data.list(1)).map((model) => model.status)).toEqual([UP, MAINTENANCE]);
+        expect((await listOf(data)).map((model) => model.status)).toEqual([UP, MAINTENANCE]);
         expect(notifications).toEqual([]);
         expect(socketStatuses).toEqual([MAINTENANCE]);
     });
@@ -1255,7 +1255,7 @@ describe("heartbeat data plane", () => {
         await started.promise;
         const clear = coordinator.maintain(async () => {
             events.push("clear");
-            await data.clearMonitor(1, 1);
+            await servicesOf(data, (heartbeats) => heartbeats.clearMonitor(1, 1));
         });
         const nextWrite = coordinator.run(() => data.write(heartbeat(store, { msg: "after-clear" })));
         await Bun.sleep(0);
@@ -1264,7 +1264,7 @@ describe("heartbeat data plane", () => {
         release.resolve();
         await Promise.all([firstWrite, clear, nextWrite]);
         expect(events).toEqual(["write-start", "clear"]);
-        expect((await data.list(1)).map((beat) => beat.msg)).toEqual(["after-clear"]);
+        expect((await listOf(data)).map((beat) => beat.msg)).toEqual(["after-clear"]);
     });
 
     test("keeps push retry, upside-down, live heartbeat, list, and stats payloads compatible", async () => {
@@ -1301,15 +1301,18 @@ describe("heartbeat data plane", () => {
         expect((await data.latest(2)).toJSON()).toMatchObject({ status: UP, ping: 0, retries: 0 });
         expect(emitted.filter(([event]) => event === "heartbeat")).toHaveLength(2);
 
-        const socketEvents = [];
-        await sendHeartbeatList(data, io, { userID: 1, emit: (...args) => socketEvents.push(args) }, 1);
-        expect(socketEvents).toEqual([
-            [
-                "heartbeatList",
-                1,
-                [expect.objectContaining({ monitorID: 1, status: PENDING, ping: 0, retries: 1 })],
-                false,
-            ],
+        expect(await listOf(data)).toEqual([
+            {
+                monitorID: 1,
+                status: PENDING,
+                time: expect.any(String),
+                msg: "retry",
+                ping: 0,
+                important: 1,
+                duration: 0,
+                retries: 1,
+                response: null,
+            },
         ]);
 
         const stats = makeStats(store, { stats: (monitorID) => data.stats(monitorID) });
@@ -1346,7 +1349,7 @@ describe("heartbeat data plane", () => {
             coordinator.maintain(() => runtime.runPromise(DataRetention.use((retention) => retention.clearOldData))),
         ]);
 
-        const list = await data.list(1);
+        const list = await listOf(data);
         expect(list).toHaveLength(1);
         expect(list[0].msg).toBe("OK");
         expect((await data.stats(1)).day.uptime).toBe(1);

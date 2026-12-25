@@ -127,7 +127,7 @@ src/pages/Dashboard.vue	1
 src/pages/DashboardHome.vue	30
 src/pages/Details.vue	79
 src/pages/EditMaintenance.vue	77
-src/pages/EditMonitor.vue	535
+src/pages/EditMonitor.vue	531
 src/pages/ManageMaintenance.vue	18
 src/pages/Settings.vue	20
 src/pages/Setup.vue	8
@@ -174,7 +174,6 @@ src/server/monitor-types/system-service.ts	0	nocheck
 src/server/monitor-types/tailscale-ping.ts	0	nocheck
 src/server/monitor-types/tcp.ts	0	nocheck
 src/server/monitor-types/websocket-upgrade.ts	0	nocheck
-src/server/notification-providers/notification-provider.ts	0	nocheck
 src/server/oauth-client-credentials.ts	11
 src/server/ping.ts	0	nocheck
 src/server/process-helper.ts	0	nocheck
@@ -191,7 +190,6 @@ src/util-frontend.ts	0	nocheck
 src/util/dev-base-url.ts	0	nocheck
 src/util/event-emitter.ts	0	nocheck
 src/util/favicon-badge.ts	0	nocheck
-src/util/jwt-decode.ts	0	nocheck
 src/util/native-websocket-client.ts	0	nocheck
 src/util/version-compare.ts	0	nocheck
 test/backend-test/cert-hostname-match.test.ts	0	nocheck
@@ -221,9 +219,7 @@ test/backend-test/monitors/websocket.test.ts	0	nocheck
 test/backend-test/native-utils.test.ts	0	nocheck
 test/backend-test/notification-provider-loading.test.ts	0	nocheck
 test/backend-test/notification-provider-metadata.test.ts	0	nocheck
-test/backend-test/notification-providers/notification-provider.test.ts	0	nocheck
 test/backend-test/oauth-client-credentials.test.ts	0	nocheck
-test/backend-test/optional-startup-integrations.test.ts	2
 test/backend-test/ping-chart.test.ts	0	nocheck
 test/backend-test/proxy-validation.test.ts	0	nocheck
 test/backend-test/public-feature-removal.test.ts	5

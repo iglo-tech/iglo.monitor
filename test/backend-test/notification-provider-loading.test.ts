@@ -6,15 +6,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { getNotificationProviderModuleMap, NOTIFICATION_PROVIDER_REGISTRY } from "@/notification-provider-metadata";
-import { NotificationProviderRegistry, OPTIONAL_NOTIFICATION_PROVIDERS } from "@/server/notification-provider-registry";
+import { OPTIONAL_NOTIFICATION_PROVIDERS } from "@/server/notification-provider-registry";
 import { Notification } from "@/server/notification";
-
-const settings = { get: async () => null, set: async () => {}, setSettings: async () => {} };
+import { fakeProvider, testRegistry } from "@/../test/notification-registry";
 
 describe("notification provider compile-safe loading", () => {
     test("every metadata provider loads through the runtime registry", async () => {
         const moduleMap = getNotificationProviderModuleMap();
-        const providers = new NotificationProviderRegistry(settings);
+        const providers = testRegistry();
         const registryKeys = Object.keys(NOTIFICATION_PROVIDER_REGISTRY).sort();
 
         expect([...OPTIONAL_NOTIFICATION_PROVIDERS].sort()).toEqual(registryKeys);
@@ -63,7 +62,7 @@ describe("notification provider compile-safe loading", () => {
     }, 120_000);
 
     test("Notification.send resolves smtp provider instead of missing-module error", async () => {
-        const providers = new NotificationProviderRegistry(settings);
+        const providers = testRegistry();
         let captured = null;
         const provider = await providers.get("smtp");
         const originalSend = provider.send.bind(provider);
@@ -94,7 +93,7 @@ describe("notification provider compile-safe loading", () => {
     });
 
     test("unknown provider type returns null and Notification.send throws clearly", async () => {
-        const providers = new NotificationProviderRegistry(settings);
+        const providers = testRegistry();
         expect(await providers.get("definitely-not-a-provider")).toBeNull();
 
         await expect(
@@ -113,24 +112,15 @@ describe("notification provider compile-safe loading", () => {
         ["has no send()", { type: "test" }],
         ["has another type", { type: "other", send: () => Effect.succeed("Sent.") }],
         ["is missing", undefined],
-    ])("refuses a rewritten provider that %s when it is loaded", async (_name, provider) => {
-        const providers = new NotificationProviderRegistry(settings, { test: async () => ({ default: provider }) });
+    ])("refuses a provider that %s when it is loaded", async (_name, provider) => {
+        const providers = testRegistry({ loaders: { test: async () => ({ default: provider }) } });
         await expect(providers.get("test")).rejects.toThrow('Invalid notification provider factory for "test"');
         expect(providers.getLoadedProviders()).toEqual([]);
     });
 
     test("Notification.send uses the provider registry passed by its runtime", async () => {
         const createRegistry = (runtime) =>
-            new NotificationProviderRegistry(settings, {
-                test: async () => ({
-                    default: class {
-                        name = "test";
-                        send() {
-                            return runtime;
-                        }
-                    },
-                }),
-            });
+            testRegistry({ loaders: { test: async () => ({ default: fakeProvider("test", () => runtime) }) } });
         const first = createRegistry("first");
         const second = createRegistry("second");
 

@@ -9,10 +9,10 @@ import { describeFailure } from "@/server/listener-failure";
 import { SentID } from "@/server/monitor-id";
 import { Notification, toNotificationInput } from "@/server/notification";
 import type { NotificationProviderRegistry } from "@/server/notification-provider-registry";
+import { VapidKeys } from "@/server/notifications/vapid-keys";
 import { NotificationRepository } from "@/server/repositories/notifications";
-import type { Settings } from "@/server/settings";
 import { legacyRequest, NoArguments, onRequest } from "@/server/socket-session";
-import { getWebpushVapidPublicKey } from "@/server/webpush-vapid";
+import type { SessionRuntime } from "@/server/socket-session";
 
 const NotificationArguments = Schema.Tuple([Schema.Unknown, SentID]);
 const FormArgument = Schema.Tuple([Schema.Unknown]);
@@ -21,10 +21,9 @@ const IDArgument = Schema.Tuple([SentID]);
 /** The notifications of an account, and what their form needs from the server. */
 export function notificationSocketHandler(
     socket: Parameters<typeof onRequest>[1],
-    runtime: RepositoryRuntime,
+    runtime: RepositoryRuntime & SessionRuntime<NotificationRepository | VapidKeys>,
     io: Pick<BunRealtimeAdapter, "to">,
     server: Pick<IgloMonitorServer, "sendMonitorList">,
-    settings: Settings,
     providers: NotificationProviderRegistry
 ): void {
     const sendList = (userID: number) => legacyRequest(() => sendNotificationList(runtime, io, { userID }));
@@ -88,7 +87,7 @@ export function notificationSocketHandler(
 
     onRequest(runtime, socket, { event: "getWebpushVapidPublicKey", args: NoArguments }, () =>
         Effect.map(
-            legacyRequest(() => getWebpushVapidPublicKey(settings)),
+            VapidKeys.use((keys) => keys.publicKey),
             (msg) => ({ msg })
         )
     );

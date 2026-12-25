@@ -1,4 +1,4 @@
-import { defaultTimeout } from "@/server/http-client";
+import { DEFAULT_TIMEOUT } from "@/server/http-client";
 import { DeliveryError } from "@/server/notification-error";
 
 // Of a longer line only the start is kept. It is too long to be shown anyway.
@@ -57,13 +57,13 @@ async function readReport(reader: ReadableStreamDefaultReader<Uint8Array>, repor
  * Runs `apprise` and throws unless it says that the message was delivered. The interruption ends the program and
  * everything that it started.
  */
-export async function runApprise(args: Array<string>, interruption?: AbortSignal) {
+export async function runApprise(args: Array<string>, interruption?: AbortSignal, limit = DEFAULT_TIMEOUT) {
     // `Bun.spawn` would search the `PATH` of the start.
     const executable = Bun.which("apprise", { PATH: process.env.PATH ?? "" });
     if (!executable) {
         throw new DeliveryError("Apprise is not installed");
     }
-    const timeout = AbortSignal.timeout(defaultTimeout());
+    const timeout = AbortSignal.timeout(limit);
     const signal = AbortSignal.any([timeout, processExit.signal, ...(interruption ? [interruption] : [])]);
     if (signal.aborted) {
         throw new DeliveryError("The server stops, so Apprise was not started");
