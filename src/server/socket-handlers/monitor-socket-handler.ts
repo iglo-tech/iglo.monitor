@@ -7,8 +7,9 @@ import * as Schema from "effect/Schema";
 import { isHttpUrl, parseHttpUrl } from "@/server/http-client";
 import { sentBeat } from "@/server/heartbeat-list";
 import jwt from "@/server/jwt";
-import Monitor from "@/server/model/monitor";
+import type Monitor from "@/server/model/monitor";
 import { MonitorID, SentID } from "@/server/monitor-id";
+import { monitorJson, readRelations } from "@/server/monitor-json";
 import { checkDescendantIDs } from "@/server/monitor-tree";
 import { HeartbeatRepository } from "@/server/repositories/heartbeats";
 import { MonitorRepository } from "@/server/repositories/monitors";
@@ -85,7 +86,7 @@ export function monitorSocketHandler(
     monitors: Pick<MonitorLifecycleClient, "change" | "pause" | "refresh" | "remove" | "removeFromGroup" | "start">
 ): void {
     /** Tells the clients and the scheduler that a group above these monitors was paused, resumed, edited or removed. */
-    async function refreshMonitors(userID: number | null, monitorIDs: Array<number>) {
+    async function refreshMonitors(userID: number | null, monitorIDs: ReadonlyArray<number>) {
         if (monitorIDs.length > 0) {
             await server.sendUpdateMonitorIntoList({ userID }, ...monitorIDs);
             await monitors.refresh(monitorIDs);
@@ -123,7 +124,7 @@ export function monitorSocketHandler(
 
     async function editMonitor(userID: number, monitorID: number, monitor: MonitorEdit) {
         // An edit can unlink them, so they are read before it.
-        const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
+        const descendantIDs = await descendantsOf(monitorID);
 
         await monitors.change(userID, monitorID, async ({ restart }) => {
             const model = (await store.findOne("monitor", " id = ? ", [monitorID])) as StoredModel<Monitor> | null;
@@ -154,33 +155,29 @@ export function monitorSocketHandler(
         await refreshMonitors(userID, descendantIDs);
     }
 
-    async function readMonitor(userID: number, monitorID: typeof SentID.Type) {
-        const monitor = await store.findOne("monitor", " id = ? AND user_id = ? ", [monitorID, userID]);
-        if (monitor === null) {
-            return null;
-        }
-        const { id, active, name } = monitor;
-        return monitor.toJSON(await Monitor.preparePreloadData(store, [{ id, active, name }], server));
-    }
+    const descendantsOf = (monitorID: number) =>
+        runtime.runPromise(MonitorRepository.use((repository) => repository.descendantIDs(monitorID)));
 
     async function deleteMonitor(userID: number, monitorID: number, deleteChildren: boolean) {
         // An edit that was sent before may still change the type, so only its turn can tell.
         const children = await monitors.change(userID, monitorID, async ({ remove }) => {
-            const current = await store.findOne("monitor", " id = ? AND user_id = ? ", [monitorID, userID]);
-            if (current?.type === "group" && deleteChildren) {
+            const repository = await runtime.runPromise(MonitorRepository);
+            const type = await runtime.runPromise(repository.findType(monitorID, userID));
+            const isGroup = Option.getOrNull(type) === "group";
+            if (isGroup && deleteChildren) {
                 await checkDescendantIDs(store, monitorID);
-                return (await Monitor.getChildren(monitorID, store)) as Array<{ id: number }>;
+                return await runtime.runPromise(repository.childIDs(monitorID));
             }
-            if (current?.type === "group") {
-                const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
-                await Monitor.unlinkAllChildren(store, monitorID);
+            if (isGroup) {
+                const descendantIDs = await descendantsOf(monitorID);
+                await runtime.runPromise(repository.releaseChildren(monitorID));
                 await refreshMonitors(userID, descendantIDs);
             }
             await remove();
             return null;
         });
         if (children !== null) {
-            for (const { id } of children) {
+            for (const id of children) {
                 for (const removedID of await monitors.removeFromGroup(userID, monitorID, id)) {
                     await server.sendDeletedMonitor(userID, removedID);
                 }
@@ -245,9 +242,13 @@ export function monitorSocketHandler(
         Effect.fnUntraced(
             function* (userID, [monitorID]) {
                 yield* Effect.logInfo(`Get Monitor: ${monitorID} User ID: ${userID}`);
-                const monitor = yield* legacyRequest(async () => await readMonitor(userID, monitorID));
-                // The same answer for a monitor of another account, which the account must not learn about.
-                return monitor === null ? { ok: false, msg: "monitorNotFound", msgi18n: true } : { ok: true, monitor };
+                const monitor = yield* MonitorRepository.use((repository) => repository.find(monitorID, userID));
+                if (Option.isNone(monitor)) {
+                    // The same answer for a monitor of another account, which the account must not learn about.
+                    return { ok: false, msg: "monitorNotFound", msgi18n: true };
+                }
+                const relations = yield* readRelations([monitor.value.id], (id) => server.isMaintenanceOpen(id));
+                return { ok: true, monitor: monitorJson(monitor.value, relations, true) };
             },
             Effect.annotateLogs(logModule("monitor"))
         )
@@ -313,9 +314,7 @@ export function monitorSocketHandler(
         Effect.fnUntraced(function* (userID: number, [monitorID]: readonly [number]) {
             const announce = () => server.sendUpdateMonitorIntoList({ userID }, monitorID);
             yield* legacyRequest(() => monitors[method](userID, monitorID, announce));
-            yield* legacyRequest(async () =>
-                refreshMonitors(userID, await Monitor.getAllChildrenIDs(monitorID, store))
-            );
+            yield* legacyRequest(async () => refreshMonitors(userID, await descendantsOf(monitorID)));
             return { msg, msgi18n: true };
         });
 

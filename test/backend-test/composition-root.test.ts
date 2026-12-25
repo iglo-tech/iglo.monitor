@@ -13,6 +13,7 @@ import { SQLiteStore } from "@/server/sqlite-store";
 import { checksOf } from "@/../test/monitor-checks";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
+import { Heartbeats } from "@/server/services/heartbeats";
 import { UP } from "@/constants";
 
 const runtimes = [];
@@ -135,10 +136,21 @@ describe("explicit composition root", () => {
             important: 1,
             retries: 0,
         };
-        await Promise.all([first.heartbeats.record(1, firstBeat), second.heartbeats.record(1, secondBeat)]);
+        await first.heartbeats.record(1, firstBeat);
+        expect(await second.heartbeats.latest(1)).toBeUndefined();
+        expect((await second.heartbeats.stats(1)).day.avgPing).toBeNull();
+        await second.heartbeats.record(1, secondBeat);
         expect((await first.heartbeats.latest(1)).msg).toBe("first-heartbeat");
         expect((await second.heartbeats.latest(1)).msg).toBe("second-heartbeat");
         expect((await first.heartbeats.stats(1)).day.avgPing).toBe(11);
+        expect((await second.heartbeats.stats(1)).day.avgPing).toBe(22);
+
+        // Only the server that is reset reads its statistics again.
+        for (const { store } of [first, second]) {
+            await store.exec("UPDATE stat_minutely SET ping = 99");
+        }
+        await first.heartbeats.runtime.runPromise(Heartbeats.use(({ reset }) => reset));
+        expect((await first.heartbeats.stats(1)).day.avgPing).toBe(99);
         expect((await second.heartbeats.stats(1)).day.avgPing).toBe(22);
 
         const firstMonitor = await first.store.load("monitor", 1);

@@ -1,9 +1,8 @@
 // @ts-nocheck
 
 import { parseJsonSetting } from "@/server/json-setting";
-import { describeJsonSettings } from "@/server/monitor-json-settings";
 import utc from "dayjs/plugin/utc";
-import { areGroupsActive, lineage, readMonitorTree } from "@/server/monitor-tree";
+import { areGroupsActive, lineage } from "@/server/monitor-tree";
 import dayjs from "dayjs";
 import { log } from "@/server/logger";
 import {
@@ -32,8 +31,8 @@ import {
     RESPONSE_BODY_LENGTH_DEFAULT,
     RESPONSE_BODY_LENGTH_MAX,
 } from "@/constants";
+import type { StoredMonitor } from "@/server/monitor-record";
 import { SQLiteModel } from "@/server/sqlite-model";
-import { SENSITIVE_SETTINGS } from "@/server/connection-error";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
 
@@ -81,6 +80,11 @@ function runtimeNumber(value, fallback, { integer = false, safeInteger = false, 
  *      3 = MAINTENANCE
  */
 class Monitor extends SQLiteModel {
+    /** Loading a monitor gives it every column under its own name. */
+    columns(): StoredMonitor {
+        return this;
+    }
+
     getEffectiveTimeout() {
         const interval = runtimeNumber(this.interval, MIN_INTERVAL_SECOND, {
             integer: true,
@@ -162,133 +166,6 @@ class Monitor extends SQLiteModel {
     }
 
     /**
-     * Return an object that ready to parse to JSON
-     * @param {object} preloadData to prevent n+1 problems, we query the data in a batch outside of this function
-     * @param {boolean} includeSensitiveData Include sensitive data in
-     * JSON
-     * @returns {object} Object ready to parse
-     */
-    toJSON(preloadData = {}, includeSensitiveData = true) {
-        const path = preloadData.paths.get(this.id) || [];
-        const pathName = path.join(" / ");
-        const { value: jsonSetting, ...unreadable } = describeJsonSettings(this);
-
-        let data = {
-            id: this.id,
-            name: this.name,
-            description: this.description,
-            path,
-            pathName,
-            parent: preloadData.inLoop.has(this.id) ? null : this.parent,
-            childrenIDs: preloadData.childrenIDs.get(this.id) || [],
-            url: this.url,
-            wsIgnoreSecWebsocketAcceptHeader: this.getWsIgnoreSecWebsocketAcceptHeader(),
-            wsSubprotocol: this.wsSubprotocol,
-            method: this.method,
-            hostname: this.hostname,
-            port: this.port,
-            location: this.location,
-            protocol: this.protocol,
-            maxretries: this.maxretries,
-            weight: this.weight,
-            active: preloadData.activeStatus.get(this.id),
-            forceInactive: preloadData.forceInactive.get(this.id),
-            type: this.type,
-            subtype: this.subtype,
-            timeout: this.timeout,
-            interval: this.interval,
-            retryInterval: this.retryInterval,
-            retryOnlyOnStatusCodeFailure: Boolean(this.retry_only_on_status_code_failure),
-            keyword: this.keyword,
-            invertKeyword: this.isInvertKeyword(),
-            expiryNotification: this.isEnabledExpiryNotification(),
-            domainExpiryNotification: Boolean(this.domainExpiryNotification),
-            ignoreTls: this.getIgnoreTls(),
-            upsideDown: this.isUpsideDown(),
-            packetSize: this.packetSize,
-            maxredirects: this.maxredirects,
-            accepted_statuscodes: jsonSetting("accepted_statuscodes"),
-            dns_resolve_type: this.dns_resolve_type,
-            dns_resolve_server: this.dns_resolve_server,
-            dns_last_result: this.dns_last_result,
-            docker_container: this.docker_container,
-            docker_host: this.docker_host,
-            proxyId: this.proxy_id,
-            notificationIDList: preloadData.notifications.get(this.id) || {},
-            tags: preloadData.tags.get(this.id) || [],
-            maintenance: preloadData.maintenanceStatus.get(this.id),
-            mqttTopic: this.mqttTopic,
-            mqttSuccessMessage: this.mqttSuccessMessage,
-            mqttCheckType: this.mqttCheckType,
-            databaseQuery: this.databaseQuery,
-            authMethod: this.authMethod,
-            grpcUrl: this.grpcUrl,
-            grpcProtobuf: this.grpcProtobuf,
-            grpcMethod: this.grpcMethod,
-            grpcServiceName: this.grpcServiceName,
-            grpcEnableTls: this.getGrpcEnableTls(),
-            radiusCalledStationId: this.radiusCalledStationId,
-            radiusCallingStationId: this.radiusCallingStationId,
-            game: this.game,
-            gamedigGivenPortOnly: this.getGameDigGivenPortOnly(),
-            httpBodyEncoding: this.httpBodyEncoding,
-            jsonPath: this.jsonPath,
-            expectedValue: this.expectedValue,
-            system_service_name: this.system_service_name,
-            kafkaProducerTopic: this.kafkaProducerTopic,
-            kafkaProducerBrokers: jsonSetting("kafkaProducerBrokers"),
-            kafkaProducerSsl: this.getKafkaProducerSsl(),
-            kafkaProducerAllowAutoTopicCreation: this.getKafkaProducerAllowAutoTopicCreation(),
-            kafkaProducerMessage: this.kafkaProducerMessage,
-            screenshot_delay: this.screenshot_delay,
-            cacheBust: this.getCacheBust(),
-            remote_browser: this.remote_browser,
-            snmpOid: this.snmpOid,
-            jsonPathOperator: this.jsonPathOperator,
-            snmpVersion: this.snmpVersion,
-            smtpSecurity: this.smtpSecurity,
-            rabbitmqNodes: jsonSetting("rabbitmqNodes"),
-            conditions: jsonSetting("conditions"),
-            ...unreadable,
-            ipFamily: this.ipFamily,
-            expectedTlsAlert: this.expected_tls_alert,
-
-            // ping advanced options
-            ping_numeric: this.isPingNumeric(),
-            ping_count: this.ping_count,
-            ping_per_request_timeout: this.ping_per_request_timeout,
-
-            // response saving options
-            saveResponse: this.getSaveResponse(),
-            saveErrorResponse: this.getSaveErrorResponse(),
-            responseMaxLength: this.response_max_length ?? RESPONSE_BODY_LENGTH_DEFAULT,
-        };
-
-        if (includeSensitiveData) {
-            data = {
-                ...data,
-                ...Object.fromEntries(Object.keys(SENSITIVE_SETTINGS).map((name) => [name, this[name]])),
-                kafkaProducerSaslOptions: jsonSetting("kafkaProducerSaslOptions"),
-            };
-        }
-
-        data.includeSensitiveData = includeSensitiveData;
-        return data;
-    }
-
-    /**
-     * Get all tags applied to this monitor
-     * @returns {Promise<LooseObject<any>[]>} List of tags on the
-     * monitor
-     */
-    async getTags(store) {
-        return await store.getAll(
-            "SELECT mt.*, tag.name, tag.color FROM monitor_tag mt JOIN tag ON mt.tag_id = tag.id WHERE mt.monitor_id = ? ORDER BY tag.name",
-            [this.id]
-        );
-    }
-
-    /**
      * Is the TLS expiry notification enabled?
      * @returns {boolean} Enabled?
      */
@@ -297,27 +174,11 @@ class Monitor extends SQLiteModel {
     }
 
     /**
-     * Check if ping should use numeric output only
-     * @returns {boolean} True if IP addresses will be output instead of symbolic hostnames
-     */
-    isPingNumeric() {
-        return Boolean(this.ping_numeric);
-    }
-
-    /**
      * Parse to boolean
      * @returns {boolean} Should TLS errors be ignored?
      */
     getIgnoreTls() {
         return Boolean(this.ignoreTls);
-    }
-
-    /**
-     * Parse to boolean
-     * @returns {boolean} Should WS headers be ignored?
-     */
-    getWsIgnoreSecWebsocketAcceptHeader() {
-        return Boolean(this.wsIgnoreSecWebsocketAcceptHeader);
     }
 
     /**
@@ -337,51 +198,11 @@ class Monitor extends SQLiteModel {
     }
 
     /**
-     * Parse to boolean
-     * @returns {boolean} Enable TLS for gRPC?
-     */
-    getGrpcEnableTls() {
-        return Boolean(this.grpcEnableTls);
-    }
-
-    /**
-     * Parse to boolean
-     * @returns {boolean} if cachebusting is enabled
-     */
-    getCacheBust() {
-        return Boolean(this.cacheBust);
-    }
-
-    /**
      * Get accepted status codes
      * @returns {object} Accepted status codes
      */
     getAcceptedStatuscodes() {
         return JSON.parse(this.accepted_statuscodes_json);
-    }
-
-    /**
-     * Get if game dig should only use the port which was provided
-     * @returns {boolean} gamedig should only use the provided port
-     */
-    getGameDigGivenPortOnly() {
-        return Boolean(this.gamedigGivenPortOnly);
-    }
-
-    /**
-     * Parse to boolean
-     * @returns {boolean} Kafka Producer Ssl enabled?
-     */
-    getKafkaProducerSsl() {
-        return Boolean(this.kafkaProducerSsl);
-    }
-
-    /**
-     * Parse to boolean
-     * @returns {boolean} Kafka Producer Allow Auto Topic Creation Enabled?
-     */
-    getKafkaProducerAllowAutoTopicCreation() {
-        return Boolean(this.kafkaProducerAllowAutoTopicCreation);
     }
 
     /**
@@ -516,26 +337,6 @@ class Monitor extends SQLiteModel {
         }
 
         return false;
-    }
-
-    /**
-     * Get which of the monitors are under maintenance, themselves or through a group above them
-     * @param {number[]} monitorIDs IDs of monitors to check
-     * @param {object} tree Groups of the monitors
-     * @returns {Promise<Set<number>>} IDs of the monitors under maintenance
-     */
-    static async getMonitorsUnderMaintenance(store, monitorIDs, tree, server) {
-        const links = await store.getAll("SELECT monitor_id, maintenance_id FROM monitor_maintenance");
-        const running = new Set();
-        for (const id of new Set(links.map((link) => link.maintenance_id))) {
-            if (await server.getMaintenance(id)?.isUnderMaintenance(server)) {
-                running.add(id);
-            }
-        }
-        const maintained = new Set(
-            links.filter((link) => running.has(link.maintenance_id)).map((link) => link.monitor_id)
-        );
-        return new Set(monitorIDs.filter((id) => [id, ...tree.groupIDs(id)].some((group) => maintained.has(group))));
     }
 
     /**
@@ -678,105 +479,6 @@ class Monitor extends SQLiteModel {
     }
 
     /**
-     * Gets monitor notification of multiple monitor, without links of old databases to deleted notifications
-     * @param {Array} monitorIDs IDs of monitor to get
-     * @returns {Promise<LooseObject<any>>} object
-     */
-    static async getMonitorNotification(store, monitorIDs) {
-        return await store.getAll(
-            `
-            SELECT monitor_notification.monitor_id, monitor_notification.notification_id
-            FROM monitor_notification
-            JOIN notification ON notification.id = monitor_notification.notification_id
-            WHERE monitor_notification.monitor_id IN (${monitorIDs.map(() => "?").join(",")})
-        `,
-            monitorIDs
-        );
-    }
-
-    /**
-     * Gets monitor tags of multiple monitor
-     * @param {Array} monitorIDs IDs of monitor to get
-     * @returns {Promise<LooseObject<any>>} object
-     */
-    static async getMonitorTag(store, monitorIDs) {
-        return await store.getAll(
-            `
-            SELECT monitor_tag.monitor_id, monitor_tag.tag_id, monitor_tag.value, tag.name, tag.color
-            FROM monitor_tag
-            JOIN tag ON monitor_tag.tag_id = tag.id
-            WHERE monitor_tag.monitor_id IN (${monitorIDs.map(() => "?").join(",")})
-        `,
-            monitorIDs
-        );
-    }
-
-    /**
-     * prepare preloaded data for efficient access
-     * @param {Array} monitorData IDs & active field of monitor to get
-     * @returns {Promise<LooseObject<any>>} object
-     */
-    static async preparePreloadData(store, monitorData, server) {
-        const notificationsMap = new Map();
-        const tagsMap = new Map();
-        const maintenanceStatusMap = new Map();
-        const childrenIDsMap = new Map();
-        const activeStatusMap = new Map();
-        const forceInactiveMap = new Map();
-        const pathsMap = new Map();
-        let inLoop = new Set();
-
-        if (monitorData.length > 0) {
-            const monitorIDs = monitorData.map((monitor) => monitor.id);
-            const tree = await readMonitorTree(store);
-            inLoop = new Set(monitorIDs.filter((id) => tree.isInLoop(id)));
-            const notifications = await Monitor.getMonitorNotification(store, monitorIDs);
-            const tags = await Monitor.getMonitorTag(store, monitorIDs);
-            const maintained = await Monitor.getMonitorsUnderMaintenance(store, monitorIDs, tree, server);
-
-            notifications.forEach((row) => {
-                if (!notificationsMap.has(row.monitor_id)) {
-                    notificationsMap.set(row.monitor_id, {});
-                }
-                notificationsMap.get(row.monitor_id)[row.notification_id] = true;
-            });
-
-            tags.forEach((row) => {
-                if (!tagsMap.has(row.monitor_id)) {
-                    tagsMap.set(row.monitor_id, []);
-                }
-                tagsMap.get(row.monitor_id).push({
-                    tag_id: row.tag_id,
-                    monitor_id: row.monitor_id,
-                    value: row.value,
-                    name: row.name,
-                    color: row.color,
-                });
-            });
-
-            for (const { id, active, name } of monitorData) {
-                const isRunnable = tree.isRunnable(id);
-                maintenanceStatusMap.set(id, maintained.has(id));
-                childrenIDsMap.set(id, tree.descendantIDs(id));
-                activeStatusMap.set(id, active === 1 && isRunnable);
-                forceInactiveMap.set(id, !isRunnable);
-                pathsMap.set(id, [...tree.groupNames(id), name]);
-            }
-        }
-
-        return {
-            notifications: notificationsMap,
-            tags: tagsMap,
-            maintenanceStatus: maintenanceStatusMap,
-            childrenIDs: childrenIDsMap,
-            activeStatus: activeStatusMap,
-            forceInactive: forceInactiveMap,
-            paths: pathsMap,
-            inLoop,
-        };
-    }
-
-    /**
      * Gets Parent of the monitor, or null if the monitor is in a parent loop
      * @param {number} monitorID ID of monitor to get
      * @returns {Promise<LooseObject<any>>} Parent
@@ -805,24 +507,6 @@ class Monitor extends SQLiteModel {
         `,
             [monitorID, monitorID]
         );
-    }
-
-    /**
-     * Gets recursive all child ids
-     * @param {number} monitorID ID of the monitor to get
-     * @returns {Promise<Array>} IDs of all children
-     */
-    static async getAllChildrenIDs(monitorID, store): Promise<Array<number>> {
-        return (await readMonitorTree(store)).descendantIDs(monitorID);
-    }
-
-    /**
-     * Unlinks all children of the group monitor
-     * @param {number} groupID ID of group to remove children of
-     * @returns {Promise<void>}
-     */
-    static async unlinkAllChildren(store, groupID) {
-        return await store.exec("UPDATE `monitor` SET parent = ? WHERE parent = ? ", [null, groupID]);
     }
 
     /**

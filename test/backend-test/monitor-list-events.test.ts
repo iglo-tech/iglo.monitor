@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { accounts, createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
-import Monitor from "@/server/model/monitor";
+import * as Effect from "effect/Effect";
+import { MonitorRepository } from "@/server/repositories/monitors";
 
 const { admin, other } = accounts;
 const socket = { userID: admin.id };
@@ -23,12 +24,17 @@ test.each(["monitorList", "updateMonitorIntoList"])(
         const { server } = handlers;
         const client = await handlers.connect();
         expect(await client.loginAs(admin)).toEqual({ ok: true });
-        const preload: typeof Monitor.preparePreloadData = Monitor.preparePreloadData.bind(Monitor);
+        const repository = await handlers.repositories.runPromise(MonitorRepository);
+        const { relations } = repository;
         // The rows have been read by then.
-        const reading = spyOn(Monitor, "preparePreloadData").mockImplementationOnce(async (...args) => {
-            await server.sendDeletedMonitor(admin.id, 2);
-            return preload(...args);
-        });
+        const reading = spyOn(repository, "relations").mockImplementationOnce((monitorIDs) =>
+            Effect.andThen(
+                Effect.promise(async () => {
+                    await server.sendDeletedMonitor(admin.id, 2);
+                }),
+                relations(monitorIDs)
+            )
+        );
         client.received.length = 0;
         await (event === "monitorList"
             ? server.sendMonitorList(socket)
@@ -49,13 +55,18 @@ test.each(["monitorList", "updateMonitorIntoList"])(
 
 test("a delete that was refused, or of another account, takes no monitor out of a list that is read", async () => {
     const { server } = handlers;
-    const preload: typeof Monitor.preparePreloadData = Monitor.preparePreloadData.bind(Monitor);
-    const reading = spyOn(Monitor, "preparePreloadData").mockImplementationOnce(async (...args) => {
-        await server.sendDeletedMonitor(other.id, 1);
-        await server.sendDeleteMonitorFromList({ userID: other.id }, 2);
-        await server.sendDeleteMonitorFromList(socket, 2);
-        return preload(...args);
-    });
+    const repository = await handlers.repositories.runPromise(MonitorRepository);
+    const { relations } = repository;
+    const reading = spyOn(repository, "relations").mockImplementationOnce((monitorIDs) =>
+        Effect.andThen(
+            Effect.promise(async () => {
+                await server.sendDeletedMonitor(other.id, 1);
+                await server.sendDeleteMonitorFromList({ userID: other.id }, 2);
+                await server.sendDeleteMonitorFromList(socket, 2);
+            }),
+            relations(monitorIDs)
+        )
+    );
     const list = await server.sendMonitorList(socket);
     reading.mockRestore();
     expect(Object.keys(list)).toEqual(["1", "2"]);

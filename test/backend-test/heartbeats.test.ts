@@ -186,6 +186,23 @@ describe("a recorded beat", () => {
         }
     );
 
+    test.each(["heartbeat", "stat_daily", "stat_hourly", "stat_minutely"])(
+        "a first beat that cannot be written to %s leaves nothing behind",
+        async (table) => {
+            await store.exec(
+                `CREATE TRIGGER refuse BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'refused'); END`
+            );
+            expect(Exit.isFailure(await runtime.runPromiseExit(record(1, { status: DOWN })))).toBe(true);
+            for (const name of ["heartbeat", "stat_daily", "stat_hourly", "stat_minutely"]) {
+                expect(await countOf(name)).toBe(0);
+            }
+
+            await store.exec("DROP TRIGGER refuse");
+            await run(record(1));
+            expect(await run(uptimeToday(1))).toBe(1);
+        }
+    );
+
     test("continues the stored statistics after a restart and after a reset", async () => {
         await run(record(1));
         const restarted = ManagedRuntime.make(heartbeatLayer(store));
