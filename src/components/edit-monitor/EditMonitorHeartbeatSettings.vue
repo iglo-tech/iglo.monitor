@@ -17,7 +17,7 @@
             @blur="onIntervalBlur"
         />
         <div class="form-text">
-            {{ monitor.humanReadableInterval }}
+            {{ humanReadableInterval }}
         </div>
         <div v-if="monitor.interval < 20" class="form-text">
             {{ $t("minimumIntervalWarning") }}
@@ -117,6 +117,7 @@
 
 <script>
 import { MAX_INTERVAL_SECOND, MAX_MONITOR_RETRIES, MIN_INTERVAL_SECOND } from "@/constants";
+import { formatDuration } from "@/util-frontend";
 
 export default {
     name: "EditMonitorHeartbeatSettings",
@@ -135,6 +136,10 @@ export default {
     emits: ["finish-update-interval"],
 
     computed: {
+        humanReadableInterval() {
+            return formatDuration(this.monitor.interval);
+        },
+
         minInterval() {
             return MIN_INTERVAL_SECOND;
         },

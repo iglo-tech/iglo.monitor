@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import * as Effect from "effect/Effect";
-import { monitorBooleanColumns, monitorPropertyColumns } from "@/db/schema/column-metadata";
+import * as Schema from "effect/Schema";
 import { belongsToOtherAccount } from "@/server/account-ownership";
 import type { OwnedTable } from "@/server/account-ownership";
 import { isHttpUrl } from "@/server/http-client";
@@ -15,9 +15,13 @@ import type { MonitorTagNotFound, TagInput } from "@/server/repositories/tags";
 import type { RepositoryRuntime } from "@/server/app-runtime";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { checkLogin } from "@/server/socket-auth";
+import { legacyRequest, onRequest } from "@/server/socket-session";
 import { applyEdit, describeEdited, findChange } from "@/server/monitor-edit";
+import { decodeMonitorEdit, decodeNewMonitor, SentMonitor } from "@/server/monitor-fields";
+import type { MonitorEdit, MonitorFields, NewMonitor } from "@/server/monitor-fields";
 import { checkJsonSettings } from "@/server/monitor-json-settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import { logModule } from "@/server/services/logging";
 import type { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
 import type { SqliteError } from "@/server/services/sqlite";
 import type { Settings } from "@/server/settings";
@@ -34,65 +38,19 @@ type MonitorError = Error & { msgi18n?: boolean; meta?: unknown };
 
 type MonitorAck = (result: Record<string, unknown>) => void;
 
-type MonitorPayload = Record<string, unknown> & {
-    type: string;
-    parent?: number | null;
-    accepted_statuscodes?: Array<unknown>;
-    notificationIDList?: Record<string, unknown>;
-};
+/** What a monitor uses. `newProxyId` is a proxy that it did not use before. */
+interface References {
+    docker_host?: unknown;
+    remote_browser?: unknown;
+    parent?: unknown;
+    newProxyId?: unknown;
+    notificationIDList?: SelectedNotifications;
+}
+
+type SelectedNotifications = MonitorFields["notificationIDList"];
 
 /** The store or a transaction. */
 type Reader = Pick<SQLiteStore, "getCell">;
-
-/** Every name of the columns: the store accepts a column name and its name in camel case. */
-function namesOf(columns: Set<string>): Array<string> {
-    const pairs = Object.entries<string>(monitorPropertyColumns).filter(([, column]) => columns.has(column));
-    return [...new Set([...columns, ...pairs.flat()])];
-}
-
-/** Fields that must have a value and that no other check refuses. Left out, they keep the default or stored value. */
-const REQUIRED_FIELDS = namesOf(
-    new Set([
-        "method",
-        "mqtt_check_type",
-        "name",
-        "packet_size",
-        "ping_count",
-        "ping_per_request_timeout",
-        "screenshot_delay",
-        "ws_subprotocol",
-    ])
-);
-
-function validateRequiredFields(monitor: MonitorPayload, required: Array<string>): void {
-    const missing = required.find((field) => monitor[field] === null);
-    if (missing !== undefined) {
-        throw new Error(`${missing} must not be null`);
-    }
-    // Status codes have one name for clients. An edit would leave out this one without a word.
-    if (monitor.accepted_statuscodes === undefined && monitor.accepted_statuscodes_json !== undefined) {
-        throw new Error("accepted_statuscodes_json is not accepted, send a list as accepted_statuscodes");
-    }
-}
-
-/** Without a type, a monitor cannot be checked, and a group would lose its monitors. */
-function validateType(type: unknown): void {
-    if (typeof type !== "string" || type.trim() === "") {
-        throw new Error("type must not be empty");
-    }
-}
-
-const ON_OFF_FIELDS = namesOf(monitorBooleanColumns);
-
-/** Values of an on/off field. Any other, such as the text "false", would be stored as on. */
-const ON_OFF_VALUES = new Set<unknown>([true, false, 1, 0, null, undefined]);
-
-function validateOnOffFields(monitor: MonitorPayload, fields: Array<string>): void {
-    const invalid = fields.find((field) => !ON_OFF_VALUES.has(monitor[field]));
-    if (invalid !== undefined) {
-        throw new Error(`${invalid} must be true or false`);
-    }
-}
 
 const HTTP_URL_MONITOR_TYPES = new Set(["http", "keyword", "json-query"]);
 
@@ -101,7 +59,7 @@ function hasHttpUrl(value: unknown): boolean {
     return url !== null && isHttpUrl(url);
 }
 
-function validateMonitorUrl(monitor: MonitorPayload): void {
+function validateMonitorUrl(monitor: { type: string; url?: unknown; rabbitmqNodes?: unknown }): void {
     if (HTTP_URL_MONITOR_TYPES.has(monitor.type) && !hasHttpUrl(monitor.url)) {
         throw new Error("Monitor URL must use HTTP or HTTPS");
     }
@@ -124,12 +82,7 @@ async function canUse(store: Reader, table: OwnedTable, id: unknown, userID: num
 }
 
 /** Refuses a monitor that would use something missing or of another account. An edited monitor has an ID. */
-async function checkReferences(
-    store: Reader,
-    monitor: MonitorPayload,
-    userID: number | null,
-    monitorID: number | null
-) {
+async function checkReferences(store: Reader, monitor: References, userID: number, monitorID: number | null) {
     const { docker_host: dockerHost, parent, remote_browser: remoteBrowser, newProxyId } = monitor;
     if (dockerHost !== null && dockerHost !== undefined && !(await canUse(store, "docker_host", dockerHost, userID))) {
         throw new Error("docker host not found");
@@ -185,7 +138,7 @@ async function hasDeadLink(store: Reader, monitorID: number | null, notification
     return link !== null;
 }
 
-function getSelectedNotificationIDs(notificationIDList: Record<string, unknown> | undefined) {
+function getSelectedNotificationIDs(notificationIDList: SelectedNotifications) {
     return new Set(
         Object.entries(notificationIDList || {})
             .filter(([, selected]) => selected)
@@ -210,7 +163,7 @@ async function checkMonitorOwner(store: SQLiteStore, monitorID: number, userID: 
 async function updateMonitorNotification(
     store: StoreTransaction,
     monitorID: number,
-    notificationIDList: Record<string, unknown> | undefined
+    notificationIDList: SelectedNotifications
 ) {
     const selectedNotificationIDs = getSelectedNotificationIDs(notificationIDList);
     const existingRelations = await store.getAll(
@@ -252,174 +205,112 @@ export function monitorSocketHandler(
         }
     }
 
-    // Add a new monitor
-    socket.on("add", async (monitor: MonitorPayload, callback: MonitorAck) => {
-        const { userID } = socket;
-        try {
-            checkLogin(socket);
-            validateMonitorUrl(monitor);
-            validateType(monitor.type);
-            await checkReferences(store, { ...monitor, newProxyId: monitor.proxyId }, userID, null);
-            await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
-            let model = store.createModel("monitor") as StoredModel<Monitor>;
+    async function addMonitor(userID: number, monitor: NewMonitor) {
+        const references = { ...monitor, newProxyId: monitor.proxyId };
+        validateMonitorUrl(monitor);
+        await checkReferences(store, references, userID, null);
+        await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
 
-            let notificationIDList = monitor.notificationIDList;
-            delete monitor.notificationIDList;
+        const model = store.createModel("monitor") as StoredModel<Monitor>;
+        applyEdit(model, { conditions: [], ...monitor });
+        if (monitor.active !== undefined) {
+            model.active = monitor.active;
+        }
+        model.user_id = userID;
+        checkJsonSettings(model.export(), monitor, null);
+        model.validate();
 
-            // An edit ignores "active" and "created_date".
-            validateRequiredFields(monitor, [...REQUIRED_FIELDS, "active", "created_date"]);
-            validateOnOffFields(monitor, [...ON_OFF_FIELDS, "active"]);
-            if (monitor.accepted_statuscodes !== undefined) {
-                monitor.accepted_statuscodes_json = JSON.stringify(monitor.accepted_statuscodes);
-                delete monitor.accepted_statuscodes;
+        await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
+            // Again, because something may be gone since the first check.
+            await checkReferences(transaction, references, userID, null);
+            await clearUnusedIgnoreTls(transaction, model);
+            await transaction.saveModel(model);
+            await updateMonitorNotification(transaction, model.id, monitor.notificationIDList);
+        });
+        await server.sendUpdateMonitorIntoList({ userID }, model.id);
+        if (monitor.active ?? true) {
+            await monitors.start(userID, model.id);
+        }
+        return Number(model.id);
+    }
+
+    async function editMonitor(userID: number, monitorID: number, monitor: MonitorEdit) {
+        // An edit can unlink them, so they are read before it.
+        const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
+
+        await monitors.change(userID, monitorID, async ({ restart }) => {
+            const model = (await store.findOne("monitor", " id = ? ", [monitorID])) as StoredModel<Monitor> | null;
+            if (model === null || model.user_id !== userID) {
+                throw new Error("You do not own this monitor.");
             }
 
-            // A new monitor gets its own ID. Saving it with an ID would overwrite that monitor.
-            delete monitor.id;
-
-            monitor.kafkaProducerBrokers = JSON.stringify(monitor.kafkaProducerBrokers);
-            monitor.kafkaProducerSaslOptions = JSON.stringify(monitor.kafkaProducerSaslOptions);
-
-            monitor.conditions = JSON.stringify(monitor.conditions ?? []);
-
-            monitor.rabbitmqNodes = JSON.stringify(monitor.rabbitmqNodes);
-
-            /*
-             * List of frontend-only properties that should not be saved to the database.
-             * Should clean up before saving to the database.
-             */
-            const frontendOnlyProperties = [
-                "humanReadableInterval",
-                "globalpingdnsresolvetypeoptions",
-                "resendInterval",
-                "responsecheck",
-            ];
-            for (const prop of frontendOnlyProperties) {
-                if (prop in monitor) {
-                    delete monitor[prop];
-                }
-            }
-
-            model.import(monitor);
-            // Map camelCase frontend property to snake_case database column
-            if (monitor.retryOnlyOnStatusCodeFailure !== undefined) {
-                model.retry_only_on_status_code_failure = monitor.retryOnlyOnStatusCodeFailure;
-            }
-            model.user_id = userID;
-
-            checkJsonSettings(model.export(), monitor, null);
+            const previous = model.export();
+            const columns = applyEdit(model, monitor);
+            const { parent, notificationIDList } = monitor;
+            const edited = { ...describeEdited(model, monitor, previous), parent, notificationIDList };
+            validateMonitorUrl(edited);
+            await checkReferences(store, edited, userID, monitorID);
+            await resolveCoreHttpProxy(store, edited.type, edited.proxyId, userID, edited.ignoreTls);
+            checkJsonSettings(model.export(), monitor, previous);
             model.validate();
 
-            await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
+            await saveMonitor(store, model.id, parent, async (transaction) => {
                 // Again, because something may be gone since the first check.
-                await checkReferences(
-                    transaction,
-                    { ...monitor, notificationIDList, newProxyId: monitor.proxyId },
-                    userID,
-                    null
-                );
+                await checkReferences(transaction, edited, userID, monitorID);
                 await clearUnusedIgnoreTls(transaction, model);
-                await transaction.saveModel(model);
-                await updateMonitorNotification(transaction, model.id, notificationIDList);
+                const change = transaction.createModel("monitor");
+                change.import({ id: monitorID, ...findChange(model.export(), previous, columns) });
+                await transaction.saveModel(change);
+                // Only a group has monitors below it.
+                if (previous.type === "group" && edited.type !== "group") {
+                    await Monitor.unlinkAllChildren(transaction, monitorID);
+                }
+                if (notificationIDList !== undefined) {
+                    await updateMonitorNotification(transaction, model.id, notificationIDList);
+                }
             });
 
-            await server.sendUpdateMonitorIntoList({ userID }, model.id);
-
-            if (monitor.active ?? true) {
-                await monitors.start(userID, model.id);
+            if (model.active) {
+                await restart();
             }
+            await server.sendUpdateMonitorIntoList({ userID }, model.id);
+        });
+        await refreshMonitors(userID, descendantIDs);
+    }
 
-            log.info("monitor", `Added Monitor: ${model.id} User ID: ${userID}`);
+    onRequest(
+        runtime,
+        socket,
+        { event: "add", args: Schema.Tuple([SentMonitor]), invalid: "The form must be an object" },
+        Effect.fnUntraced(
+            function* (userID, [sent]) {
+                const monitor = yield* decodeNewMonitor(sent);
+                const monitorID = yield* legacyRequest(() => addMonitor(userID, monitor));
+                yield* Effect.logInfo(`Added Monitor: ${monitorID} User ID: ${userID}`);
+                return { msg: "successAdded", msgi18n: true, monitorID };
+            },
+            (added, userID) =>
+                Effect.tapError(added, () => Effect.logError(`Error adding Monitor. User ID: ${userID}`)),
+            Effect.annotateLogs(logModule("monitor"))
+        )
+    );
 
-            callback({
-                ok: true,
-                msg: "successAdded",
-                msgi18n: true,
-                monitorID: model.id,
-            });
-        } catch (e) {
-            log.error("monitor", `Error adding Monitor: ${monitor.id} User ID: ${userID}`);
-
-            callback({
-                ok: false,
-                msg: (e as MonitorError).message,
-            });
-        }
-    });
-
-    // Edit a monitor
-    socket.on("editMonitor", async (monitor: MonitorPayload, callback: MonitorAck) => {
-        try {
-            checkLogin(socket);
-            const { userID } = socket;
-            const monitorID = readMonitorID(monitor?.id);
-
-            // An edit can unlink them, so they are read before it.
-            const descendantIDs = await Monitor.getAllChildrenIDs(monitorID, store);
-
-            await monitors.change(userID, monitorID, async ({ restart }) => {
-                const model = (await store.findOne("monitor", " id = ? ", [monitorID])) as StoredModel<Monitor> | null;
-
-                if (model === null || model.user_id !== userID) {
-                    throw new Error("You do not own this monitor.");
-                }
-                if (monitor.type !== undefined) {
-                    validateType(monitor.type);
-                }
-                validateRequiredFields(monitor, REQUIRED_FIELDS);
-                validateOnOffFields(monitor, ON_OFF_FIELDS);
-
-                const previous = model.export();
-                const columns = applyEdit(model, monitor);
-                const { parent, notificationIDList } = monitor;
-                const edited = { ...describeEdited(model, monitor, previous), parent, notificationIDList };
-                validateMonitorUrl(edited);
-                await checkReferences(store, edited, userID, monitorID);
-                await resolveCoreHttpProxy(store, edited.type, edited.proxyId, userID, edited.ignoreTls);
-
-                // Remove children if monitor type has changed (from group to non-group)
-                const removeGroupChildren = previous.type === "group" && edited.type !== "group";
-
-                checkJsonSettings(model.export(), monitor, previous);
-                model.validate();
-
-                await saveMonitor(store, model.id, parent, async (transaction) => {
-                    // Again, because something may be gone since the first check.
-                    await checkReferences(transaction, edited, userID, monitorID);
-                    await clearUnusedIgnoreTls(transaction, model);
-                    const change = transaction.createModel("monitor");
-                    change.import({ id: monitorID, ...findChange(model.export(), previous, columns) });
-                    await transaction.saveModel(change);
-                    if (removeGroupChildren) {
-                        await Monitor.unlinkAllChildren(transaction, monitorID);
-                    }
-                    if (monitor.notificationIDList !== undefined) {
-                        await updateMonitorNotification(transaction, model.id, monitor.notificationIDList);
-                    }
-                });
-
-                if (model.active) {
-                    await restart();
-                }
-
-                await server.sendUpdateMonitorIntoList({ userID }, model.id);
-            });
-            await refreshMonitors(userID, descendantIDs);
-
-            callback({
-                ok: true,
-                msg: "Saved.",
-                msgi18n: true,
-                monitorID,
-            });
-        } catch (e) {
-            log.error("monitor", e);
-            callback({
-                ok: false,
-                msg: (e as MonitorError).message,
-            });
-        }
-    });
+    onRequest(
+        runtime,
+        socket,
+        { event: "editMonitor", args: Schema.Tuple([SentMonitor]), invalid: "Invalid monitor ID." },
+        Effect.fnUntraced(
+            function* (userID, [sent]) {
+                const monitorID = yield* legacyRequest(() => readMonitorID(sent.id));
+                const edit = yield* decodeMonitorEdit(sent);
+                yield* legacyRequest(() => editMonitor(userID, monitorID, edit));
+                return { msg: "Saved.", msgi18n: true, monitorID };
+            },
+            // A refused field has no cause. Its name comes from the client and does not belong in the log.
+            Effect.tapError(({ cause }) => (cause === undefined ? Effect.void : Effect.logError(cause))),
+            Effect.annotateLogs(logModule("monitor"))
+        )
+    );
 
     socket.on("getMonitorList", async (callback: MonitorAck) => {
         try {
