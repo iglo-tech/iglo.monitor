@@ -160,11 +160,12 @@ test("a monitor that is stopped while its check begins does not ask its target",
 });
 
 /** Runs a check that is stopped as soon as its result is stored. */
-async function checkStoppedAfterStoring() {
+async function checkStoppedAfterStoring(changed: Parameters<typeof check>[0] = {}) {
     // The first transaction of a check stores its result.
     const saving = spyOn(handlers.store, "transact");
     restore.push(saving);
     await check({
+        ...changed,
         isStopped: () =>
             saving.mock.results.length > 0 && Bun.peek.status(saving.mock.results[0].value) === "fulfilled",
     });
@@ -175,6 +176,14 @@ test("a stop right after a new status is stored does not drop its alert", async 
     await checkStoppedAfterStoring();
     expect(await beats()).toEqual([DOWN]);
     expect(sent).toEqual([expect.stringContaining("[child] [🔴 Down]")]);
+});
+
+test("the pages hear about a result whose monitor is stopped right after it is stored", async () => {
+    const events: Array<ReadonlyArray<unknown>> = [];
+    await checkStoppedAfterStoring({
+        io: { to: (userID) => ({ emit: (...event) => events.push([userID, ...event]) }) },
+    });
+    expect(events).toContainEqual([1, "heartbeat", expect.objectContaining({ monitorID: child, status: DOWN })]);
 });
 
 test("a stop right after storing leaves out a repeated alert, which stays due", async () => {

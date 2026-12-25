@@ -2,7 +2,8 @@ test/integration-test/contracts
 test/integration-test/source-server
 src/server/repositories
 src/server/services
-src/server/maintenance/pattern.ts
+src/server/maintenance
+src/server/socket-handlers/maintenance-socket-handler.ts
 src/server/app-lifecycle.ts
 src/server/web-push-delivery.ts
 src/server/app-runtime.ts

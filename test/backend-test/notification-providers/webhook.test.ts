@@ -2,6 +2,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { DOWN } from "@/constants";
 import { sendNotification } from "@/server/notification-provider-registry";
 import { testRegistry } from "@/../test/notification-registry";
+import type { HeartbeatDetails } from "@/server/notifications/message";
 
 const registry = testRegistry();
 const requests: Array<{ method: string; path: string; headers: Record<string, string>; body: string }> = [];
@@ -19,7 +20,7 @@ const server = Bun.serve({
     },
 });
 const monitor = { id: 1, name: "Żółw" };
-const heartbeat = { status: DOWN, msg: "timeout" };
+const heartbeat: HeartbeatDetails = { status: DOWN, msg: "timeout" };
 const body =
     '{"heartbeat":{"status":0,"msg":"timeout"},"monitor":{"id":1,"name":"Żółw"},"msg":"[Żółw] [🔴 Down] timeout"}';
 

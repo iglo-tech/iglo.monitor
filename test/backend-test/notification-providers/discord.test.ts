@@ -2,6 +2,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { DOWN } from "@/constants";
 import { sendNotification } from "@/server/notification-provider-registry";
 import { testRegistry } from "@/../test/notification-registry";
+import type { HeartbeatDetails } from "@/server/notifications/message";
 
 const registry = testRegistry();
 let requests: Array<{ method: string; path: string; query: Array<[string, string]> }> = [];
@@ -26,7 +27,7 @@ beforeEach(() => {
 afterAll(() => server.stop(true));
 
 const monitor = { id: 1, name: "Shop", type: "http", url: "https://shop.test/" };
-const heartbeat = {
+const heartbeat: HeartbeatDetails = {
     status: DOWN,
     msg: "broken",
     time: "2026-02-03 04:05:06.007",

@@ -1,30 +1,20 @@
 import { afterEach, describe, expect, jest, setSystemTime, spyOn, test } from "bun:test";
 import dayjs from "dayjs";
+import * as Effect from "effect/Effect";
 import utc from "dayjs/plugin/utc";
 import timezone from "@/modules/dayjs/plugin/timezone";
-import { rescheduleMaintenances } from "@/server/maintenance-schedule";
+import { detachedHost } from "@/../test/maintenances";
 import { Maintenance } from "@/server/maintenance/maintenance";
-import { makeRepositories } from "@/../test/repositories";
-import { SQLiteStore } from "@/server/sqlite-store";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
-// These tests look at the windows, and not at the stored rows.
-const runtime = Object.assign(makeRepositories(new SQLiteStore({ modelMapping: {} })), { runPromise: async () => {} });
-
 let zone = "UTC";
-const maintenanceList: Record<number, ReturnType<typeof create>> = {};
-const server = {
-    maintenanceList,
-    maintenanceOperations: new Map<number, Promise<void>>(),
-    getTimezone: async () => zone,
-    sendMaintenanceListByUserID: async () => ({}),
-};
+const host = { ...detachedHost(), serverTimezone: Effect.sync(() => zone) };
+let maintenance: ReturnType<typeof create> | undefined;
 
 afterEach(() => {
-    maintenanceList[1]?.stop();
-    delete maintenanceList[1];
+    maintenance?.stop();
     jest.useRealTimers();
 });
 
@@ -43,30 +33,29 @@ const create = (values: Schedule) =>
         ...values,
     });
 
-async function start(values: Schedule) {
-    const maintenance = create(values);
+function start(values: Schedule) {
+    maintenance = create(values);
     maintenance.generateCron();
-    await maintenance.run(runtime, server, true, true);
-    maintenanceList[1] = maintenance;
+    maintenance.start(host, zone);
 }
 
-const ways: Array<[string, (now: string, values: Schedule) => Promise<void>]> = [
+const ways: Array<[string, (now: string, values: Schedule) => void]> = [
     [
         "a new timezone",
-        async (now, values) => {
+        (now, values) => {
             zone = "Asia/Tokyo";
             jest.useFakeTimers({ now: new Date(now) });
-            await start(values);
+            start(values);
             zone = "Europe/London";
-            await rescheduleMaintenances(runtime, server);
+            maintenance?.start(host, zone);
         },
     ],
     [
         "a start of the server",
-        async (now, values) => {
+        (now, values) => {
             zone = "Europe/London";
             jest.useFakeTimers({ now: new Date(now) });
-            await start(values);
+            start(values);
         },
     ],
 ];
@@ -76,7 +65,7 @@ async function isOpenAt(time: string) {
     for (let turn = 0; turn < 100; turn++) {
         await Promise.resolve();
     }
-    return await maintenanceList[1].isUnderMaintenance(server);
+    return maintenance?.isUnderMaintenance(zone);
 }
 
 const hours = (count: number) => count * 3600;
@@ -99,7 +88,7 @@ const clockChanges: Array<[string, string, number, Schedule]> = [
 
 describe.each(ways)("a window that is open at %s", (_, open) => {
     test("lasts until the last of the overlapping windows ends", async () => {
-        await open("2026-12-24T10:30:00Z", { strategy: "cron", cron: "0 9,10 * * *", duration: hours(2) });
+        open("2026-12-24T10:30:00Z", { strategy: "cron", cron: "0 9,10 * * *", duration: hours(2) });
         expect(await isOpenAt("2026-12-24T10:30:00Z")).toBe(true);
         expect(await isOpenAt("2026-12-24T11:59:59.999Z")).toBe(true);
         expect(await isOpenAt("2026-12-24T12:00:00Z")).toBe(false);
@@ -109,7 +98,7 @@ describe.each(ways)("a window that is open at %s", (_, open) => {
         ["cron", daily],
         ["recurring-weekday", weekday],
     ])("keeps its end in the last second (%s)", async (_strategy, values) => {
-        await open("2026-12-24T10:59:59.500Z", values);
+        open("2026-12-24T10:59:59.500Z", values);
         expect(await isOpenAt("2026-12-24T10:59:59.999Z")).toBe(true);
         expect(await isOpenAt("2026-12-24T11:00:00Z")).toBe(false);
     });
@@ -118,7 +107,7 @@ describe.each(ways)("a window that is open at %s", (_, open) => {
         ["cron", daily],
         ["recurring-weekday", weekday],
     ])("is over at its end (%s)", async (_strategy, values) => {
-        await open("2026-12-24T11:00:00Z", values);
+        open("2026-12-24T11:00:00Z", values);
         expect(await isOpenAt("2026-12-24T11:00:00Z")).toBe(false);
     });
 
@@ -127,15 +116,15 @@ describe.each(ways)("a window that is open at %s", (_, open) => {
         ["recurring-weekday", weekday],
     ])("does not start again if it ends during the checks (%s)", async (_strategy, values) => {
         const { getDateRange } = Maintenance.prototype;
-        using _slow = spyOn(Maintenance.prototype, "getDateRange").mockImplementation(async function (
+        using _slow = spyOn(Maintenance.prototype, "getDateRange").mockImplementation(function slow(
             this: Maintenance,
-            host
+            serverTimezone
         ) {
             setSystemTime(new Date("2026-12-24T11:00:00Z"));
-            const range: Awaited<ReturnType<typeof getDateRange>> = await getDateRange.call(this, host);
+            const range: ReturnType<typeof getDateRange> = getDateRange.call(this, serverTimezone);
             return range;
         });
-        await open("2026-12-24T10:59:59.500Z", values);
+        open("2026-12-24T10:59:59.500Z", values);
         expect(await isOpenAt("2026-12-24T11:00:00Z")).toBe(false);
     });
 
@@ -143,7 +132,7 @@ describe.each(ways)("a window that is open at %s", (_, open) => {
         const opens = Date.parse(`${day}T00:00:00Z`) + hours(startHour) * 1000;
         const at = (minutes: number) => new Date(opens + minutes * 60_000).toISOString();
 
-        await open(at(-20 * 60), values);
+        open(at(-20 * 60), values);
         expect(await isOpenAt(at(-1))).toBe(false);
         expect(await isOpenAt(at(0))).toBe(true);
         expect(await isOpenAt(at(59))).toBe(true);
@@ -153,7 +142,7 @@ describe.each(ways)("a window that is open at %s", (_, open) => {
     test.each(clockChanges)(
         "keeps its end on the day of a clock change (%s, %s)",
         async (_strategy, day, startHour, values) => {
-            await open(`${day}T${String(startHour).padStart(2, "0")}:30:00Z`, values);
+            open(`${day}T${String(startHour).padStart(2, "0")}:30:00Z`, values);
             const ends = Date.parse(`${day}T00:00:00Z`) + hours(startHour + 1) * 1000;
             expect(await isOpenAt(new Date(ends - 1).toISOString())).toBe(true);
             expect(await isOpenAt(new Date(ends).toISOString())).toBe(false);
@@ -164,7 +153,7 @@ describe.each(ways)("a window that is open at %s", (_, open) => {
         ["cron", daily],
         ["recurring-weekday", weekday],
     ])("is open from its first moment (%s)", async (_strategy, values) => {
-        await open("2026-12-24T10:00:00Z", values);
+        open("2026-12-24T10:00:00Z", values);
         expect(await isOpenAt("2026-12-24T10:00:00Z")).toBe(true);
         expect(await isOpenAt("2026-12-24T11:00:00Z")).toBe(false);
         expect(await isOpenAt("2026-12-25T10:00:00Z")).toBe(true);
@@ -176,11 +165,10 @@ describe("a job that runs late", () => {
     const lateBy = async (values: Schedule, seconds: number) => {
         zone = "UTC";
         jest.useFakeTimers({ now: new Date("2026-12-24T09:00:00Z") });
-        await start(values);
-        const { job } = maintenanceList[1].modelMeta;
+        start(values);
         jest.setSystemTime(new Date(Date.parse("2026-12-24T10:00:00Z") + seconds * 1000));
-        await job?.trigger();
-        return maintenanceList[1].isUnderMaintenance(server);
+        await maintenance?.modelMeta.job?.trigger();
+        return maintenance?.isUnderMaintenance(zone);
     };
     const hourly = { strategy: "cron", cron: "0 10 * * *", duration: 3600 } as const;
     const thursday = {

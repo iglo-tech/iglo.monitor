@@ -91,6 +91,16 @@ export class MaintenanceRepository extends Context.Service<
             id: number,
             values: Pick<MaintenanceValues, "last_start_date" | "cron" | "timezone" | "duration">
         ): Effect.Effect<void, SqliteError>;
+        /**
+         * Stores the start of a window that a job opened. `previous` is the start that the job knew. If an edit has stored
+         * another one meanwhile, the newer one stays. `isCurrent` is asked in the transaction, because the database can be
+         * replaced while this waits for it.
+         */
+        saveOpening(
+            id: number,
+            starts: { readonly start: unknown; readonly previous: unknown },
+            isCurrent: () => boolean
+        ): Effect.Effect<void, SqliteError>;
         pause(id: number, userID: number | null): Effect.Effect<void, MaintenanceNotFound | SqliteError>;
         delete(id: number, userID: number | null): Effect.Effect<void, MaintenanceNotFound | SqliteError>;
         ownsMonitor(monitorID: number, userID: number | null): Effect.Effect<boolean, SqliteError>;
@@ -167,6 +177,25 @@ export class MaintenanceRepository extends Context.Service<
                 ),
                 saveStart: Effect.fn("MaintenanceRepository.saveStart")((id: number, values: MaintenanceValues) =>
                     Effect.asVoid(update(id, values))
+                ),
+                saveOpening: Effect.fn("MaintenanceRepository.saveOpening")(
+                    (
+                        id: number,
+                        { start, previous }: { readonly start: unknown; readonly previous: unknown },
+                        isCurrent: () => boolean
+                    ) =>
+                        sqlite.transaction(
+                            Effect.gen(function* () {
+                                const row = isCurrent() ? yield* maintenances.findFirst(sqlite, "id = ?", [id]) : null;
+                                if (row) {
+                                    const stored = row.last_start_date;
+                                    const isUnchanged = stored === (previous ?? null);
+                                    yield* update(id, {
+                                        last_start_date: isUnchanged ? start : newerStart(stored, start),
+                                    });
+                                }
+                            })
+                        )
                 ),
                 pause: Effect.fn("MaintenanceRepository.pause")((id: number, userID: number | null) =>
                     changeOwn("UPDATE maintenance SET active = 0", id, userID)
