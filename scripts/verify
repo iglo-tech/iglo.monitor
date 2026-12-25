@@ -98,7 +98,11 @@ timed() {
     shift
     step "$label"
     t0=$(now)
-    "$@"
+    # Its own pipe: a Bun program can leave its stdout non-blocking, and then the output of this script would break off.
+    {
+        "$@" 2>&1 || : > "$scratch/step-failed"
+    } | cat
+    [ ! -e "$scratch/step-failed" ]
     echo "verify: $label done in $(($(now) - t0))s"
 }
 
@@ -141,6 +145,12 @@ wait_jobs() {
     job_names=""
     if [ -n "$failed" ]; then
         echo ""
+        for name in $failed; do
+            # The failed tests of bun test and Playwright, or else the end of the log, are hard to find above.
+            tests=$(grep -E '^\(fail\)|^ +\[(specs|run-once setup)\] ' "$scratch/job-$name.log" | sort -u) ||
+                tests=$(tail -n 20 "$scratch/job-$name.log")
+            printf '%s\n' "$tests" | sed "s/^ */verify: $name: /"
+        done
         echo "verify: FAILED:$failed (after $(($(now) - started))s)" >&2
         exit 1
     fi
