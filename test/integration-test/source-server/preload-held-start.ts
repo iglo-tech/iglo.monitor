@@ -2,10 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { BackgroundJobs } from "@/server/jobs";
+import { MonitorRunner } from "@/server/services/monitor-runner";
 import { Settings } from "@/server/settings";
-import { SQLiteStore } from "@/server/sqlite-store";
 
-type Owner = BackgroundJobs | IgloMonitorServer | Settings | SQLiteStore;
+type Owner = BackgroundJobs | IgloMonitorServer | Settings;
 type Method = (this: Owner, ...args: Array<unknown>) => Promise<void>;
 
 const read: (prototype: Owner, name: string) => Method = Reflect.get;
@@ -37,12 +37,13 @@ const announceVersionCheck: Method = function announceVersionCheck(...args) {
 };
 Reflect.set(Settings.prototype, "get", announceVersionCheck);
 
-// The runner reads the whole monitor right before each start.
-const getAll = read(SQLiteStore.prototype, "getAll");
-const announceStart: Method = function announceStart(...args) {
-    if (/"retry_interval".* FROM monitor WHERE id = \?$/.test(String(args[0]))) {
-        console.log("A monitor starts");
-    }
-    return call(getAll, this, args);
-};
-Reflect.set(SQLiteStore.prototype, "getAll", announceStart);
+const makeRunner = MonitorRunner.of;
+const announceStart: typeof makeRunner = (runner) =>
+    makeRunner({
+        ...runner,
+        start: (monitor, options) => {
+            console.log("A monitor starts");
+            return runner.start(monitor, options);
+        },
+    });
+Reflect.set(MonitorRunner, "of", announceStart);

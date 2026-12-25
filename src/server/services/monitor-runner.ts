@@ -7,7 +7,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { MAX_INTERVAL_SECOND, MIN_INTERVAL_SECOND } from "@/constants";
 import { writeAlways } from "@/server/logger";
-import type { CheckRun } from "@/server/monitor-check";
+import type { CheckMemory, CheckRun } from "@/server/monitor-check";
 import { plainMonitor } from "@/server/monitor-config";
 import type { PlainMonitor } from "@/server/monitor-record";
 import { MonitorRepository } from "@/server/repositories/monitors";
@@ -35,6 +35,7 @@ export class LoadedMonitor {
     isStop?: boolean;
     /** A group above it is paused, so it waits without checking. */
     isAsleep = false;
+    readonly memory: CheckMemory = {};
 
     /** `settings` can be replaced while it runs. The next check uses them. */
     constructor(public settings: PlainMonitor) {
@@ -106,6 +107,7 @@ export class MonitorRunner extends Context.Service<
                         const run: CheckRun = {
                             previousBeat: undefined,
                             retries: 0,
+                            memory: monitor.memory,
                             isStopped: () => signal.aborted,
                             fallAsleep: () => {
                                 monitor.isAsleep = true;

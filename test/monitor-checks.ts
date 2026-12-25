@@ -113,6 +113,7 @@ export function checksOf(monitor: PlainMonitor, parts: Parts) {
     const run: CheckRun = {
         previousBeat: undefined,
         retries: 0,
+        memory: {},
         isStopped: parts.isStopped ?? (() => false),
         fallAsleep: () => {
             isAsleep = true;
@@ -176,14 +177,28 @@ export function makeRunner(parts: Parts) {
             Layer.provide(servicesOf(parts))
         )
     );
+    const start = (monitor: LoadedMonitor) =>
+        runtime.runPromise(
+            MonitorRunner.use((runner) => runner.start(monitor, { firstDelay: 0, isShuttingDown: () => false }))
+        );
+    const stop = (monitor: LoadedMonitor) => runtime.runPromise(MonitorRunner.use((runner) => runner.stop(monitor)));
     return {
         load: (id: number) => runtime.runPromise(MonitorRunner.use((runner) => runner.load(id))),
-        start: (monitor: LoadedMonitor) =>
-            runtime.runPromise(
-                MonitorRunner.use((runner) => runner.start(monitor, { firstDelay: 0, isShuttingDown: () => false }))
-            ),
-        stop: (monitor: LoadedMonitor) => runtime.runPromise(MonitorRunner.use((runner) => runner.stop(monitor))),
+        start,
+        stop,
+        /** Starts the monitor, and stops it after its first check. */
+        checkOnce: async (monitor: LoadedMonitor) => {
+            const { store } = legacyOf(parts);
+            const beats = () => store.getCell("SELECT COUNT(*) FROM heartbeat WHERE monitor_id = ?", [monitor.id]);
+            const before = await beats();
+            await start(monitor);
+            while ((await beats()) === before) {
+                await Bun.sleep(5);
+            }
+            await stop(monitor);
+        },
         dispose: () => runtime.dispose(),
+        [Symbol.asyncDispose]: () => runtime.dispose(),
     };
 }
 

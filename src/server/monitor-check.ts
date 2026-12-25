@@ -15,7 +15,7 @@ import { parseJsonSetting } from "@/server/json-setting";
 import { log } from "@/server/logger";
 import { legacyMonitor } from "@/server/legacy-monitor";
 import type { checkHttpMonitor } from "@/server/monitor-http";
-import type { CheckFindings, PlainBeat, PlainMonitor } from "@/server/monitor-record";
+import type { CheckFindings, PlainBeat, PlainMonitor, StoredValue } from "@/server/monitor-record";
 import { findSettingsError } from "@/server/monitor-json-settings";
 import type { CheckFailed, PreparedCheck } from "@/server/monitor-types/check";
 import { fromLegacy } from "@/server/monitor-types/from-legacy";
@@ -53,6 +53,7 @@ export interface CheckedMonitor extends Omit<HttpMonitor, "id"> {
     retryInterval: number;
     maxretries: number;
     subtype?: unknown;
+    mqttCheckType?: StoredValue;
     hostname: string;
     port?: number | null;
     grpcUrl?: unknown;
@@ -90,14 +91,19 @@ interface PreviousBeat {
     readonly time: unknown;
 }
 
+/** What the types have added to a loaded monitor. It outlives a suspension, but not a new load. */
+export interface CheckMemory {
+    /** The monitor as its type last read it. */
+    checked?: { readonly from: PlainMonitor; readonly monitor: CheckedMonitor };
+}
+
 /** The checks of a monitor from one start to its stop. */
 export interface CheckRun {
     previousBeat: PreviousBeat | undefined;
     retries: number;
     /** Nothing is stored or announced any more. */
     readonly isStopped: () => boolean;
-    /** The monitor as its type last read it, with the access token that it has got. */
-    checked?: { readonly from: PlainMonitor; readonly monitor: CheckedMonitor };
+    readonly memory: CheckMemory;
     /** A group above it is paused, so it waits without checking. */
     fallAsleep(): void;
     /** Whether it was asleep until now. */
@@ -143,15 +149,24 @@ const newBeat = (monitor: PlainMonitor) =>
         important: false,
     }));
 
-/** Goes on with the access token of the check before, also if the settings were replaced since. */
-function checkedMonitor(monitor: PlainMonitor, run: CheckRun) {
-    if (run.checked?.from !== monitor) {
-        const oauthAccessToken: unknown = run.checked?.monitor.oauthAccessToken;
+/** Goes on with what the check before has added, also if a proxy was replaced in the settings since. */
+function checkedMonitor(monitor: PlainMonitor, { memory }: CheckRun) {
+    if (memory.checked?.from !== monitor) {
         const checked = legacyMonitor(monitor);
-        Object.assign(checked, { oauthAccessToken });
-        run.checked = { from: monitor, monitor: checked };
+        if (memory.checked) {
+            const { mqttCheckType } = memory.checked.monitor;
+            const oauthAccessToken: unknown = memory.checked.monitor.oauthAccessToken;
+            Object.assign(checked, { oauthAccessToken, mqttCheckType });
+        }
+        memory.checked = { from: monitor, monitor: checked };
     }
-    return run.checked.monitor;
+    return memory.checked.monitor;
+}
+
+/** The monitor as an alert shows it. The MQTT type chooses how to check a message once it has got one (#113). */
+function alertedMonitor(monitor: PlainMonitor, { memory }: CheckRun): PlainMonitor {
+    const used = memory.checked?.monitor.mqttCheckType;
+    return used === undefined || used === monitor.mqtt_check_type ? monitor : { ...monitor, mqtt_check_type: used };
 }
 
 /** Counts a failed check. It stays pending while it has retries left. */
@@ -643,7 +658,7 @@ export const makeMonitorChecks = (contextOf: () => CheckContext) =>
                 const recorded = yield* results.store(
                     beats,
                     {
-                        monitor,
+                        monitor: alertedMonitor(monitor, run),
                         beat: model,
                         previous: run.previousBeat,
                         tolerance: monitor.type === "push" ? PUSH_RESEND_TOLERANCE_MS : RESEND_SCHEDULER_TOLERANCE_MS,
