@@ -30,6 +30,6 @@ export default defineProvider(
         if (!/^ok/i.test(answer.trim())) {
             return yield* failWith("EgoSMS did not confirm the message", answer);
         }
-        return answer;
+        return "Sent Successfully.";
     })
 );

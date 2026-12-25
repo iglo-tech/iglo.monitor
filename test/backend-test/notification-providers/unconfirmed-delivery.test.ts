@@ -8,6 +8,7 @@ import { stubCertificate } from "@/../test/integration-test/contracts/outbound-s
 import { runApprise } from "@/server/apprise-program";
 import httpClient, { setDefaults } from "@/server/http-client";
 import { NotificationProviderRegistry, sendNotification } from "@/server/notification-provider-registry";
+import { testRegistry } from "@/../test/notification-registry";
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "unconfirmed-delivery-"));
 const pids = path.join(directory, "pids");
@@ -222,7 +223,8 @@ test.each(["", "Unknown request", "<html>Maintenance</html>"])(
             url: "",
             request: null,
         });
-        expect(await failureOf(send({ type: "Cellsynt" }))).toContain("Cellsynt did not confirm the message");
+        const delivery = sendNotification(testRegistry(), { type: "Cellsynt" }, "Contract Testing");
+        expect(await failureOf(delivery)).toContain("Cellsynt did not confirm the message");
         expect(post).toHaveBeenCalledTimes(1);
     }
 );

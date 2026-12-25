@@ -6192,7 +6192,7 @@ exports[`the reply to a test message egosms 1`] = `
     "ok": false,
   },
   "delivered": {
-    "msg": "OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "no answer": {
@@ -6237,7 +6237,7 @@ exports[`the reply to a test message egosms/minimal 1`] = `
     "ok": false,
   },
   "delivered": {
-    "msg": "OK",
+    "msg": "Sent Successfully.",
     "ok": true,
   },
   "no answer": {
