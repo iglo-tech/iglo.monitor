@@ -61,6 +61,11 @@ export default {
         return {
             show: true,
             settings: {},
+            /**
+             * The settings as they were loaded, each as JSON, to find out what was changed since.
+             * @type {Record<string, string>}
+             */
+            loadedSettings: {},
             settingsLoaded: false,
         };
     },
@@ -165,7 +170,8 @@ export default {
                 }
 
                 if (this.settings.keepDataPeriodDays === undefined) {
-                    this.settings.keepDataPeriodDays = 180;
+                    // The cleanup of the server stores this value if there is none.
+                    this.settings.keepDataPeriodDays = 365;
                 }
 
                 if (this.settings.tlsExpiryNotifyDays === undefined) {
@@ -180,6 +186,9 @@ export default {
                     this.settings.trustProxy = false;
                 }
 
+                this.loadedSettings = Object.fromEntries(
+                    Object.entries(this.settings).map(([key, value]) => [key, JSON.stringify(value)])
+                );
                 this.settingsLoaded = true;
             });
         },
@@ -192,7 +201,7 @@ export default {
          */
 
         /**
-         * Save Settings
+         * Save the settings that were changed. Another tab can have changed the other ones in the meantime.
          * @param {saveSettingsCB} callback Callback for socket response
          * @param {string} currentPassword Only need for disableAuth to true
          * @returns {void}
@@ -200,7 +209,12 @@ export default {
         saveSettings(callback, currentPassword) {
             let valid = this.validateSettings();
             if (valid.success) {
-                this.$root.getSocket().emit("setSettings", this.settings, currentPassword, (res) => {
+                const changed = Object.fromEntries(
+                    Object.entries(this.settings).filter(
+                        ([key, value]) => JSON.stringify(value) !== this.loadedSettings[key]
+                    )
+                );
+                this.$root.getSocket().emit("setSettings", changed, currentPassword, (res) => {
                     this.$root.toastRes(res);
                     this.loadSettings();
 
