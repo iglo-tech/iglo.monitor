@@ -75,6 +75,17 @@ test("each field can be left out, and only its own column then keeps the old val
     expect(new Set(kept)).toEqual(new Set(differences(before, after)));
 });
 
+test("a monitor whose stored name is empty can be moved into a group and keeps that name", async () => {
+    const group = await add({ type: "group" });
+    for (const name of ["", "  "]) {
+        const id = await add({});
+        server.execute("UPDATE monitor SET name = ? WHERE id = ?", name, id);
+        const before = row(id);
+        expect(await edit(id, { parent: group })).toEqual(saved(id));
+        expect(row(id)).toEqual({ ...before, parent: group });
+    }
+});
+
 test("null clears a field or is refused by name, and changes nothing else", async () => {
     const fields: Fields = { ...everyField(1), parent: await add({ type: "group" }), manual_status: 1 };
     const id = await add(fields);

@@ -420,6 +420,9 @@ test("dragging a monitor into a group after filtering by status sends and change
     await filters.filter({ hasText: "Pending" }).click();
     await expect(list.getByText(groupName)).toBeVisible();
 
+    // The open menu covers the list.
+    await page.locator(":focus").blur();
+    await expect(filters).toHaveCount(0);
     await list.getByText("dragged").dragTo(list.getByText(groupName));
     await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
     expect(edits).toEqual([[{ id, parent: groupID }]]);
