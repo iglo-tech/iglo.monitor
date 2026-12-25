@@ -60,6 +60,10 @@ Importing `{ Effect } from "effect"` loads every module, which costs memory and 
 - **Effect calling Promise code:** wrap the old instance in a service with a `layerFrom...` constructor that turns
   rejections into a tagged error, as [`services/sqlite.ts`](../src/server/services/sqlite.ts) does. Expose only the
   methods you need. The rewrite of that module replaces the layer; its users do not change.
+- **Starting, pausing or deleting a monitor** goes through
+  [`MonitorLifecycle`](../src/server/services/monitor-lifecycle.ts), also from Promise code (`MonitorLifecycleClient`).
+  It makes the changes of one monitor wait for each other. Work that belongs into such a turn runs in `change`, and
+  restarts the monitor with the `restart` that it gets: `start` would wait for its own turn forever.
 - `AppRuntime` exposes only what Promise code calls. Provide the rest to the layers that need it.
 
 ## Errors
@@ -357,6 +361,7 @@ The handlers of unexpected errors use `makeRecordError`: it never fails and also
 | A provider                                      | `export default defineProvider(type, Settings, Effect.fnUntraced(function* ...))`     |
 | A request                                       | `OutgoingHttp`: it has the proxy, the timeout, the redirect rule and the interruption |
 | A failure with our own text                     | `yield* failWith(text, reply)`: only a text written in the code; an answer is `reply` |
+| Our own text with a number of the answer        | `yield* failWithNumber(before, value, after)`: both texts written in the code         |
 | A call of a library                             | `tryDelivery((signal) => ...)`                                                        |
 | The address of a monitor, a template, our links | `addressOf`, `renderTemplate` and `linkTo` in `message.ts`                            |
 

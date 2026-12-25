@@ -50,32 +50,31 @@ function newLogFile() {
 }
 
 function launchProcess(command: Array<string>, { env, hideLog = "", cwd = projectRoot, onOutput }: ProcessOptions) {
-    const child = Bun.spawn(command, {
+    // Both streams go into one pipe. Two pipes would be read in any order, and the tests compare the order of lines.
+    const child = Bun.spawn(["/bin/sh", "-c", 'exec "$@" 2>&1', "sh", ...command], {
         cwd,
         // Empty, not missing: Bun would read a missing variable from an .env file.
         env: { ...env, IGLO_MONITOR_HIDE_LOG: hideLog, FORCE_COLOR: undefined, NO_COLOR: undefined },
         stdout: "pipe",
-        stderr: "pipe",
+        stderr: "ignore",
     });
     const output = { text: "" };
     const logFile = newLogFile();
-    let stdout = "";
-    // Only whole lines: a chunk can end in the middle of one, and the other stream can come next.
-    const collect = async (stream: ReadableStream<Uint8Array>, onLines: (lines: string) => void) => {
+    const add = (lines: string) => {
+        output.text += lines;
+        if (logFile) {
+            fs.appendFileSync(logFile, lines);
+        }
+        onOutput?.(lines);
+        if (process.env.IGLO_TEST_SERVER_OUTPUT) {
+            process.stderr.write(lines);
+        }
+    };
+    // Only whole lines: a chunk can end in the middle of one.
+    const collect = async () => {
         const decoder = new TextDecoder();
-        const add = (lines: string) => {
-            output.text += lines;
-            onLines(lines);
-            if (logFile) {
-                fs.appendFileSync(logFile, lines);
-            }
-            onOutput?.(lines);
-            if (process.env.IGLO_TEST_SERVER_OUTPUT) {
-                process.stderr.write(lines);
-            }
-        };
         let rest = "";
-        for await (const chunk of stream) {
+        for await (const chunk of child.stdout) {
             rest += decoder.decode(chunk, { stream: true });
             const end = rest.lastIndexOf("\n") + 1;
             add(rest.slice(0, end));
@@ -83,12 +82,7 @@ function launchProcess(command: Array<string>, { env, hideLog = "", cwd = projec
         }
         add(rest);
     };
-    const streams = Promise.all([
-        collect(child.stdout, (lines) => {
-            stdout += lines;
-        }),
-        collect(child.stderr, () => {}),
-    ]);
+    const collected = collect();
 
     // `child.exitCode` stays null if a signal ended the server.
     let ended = false;
@@ -98,7 +92,7 @@ function launchProcess(command: Array<string>, { env, hideLog = "", cwd = projec
 
     async function exit() {
         const code = await child.exited;
-        await streams;
+        await collected;
         return code;
     }
 
@@ -110,8 +104,8 @@ function launchProcess(command: Array<string>, { env, hideLog = "", cwd = projec
             found = find();
         }
         if (!found && ended) {
-            // A process that the server started can keep the streams open.
-            await Promise.race([streams, Bun.sleep(1000)]);
+            // A process that the server started can keep the pipe open.
+            await Promise.race([collected, Bun.sleep(1000)]);
             found = find();
         }
         if (!found) {
@@ -131,7 +125,7 @@ function launchProcess(command: Array<string>, { env, hideLog = "", cwd = projec
         /** Waits until the server listens, and returns its port. */
         async listening(timeout?: number) {
             const [, listeningPort] = await waitUntil(
-                () => /Listening on: +https?:\/\/127\.0\.0\.1:(\d+)/.exec(stdout),
+                () => /Listening on: +https?:\/\/127\.0\.0\.1:(\d+)/.exec(output.text),
                 "its port",
                 timeout
             );

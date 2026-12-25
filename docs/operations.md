@@ -48,6 +48,10 @@ Install `cloudflared` on the host running iglo.monitor. Configure a tunnel that 
 
 HTTP, keyword, and JSON-query monitors require an HTTP or HTTPS URL. The shared HTTP client accepts only these schemes for both initial requests and redirects. These monitors follow redirects up to their configured limit, including redirects to internal HTTP or HTTPS addresses. An origin change drops configured credentials even when the destination is internal. Same-origin redirects use the usual request headers and method rules. A change of scheme, hostname, or port crosses origins.
 
+To send the HTTP requests of notifications through a proxy, set `notification_proxy` (or `NOTIFICATION_PROXY`) to its address, for example `http://proxy.example:3128`. It applies to every provider that uses HTTP except Apprise and Nostr. SMTP connects directly. An address that `NO_PROXY` lists bypasses this proxy too, except for Web push. Without `notification_proxy`, most providers use `HTTPS_PROXY` and `HTTP_PROXY`, but Web push connects directly.
+
+Encode special characters in the login of the proxy, such as `%40` for `@`. An error text leaves out the answer of a service if it contains the user name or the password of the proxy, so a common word as the login hides more answers. The status is always shown.
+
 On a cross-origin redirect, monitor and notification requests drop configured headers, including authentication and cookies. Outbound requests also drop TLS client credentials. Later redirects never restore those credentials or configured headers, even if they return to the original origin. Proxy authentication stays scoped to the configured proxy. A request fails if following a cross-origin redirect would resend its body, such as a POST redirected with HTTP 307 or 308. Configure the final URL directly if that endpoint requires the original credentials or body.
 
 ### Notification requests
@@ -57,7 +61,7 @@ The following applies to all notification providers that send over HTTP, not onl
 - A notification fails if a redirect turns its POST or PUT into a GET, because the follow-up request would omit the payload. This is the usual result of HTTP 301, 302, or 303, for example when a server redirects `http://` to `https://`. Enter the final URL in the notification settings. A same-origin 307 or 308 can still deliver the payload.
 - Google Apps Script is the exception. It processes the POST and then redirects from `https://script.google.com` to its result on `https://script.googleusercontent.com`. Google Sheets notifications and webhooks that point to Apps Script follow that redirect, without configured headers or the payload, and fail if the result is an error or another redirect. A redirect to a Google sign-in page means that access to the web app is not set to **Anyone**.
 - A server address in the form `name:port`, such as `localhost:8088/push`, is treated as `http://`. This includes `name:443`, so the request is sent unencrypted; enter `https://` for an encrypted connection. Any other address needs `http://` or `https://`.
-- An existing HTTP monitor with a `name:port` URL still runs, but add `http://` or `https://` before you save it again.
+- An HTTP monitor with a `name:port` URL is also checked over `http://`, even if the port is 443. Such a monitor can be edited and moved without a scheme, except in the browser form, which asks for `http://` or `https://`.
 
 ### Error messages
 
