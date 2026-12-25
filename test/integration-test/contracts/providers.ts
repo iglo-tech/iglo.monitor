@@ -1401,4 +1401,5 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     // Delivered: an empty list has no failure.
     ["gorush", { success: "ok", counts: 1, logs: [] }],
     ["PushByTechulus", { success: true, responses: [] }],
+    ["Splunk/minimal", { result: "failure", message: "Missing fields: message_type" }],
 ];
