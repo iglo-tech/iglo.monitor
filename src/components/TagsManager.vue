@@ -12,6 +12,9 @@
                 :constrained="true"
             />
         </div>
+        <p v-for="name in goneTags" :key="name" class="form-text text-warning px-1" role="status">
+            {{ $t("selectedEntryGone", [name]) }}
+        </p>
         <div class="p-1">
             <button
                 type="button"
@@ -176,6 +179,7 @@
 <script>
 import { createModalPreservingFocus } from "@/util/modal-focus";
 import VueMultiselect from "vue-multiselect";
+import { splitDeletedTags } from "@/util/deleted-tags";
 import { colorOptions } from "@/util-frontend";
 import Tag from "@/components/Tag.vue";
 import { useTheme } from "@/composables/useTheme";
@@ -222,6 +226,8 @@ export default {
             newTags: [],
             /** @type {Tag[]} */
             deleteTags: [],
+            /** @type {string[]} Names of the chosen tags that were deleted before the save */
+            goneTags: [],
             /**
              * @type {Array<object>} Holds tag objects staged for addition.
              * Each object: { name, color, value, isNewSystemTag, systemTagId, keyForList }
@@ -503,6 +509,29 @@ export default {
             }
         },
         /**
+         * Drops the chosen tags that were deleted meanwhile and names them in the form.
+         * @this {{ appStore: { getSocket: () => { emit: (event: string, reply: (res: { ok: boolean, tags: Array<Tag & { id: number }> }) => void) => void } }, newTags: Array<Tag>, existingTags: Array<Tag>, goneTags: Array<string> }}
+         * @returns {Promise<Array<string>>} Their names
+         */
+        async dropDeletedTags() {
+            this.goneTags = [];
+            if (this.newTags.every(({ id }) => id == null)) {
+                return [];
+            }
+            /** @type {{ ok: boolean, tags: Array<Tag & { id: number }> }} */
+            const res = await new Promise((resolve) => {
+                this.appStore.getSocket().emit("getTags", resolve);
+            });
+            // Without the list, the server still checks each tag.
+            if (res.ok) {
+                const { kept, goneNames } = splitDeletedTags(this.newTags, res.tags);
+                this.existingTags = res.tags;
+                this.newTags = kept;
+                this.goneTags = goneNames;
+            }
+            return this.goneTags;
+        },
+        /**
          * Submit the form data. A change is dropped once it is stored, and a failed one does not stop the others.
          * @param {number} monitorId ID of monitor this change affects
          * @returns {Promise<void>}
@@ -532,7 +561,7 @@ export default {
                 // Assign tag to monitor
                 const assigned = await this.addMonitorTagAsync(tagId, monitorId, newTag.value);
                 if (!assigned.ok) {
-                    this.appStore.toastError(assigned.msg);
+                    this.appStore.toastRes(assigned);
                     continue;
                 }
                 this.newTags = this.newTags.filter((tag) => tag !== newTag);

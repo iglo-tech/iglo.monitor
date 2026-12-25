@@ -302,6 +302,7 @@ test("tags are changed for all accounts, and their use by a monitor by value", a
         await failure(TagRepository.use((service) => service.delete(tagID))),
         await failure(TagRepository.use(({ change }) => change(tagID, tag))),
         await failure(TagRepository.use(({ change }) => change(undefined, tag))),
+        await failure(TagRepository.use(({ addToMonitor }) => addToMonitor({ tagID, monitorID: 1, value: "one" }))),
     ]) {
         expect(refused).toEqual(["TagNotFound", "tagNotFound"]);
     }

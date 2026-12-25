@@ -1,0 +1,77 @@
+import { expect, test } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
+import { addTag, formTags } from "../tag-helpers";
+import { createManualMonitor, login, openFromDetails, restoreSqliteSnapshot } from "../util-test";
+
+const gone = "“old tag” was selected here, but it no longer exists.";
+
+async function deleteTagElsewhere(context: BrowserContext, name: string) {
+    const otherTab = await context.newPage();
+    await otherTab.goto("./settings/tags");
+    const row = otherTab.locator(".tags-list-row", { hasText: name });
+    await row.locator(".btn-rm-tag").click();
+    await otherTab.locator(".modal.show").getByRole("button", { name: "Yes" }).click();
+    await expect(row).toHaveCount(0);
+    await otherTab.close();
+}
+
+async function chooseTag(page: Page, name: string) {
+    await page.getByTestId("add-tag-button").click();
+    const modal = page.locator(".modal.show");
+    await modal.locator(".multiselect").first().click();
+    await modal.getByRole("option", { name }).click();
+    await page.getByTestId("add-tags-final-button").click();
+    await expect(modal).toBeHidden();
+}
+
+test.beforeEach(async ({ page }) => {
+    await restoreSqliteSnapshot();
+    await page.goto("./dashboard");
+    await login(page);
+    await page.goto("./add");
+    await page.getByTestId("monitor-type-select").selectOption("manual");
+    await page.getByTestId("friendly-name-input").fill("source");
+    await addTag(page, "old tag");
+    await page.getByTestId("save-button").click();
+    await page.waitForURL("**/dashboard/*");
+});
+
+for (const form of ["Add", "Edit", "Clone"]) {
+    test(`${form} names a deleted tag before anything is saved`, async ({ page, context }) => {
+        if (form === "Edit") {
+            await createManualMonitor(page, "edited");
+        }
+        if (form === "Add") {
+            await page.goto("./add");
+            await page.getByTestId("monitor-type-select").selectOption("manual");
+        } else {
+            await openFromDetails(page, form);
+            await expect(page.getByTestId("friendly-name-input")).toHaveValue(
+                form === "Edit" ? "edited" : "Clone of source"
+            );
+        }
+        if (form !== "Clone") {
+            await chooseTag(page, "old tag");
+        }
+        await expect(formTags(page)).toHaveText(["old tag"]);
+        await page.getByTestId("friendly-name-input").fill("changed");
+        await addTag(page, "new tag");
+        await deleteTagElsewhere(context, "old tag");
+
+        const formURL = page.url();
+        const names = page.getByTestId("monitor-list").getByText("changed", { exact: true });
+        await page.getByTestId("save-button").click();
+        await expect(page.getByRole("status").filter({ hasText: gone })).toBeVisible();
+        await expect(page.locator(".Vue-Toastification__toast", { hasText: gone })).toBeVisible();
+        await expect(page.getByTestId("save-button")).toBeEnabled();
+        await expect(formTags(page)).toHaveText(["new tag"]);
+        await expect(names).toHaveCount(0);
+        expect(page.url()).toBe(formURL);
+
+        await page.getByTestId("save-button").click();
+        await expect(names).toHaveCount(1);
+        await expect(page.getByRole("status").filter({ hasText: gone })).toHaveCount(0);
+        await expect(page.getByText("FOREIGN KEY")).toHaveCount(0);
+        await expect(page.getByTestId("monitor-list").getByText("new tag")).toBeVisible();
+    });
+}

@@ -489,7 +489,7 @@ test.describe("Tags of a saved monitor", () => {
         await replaceTagOfNewMonitor(page);
 
         await page.getByTestId("save-button").click();
-        await expect(page.getByText(/FOREIGN KEY/)).toBeVisible();
+        await expect(page.getByText("Tag not found.")).toBeVisible();
         await expect(page.getByTestId("save-button")).toBeEnabled();
         await expect(formTags(page).filter({ hasText: "addme" })).toHaveCount(1);
 

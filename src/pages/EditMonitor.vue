@@ -3180,6 +3180,18 @@ message HealthCheckResponse {
                 return;
             }
 
+            // The monitor is stored before its tags, so a deleted one has to stop the save here.
+            const refs = /** @type {{ tagsManager: { dropDeletedTags: () => Promise<Array<string>> } }} */ (this.$refs);
+            const deletedTags = await refs.tagsManager.dropDeletedTags();
+            if (generation !== this.requestGeneration) {
+                return;
+            }
+            if (deletedTags.length > 0) {
+                deletedTags.forEach((name) => toast.error(this.$t("selectedEntryGone", [name])));
+                this.processing = false;
+                return;
+            }
+
             this.lowIntervalConfirmation.confirmed = false;
             this.lowIntervalConfirmation.editedValue = false;
 
