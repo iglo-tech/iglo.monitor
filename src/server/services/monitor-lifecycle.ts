@@ -46,7 +46,7 @@ type State = LoadedMonitor | Waiting;
 const isLoaded = (state: State | undefined): state is LoadedMonitor => state !== undefined && !("loggedAt" in state);
 
 const pauseAfter = ({ count }: Attempts, interval = LONGEST_RETRY_PAUSE) =>
-    Math.min(RETRY_PAUSES[count - 1] ?? LONGEST_RETRY_PAUSE, interval) * 1000;
+    Math.min(RETRY_PAUSES[count - 1] ?? LONGEST_RETRY_PAUSE, Math.max(interval, 1)) * 1000;
 
 /**
  * Decides which monitors run. It alone knows the loaded monitors, and it makes the changes of one monitor wait for each
@@ -110,7 +110,7 @@ export class MonitorLifecycle extends Context.Service<
          * Stops the monitors that run, or only the selected ones. Returns the effect that starts the same ones again.
          * A monitor that waits for another try does not start meanwhile, whoever owns it.
          */
-        suspend(isSelected?: (monitor: LoadedMonitor) => boolean): Effect.Effect<Effect.Effect<void>>;
+        suspend(isSelected?: (monitor: LoadedMonitor) => boolean): Effect.Effect<Effect.Effect<void, RunFailure>>;
         /** Stops and forgets every monitor, because the database is about to be replaced. */
         readonly unload: Effect.Effect<void>;
         /** Loads the active monitors of the new database and starts them at once. */
@@ -162,36 +162,35 @@ export class MonitorLifecycle extends Context.Service<
 
             const byID = () => [...states.values()].filter(isLoaded).sort((a, b) => a.id - b.id);
 
-            const startLoaded = (monitor: LoadedMonitor, firstDelay = 0) =>
-                runner.start(monitor, { firstDelay, isShuttingDown: () => isShuttingDown });
-
-            const run = Effect.fnUntraced(function* (monitorID: number, firstDelay: number) {
+            /**
+             * The only way to a check loop, in the turn of the monitor. It decides whether the monitor may run now: the
+             * database has it as active, and the server does not stop. `suspended` starts as it is, without a load.
+             */
+            const run = Effect.fnUntraced(function* (monitorID: number, firstDelay: number, suspended?: LoadedMonitor) {
                 const previous = states.get(monitorID);
-                if (isLoaded(previous)) {
+                if (isLoaded(previous) && previous !== suspended) {
                     yield* runner.stop(previous);
                 }
                 // Only now, because the alert of the last check may still have changed the database.
-                const monitor = yield* runner.load(monitorID);
+                const active = yield* sqlite.getAll(IdRow, "SELECT id FROM monitor WHERE id = ? AND active = 1", [
+                    monitorID,
+                ]);
+                if (active.length === 0) {
+                    if (!isLoaded(previous)) {
+                        states.delete(monitorID);
+                    }
+                    return;
+                }
+                const monitor = suspended ?? (yield* runner.load(monitorID));
                 if (isShuttingDown) {
                     return;
                 }
                 states.set(monitorID, monitor);
-                yield* startLoaded(monitor, firstDelay);
+                yield* runner.start(monitor, { firstDelay, isShuttingDown: () => isShuttingDown });
                 if (previous && !isLoaded(previous)) {
                     yield* Effect.logInfo(`Monitor ${monitorID} runs after ${previous.count} failed starts`).pipe(
                         Effect.annotateLogs(logModule("monitor"))
                     );
-                }
-            });
-
-            const startIfActive = Effect.fnUntraced(function* (monitorID: number) {
-                const active = yield* sqlite.getAll(IdRow, "SELECT id FROM monitor WHERE id = ? AND active = 1", [
-                    monitorID,
-                ]);
-                if (active.length > 0) {
-                    yield* run(monitorID, 0);
-                } else {
-                    states.delete(monitorID);
                 }
             });
 
@@ -225,14 +224,7 @@ export class MonitorLifecycle extends Context.Service<
                     const interval = known ?? (yield* storedInterval(monitorID));
                     const waiting: Waiting = { ...attempts, interval };
                     states.set(monitorID, waiting);
-                    const retry = inTurn(
-                        monitorID,
-                        Effect.suspend(() =>
-                            states.get(monitorID) === waiting && !isShuttingDown
-                                ? orStartLater(monitorID, startIfActive(monitorID))
-                                : Effect.void
-                        )
-                    );
+                    const retry = startIf(monitorID, (state) => state === waiting);
                     yield* Effect.forkIn(
                         Effect.andThen(Effect.sleep(pauseAfter(attempts, interval)), Effect.exit(retry)),
                         scope
@@ -246,16 +238,28 @@ export class MonitorLifecycle extends Context.Service<
                     return Effect.tapCause(work, (cause) => startLater(monitorID, before, cause));
                 });
 
-            /** Leaves a monitor alone that somebody has started, paused or deleted since its ID was read. */
-            const startUnknown = (monitorID: number) =>
+            /**
+             * For a start that nobody asks for at this moment. The state may have changed since it was planned, so its
+             * turn decides whether it still applies.
+             */
+            const startIf = (
+                monitorID: number,
+                isExpected: (state: State | undefined) => boolean,
+                firstDelay = 0,
+                suspended?: LoadedMonitor
+            ) =>
                 inTurn(
                     monitorID,
                     Effect.suspend(() =>
-                        states.has(monitorID) || isShuttingDown
-                            ? Effect.void
-                            : orStartLater(monitorID, startIfActive(monitorID))
+                        !isShuttingDown && isExpected(states.get(monitorID))
+                            ? orStartLater(monitorID, run(monitorID, firstDelay, suspended))
+                            : Effect.void
                     )
-                ).pipe(Effect.exit, Effect.asVoid);
+                );
+
+            /** Leaves a monitor alone that somebody has started, paused or deleted since its ID was read. */
+            const startUnknown = (monitorID: number) =>
+                startIf(monitorID, (state) => state === undefined).pipe(Effect.exit, Effect.asVoid);
 
             const activate = Effect.fnUntraced(
                 function* (userID: UserID, monitorID: number) {
@@ -280,6 +284,8 @@ export class MonitorLifecycle extends Context.Service<
                     if (monitor) {
                         yield* runner.stop(monitor);
                         monitor.active = 0;
+                    } else {
+                        states.delete(monitorID);
                     }
                 },
                 Effect.annotateLogs(logModule("manage"))
@@ -306,7 +312,14 @@ export class MonitorLifecycle extends Context.Service<
                         yield* runner.stop(monitor);
                         states.delete(monitorID);
                     }
-                    yield* sqlite.exec("DELETE FROM monitor WHERE id = ? AND user_id = ? ", [monitorID, userID]);
+                    const removed = yield* sqlite.query(
+                        IdRow,
+                        "DELETE FROM monitor WHERE id = ? AND user_id = ? RETURNING id",
+                        [monitorID, userID]
+                    );
+                    if (removed.length > 0) {
+                        states.delete(monitorID);
+                    }
                 },
                 (removing, _userID, monitorID) => orStartLater(monitorID, removing)
             );
@@ -360,14 +373,7 @@ export class MonitorLifecycle extends Context.Service<
                 });
 
             const wake = (monitorID: number, firstDelay: number) =>
-                inTurn(
-                    monitorID,
-                    Effect.suspend(() =>
-                        loadedMonitor(monitorID)?.isAsleep
-                            ? orStartLater(monitorID, run(monitorID, firstDelay))
-                            : Effect.void
-                    )
-                );
+                startIf(monitorID, (state) => isLoaded(state) && state.isAsleep, firstDelay);
 
             const refresh = Effect.fn("MonitorLifecycle.refresh")(function* (monitorIDs: ReadonlyArray<number>) {
                 const tree = new MonitorTree(yield* sqlite.getAll(AnyRow, MONITOR_TREE_SQL));
@@ -394,16 +400,25 @@ export class MonitorLifecycle extends Context.Service<
 
             /** A server that cannot read its monitors yet tries again, because it would otherwise check nothing. */
             const activeIDsAtStart = (previous?: Attempts): Effect.Effect<ReadonlyArray<number>> =>
-                Effect.catchTag(activeIDs, "SqliteError", (error) =>
-                    Effect.gen(function* () {
-                        const attempts = yield* countFailure(
-                            previous,
-                            "The list of monitors could not be read.",
-                            Cause.fail(error.cause)
-                        );
-                        yield* Effect.sleep(pauseAfter(attempts));
-                        return isShuttingDown ? [] : yield* activeIDsAtStart(attempts);
-                    })
+                activeIDs.pipe(
+                    Effect.tap(() =>
+                        previous
+                            ? Effect.logInfo(`The list of monitors was read after ${previous.count} failed tries`).pipe(
+                                  Effect.annotateLogs(logModule("monitor"))
+                              )
+                            : Effect.void
+                    ),
+                    Effect.catchTag("SqliteError", (error) =>
+                        Effect.gen(function* () {
+                            const attempts = yield* countFailure(
+                                previous,
+                                "The list of monitors could not be read.",
+                                Cause.fail(error.cause)
+                            );
+                            yield* Effect.sleep(pauseAfter(attempts));
+                            return isShuttingDown ? [] : yield* activeIDsAtStart(attempts);
+                        })
+                    )
                 );
 
             /**
@@ -433,19 +448,19 @@ export class MonitorLifecycle extends Context.Service<
                     );
                 });
 
-            /** Starts these monitors in their turns, unless a change has replaced or removed them. */
-            const startAgain = (loaded: Iterable<LoadedMonitor>) =>
+            /**
+             * Starts what a suspension has stopped, unless a change has replaced or removed it. Only a monitor that ran
+             * makes it fail: the others have waited for another try before.
+             */
+            const startAgain = (stopped: ReadonlyMap<number, State>) =>
                 Effect.forEach(
-                    loaded,
-                    (monitor) =>
-                        inTurn(
-                            monitor.id,
-                            Effect.suspend(() =>
-                                states.get(monitor.id) === monitor
-                                    ? orStartLater(monitor.id, startLoaded(monitor))
-                                    : Effect.void
-                            )
-                        ).pipe(Effect.exit),
+                    stopped,
+                    ([monitorID, before]) => {
+                        const suspended = isLoaded(before) ? before : undefined;
+                        const isHeld = (state: State | undefined) => state === before && suspended?.isStop !== false;
+                        const starting = Effect.exit(startIf(monitorID, isHeld, 0, suspended));
+                        return suspended ? starting : Effect.as(starting, Exit.void);
+                    },
                     { concurrency: "unbounded" }
                 ).pipe(Effect.flatMap(Exit.asVoidAll));
 
@@ -503,26 +518,22 @@ export class MonitorLifecycle extends Context.Service<
                 ).pipe(Effect.flatMap(Exit.asVoidAll)),
                 suspend: (isSelected) =>
                     Effect.suspend(() => {
-                        const stopped = new Set<LoadedMonitor>();
-                        const waiting = new Set<number>();
+                        const stopped = new Map<number, State>();
                         const stopRunning = forEachState((state, monitorID) => {
                             if (!isLoaded(state)) {
-                                states.delete(monitorID);
-                                waiting.add(monitorID);
+                                // The new object ends the planned try and keeps the count of the failures.
+                                const held = { ...state };
+                                states.set(monitorID, held);
+                                stopped.set(monitorID, held);
                                 return Effect.void;
                             }
                             if (state.isStop !== false) {
                                 return Effect.void;
                             }
-                            stopped.add(state);
+                            stopped.set(monitorID, state);
                             return runner.stop(state);
                         }, isSelected);
-                        const resume = Effect.suspend(() =>
-                            Effect.andThen(
-                                Effect.forEach(waiting, startUnknown, { concurrency: "unbounded", discard: true }),
-                                startAgain(stopped)
-                            )
-                        );
+                        const resume = Effect.suspend(() => startAgain(stopped));
                         // Without a result nobody else could start them again.
                         return Effect.as(
                             Effect.onError(stopRunning, () => Effect.ignore(resume)),
