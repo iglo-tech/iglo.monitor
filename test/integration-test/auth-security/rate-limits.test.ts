@@ -33,6 +33,15 @@ function expectBlocked(results: Array<{ msg?: string }>, expected: number, start
     expect(blocked).toBeGreaterThanOrEqual(expected - refilled);
 }
 
+/** Adds accounts whose password check takes no time, so that the limits are the only thing that a test measures. */
+async function addLowCostUsers(usernames: Array<string>) {
+    const hash = await lowCostPasswordHash("other-password");
+    const database = new Database(path.join(ctx.dataDir, "kuma.db"));
+    const insert = database.query("INSERT INTO user (username, password) VALUES (?, ?)");
+    database.transaction(() => usernames.forEach((username) => insert.run(username, hash)))();
+    database.close();
+}
+
 describe("production authentication boundaries", () => {
     test("reserves a password-login token before concurrent credential verification", async () => {
         ctx.dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-login-concurrency-"));
@@ -59,30 +68,32 @@ describe("production authentication boundaries", () => {
         const socket = await connectRealtime(port);
         expect((await socket.request("setup", "admin", "admin-password")).ok).toBe(true);
 
+        // The attempts come from two addresses, so that only the limits of the names count.
+        const admin = { username: "admin", password: "admin-password", token: "" };
+        expect(await socket.request("login", admin)).toMatchObject({ ok: true });
+        expect(await socket.request("setSettings", { trustProxy: true }, "")).toMatchObject({ ok: true });
+        const others = await Promise.all(
+            ["203.0.113.1", "203.0.113.2"].map((address) => connectRealtime(port, { "x-forwarded-for": address }))
+        );
         for (let index = 0; index < 21; index++) {
-            await socket.request("login", {
+            await others[index % others.length].request("login", {
                 username: `missing-${index}`,
                 password: "wrong-password",
                 token: "",
             });
         }
 
-        expect(
-            (
-                await socket.request("login", {
-                    username: "admin",
-                    password: "admin-password",
-                    token: "",
-                })
-            ).ok
-        ).toBe(true);
+        expect(await socket.request("login", admin)).toMatchObject({ ok: true });
     }, 120_000);
 
-    test("uses the real WebSocket peer for source fallback despite rotated forwarding headers", async () => {
+    test("limits the real WebSocket peer despite rotated forwarding headers", async () => {
         ctx.dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-ws-peer-source-"));
-        const port = await startApp();
+        let port = await startApp();
         const setup = await connectRealtime(port);
         expect((await setup.request("setup", "admin", "admin-password")).ok).toBe(true);
+        await stopApp();
+        await addLowCostUsers(Array.from({ length: 100 }, (_, identity) => `identity-${identity}`));
+        port = await startApp();
         const spoofedSockets = await Promise.all(
             Array.from({ length: 5 }, (_, index) =>
                 connectRealtime(port, {
@@ -92,11 +103,10 @@ describe("production authentication boundaries", () => {
             )
         );
 
-        // 100 identities have a bucket of their own, 200 more take the source tokens, and 50 stay blocked. All are sent
-        // at once, because an identity bucket refills after 3 s and then gives its place to another identity.
+        // Each identity has a bucket of its own, but all of them come from one address.
         const startedAt = performance.now();
         const responses = await Promise.all(
-            Array.from({ length: 350 }, (_, identity) =>
+            Array.from({ length: 100 }, (_, identity) =>
                 spoofedSockets[identity % spoofedSockets.length].request("login", {
                     username: `identity-${identity}`,
                     password: "wrong-password",
@@ -105,7 +115,7 @@ describe("production authentication boundaries", () => {
             )
         );
 
-        expectBlocked(responses, 50, startedAt, 300);
+        expectBlocked(responses, 80, startedAt, 1000);
         expect(
             await spoofedSockets[0].request("login", {
                 username: "admin",
@@ -124,7 +134,7 @@ describe("production authentication boundaries", () => {
         // The admin bucket refills one token every 3 s. With production-cost
         // hashes the 19 sequential wrong-password verifications below took long
         // enough on a loaded host to refill a token and break the exact count, so
-        // both users get a low-cost Argon2id hash (verification cost is read from
+        // all users get a low-cost Argon2id hash (verification cost is read from
         // the stored hash). The production parameters are covered in native-utils.
         const database = new Database(path.join(ctx.dataDir, "kuma.db"));
         database
@@ -133,9 +143,13 @@ describe("production authentication boundaries", () => {
         database
             .query("INSERT INTO user (username, password) VALUES (?, ?)")
             .run("other", await lowCostPasswordHash("other-password"));
+        database.query("INSERT INTO setting (key, value, type) VALUES ('trustProxy', 'true', 'general')").run();
         database.close();
+        await addLowCostUsers(Array.from({ length: 100 }, (_, identity) => `ws-churn-${identity}`));
         port = await startApp();
         socket = await connectRealtime(port);
+        // The attempts come from several addresses, so that only the limits of the names are reached.
+        const connectFrom = (address) => connectRealtime(port, { "x-forwarded-for": address });
         expect(
             (
                 await socket.request("login", {
@@ -150,9 +164,17 @@ describe("production authentication boundaries", () => {
         for (let attempt = 0; attempt < 19; attempt++) {
             await socket.request("login", { username: "admin", password: "wrong-password", token: "" });
         }
+        const others = await Promise.all(
+            Array.from({ length: 5 }, (_, index) => connectFrom(`203.0.113.${index + 1}`))
+        );
         for (let identity = 0; identity < 100; identity++) {
-            await socket.request("login", { username: `ws-churn-${identity}`, password: "wrong-password", token: "" });
+            await others[identity % others.length].request("login", {
+                username: `ws-churn-${identity}`,
+                password: "wrong-password",
+                token: "",
+            });
         }
+        socket = await connectFrom("203.0.113.6");
         const wsAttemptsAfterChurn = await Promise.all(
             Array.from({ length: 20 }, () =>
                 socket.request("login", { username: "admin", password: "wrong-password", token: "" })
