@@ -30,26 +30,29 @@
                             <div class="col-md-6">
                                 <h2 class="mb-2">{{ $t("General") }}</h2>
 
-                                <i18n-t
-                                    v-if="monitor.type === 'globalping'"
-                                    keypath="GlobalpingMonitorDescription"
-                                    tag="p"
-                                    class="form-text"
-                                >
-                                    <template #accountSettings>
-                                        <router-link to="/settings/general">
-                                            {{ $t("account settings") }}
-                                        </router-link>
-                                    </template>
-                                    <template #docs>
-                                        <a
-                                            href="https://github.com/jsdelivr/globalping?tab=readme-ov-file#uptime-monitoring-use-cases"
-                                            target="_blank"
-                                        >
-                                            {{ $t("documentation") }}
-                                        </a>
-                                    </template>
-                                </i18n-t>
+                                <!-- Always here, so that Vue does not move the type select, which would lose the focus -->
+                                <div>
+                                    <i18n-t
+                                        v-if="monitor.type === 'globalping'"
+                                        keypath="GlobalpingMonitorDescription"
+                                        tag="p"
+                                        class="form-text"
+                                    >
+                                        <template #accountSettings>
+                                            <router-link to="/settings/general">
+                                                {{ $t("account settings") }}
+                                            </router-link>
+                                        </template>
+                                        <template #docs>
+                                            <a
+                                                href="https://github.com/jsdelivr/globalping?tab=readme-ov-file#uptime-monitoring-use-cases"
+                                                target="_blank"
+                                            >
+                                                {{ $t("documentation") }}
+                                            </a>
+                                        </template>
+                                    </i18n-t>
+                                </div>
 
                                 <div class="my-3">
                                     <label for="type" class="form-label">{{ $t("Monitor Type") }}</label>
