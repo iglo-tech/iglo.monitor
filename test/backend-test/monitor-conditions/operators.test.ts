@@ -50,6 +50,7 @@ describe("Expression Operators", () => {
         const op = operator(OP_CONTAINS);
         expect(op.test(["example.org"], "example.org")).toBe(true);
         expect(op.test(["example.org"], "example.com")).toBe(false);
+        expect(op.test(["example.org"], "example")).toBe(false);
     });
 
     test("NotContainsOperator returns true when scalar does not contain substring", () => {
@@ -93,6 +94,7 @@ describe("Expression Operators", () => {
         expect(op.test(1, 1)).toBe(true);
         expect(op.test(1, "1")).toBe(true);
         expect(op.test(1, "2")).toBe(false);
+        expect(op.test("1", "1")).toBe(false); // the found value is not converted
     });
 
     test("NumberNotEqualsOperator returns true for different numbers", () => {
