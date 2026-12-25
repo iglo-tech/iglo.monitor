@@ -170,6 +170,54 @@ test("Web push sends nothing if its keys are read only after the limit", async (
     expect(connections).toBe(1);
 });
 
+const WEB_PUSH_PHASES = [
+    { phase: "the send", proxied: false },
+    { phase: "the opening of the proxy tunnel", proxied: true },
+];
+
+for (const { phase, proxied } of WEB_PUSH_PHASES) {
+    test(`the limit of a stop ends Web push during ${phase}`, async () => {
+        const reached = Promise.withResolvers<void>();
+        const closed = Promise.withResolvers<void>();
+        // Takes the connection and says nothing, as a push service or as a proxy.
+        const silent = Bun.listen({
+            hostname: "127.0.0.1",
+            port: 0,
+            socket: {
+                data: () => reached.resolve(),
+                close: () => closed.resolve(),
+            },
+        });
+        cleanups.push(() => silent.stop(true));
+        const before = process.env.notification_proxy;
+        cleanups.push(() => {
+            if (before === undefined) {
+                delete process.env.notification_proxy;
+            } else {
+                process.env.notification_proxy = before;
+            }
+        });
+        if (proxied) {
+            process.env.notification_proxy = `http://127.0.0.1:${silent.port}`;
+        } else {
+            delete process.env.notification_proxy;
+        }
+        const subscription = {
+            endpoint: proxied ? "https://push.test/device" : `https://127.0.0.1:${silent.port}/device`,
+            keys: {
+                p256dh: createECDH("prime256v1").generateKeys("base64url"),
+                auth: randomBytes(16).toString("base64url"),
+            },
+        };
+        const { send, reachLimit } = makeNotifications();
+        const failure = send("Webpush", { subscription });
+        await reached.promise;
+        await reachLimit();
+        expect(await failure).toBe(FAILED);
+        await closed.promise;
+    });
+}
+
 const publicKey = () => nip19.npubEncode(getPublicKey(generateSecretKey()));
 
 /** A relay that lets connections in after `whenOpen`, and answers when the test says so. */

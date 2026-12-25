@@ -1,11 +1,17 @@
 // @ts-nocheck
 
 import NotificationProvider from "@/server/notification-providers/notification-provider";
-import { defaultTimeout, parseProxy } from "@/server/http-client";
+import { sendWebPush } from "@/server/web-push-delivery";
 import webpush from "web-push";
+import * as Effect from "effect/Effect";
 
 class Webpush extends NotificationProvider {
     name = "Webpush";
+
+    constructor(settings, interruption, runtime) {
+        super(settings, interruption);
+        this.runtime = runtime;
+    }
 
     /**
      * @inheritDoc
@@ -25,22 +31,17 @@ class Webpush extends NotificationProvider {
             });
 
             const { proxy } = this.getAxiosConfigWithProxy();
+            const request = webpush.generateRequestDetails(notification.subscription, data);
+            // A fiber runs up to its first wait before it sees an aborted signal, which would open a connection.
             this.interruption?.throwIfAborted();
-            await webpush.sendNotification(notification.subscription, data, {
-                timeout: defaultTimeout(),
-                ...(proxy && { proxy: this.proxyOptions(proxy) }),
+            await this.runtime.runPromise(sendWebPush(request, proxy).pipe(Effect.mapError(({ cause }) => cause)), {
+                signal: this.interruption,
             });
 
             return okMsg;
         } catch (error) {
             this.throwGeneralAxiosError(error);
         }
-    }
-
-    /** Without `href`, which the library writes with the login into its debug output. */
-    proxyOptions(proxy) {
-        const { protocol, host, hostname, port, username, password } = parseProxy(proxy);
-        return { protocol, host, hostname, port, username, password };
     }
 }
 
