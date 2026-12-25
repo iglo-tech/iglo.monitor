@@ -189,6 +189,15 @@ describe("remote browsers", () => {
         }
         expect(connections.size).toBe(0);
     });
+
+    test.each(["addRemoteBrowser", "deleteRemoteBrowser"])(
+        "%s closes the connection also for a padded ID",
+        async (event) => {
+            const args = event === "addRemoteBrowser" ? [remoteBrowser] : [];
+            expect(await client.request(event, ...args, `00${id}`)).toMatchObject({ ok: true });
+            expect(connections.size).toBe(0);
+        }
+    );
 });
 
 const endings: typeof interruptions = [

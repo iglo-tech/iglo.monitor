@@ -34,7 +34,7 @@ interface Answer {
 
 /** The answer to an event if each of its arguments is `null`. */
 const answersToNull = {
-    addAPIKey: refused(engineError),
+    addAPIKey: invalidArguments,
     addDockerHost: noForm,
     addMaintenance: refused("Invalid maintenance"),
     addMonitorMaintenance: noMaintenance,
@@ -81,6 +81,8 @@ const answersToNull = {
     resumeMonitor: noMonitorID,
     save2FA: wrongType,
     setSettings: refused(engineError),
+    testDockerHost: noForm,
+    testRemoteBrowser: noForm,
     verifyToken: wrongType,
 } satisfies Partial<Record<keyof typeof sessionEvents, Answer>>;
 

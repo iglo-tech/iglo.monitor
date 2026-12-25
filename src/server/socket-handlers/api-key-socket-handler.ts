@@ -1,161 +1,102 @@
 import * as Effect from "effect/Effect";
-import passwordHash from "@/server/password-hash";
-import { checkLogin, checkSameClient } from "@/server/socket-auth";
-import { log } from "@/server/logger";
-import { sendAPIKeyList } from "@/server/client";
-import { ApiKeyRepository } from "@/server/repositories/api-keys";
-import { errorMessage } from "@/server/services/error-message";
-import type { ApiKeyInput, ApiKeyNotFound } from "@/server/repositories/api-keys";
-import type { SqliteError } from "@/server/services/sqlite";
+import * as Schema from "effect/Schema";
 import type { RepositoryRuntime } from "@/server/app-runtime";
 import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
+import { sendAPIKeyList } from "@/server/client";
+import { log } from "@/server/logger";
+import { SentID } from "@/server/monitor-id";
+import passwordHash from "@/server/password-hash";
+import { ApiKeyRepository } from "@/server/repositories/api-keys";
+import type { ApiKeyNotFound } from "@/server/repositories/api-keys";
+import { logModule } from "@/server/services/logging";
+import type { SqliteError } from "@/server/services/sqlite";
+import { checkSameClient, legacyRequest, NoArguments, onRequest } from "@/server/socket-session";
 
-type APIKeySocket = {
-    userID: number | null;
-    connected: boolean;
-    on(event: string, listener: (...args: Array<never>) => Promise<void>): void;
-};
+/** The database refuses values that it cannot store. */
+const SentKey = Schema.Struct({
+    name: Schema.optionalKey(Schema.Unknown),
+    active: Schema.optionalKey(Schema.Unknown),
+    expires: Schema.optionalKey(Schema.Unknown),
+});
+const KeyArguments = Schema.Tuple([SentID]);
 
-type Ack = (reply: { ok: boolean; msg?: string; msgi18n?: boolean; key?: string; keyID?: number }) => void;
+const newKey = Effect.sync(() => `${crypto.randomUUID()}${crypto.randomUUID()}`.replaceAll("-", "").slice(0, 40));
 
-/** Changes a key. If it is missing or of another account, this also corrects the list of the client that asked. */
-const changeKey = (
+/** The API keys of an account. */
+export function apiKeySocketHandler(
+    socket: Parameters<typeof onRequest>[1] & { readonly connected: boolean },
     runtime: RepositoryRuntime,
-    io: Pick<BunRealtimeAdapter, "to">,
-    userID: number | null,
-    change: (keys: ApiKeyRepository["Service"]) => Effect.Effect<void, ApiKeyNotFound | SqliteError>
-) =>
-    runtime.runPromise(
-        ApiKeyRepository.use(change).pipe(
-            Effect.tapErrorTag("ApiKeyNotFound", () => Effect.promise(() => sendAPIKeyList(runtime, io, { userID })))
+    io: Pick<BunRealtimeAdapter, "to">
+): void {
+    const sendKeys = (userID: number) => legacyRequest(() => sendAPIKeyList(runtime, io, { userID }));
+
+    onRequest(
+        runtime,
+        socket,
+        { event: "addAPIKey", args: Schema.Tuple([SentKey]) },
+        Effect.fnUntraced(
+            function* (userID, [input]) {
+                const key = yield* newKey;
+                const hash = yield* Effect.promise(() => passwordHash.generate(key));
+                yield* checkSameClient(socket, userID);
+                const keyID = yield* ApiKeyRepository.use((keys) => keys.add(input, hash, userID));
+                yield* Effect.logDebug("Added API Key");
+                yield* sendKeys(userID);
+                // Only the client that asked may see the key.
+                yield* checkSameClient(socket, userID);
+                // The ID in the key tells which hash it belongs to.
+                return { msg: "successAdded", msgi18n: true, key: `uk${keyID}_${key}`, keyID };
+            },
+            Effect.annotateLogs(logModule("apikeys"))
         )
     );
 
-export const apiKeySocketHandler = (
-    socket: APIKeySocket,
-    runtime: RepositoryRuntime,
-    io: Pick<BunRealtimeAdapter, "to">
-) => {
-    // Add a new api key
-    socket.on("addAPIKey", async (key: ApiKeyInput, callback: Ack) => {
-        try {
-            checkLogin(socket);
+    onRequest(runtime, socket, { event: "getAPIKeyList", args: NoArguments }, (userID) =>
+        sendKeys(userID).pipe(
+            Effect.tapError(({ cause }) => Effect.sync(() => log.error("apikeys", cause))),
+            Effect.as({})
+        )
+    );
 
-            const { userID } = socket;
-            let clearKey = "";
-            while (clearKey.length < 40) {
-                clearKey += crypto.randomUUID().replace(/-/g, "");
-            }
-            clearKey = clearKey.slice(0, 40);
-            let hashedKey = await passwordHash.generate(clearKey);
-            checkSameClient(socket, userID);
-            const keyID = await runtime.runPromise(ApiKeyRepository.use((keys) => keys.add(key, hashedKey, userID)));
+    /** Changes a key. If it is missing or of another account, this also corrects the list of the client that asked. */
+    const change = (
+        done: string,
+        msg: string,
+        work: (
+            keys: ApiKeyRepository["Service"],
+            keyID: typeof SentID.Type,
+            userID: number
+        ) => Effect.Effect<void, ApiKeyNotFound | SqliteError>
+    ) =>
+        Effect.fnUntraced(
+            function* (userID: number, [keyID]: typeof KeyArguments.Type) {
+                yield* ApiKeyRepository.use((keys) => work(keys, keyID, userID)).pipe(
+                    Effect.tapErrorTag("ApiKeyNotFound", () => sendKeys(userID))
+                );
+                yield* Effect.logDebug(`${done}: ${keyID} User ID: ${userID}`);
+                return { msg, msgi18n: true };
+            },
+            Effect.annotateLogs(logModule("apikeys"))
+        );
 
-            log.debug("apikeys", "Added API Key");
+    onRequest(
+        runtime,
+        socket,
+        { event: "deleteAPIKey", args: KeyArguments, afterReply: sendKeys },
+        change("Deleted API Key", "successDeleted", (keys, keyID, userID) => keys.delete(keyID, userID))
+    );
 
-            // Append key ID and prefix to start of key separated by _, used to get
-            // correct hash when validating key.
-            let formattedKey = "uk" + keyID + "_" + clearKey;
-            await sendAPIKeyList(runtime, io, { userID });
-            checkSameClient(socket, userID);
+    onRequest(
+        runtime,
+        socket,
+        { event: "disableAPIKey", args: KeyArguments, afterReply: sendKeys },
+        change("Disabled Key", "successDisabled", (keys, keyID, userID) => keys.setActive(keyID, false, userID))
+    );
 
-            callback({
-                ok: true,
-                msg: "successAdded",
-                msgi18n: true,
-                key: formattedKey,
-                keyID,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: errorMessage(e),
-            });
-        }
-    });
-
-    socket.on("getAPIKeyList", async (callback: Ack) => {
-        try {
-            checkLogin(socket);
-            await sendAPIKeyList(runtime, io, socket);
-            callback({
-                ok: true,
-            });
-        } catch (e) {
-            log.error("apikeys", e);
-            callback({
-                ok: false,
-                msg: errorMessage(e),
-            });
-        }
-    });
-
-    socket.on("deleteAPIKey", async (keyID: number, callback: Ack) => {
-        try {
-            checkLogin(socket);
-            const { userID } = socket;
-
-            await changeKey(runtime, io, userID, (keys) => keys.delete(keyID, userID));
-            log.debug("apikeys", `Deleted API Key: ${keyID} User ID: ${userID}`);
-
-            callback({
-                ok: true,
-                msg: "successDeleted",
-                msgi18n: true,
-            });
-
-            await sendAPIKeyList(runtime, io, { userID });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: errorMessage(e),
-            });
-        }
-    });
-
-    socket.on("disableAPIKey", async (keyID: number, callback: Ack) => {
-        try {
-            checkLogin(socket);
-            const { userID } = socket;
-
-            await changeKey(runtime, io, userID, (keys) => keys.setActive(keyID, false, userID));
-            log.debug("apikeys", `Disabled Key: ${keyID} User ID: ${userID}`);
-
-            callback({
-                ok: true,
-                msg: "successDisabled",
-                msgi18n: true,
-            });
-
-            await sendAPIKeyList(runtime, io, { userID });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: errorMessage(e),
-            });
-        }
-    });
-
-    socket.on("enableAPIKey", async (keyID: number, callback: Ack) => {
-        try {
-            checkLogin(socket);
-            const { userID } = socket;
-
-            await changeKey(runtime, io, userID, (keys) => keys.setActive(keyID, true, userID));
-            log.debug("apikeys", `Enabled Key: ${keyID} User ID: ${userID}`);
-
-            callback({
-                ok: true,
-                msg: "successEnabled",
-                msgi18n: true,
-            });
-
-            await sendAPIKeyList(runtime, io, { userID });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: errorMessage(e),
-            });
-        }
-    });
-};
+    onRequest(
+        runtime,
+        socket,
+        { event: "enableAPIKey", args: KeyArguments, afterReply: sendKeys },
+        change("Enabled Key", "successEnabled", (keys, keyID, userID) => keys.setActive(keyID, true, userID))
+    );
+}
