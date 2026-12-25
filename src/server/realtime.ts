@@ -22,7 +22,7 @@ const maintenanceEvents = new Set(["clearEvents", "clearHeartbeats", "clearStati
 /** What a client gets if an event fails without a reply. The server log says why. */
 const LISTENER_FAILED = "The server could not process the request. See the server log for details.";
 
-/** A login needs less than this. A client that sends more before it is disconnected. */
+/** In bytes. A login needs less than this. A client that sends more before it is disconnected. */
 const MAX_LENGTH_BEFORE_LOGIN = 64 * 1024;
 const MAX_TOTAL_BEFORE_LOGIN = 256 * 1024;
 
@@ -131,11 +131,9 @@ export class Realtime extends Context.Service<
                             return;
                         }
                         if (socket.userID === null) {
-                            socket.lengthBeforeLogin += message.length;
-                            if (
-                                message.length > MAX_LENGTH_BEFORE_LOGIN ||
-                                socket.lengthBeforeLogin > MAX_TOTAL_BEFORE_LOGIN
-                            ) {
+                            const length = Buffer.byteLength(message);
+                            socket.lengthBeforeLogin += length;
+                            if (length > MAX_LENGTH_BEFORE_LOGIN || socket.lengthBeforeLogin > MAX_TOTAL_BEFORE_LOGIN) {
                                 yield* Effect.logWarning("A client sent too much before its login");
                                 socket.disconnect();
                                 return;

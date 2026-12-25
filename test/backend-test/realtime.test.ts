@@ -46,11 +46,13 @@ async function start(config?: Parameters<typeof makeRealtime>[1]) {
 
 type Realtime = Awaited<ReturnType<typeof start>>;
 
-/** An event as text of this length. */
-function messageOf(length: number) {
-    const message = { type: "event", event: "ask", args: [""] };
-    message.args = ["x".repeat(length - JSON.stringify(message).length)];
-    return JSON.stringify(message);
+/** An event of this many bytes, filled with `character`. */
+function messageOf(length: number, character = "x") {
+    const envelope = JSON.stringify({ type: "event", event: "ask", args: [""] });
+    const space = length - envelope.length;
+    const count = Math.floor(space / Buffer.byteLength(character));
+    const text = character.repeat(count) + "x".repeat(space - count * Buffer.byteLength(character));
+    return envelope.replace('""', `"${text}"`);
 }
 
 /** The server side of a connection, without a network. */
@@ -213,22 +215,28 @@ describe("a message", () => {
     describe("before the login", () => {
         const limit = 64 * 1024;
 
-        test.each([(text: string) => text, (text: string) => Buffer.from(text)])(
-            "closes the connection if it is too long",
-            async (encode) => {
+        const characters = ["x", "é", "€", "😀"];
+        const encodings: Array<[string, (text: string) => string | Buffer]> = [
+            ["text", (text) => text],
+            ["a buffer", (text) => Buffer.from(text)],
+        ];
+
+        test.each(characters.flatMap((character) => encodings.map((encoding) => [character, ...encoding] as const)))(
+            "closes the connection if it has too many bytes: %s as %s",
+            async (character, _name, encode) => {
                 const { realtime, sent, receive } = await connectListener();
-                expect(await receive(encode(messageOf(limit)))).toEqual([1, true]);
-                expect(await receive(encode(messageOf(limit + 1)))).toEqual([1, false]);
+                expect(await receive(encode(messageOf(limit, character)))).toEqual([1, true]);
+                expect(await receive(encode(messageOf(limit + 1, character)))).toEqual([1, false]);
                 expect(await receive(encode(messageOf(100)))).toEqual([1, false]);
                 expect(sent).toEqual([]);
                 expect(realtime.logs).toEqual([expect.stringContaining("A client sent too much before its login")]);
             }
         );
 
-        test("closes the connection if all of them together are too long", async () => {
+        test.each(characters)("closes the connection if all of them together are too long: %s", async (character) => {
             const { receive } = await connectListener();
             for (const count of [1, 2, 3, 4]) {
-                expect(await receive(messageOf(limit))).toEqual([count, true]);
+                expect(await receive(messageOf(limit, character))).toEqual([count, true]);
             }
             expect(await receive(messageOf(100))).toEqual([4, false]);
         });
