@@ -192,7 +192,6 @@ src/util-frontend.ts	0	nocheck
 src/util/dev-base-url.ts	0	nocheck
 src/util/event-emitter.ts	0	nocheck
 src/util/favicon-badge.ts	0	nocheck
-src/util/jwt-decode.ts	0	nocheck
 src/util/native-websocket-client.ts	0	nocheck
 src/util/version-compare.ts	0	nocheck
 test/backend-test/cert-hostname-match.test.ts	0	nocheck

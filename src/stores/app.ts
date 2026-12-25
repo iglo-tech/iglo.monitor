@@ -67,7 +67,8 @@ export const useAppStore = defineStore("app", {
     getters: {
         usernameFirstChar(state) {
             if (typeof state.username === "string" && state.username.length >= 1) {
-                return state.username.charAt(0).toUpperCase();
+                // An emoji is more than one unit of a string.
+                return Array.from(state.username)[0].toUpperCase();
             }
             return "🐻";
         },
