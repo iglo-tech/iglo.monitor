@@ -10,9 +10,10 @@ import { AppConfig } from "@/server/services/app-config";
 import { SettingsStore } from "@/server/services/settings-store";
 import { defaultAppConfig } from "@/../test/app-config";
 
-/** The providers with what they need of the server. `primaryBaseURL` is its only setting. */
-export function testRegistry(primaryBaseURL: string | null = null, notificationProxy?: string) {
-    const settings = { get: () => Promise.resolve(primaryBaseURL) };
+type Settings = ConstructorParameters<typeof NotificationProviderRegistry>[0];
+
+/** The providers with what they need of the server. `primaryBaseURL` is its only setting, unless a test gives others. */
+export function testRegistry(primaryBaseURL: string | null = null, notificationProxy?: string, settings?: Settings) {
     const runtime = ManagedRuntime.make(
         Notifications.layer.pipe(
             Layer.provide(OutgoingHttp.layer),
@@ -25,7 +26,11 @@ export function testRegistry(primaryBaseURL: string | null = null, notificationP
             )
         )
     );
-    return new NotificationProviderRegistry(settings, undefined, runtime);
+    return new NotificationProviderRegistry(
+        settings ?? { get: () => Promise.resolve(primaryBaseURL) },
+        undefined,
+        runtime
+    );
 }
 
 /** Sends a message without a monitor. It fails with the original error of the provider. */

@@ -20,6 +20,9 @@ export interface TagInput {
     readonly color?: unknown;
 }
 
+/** SQLite compares the ID, so text finds the row as well. */
+type ID = number | string | null | undefined;
+
 export interface TagEntry {
     readonly id: number;
     readonly name: unknown;
@@ -28,8 +31,8 @@ export interface TagEntry {
 
 /** The value that a monitor has for a tag. A monitor can have the same tag with several values. */
 export interface MonitorTag {
-    readonly tagID: number;
-    readonly monitorID: number;
+    readonly tagID: ID;
+    readonly monitorID: ID;
     readonly value: unknown;
 }
 
@@ -41,8 +44,8 @@ export class TagRepository extends Context.Service<
     {
         readonly list: Effect.Effect<ReadonlyArray<TagEntry>, SqliteError>;
         add(input: TagInput): Effect.Effect<TagEntry, SqliteError>;
-        change(id: number | undefined, input: TagInput): Effect.Effect<TagEntry, TagNotFound | SqliteError>;
-        delete(id: number): Effect.Effect<void, TagNotFound | SqliteError>;
+        change(id: ID, input: TagInput): Effect.Effect<TagEntry, TagNotFound | SqliteError>;
+        delete(id: ID): Effect.Effect<void, TagNotFound | SqliteError>;
         addToMonitor(tag: MonitorTag): Effect.Effect<void, SqliteError>;
         /** Sets the value of every use of the tag by the monitor. */
         changeOnMonitor(tag: MonitorTag): Effect.Effect<void, MonitorTagNotFound | SqliteError>;
@@ -71,10 +74,7 @@ export class TagRepository extends Context.Service<
                     );
                     return { id, name, color };
                 }),
-                change: Effect.fn("TagRepository.change")(function* (
-                    requested: number | undefined,
-                    { name, color }: TagInput
-                ) {
+                change: Effect.fn("TagRepository.change")(function* (requested: ID, { name, color }: TagInput) {
                     const [tag] = yield* sqlite.query(
                         IdRow,
                         "UPDATE tag SET name = ?, color = ? WHERE id = ? RETURNING id",
@@ -85,7 +85,7 @@ export class TagRepository extends Context.Service<
                     }
                     return { id: tag.id, name, color };
                 }),
-                delete: Effect.fn("TagRepository.delete")(function* (id: number) {
+                delete: Effect.fn("TagRepository.delete")(function* (id: ID) {
                     if (!(yield* findsRow(sqlite, "DELETE FROM tag WHERE id = ? RETURNING 1 AS found", [id]))) {
                         return yield* new TagNotFound({ message: "tagNotFound" });
                     }
