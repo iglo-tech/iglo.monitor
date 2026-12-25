@@ -306,11 +306,11 @@ describe("Nostr", () => {
         const open = Promise.withResolvers<void>();
         const relay = makeRelay({ whenOpen: open.promise });
         const steps = countSteps();
-        const { send, reachLimit } = makeNotifications();
+        const { send, pass } = makeNotifications();
         const failure = send("nostr", configOf([relay]));
         await relay.reached;
-        await reachLimit();
-        expect(await failure).toBe(FAILED);
+        await pass("10 seconds");
+        expect(await failure).toBe("Error: A relay did not answer in time");
         // The limit ends the connection. It does not wait for the relay.
         await relay.givenUp;
         open.resolve();
