@@ -12,6 +12,7 @@ import {
     refusedPort,
     StandIn,
     UP,
+    within,
     withoutTime,
 } from "./monitor-checks";
 import { sockets, startServer as startMongo, stopStandIns as stopMongo } from "./stand-ins/mongodb";
@@ -149,6 +150,50 @@ test("redis: up, and a wrong password", async () => {
     expect(refused.status).toBe(DOWN);
     expect(refused.msg).toMatchSnapshot();
     expect(await target.allClosed()).toBe(true);
+});
+
+test("postgres: sends the query of the monitor, or one of its own", async () => {
+    const queries: Array<string> = [];
+    using target = postgresStandIn(password, { onQuery: (query) => void queries.push(query) });
+    const databaseConnectionString = `postgres://user:${password}@127.0.0.1:${target.port}/shop`;
+    for (const databaseQuery of ["SELECT 2", "", "  ", null]) {
+        const result = await check({ type: "postgres", databaseConnectionString, databaseQuery });
+        expect(result).toEqual({ status: UP, msg: "" });
+    }
+    expect(queries).toEqual(["SELECT 2", "SELECT 1", "SELECT 1", "SELECT 1"]);
+});
+
+test("postgres: an empty password is refused before the server is asked", async () => {
+    using target = postgresStandIn(password);
+    const databaseConnectionString = `postgres://user:@127.0.0.1:${target.port}/shop`;
+    expect(await check({ type: "postgres", databaseConnectionString })).toEqual({
+        status: DOWN,
+        msg: "Password is undefined.",
+    });
+    expect(target.accepted).toBe(0);
+});
+
+/** The message of a check that gets no answer. */
+const silence = async (type: string, databaseConnectionString: string) => {
+    const { status, msg } = await within(4, () => check({ type, databaseConnectionString, timeout: 1 }));
+    expect(status).toBe(DOWN);
+    return withoutTime(msg);
+};
+
+test("a server that is silent after the login is down at the timeout, and the connection is closed", async () => {
+    using postgres = postgresStandIn(password, { isAnswering: false });
+    using redis = redisStandIn(password, undefined, false);
+    const mongo = await startMongo({ replyDelay: Infinity });
+    expect(await silence("postgres", `postgres://user:${password}@127.0.0.1:${postgres.port}/shop`)).toBe(
+        "Query read timeout"
+    );
+    expect(await silence("redis", `redis://:${password}@127.0.0.1:${redis.port}`)).toBe(
+        "Socket timeout timeout. Expecting data, but didn't receive any in <time>ms."
+    );
+    expect(await silence("mongodb", `mongodb://127.0.0.1:${mongo.port}/shop`)).toBe("MongoDB monitor timed out");
+    expect(await postgres.allClosed()).toBe(true);
+    expect(await redis.allClosed()).toBe(true);
+    expect(await eventually(() => sockets.size === 0)).toBe(true);
 });
 
 const mysqlAt = (address: string) => ({
@@ -343,7 +388,7 @@ const portOf = (address: string) => Number(address.split(/[:,]/).at(-1));
 
 /** Servers that refuse a login with a text that has the password in it. There is none for Oracle. */
 const repeating: Array<[string, (secret: string, opened: DisposableStack) => number | Promise<number>]> = [
-    ["postgres", (secret, opened) => opened.use(postgresStandIn("", secret)).port],
+    ["postgres", (secret, opened) => opened.use(postgresStandIn("", { login: secret })).port],
     ["mysql", (secret) => portOf(startMysql(() => [mysqlError(1045, `No access with ${secret}`)]).address)],
     ["sqlserver", (secret) => portOf(startMssql({ login: serverError(18_456, `No access with ${secret}`) }).address)],
     ["mongodb", async (secret) => (await startMongo({ reply: { ok: 0, errmsg: `No access with ${secret}` } })).port],
