@@ -368,33 +368,109 @@ fi
     30_000
 );
 
-describe("the compiled binary is tested for", () => {
-    const binaryJob = "---- binary: ok in ";
-    const serverFiles = [...new Bun.Glob("src/{server,db}/**/*.ts").scanSync(projectRoot)];
-    const directories = new Map(serverFiles.map((file) => [path.dirname(file), file]));
+/** The first two parts of a path, or the ending of a document. */
+const area = (file: string) => {
+    if (file.endsWith(".md")) {
+        return "*.md";
+    }
+    const [first = "", second] = file.split("/");
+    const isSplit = ["scripts", "src", "test"].includes(first);
+    return second === undefined ? first : `${first}/${isSplit ? second : ""}`;
+};
 
-    test("every directory of the server, one at a time", () => {
-        expect([...directories.keys()]).toContain("src/server/notifications/providers");
-        const pattern = /^binary_paths='(.+)'$/m.exec(
-            fs.readFileSync(path.join(projectRoot, "scripts/verify"), "utf8")
-        )?.[1];
-        const starts = new RegExp(pattern ?? "$^");
-        expect([...directories.values()].filter((file) => !starts.test(file))).toEqual([]);
+describe("the paths of a push choose the tests:", () => {
+    const git = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: projectRoot });
+    const tracked = git.stdout.toString().split("\0").filter(Boolean);
+    const lists = Bun.spawnSync([
+        "sh",
+        "-c",
+        `eval "$(grep '^no_.*_tests=' "$1")"; printf '%s\\n' "$no_e2e_tests" "$no_binary_tests"`,
+        "sh",
+        path.join(projectRoot, "scripts/verify"),
+    ]);
+    const [noBrowser = "", noBinary = ""] = lists.stdout.toString().trim().split("\n");
+    const skipsBrowser = (file: string) => new RegExp(noBrowser).test(file);
+    const skipsBinary = (file: string) => new RegExp(noBinary).test(file);
+
+    test("only these start neither the browser tests nor those of the binary", () => {
+        expect(noBrowser).toStartWith("^(docs/|");
+        expect(noBinary).toStartWith("^(docs/|");
+        const areas = new Set(tracked.filter((file) => skipsBrowser(file) && skipsBinary(file)).map(area));
+        expect([...areas].sort()).toEqual([
+            "*.md",
+            ".editorconfig",
+            ".github/",
+            ".gitignore",
+            ".oxfmtrc.json",
+            ".stylelintrc",
+            "LICENSE",
+            "docs/",
+            "ecosystem.config.ts",
+            "oxlint.config.ts",
+            "renovate.json",
+            "scripts/admin",
+            "scripts/benchmark",
+            "scripts/dev",
+            "scripts/install-git-hooks.sh",
+            "scripts/lint",
+            "scripts/notifications",
+            "scripts/typecheck",
+            "skills/",
+            "src/types",
+            "test/backend-test",
+            "test/manual-test-grpc",
+            "test/manual-test-radius",
+            "test/manual-test-radius-tls",
+            "test/test-radius.dockerfile",
+        ]);
+    });
+
+    /** What a file imports at run time from `src/`. */
+    function importedSources(file: string) {
+        const text = fs.readFileSync(path.join(projectRoot, file), "utf8");
+        const code = file.endsWith(".vue") ? (/<script[^>]*>(.*)<\/script>/s.exec(text)?.[1] ?? "") : text;
+        return new Bun.Transpiler({ loader: "ts" })
+            .scanImports(code)
+            .filter((entry) => entry.path.startsWith("@/"))
+            .map((entry) => Bun.resolveSync(entry.path, projectRoot))
+            .map((resolved) => path.relative(projectRoot, resolved));
+    }
+
+    test.each([
+        ["browser tests", skipsBrowser],
+        ["tests of the binary", skipsBinary],
+    ])("what a file that starts the %s imports starts them too", (_name, skips) => {
+        const sources = tracked.filter((file) => /^src\/.*(?<!\.d)\.(ts|vue)$/.test(file) && !skips(file));
+        expect(sources.length).toBeGreaterThan(100);
+        const missed = sources.flatMap((file) =>
+            importedSources(file)
+                .filter(skips)
+                .map((imported) => `${file} imports ${imported}`)
+        );
+        expect(missed).toEqual([]);
     });
 
     test.each([
-        ["src/server/notifications/providers/webhook.ts", true],
-        ["src/server/monitor-types/tcp.ts", true],
-        ["src/server/services/settings-store.ts", true],
-        ["src/pages/Settings.vue", false],
+        ["src/server/notifications/providers/webhook.ts", false, true],
+        ["src/server/monitor-types/tcp.ts", false, true],
+        ["src/modules/dayjs/plugin/timezone/index.ts", true, true],
+        ["tsconfig.json", true, true],
+        ["bunfig.toml", true, true],
+        ["config/vite.config.ts", true, true],
+        ["public/icon.svg", true, true],
+        ["src/index.html", true, true],
+        ["src/pages/Settings.vue", true, false],
+        ["renovate.json", false, false],
     ])(
-        "a push that changes only %s: %p",
-        (file, isTested) => {
-            expect(fs.existsSync(path.join(projectRoot, file))).toBe(true);
+        "%s (browser: %p, binary: %p)",
+        (file, startsBrowser, startsBinary) => {
+            expect(tracked).toContain(file);
             const { exitCode, stdout } = runGate("", "cat", "1", {}, [file]);
             expect(exitCode).toBe(0);
-            expect(stdout.includes("compiled-binary tests skipped")).toBe(!isTested);
-            expect(stdout.includes(binaryJob)).toBe(isTested);
+            expect({
+                browser: stdout.includes("---- e2e: ok in "),
+                binary: stdout.includes("---- binary: ok in "),
+            }).toEqual({ browser: startsBrowser, binary: startsBinary });
         },
         30_000
     );
