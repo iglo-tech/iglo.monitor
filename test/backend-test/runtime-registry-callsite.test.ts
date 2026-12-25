@@ -14,10 +14,10 @@ import { makeHeartbeatData } from "@/../test/heartbeats";
 import DomainExpiry from "@/server/domain-expiry";
 import { log } from "@/server/logger";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
-import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { handleApiRequest } from "@/server/routers/api-router";
 import { SQLiteStore } from "@/server/sqlite-store";
+import { fakeProvider, fakeRegistry } from "@/../test/notification-registry";
 import { makeSettings } from "@/../test/settings";
 import { checkCertExpiryNotifications } from "@/server/tls-cert";
 import { UP } from "@/constants";
@@ -65,16 +65,13 @@ function createServer(owner, store, settings, monitorInstances = [], sends = [])
         },
     });
     server.monitorTypeList = server.monitorRuntimeRegistry.monitorTypeList;
-    const provider = (name) => () => ({
-        default: class {
-            name = name;
-            send() {
-                sends.push({ owner, name });
-                return "sent";
-            }
-        },
+    const provider = (name) => async () => ({
+        default: fakeProvider(name, () => {
+            sends.push({ owner, name });
+            return "sent";
+        }),
     });
-    server.notificationProviderRegistry = new NotificationProviderRegistry(settings, {
+    server.notificationProviderRegistry = fakeRegistry({
         domain: provider("domain"),
         normal: provider("normal"),
         cert: provider("cert"),

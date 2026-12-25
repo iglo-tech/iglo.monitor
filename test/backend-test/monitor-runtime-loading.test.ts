@@ -8,6 +8,7 @@ import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { sendMonitorTypeList } from "@/server/client";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
+import { fakeProvider } from "@/../test/notification-registry";
 import { makeSettings } from "@/../test/settings";
 
 function createServer() {
@@ -86,10 +87,6 @@ describe("runtime-owned lazy registries", () => {
     test("failed monitor and provider loads retry without poisoning another runtime", async () => {
         let monitorAttempts = 0;
         let providerAttempts = 0;
-        class Provider {
-            name = "retry";
-            send() {}
-        }
         const monitorDefinitions = {
             retry: {
                 load: async () => {
@@ -105,7 +102,7 @@ describe("runtime-owned lazy registries", () => {
                 if (++providerAttempts === 1) {
                     throw new Error("provider failed");
                 }
-                return { default: Provider };
+                return { default: fakeProvider("retry", () => "sent") };
             },
         };
         const firstMonitors = new MonitorRuntimeRegistry({}, monitorDefinitions);
@@ -182,24 +179,15 @@ describe("runtime-owned lazy registries", () => {
                     }
                     if (providerAttempt === 6) {
                         return {
-                            default: class {
-                                name = "retry";
-                            },
+                            default: { type: "retry" },
                         };
                     }
                     if (providerAttempt === 7) {
                         return {
-                            default: class {
-                                send() {}
-                            },
+                            default: { send() {} },
                         };
                     }
-                    return {
-                        default: class {
-                            name = "retry";
-                            send() {}
-                        },
-                    };
+                    return { default: fakeProvider("retry", () => "sent") };
                 },
             }
         );
@@ -219,12 +207,7 @@ describe("runtime-owned lazy registries", () => {
         const otherProviders = new NotificationProviderRegistry(
             {},
             {
-                retry: () => ({
-                    default: class {
-                        name = "retry";
-                        send() {}
-                    },
-                }),
+                retry: () => ({ default: fakeProvider("retry", () => "sent") }),
             }
         );
         expect(typeof (await otherMonitors.get("retry")).check).toBe("function");
