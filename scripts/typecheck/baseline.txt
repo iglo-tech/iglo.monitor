@@ -194,7 +194,6 @@ test/backend-test/cert-hostname-match.test.ts	0	nocheck
 test/backend-test/check-translations.test.ts	1
 test/backend-test/composition-root.test.ts	0	nocheck
 test/backend-test/db-lifecycle-injection.test.ts	0	nocheck
-test/backend-test/domain.test.ts	0	nocheck
 test/backend-test/gamedig-map.test.ts	0	nocheck
 test/backend-test/globalping.test.ts	0	nocheck
 test/backend-test/http-client.test.ts	0	nocheck

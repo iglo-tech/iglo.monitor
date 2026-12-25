@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import { makeAlerts } from "@/../test/alerts";
 import { storedTime } from "@/../test/heartbeats";
 import { makeMaintenanceGate } from "@/../test/maintenance-gate";
 import { answerPush, checksOf } from "@/../test/monitor-checks";
-import { loadMonitor, spyOnMaintenance } from "@/../test/monitors";
+import { loadMonitor } from "@/../test/monitors";
 import { DOWN, MAINTENANCE, UP } from "@/constants";
 
 let handlers: Awaited<ReturnType<typeof createSocketHandlers>>;
@@ -55,7 +55,8 @@ const push = async (query: string) => {
     return reply;
 };
 const statuses = async () => (await handlers.heartbeats.list(1)).map(({ status }) => status);
-const check = async () => checksOf(await loadMonitor(handlers.store, 1), parts)();
+const check = async (changed: Partial<typeof parts> = {}) =>
+    checksOf(await loadMonitor(handlers.store, 1), { ...parts, ...changed })();
 /** Stores a beat that is so old that the next push is overdue. */
 const recordOldBeat = () => handlers.heartbeats.record(1, { time: storedTime(Date.now() - 5 * 60_000) });
 
@@ -113,14 +114,13 @@ test("a check for a missing push looks again if a push arrived meanwhile", async
     await recordOldBeat();
     const checkStarted = Promise.withResolvers<void>();
     const checkMayGoOn = Promise.withResolvers<void>();
-    using _maintenance = spyOnMaintenance(spyOn)
-        .mockResolvedValue(false)
-        .mockImplementationOnce(async () => {
+    const checking = check({
+        isMaintained: async () => {
             checkStarted.resolve();
             await checkMayGoOn.promise;
             return false;
-        });
-    const checking = check();
+        },
+    });
     await checkStarted.promise;
     expect(await push("status=up&msg=fresh")).toEqual({ ok: true });
     checkMayGoOn.resolve();
@@ -140,8 +140,7 @@ test("a missing push is stored, shown and alerted once", async () => {
 
 test("a missing push under maintenance is not reported as down", async () => {
     await recordOldBeat();
-    using _maintenance = spyOnMaintenance(spyOn).mockResolvedValue(true);
-    await check();
+    await check({ isMaintained: async () => true });
     expect(await statuses()).toEqual([UP, MAINTENANCE]);
     expect([alerted, shown]).toEqual([[], [MAINTENANCE]]);
 });

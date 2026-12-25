@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { checksOf } from "@/../test/monitor-checks";
+import { loadMonitor } from "@/../test/monitors";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
 import { Notification } from "@/server/notification";
@@ -50,7 +51,7 @@ test("no result that is pending or a maintenance sends anything", async () => {
             await store.exec("UPDATE monitor SET manual_status = ?", [after]);
             await store.exec("UPDATE monitor_notification SET last_notification_attempt_at = NULL");
             send.mockClear();
-            await checksOf(await store.load("monitor", 1), { server, heartbeats })();
+            await checksOf(await loadMonitor(store, 1), { server, heartbeats })();
             expect(await store.getCell("SELECT status FROM heartbeat ORDER BY id DESC LIMIT 1")).toBe(after);
             if (send.mock.calls.length > 0) {
                 alerted.push(`${from} to ${to}`);
@@ -65,4 +66,24 @@ test("no result that is pending or a maintenance sends anything", async () => {
         "pending to down",
         "maintenance to down",
     ]);
+});
+
+const isMaintained = () => Promise.reject(new Error("disk I/O error"));
+
+test("a check fails if nobody can tell whether a maintenance covers its monitor", async () => {
+    const { heartbeats, server, store } = handlers;
+    await store.exec("UPDATE monitor SET manual_status = ?", [UP]);
+    await checksOf(await loadMonitor(store, 1), { server, heartbeats, isMaintained })();
+    expect(await store.getAll("SELECT status, msg FROM heartbeat")).toEqual([{ status: DOWN, msg: "disk I/O error" }]);
+});
+
+test.each([1, null])("a result of the account %p is stored and alerted, and shown on its pages", async (owner) => {
+    const { heartbeats, server, store } = handlers;
+    await store.exec("UPDATE monitor SET manual_status = ?, user_id = ?", [DOWN, owner]);
+    const shown: Array<unknown> = [];
+    const io = { to: (userID: number) => ({ emit: (event: unknown) => shown.push([userID, event]) }) };
+    await checksOf(await loadMonitor(store, 1), { server, heartbeats, io })();
+    expect(await store.getCol("SELECT status FROM heartbeat")).toEqual([DOWN]);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(shown).toEqual(owner === null ? [] : [[owner, "heartbeat"]]);
 });

@@ -3,7 +3,7 @@ import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harn
 import { makeAlerts } from "@/../test/alerts";
 import { makeHeartbeats, storedTime } from "@/../test/heartbeats";
 import { answerPush, checksOf } from "@/../test/monitor-checks";
-import { loadMonitor, spyOnMaintenance } from "@/../test/monitors";
+import { loadMonitor } from "@/../test/monitors";
 import { DOWN, PENDING, UP } from "@/constants";
 import { Notification } from "@/server/notification";
 
@@ -289,10 +289,10 @@ test("repeats count for each monitor and notification, also after a restart, a r
     expect(await pushTo("first")).toEqual([]);
 
     clock(10);
-    {
-        using _maintenance = spyOnMaintenance(spyOn).mockResolvedValue(true);
-        expect(await pushTo("first")).toEqual([]);
-    }
+    const usual = parts;
+    parts = { ...usual, isMaintained: async () => true };
+    expect(await pushTo("first")).toEqual([]);
+    parts = usual;
     expect(await pushTo("first")).toEqual(both(DOWN));
 
     await store.exec("UPDATE monitor SET active = 0 WHERE id = 1");

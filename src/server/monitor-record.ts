@@ -46,6 +46,8 @@ interface CommonSettings extends Record<MonitorFlag, boolean> {
     maxredirects: number;
     response_max_length: number;
     port: number | null;
+    /** As stored. A running monitor gets another one when a proxy is changed for all monitors. */
+    proxy_id: unknown;
 }
 
 /**

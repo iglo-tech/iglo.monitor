@@ -2,11 +2,7 @@
 class TranslatableError extends Error {
     readonly msgi18n = true;
 
-    constructor(
-        key: string,
-        /** The values of the placeholders. */
-        readonly meta: { readonly domain?: string; readonly publicSuffix?: string | null } = {}
-    ) {
+    constructor(key: string) {
         super(key);
         Error.captureStackTrace(this, this.constructor);
     }

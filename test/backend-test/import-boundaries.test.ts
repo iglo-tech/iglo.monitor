@@ -119,7 +119,7 @@ describe("compiled import boundaries", () => {
 
     test("loads optional startup integrations through dynamic bundle edges", async () => {
         await expectDynamicDependency("src/server/notifications/vapid-keys.ts", "web-push");
-        await expectDynamicDependency("src/server/domain-expiry.ts", "tldts");
+        await expectDynamicDependency("src/server/services/domain-expiry.ts", "tldts");
         await expectDynamicDependency("src/db/schema/upgrades/001-upstream-baseline.ts", "tldts");
     });
 });

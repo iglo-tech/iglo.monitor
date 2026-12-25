@@ -70,10 +70,14 @@ test("an alert describes the monitor from the store of its server", async () => 
 test("an open maintenance counts only for the server that has it", async () => {
     using send = spyOn(Notification, "send").mockResolvedValue("sent");
     const [first, second] = servers;
-    Object.assign(first.server, { isMaintenanceOpen: async (id: number) => id === 1 });
-    for (const { store } of servers) {
-        await store.exec("INSERT INTO maintenance (id, title, description, user_id) VALUES (1, 'window', '', 1)");
+    for (const { server, store } of servers) {
+        await store.exec(
+            `INSERT INTO maintenance (id, title, description, user_id, strategy, active)
+             VALUES (1, 'window', '', 1, 'manual', ?)`,
+            [Number(server === first.server)]
+        );
         await store.exec("INSERT INTO monitor_maintenance (monitor_id, maintenance_id) VALUES (1, 1)");
+        await server.loadMaintenanceList();
     }
     for (const { heartbeats, server, store } of [first, second]) {
         await checksOf(await loadMonitor(store, 1), { heartbeats, server, alerts: makeAlerts(store) })();

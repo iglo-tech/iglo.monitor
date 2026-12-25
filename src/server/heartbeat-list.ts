@@ -1,11 +1,11 @@
 import * as Effect from "effect/Effect";
 import { HeartbeatRepository } from "@/server/repositories/heartbeats";
-import type { StoredBeat } from "@/server/repositories/heartbeats";
+import type { RecordedBeat, StoredBeat } from "@/server/repositories/heartbeats";
 
 const LENGTH = 100;
 
 /** A heartbeat as the clients know it. */
-export const sentBeat = (beat: StoredBeat) => ({
+export const sentBeat = (beat: RecordedBeat | StoredBeat) => ({
     monitorID: beat.monitor_id,
     status: beat.status,
     time: beat.time,

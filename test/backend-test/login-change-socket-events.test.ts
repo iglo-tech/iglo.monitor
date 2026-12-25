@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import { monitorOf } from "@/../test/monitors";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { unusedDataPaths } from "@/../test/app-config";
 import { RealBrowserMonitorType } from "@/server/monitor-types/real-browser-monitor-type";
@@ -56,16 +57,7 @@ describe("clearing the history", () => {
                 "INSERT INTO heartbeat (monitor_id, status, msg, time) VALUES (?, 1, 'up', '2026-01-01 00:00:00')",
                 [id]
             );
-            loaded.push(
-                new LoadedMonitor({
-                    id,
-                    user_id: owner.id,
-                    active: 1,
-                    interval: 60,
-                    type: "http",
-                    normalizeRuntimeConfig: () => {},
-                })
-            );
+            loaded.push(new LoadedMonitor(monitorOf({ id, user_id: owner.id })));
         }
 
         clearSocketHandler(client.socket, heartbeats.runtime, realtime, {

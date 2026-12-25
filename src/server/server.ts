@@ -31,9 +31,8 @@ import { SessionRepository } from "@/server/repositories/sessions";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { BackgroundJobs, scheduleBackgroundJobs } from "@/server/jobs";
 import { makeCertificateObserver } from "@/server/certificate-observer";
-import { findDomainExpiry, makeStatsPublisher } from "@/server/stats-publisher";
+import { makeStatsPublisher } from "@/server/stats-publisher";
 import { Notification } from "@/server/notification";
-import { pushModels } from "@/server/push-models";
 import { databaseSocketHandler } from "@/server/socket-handlers/database-socket-handler";
 import { remoteBrowserSocketHandler } from "@/server/socket-handlers/remote-browser-socket-handler";
 import { cloudflaredSocketHandler } from "@/server/socket-handlers/cloudflared-socket-handler";
@@ -86,19 +85,14 @@ log.info("server", "iglo.monitor Version:", version);
 const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
 const appRuntime = makeAppRuntime(args, {
     store,
-    monitors: {
-        load: (monitorID) => store.findOne("monitor", " id = ? ", [monitorID]),
-        context: () => ({ server, store }),
-    },
-    pushes: pushModels(store, () => server),
+    checks: () => ({ server, store }),
+    timezone: () => server,
     alerts: { deliver: (...message) => Notification.send(server.notificationProviderRegistry, ...message) },
     certificates: {
         deliver: (...message) => Notification.send(server.notificationProviderRegistry, ...message),
         rootFingerprints: async () => (await import("@/server/tls-cert")).rootCertificatesFingerprints(),
     },
-    stats: {
-        domainExpiry: (target) => findDomainExpiry(target, settings, appRuntime),
-    },
+    domains: { deliver: (...message) => Notification.send(server.notificationProviderRegistry, ...message) },
     maintenances: () => server,
 });
 const stats = makeStatsPublisher(appRuntime);
@@ -199,7 +193,7 @@ async function startServer() {
         // ***************************
 
         twoFactorSocketHandler(socket, appRuntime, server);
-        monitorSocketHandler(socket, store, appRuntime, server, settings, dataPaths.screenshotDir, monitors);
+        monitorSocketHandler(socket, store, appRuntime, server, dataPaths.screenshotDir, monitors);
         tagSocketHandler(socket, appRuntime, server);
         settingsSocketHandler(socket, appRuntime, server, settings, versionChecker);
         notificationSocketHandler(socket, appRuntime, io, server, server.notificationProviderRegistry);

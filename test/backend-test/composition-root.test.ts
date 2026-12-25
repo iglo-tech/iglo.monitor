@@ -83,7 +83,7 @@ describe("explicit composition root", () => {
         "src/server/sqlite-store.ts",
         "src/server/sqlite-model-mapping.ts",
         "src/server/model/monitor.ts",
-        "src/server/domain-expiry.ts",
+        "src/server/services/domain-expiry.ts",
         "src/server/jobs.ts",
     ].map((modulePath) => pathToFileURL(path.join(process.cwd(), modulePath)).href);
     const orders = [

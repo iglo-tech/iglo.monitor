@@ -187,7 +187,6 @@
             "src/server/tls-cert.ts",
             "src/serviceWorker.ts",
             "src/util-frontend.ts",
-            "test/backend-test/domain.test.ts",
             "test/backend-test/sqlite-store.test.ts",
             "test/backend-test/startup-memory-harness.test.ts",
             "test/integration-test/auth-security/harness.ts",
@@ -457,9 +456,7 @@
             "src/server/monitor-http.ts",
             "src/server/monitor-types/dns.ts",
             "src/server/monitor-types/globalping.ts",
-            "src/server/monitor-types/group.ts",
             "src/server/monitor-types/grpc.ts",
-            "src/server/monitor-types/manual.ts",
             "src/server/monitor-types/mongodb.ts",
             "src/server/monitor-types/mqtt.ts",
             "src/server/monitor-types/mssql.ts",
@@ -556,7 +553,6 @@
             "src/util/native-websocket-client.ts",
             "test/backend-test/composition-root.test.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
-            "test/backend-test/domain.test.ts",
             "test/backend-test/globalping.test.ts",
             "test/backend-test/http-client.test.ts",
             "test/backend-test/maintenance.test.ts",
@@ -625,9 +621,7 @@
             "src/server/monitor-types/dns.ts",
             "src/server/monitor-types/gamedig.ts",
             "src/server/monitor-types/globalping.ts",
-            "src/server/monitor-types/group.ts",
             "src/server/monitor-types/grpc.ts",
-            "src/server/monitor-types/manual.ts",
             "src/server/monitor-types/mongodb.ts",
             "src/server/monitor-types/mqtt.ts",
             "src/server/monitor-types/mssql.ts",
@@ -988,8 +982,7 @@
         "files": [
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/socket-handlers/auth-socket-handler.ts",
-            "src/server/tls-cert.ts",
-            "test/backend-test/runtime-registry-callsite.test.ts"
+            "src/server/tls-cert.ts"
         ]
     },
     "unicorn/prefer-string-raw": {

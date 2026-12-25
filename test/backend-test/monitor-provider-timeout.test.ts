@@ -1,7 +1,7 @@
 // @ts-nocheck
 
 import { afterEach, beforeAll, describe, expect, jest, test } from "bun:test";
-import { newMonitor } from "@/../test/monitors";
+import { checkedMonitorOf, newMonitor } from "@/../test/monitors";
 import grpc from "@grpc/grpc-js";
 import protoLoader from "@grpc/proto-loader";
 import dgram from "node:dgram";
@@ -482,11 +482,12 @@ describe("monitor provider timeout cleanup", () => {
 
     test("PostgreSQL legacy malformed timeout falls back and lets stop close the socket", async () => {
         const fixture = await createHangingTcpServer();
-        const monitor = newMonitor({
+        const monitor = checkedMonitorOf({
+            type: "postgres",
             interval: 1,
             timeout: "bogus",
-            databaseConnectionString: `postgresql://user:pass@127.0.0.1:${fixture.port}/db`,
-            databaseQuery: "SELECT 1",
+            database_connection_string: `postgresql://user:pass@127.0.0.1:${fixture.port}/db`,
+            database_query: "SELECT 1",
         });
         const result = new PostgresMonitorType().check(monitor, {}).catch((error) => error);
         let stopping;
