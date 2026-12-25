@@ -155,8 +155,8 @@ const rename = Effect.fn("Things.rename")(function* (id: number, name: string) {
 - **Failure:** an expected failure, a defect or a failed `COMMIT` undoes everything. A failed `COMMIT` is a `SqliteError`.
 - **Nested:** a transaction inside another one is a savepoint. If it fails and the outer one handles that, only the
   nested writes are undone.
-- **Interruption** while it waits for its turn cancels it: nothing runs. Once it has started it finishes and commits, and
-  the interruption takes effect afterwards. The caller then does not learn that it committed.
+- **Interruption:** once it has started, it finishes and commits, and the interruption takes effect afterwards. The caller
+  then does not learn that it committed.
 - **Memory that follows the database** changes in `sqlite.afterCommit(callback)`, called inside the transaction. The
   callback runs in one step with the commit of the outermost transaction, and not at all if the writes are undone. Read
   past the memory when `sqlite.inTransaction` is true, and let no read that began before the change fill the memory again.
@@ -166,9 +166,6 @@ const rename = Effect.fn("Things.rename")(function* (id: number, name: string) {
 - `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` and `RELEASE` are refused inside.
 - **Large writes:** timers, heartbeats and sockets stall until a transaction ends, and transactions one after another give
   them no turn either. Split the work into batches of bounded size, with `yield* Effect.yieldNow` between them.
-- **Models:** SQL written by hand skips `normalizeRowForStore` and the check of the column names, which `saveModel` applies. A
-  conversion has to keep that mapping of names and values. `saveModel` also leaves out a column that the table has but
-  the application does not know, so write only the columns you change.
 
 ### Repositories
 

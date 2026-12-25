@@ -229,6 +229,51 @@ describe("commit and rollback", () => {
         expect(store.isOpen()).toBe(false);
     });
 
+    test("a refused transaction that cannot be undone closes the connection for good, after its result", async () => {
+        faults.rollback = true;
+        const refused = store.transact((notes) => {
+            notes.exec("INSERT INTO note VALUES (1)");
+            return { commit: false, result: "refused" };
+        });
+        expect(await refused).toBe("refused");
+        expect(store.isOpen()).toBe(false);
+        expect(await stored().catch(String)).toContain("quarantined");
+    });
+
+    test("a body that throws and cannot be undone closes the connection for good", async () => {
+        faults.rollback = true;
+        const failed = store.transact((notes) => {
+            notes.exec("INSERT INTO note VALUES (1)");
+            throw new Error("bug in the body");
+        });
+        expect(await failed.catch(String)).toContain("bug in the body");
+        expect(store.isOpen()).toBe(false);
+        using observer = new Database(path.join(directory, "kuma.db"), { readonly: true });
+        expect(observer.query("SELECT id FROM note").all()).toEqual([]);
+    });
+
+    test("a statement that fails undoes only itself when the body handles it", async () => {
+        await store.transact((notes) => {
+            notes.exec("INSERT INTO note VALUES (1)");
+            expect(() => notes.exec("INSERT INTO note VALUES (2), (1)")).toThrow("UNIQUE");
+            notes.exec("INSERT INTO note VALUES (3)");
+            return { commit: true, result: null };
+        });
+        expect(await stored()).toEqual([1, 3]);
+    });
+
+    test("a transaction cannot be moved to another database", async () => {
+        const sqlitePath = path.join(directory, "other.db");
+        const connecting = await store.transact((notes) => {
+            const refused = store.connect({ sqlitePath, templatePath: null }).catch(String);
+            notes.exec("INSERT INTO note VALUES (1)");
+            return { commit: true, result: { refused } };
+        });
+        expect(await connecting.refused).toContain("Code inside a transaction called the SQLite store directly");
+        expect(fs.existsSync(sqlitePath)).toBe(false);
+        expect(await stored()).toEqual([1]);
+    });
+
     test("when SQLite ends the transaction itself, nothing later is stored and the store stays usable", async () => {
         await store.exec(
             "CREATE TRIGGER refuse BEFORE INSERT ON note WHEN new.id = 2 BEGIN SELECT RAISE(ROLLBACK, 'ended'); END"

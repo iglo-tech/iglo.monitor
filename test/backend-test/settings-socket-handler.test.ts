@@ -126,11 +126,11 @@ test("turning authentication on disconnects the account's other clients, even if
     let logouts = 0;
     const outcome = await turnAuthenticationOn(({ store, self }) => {
         // Do the work of a logout while the change is stored, so that the order is always the same.
-        const change = spyOn(store, "transact").mockImplementationOnce((body, signal) => {
+        const change = spyOn(store, "transact").mockImplementationOnce((body, mode) => {
             logouts++;
             self.userID = null;
             change.mockRestore();
-            return store.transact(body, signal);
+            return store.transact(body, mode);
         });
         cleanups.push(() => change.mockRestore());
     });

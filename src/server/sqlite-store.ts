@@ -99,6 +99,7 @@ class SQLiteStore {
         if (this.#poisonError) {
             throw this.#poisonError;
         }
+        this.#assertOutsideTransaction();
         this.sqlitePath = sqlitePath;
         if (templatePath !== null && !fs.existsSync(sqlitePath)) {
             // Bun compiled binaries expose embedded files under `/$bunfs/...`.

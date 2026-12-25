@@ -1,7 +1,10 @@
 import { spyOn } from "bun:test";
 import type { SQLiteStore, TransactionBody, TransactionMode } from "@/server/sqlite-store";
 
-/** Makes the calls of the services wait until `release`, as if the database were slow. They then run in their order. */
+/**
+ * Makes the calls of the services wait until `release`, as if the database were slow. They then run in their order. Other
+ * methods of the store, such as `getRow`, do not wait.
+ */
 export function holdStore(store: SQLiteStore) {
     const gate = Promise.withResolvers<null>();
     const spies = [
