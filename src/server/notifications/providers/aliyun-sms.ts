@@ -93,7 +93,7 @@ export default defineProvider(
             }
         }
         body.append("Signature", sign(parameters, settings.secretAccessKey));
-        const { data } = yield* http.post("http://dysmsapi.aliyuncs.com/", body.toString(), {
+        const { data } = yield* http.post("https://dysmsapi.aliyuncs.com/", body.toString(), {
             headers: { "Content-Type": "application/x-www-form-urlencoded" },
         });
         return isAccepted(data) ? "Sent Successfully." : yield* failWith("Aliyun reported an error", data);
