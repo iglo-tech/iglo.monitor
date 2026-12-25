@@ -571,16 +571,17 @@ test("the check after a stopped one does not send the notice that is under way",
     await next();
     expect(sent).toHaveLength(1);
     expect(await records()).toEqual([7]);
-    expect(logged).not.toContain("ERROR");
+    expect(logged).not.toContain("error");
     await certificates.dispose();
 });
 
 test("a notice that was under way at a stop and then fails is sent by a later check", async () => {
     const answer = Promise.withResolvers<void>();
-    const { certificates, next, ended, records } = await replaceDuringNotice(answer.promise);
+    const { certificates, next, ended, records, logged } = await replaceDuringNotice(answer.promise);
     await next();
     answer.reject(new Error("refused"));
     await ended();
+    expect(logged).toContain("error");
     expect(await records()).toEqual([]);
     await next();
     expect(sent).toHaveLength(2);
@@ -594,7 +595,7 @@ test("a notice that the end of the server cuts off is no error and stays due", a
     answer.reject(new Error(STOPPED));
     await ended();
     expect(await records()).toEqual([]);
-    expect(logged).not.toContain("ERROR");
+    expect(logged).not.toContain("error");
     await certificates.dispose();
 });
 
@@ -628,6 +629,6 @@ test("a notice that is already recorded is recorded without an error", async () 
     await Promise.all(observers.map(({ observe }) => observe(seenChild, { certInfo: certificate() })));
     expect(sent).toHaveLength(2);
     expect(await handlers.store.getCol("SELECT days FROM notification_sent_history")).toEqual([7]);
-    expect(logged).not.toContain("ERROR");
+    expect(logged).not.toContain("error");
     await Promise.all(observers.map(({ dispose }) => dispose()));
 });
