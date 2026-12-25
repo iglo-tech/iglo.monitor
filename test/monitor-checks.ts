@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { checkMonitor } from "@/server/monitor-check";
+import { makeAlerts } from "@/../test/alerts";
 import type { CheckContext, CheckedMonitor } from "@/server/monitor-check";
 import { areGroupsActive } from "@/server/monitor-tree";
 import { ErrorLog } from "@/server/services/error-log";
@@ -15,6 +16,7 @@ interface Context {
     io: unknown;
     server: object;
     heartbeatData: object;
+    alerts?: CheckContext["alerts"];
     runHeartbeatWrite?: CheckContext["runHeartbeatWrite"];
 }
 
@@ -24,8 +26,19 @@ const isMonitor = (model: unknown): model is CheckedMonitor & MonitorModel =>
 const isCheckContext = (context: Context): context is Context & CheckContext =>
     "getMonitorType" in context.server && "commitWrite" in context.heartbeatData;
 
+const hasStore = (context: Context): context is Context & { heartbeatData: { store: SQLiteStore } } =>
+    "store" in context.heartbeatData;
+
+function storeOf(context: Context) {
+    if (!hasStore(context)) {
+        throw new TypeError("These are not the heartbeats of a server");
+    }
+    return context.heartbeatData.store;
+}
+
 function completeContext(context: Context): CheckContext {
     const complete = {
+        alerts: makeAlerts(storeOf(context)),
         runHeartbeatWrite: <T>(_signal: AbortSignal, operation: () => Promise<T>) => operation(),
         ...context,
     };

@@ -8,7 +8,7 @@ import { flipStatus } from "@/util/status";
 import { log } from "@/server/logger";
 import { decodePathParam, jsonResponse } from "@/server/bun-response";
 
-async function pushResponse(url, pushToken, server, store, heartbeatData, settings, disableFrameSameOrigin) {
+async function pushResponse(url, pushToken, server, store, heartbeatData, alerts, settings, disableFrameSameOrigin) {
     try {
         const msg = url.searchParams.get("msg") || "OK";
         const pingParam = url.searchParams.get("ping");
@@ -67,20 +67,15 @@ async function pushResponse(url, pushToken, server, store, heartbeatData, settin
 
             model.important = Monitor.isImportantBeat(isFirstBeat, previousHeartbeat?.status, model.status);
             let shouldNotify = false;
-            let notificationsToSend;
+            let repeat;
 
             if (Monitor.isImportantForNotification(isFirstBeat, previousHeartbeat?.status, model.status)) {
                 shouldNotify = true;
             } else if (model.status === DOWN) {
-                notificationsToSend = await Monitor.getNotificationListForResend(
-                    monitor,
-                    store,
-                    model.time,
-                    PUSH_RESEND_TOLERANCE_MS
-                );
+                repeat = await alerts.due(monitor.id, model.time, PUSH_RESEND_TOLERANCE_MS);
             }
 
-            if (notificationsToSend?.length) {
+            if (repeat?.length) {
                 log.debug("monitor", `[${monitor.name}] sendNotification again`);
                 shouldNotify = true;
             }
@@ -89,7 +84,7 @@ async function pushResponse(url, pushToken, server, store, heartbeatData, settin
 
             if (shouldNotify) {
                 log.debug("monitor", `[${monitor.name}] sendNotification`);
-                await Monitor.sendNotification(isFirstBeat, monitor, model, store, server, notificationsToSend);
+                await alerts.send(server, store, { monitor, heartbeat: model, isFirst: isFirstBeat, repeat });
             }
 
             server.io.to(monitor.user_id).emit("heartbeat", model.toJSON());
@@ -161,12 +156,12 @@ function determineStatus(status, previousHeartbeat, maxretries, isUpsideDown, mo
     }
 }
 
-export function handleApiRequest(request, { server, store, heartbeatData, settings, disableFrameSameOrigin }) {
+export function handleApiRequest(request, { server, store, heartbeatData, alerts, settings, disableFrameSameOrigin }) {
     const url = new URL(request.url);
     const match = url.pathname.match(/^\/api\/push\/([^/]+)$/);
     if (!match) {
         return null;
     }
     const pushToken = decodePathParam(match[1]);
-    return pushResponse(url, pushToken, server, store, heartbeatData, settings, disableFrameSameOrigin);
+    return pushResponse(url, pushToken, server, store, heartbeatData, alerts, settings, disableFrameSameOrigin);
 }

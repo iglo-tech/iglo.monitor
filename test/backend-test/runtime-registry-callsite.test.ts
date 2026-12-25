@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { makeAlerts } from "@/../test/alerts";
 import { checksOf } from "@/../test/monitor-checks";
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
@@ -201,6 +202,7 @@ describe("runtime registry production call sites", () => {
                 server: runtimeServer,
                 store,
                 heartbeatData,
+                alerts: makeAlerts(store, runtimeServer.notificationProviderRegistry),
                 settings,
                 disableFrameSameOrigin: false,
             }

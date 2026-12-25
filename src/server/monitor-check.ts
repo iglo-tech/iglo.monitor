@@ -3,6 +3,7 @@ import utc from "dayjs/plugin/utc";
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
 import { version } from "@/package-meta";
 import { belongsToOtherAccount } from "@/server/account-ownership";
+import type { AlertHeartbeat, AlertMonitor, AlertSender, AlertServer } from "@/server/alert-sender";
 import { CheckError, checkError, describeConnectionError, hostOf, secretsOfMonitor } from "@/server/connection-error";
 import { DockerHost } from "@/server/docker";
 import type DomainExpiry from "@/server/domain-expiry";
@@ -12,6 +13,7 @@ import { log } from "@/server/logger";
 import Monitor, { PUSH_RESEND_TOLERANCE_MS } from "@/server/model/monitor";
 import type { checkHttpMonitor } from "@/server/monitor-http";
 import { findSettingsError } from "@/server/monitor-json-settings";
+import type { LinkedNotification } from "@/server/repositories/notification-links";
 import type { AppConfigValues } from "@/server/services/app-config";
 import type { DataPaths } from "@/server/services/data-directory";
 import type { SQLiteStore } from "@/server/sqlite-store";
@@ -30,7 +32,7 @@ type HttpMonitor = Parameters<typeof checkHttpMonitor>[0];
 type DomainServer = Parameters<typeof DomainExpiry.checkExpiry>[1];
 
 /** What a check reads from a monitor. `normalizeRuntimeConfig` has put its numbers in range. */
-export interface CheckedMonitor extends Omit<HttpMonitor, "id"> {
+export interface CheckedMonitor extends Omit<HttpMonitor, "id">, Pick<AlertMonitor, "toJSON"> {
     readonly id: number;
     interval: number;
     retryInterval: number;
@@ -62,7 +64,7 @@ export interface CheckedMonitor extends Omit<HttpMonitor, "id"> {
     isUpsideDown(): boolean;
 }
 
-export interface Heartbeat {
+export interface Heartbeat extends Pick<AlertHeartbeat, "toJSONAsync"> {
     monitor_id: number;
     time: string;
     status: number;
@@ -99,7 +101,7 @@ interface MonitorType {
     ): Promise<void>;
 }
 
-interface CheckServer extends DomainServer {
+interface CheckServer extends DomainServer, AlertServer {
     readonly config: Pick<AppConfigValues, "demoMode" | "logResponseBodyMonitorID">;
     readonly dataPaths: Pick<DataPaths, "dockerTlsDir">;
     readonly monitorTypeList: Record<string, { readonly supportsConditions: boolean } | undefined>;
@@ -121,6 +123,7 @@ export interface CheckContext {
     readonly io: { to(userID: number): { emit(event: string, payload: unknown): void } };
     readonly server: CheckServer;
     readonly heartbeatData: CheckHeartbeats;
+    readonly alerts: AlertSender;
     /** Waits for a cleanup of the database, unless the signal aborts. Then it returns null. */
     readonly runHeartbeatWrite: <T>(signal: AbortSignal, operation: () => Promise<T>) => Promise<T | null>;
 }
@@ -464,7 +467,7 @@ export async function checkMonitor(
     signal: AbortSignal,
     context: CheckContext
 ): Promise<number | null> {
-    const { heartbeatData, io, runHeartbeatWrite, server } = context;
+    const { alerts, heartbeatData, io, runHeartbeatWrite, server } = context;
     const { store } = heartbeatData;
     // Below a paused group a monitor checks nothing. It only looks again after its interval, so it cannot stay asleep
     // if nobody wakes it.
@@ -580,7 +583,7 @@ export async function checkMonitor(
             const isFirstBeat = !previousBeat;
             log.debug("monitor", `[${monitor.name}] Check isImportant`);
             let shouldNotify = false;
-            let notificationsToSend: Awaited<ReturnType<typeof Monitor.getNotificationListForResend>> | undefined;
+            let repeat: ReadonlyArray<LinkedNotification> | undefined;
             model.downCount = 0;
             model.important = Monitor.isImportantBeat(isFirstBeat, previousBeat?.status, model.status);
 
@@ -594,13 +597,12 @@ export async function checkMonitor(
                     );
                 }
             } else if (model.status === DOWN) {
-                notificationsToSend = await Monitor.getNotificationListForResend(
-                    monitor,
-                    store,
-                    dayjs.utc(model.time),
+                repeat = await alerts.due(
+                    monitor.id,
+                    model.time,
                     monitor.type === "push" ? PUSH_RESEND_TOLERANCE_MS : RESEND_SCHEDULER_TOLERANCE_MS
                 );
-                if (notificationsToSend.length > 0) {
+                if (repeat.length > 0) {
                     log.debug("monitor", `[${monitor.name}] sendNotification again`);
                     shouldNotify = true;
                 }
@@ -624,7 +626,7 @@ export async function checkMonitor(
 
             if (shouldNotify) {
                 log.debug("monitor", `[${monitor.name}] sendNotification`);
-                await Monitor.sendNotification(isFirstBeat, monitor, model, store, server, notificationsToSend);
+                await alerts.send(server, store, { monitor, heartbeat: model, isFirst: isFirstBeat, repeat });
             }
 
             if (model.important) {
