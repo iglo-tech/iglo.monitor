@@ -345,6 +345,13 @@
                                             {{ $t("remoteBrowserToggle") }}
                                         </div>
                                     </div>
+                                    <p
+                                        v-if="goneSelection('remote_browser')"
+                                        class="form-text text-warning"
+                                        role="status"
+                                    >
+                                        {{ goneSelection("remote_browser") }}
+                                    </p>
 
                                     <div v-if="remoteBrowsersToggle">
                                         <label for="remote-browser" class="form-label">
@@ -1060,6 +1067,13 @@
                                             :action="() => $refs.dockerHostDialog.show()"
                                             :required="true"
                                         />
+                                        <p
+                                            v-if="goneSelection('docker_host')"
+                                            class="form-text text-warning"
+                                            role="status"
+                                        >
+                                            {{ goneSelection("docker_host") }}
+                                        </p>
                                     </div>
                                 </div>
 
@@ -1513,6 +1527,9 @@
                                         :icon="'plus'"
                                         :action="() => $refs.createGroupDialog.show()"
                                     />
+                                    <p v-if="goneSelection('parent')" class="form-text text-warning" role="status">
+                                        {{ goneSelection("parent") }}
+                                    </p>
                                 </div>
 
                                 <!-- Description -->
@@ -1598,6 +1615,9 @@
                                         </span>
                                     </div>
 
+                                    <p v-if="goneSelection('proxyId')" class="form-text text-warning" role="status">
+                                        {{ goneSelection("proxyId") }}
+                                    </p>
                                     <div v-if="unsupportedHttpProxy" class="form-text text-warning">
                                         {{ $t("socksProxyHttpUnsupported") }}
                                     </div>
@@ -1944,6 +1964,8 @@ const defaultTimeouts = {
     "kafka-producer": 1,
 };
 
+const namesByID = (list, nameOf) => new Map((list || []).map((entry) => [entry.id, nameOf(entry)]));
+
 const monitorDefaults = {
     type: "http",
     name: "",
@@ -2072,6 +2094,8 @@ export default {
             // Names of settings that the server could not read, until the user replaces them.
             unreadableSettings: [],
             remoteBrowsersEnabled: false,
+            // Names of selected entries that were deleted while the form was open, by field.
+            goneSelections: {},
             lowIntervalConfirmation: {
                 confirmed: false,
                 editedValue: false,
@@ -2370,6 +2394,20 @@ message HealthCheckResponse {
             );
         },
 
+        /**
+         * The names of the entries that a monitor can use, by field and ID.
+         * @returns {Record<string, Map<number, string>>} Entries of each field
+         */
+        selectableEntries() {
+            const groups = Object.values(this.$root.monitorList).filter(({ type }) => type === "group");
+            return {
+                docker_host: namesByID(this.$root.dockerHostList, ({ name }) => name),
+                remote_browser: namesByID(this.$root.remoteBrowserList, ({ name }) => name),
+                proxyId: namesByID(this.$root.proxyList, ({ host, port, protocol }) => `${host}:${port} (${protocol})`),
+                parent: namesByID(groups, ({ pathName }) => pathName),
+            };
+        },
+
         conditionVariables() {
             return this.$root.monitorTypeList[this.monitor.type]?.conditionVariables || [];
         },
@@ -2434,6 +2472,31 @@ message HealthCheckResponse {
 
                     if (proxy) {
                         this.monitor.proxyId = proxy.id;
+                    }
+                }
+            }
+        },
+
+        /**
+         * Clears a selected entry that was deleted elsewhere. One that no list ever had stays, because the server may
+         * know it.
+         * @this {{ isLoading: boolean, remoteBrowsersEnabled: boolean, monitor: Record<string, unknown>, goneSelections: Record<string, string> }}
+         * @param {Record<string, Map<unknown, string>>} entries Entries now
+         * @param {Record<string, Map<unknown, string>>} previous Entries before
+         * @returns {void}
+         */
+        selectableEntries(entries, previous) {
+            if (this.isLoading) {
+                return;
+            }
+            for (const [field, before] of Object.entries(previous)) {
+                const id = this.monitor[field];
+                const name = before.get(id);
+                if (name !== undefined && !entries[field].has(id)) {
+                    this.monitor[field] = null;
+                    this.goneSelections[field] = name;
+                    if (field === "remote_browser") {
+                        this.remoteBrowsersEnabled = false;
                     }
                 }
             }
@@ -2852,7 +2915,17 @@ message HealthCheckResponse {
 
             this.draftGroupName = null;
             this.remoteBrowsersEnabled = false;
+            this.goneSelections = {};
             this.processing = false;
+        },
+
+        /**
+         * @param {string} field Field of the monitor
+         * @returns {string | null} Why nothing is selected, until the user selects another entry
+         */
+        goneSelection(field) {
+            const name = this.goneSelections[field];
+            return name !== undefined && this.monitor[field] == null ? this.$t("selectedEntryGone", [name]) : null;
         },
 
         defaultNotificationIDList() {
