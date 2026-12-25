@@ -108,7 +108,26 @@ async function configure(name: string, config: Fields) {
 
 /** Lets a monitor check at once, and returns the requests of its alert. */
 async function check(monitor: number, isDone: () => boolean) {
-    await Promise.all([client.request("resumeMonitor", monitor), until(isDone, "the alert was not recorded")]);
+    const start = server.output().length;
+    const [reply, recorded] = await Promise.allSettled([
+        client.request("resumeMonitor", monitor),
+        until(isDone, "the alert was not recorded"),
+    ]);
+    if (recorded.status === "rejected") {
+        // Its cause was seen only once (#236), so the error shows what this monitor did since the start.
+        const isRelated = new RegExp(String.raw`Monitor:? #?${monitor}\b|ERROR|Contract`);
+        const lines = server.output().slice(start).split("\n");
+        const beats = server.query("SELECT status, time, msg FROM heartbeat WHERE monitor_id = ? ORDER BY id", monitor);
+        throw new Error(
+            [
+                String(recorded.reason),
+                `The reply: ${JSON.stringify(reply)}`,
+                `Requests since the start: ${JSON.stringify(sentRequests().map(({ method, url }) => `${method} ${url}`))}`,
+                `Heartbeats: ${JSON.stringify(beats)}`,
+                ...lines.filter((line) => isRelated.test(line)),
+            ].join("\n")
+        );
+    }
     return sentRequests();
 }
 
