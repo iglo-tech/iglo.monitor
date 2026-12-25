@@ -15,6 +15,40 @@ import { checkCertificate } from "@/server/tls-cert";
 import tls from "tls";
 import net from "net";
 
+/** Far more than the 512 characters that SMTP allows a line of a reply. */
+const REPLY_LENGTH = 1000;
+
+/**
+ * Reads the answer to `EHLO`, whose lines can arrive one by one. It keeps only the start of it, so that a port that
+ * sends without end cannot fill the memory. Returns nothing until the answer has ended.
+ */
+function ehloReader() {
+    let partial = "";
+    let start = "";
+    let offersStartTls = false;
+    return (data: string) => {
+        const lines = (partial + data).split("\n");
+        partial = lines.pop() ?? "";
+        for (const line of lines.map((text) => text.replace(/\r$/, ""))) {
+            // The rest of a long greeting.
+            if (!line.startsWith("220")) {
+                start = `${start}${line}\r\n`.slice(0, REPLY_LENGTH);
+                offersStartTls ||= /^250[ -]STARTTLS\s*$/i.test(line);
+                // The last line has no dash after the code. A line without a code is not SMTP.
+                if (!/^\d{3}-/.test(line)) {
+                    return { offersStartTls: offersStartTls && /^250( |$)/.test(line), start };
+                }
+            }
+        }
+        if (partial.length > REPLY_LENGTH) {
+            return { offersStartTls: false, start: partial.slice(0, REPLY_LENGTH) };
+        }
+    };
+}
+
+/** The name that TLS asks the server for. An address is not one. */
+const serverName = (hostname: string) => (net.isIP(hostname) ? undefined : hostname);
+
 const TLS_ALERT_CODES = {
     0: "close_notify",
     10: "unexpected_message",
@@ -130,7 +164,6 @@ class TCPMonitorType extends MonitorType {
             const resp = await tcping(monitor.hostname, monitor.port, monitor.timeout ?? TIMEOUT);
             heartbeat.ping = resp;
             heartbeat.msg = `${resp} ms`;
-            heartbeat.status = UP;
         } catch {
             throw new CheckError("Connection failed");
         }
@@ -147,6 +180,8 @@ class TCPMonitorType extends MonitorType {
         if (socket_ && !socket_.destroyed) {
             socket_.end();
         }
+        // Only now, so that a failed TLS check is not stored as up.
+        heartbeat.status = UP;
     }
 
     /**
@@ -158,6 +193,7 @@ class TCPMonitorType extends MonitorType {
         return new Promise((resolve, reject) => {
             let dialogTimeout;
             let bannerTimeout;
+            let readEhlo: ReturnType<typeof ehloReader> | undefined;
             const timeout = (monitor.timeout ?? TIMEOUT) * 1000;
             const socket_ = net.connect(monitor.port, monitor.hostname);
 
@@ -199,6 +235,18 @@ class TCPMonitorType extends MonitorType {
                 const response_ = response.toLowerCase();
                 log.debug(this.name, `[${monitor.name}] Pre-TLS response: ${response.length} characters`);
                 clearTimeout(bannerTimeout);
+                if (readEhlo) {
+                    const answer = readEhlo(response);
+                    if (answer) {
+                        readEhlo = undefined;
+                        if (answer.offersStartTls) {
+                            socket_.write("STARTTLS\r\n");
+                        } else {
+                            doReject(`Unexpected response: ${answer.start}`);
+                        }
+                    }
+                    return;
+                }
                 switch (true) {
                     case response_.includes("start tls") || response_.includes("begin tls"):
                         doResolve();
@@ -210,10 +258,8 @@ class TCPMonitorType extends MonitorType {
                         doResolve();
                         break;
                     case response.startsWith("220") || response.includes("ESMTP"):
+                        readEhlo = ehloReader();
                         socket_.write(`EHLO ${monitor.hostname}\r\n`);
-                        break;
-                    case response.includes("250-STARTTLS"):
-                        socket_.write("STARTTLS\r\n");
                         break;
                     case response_.includes("<proceed"):
                         doResolve();
@@ -249,12 +295,14 @@ class TCPMonitorType extends MonitorType {
             const options = reuseSocket?.socket
                 ? {
                       socket: reuseSocket.socket,
-                      servername: monitor.hostname,
+                      // The certificate is checked against it, also without a server name.
+                      host: monitor.hostname,
+                      servername: serverName(monitor.hostname),
                   }
                 : {
                       host: monitor.hostname,
                       port: monitor.port,
-                      servername: monitor.hostname,
+                      servername: serverName(monitor.hostname),
                   };
 
             const tlsInfoObject = await new Promise((resolve, reject) => {
@@ -307,7 +355,7 @@ class TCPMonitorType extends MonitorType {
         const options = {
             host: monitor.hostname,
             port: monitor.port || 443,
-            servername: monitor.hostname,
+            servername: serverName(monitor.hostname),
             rejectUnauthorized: !monitor.getIgnoreTls(),
             timeout: timeout,
         };
