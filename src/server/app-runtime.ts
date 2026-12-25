@@ -26,6 +26,7 @@ import { layerLogging } from "@/server/services/logging";
 import { MonitorLifecycle } from "@/server/services/monitor-lifecycle";
 import { MonitorRunner } from "@/server/services/monitor-runner";
 import { SettingsStore } from "@/server/services/settings-store";
+import type { Sqlite } from "@/server/services/sqlite";
 import { recordStartFailure } from "@/server/start-failure";
 
 interface LegacyInstances {
@@ -84,8 +85,8 @@ export function makeAppRuntime(args: Arguments, { store, heartbeatData, monitors
     );
 }
 
-/** What a socket handler needs to call a repository. */
-export type RepositoryRuntime = ManagedRuntime.ManagedRuntime<Layer.Success<typeof repositories>, unknown>;
+/** What a socket handler needs to call a repository, or several of them in one transaction. */
+export type RepositoryRuntime = ManagedRuntime.ManagedRuntime<Layer.Success<typeof repositories> | Sqlite, unknown>;
 
 /** What Promise-based code needs to call a service: `runtime.runPromise(DataRetention.use(...))`. */
 export type AppRuntime = ReturnType<typeof makeAppRuntime>;
