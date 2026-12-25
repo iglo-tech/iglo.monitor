@@ -1,7 +1,7 @@
 // @ts-nocheck
 
 import NotificationProvider from "@/server/notification-providers/notification-provider";
-import { parseProxy } from "@/server/http-client";
+import { defaultTimeout, parseProxy } from "@/server/http-client";
 import webpush from "web-push";
 
 class Webpush extends NotificationProvider {
@@ -25,11 +25,10 @@ class Webpush extends NotificationProvider {
             });
 
             const { proxy } = this.getAxiosConfigWithProxy();
-            await webpush.sendNotification(
-                notification.subscription,
-                data,
-                proxy && { proxy: this.proxyOptions(proxy) }
-            );
+            await webpush.sendNotification(notification.subscription, data, {
+                timeout: defaultTimeout(),
+                ...(proxy && { proxy: this.proxyOptions(proxy) }),
+            });
 
             return okMsg;
         } catch (error) {

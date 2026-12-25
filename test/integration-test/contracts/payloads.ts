@@ -163,3 +163,9 @@ export const manualMaintenance = {
     durationMinutes: 60,
     cron: "0 10 * * *",
 };
+
+/**
+ * A part of the answer to an event whose listener fails, or whose message has no ID. The text is that of the engine,
+ * with a part of the source code. Issue #114 replaces it with a fixed text.
+ */
+export const LISTENER_FAILED = "not a function";

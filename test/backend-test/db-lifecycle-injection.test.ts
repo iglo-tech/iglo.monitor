@@ -11,6 +11,11 @@ import { createBunFetchHandler, restoreSqliteSnapshot, takeSqliteSnapshot } from
 import * as Effect from "effect/Effect";
 import { KumaDatabase } from "@/server/services/kuma-database";
 import { makeDatabaseConnection } from "@/server/services/database-connection";
+import { MonitorLifecycle, MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
+import { MonitorRunner } from "@/server/services/monitor-runner";
+import { Sqlite } from "@/server/services/sqlite";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
 import { makeMaintenanceGate } from "../maintenance-gate";
 import { scheduleBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { incrementalVacuum } from "@/server/jobs/incremental-vacuum";
@@ -94,6 +99,29 @@ function connectionTo(store, dataPaths) {
         runtime: {
             runPromise: (effect) => Effect.runPromise(Effect.provideService(effect, KumaDatabase, connection)),
         },
+    };
+}
+
+/** The runtime of the server with these monitors, all of them started. */
+async function runtimeWithMonitors(connection, store, monitors, io) {
+    const runtime = ManagedRuntime.make(
+        MonitorLifecycle.layer.pipe(
+            Layer.provide(Sqlite.layerFromStore(store)),
+            Layer.provide(
+                MonitorRunner.layerFromModels({
+                    load: async () => null,
+                    loadActive: async () => monitors,
+                    start: (monitor) => monitor.start(io),
+                })
+            )
+        )
+    );
+    await new MonitorLifecycleClient(runtime).reload();
+    return {
+        runPromise: (effect) =>
+            connection.runtime.runPromise(
+                Effect.flatMap(runtime.contextEffect, (context) => Effect.provide(effect, context))
+            ),
     };
 }
 
@@ -632,6 +660,7 @@ describe("database maintenance coordination", () => {
             const calls = [];
             const io = {};
             const runningMonitor = {
+                id: 1,
                 isStop: false,
                 async stop() {
                     calls.push(["stop", this]);
@@ -643,6 +672,7 @@ describe("database maintenance coordination", () => {
                 },
             };
             const pausedMonitor = {
+                id: 2,
                 isStop: true,
                 async stop() {
                     calls.push(["paused-stop", this]);
@@ -652,15 +682,19 @@ describe("database maintenance coordination", () => {
                     this.isStop = false;
                 },
             };
-            const server = {
-                io,
-                monitorList: { running: runningMonitor, paused: pausedMonitor },
-            };
+            const appRuntime = await runtimeWithMonitors(
+                connectionTo(store, dataPaths),
+                store,
+                [runningMonitor, pausedMonitor],
+                io
+            );
+            pausedMonitor.isStop = true;
+            calls.length = 0;
             const fetchHandler = createBunFetchHandler({
-                server,
+                server: { io },
                 store,
                 dataPaths,
-                appRuntime: connectionTo(store, dataPaths).runtime,
+                appRuntime,
                 databaseMaintenance: coordinator,
                 disableFrameSameOrigin: false,
                 development: true,
@@ -677,8 +711,7 @@ describe("database maintenance coordination", () => {
                 ["stop", runningMonitor],
                 ["start", runningMonitor, io],
             ]);
-            expect(server.monitorList.running).toBe(runningMonitor);
-            expect(server.monitorList.paused).toBe(pausedMonitor);
+            expect(await new MonitorLifecycleClient(appRuntime).loaded()).toEqual([runningMonitor, pausedMonitor]);
             expect(runningMonitor.isStop).toBe(false);
             expect(pausedMonitor.isStop).toBe(true);
             expect(store.isOpen()).toBe(true);
@@ -693,26 +726,24 @@ describe("database maintenance coordination", () => {
         const coordinator = makeMaintenanceGate();
         const runtimeCalls = [];
         const io = {};
-        const fetchHandler = createBunFetchHandler({
-            server: {
-                io,
-                monitorList: {
-                    1: {
-                        isStop: false,
-                        stop: async function () {
-                            runtimeCalls.push("stop");
-                            this.isStop = true;
-                        },
-                        start: async function (runtimeIO) {
-                            runtimeCalls.push(runtimeIO === io ? "start" : "wrong-io");
-                            this.isStop = false;
-                        },
-                    },
-                },
+        const monitor = {
+            id: 1,
+            stop: async function () {
+                runtimeCalls.push("stop");
+                this.isStop = true;
             },
+            start: async function (runtimeIO) {
+                runtimeCalls.push(runtimeIO === io ? "start" : "wrong-io");
+                this.isStop = false;
+            },
+        };
+        const appRuntime = await runtimeWithMonitors(connectionTo(store, dataPaths), store, [monitor], io);
+        runtimeCalls.length = 0;
+        const fetchHandler = createBunFetchHandler({
+            server: { io },
             store,
             dataPaths,
-            appRuntime: connectionTo(store, dataPaths).runtime,
+            appRuntime,
             databaseMaintenance: coordinator,
             disableFrameSameOrigin: false,
             development: true,
