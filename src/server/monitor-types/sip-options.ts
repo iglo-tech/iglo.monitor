@@ -52,15 +52,20 @@ class SIPMonitorType extends MonitorType {
      * @param {object} heartbeat heartbeat object to update
      * @returns {void} returns nothing
      */
-    parseSipsakResponse(res, heartbeat) {
+    parseSipsakResponse(res: string, heartbeat) {
         let lines = res.split("\n");
         for (let line of lines) {
             if (line.includes("200 OK")) {
                 heartbeat.status = UP;
                 heartbeat.msg = line;
-                break;
+                return;
             }
         }
+        const answer = lines.findLast((line: string) => line.startsWith("SIP/2.0 "));
+        if (answer) {
+            throw checkError`${answer.trim()}`;
+        }
+        throw checkError`No SIP answer in the output of sipsak: ${res}`;
     }
 }
 

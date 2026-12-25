@@ -35,7 +35,8 @@ const programs = {
         `sip:up:*) printf 'message received:\\nSIP/2.0 200 OK\\n' ;;
         sip:absent:*) printf 'message received:\\nSIP/2.0 404 Not Found\\n' ;;
         sip:refused:*) echo 'connection refused' >&2; exit 3 ;;
-        sip:mute:*) ;;`
+        sip:mute:*) ;;
+        sip:odd:*) printf 'message received:\\n' ;;`
     ),
     systemctl: script(
         "$2",
@@ -112,8 +113,7 @@ test("tailscale-ping", async () => {
 test("sip-options", async () => {
     expect(await checkSip("up")).toEqual({ status: UP, msg: "SIP/2.0 200 OK" });
     expect(calls("sipsak")).toEqual(["-s sip:up:5060 --from sip:sipsak@up -v"]);
-    // Bug #561: another answer than 200 is reported as a mistake of the program.
-    for (const hostname of ["absent", "refused", "mute"]) {
+    for (const hostname of ["absent", "refused", "mute", "odd"]) {
         const result = await checkSip(hostname);
         expect(result.status).toBe(DOWN);
         expect(result.msg).toMatchSnapshot(hostname);
