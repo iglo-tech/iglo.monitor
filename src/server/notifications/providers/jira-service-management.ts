@@ -2,8 +2,9 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { DOWN, UP } from "@/constants";
 import type { Message } from "@/server/notifications/message";
+import { failWith } from "@/server/notifications/delivery-failed";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
-import { anySetting, defineProvider } from "@/server/notifications/provider";
+import { anySetting, answerOf, defineProvider } from "@/server/notifications/provider";
 
 const Settings = Schema.Struct({
     jsmEmail: anySetting,
@@ -11,7 +12,7 @@ const Settings = Schema.Struct({
     jsmCloudId: anySetting,
     jsmPriority: anySetting,
 });
-const Alert = Schema.Struct({ id: Schema.optional(Schema.Unknown) });
+const isAlert = Schema.is(Schema.Struct({ id: Schema.NonEmptyString }));
 
 const source = "iglo.monitor";
 const tags = ["iglo.monitor"];
@@ -46,12 +47,15 @@ export default defineProvider(
         };
         if (heartbeat?.status === UP) {
             // An alert can only be closed by its ID.
-            const { data } = yield* http.get(
+            const response = yield* http.get(
                 `${alerts}/alias?alias=${encodeURIComponent(String(monitor?.name))}`,
                 options
             );
-            const id = Schema.is(Alert)(data) ? data.id : undefined;
-            yield* http.post(`${alerts}/${String(id)}/close`, { source }, options);
+            const alert = answerOf(response);
+            if (!isAlert(alert)) {
+                return yield* failWith("Jira Service Management did not return the alert to close", alert);
+            }
+            yield* http.post(`${alerts}/${alert.id}/close`, { source }, options);
         } else if (!heartbeat || heartbeat.status === DOWN) {
             yield* http.post(alerts, alertOf(message, settings.jsmPriority), options);
         }
