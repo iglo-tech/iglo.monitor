@@ -176,20 +176,9 @@ src/server/monitor-types/system-service.ts	0	nocheck
 src/server/monitor-types/tailscale-ping.ts	0	nocheck
 src/server/monitor-types/tcp.ts	0	nocheck
 src/server/monitor-types/websocket-upgrade.ts	0	nocheck
-src/server/notification-provider-registry.ts	13
+src/server/notification-provider-registry.ts	2
 src/server/notification-providers/Webpush.ts	0	nocheck
-src/server/notification-providers/dingding.ts	0	nocheck
-src/server/notification-providers/feishu.ts	0	nocheck
-src/server/notification-providers/line.ts	0	nocheck
-src/server/notification-providers/mattermost.ts	0	nocheck
 src/server/notification-providers/notification-provider.ts	0	nocheck
-src/server/notification-providers/onechat.ts	0	nocheck
-src/server/notification-providers/pumble.ts	0	nocheck
-src/server/notification-providers/stackfield.ts	0	nocheck
-src/server/notification-providers/telegram.ts	0	nocheck
-src/server/notification-providers/wecom.ts	0	nocheck
-src/server/notification-providers/yzj.ts	0	nocheck
-src/server/notification-providers/zoho-cliq.ts	0	nocheck
 src/server/oauth-client-credentials.ts	11
 src/server/password-hash.ts	0	nocheck
 src/server/ping.ts	0	nocheck
