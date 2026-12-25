@@ -13,6 +13,7 @@ import { prepareCheck } from "@/server/monitor-types/check";
 import type { PreparedCheck } from "@/server/monitor-types/check";
 import { ConditionVariable } from "@/server/monitor-conditions/variables";
 import { defaultStringOperators } from "@/server/monitor-conditions/operators";
+import type { CertificateObserver } from "@/server/certificate-observer";
 
 type MonitorRuntimeServer = {
     store: SQLiteStore;
@@ -20,6 +21,7 @@ type MonitorRuntimeServer = {
     config: Pick<AppConfigValues, "allowAnyChromeExecutable" | "hasContainerServices" | "searchPath">;
     dataPaths: Pick<DataPaths, "screenshotDir">;
     getUserAgent: () => string;
+    certificates: CertificateObserver;
     runtime: ManagedRuntime.ManagedRuntime<HeartbeatRepository | Sqlite, unknown>;
 };
 
@@ -90,7 +92,9 @@ const optionalMonitorDefinitions = {
         }),
     },
     "websocket-upgrade": {
-        load: async () => new (await import("@/server/monitor-types/websocket-upgrade")).WebSocketMonitorType(),
+        load: async () => ({
+            run: prepareCheck((await import("@/server/monitor-types/websocket-upgrade")).webSocketCheck),
+        }),
     },
     dns: {
         supportsConditions: true,
@@ -147,7 +151,9 @@ const optionalMonitorDefinitions = {
         },
     },
     port: {
-        load: async () => new (await import("@/server/monitor-types/tcp")).TCPMonitorType(),
+        load: async (server) => ({
+            run: prepareCheck((await import("@/server/monitor-types/tcp")).makePortCheck(server.certificates)),
+        }),
     },
     manual: {
         allowCustomStatus: true,

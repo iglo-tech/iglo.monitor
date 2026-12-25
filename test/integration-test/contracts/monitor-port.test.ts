@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { once } from "node:events";
+import { createServer } from "node:tls";
 import { ContractServer } from "./harness";
 import type { Client, Fields } from "./harness";
 import { checkOnce, DOWN, PATIENT, refusedPort, StandIn, UP, within } from "./monitor-checks";
@@ -138,4 +140,51 @@ test("an expected TLS alert: a host that is an IP address", async () => {
     const result = await check(target.port, { expectedTlsAlert: "certificate_required", timeout: 2 });
     expect(result.status).toBe(DOWN);
     expect(result.msg).toMatchSnapshot();
+});
+
+/** A fatal alert, as the whole answer to the handshake of the client. */
+const alert = (code: number) => new Uint8Array([0x15, 0x03, 0x03, 0x00, 0x02, 0x02, code]);
+
+test.each([
+    ["handshake_failure", 40],
+    ["bad_certificate", 42],
+    ["certificate_revoked", 44],
+    ["certificate_expired", 45],
+    ["certificate_unknown", 46],
+    ["unknown_ca", 48],
+    ["access_denied", 49],
+    ["certificate_required", 116],
+] as const)("an expected TLS alert: %s", async (name, code) => {
+    using target = new StandIn({ data: (socket) => void socket.end(alert(code)) });
+    expect(await check(target.port, { expectedTlsAlert: name })).toEqual({
+        status: UP,
+        msg: `TLS alert received as expected: ${name} (${code})`,
+    });
+    expect(await target.allClosed()).toBe(true);
+});
+
+// With TLS 1.3 the server refuses the client only after the handshake.
+test.each([
+    ["TLSv1.2", "handshake_failure", 40],
+    ["TLSv1.3", "certificate_required", 116],
+] as const)("a server that requires a client certificate, with %s", async (version, name, code) => {
+    const target = createServer({
+        ...stubCertificate,
+        requestCert: true,
+        rejectUnauthorized: true,
+        minVersion: version,
+        maxVersion: version,
+    });
+    target.on("tlsClientError", () => {});
+    await once(target.listen(0, "127.0.0.1"), "listening");
+    try {
+        const address = target.address();
+        const port = typeof address === "object" && address ? address.port : 0;
+        expect(await check(port, { expectedTlsAlert: name, ignoreTls: true })).toEqual({
+            status: UP,
+            msg: `TLS alert received as expected: ${name} (${code})`,
+        });
+    } finally {
+        target.close();
+    }
 });

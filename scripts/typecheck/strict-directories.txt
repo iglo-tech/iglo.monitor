@@ -80,3 +80,8 @@ test/backend-test/command.test.ts
 test/backend-test/tailscale-ping.test.ts
 test/backend-test/system-service.test.ts
 src/server/alert-details.ts
+src/server/monitor-types/connection.ts
+src/server/monitor-types/tcp.ts
+src/server/monitor-types/websocket-upgrade.ts
+test/socket-checks.ts
+src/server/monitor-types/pending.ts

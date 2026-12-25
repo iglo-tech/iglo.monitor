@@ -164,8 +164,6 @@ src/server/monitor-types/redis.ts	0	nocheck
 src/server/monitor-types/smtp.ts	0	nocheck
 src/server/monitor-types/snmp.ts	0	nocheck
 src/server/monitor-types/steam.ts	0	nocheck
-src/server/monitor-types/tcp.ts	0	nocheck
-src/server/monitor-types/websocket-upgrade.ts	0	nocheck
 src/server/oauth-client-credentials.ts	11
 src/server/process-helper.ts	0	nocheck
 src/server/runtime.ts	0	nocheck

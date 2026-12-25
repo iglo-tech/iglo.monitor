@@ -5,7 +5,7 @@
  * @returns {Promise<{server: net.Server, port: number}>} Promise that resolves to the created server and its port
  */
 import { describe, test, expect } from "bun:test";
-import { WebSocketMonitorType } from "@/server/monitor-types/websocket-upgrade";
+import { webSocketOptionsOf, webSocketType } from "@/../test/socket-checks";
 import { UP, PENDING } from "@/constants";
 import net from "node:net";
 import http from "node:http";
@@ -94,7 +94,7 @@ function createWebSocketServer(options = {}) {
 
 describe("WebSocket Monitor", () => {
     test("check() rejects with unexpected server response when connecting to non-WebSocket server", async () => {
-        const websocketMonitor = new WebSocketMonitorType();
+        const websocketMonitor = webSocketType();
         const { server: srv, port } = await httpServer();
         try {
             const monitor = {
@@ -118,7 +118,7 @@ describe("WebSocket Monitor", () => {
     });
 
     test("check() sets status to UP when connecting to WebSocket server", async () => {
-        const websocketMonitor = new WebSocketMonitorType();
+        const websocketMonitor = webSocketType();
         const { server: wss, port } = await createWebSocketServer();
         try {
             const monitor = {
@@ -146,7 +146,7 @@ describe("WebSocket Monitor", () => {
     });
 
     test("check() sets status to UP when connecting to insecure WebSocket server", async () => {
-        const websocketMonitor = new WebSocketMonitorType();
+        const websocketMonitor = webSocketType();
         const { server: wss, port } = await createWebSocketServer();
         try {
             const monitor = {
@@ -174,7 +174,7 @@ describe("WebSocket Monitor", () => {
     });
 
     test("check() rejects when status code does not match expected value", async () => {
-        const websocketMonitor = new WebSocketMonitorType();
+        const websocketMonitor = webSocketType();
         const { server: wss, port } = await createWebSocketServer();
         try {
             const monitor = {
@@ -198,7 +198,7 @@ describe("WebSocket Monitor", () => {
     });
 
     test("check() rejects when expected status code is empty", async () => {
-        const websocketMonitor = new WebSocketMonitorType();
+        const websocketMonitor = webSocketType();
         const { server: wss, port } = await createWebSocketServer();
         try {
             const monitor = {
@@ -222,7 +222,7 @@ describe("WebSocket Monitor", () => {
     });
 
     test("check() rejects when Sec-WebSocket-Accept header is invalid", async () => {
-        const websocketMonitor = new WebSocketMonitorType();
+        const websocketMonitor = webSocketType();
         const { server: wss, port } = await nonCompliantWS();
         try {
             const monitor = {
@@ -246,7 +246,7 @@ describe("WebSocket Monitor", () => {
     });
 
     test("check() sets status to UP when ignoring invalid Sec-WebSocket-Accept header", async () => {
-        const websocketMonitor = new WebSocketMonitorType();
+        const websocketMonitor = webSocketType();
         const { server: wss, port } = await nonCompliantWS();
         try {
             const monitor = {
@@ -274,7 +274,7 @@ describe("WebSocket Monitor", () => {
     });
 
     test("check() sets status to UP for compliant WebSocket server when ignoring Sec-WebSocket-Accept", async () => {
-        const websocketMonitor = new WebSocketMonitorType();
+        const websocketMonitor = webSocketType();
         const { server: wss, port } = await createWebSocketServer();
         try {
             const monitor = {
@@ -302,7 +302,7 @@ describe("WebSocket Monitor", () => {
     });
 
     test("check() rejects non-WebSocket server even when ignoring Sec-WebSocket-Accept", async () => {
-        const websocketMonitor = new WebSocketMonitorType();
+        const websocketMonitor = webSocketType();
         const { server: srv, port } = await httpServer();
         try {
             const monitor = {
@@ -326,7 +326,7 @@ describe("WebSocket Monitor", () => {
     });
 
     test("check() rejects when server does not support requested subprotocol", async () => {
-        const websocketMonitor = new WebSocketMonitorType();
+        const websocketMonitor = webSocketType();
         const { server: wss, port } = await createWebSocketServer({
             handleProtocols: () => null,
         });
@@ -351,7 +351,7 @@ describe("WebSocket Monitor", () => {
     });
 
     test("check() rejects when multiple subprotocols contain invalid characters", async () => {
-        const websocketMonitor = new WebSocketMonitorType();
+        const websocketMonitor = webSocketType();
         const { server: wss, port } = await createWebSocketServer();
         try {
             const monitor = {
@@ -376,7 +376,7 @@ describe("WebSocket Monitor", () => {
     });
 
     test("check() sets status to UP when subprotocol with multiple spaces is accepted", async () => {
-        const websocketMonitor = new WebSocketMonitorType();
+        const websocketMonitor = webSocketType();
         const { server: wss, port } = await createWebSocketServer({
             handleProtocols: (protocols) => {
                 return Array.from(protocols).includes("test") ? "test" : null;
@@ -409,7 +409,7 @@ describe("WebSocket Monitor", () => {
     });
 
     test("check() sets status to UP when server supports requested subprotocol", async () => {
-        const websocketMonitor = new WebSocketMonitorType();
+        const websocketMonitor = webSocketType();
         const { server: wss, port } = await createWebSocketServer({
             handleProtocols: (protocols) => {
                 return Array.from(protocols).includes("test") ? "test" : null;
@@ -441,10 +441,8 @@ describe("WebSocket Monitor", () => {
         }
     });
 
-    test("buildWsOptions() includes custom headers", async () => {
-        const websocketMonitor = new WebSocketMonitorType();
-
-        const options = await websocketMonitor.buildWsOptions({
+    test("the handshake options includes custom headers", async () => {
+        const options = await webSocketOptionsOf({
             headers: JSON.stringify({
                 "X-Test": "test-value",
             }),
@@ -455,21 +453,17 @@ describe("WebSocket Monitor", () => {
         });
     });
 
-    test("buildWsOptions() ignores invalid custom headers JSON", async () => {
-        const websocketMonitor = new WebSocketMonitorType();
-
-        const options = await websocketMonitor.buildWsOptions({
+    test("the handshake options ignores invalid custom headers JSON", async () => {
+        const options = await webSocketOptionsOf({
             headers: "{ invalid-json",
         });
 
         expect(options.headers).toEqual({});
     });
 
-    test("buildWsOptions() rejects mTLS configuration", async () => {
-        const websocketMonitor = new WebSocketMonitorType();
-
+    test("the handshake options rejects mTLS configuration", async () => {
         await expect(
-            websocketMonitor.buildWsOptions({
+            webSocketOptionsOf({
                 authMethod: "mtls",
                 tlsCert: "cert",
                 tlsKey: "key",
@@ -478,10 +472,8 @@ describe("WebSocket Monitor", () => {
         ).rejects.toThrow(/mTLS WebSocket authentication is not supported/);
     });
 
-    test("buildWsOptions() authentication header overrides custom Authorization header", async () => {
-        const websocketMonitor = new WebSocketMonitorType();
-
-        const options = await websocketMonitor.buildWsOptions({
+    test("the handshake options authentication header overrides custom Authorization header", async () => {
+        const options = await webSocketOptionsOf({
             headers: JSON.stringify({
                 Authorization: "Bearer custom-token",
                 "X-Test": "test-value",
@@ -513,6 +505,7 @@ function tokenServer(stop: AbortController) {
 test("a token that arrives after the check was given up does not replace the one of a newer check", async () => {
     const stop = new AbortController();
     using tokens = tokenServer(stop);
+    const memory = {};
     const monitor = {
         url: "ws://127.0.0.1:1/",
         authMethod: "oauth2-cc",
@@ -520,6 +513,6 @@ test("a token that arrives after the check was given up does not replace the one
         oauth_client_id: "a",
         oauth_client_secret: "b",
     };
-    await expect(new WebSocketMonitorType().check(monitor, {}, {}, undefined, stop.signal)).rejects.toThrow();
-    expect(monitor.oauthAccessToken).toBeUndefined();
+    await expect(webSocketType(memory).check(monitor, {}, {}, undefined, stop.signal)).rejects.toThrow();
+    expect(memory).toEqual({});
 });

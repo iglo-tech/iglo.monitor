@@ -1,3 +1,4 @@
+import { noCertificates } from "@/../test/certificates";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
@@ -28,6 +29,7 @@ const server = {
     config: defaultAppConfig,
     dataPaths: unusedDataPaths,
     getUserAgent: () => "iglo.monitor compiled loader smoke",
+    certificates: noCertificates,
     // No database is open here, so without the services that read one when they are built.
     runtime: ManagedRuntime.make(
         DomainExpiry.layerFromLegacy({ deliver: async () => {} }).pipe(
