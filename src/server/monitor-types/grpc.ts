@@ -1,6 +1,6 @@
 // @ts-nocheck
 
-import { checkedText, checkError, Excerpt } from "@/server/connection-error";
+import { checkedText, CheckError, checkError, Excerpt } from "@/server/connection-error";
 import { parseJsonSetting } from "@/server/json-setting";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
@@ -47,10 +47,11 @@ function destroyConnectionsWith(credentials: grpc.ChannelCredentials) {
         const connector = createSecureConnector(...args);
         const connect: typeof connector.connect = connector.connect.bind(connector);
         connector.connect = (socket) => {
-            sockets.add(socket);
             if (isDone) {
                 socket.destroy();
+                return Promise.reject(new CheckError("The check has ended"));
             }
+            sockets.add(socket);
             return connect(socket);
         };
         return connector;
@@ -159,7 +160,9 @@ class GrpcKeywordMonitorType extends MonitorType {
     async grpcQuery(service, method, body) {
         return new Promise((resolve, reject) => {
             try {
-                if (typeof service[method] !== "function") {
+                // The methods of the protocol are properties of the service itself, next to its `rpcImpl`. The helpers
+                // that it inherits, such as `end`, never call back.
+                if (method === "rpcImpl" || !Object.hasOwn(service, method) || typeof service[method] !== "function") {
                     reject(checkError`The service has no method ${method}`);
                     return;
                 }

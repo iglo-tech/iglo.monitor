@@ -286,7 +286,10 @@ test("grpc-keyword: a keyword in the answer, and a server that cannot be reached
         ] as const) {
             expect(await grpcDown(target.port, values)).toMatchSnapshot(name);
         }
-        expect(await grpcDown(target.port, { grpcMethod: "missing" })).toBe("The service has no method missing");
+        // Not one of the protocol, also if the library has a helper of that name.
+        for (const grpcMethod of ["missing", "end", "rpcImpl", "constructor"]) {
+            expect(await grpcDown(target.port, { grpcMethod })).toBe(`The service has no method ${grpcMethod}`);
+        }
         expect(await grpcDown(refusedPort())).toMatchSnapshot("refused");
         // The rest of the text has times that change.
         expect(await grpcDown(silent.port, { timeout: 2 })).toStartWith("4 DEADLINE_EXCEEDED: Deadline exceeded");
