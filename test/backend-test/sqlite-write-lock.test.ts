@@ -3,8 +3,15 @@ import { Database } from "bun:sqlite";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import * as Effect from "effect/Effect";
+import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Schema from "effect/Schema";
+import { heartbeatLayer } from "@/../test/heartbeats";
 import { makeRepositories } from "@/../test/repositories";
+import { UP } from "@/constants";
 import { MonitorRepository } from "@/server/repositories/monitors";
+import { Heartbeats } from "@/server/services/heartbeats";
+import { Sqlite } from "@/server/services/sqlite";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
@@ -153,4 +160,46 @@ test("a transaction that is refused changes nothing and does not hold up later w
     // The lock is free again, so the store left no transaction open.
     other.run("BEGIN IMMEDIATE");
     other.run("ROLLBACK");
+});
+
+test("reading the uptime and the chart does not wait for a write of another program", async () => {
+    await store.exec("PRAGMA busy_timeout = 20");
+    const heartbeats = ManagedRuntime.make(heartbeatLayer(store));
+    const record = Heartbeats.use((beats) =>
+        beats.exclusively(1, ({ record: add }) =>
+            add({ status: UP, time: "2030-01-01 12:00:00.000", important: false })
+        )
+    );
+    await heartbeats.runPromise(record);
+    await heartbeats.runPromise(Heartbeats.use(({ reset }) => reset));
+
+    other.run("BEGIN IMMEDIATE");
+    other.run("UPDATE stat_daily SET up = 3, down = 1");
+    const read = Heartbeats.use((beats) => beats.chart(1, "day", 1));
+    expect(await heartbeats.runPromise(read)).toEqual([expect.objectContaining({ up: 1, down: 0 })]);
+    expect(await heartbeats.runPromise(Heartbeats.use((beats) => beats.stats(1)))).toMatchObject({
+        year: { uptime: 1 },
+    });
+    const refusal = Effect.flip(Heartbeats.use((beats) => beats.clearMonitor(2, 1)));
+    expect(await heartbeats.runPromise(refusal)).toMatchObject({ _tag: "HeartbeatsNotOwned" });
+    other.run("ROLLBACK");
+
+    // The read has ended its transaction, so a beat can be stored.
+    await heartbeats.runPromise(record);
+    expect(await store.getCell("SELECT up FROM stat_daily")).toBe(2);
+    await heartbeats.dispose();
+});
+
+test("a read transaction sees one state of the database", async () => {
+    const readTwice = Sqlite.use((sqlite) => {
+        const name = sqlite.getAll(Schema.Struct({ name: Schema.String }), "SELECT name FROM monitor WHERE id = 2");
+        return sqlite.readTransaction(
+            Effect.zip(
+                Effect.tap(name, () => Effect.sync(rename)),
+                name
+            )
+        );
+    });
+    expect(await repositories.runPromise(readTwice)).toEqual([[{ name: "group" }], [{ name: "group" }]]);
+    expect(await store.getCell("SELECT name FROM monitor WHERE id = 2")).toBe("renamed");
 });

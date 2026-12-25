@@ -139,7 +139,6 @@ src/server/client.ts	0	nocheck
 src/server/docker.ts	0	nocheck
 src/server/encoding.ts	0	nocheck
 src/server/hash.ts	2
-src/server/heartbeat-data-plane.ts	0	nocheck
 src/server/http-utils.ts	0	nocheck
 src/server/iglo-monitor-server.ts	0	nocheck
 src/server/jobs/incremental-vacuum.ts	0	nocheck
@@ -204,9 +203,6 @@ src/server/socket-handlers/cloudflared-socket-handler.ts	0	nocheck
 src/server/time-object.ts	0	nocheck
 src/server/tls-cert.ts	0	nocheck
 src/server/totp.ts	0	nocheck
-src/server/uptime-calculator.ts	0	nocheck
-src/server/utils/array-with-key.ts	0	nocheck
-src/server/utils/limit-queue.ts	0	nocheck
 src/serviceWorker.ts	0	nocheck
 src/stores/app.ts	0	nocheck
 src/util-frontend.ts	0	nocheck
@@ -256,7 +252,6 @@ test/backend-test/schema.test.ts	0	nocheck
 test/backend-test/startup-memory-harness.test.ts	0	nocheck
 test/backend-test/system-service.test.ts	0	nocheck
 test/backend-test/upgrade.test.ts	0	nocheck
-test/backend-test/uptime-calculator.test.ts	0	nocheck
 test/backend-test/util.test.ts	0	nocheck
 test/e2e/specs/auth-security.spec.ts	0	nocheck
 test/e2e/specs/domain-expiry-notification.spec.ts	0	nocheck

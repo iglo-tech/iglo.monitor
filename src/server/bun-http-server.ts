@@ -72,7 +72,7 @@ async function stopRuntimeForSnapshot(server, monitors, settings, heartbeatData,
     await monitors.unload();
     await server.getLoadedMonitorType("real-browser")?.resetChrome();
     server.maintenanceList = {};
-    heartbeatData.reset();
+    await heartbeatData.reset();
     await settings.clearCache();
 }
 
