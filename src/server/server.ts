@@ -173,8 +173,6 @@ if (hostname) {
  * @returns {Promise<void>}
  */
 async function startServer() {
-    await server.loadFrontendAssets();
-
     await initDatabase().catch((cause: unknown) => {
         throw new Error("Failed to prepare your database: " + errorMessage(cause), { cause });
     });

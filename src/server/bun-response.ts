@@ -1,76 +1,25 @@
-// @ts-nocheck
-"use strict";
-
-function applyCommonHeaders(headers, disableFrameSameOrigin) {
-    if (!disableFrameSameOrigin) {
-        headers.set("X-Frame-Options", "SAMEORIGIN");
-    }
+interface ResponseOptions {
+    readonly disableFrameSameOrigin: boolean;
+    readonly status?: number;
 }
 
-function createHeaders({ type, headers, disableFrameSameOrigin } = {}) {
-    const result = new Headers(headers || {});
-    if (type) {
-        result.set("Content-Type", type);
-    }
-    applyCommonHeaders(result, disableFrameSameOrigin);
-    return result;
+/** The headers of every answer, together with those of this one. */
+export function commonHeaders(headers: Record<string, string>, disableFrameSameOrigin: boolean) {
+    return disableFrameSameOrigin ? headers : { ...headers, "X-Frame-Options": "SAMEORIGIN" };
 }
 
-function bodyResponse(body, options = {}) {
-    return new Response(body, {
-        status: options.status || 200,
-        headers: createHeaders(options),
-    });
+function bodyResponse(type: string, body: string, { disableFrameSameOrigin, status = 200 }: ResponseOptions) {
+    return new Response(body, { status, headers: commonHeaders({ "Content-Type": type }, disableFrameSameOrigin) });
 }
 
-function jsonResponse(data, options = {}) {
-    return bodyResponse(JSON.stringify(data), {
-        ...options,
-        type: "application/json; charset=utf-8",
-    });
-}
+export const jsonResponse = (data: unknown, options: ResponseOptions) =>
+    bodyResponse("application/json; charset=utf-8", JSON.stringify(data), options);
 
-function textResponse(body, options = {}) {
-    return bodyResponse(body, {
-        ...options,
-        type: options.type || "text/plain; charset=utf-8",
-    });
-}
+export const textResponse = (body: string, options: ResponseOptions) =>
+    bodyResponse("text/plain; charset=utf-8", body, options);
 
-function htmlResponse(body, options = {}) {
-    return bodyResponse(body, {
-        ...options,
-        type: "text/html; charset=utf-8",
-    });
-}
+export const htmlResponse = (body: string, options: ResponseOptions) =>
+    bodyResponse("text/html; charset=utf-8", body, options);
 
-function redirectResponse(location, options = {}) {
-    return new Response(null, {
-        status: options.status || 302,
-        headers: createHeaders({
-            ...options,
-            headers: {
-                ...(options.headers || {}),
-                Location: location,
-            },
-        }),
-    });
-}
-
-function decodePathParam(value) {
-    try {
-        return decodeURIComponent(value);
-    } catch {
-        return value;
-    }
-}
-
-export {
-    applyCommonHeaders,
-    createHeaders,
-    decodePathParam,
-    htmlResponse,
-    jsonResponse,
-    redirectResponse,
-    textResponse,
-};
+export const redirectResponse = (location: string, { disableFrameSameOrigin, status = 302 }: ResponseOptions) =>
+    new Response(null, { status, headers: commonHeaders({ Location: location }, disableFrameSameOrigin) });

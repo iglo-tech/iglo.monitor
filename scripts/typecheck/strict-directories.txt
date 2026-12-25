@@ -61,6 +61,9 @@ src/server/socket-handlers/remote-browser-socket-handler.ts
 src/server/socket-handlers/cloudflared-socket-handler.ts
 src/server/socket-handlers/notification-socket-handler.ts
 src/server/socket-handlers/settings-socket-handler.ts
+src/server/bun-response.ts
+src/server/embedded-assets.ts
+src/server/routers
 src/server/monitor-types/check.ts
 src/server/monitor-types/from-legacy.ts
 src/server/monitor-types/manual.ts
