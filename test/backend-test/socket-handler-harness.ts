@@ -12,6 +12,7 @@ import { NotificationProviderRegistry } from "@/server/notification-provider-reg
 import passwordHash from "@/server/password-hash";
 import { KeyedRateLimiter } from "@/server/rate-limiter";
 import { dataPathsIn } from "@/server/services/data-directory";
+import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { authSocketHandler, clearTwoFAState } from "@/server/socket-handlers/auth-socket-handler";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
@@ -60,6 +61,34 @@ export const accounts = {
     other: { id: 2, username: "other", password: `${password} other` },
 };
 
+type Start = (userID: number | null, monitorID: number) => Promise<void>;
+
+/** Stands in for the service that runs the monitors. It changes the database as the service does, but runs no check. */
+export function fakeMonitorLifecycle(store: SQLiteStore, start: Start) {
+    const remove: Start = async (userID, monitorID) => {
+        await store.exec("DELETE FROM monitor WHERE id = ? AND user_id = ? ", [monitorID, userID]);
+    };
+    const startAndAnnounce = async (userID: number | null, monitorID: number, announce?: () => Promise<void>) => {
+        await start(userID, monitorID);
+        await announce?.();
+    };
+    return {
+        start: startAndAnnounce,
+        pause: startAndAnnounce,
+        change: <A>(
+            userID: number | null,
+            monitorID: number,
+            work: (inTurn: Record<"restart" | "remove", () => Promise<void>>) => Promise<A>
+        ) => work({ restart: () => start(userID, monitorID), remove: () => remove(userID, monitorID) }),
+        remove,
+        removeFromGroup: async (userID: number | null, _groupID: number, monitorID: number) => {
+            await remove(userID, monitorID);
+            return [monitorID];
+        },
+        refresh: async () => {},
+    };
+}
+
 /** The login and settings handlers with a real store and real sockets, but without a network. */
 export async function createSocketHandlers() {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-socket-handlers-"));
@@ -75,6 +104,7 @@ export async function createSocketHandlers() {
     }
 
     const settings = makeSettings(store);
+    const repositories = makeRepositories(store);
     const jwtSecret = "test-secret";
     const dataPaths = dataPathsIn(directory);
     const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPaths);
@@ -93,6 +123,7 @@ export async function createSocketHandlers() {
         authSocketHandler(
             socket,
             store,
+            repositories,
             {
                 jwtSecret,
                 monitorTypeList: {},
@@ -111,6 +142,7 @@ export async function createSocketHandlers() {
         settingsSocketHandler(
             socket,
             store,
+            repositories,
             server,
             realtime,
             settings,
@@ -156,6 +188,7 @@ export async function createSocketHandlers() {
     return {
         store,
         settings,
+        repositories,
         server,
         realtime,
         heartbeatData,
@@ -163,6 +196,7 @@ export async function createSocketHandlers() {
         connect,
         async dispose() {
             await settings.dispose();
+            await repositories.dispose();
             await store.close();
             fs.rmSync(directory, { recursive: true, force: true });
         },

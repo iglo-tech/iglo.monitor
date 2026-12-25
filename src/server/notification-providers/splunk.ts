@@ -104,7 +104,7 @@ class Splunk extends NotificationProvider {
             options.client_url = baseURL + getMonitorRelativeURL(monitorInfo.id);
         }
 
-        let result = await httpClient.post(options.url, options.data, options);
+        let result = await httpClient.post(options.url, options.data, this.getAxiosConfigWithProxy(options));
         this.checkResult(result);
         if (result.statusText != null) {
             return "Splunk notification succeed: " + result.statusText;

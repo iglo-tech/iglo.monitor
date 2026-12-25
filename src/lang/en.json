@@ -515,6 +515,7 @@
     "unreadableTimes": "The stored times of the maintenance window cannot be read. Set them again below.",
     "Display Timezone": "Display Timezone",
     "Server Timezone": "Server Timezone",
+    "timezoneWithoutJobs": "The daily cleanup of old data runs in UTC, because it cannot use the server timezone {0}. Choose a timezone from the list.",
     "IconUrl": "Icon URL",
     "Enable DNS Cache": "(Deprecated) Enable DNS Cache for HTTP(s) monitors",
     "Enable": "Enable",

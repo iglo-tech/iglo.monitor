@@ -43,6 +43,9 @@ const runWithoutWaiting = <A, E, R>(effect: Effect.Effect<A, E, R>, context: Con
     );
 };
 
+const decodeAll = <A, I>(row: Schema.Codec<A, I>, rows: Array<unknown>) =>
+    Effect.orDie(Schema.decodeUnknownEffect(Schema.Array(row))(rows));
+
 function runAfterCommit(callback: () => void) {
     try {
         callback();
@@ -56,7 +59,17 @@ export class Sqlite extends Context.Service<
     Sqlite,
     {
         exec(sql: string, params?: Array<unknown>): Effect.Effect<void, SqliteError>;
+        /** A table that does not exist has no rows, so an empty result does not prove that a write found nothing. */
         getAll<A, I>(
+            row: Schema.Codec<A, I>,
+            sql: string,
+            params?: Array<unknown>
+        ): Effect.Effect<ReadonlyArray<A>, SqliteError>;
+        /**
+         * Runs a statement whose rows decide what happens next, such as a write with `RETURNING`. It fails if a table
+         * does not exist. A row that does not match its schema is a defect, which also undoes the write.
+         */
+        query<A, I>(
             row: Schema.Codec<A, I>,
             sql: string,
             params?: Array<unknown>
@@ -81,18 +94,49 @@ export class Sqlite extends Context.Service<
 >()("iglo.monitor/services/Sqlite") {
     /** Interop with the Promise-based store until #115 replaces it. */
     static readonly layerFromStore = (store: Store) => {
+        const runInside = <A>(current: RunningTransaction, inside: (transaction: SynchronousTransaction) => A) =>
+            // The other database would keep its write when this transaction fails.
+            current.store === store
+                ? Effect.try({ try: () => inside(current.transaction), catch: toSqliteError })
+                : Effect.die(new Error("A transaction cannot use another database. Do that before or after it."));
+
         const run = <A>(
             inside: (transaction: SynchronousTransaction) => A,
             outside: (signal: AbortSignal) => Promise<A>
         ) =>
-            Effect.flatMap(CurrentTransaction, (current) => {
-                if (current === null) {
-                    return Effect.tryPromise({ try: outside, catch: toSqliteError });
-                }
-                // The other database would keep its write when this transaction fails.
-                return current.store === store
-                    ? Effect.try({ try: () => inside(current.transaction), catch: toSqliteError })
-                    : Effect.die(new Error("A transaction cannot use another database. Do that before or after it."));
+            Effect.flatMap(CurrentTransaction, (current) =>
+                current === null
+                    ? Effect.tryPromise({ try: outside, catch: toSqliteError })
+                    : runInside(current, inside)
+            );
+
+        const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+            Effect.flatMap(Effect.context<R>(), (context) => {
+                const afterCommit: RunningTransaction["afterCommit"] = [];
+                const body = (transaction: SynchronousTransaction) => {
+                    const exit = runWithoutWaiting(
+                        Effect.provideService(effect, CurrentTransaction, { store, transaction, afterCommit }),
+                        context
+                    );
+                    return {
+                        commit: Exit.isSuccess(exit),
+                        result: exit,
+                        afterCommit: () => afterCommit.forEach(runAfterCommit),
+                    };
+                };
+                // Inside another transaction, the callbacks wait for the commit of that one.
+                return Effect.tap(
+                    Effect.flatten(
+                        run(
+                            (transaction) => transaction.nested(body),
+                            (signal) => store.transact(body, signal)
+                        )
+                    ),
+                    () =>
+                        Effect.map(CurrentTransaction, (outer) => {
+                            outer?.afterCommit.push(...afterCommit);
+                        })
+                );
             });
 
         return Layer.succeed(Sqlite, {
@@ -107,35 +151,16 @@ export class Sqlite extends Context.Service<
                 run(
                     (transaction) => transaction.getAll(sql, params),
                     () => store.getAll(sql, params)
-                ).pipe(Effect.flatMap((rows) => Effect.orDie(Schema.decodeUnknownEffect(Schema.Array(row))(rows)))),
-            transaction: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-                Effect.flatMap(Effect.context<R>(), (context) => {
-                    const afterCommit: RunningTransaction["afterCommit"] = [];
-                    const body = (transaction: SynchronousTransaction) => {
-                        const exit = runWithoutWaiting(
-                            Effect.provideService(effect, CurrentTransaction, { store, transaction, afterCommit }),
-                            context
-                        );
-                        return {
-                            commit: Exit.isSuccess(exit),
-                            result: exit,
-                            afterCommit: () => afterCommit.forEach(runAfterCommit),
-                        };
-                    };
-                    // Inside another transaction, the callbacks wait for the commit of that one.
-                    return Effect.tap(
-                        Effect.flatten(
-                            run(
-                                (transaction) => transaction.nested(body),
-                                (signal) => store.transact(body, signal)
-                            )
-                        ),
-                        () =>
-                            Effect.map(CurrentTransaction, (outer) => {
-                                outer?.afterCommit.push(...afterCommit);
-                            })
-                    );
-                }),
+                ).pipe(Effect.flatMap((rows) => decodeAll(row, rows))),
+            query: (row, sql, params) =>
+                transaction(
+                    Effect.flatMap(CurrentTransaction, (current) =>
+                        current === null
+                            ? Effect.die(new Error("The transaction of a query is missing"))
+                            : runInside(current, (statements) => statements.query(sql, params))
+                    ).pipe(Effect.flatMap((rows) => decodeAll(row, rows)))
+                ),
+            transaction,
             afterCommit: (callback) =>
                 Effect.map(CurrentTransaction, (current) => {
                     if (current === null) {

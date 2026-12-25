@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { log } from "@/server/logger";
 import { DeliveryError } from "@/server/notification-error";
 import NotificationProvider from "@/server/notification-providers/notification-provider";
 import { finalizeEvent, Relay, nip19, nip59 } from "nostr-tools";
@@ -59,7 +60,7 @@ class Nostr extends NotificationProvider {
                 }
                 successfulRelays++;
             } catch (error) {
-                console.error(`Failed to publish event to ${URL.parse(relayUrl)?.host ?? "a relay"}`);
+                log.error("nostr", `Failed to publish event to ${URL.parse(relayUrl)?.host ?? "a relay"}`);
             } finally {
                 relay.close();
             }
