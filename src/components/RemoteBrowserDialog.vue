@@ -78,7 +78,7 @@
 </template>
 
 <script>
-import { request } from "@/util/requests";
+import { request } from "@/composables/requests";
 import { createModalPreservingFocus } from "@/util/modal-focus";
 import Confirm from "@/components/Confirm.vue";
 
@@ -123,7 +123,7 @@ export default {
         /**
          * Unlocks the form after a reply, and closes it if the request succeeded.
          * @param {number} opening The opening that sent the request
-         * @param {import("@/util/requests").Reply} res Reply to the request
+         * @param {import("@/composables/requests").Reply} res Reply to the request
          * @returns {void}
          */
         finish(opening, res) {

@@ -73,7 +73,7 @@
 </template>
 
 <script>
-import { request } from "@/util/requests";
+import { request } from "@/composables/requests";
 import { useLang } from "@/composables/useLang";
 
 export default {
