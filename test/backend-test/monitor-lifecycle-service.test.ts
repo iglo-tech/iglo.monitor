@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -32,6 +32,7 @@ let logged: Array<string>;
 let slowStops: Map<number, Deferred.Deferred<void>>;
 let failingLoads: Set<number>;
 let failingStops: Set<number>;
+let failingStarts: Set<number>;
 let isShuttingDown: () => boolean;
 
 beforeEach(async () => {
@@ -54,6 +55,7 @@ beforeEach(async () => {
     slowStops = new Map();
     failingLoads = new Set();
     failingStops = new Set();
+    failingStarts = new Set();
 });
 
 afterEach(async () => {
@@ -104,9 +106,11 @@ const runner = {
         const [monitor] = await load("id = ?", [id]);
         return monitor;
     },
-    loadActive: () => load("active = 1"),
     async start(monitor: LoadedMonitor, options: StartOptions) {
         calls.push(`start ${monitor.id}`);
+        if (failingStarts.has(monitor.id)) {
+            throw new Error("not started");
+        }
         delays.push(options.firstDelay);
         monitor.isStop = false;
         ({ isShuttingDown } = options);
@@ -349,24 +353,288 @@ test("a server start starts the active monitors one after the other, and leaves 
             failingLoads.add(1);
             const starting = yield* fork(lifecycle.startAll);
             yield* settle;
-            expect(calls).toEqual(["stop 1"]);
-            calls = [];
+            expect(calls).toEqual([]);
             expect(logged.filter((line) => line.includes("Monitor 1 did not start"))).toHaveLength(1);
+            failingLoads.clear();
             yield* lifecycle.pause(user, 3);
             yield* lifecycle.remove(user, 4);
             yield* lifecycle.start(user, 5);
-            expect(calls).toEqual(["stop 3", "stop 4", "stop 5", "start 5"]);
+            expect(calls).toEqual(["start 5"]);
             // Four pauses of 300 ms to 1 s come before the last one.
             yield* TestClock.adjust(1199);
             yield* settle;
-            expect(calls).toHaveLength(4);
+            expect(calls).toEqual(["start 5", "start 1"]);
             for (let step = 0; step < 4; step++) {
                 yield* TestClock.adjust(1000);
                 yield* settle;
             }
             yield* TestClock.adjust(1000);
             yield* Fiber.join(starting);
-            expect(calls.slice(4)).toEqual(["stop 6", "start 6"]);
+            expect(calls).toEqual(["start 5", "start 1", "start 6"]);
+        })
+    ));
+
+const pass = (seconds: number) =>
+    Effect.forEach(
+        Array.from({ length: seconds }),
+        () =>
+            Effect.andThen(
+                TestClock.adjust(1000),
+                Effect.promise(() => Bun.sleep(2))
+            ),
+        { discard: true }
+    );
+
+const execute = (sql: string) => Effect.promise(() => store.exec(sql));
+/** Lets nobody write to the monitors, like another program that holds a lock. */
+const refuse = (operation: "UPDATE" | "DELETE") =>
+    execute(`CREATE TRIGGER refuse BEFORE ${operation} ON monitor BEGIN SELECT RAISE(ABORT, 'locked'); END`);
+const allow = execute("DROP TRIGGER refuse");
+const hideColumn = (name: string) => execute(`ALTER TABLE monitor RENAME COLUMN ${name} TO hidden`);
+const showColumn = (name: string) => execute(`ALTER TABLE monitor RENAME COLUMN hidden TO ${name}`);
+const failLoads = Effect.sync(() => failingLoads.add(1));
+const allowLoads = Effect.sync(() => failingLoads.clear());
+
+const starts = () => calls.filter((call) => call === "start 1").length;
+const failures = () => logged.filter((line) => line.includes("Monitor 1 did not start"));
+
+type Change = (lifecycle: MonitorLifecycle["Service"]) => Effect.Effect<unknown, unknown>;
+const restart: Change = (lifecycle) => lifecycle.change(user, 1, (inOwnTurn) => inOwnTurn.restart);
+
+test.each<[string, Change, Effect.Effect<unknown>, Effect.Effect<unknown>]>([
+    ["a resume cannot load", (lifecycle) => lifecycle.start(user, 1), failLoads, allowLoads],
+    ["an edit cannot load", restart, failLoads, allowLoads],
+    ["an edit cannot mark as active", restart, refuse("UPDATE"), allow],
+    ["cannot be deleted", (lifecycle) => lifecycle.remove(user, 1), refuse("DELETE"), allow],
+    [
+        "a clearing cannot start again",
+        (lifecycle) => Effect.flatten(lifecycle.suspend()),
+        Effect.sync(() => failingStarts.add(1)),
+        Effect.sync(() => failingStarts.clear()),
+    ],
+])("an active monitor that %s is tried again until it runs", (_name, change, fail, recover) =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* lifecycle.start(user, 1);
+            yield* fail;
+            expect(Exit.isFailure(yield* Effect.exit(change(lifecycle)))).toBe(true);
+            yield* pass(4);
+            yield* recover;
+            yield* pass(10);
+            const [monitor] = yield* lifecycle.loaded;
+            expect(monitor.isStop).toBe(false);
+            expect(calls.at(-1)).toBe("start 1");
+            expect(failures()).toHaveLength(1);
+            expect(logged.join("\n")).toContain("monitor info Monitor 1 runs after");
+            const { length } = calls;
+            yield* pass(40);
+            expect(calls).toHaveLength(length);
+        })
+    )
+);
+
+test("the pauses between the tries grow, and the log has one failure a minute", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* lifecycle.start(user, 1);
+            failingStarts.add(1);
+            yield* Effect.exit(lifecycle.start(user, 1));
+            calls = [];
+            const triedAt: Array<number> = [];
+            for (let second = 1; second <= 110; second++) {
+                const before = starts();
+                yield* pass(1);
+                if (starts() > before) {
+                    triedAt.push(second);
+                }
+            }
+            expect(triedAt).toEqual([1, 3, 8, 18, 48, 78, 108]);
+            expect(failures()).toHaveLength(2);
+        })
+    ));
+
+test.each([true, false])("a monitor is tried again at least once in its interval, loaded before: %p", (wasLoaded) =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* execute("UPDATE monitor SET interval = 3");
+            if (wasLoaded) {
+                yield* lifecycle.start(user, 1);
+                const [{ model }] = yield* lifecycle.loaded;
+                model.interval = 3;
+            }
+            yield* failLoads;
+            yield* Effect.exit(lifecycle.start(user, 1));
+            yield* pass(10);
+            yield* allowLoads;
+            calls = [];
+            yield* pass(3);
+            expect(starts()).toBe(1);
+        })
+    )
+);
+
+test("a new monitor runs although its first start could not read the database", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* hideColumn("user_id");
+            expect(yield* Effect.flip(lifecycle.start(user, 1))).toMatchObject({ _tag: "SqliteError" });
+            yield* showColumn("user_id");
+            expect(calls).toEqual([]);
+            yield* pass(1);
+            expect(calls).toEqual(["start 1"]);
+        })
+    ));
+
+test("a request that cannot read the owner leaves a running monitor alone", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* lifecycle.start(user, 1);
+            yield* hideColumn("user_id");
+            yield* Effect.flip(lifecycle.start(stranger, 1));
+            yield* showColumn("user_id");
+            yield* pass(5);
+            expect(calls).toEqual(["start 1"]);
+        })
+    ));
+
+test.each<[string, Change]>([
+    ["paused", (lifecycle) => lifecycle.pause(user, 1)],
+    ["deleted", (lifecycle) => lifecycle.remove(user, 1)],
+    ["started", (lifecycle) => lifecycle.start(user, 1)],
+    ["unloaded", ({ unload }) => unload],
+    ["left alone by a shutdown", ({ beginShutdown }) => beginShutdown],
+])("a monitor that is %s before the next try is not tried again", (_name, change) =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* failLoads;
+            yield* Effect.flip(lifecycle.start(user, 1));
+            yield* allowLoads;
+            yield* change(lifecycle);
+            calls = [];
+            const reading = spyOn(store, "getAll");
+            yield* pass(40);
+            expect(calls).toEqual([]);
+            expect(reading).not.toHaveBeenCalled();
+        })
+    )
+);
+
+test("the timer of an earlier failure does not use up a later try", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* failLoads;
+            yield* Effect.flip(lifecycle.start(user, 1));
+            yield* TestClock.adjust(500);
+            // The second failure waits two seconds from now.
+            yield* Effect.flip(lifecycle.start(user, 1));
+            yield* allowLoads;
+            yield* TestClock.adjust(1900);
+            yield* settle;
+            expect(starts()).toBe(0);
+            yield* TestClock.adjust(100);
+            yield* settle;
+            expect(starts()).toBe(1);
+        })
+    ));
+
+test("a monitor that waits for another try does not start while the server is suspended", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* failLoads;
+            yield* Effect.flip(lifecycle.start(user, 1));
+            yield* allowLoads;
+            const resume = yield* lifecycle.suspend();
+            yield* pass(40);
+            expect(starts()).toBe(0);
+            yield* resume;
+            expect(starts()).toBe(1);
+        })
+    ));
+
+test("no other try starts while the database waits for the stop of another monitor", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* add(2);
+            yield* lifecycle.start(user, 2);
+            yield* failLoads;
+            yield* Effect.flip(lifecycle.start(user, 1));
+            yield* allowLoads;
+            const release = yield* slowStop(2);
+            const unloading = yield* fork(lifecycle.unload);
+            yield* pass(40);
+            expect(starts()).toBe(0);
+            yield* release;
+            yield* Fiber.join(unloading);
+            yield* pass(40);
+            expect(starts()).toBe(0);
+            yield* lifecycle.reload;
+            expect(starts()).toBe(1);
+        })
+    ));
+
+test("a server that cannot read its monitors at the start tries again, and keeps what clients did meanwhile", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            for (const id of [1, 2, 3, 4]) {
+                yield* add(id, { active: id === 4 ? 0 : 1 });
+            }
+            yield* hideColumn("active");
+            const starting = yield* fork(lifecycle.startAll);
+            yield* settle;
+            yield* showColumn("active");
+            yield* lifecycle.start(user, 1);
+            yield* lifecycle.start(user, 2);
+            yield* lifecycle.pause(user, 2);
+            yield* lifecycle.remove(user, 3);
+            yield* lifecycle.start(user, 4);
+            calls = [];
+            yield* pass(10);
+            yield* Fiber.join(starting);
+            expect(calls).toEqual([]);
+            expect(logged.filter((line) => line.includes("The list of monitors could not be read"))).toHaveLength(1);
+            yield* lifecycle.pause(user, 1);
+            expect((yield* lifecycle.loaded).filter(({ isStop }) => !isStop).map(({ id }) => id)).toEqual([4]);
+            expect(logged.join("\n")).toMatch(/monitor info The list of monitors was read after \d+ failed tries/);
+        })
+    ));
+
+test("a server that stops while it cannot read its monitors starts none", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* hideColumn("active");
+            const starting = yield* fork(lifecycle.startAll);
+            yield* settle;
+            yield* lifecycle.beginShutdown;
+            yield* showColumn("active");
+            yield* pass(2);
+            yield* Fiber.join(starting);
+            expect(calls).toEqual([]);
+        })
+    ));
+
+test("a start of the server ends when the database is replaced", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            for (const id of [1, 2]) {
+                yield* add(id);
+            }
+            const starting = yield* fork(lifecycle.startAll);
+            yield* settle;
+            yield* lifecycle.unload;
+            calls = [];
+            yield* pass(2);
+            yield* Fiber.join(starting);
+            expect(calls).toEqual([]);
         })
     ));
 
@@ -378,12 +646,12 @@ test("a shutdown ends the start of the server after the monitor that it is at", 
             }
             const starting = yield* fork(lifecycle.startAll);
             yield* settle;
-            expect(calls).toEqual(["stop 1", "start 1"]);
+            expect(calls).toEqual(["start 1"]);
             yield* lifecycle.beginShutdown;
             // The pause after the first monitor, but none for the others.
             yield* TestClock.adjust(1000);
             yield* Fiber.join(starting);
-            expect(calls).toEqual(["stop 1", "start 1"]);
+            expect(calls).toEqual(["start 1"]);
         })
     ));
 
@@ -439,11 +707,30 @@ test("a suspended server starts the same monitors again, but no paused one", () 
             const before = yield* lifecycle.loaded;
             expect(before.map(({ active }) => active)).toEqual([1, 0]);
             calls = [];
-            const resume = yield* lifecycle.suspend;
+            const resume = yield* lifecycle.suspend();
             expect(calls).toEqual(["stop 1"]);
             yield* resume;
             expect(calls).toEqual(["stop 1", "start 1"]);
             expect(yield* lifecycle.loaded).toEqual(before);
+        })
+    ));
+
+test("only the selected monitors are suspended, without waiting for a change of another one", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* add(2, { owner: stranger });
+            yield* lifecycle.start(user, 1);
+            yield* lifecycle.start(stranger, 2);
+            const release = yield* slowStop(2);
+            const pausing = yield* fork(lifecycle.pause(stranger, 2));
+            yield* settle;
+            calls = [];
+            const resume = yield* lifecycle.suspend((monitor) => monitor.user_id === user);
+            yield* resume;
+            expect(calls).toEqual(["stop 1", "start 1"]);
+            yield* release;
+            yield* Fiber.join(pausing);
         })
     ));
 
@@ -454,7 +741,7 @@ test("a suspended server starts no monitor again that was replaced or removed me
                 yield* add(id);
                 yield* lifecycle.start(user, id);
             }
-            const resume = yield* lifecycle.suspend;
+            const resume = yield* lifecycle.suspend();
             yield* lifecycle.start(user, 1);
             yield* lifecycle.remove(user, 2);
             calls = [];
@@ -471,7 +758,7 @@ test("a monitor that a waiting change starts is suspended as well", () =>
             const changing = yield* fork(
                 lifecycle.change(user, 1, ({ restart }) => Effect.andThen(Deferred.await(saved), restart))
             );
-            const suspending = yield* fork(lifecycle.suspend);
+            const suspending = yield* fork(lifecycle.suspend());
             yield* settle;
             expect(calls).toEqual([]);
             yield* Deferred.succeed(saved, undefined);
@@ -492,8 +779,38 @@ test("a server that cannot be suspended starts again what it has stopped", () =>
             }
             failingStops.add(2);
             calls = [];
-            expect(Exit.isFailure(yield* Effect.exit(lifecycle.suspend))).toBe(true);
+            expect(Exit.isFailure(yield* Effect.exit(lifecycle.suspend()))).toBe(true);
             expect([...calls].sort()).toEqual(["start 1", "start 2", "stop 1", "stop 2"]);
+        })
+    ));
+
+test("a suspended server starts the other monitors again after one that fails", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            for (const id of [1, 2, 3]) {
+                yield* add(id);
+                yield* lifecycle.start(user, id);
+            }
+            const resume = yield* lifecycle.suspend();
+            failingStarts.add(1);
+            calls = [];
+            const exit = yield* Effect.exit(resume);
+            expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toEqual(new Error("not started"));
+            expect(calls.filter((call) => call.startsWith("start")).sort()).toEqual(["start 1", "start 2", "start 3"]);
+        })
+    ));
+
+test("a suspension that fails reports the stop, not a restart", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            for (const id of [1, 2]) {
+                yield* add(id);
+                yield* lifecycle.start(user, id);
+            }
+            failingStops.add(2);
+            failingStarts.add(1);
+            const exit = yield* Effect.exit(lifecycle.suspend());
+            expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toEqual(new Error("not stopped"));
         })
     ));
 
@@ -559,6 +876,21 @@ test("a replaced database brings its own monitors", () =>
         })
     ));
 
+test("a replaced database starts the other monitors after one that fails, and tries that one again", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            for (const id of [1, 2, 3]) {
+                yield* add(id);
+            }
+            failingLoads.add(1);
+            yield* lifecycle.reload;
+            expect(calls).toEqual(["start 2", "start 3"]);
+            failingLoads.clear();
+            yield* pass(1);
+            expect(calls).toEqual(["start 2", "start 3", "start 1"]);
+        })
+    ));
+
 test("a monitor that wakes up while the database is replaced or suspended is stopped as well", async () => {
     for (const method of ["unload", "suspend"] as const) {
         await run(
@@ -573,7 +905,9 @@ test("a monitor that wakes up while the database is replaced or suspended is sto
                 const release = yield* slowStop(2);
                 calls = [];
                 yield* lifecycle.refresh([2]);
-                const stopping = yield* fork(method === "unload" ? lifecycle.unload : Effect.asVoid(lifecycle.suspend));
+                const stopping = yield* fork(
+                    method === "unload" ? lifecycle.unload : Effect.asVoid(lifecycle.suspend())
+                );
                 yield* settle;
                 yield* release;
                 yield* Fiber.join(stopping);
@@ -619,3 +953,229 @@ test("Promise code gets the same results, and a failure as a rejection with its 
     expect(isShuttingDown()).toBe(true);
     await runtime.dispose();
 });
+
+test("a wake-up that waits behind a pause does not start the paused monitor", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1, { type: "group", active: 0 });
+            yield* add(2, { parent: 1 });
+            yield* lifecycle.start(user, 2);
+            yield* lifecycle.refresh([2]);
+            const end = yield* Deferred.make<void>();
+            const changing = yield* fork(lifecycle.change(user, 2, () => Deferred.await(end)));
+            yield* settle;
+            const pausing = yield* fork(lifecycle.pause(user, 2));
+            yield* settle;
+            yield* setActive(1, 1);
+            yield* lifecycle.refresh([2]);
+            calls = [];
+            yield* Deferred.succeed(end, undefined);
+            yield* Fiber.join(changing);
+            yield* Fiber.join(pausing);
+            yield* settle;
+            expect(calls.filter((call) => call.startsWith("start"))).toEqual([]);
+        })
+    ));
+
+test("a clearing that ends does not start a monitor that was paused meanwhile", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* lifecycle.start(user, 1);
+            const resume = yield* lifecycle.suspend();
+            yield* lifecycle.pause(user, 1);
+            calls = [];
+            yield* resume;
+            yield* pass(40);
+            expect(calls).toEqual([]);
+        })
+    ));
+
+test("a clearing that ends after the shutdown starts nothing", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* add(2);
+            yield* lifecycle.start(user, 1);
+            yield* failLoads;
+            yield* Effect.flip(lifecycle.start(user, 1));
+            yield* allowLoads;
+            yield* lifecycle.start(user, 2);
+            const resume = yield* lifecycle.suspend();
+            yield* lifecycle.beginShutdown;
+            yield* lifecycle.stopAll;
+            calls = [];
+            yield* resume;
+            yield* pass(40);
+            expect(calls).toEqual([]);
+        })
+    ));
+
+test("a clearing that ends twice starts a monitor once", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* lifecycle.start(user, 1);
+            const resume = yield* lifecycle.suspend();
+            calls = [];
+            yield* resume;
+            yield* resume;
+            expect(calls).toEqual(["start 1"]);
+        })
+    ));
+
+test("a clearing does not reset the pauses and the log of a monitor that waits for another try", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* execute("UPDATE monitor SET interval = 60");
+            yield* failLoads;
+            yield* Effect.flip(lifecycle.start(user, 1));
+            yield* pass(3);
+            for (let clearing = 0; clearing < 3; clearing++) {
+                yield* Effect.flatten(lifecycle.suspend());
+            }
+            expect(failures()).toHaveLength(1);
+            yield* allowLoads;
+            yield* pass(29);
+            expect(starts()).toBe(0);
+            yield* pass(1);
+            expect(starts()).toBe(1);
+            expect(logged.join("\n")).toContain("Monitor 1 runs after 6 failed starts");
+        })
+    ));
+
+test("a stored interval of 0 does not try again without a pause", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* execute("UPDATE monitor SET interval = 0");
+            failingStarts.add(1);
+            yield* Effect.exit(lifecycle.start(user, 1));
+            calls = [];
+            yield* pass(5);
+            expect(starts()).toBeLessThanOrEqual(5);
+            expect(starts()).toBeGreaterThan(0);
+        })
+    ));
+
+/** A small generator, so that a failing sequence can be run again by its seed. */
+function randomBelow(seed: number) {
+    let state = seed;
+    return (limit: number) => {
+        state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+        return Math.floor((state / 2 ** 32) * limit);
+    };
+}
+
+test.each(Array.from({ length: 20 }, (_, index) => index + 1))(
+    "any sequence of changes leaves one loop for each active monitor and none for the others, seed %d",
+    async (seed) => {
+        const below = randomBelow(seed);
+        const ids = [2, 3, 4];
+        /** Each loop that was started and not stopped, also a second one of the same monitor. */
+        const loops = new Set<LoadedMonitor>();
+        const loopsOf = (): ReadonlyArray<number> => [...loops].map(({ id }) => id).sort((a, b) => a - b);
+        const pauseBriefly = async () => {
+            for (let step = below(4); step > 0; step--) {
+                await Promise.resolve();
+            }
+        };
+        const strictRunner = {
+            async load(id: number) {
+                await pauseBriefly();
+                return runner.load(id);
+            },
+            async start(monitor: LoadedMonitor, options: StartOptions) {
+                await runner.start(monitor, options);
+                loops.add(monitor);
+            },
+            async stop(monitor: LoadedMonitor) {
+                monitor.isStop = true;
+                await pauseBriefly();
+                loops.delete(monitor);
+            },
+        };
+        const reading = spyOn(store, "getAll");
+        const layer = MonitorLifecycle.layer.pipe(
+            Layer.provide(Sqlite.layerFromStore(store)),
+            Layer.provide(fakeRunnerLayer(strictRunner)),
+            Layer.provideMerge(layerLoggingWith(() => {})),
+            Layer.provideMerge(TestClock.layer())
+        );
+        const sequence = Effect.fnUntraced(function* (lifecycle: MonitorLifecycle["Service"]) {
+            yield* add(1, { type: "group" });
+            for (const id of ids) {
+                yield* add(id, { parent: 1 });
+            }
+            const resumes: Array<Effect.Effect<void, unknown>> = [];
+            const suspend = Effect.map(lifecycle.suspend(), (resume) => resumes.push(resume));
+            const endSuspension = Effect.suspend(() => resumes.shift() ?? Effect.void);
+            const switchGroup = Effect.suspend(() =>
+                Effect.andThen(below(2) ? lifecycle.start(user, 1) : lifecycle.pause(user, 1), lifecycle.refresh(ids))
+            );
+            const breakSomething = Effect.sync(() => {
+                failingLoads = new Set(ids.filter(() => below(3) === 0));
+                failingStarts = new Set(ids.filter(() => below(3) === 0));
+            });
+            const addAgain = (id: number) =>
+                Effect.andThen(
+                    Effect.promise(() =>
+                        store.exec(
+                            "INSERT OR IGNORE INTO monitor (id, name, type, parent, active, user_id) VALUES (?, 'again', 'http', 1, 1, 1)",
+                            [id]
+                        )
+                    ),
+                    lifecycle.start(user, id)
+                );
+            const actions = [
+                (id: number) => lifecycle.start(user, id),
+                (id: number) => lifecycle.pause(user, id),
+                (id: number) => lifecycle.remove(user, id),
+                (id: number) => lifecycle.removeFromGroup(user, 1, id),
+                addAgain,
+                (id: number) => lifecycle.change(user, id, (inOwnTurn) => inOwnTurn.restart),
+                () => lifecycle.startAll,
+                () => suspend,
+                () => endSuspension,
+                () => switchGroup,
+                () => Effect.andThen(lifecycle.unload, lifecycle.reload),
+                () => breakSomething,
+                () => TestClock.adjust(below(5000)),
+            ];
+            const fibers = [];
+            const isShutdown = seed % 3 === 0;
+            for (let step = 0; step < 60; step++) {
+                const action = actions[below(actions.length)];
+                const effect: Effect.Effect<unknown, unknown> = action(ids[below(ids.length)]);
+                fibers.push(yield* fork(Effect.exit(effect)));
+                if (below(3) === 0) {
+                    yield* Effect.promise(() => Bun.sleep(1));
+                }
+                if (isShutdown && step === 40) {
+                    yield* lifecycle.beginShutdown;
+                    fibers.push(yield* fork(Effect.exit(lifecycle.stopAll)));
+                }
+            }
+            yield* pass(5);
+            yield* Effect.forEach(fibers, Fiber.join);
+            yield* Effect.forEach(resumes, Effect.exit);
+            const isActive = yield* stored;
+            const active = [1, ...ids].filter((id) => isActive[id] === 1);
+
+            failingLoads.clear();
+            failingStarts.clear();
+            const running = loopsOf();
+            const planned = isShutdown ? [] : active.filter((id) => !running.includes(id));
+            expect([...running, ...planned].sort((a, b) => a - b)).toEqual(isShutdown ? [] : active);
+            reading.mockClear();
+            yield* pass(31);
+            const asked = reading.mock.calls
+                .filter(([sql]) => sql.includes("AND active = 1"))
+                .map(([, params]) => Number(params?.[0]));
+            expect(asked.sort((a, b) => a - b)).toEqual([...planned]);
+            expect(loopsOf()).toEqual(isShutdown ? [] : active);
+        });
+        await Effect.runPromise(MonitorLifecycle.use(sequence).pipe(Effect.provide(layer)));
+    }
+);

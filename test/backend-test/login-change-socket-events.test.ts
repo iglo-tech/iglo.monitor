@@ -69,18 +69,18 @@ describe("clearing the history", () => {
         }
 
         clearSocketHandler(client.socket, handlers.repositories, heartbeatData, realtime, {
-            loaded: async () => loaded,
-            stopNow: async ({ id }) => {
-                running.delete(id);
-                await onStop();
-            },
-            start: async (userID, monitorID) => {
-                // The same check as in the restart of the server.
-                if (!(await store.getCell("SELECT 1 FROM monitor WHERE id = ? AND user_id = ?", [monitorID, userID]))) {
-                    throw new Error("You do not own this monitor.");
+            suspend: async (isSelected = () => true) => {
+                const ids = loaded.flatMap((monitor) => (isSelected(monitor) ? [monitor.id] : []));
+                for (const id of ids) {
+                    running.delete(id);
                 }
-                running.add(monitorID);
-                await onRestart();
+                await onStop();
+                return async () => {
+                    for (const id of ids) {
+                        running.add(id);
+                    }
+                    await onRestart();
+                };
             },
         });
     });
