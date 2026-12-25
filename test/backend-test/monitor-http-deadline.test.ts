@@ -1,3 +1,4 @@
+import { noCertificates } from "@/../test/certificates";
 import { defaultAppConfig } from "@/../test/app-config";
 import { afterAll, afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { checkHttpMonitor } from "@/server/monitor-http";
@@ -63,7 +64,6 @@ function check() {
         getSaveResponse: () => false,
         getSaveErrorResponse: () => false,
         saveResponseData: () => Promise.resolve(),
-        handleTlsInfo: () => Promise.resolve(),
     };
     return checkHttpMonitor(
         monitor,
@@ -71,8 +71,7 @@ function check() {
         { getRow: () => Promise.resolve(null) },
         {
             config: defaultAppConfig,
-            notificationProviderRegistry: undefined,
-            settings: undefined,
+            certificates: noCertificates,
         }
     ).then(
         () => heartbeat.msg,

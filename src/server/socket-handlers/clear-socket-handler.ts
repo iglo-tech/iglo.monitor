@@ -20,8 +20,8 @@ export function clearSocketHandler(
     monitors: ClearableMonitors
 ): void {
     /**
-     * The monitors go on afterwards, also if the clearing fails. Its failure counts before that of a restart. An
-     * interruption waits for the end, because nobody else starts them again.
+     * The monitors go on afterwards, also if the clearing fails. One that does not start is logged and tried again, and
+     * no failure of the clearing. An interruption waits for the end, because nobody else starts them again.
      */
     const clearSuspended = Effect.fnUntraced(function* (
         userID: number,
@@ -31,10 +31,7 @@ export function clearSocketHandler(
         const resume = yield* legacyRequest(() =>
             monitors.suspend((monitor) => monitor.user_id === userID && isAffected(monitor))
         );
-        const cleared = yield* Effect.exit(legacyRequest(clear));
-        const resumed = yield* Effect.exit(legacyRequest(resume));
-        yield* cleared;
-        yield* resumed;
+        yield* Effect.ensuring(legacyRequest(clear), Effect.exit(legacyRequest(resume)));
     }, Effect.uninterruptible);
 
     onRequest(

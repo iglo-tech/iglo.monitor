@@ -55,8 +55,13 @@
 
     <div class="mb-3">
         <div class="form-check form-switch">
-            <input v-model="$parent.notification.signalUseTemplate" class="form-check-input" type="checkbox" />
-            <label class="form-check-label">{{ $t("signalUseTemplate") }}</label>
+            <input
+                id="signal-use-template"
+                v-model="$parent.notification.signalUseTemplate"
+                class="form-check-input"
+                type="checkbox"
+            />
+            <label for="signal-use-template" class="form-check-label">{{ $t("signalUseTemplate") }}</label>
         </div>
 
         <div class="form-text">

@@ -33,8 +33,13 @@
 
     <div class="mb-3">
         <div class="form-check form-switch">
-            <input v-model="$parent.notification.vkDontParseLinks" class="form-check-input" type="checkbox" />
-            <label class="form-check-label">{{ $t("vkDontParseLinks") }}</label>
+            <input
+                id="vk-dont-parse-links"
+                v-model="$parent.notification.vkDontParseLinks"
+                class="form-check-input"
+                type="checkbox"
+            />
+            <label for="vk-dont-parse-links" class="form-check-label">{{ $t("vkDontParseLinks") }}</label>
         </div>
         <div class="form-text">
             {{ $t("vkDontParseLinksDescription") }}

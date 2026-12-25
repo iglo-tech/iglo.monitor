@@ -20,8 +20,13 @@
     </div>
     <div class="mb-3">
         <div class="form-check form-switch">
-            <input v-model="$parent.notification.teltonikaUnsafeTls" class="form-check-input" type="checkbox" />
-            <label class="form-check-label">{{ $t("teltonikaUnsafeTls") }}</label>
+            <input
+                id="teltonika-unsafe-tls"
+                v-model="$parent.notification.teltonikaUnsafeTls"
+                class="form-check-input"
+                type="checkbox"
+            />
+            <label for="teltonika-unsafe-tls" class="form-check-label">{{ $t("teltonikaUnsafeTls") }}</label>
         </div>
         <i18n-t keypath="teltonikaUnsafeTlsDescription" tag="div" class="form-text"></i18n-t>
     </div>

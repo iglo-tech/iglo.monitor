@@ -21,7 +21,6 @@ import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { describeFailure } from "@/server/listener-failure";
 import { log } from "@/server/logger";
-import Monitor from "@/server/model/monitor";
 import type { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { AccountRepository } from "@/server/repositories/accounts";
 import type { Account } from "@/server/repositories/accounts";
@@ -34,6 +33,7 @@ import { clearTwoFAState, consumeToken } from "@/server/socket-handlers/two-fact
 import type { TwoFactorSocket } from "@/server/socket-handlers/two-factor-socket-handler";
 import { isReplyFunction, onOpenRequest } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
+import type { StatsPublisher } from "@/server/stats-publisher";
 
 type AuthSocket = TwoFactorSocket & {
     readonly id: string;
@@ -81,7 +81,8 @@ export function authSocketHandler(
     },
     settings: Settings,
     versionChecker: ReturnType<typeof createVersionChecker>,
-    heartbeatData: HeartbeatDataPlane
+    heartbeatData: HeartbeatDataPlane,
+    stats: StatsPublisher
 ) {
     const left = Deferred.makeUnsafe<void>();
     socket.on("disconnect", async () => {
@@ -120,7 +121,7 @@ export function authSocketHandler(
         const monitorPromises = [];
         for (const monitorID in monitorList) {
             monitorPromises.push(sendHeartbeatList(heartbeatData, io, socket, monitorID));
-            monitorPromises.push(Monitor.sendStats(heartbeatData, io, monitorID, user.id, settings, runtime));
+            monitorPromises.push(stats.publish(user.id, monitorID));
         }
 
         await Promise.all(monitorPromises);

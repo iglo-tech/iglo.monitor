@@ -30,8 +30,13 @@
 
     <div class="mb-3">
         <div class="form-check form-switch">
-            <input v-model="$parent.notification.maxUseTemplate" class="form-check-input" type="checkbox" />
-            <label class="form-check-label">{{ $t("maxUseTemplate") }}</label>
+            <input
+                id="max-use-template"
+                v-model="$parent.notification.maxUseTemplate"
+                class="form-check-input"
+                type="checkbox"
+            />
+            <label for="max-use-template" class="form-check-label">{{ $t("maxUseTemplate") }}</label>
         </div>
         <div class="form-text">
             {{ $t("maxUseTemplateDescription") }}

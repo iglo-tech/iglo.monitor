@@ -118,7 +118,7 @@ describe("compiled import boundaries", () => {
     });
 
     test("loads optional startup integrations through dynamic bundle edges", async () => {
-        await expectDynamicDependency("src/server/webpush-vapid.ts", "web-push");
+        await expectDynamicDependency("src/server/notifications/vapid-keys.ts", "web-push");
         await expectDynamicDependency(
             "src/server/socket-handlers/cloudflared-socket-handler.ts",
             "node-cloudflared-tunnel"

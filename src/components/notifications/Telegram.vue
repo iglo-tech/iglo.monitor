@@ -47,17 +47,22 @@
             </p>
         </div>
 
-        <label for="message_thread_id" class="form-label">{{ $t("telegramMessageThreadID") }}</label>
+        <label for="telegram-message-thread-id" class="form-label">{{ $t("telegramMessageThreadID") }}</label>
         <input
-            id="message_thread_id"
+            id="telegram-message-thread-id"
             v-model="$parent.notification.telegramMessageThreadID"
             type="text"
             class="form-control"
         />
         <p class="form-text">{{ $t("telegramMessageThreadIDDescription") }}</p>
 
-        <label for="server_url" class="form-label">{{ $t("telegramServerUrl") }}</label>
-        <input id="server_url" v-model="$parent.notification.telegramServerUrl" type="text" class="form-control" />
+        <label for="telegram-server-url" class="form-label">{{ $t("telegramServerUrl") }}</label>
+        <input
+            id="telegram-server-url"
+            v-model="$parent.notification.telegramServerUrl"
+            type="text"
+            class="form-control"
+        />
         <div class="form-text">
             <i18n-t keypath="telegramServerUrlDescription">
                 <a href="https://core.telegram.org/bots/api#using-a-local-bot-api-server" target="_blank">
@@ -70,8 +75,13 @@
 
     <div class="mb-3">
         <div class="form-check form-switch">
-            <input v-model="$parent.notification.telegramUseTemplate" class="form-check-input" type="checkbox" />
-            <label class="form-check-label">{{ $t("telegramUseTemplate") }}</label>
+            <input
+                id="telegram-use-template"
+                v-model="$parent.notification.telegramUseTemplate"
+                class="form-check-input"
+                type="checkbox"
+            />
+            <label for="telegram-use-template" class="form-check-label">{{ $t("telegramUseTemplate") }}</label>
         </div>
 
         <div class="form-text">
@@ -81,9 +91,9 @@
 
     <template v-if="$parent.notification.telegramUseTemplate">
         <div class="mb-3">
-            <label class="form-label" for="message_parse_mode">{{ $t("Message Format") }}</label>
+            <label class="form-label" for="telegram-message-parse-mode">{{ $t("Message Format") }}</label>
             <select
-                id="message_parse_mode"
+                id="telegram-message-parse-mode"
                 v-model="$parent.notification.telegramTemplateParseMode"
                 class="form-select"
                 required
@@ -98,10 +108,10 @@
                 </a>
             </i18n-t>
 
-            <label class="form-label" for="message_template">{{ $t("Message Template") }}</label>
+            <label class="form-label" for="telegram-message-template">{{ $t("Message Template") }}</label>
             <TemplatedField
                 as="textarea"
-                id="message_template"
+                id="telegram-message-template"
                 v-model="$parent.notification.telegramTemplate"
                 :required="true"
                 :placeholder="telegramTemplatedTextareaPlaceholder"
@@ -111,8 +121,13 @@
 
     <div class="mb-3">
         <div class="form-check form-switch">
-            <input v-model="$parent.notification.telegramSendSilently" class="form-check-input" type="checkbox" />
-            <label class="form-check-label">{{ $t("telegramSendSilently") }}</label>
+            <input
+                id="telegram-send-silently"
+                v-model="$parent.notification.telegramSendSilently"
+                class="form-check-input"
+                type="checkbox"
+            />
+            <label for="telegram-send-silently" class="form-check-label">{{ $t("telegramSendSilently") }}</label>
         </div>
 
         <div class="form-text">
@@ -122,8 +137,13 @@
 
     <div class="mb-3">
         <div class="form-check form-switch">
-            <input v-model="$parent.notification.telegramProtectContent" class="form-check-input" type="checkbox" />
-            <label class="form-check-label">{{ $t("telegramProtectContent") }}</label>
+            <input
+                id="telegram-protect-content"
+                v-model="$parent.notification.telegramProtectContent"
+                class="form-check-input"
+                type="checkbox"
+            />
+            <label for="telegram-protect-content" class="form-check-label">{{ $t("telegramProtectContent") }}</label>
         </div>
 
         <div class="form-text">

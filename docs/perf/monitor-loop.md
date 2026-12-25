@@ -20,7 +20,8 @@ round, with the lowest and the highest one:
 | RSS (KiB)                  | 73,160 | 72,604  | 70,788 | −2,124 (−5,048 to −1,256) | −556 (−1,360 to −412)  |
 | of which anonymous (KiB)   | 19,420 | 19,112  | 17,408 | −2,012 (−4,620 to −980)   | −620 (−1,432 to −240)  |
 
-- **No check is lost or noticeably late.** The lag grows by a few hundredths of a millisecond. The
+- **The number of checks is the same, and none is noticeably late.** Both versions made 1,449 to 1,450 checks in each
+  round. The lag grows by a few hundredths of a millisecond. The
   [Stage F budget](effect-runtime.md#budget-for-stage-f) allows 2 ms at p95.
 - **CPU grows by up to 3%,** about 0.03 ms for each check. It was higher in all three rounds, so it is probably real.
   The budget allows 10% for all of Stage F.

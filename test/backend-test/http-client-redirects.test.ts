@@ -1,4 +1,5 @@
 /* oxlint-disable typescript/await-thenable -- Bun's types do not say that a `rejects` matcher returns a promise. */
+import { noCertificates } from "@/../test/certificates";
 import { defaultAppConfig } from "@/../test/app-config";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -325,7 +326,6 @@ function monitorFixture(url: URL, options: Partial<MonitorFixture>): MonitorFixt
         getSaveResponse: () => false,
         getSaveErrorResponse: () => false,
         saveResponseData: () => Promise.resolve(),
-        handleTlsInfo: () => Promise.resolve(),
         ...options,
     };
 }
@@ -345,7 +345,7 @@ test("monitor drops a configured Accept header on an origin change", async () =>
         monitor,
         {},
         { getRow: () => Promise.resolve(null) },
-        { config: defaultAppConfig, settings: {}, notificationProviderRegistry: {} }
+        { config: defaultAppConfig, certificates: noCertificates }
     );
     expect(seen).toEqual(["application/vnd.fixture+json", "*/*"]);
 });
@@ -380,7 +380,7 @@ test("OAuth refresh retries the original monitor URL without forwarding either t
         monitor,
         {},
         { getRow: () => Promise.resolve(null) },
-        { config: defaultAppConfig, settings: {}, notificationProviderRegistry: {} }
+        { config: defaultAppConfig, certificates: noCertificates }
     );
     expect(initial).toEqual(["Bearer fixture-old", "Bearer fixture-new"]);
     expect(redirected).toEqual([null]);

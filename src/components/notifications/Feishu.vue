@@ -1,11 +1,11 @@
 <template>
     <div class="mb-3">
-        <label for="Feishu-WebHookUrl" class="form-label">
+        <label for="feishu-webhook-url" class="form-label">
             {{ $t("Feishu WebHookUrl") }}
             <span style="color: red"><sup>*</sup></span>
         </label>
         <input
-            id="Feishu-WebHookUrl"
+            id="feishu-webhook-url"
             v-model="$parent.notification.feishuWebHookUrl"
             type="text"
             class="form-control"

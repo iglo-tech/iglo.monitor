@@ -1173,7 +1173,6 @@
     "Maximum Retries": "Cacah Percobaan Maksimum",
     "minimumIntervalWarning": "Interval di bawah 20 detik dapat mengakibatkan kinerja yang buruk.",
     "lowIntervalWarning": "Anda yakin ingin mengatur nilai interval di bawah 20 detik? Kinerja mungkin akan menurun, terutama jika terdapat banyak monitor.",
-    "Basic checkbox toggle button group": "Grup tombol jungkit kotak centang dasar",
     "Splunk Rest URL": "URL Rest Splunk",
     "wayToGetClickSMSIRTemplateID": "Templat Anda harus berisi bidang {uptkumaalert}. Anda dapat membuat templat baru {here}.",
     "Template ID": "ID Templat",

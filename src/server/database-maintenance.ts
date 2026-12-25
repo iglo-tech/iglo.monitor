@@ -117,7 +117,7 @@ type Operation<T> = () => Promise<T> | T;
  */
 const fromOperation = <T>(operation: Operation<T>) => Effect.uninterruptible(Effect.promise(async () => operation()));
 
-/** The same gate for Promise code that is not rewritten yet (#112, #114, #116). */
+/** The same gate for Promise code that is not rewritten yet (#114, #116). */
 export class DatabaseMaintenanceCoordinator {
     readonly #runtime: ManagedRuntime<DatabaseMaintenance, unknown>;
 
@@ -135,34 +135,5 @@ export class DatabaseMaintenanceCoordinator {
 
     finish(): Promise<void> {
         return this.#runtime.runPromise(DatabaseMaintenance.use((gate) => gate.finish));
-    }
-
-    /** Like `run`, but gives up with null if the signal aborts first. An operation that has started runs to its end. */
-    runUnlessAborted<T>(signal: AbortSignal, operation: Operation<T>): Promise<T | null> {
-        let outcome: Exit.Exit<T | null> = Exit.succeed(null);
-        // Checked again in the step that starts the operation, because the signal may abort just before it.
-        const start = () => (signal.aborted ? null : operation());
-        const work = Effect.map(Effect.exit(fromOperation(start)), (exit) => {
-            outcome = exit;
-        });
-        const aborted = Effect.callback<void>((resume) => {
-            const abort = () => resume(Effect.void);
-            if (signal.aborted) {
-                abort();
-                return Effect.void;
-            }
-            signal.addEventListener("abort", abort);
-            return Effect.sync(() => signal.removeEventListener("abort", abort));
-        });
-        // The race interrupts the wait at the gate and waits for the work if that has started.
-        const run = DatabaseMaintenance.use((gate) =>
-            Effect.raceFirst(gate.run(Effect.uninterruptible(work)), aborted)
-        );
-        return this.#runtime.runPromise(
-            Effect.andThen(
-                run,
-                Effect.suspend(() => outcome)
-            )
-        );
     }
 }

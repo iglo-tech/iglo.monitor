@@ -1197,7 +1197,6 @@
     "invalidDNSHostname": "Neplatný názov hostiteľa. Názov hostiteľa musí byť platné FQDN. Môže obsahovať zástupný znak, podčiarkovník alebo končiť bodkou.",
     "wildcardOnlyForDNS": "Názvy hostiteľov so zástupnými symbolmi sú podporované iba pre DNS monitory.",
     "invalidURL": "Neplatná URL adresa",
-    "Basic checkbox toggle button group": "Skupina základných prepínačov s začiarkavacími políčkami",
     "message": "správa",
     "json_value": "JSON hodnota",
     "SMSManager": "SMSManager",

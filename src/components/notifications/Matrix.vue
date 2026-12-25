@@ -1,9 +1,9 @@
 <template>
     <div class="mb-3">
-        <label for="homeserver-url" class="form-label">{{ $t("matrixHomeserverURL") }}</label>
+        <label for="matrix-homeserver-url" class="form-label">{{ $t("matrixHomeserverURL") }}</label>
         <span style="color: red"><sup>*</sup></span>
         <input
-            id="homeserver-url"
+            id="matrix-homeserver-url"
             v-model="$parent.notification.homeserverUrl"
             type="text"
             class="form-control"
@@ -11,10 +11,10 @@
         />
     </div>
     <div class="mb-3">
-        <label for="internal-room-id" class="form-label">{{ $t("Internal Room Id") }}</label>
+        <label for="matrix-internal-room-id" class="form-label">{{ $t("Internal Room Id") }}</label>
         <span style="color: red"><sup>*</sup></span>
         <input
-            id="internal-room-id"
+            id="matrix-internal-room-id"
             v-model="$parent.notification.internalRoomId"
             type="text"
             class="form-control"
@@ -22,10 +22,10 @@
         />
     </div>
     <div class="mb-3">
-        <label for="access-token" class="form-label">{{ $t("Access Token") }}</label>
+        <label for="matrix-access-token" class="form-label">{{ $t("Access Token") }}</label>
         <span style="color: red"><sup>*</sup></span>
         <HiddenInput
-            id="access-token"
+            id="matrix-access-token"
             v-model="$parent.notification.accessToken"
             :required="true"
             autocomplete="new-password"
@@ -50,8 +50,13 @@
 
     <div class="mb-3">
         <div class="form-check form-switch">
-            <input v-model="$parent.notification.matrixUseTemplate" class="form-check-input" type="checkbox" />
-            <label class="form-check-label">{{ $t("matrixUseTemplate") }}</label>
+            <input
+                id="matrix-use-template"
+                v-model="$parent.notification.matrixUseTemplate"
+                class="form-check-input"
+                type="checkbox"
+            />
+            <label for="matrix-use-template" class="form-check-label">{{ $t("matrixUseTemplate") }}</label>
         </div>
 
         <div class="form-text">
@@ -61,10 +66,10 @@
 
     <template v-if="$parent.notification.matrixUseTemplate">
         <div class="mb-3">
-            <label class="form-label" for="message_template">{{ $t("Message Template") }}</label>
+            <label class="form-label" for="matrix-message-template">{{ $t("Message Template") }}</label>
             <TemplatedField
                 as="textarea"
-                id="message_template"
+                id="matrix-message-template"
                 v-model="$parent.notification.matrixTemplate"
                 :required="true"
                 :placeholder="matrixTemplatedTextareaPlaceholder"

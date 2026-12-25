@@ -1,0 +1,151 @@
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import { parseJsonSetting } from "@/server/json-setting";
+import { CertificateRepository } from "@/server/repositories/certificates";
+import { NotificationLinkRepository } from "@/server/repositories/notification-links";
+import type { LinkedNotification } from "@/server/repositories/notification-links";
+import { areGroupsActive } from "@/server/services/active-groups";
+import { errorMessage } from "@/server/services/error-message";
+import { logModule } from "@/server/services/logging";
+import { SettingsStore } from "@/server/services/settings-store";
+import type { SettingsError, StoredValue } from "@/server/services/settings-store";
+import { Sqlite } from "@/server/services/sqlite";
+import type { SqliteError } from "@/server/services/sqlite";
+
+class NoticeFailed extends Schema.TaggedError<NoticeFailed>()("NoticeFailed", {
+    message: Schema.String,
+    cause: Schema.Defect(),
+}) {}
+
+export interface Certificate {
+    readonly subject: { readonly CN?: unknown };
+    /** Such as "server" or "root CA". Globalping does not say it. */
+    readonly certType: string;
+    readonly daysRemaining: number;
+    readonly fingerprint256: string;
+    readonly issuerCertificate?: Certificate | null;
+}
+
+/** A certificate as one check has seen it. The pages get `info` as it is stored here. */
+export interface SeenCertificate {
+    readonly monitorID: number;
+    readonly monitorName: string;
+    readonly address: unknown;
+    readonly info: { readonly certInfo?: Certificate | null };
+    readonly wantsNotices: boolean;
+}
+
+/** The parts that code which is not rewritten yet provides. */
+interface LegacyNotices {
+    /** Fails if the service refuses the message or the settings cannot be used. */
+    readonly deliver: (settings: unknown, text: string) => Promise<void>;
+    /** Reading them takes a while, so they are loaded with the first notice. */
+    readonly rootFingerprints: () => Promise<ReadonlySet<string>>;
+}
+
+const defaultLimits = [7, 14, 21];
+
+/** The certificate of the site and those of its issuers, up to a root that is known. */
+function chainOf(certificate: Certificate, roots: ReadonlySet<string>) {
+    const chain: Array<Certificate> = [];
+    let next: Certificate | null | undefined = certificate;
+    while (next && !roots.has(next.fingerprint256)) {
+        chain.push(next);
+        next = next.issuerCertificate;
+    }
+    return chain;
+}
+
+/** Returns whether the service took the notice. */
+const deliverWith = (deliver: LegacyNotices["deliver"], { name, config }: LinkedNotification, text: string) =>
+    Effect.tryPromise({
+        try: async () => deliver(parseJsonSetting(String(config)), text),
+        catch: (cause) => new NoticeFailed({ message: errorMessage(cause), cause }),
+    }).pipe(
+        Effect.as(true),
+        Effect.catchTag("NoticeFailed", ({ cause }) =>
+            Effect.logError(`Cannot send cert notification to ${String(name)}`).pipe(
+                Effect.andThen(Effect.logError(cause)),
+                Effect.as(false)
+            )
+        )
+    );
+
+/** Stores the certificates of the monitors, and tells their owners before one expires. */
+export class MonitorCertificates extends Context.Service<
+    MonitorCertificates,
+    {
+        /** A limit counts as announced as soon as one notification took the notice. */
+        observe(seen: SeenCertificate): Effect.Effect<void, SettingsError | SqliteError>;
+    }
+>()("iglo.monitor/services/MonitorCertificates") {
+    static readonly layerFromLegacy = ({ deliver, rootFingerprints }: LegacyNotices) =>
+        Layer.effect(
+            MonitorCertificates,
+            Effect.gen(function* () {
+                const sqlite = yield* Sqlite;
+                const settings = yield* SettingsStore;
+                const certificates = yield* CertificateRepository;
+                const links = yield* NotificationLinkRepository;
+                const roots = yield* Effect.cached(Effect.promise(rootFingerprints));
+
+                const readLimits = Effect.gen(function* () {
+                    const stored: StoredValue = yield* settings.read("tlsExpiryNotifyDays");
+                    if (Array.isArray(stored)) {
+                        return stored.map(Number).filter(Number.isFinite);
+                    }
+                    yield* settings.set("tlsExpiryNotifyDays", defaultLimits, "general");
+                    return defaultLimits;
+                });
+
+                const announce = Effect.fnUntraced(function* (
+                    { monitorID, monitorName, address }: SeenCertificate,
+                    { subject, certType, daysRemaining }: Certificate,
+                    limit: number,
+                    notifications: ReadonlyArray<LinkedNotification>
+                ) {
+                    // Asked before each notice, because a group can be paused while another one is sent.
+                    if (
+                        !(yield* areGroupsActive(sqlite, monitorID)) ||
+                        (yield* certificates.wasAnnounced(monitorID, limit))
+                    ) {
+                        return;
+                    }
+                    const text = `[${monitorName}][${String(address)}] ${certType} certificate ${String(subject.CN)} will expire in ${daysRemaining} days`;
+                    const taken = yield* Effect.forEach(notifications, (notification) =>
+                        deliverWith(deliver, notification, text)
+                    );
+                    if (taken.includes(true)) {
+                        yield* certificates.recordNotice(monitorID, limit);
+                    }
+                });
+
+                return MonitorCertificates.of({
+                    observe: Effect.fn("MonitorCertificates.observe")(
+                        function* (seen: SeenCertificate) {
+                            yield* certificates.save(seen.monitorID, JSON.stringify(seen.info));
+                            const { certInfo } = seen.info;
+                            if (!seen.wantsNotices || !certInfo?.daysRemaining) {
+                                return;
+                            }
+                            const notifications = yield* links.list(seen.monitorID);
+                            if (notifications.length === 0) {
+                                return;
+                            }
+                            const chain = chainOf(certInfo, yield* roots);
+                            for (const limit of yield* readLimits) {
+                                for (const certificate of chain) {
+                                    if (certificate.daysRemaining <= limit) {
+                                        yield* announce(seen, certificate, limit, notifications);
+                                    }
+                                }
+                            }
+                        },
+                        Effect.annotateLogs(logModule("monitor"))
+                    ),
+                });
+            })
+        );
+}

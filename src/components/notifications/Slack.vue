@@ -19,10 +19,10 @@
         <label for="slack-iconemo" class="form-label">{{ $t("Icon Emoji") }}</label>
         <input id="slack-iconemo" v-model="$parent.notification.slackiconemo" type="text" class="form-control" />
         <label for="slack-channel" class="form-label">{{ $t("Channel Name") }}</label>
-        <input id="slack-channel-name" v-model="$parent.notification.slackchannel" type="text" class="form-control" />
+        <input id="slack-channel" v-model="$parent.notification.slackchannel" type="text" class="form-control" />
 
-        <label class="form-label">{{ $t("Message format") }}</label>
-        <div class="form-check form-switch">
+        <div id="slack-message-format-heading" class="form-label">{{ $t("Message format") }}</div>
+        <div class="form-check form-switch" role="group" aria-labelledby="slack-message-format-heading">
             <input
                 id="slack-text-message"
                 v-model="$parent.notification.slackrichmessage"
@@ -49,8 +49,13 @@
 
         <div class="mb-3">
             <div class="form-check form-switch">
-                <input v-model="$parent.notification.slackUseTemplate" class="form-check-input" type="checkbox" />
-                <label class="form-check-label">{{ $t("slackUseTemplate") }}</label>
+                <input
+                    id="slack-use-template"
+                    v-model="$parent.notification.slackUseTemplate"
+                    class="form-check-input"
+                    type="checkbox"
+                />
+                <label for="slack-use-template" class="form-check-label">{{ $t("slackUseTemplate") }}</label>
             </div>
             <div class="form-text">
                 {{ $t("slackUseTemplateDescription") }}

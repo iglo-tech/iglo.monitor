@@ -11,9 +11,9 @@
             </select>
         </div>
         <div class="my-4">
-            <label for="timezone" class="form-label">{{ $t("Theme") }}</label>
+            <div id="theme-heading" class="form-label">{{ $t("Theme") }}</div>
             <div>
-                <div class="btn-group" role="group" :aria-label="$t('Basic checkbox toggle button group')">
+                <div class="btn-group" role="radiogroup" aria-labelledby="theme-heading">
                     <input
                         id="btncheck1"
                         v-model="userTheme"
@@ -56,9 +56,9 @@
             </div>
         </div>
         <div class="my-4">
-            <label class="form-label">{{ $t("Theme - Heartbeat Bar") }}</label>
+            <div id="heartbeat-bar-theme-heading" class="form-label">{{ $t("Theme - Heartbeat Bar") }}</div>
             <div>
-                <div class="btn-group" role="group" :aria-label="$t('Basic checkbox toggle button group')">
+                <div class="btn-group" role="radiogroup" aria-labelledby="heartbeat-bar-theme-heading">
                     <input
                         id="btncheck4"
                         v-model="userHeartbeatBar"
@@ -103,9 +103,9 @@
 
         <!-- Timeline -->
         <div class="my-4">
-            <label class="form-label">{{ $t("styleElapsedTime") }}</label>
+            <div id="elapsed-time-heading" class="form-label">{{ $t("styleElapsedTime") }}</div>
             <div>
-                <div class="btn-group" role="group">
+                <div class="btn-group" role="radiogroup" aria-labelledby="elapsed-time-heading">
                     <input
                         id="styleElapsedTimeShowNoLine"
                         v-model="styleElapsedTime"
