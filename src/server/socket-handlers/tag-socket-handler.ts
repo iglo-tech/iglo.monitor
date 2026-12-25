@@ -5,6 +5,7 @@ import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { SentID } from "@/server/monitor-id";
 import { MonitorRepository } from "@/server/repositories/monitors";
 import { TagRepository } from "@/server/repositories/tags";
+import type { TaggedMonitor } from "@/server/repositories/tags";
 import type { SqliteError } from "@/server/services/sqlite";
 import { legacyRequest, NoArguments, onRequest, RequestRefused } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
@@ -37,6 +38,19 @@ export function tagSocketHandler(
     const sendMonitor = (userID: number, monitorID: typeof SentID.Type) =>
         legacyRequest(() => server.sendUpdateMonitorIntoList({ userID }, monitorID));
 
+    /** All accounts share the tags, so a change can concern the monitors of several. */
+    const sendMonitors = (monitors: ReadonlyArray<TaggedMonitor>) =>
+        Effect.forEach(
+            new Set(monitors.map(({ userID }) => userID)),
+            (userID) => {
+                const owned = monitors.filter((monitor) => monitor.userID === userID);
+                return legacyRequest(() =>
+                    server.sendUpdateMonitorIntoList({ userID }, ...owned.map(({ monitorID }) => monitorID))
+                );
+            },
+            { discard: true }
+        );
+
     onRequest(runtime, socket, { event: "getTags", args: NoArguments }, () =>
         Effect.map(
             TagRepository.use(({ list }) => list),
@@ -53,13 +67,15 @@ export function tagSocketHandler(
 
     onRequest(runtime, socket, { event: "editTag", args: Schema.Tuple([SentTag]) }, (_userID, [input]) =>
         TagRepository.use((tags) => tags.change(input.id, input)).pipe(
-            Effect.map((tag) => ({ ok: true, msg: "Saved.", msgi18n: true, tag })),
+            Effect.tap(({ monitors }) => sendMonitors(monitors)),
+            Effect.map(({ tag }) => ({ ok: true, msg: "Saved.", msgi18n: true, tag })),
             Effect.catchTag("TagNotFound", () => tagNotFound)
         )
     );
 
     onRequest(runtime, socket, { event: "deleteTag", args: Schema.Tuple([SentID]) }, (_userID, [tagID]) =>
         TagRepository.use((tags) => tags.delete(tagID)).pipe(
+            Effect.tap(sendMonitors),
             Effect.as({ ok: true, msg: "successDeleted", msgi18n: true }),
             Effect.catchTag("TagNotFound", () => tagNotFound)
         )

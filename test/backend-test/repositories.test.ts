@@ -278,9 +278,8 @@ test("tags are changed for all accounts, and their use by a monitor by value", a
     const { id: tagID } = added;
     expect(added).toEqual({ ...tag, id: tagID });
     expect(await run(TagRepository.use(({ change }) => change(tagID, { ...tag, name: "New" })))).toEqual({
-        ...tag,
-        id: tagID,
-        name: "New",
+        tag: { ...tag, id: tagID, name: "New" },
+        monitors: [],
     });
     expect(await run(TagRepository.use(({ list }) => list))).toEqual([{ ...tag, id: tagID, name: "New" }]);
 

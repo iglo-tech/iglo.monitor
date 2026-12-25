@@ -65,6 +65,13 @@ const monitors = () => handlers.store.getAll("SELECT id, name, user_id FROM moni
 
 const updates = ({ received }: Client, event: string) => received.filter((message) => message.includes(`"${event}"`));
 
+/** The names of the tags in each monitor update that a client got. */
+const updatedTags = (tab: Client) =>
+    updates(tab, "updateMonitorIntoList").map((message) => {
+        const { args }: { args: [Record<string, { tags: Array<{ name: string }> }>] } = JSON.parse(message);
+        return Object.entries(args[0]).map(([id, { tags }]) => [Number(id), tags.map(({ name }) => name)]);
+    });
+
 /** Runs `action` once, right after the owner of a referenced row was checked. */
 function afterReferenceCheck(action: () => Promise<object>) {
     const { store } = handlers;
@@ -317,6 +324,40 @@ test("a tag without a value can be removed from a monitor", async () => {
     await store.exec("INSERT INTO monitor_tag (tag_id, monitor_id, value) VALUES (1, ?, NULL)", [adminMonitor]);
     expect(await client.request("deleteMonitorTag", 1, adminMonitor, null)).toMatchObject({ ok: true });
     expect(await store.getAll("SELECT * FROM monitor_tag")).toEqual([]);
+});
+
+test("a changed or deleted tag reaches the lists of all accounts whose monitors have it", async () => {
+    const { store } = handlers;
+    await store.exec("INSERT INTO tag (id, name, color) VALUES (1, 'used', '#000000'), (2, 'unused', '#000000')");
+    // One monitor has the tag twice, one has no account.
+    await store.exec("INSERT INTO monitor (id, name, user_id, type) VALUES (3, 'nobody', NULL, 'manual')");
+    await store.exec(
+        "INSERT INTO monitor_tag (tag_id, monitor_id, value) VALUES (1, ?, 'one'), (1, ?, 'two'), (1, ?, ''), (1, 3, '')",
+        [adminMonitor, adminMonitor, otherMonitor]
+    );
+    const tabs = [
+        [adminTab, adminMonitor, 2],
+        [otherTab, otherMonitor, 1],
+    ] as const;
+
+    expect(await client.request("editTag", { id: 2, name: "changed", color: "#ffffff" })).toMatchObject({ ok: true });
+    expect(await client.request("deleteTag", 2)).toMatchObject({ ok: true });
+    expect(await client.request("editTag", { id: 999, name: "missing", color: "#ffffff" })).toMatchObject({
+        ok: false,
+    });
+    for (const [tab] of tabs) {
+        expect(updatedTags(tab)).toEqual([]);
+    }
+
+    expect(await client.request("editTag", { id: 1, name: "new", color: "#ffffff" })).toMatchObject({ ok: true });
+    for (const [tab, monitor, uses] of tabs) {
+        expect(updatedTags(tab)).toEqual([[[monitor, Array(uses).fill("new")]]]);
+    }
+
+    expect(await client.request("deleteTag", 1)).toMatchObject({ ok: true });
+    for (const [tab, monitor] of tabs) {
+        expect(updatedTags(tab).slice(1)).toEqual([[[monitor, []]]]);
+    }
 });
 
 test("deleteTag refuses a tag that does not exist", async () => {
