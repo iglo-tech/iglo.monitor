@@ -9,9 +9,10 @@ import { CheckError, checkError } from "@/server/connection-error";
 import { log, writeAlways } from "@/server/logger";
 import { DataDirectory, dataPathsIn } from "@/server/services/data-directory";
 import { ErrorLog } from "@/server/services/error-log";
+import { sendProxyList } from "@/server/client";
+import { ProxyRepository } from "@/server/repositories/proxies";
 import { printServerUrls } from "@/server/server-urls";
 import { layerLogging } from "@/server/services/logging";
-import { TimeLogger } from "@/server/time-logger";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -143,9 +144,11 @@ const scenarios = {
     listening() {
         printServerUrls("server", 3001, "127.0.0.1");
     },
-    timeLogger() {
-        new TimeLogger().print("query");
-    },
+    timings: () =>
+        sendProxyList({ to: () => ({ emit: () => true }) }, 1).pipe(
+            Effect.provide(Layer.merge(layerLogging, Layer.mock(ProxyRepository, { list: () => Effect.succeed([]) }))),
+            Effect.runPromise
+        ),
     errorLog: () =>
         Effect.gen(function* () {
             const { record } = yield* ErrorLog;

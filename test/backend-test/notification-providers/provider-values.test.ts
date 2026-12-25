@@ -2,6 +2,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { DOWN, UP } from "@/constants";
 import { sendNotification } from "@/server/notification-provider-registry";
 import { testRegistry } from "@/../test/notification-registry";
+import type { AlertStatus } from "@/server/status-change";
 
 const registry = testRegistry();
 const requests: Array<{ method: string; url: URL; body: string }> = [];
@@ -22,10 +23,10 @@ afterAll(() => server.stop(true));
 
 const shop = { id: 1, name: "My shop", type: "http", url: "https://shop.test/" };
 const blog = { id: 2, name: "Blog", type: "http", url: "https://blog.test/" };
-const beat = (status: number) => ({ status, msg: "text", timezone: "UTC", localDateTime: "2026-02-03 04:05:06" });
+const beat = (status: AlertStatus) => ({ status, msg: "text", timezone: "UTC", localDateTime: "2026-02-03 04:05:06" });
 
 /** Sends one message and returns its request. Without a status it is a test message. */
-async function requestOf(notification: { type: string }, monitor = shop, status?: number) {
+async function requestOf(notification: { type: string }, monitor = shop, status?: AlertStatus) {
     const heartbeat = status === undefined ? null : beat(status);
     await sendNotification(registry, notification, "text", heartbeat && monitor, heartbeat);
     expect(requests).toHaveLength(1);
@@ -37,7 +38,7 @@ async function expectBody<T>(body: T, ...values: Parameters<typeof requestOf>) {
     expect(JSON.parse((await requestOf(...values)).body)).toEqual(body);
 }
 
-const signl4Body = (monitor: typeof shop, status: number, title: string, state: string) => ({
+const signl4Body = (monitor: typeof shop, status: AlertStatus, title: string, state: string) => ({
     heartbeat: beat(status),
     monitor,
     msg: "text",
@@ -111,7 +112,7 @@ test.each([
     );
 });
 
-test.each([
+test.each<[string, AlertStatus | undefined, string]>([
     ["a down alert", DOWN, "#b73419"],
     ["an up alert", UP, "#67b518"],
     ["a test message", undefined, "#67b518"],

@@ -305,9 +305,9 @@ These reads stay outside:
 | The proxies in `http-client.ts`                        | An error hides their logins. `fetch` of Bun reads `http_proxy` and `https_proxy` itself                      |
 | Windows browser paths, the test hooks of `tls-cert.ts` | Until the rewrite of these modules (#113)                                                                    |
 
-Embedded files have two owners. [`DatabaseTemplate`](../src/server/services/database-template.ts) provides the template
-of `kuma.db`; the generated entry registers its path. `iglo-monitor-server.ts` and `bun-http-server.ts` still read the
-frontend files from `embedded-assets.ts`, until #116.
+Embedded files have two owners, and the generated entry registers their paths. [`DatabaseTemplate`](../src/server/services/database-template.ts) provides the template
+of `kuma.db`. [`FrontendFiles`](../src/server/services/frontend-files.ts) provides the files of the frontend. A source
+run lists the files in `dist/` once instead, when it starts.
 
 ## Logging
 

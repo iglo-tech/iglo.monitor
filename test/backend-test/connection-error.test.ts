@@ -657,7 +657,7 @@ describe("our own words stay, and what a server repeats does not", () => {
         query.mockRejectedValue(Object.assign(new Error(`3 INVALID_ARGUMENT: invalid ${SECRET}`), { code: 3 }));
         const error = await outcomeOf(() => type.check(settings, {}, {}), settings);
 
-        expect(answer.reason).toBe('keyword [absent] is not in [" + [hidden] + "]');
+        expect(answer.reason).toBe("keyword [absent] is not in [[hidden]]");
         expect(error.reason).toBe("Connection failed (3)");
     });
 

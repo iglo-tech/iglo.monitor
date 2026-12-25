@@ -2,6 +2,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { DOWN } from "@/constants";
 import { sendNotification } from "@/server/notification-provider-registry";
 import { testRegistry } from "@/../test/notification-registry";
+import type { AlertStatus } from "@/server/status-change";
 
 const registry = testRegistry();
 const requests: Array<{ path: string; body: string }> = [];
@@ -81,7 +82,7 @@ test("Home Assistant accepts an address with spaces around it", async () => {
 
 test("Google Sheets gets the status code, and no response time for a ping of 0", async () => {
     // Not in the type of a heartbeat, but the provider reads it.
-    const heartbeat = { status: DOWN, ping: 0, statusCode: 503 };
+    const heartbeat = { status: DOWN as AlertStatus, ping: 0, statusCode: 503 };
     const notification = { type: "GoogleSheets", googleSheetsWebhookUrl: origin };
     await sendNotification(registry, notification, "down", monitor, heartbeat);
 

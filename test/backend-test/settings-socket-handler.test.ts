@@ -62,7 +62,7 @@ async function save(
     cleanups.push(() => connections.dispose());
     const realtime = connections.adapter;
     const paths = dataPathsIn(directory);
-    const server = new IgloMonitorServer(store, settings, defaultAppConfig, paths, () => {}, undefined, realtime);
+    const server = new IgloMonitorServer(store, settings, defaultAppConfig, paths, () => {}, repositories, realtime);
     const sockets: Array<BunRealtimeSocket> = [];
     realtime.initialize = (socket) => {
         sockets.push(socket);

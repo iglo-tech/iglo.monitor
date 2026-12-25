@@ -1,79 +1,128 @@
-// @ts-nocheck
-/*
- * For Client Socket
- *
- * The functions read the user ID before they wait, because the client can log out or change its account meanwhile.
- */
-
-/**
- * Send list of notification providers to client
- * @param {Socket} socket Socket.io socket instance
- * @returns {Promise<object[]>} The list
- */
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
+import type { createVersionChecker } from "@/server/check-version";
+import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import { logSettings } from "@/server/logger";
 import { ApiKeyRepository } from "@/server/repositories/api-keys";
 import { DockerHostRepository } from "@/server/repositories/docker-hosts";
 import { NotificationRepository } from "@/server/repositories/notifications";
 import { ProxyRepository } from "@/server/repositories/proxies";
 import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
-import { TimeLogger } from "@/server/time-logger";
 import { getRuntimeInfo } from "@/server/runtime";
+import { logModule } from "@/server/services/logging";
+import type { Settings } from "@/server/settings";
+import { legacyRequest } from "@/server/socket-session";
 
-async function sendNotificationList(runtime, io, socket) {
-    const { userID } = socket;
-    const timeLogger = new TimeLogger();
+type Clients = Pick<BunRealtimeAdapter, "to">;
+/** Without an account there is nobody to send to. */
+type UserID = number | null;
 
-    const list = await runtime.runPromise(NotificationRepository.use((notifications) => notifications.list(userID)));
-    io.to(userID).emit("notificationList", list);
+export type InfoServer = Pick<
+    IgloMonitorServer,
+    "config" | "getTimezone" | "getTimezoneOffset" | "isTimezoneFromEnvironment"
+>;
 
-    timeLogger.print("Send Notification List");
-
-    return list;
+/** What the settings and the "About" page show. */
+export interface ServerInfo {
+    readonly primaryBaseURL: unknown;
+    readonly serverTimezone: string;
+    readonly serverTimezoneOffset: string;
+    readonly isServerTimezoneFromEnvironment: boolean;
+    readonly version: string;
+    readonly latestVersion: string | null;
+    readonly isContainer: boolean;
+    readonly dbType: "sqlite";
+    readonly runtime: ReturnType<typeof getRuntimeInfo>;
 }
 
-/**
- * Emit proxy list to client
- * @param {Socket} socket Socket.io socket instance
- * @returns {Promise<object[]>} The list
- */
-async function sendProxyList(runtime, io, socket) {
-    const { userID } = socket;
-    const timeLogger = new TimeLogger();
-
-    const list = await runtime.runPromise(ProxyRepository.use((proxies) => proxies.list(userID)));
-    io.to(userID).emit("proxyList", list);
-
-    timeLogger.print("Send Proxy List");
-
-    return list;
+interface MonitorType {
+    readonly supportsConditions: boolean;
+    readonly conditionVariables: ReadonlyArray<{
+        readonly id: string;
+        readonly operators: ReadonlyArray<{ readonly id: string; readonly caption: string }>;
+    }>;
 }
 
-/**
- * Emit API key list to client
- * @param {Socket} socket Socket.io socket instance
- * @returns {Promise<void>}
- */
-async function sendAPIKeyList(runtime, io, socket) {
-    const { userID } = socket;
-    const timeLogger = new TimeLogger();
+/** Reads a list and sends it to all clients of the account. In development, `TIMELOGGER=1` logs how long that takes. */
+const sendList = <A, E, R>(io: Clients, userID: UserID, event: string, read: Effect.Effect<A, E, R>) => {
+    const send = Effect.flatMap(read, (list) => Effect.sync(() => void io.to(userID).emit(event, list)));
+    return logSettings.printTimings
+        ? Effect.flatMap(Effect.timed(send), ([duration]) =>
+              Effect.logDebug(`Sent ${event}: ${Math.round(Duration.toMillis(duration))}ms`).pipe(
+                  Effect.annotateLogs(logModule("client"))
+              )
+          )
+        : send;
+};
 
-    const list = await runtime.runPromise(ApiKeyRepository.use((keys) => keys.list(userID)));
-    io.to(userID).emit("apiKeyList", list);
+export const sendNotificationList = (io: Clients, userID: UserID) =>
+    sendList(
+        io,
+        userID,
+        "notificationList",
+        NotificationRepository.use((notifications) => notifications.list(userID))
+    );
 
-    timeLogger.print("Sent API Key List");
+export const sendProxyList = (io: Clients, userID: UserID) =>
+    sendList(
+        io,
+        userID,
+        "proxyList",
+        ProxyRepository.use((proxies) => proxies.list(userID))
+    );
 
-    return list;
-}
+export const sendAPIKeyList = (io: Clients, userID: UserID) =>
+    sendList(
+        io,
+        userID,
+        "apiKeyList",
+        ApiKeyRepository.use((keys) => keys.list(userID))
+    );
 
-/**
- * Emits the version information to the client.
- * @param {Socket} socket Socket.io socket instance
- * @returns {Promise<void>}
- */
-async function sendInfo(server, settings, versionChecker, socket) {
-    const info = {
-        primaryBaseURL: await settings.get("primaryBaseURL"),
-        serverTimezone: await server.getTimezone(),
-        serverTimezoneOffset: server.getTimezoneOffset(),
+export const sendDockerHostList = (io: Clients, userID: UserID) =>
+    sendList(
+        io,
+        userID,
+        "dockerHostList",
+        DockerHostRepository.use((hosts) => hosts.list(userID))
+    );
+
+export const sendRemoteBrowserList = (io: Clients, userID: UserID) =>
+    sendList(
+        io,
+        userID,
+        "remoteBrowserList",
+        RemoteBrowserRepository.use((browsers) => browsers.list(userID))
+    );
+
+/** Sends what the forms need to know about each type of monitor. */
+export const sendMonitorTypeList = (io: Clients, userID: UserID, monitorTypes: Readonly<Record<string, MonitorType>>) =>
+    Effect.sync(() => {
+        const list = Object.entries(monitorTypes).map(([type, { supportsConditions, conditionVariables }]) => [
+            type,
+            {
+                supportsConditions,
+                conditionVariables: conditionVariables.map(({ id, operators }) => ({
+                    id,
+                    operators: operators.map((operator) => ({ id: operator.id, caption: operator.caption })),
+                })),
+            },
+        ]);
+        io.to(userID).emit("monitorTypeList", Object.fromEntries(list));
+    });
+
+/** Sends the version and the timezone of the server to one client, if it is still logged in. */
+export const sendInfo = Effect.fnUntraced(function* (
+    server: InfoServer,
+    settings: Settings,
+    versionChecker: ReturnType<typeof createVersionChecker>,
+    socket: { readonly userID: UserID; emit(event: string, info: ServerInfo): void }
+) {
+    const info: ServerInfo = {
+        primaryBaseURL: yield* legacyRequest(() => settings.get("primaryBaseURL")),
+        serverTimezone: yield* legacyRequest<string>(() => server.getTimezone()),
+        serverTimezoneOffset: yield* legacyRequest(() => server.getTimezoneOffset()),
         isServerTimezoneFromEnvironment: server.isTimezoneFromEnvironment(),
         version: versionChecker.version,
         latestVersion: versionChecker.latestVersion,
@@ -81,81 +130,7 @@ async function sendInfo(server, settings, versionChecker, socket) {
         dbType: "sqlite",
         runtime: getRuntimeInfo(),
     };
-
     if (socket.userID) {
         socket.emit("info", info);
     }
-}
-
-/**
- * Send list of docker hosts to client
- * @param {Socket} socket Socket.io socket instance
- * @returns {Promise<object[]>} The list
- */
-async function sendDockerHostList(runtime, io, socket) {
-    const { userID } = socket;
-    const timeLogger = new TimeLogger();
-
-    const list = await runtime.runPromise(DockerHostRepository.use((hosts) => hosts.list(userID)));
-    io.to(userID).emit("dockerHostList", list);
-
-    timeLogger.print("Send Docker Host List");
-
-    return list;
-}
-
-/**
- * Send list of docker hosts to client
- * @param {Socket} socket Socket.io socket instance
- * @returns {Promise<object[]>} The list
- */
-async function sendRemoteBrowserList(runtime, io, socket) {
-    const { userID } = socket;
-    const timeLogger = new TimeLogger();
-
-    const list = await runtime.runPromise(RemoteBrowserRepository.use((browsers) => browsers.list(userID)));
-    io.to(userID).emit("remoteBrowserList", list);
-
-    timeLogger.print("Send Remote Browser List");
-
-    return list;
-}
-
-/**
- * Send list of monitor types to client
- * @param {Socket} socket Socket.io socket instance
- * @returns {Promise<void>}
- */
-async function sendMonitorTypeList(monitorTypeList, io, socket) {
-    const result = Object.entries(monitorTypeList).map(([key, type]) => {
-        return [
-            key,
-            {
-                supportsConditions: type.supportsConditions,
-                conditionVariables: type.conditionVariables.map((v) => {
-                    return {
-                        id: v.id,
-                        operators: v.operators.map((o) => {
-                            return {
-                                id: o.id,
-                                caption: o.caption,
-                            };
-                        }),
-                    };
-                }),
-            },
-        ];
-    });
-
-    io.to(socket.userID).emit("monitorTypeList", Object.fromEntries(result));
-}
-
-export {
-    sendNotificationList,
-    sendProxyList,
-    sendAPIKeyList,
-    sendInfo,
-    sendDockerHostList,
-    sendRemoteBrowserList,
-    sendMonitorTypeList,
-};
+});

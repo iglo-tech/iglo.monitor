@@ -228,12 +228,7 @@ test("a monitor has its groups, monitors, tags, notifications and maintenance", 
         group,
         loop,
     ]);
-    Object.assign(server, {
-        maintenanceList: {
-            1: { isUnderMaintenance: async () => true },
-            2: { isUnderMaintenance: async () => false },
-        },
-    });
+    Object.assign(server, { isMaintenanceOpen: async (id: number) => id === 1 });
 
     const names = ["path", "pathName", "parent", "childrenIDs", "active", "forceInactive"];
     const related = (json: Json) =>

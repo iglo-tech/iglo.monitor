@@ -221,8 +221,12 @@ function isService(
     return "Echo" in definition;
 }
 
-/** A gRPC server that answers `Echo` with what it was sent. */
+/**
+ * A gRPC server that answers `Echo` with what it was sent: never if that is "mute", after two seconds if it starts with
+ * "slow".
+ */
 async function grpcServer() {
+    const muted = Promise.withResolvers<void>();
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-proto-"));
     const file = path.join(directory, "shop.proto");
     fs.writeFileSync(file, proto);
@@ -233,14 +237,21 @@ async function grpcServer() {
     }
     const target = new grpc.Server();
     target.addService(service, {
-        Echo: (call: { request: unknown }, reply: (error: null, value: unknown) => void) => reply(null, call.request),
+        Echo: (call: { request: { message: string } }, reply: (error: null, value: unknown) => void) => {
+            const { message } = call.request;
+            if (message === "mute") {
+                muted.resolve();
+            } else {
+                setTimeout(() => reply(null, call.request), message.startsWith("slow") ? 2000 : 0);
+            }
+        },
     });
     const port = await new Promise<number>((resolve, reject) => {
         target.bindAsync("127.0.0.1:0", grpc.ServerCredentials.createInsecure(), (error, bound) =>
             error ? reject(error) : resolve(bound)
         );
     });
-    return { port, stop: () => target.forceShutdown() };
+    return { port, muted: muted.promise, stop: () => target.forceShutdown() };
 }
 
 function grpcCheck(port: number, values: Fields = {}) {
@@ -263,6 +274,20 @@ async function grpcDown(port: number, values: Fields = {}) {
     return result.msg.replaceAll(String(port), "<port>");
 }
 
+test("grpc-keyword: a check that ends does not take the connection of another one to the same target", async () => {
+    const target = await grpcServer();
+    try {
+        // The first one opens the connection, and gives up while the second one waits for its answer.
+        const first = grpcCheck(target.port, { grpcBody: '{"message":"mute"}', timeout: 1 });
+        await target.muted;
+        const second = grpcCheck(target.port, { grpcBody: '{"message":"slow open"}', timeout: 5 });
+        expect((await first).status).toBe(DOWN);
+        expect((await second).status).toBe(UP);
+    } finally {
+        target.stop();
+    }
+});
+
 test("grpc-keyword: a keyword in the answer, and a server that cannot be reached or says nothing", async () => {
     const target = await grpcServer();
     using silent = new StandIn();
@@ -280,20 +305,20 @@ test("grpc-keyword: a keyword in the answer, and a server that cannot be reached
         const up = await grpcCheck(target.port);
         expect(up.status).toBe(UP);
         expect(up.msg).toMatchSnapshot("up");
-        // Bug #544: the text has a stray quote and plus signs.
         for (const [name, values] of [
             ["keyword not found", { keyword: "closed" }],
             ["inverted", { invertKeyword: true }],
         ] as const) {
             expect(await grpcDown(target.port, values)).toMatchSnapshot(name);
         }
-        // Bug #544: the text is the source of a function of the server, whose names a build changes.
-        expect(await grpcDown(target.port, { grpcMethod: "missing" })).toContain("is not a function");
+        // Not one of the protocol, also if the library has a helper of that name.
+        for (const grpcMethod of ["missing", "end", "rpcImpl", "constructor"]) {
+            expect(await grpcDown(target.port, { grpcMethod })).toBe(`The service has no method ${grpcMethod}`);
+        }
         expect(await grpcDown(refusedPort())).toMatchSnapshot("refused");
         // The rest of the text has times that change.
         expect(await grpcDown(silent.port, { timeout: 2 })).toStartWith("4 DEADLINE_EXCEEDED: Deadline exceeded");
-        // Bug #562: the connection to the silent server stays open after the check.
-        expect(await silent.allClosed(2000)).toBe(false);
+        expect(await silent.allClosed(2000)).toBe(true);
     } finally {
         target.stop();
     }

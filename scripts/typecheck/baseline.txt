@@ -133,9 +133,7 @@ src/pages/Settings.vue	20
 src/pages/Setup.vue	8
 src/router.ts	0	nocheck
 src/server/bun-http-server.ts	0	nocheck
-src/server/bun-response.ts	0	nocheck
 src/server/check-version.ts	0	nocheck
-src/server/client.ts	0	nocheck
 src/server/docker.ts	0	nocheck
 src/server/encoding.ts	0	nocheck
 src/server/hash.ts	2
@@ -153,9 +151,7 @@ src/server/monitor-runtime-registry.ts	6
 src/server/monitor-types/dns.ts	0	nocheck
 src/server/monitor-types/gamedig.ts	0	nocheck
 src/server/monitor-types/globalping.ts	0	nocheck
-src/server/monitor-types/group.ts	0	nocheck
 src/server/monitor-types/grpc.ts	0	nocheck
-src/server/monitor-types/manual.ts	0	nocheck
 src/server/monitor-types/mongodb.ts	0	nocheck
 src/server/monitor-types/monitor-type.ts	0	nocheck
 src/server/monitor-types/mqtt.ts	0	nocheck
