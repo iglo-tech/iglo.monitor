@@ -113,6 +113,13 @@ test.each(requests)("%s stores the monitor and its notifications together", asyn
     );
 });
 
+test.each(requests)("%s starts the monitor even if the client cannot be told", async (event, monitor) => {
+    const send = spyOn(handlers.server, "sendUpdateMonitorIntoList").mockRejectedValue(new Error("not sent"));
+    expect(await client.request(event, structuredClone(monitor))).toEqual({ ok: false, msg: "not sent" });
+    send.mockRestore();
+    expect(runs).toEqual([event === "add" ? child + 1 : group]);
+});
+
 test.each(requests)("%s stores nothing if a notification cannot be linked", async (event, monitor) => {
     await handlers.store.exec(
         `CREATE TRIGGER refuse_link BEFORE INSERT ON monitor_notification

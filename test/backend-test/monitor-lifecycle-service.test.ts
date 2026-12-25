@@ -31,6 +31,7 @@ let logged: Array<string>;
 /** The stop of these monitors waits, as it does for a check whose alert is slow. */
 let slowStops: Map<number, Deferred.Deferred<void>>;
 let failingLoads: Set<number>;
+let isLoadActiveFailing: boolean;
 let failingStops: Set<number>;
 let failingStarts: Set<number>;
 let isShuttingDown: () => boolean;
@@ -54,6 +55,7 @@ beforeEach(async () => {
     logged = [];
     slowStops = new Map();
     failingLoads = new Set();
+    isLoadActiveFailing = false;
     failingStops = new Set();
     failingStarts = new Set();
 });
@@ -106,7 +108,12 @@ const runner = {
         const [monitor] = await load("id = ?", [id]);
         return monitor;
     },
-    loadActive: () => load("active = 1"),
+    async loadActive() {
+        if (isLoadActiveFailing) {
+            throw new Error("disk I/O error");
+        }
+        return load("active = 1");
+    },
     async start(monitor: LoadedMonitor, options: StartOptions) {
         calls.push(`start ${monitor.id}`);
         if (failingStarts.has(monitor.id)) {
@@ -357,6 +364,7 @@ test("a server start starts the active monitors one after the other, and leaves 
             expect(calls).toEqual(["stop 1"]);
             calls = [];
             expect(logged.filter((line) => line.includes("Monitor 1 did not start"))).toHaveLength(1);
+            failingLoads.clear();
             yield* lifecycle.pause(user, 3);
             yield* lifecycle.remove(user, 4);
             yield* lifecycle.start(user, 5);
@@ -371,7 +379,120 @@ test("a server start starts the active monitors one after the other, and leaves 
             }
             yield* TestClock.adjust(1000);
             yield* Fiber.join(starting);
-            expect(calls.slice(4)).toEqual(["stop 6", "start 6"]);
+            expect(calls.slice(4)).toEqual(["stop 6", "start 6", "stop 1", "start 1"]);
+        })
+    ));
+
+const retryPause = Effect.andThen(TestClock.adjust(5000), settle);
+
+/** Lets no program write to the monitors, like a lock of the database. */
+const refuse = (operation: "UPDATE" | "DELETE") =>
+    Effect.promise(() =>
+        store.exec(`CREATE TRIGGER refuse BEFORE ${operation} ON monitor BEGIN SELECT RAISE(ABORT, 'locked'); END`)
+    );
+const allow = Effect.promise(() => store.exec("DROP TRIGGER refuse"));
+
+type Change = (lifecycle: MonitorLifecycle["Service"]) => Effect.Effect<unknown, unknown>;
+const restart: Change = (lifecycle) => lifecycle.change(user, 1, (inOwnTurn) => inOwnTurn.restart);
+
+test.each<[string, Change, Effect.Effect<unknown>, Effect.Effect<unknown>]>([
+    [
+        "a resume cannot load",
+        (lifecycle) => lifecycle.start(user, 1),
+        Effect.sync(() => failingLoads.add(1)),
+        Effect.sync(() => failingLoads.clear()),
+    ],
+    ["an edit cannot load", restart, Effect.sync(() => failingLoads.add(1)), Effect.sync(() => failingLoads.clear())],
+    ["an edit cannot mark as active", restart, refuse("UPDATE"), allow],
+    ["cannot be deleted", (lifecycle) => lifecycle.remove(user, 1), refuse("DELETE"), allow],
+    [
+        "a clearing cannot start again",
+        (lifecycle) => Effect.flatten(lifecycle.suspend()),
+        Effect.sync(() => failingStarts.add(1)),
+        Effect.sync(() => failingStarts.clear()),
+    ],
+])("an active monitor that %s is tried again until it runs", (_name, change, fail, recover) =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* lifecycle.start(user, 1);
+            yield* fail;
+            expect(Exit.isFailure(yield* Effect.exit(change(lifecycle)))).toBe(true);
+            yield* settle;
+            // The next try fails too, except that only an edit has to write again.
+            yield* retryPause;
+            yield* recover;
+            yield* retryPause;
+            const [monitor] = yield* lifecycle.loaded;
+            expect(monitor.isStop).toBe(false);
+            expect(calls.at(-1)).toBe("start 1");
+            expect(logged.join("\n")).toContain("monitor error Monitor 1 did not start");
+            const { length } = calls;
+            yield* retryPause;
+            expect(calls).toHaveLength(length);
+        })
+    )
+);
+
+test("a new monitor runs although its first start could not read the database", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* Effect.promise(() => store.exec("ALTER TABLE monitor RENAME COLUMN user_id TO owner_id"));
+            expect(yield* Effect.flip(lifecycle.start(user, 1))).toMatchObject({ _tag: "SqliteError" });
+            yield* Effect.promise(() => store.exec("ALTER TABLE monitor RENAME COLUMN owner_id TO user_id"));
+            expect(calls).toEqual([]);
+            yield* settle;
+            yield* retryPause;
+            expect(calls).toEqual(["start 1"]);
+        })
+    ));
+
+test.each<[string, Change]>([
+    ["paused", (lifecycle) => lifecycle.pause(user, 1)],
+    ["deleted", (lifecycle) => lifecycle.remove(user, 1)],
+    ["started", (lifecycle) => lifecycle.start(user, 1)],
+    ["unloaded", ({ unload }) => unload],
+    ["left alone by a shutdown", ({ beginShutdown }) => beginShutdown],
+])("a monitor that is %s before the next try is not tried again", (_name, change) =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            failingLoads.add(1);
+            yield* Effect.flip(lifecycle.start(user, 1));
+            failingLoads.clear();
+            yield* change(lifecycle);
+            yield* settle;
+            calls = [];
+            yield* retryPause;
+            expect(calls).toEqual([]);
+        })
+    )
+);
+
+test("a server that cannot load its monitors at the start tries again, unless it stops", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            isLoadActiveFailing = true;
+            const starting = yield* fork(lifecycle.startAll);
+            yield* settle;
+            yield* retryPause;
+            expect(logged.filter((line) => line.includes("The monitors could not be loaded"))).toHaveLength(2);
+            isLoadActiveFailing = false;
+            yield* retryPause;
+            expect(calls).toEqual(["stop 1", "start 1"]);
+            yield* TestClock.adjust(1000);
+            yield* Fiber.join(starting);
+
+            isLoadActiveFailing = true;
+            const again = yield* fork(lifecycle.startAll);
+            yield* settle;
+            yield* lifecycle.beginShutdown;
+            isLoadActiveFailing = false;
+            yield* retryPause;
+            yield* Fiber.join(again);
+            expect(calls).toEqual(["stop 1", "start 1"]);
         })
     ));
 

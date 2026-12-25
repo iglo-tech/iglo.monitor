@@ -1,3 +1,4 @@
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -27,9 +28,15 @@ const AnyRow = Schema.Record(Schema.String, Schema.Unknown);
 /** Milliseconds between the first checks of monitors that start together, so that they are not all sent at once. */
 const startDelay = () => getRandomInt(300, 1000);
 
+/** The pause before an active monitor that could not be started is tried again. */
+const RETRY_SECONDS = 5;
+
 /**
  * Decides which monitors run. It alone knows the loaded monitors, and it makes the changes of one monitor wait for each
  * other in the order in which they arrive. Different monitors never wait for each other.
+ *
+ * A monitor that is active in the database always runs. If a start fails, whoever asked for it gets the error, and the
+ * monitor is tried again until it runs or is no longer active.
  */
 export class MonitorLifecycle extends Context.Service<
     MonitorLifecycle,
@@ -77,7 +84,7 @@ export class MonitorLifecycle extends Context.Service<
          */
         refresh(monitorIDs: ReadonlyArray<number>): Effect.Effect<void, SqliteError>;
         /** Starts the active monitors one after the other. A client may change them meanwhile. */
-        readonly startAll: Effect.Effect<void, MonitorRunError>;
+        readonly startAll: Effect.Effect<void>;
         /** From now on no monitor and no check starts. */
         readonly beginShutdown: Effect.Effect<void>;
         /** Stops the monitors one after the other, by ID, also after one of them could not be stopped. */
@@ -99,6 +106,8 @@ export class MonitorLifecycle extends Context.Service<
             const monitors = new Map<number, LoadedMonitor>();
             /** The end of the last change of each monitor that has one waiting or running. */
             const lastChanges = new Map<number, Deferred.Deferred<void>>();
+            /** The monitors that are tried again after a pause. */
+            const retries = new Set<number>();
             let isShuttingDown = false;
 
             /**
@@ -139,7 +148,43 @@ export class MonitorLifecycle extends Context.Service<
                 }
                 monitors.set(monitor.id, monitor);
                 yield* startLoaded(monitor, firstDelay);
+                retries.delete(monitorID);
             });
+
+            const startIfActive = Effect.fnUntraced(function* (monitorID: number) {
+                const active = yield* sqlite.getAll(IdRow, "SELECT id FROM monitor WHERE id = ? AND active = 1", [
+                    monitorID,
+                ]);
+                if (active.length > 0) {
+                    yield* run(monitorID, 0);
+                }
+            });
+
+            const startLater = (monitorID: number, cause: Cause.Cause<unknown>): Effect.Effect<void> =>
+                Effect.suspend(() => {
+                    if (retries.has(monitorID) || isShuttingDown) {
+                        return Effect.void;
+                    }
+                    retries.add(monitorID);
+                    // A start that succeeds meanwhile takes the monitor out of the set.
+                    const retry = inTurn(
+                        monitorID,
+                        Effect.suspend(() =>
+                            retries.delete(monitorID) && !isShuttingDown ? startIfActive(monitorID) : Effect.void
+                        )
+                    ).pipe(Effect.catchCause((failure) => startLater(monitorID, failure)));
+                    return Effect.andThen(
+                        Effect.logError(
+                            `Monitor ${monitorID} did not start. If it is active, the next try is in ${RETRY_SECONDS} seconds.`,
+                            cause
+                        ),
+                        Effect.forkIn(Effect.andThen(Effect.sleep(RETRY_SECONDS * 1000), retry), scope)
+                    );
+                }).pipe(Effect.annotateLogs(logModule("monitor")));
+
+            /** For work after which an active monitor has to run. The failure stays the result. */
+            const orStartLater = <A, E>(monitorID: number, work: Effect.Effect<A, E>) =>
+                Effect.tapCause(work, (cause) => startLater(monitorID, cause));
 
             const activate = Effect.fnUntraced(
                 function* (userID: UserID, monitorID: number) {
@@ -183,14 +228,17 @@ export class MonitorLifecycle extends Context.Service<
                 return Effect.andThen(ownership, inTurn(monitorID, Effect.andThen(ownership, change)));
             };
 
-            const remove = Effect.fn("MonitorLifecycle.remove")(function* (userID: UserID, monitorID: number) {
-                const monitor = monitors.get(monitorID);
-                if (monitor?.user_id === userID) {
-                    yield* runner.stop(monitor);
-                    monitors.delete(monitorID);
-                }
-                yield* sqlite.exec("DELETE FROM monitor WHERE id = ? AND user_id = ? ", [monitorID, userID]);
-            });
+            const remove = Effect.fn("MonitorLifecycle.remove")(
+                function* (userID: UserID, monitorID: number) {
+                    const monitor = monitors.get(monitorID);
+                    if (monitor?.user_id === userID) {
+                        yield* runner.stop(monitor);
+                        monitors.delete(monitorID);
+                    }
+                    yield* sqlite.exec("DELETE FROM monitor WHERE id = ? AND user_id = ? ", [monitorID, userID]);
+                },
+                (removing, _userID, monitorID) => orStartLater(monitorID, removing)
+            );
 
             /** The children of a group, without those that are in a parent loop with it. */
             const childrenOf = (groupID: number) =>
@@ -243,10 +291,11 @@ export class MonitorLifecycle extends Context.Service<
             const wake = (monitorID: number, firstDelay: number) =>
                 inTurn(
                     monitorID,
-                    Effect.suspend(() => (monitors.get(monitorID)?.isAsleep ? run(monitorID, firstDelay) : Effect.void))
-                ).pipe(
-                    Effect.tapCause((cause) => Effect.logError(`Monitor ${monitorID} did not start`, cause)),
-                    Effect.annotateLogs(logModule("monitor"))
+                    Effect.suspend(() =>
+                        monitors.get(monitorID)?.isAsleep
+                            ? orStartLater(monitorID, run(monitorID, firstDelay))
+                            : Effect.void
+                    )
                 );
 
             const refresh = Effect.fn("MonitorLifecycle.refresh")(function* (monitorIDs: ReadonlyArray<number>) {
@@ -283,10 +332,23 @@ export class MonitorLifecycle extends Context.Service<
                         const monitor = monitors.get(monitorID);
                         return monitor && monitor.isStop === undefined ? run(monitorID, 0) : Effect.void;
                     })
-                ).pipe(
-                    Effect.catchCause((cause) => Effect.logError(`Monitor ${monitorID} did not start`, cause)),
-                    Effect.annotateLogs(logModule("monitor"))
-                );
+                ).pipe(Effect.catchCause((cause) => startLater(monitorID, cause)));
+
+            /** A server that cannot read its monitors yet tries again, because it would otherwise check nothing. */
+            const loadActiveAtStart: Effect.Effect<ReadonlyArray<LoadedMonitor>> = Effect.suspend(() =>
+                isShuttingDown ? Effect.succeed<ReadonlyArray<LoadedMonitor>>([]) : loadActive
+            ).pipe(
+                Effect.catchTag("MonitorRunError", ({ cause }) =>
+                    Effect.logError(
+                        `The monitors could not be loaded. The next try is in ${RETRY_SECONDS} seconds.`,
+                        cause
+                    ).pipe(
+                        Effect.annotateLogs(logModule("monitor")),
+                        Effect.andThen(Effect.sleep(RETRY_SECONDS * 1000)),
+                        Effect.andThen(Effect.suspend(() => loadActiveAtStart))
+                    )
+                )
+            );
 
             /**
              * Runs `work` in the turn of each selected monitor that is loaded by then. A change that waits may load another
@@ -323,7 +385,9 @@ export class MonitorLifecycle extends Context.Service<
                         inTurn(
                             monitor.id,
                             Effect.suspend(() =>
-                                monitors.get(monitor.id) === monitor ? startLoaded(monitor) : Effect.void
+                                monitors.get(monitor.id) === monitor
+                                    ? orStartLater(monitor.id, startLoaded(monitor))
+                                    : Effect.void
                             )
                         ),
                     { concurrency, discard: true }
@@ -332,7 +396,14 @@ export class MonitorLifecycle extends Context.Service<
             return MonitorLifecycle.of({
                 loaded: Effect.sync(byID),
                 start: Effect.fn("MonitorLifecycle.start")((userID, monitorID, announce = Effect.void) =>
-                    inOwnTurn(userID, monitorID, Effect.andThen(activate(userID, monitorID), announce))
+                    inOwnTurn(
+                        userID,
+                        monitorID,
+                        Effect.andThen(orStartLater(monitorID, activate(userID, monitorID)), announce)
+                    ).pipe(
+                        // The monitor may be a new one that nobody else starts.
+                        Effect.tapErrorTag("SqliteError", (error) => startLater(monitorID, Cause.fail(error)))
+                    )
                 ),
                 pause: Effect.fn("MonitorLifecycle.pause")((userID, monitorID, announce = Effect.void) =>
                     inOwnTurn(userID, monitorID, Effect.andThen(deactivate(userID, monitorID), announce))
@@ -340,12 +411,15 @@ export class MonitorLifecycle extends Context.Service<
                 change: (userID, monitorID, work) =>
                     inTurn(
                         monitorID,
-                        work({ restart: activate(userID, monitorID), remove: remove(userID, monitorID) })
+                        work({
+                            restart: orStartLater(monitorID, activate(userID, monitorID)),
+                            remove: remove(userID, monitorID),
+                        })
                     ),
                 remove: (userID, monitorID) => inTurn(monitorID, remove(userID, monitorID)),
                 removeFromGroup,
                 refresh,
-                startAll: Effect.flatMap(loadActive, (active) =>
+                startAll: Effect.flatMap(loadActiveAtStart, (active) =>
                     Effect.forEach(
                         active,
                         ({ id }) =>
@@ -382,11 +456,14 @@ export class MonitorLifecycle extends Context.Service<
                         );
                     }),
                 // Forgotten in the same turn, so that nothing wakes it up afterwards.
-                unload: forEachLoaded((monitor) =>
-                    Effect.andThen(
-                        runner.stop(monitor),
-                        Effect.sync(() => monitors.delete(monitor.id))
-                    )
+                unload: Effect.andThen(
+                    forEachLoaded((monitor) =>
+                        Effect.andThen(
+                            runner.stop(monitor),
+                            Effect.sync(() => monitors.delete(monitor.id))
+                        )
+                    ),
+                    Effect.sync(() => retries.clear())
                 ),
                 reload: Effect.flatMap(loadActive, (active) => startAgain(active, 1)),
             });
