@@ -563,6 +563,7 @@ describe("heartbeat data plane", () => {
         expect(await data.latest(2)).not.toBeNull();
 
         const handlers = {};
+        const runtime = ManagedRuntime.make(Sqlite.layerFromStore(store));
         chartSocketHandler(
             {
                 userID: 1,
@@ -570,7 +571,7 @@ describe("heartbeat data plane", () => {
                     handlers[event] = handler;
                 },
             },
-            store,
+            runtime,
             data
         );
         let chartResponse;
@@ -582,6 +583,32 @@ describe("heartbeat data plane", () => {
             chartResponse = response;
         });
         expect(chartResponse.ok).toBe(true);
+        const uptime = spyOn(data.uptime, "get");
+        const query = spyOn(store, "getAll");
+        for (const [id, period, msg] of [
+            [{ toString: null, valueOf: null }, 24, "Invalid arguments."],
+            [[1], 24, "Invalid arguments."],
+            [1, {}, "Invalid arguments."],
+            [1, null, "Invalid period."],
+        ]) {
+            await handlers.getMonitorChartData(id, period, (response) => {
+                chartResponse = response;
+            });
+            expect(chartResponse).toEqual({ ok: false, msg });
+        }
+        expect(query).not.toHaveBeenCalled();
+        await handlers.getMonitorChartData(null, 24, (response) => {
+            chartResponse = response;
+        });
+        expect(chartResponse).toEqual({ ok: false, msg: "You do not own this monitor." });
+        expect(uptime).not.toHaveBeenCalled();
+        await handlers.getMonitorChartData("1", "24", (response) => {
+            chartResponse = response;
+        });
+        expect(chartResponse.ok).toBe(true);
+        query.mockRestore();
+        uptime.mockRestore();
+        await runtime.dispose();
 
         await data.clearAll(1);
         expect(await data.latest(1)).toBeNull();
@@ -1492,8 +1519,11 @@ describe("heartbeat data plane", () => {
         const originalDomain = Monitor.sendDomainInfo;
         Monitor.sendCertInfo = async () => {};
         Monitor.sendDomainInfo = async () => {};
-        io.rooms.set(1, new Set(["client"]));
+        const stats = spyOn(data, "stats");
         try {
+            await Monitor.sendStats(data, io, 1, 1, settings);
+            expect(stats).not.toHaveBeenCalled();
+            io.rooms.set(1, new Set(["client"]));
             await Monitor.sendStats(data, io, 1, 1, settings);
             await Monitor.sendStats(data, io, 2, 1, settings);
         } finally {

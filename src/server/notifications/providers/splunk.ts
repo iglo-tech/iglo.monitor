@@ -15,6 +15,9 @@ const Settings = Schema.Struct({
 
 const isRefused = Schema.is(Schema.Struct({ result: Schema.Literal("failure") }));
 
+/** The service takes 1024 characters. The cut must not leave half of an emoji. */
+const displayNameOf = (text: string) => text.slice(0, 1024).replace(/[\uD800-\uDBFF]$/, "");
+
 export default defineProvider(
     "Splunk",
     Settings,
@@ -33,8 +36,8 @@ export default defineProvider(
             {
                 message_type: isUp ? settings.splunkAutoResolve : settings.splunkSeverity,
                 state_message: `[${title}] [${target}] ${heartbeat ? heartbeat.msg : text}`,
-                // The service takes 1024 characters. The message above has the whole text.
-                entity_display_name: `iglo.monitor Alert: ${monitor ? monitor.name : text}`.slice(0, 1024),
+                // The message above has the whole text.
+                entity_display_name: displayNameOf(`iglo.monitor Alert: ${monitor ? monitor.name : text}`),
                 routing_key: settings.pagerdutyIntegrationKey,
                 entity_id: incidentIdOf(message),
                 // An annotation with a URL and the title "Monitor".

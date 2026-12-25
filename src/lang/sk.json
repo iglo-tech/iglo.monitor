@@ -793,7 +793,7 @@
     "self-hosted container": "samostatne prevádzkovaný kontajner",
     "remoteBrowserToggle": "Chromium sa štandardne spúšťa v kontajneri iglo.monitor. Pomocou tohto prepínača môžete použiť vzdialený prehliadač.",
     "useRemoteBrowser": "Použiť vzdialený prehliadač",
-    "deleteRemoteBrowserMessage": "Naozaj chcete odstrániť tento vzdialený prehliadač zo všetkých sledovaní?",
+    "deleteRemoteBrowserMessage": "Naozaj chcete odstrániť tento vzdialený prehliadač?",
     "Command": "Príkaz",
     "mongodbCommandDescription": "Spustiť príkaz MongoDB voči databáze. Informácie o dostupných príkazoch nájdete v {documentation}",
     "apiKeySevenIO": "Kľúč API SevenIO",

@@ -23,10 +23,11 @@ import { Settings } from "@/server/settings";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { listenWithBunServe } from "@/server/bun-http-server";
 import { ListenerTls } from "@/server/listener-tls";
+import { Notifications } from "@/server/notifications/notifications";
+import { Realtime } from "@/server/realtime";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
-import { endAppriseAtStop } from "@/server/apprise-program";
 import { BackgroundJobs, scheduleBackgroundJobs } from "@/server/jobs";
 import { loginRateLimiter, twoFaRateLimiter } from "@/server/rate-limiter";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
@@ -95,13 +96,14 @@ const appRuntime = makeAppRuntime(args, {
 const settings = new Settings(appRuntime);
 const phases = Promise.withResolvers();
 runApp(appRuntime, phases.promise);
-const { config, dataPaths, tls, recordError } = await appRuntime
+const { config, dataPaths, tls, recordError, io } = await appRuntime
     .runPromise(
         Effect.all({
             config: AppConfig,
             dataPaths: DataDirectory.useSync(({ paths }) => paths),
             tls: ListenerTls.useSync(({ options }) => options),
             recordError: makeRecordError,
+            io: Realtime.useSync(({ adapter }) => adapter),
         })
     )
     // `runApp` reports the failure and ends the process.
@@ -122,7 +124,7 @@ log.info("server", "Loading modules");
 log.debug("server", "Importing 2FA Modules");
 
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const server = new IgloMonitorServer(store, settings, config, dataPaths, recordError, appRuntime);
+const server = new IgloMonitorServer(store, settings, config, dataPaths, recordError, appRuntime, io);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const databaseMaintenance = new DatabaseMaintenanceCoordinator(appRuntime);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
@@ -135,9 +137,6 @@ const backgroundJobs = new BackgroundJobs(
 );
 server.backgroundJobs = backgroundJobs;
 const runHeartbeatWrite = (signal, operation) => databaseMaintenance.runUnlessAborted(signal, operation);
-server.io.setDatabaseMaintenanceCoordinator(databaseMaintenance);
-server.io.setMaintenanceEvents(["clearEvents", "clearHeartbeats", "clearStatistics"]);
-const io = server.io;
 const cloudflared = createCloudflaredRuntime(io, settings);
 
 log.debug("server", "Importing Monitor");
@@ -172,7 +171,7 @@ async function startServer() {
     log.debug("server", "Adding Bun.serve route handler");
 
     log.debug("server", "Adding socket handler");
-    io.setConnectionInitializer(async (socket) => {
+    io.initialize = async (socket) => {
         clearTwoFAState(socket);
         socket.on("disconnect", () => clearTwoFAState(socket));
 
@@ -230,8 +229,8 @@ async function startServer() {
         maintenanceSocketHandler(socket, appRuntime, server);
         apiKeySocketHandler(socket, appRuntime, io);
         remoteBrowserSocketHandler(socket, appRuntime, io, server);
-        generalSocketHandler(socket, server, settings, versionChecker);
-        chartSocketHandler(socket, store, heartbeatData);
+        generalSocketHandler(socket, appRuntime, server, settings, versionChecker);
+        chartSocketHandler(socket, appRuntime, heartbeatData);
 
         log.debug("server", "added all socket handlers");
 
@@ -257,7 +256,7 @@ async function startServer() {
             socket.emit("loginRequired");
             log.debug("auth", "need auth");
         }
-    });
+    };
 
     log.debug("server", "Init the server");
 
@@ -329,8 +328,9 @@ async function initDatabase() {
 const stopSteps = [
     async () => {
         log.info("server", "Shutdown requested");
-        endAppriseAtStop();
     },
+    // First, because it limits how long the others wait for notifications.
+    () => appRuntime.runPromise(Notifications.use(({ endAtStop }) => endAtStop)),
     () => monitors.beginShutdown(),
     () => server.stop(),
     async () => {
@@ -348,7 +348,7 @@ const stopSteps = [
         const complete = await appRuntime.runPromise(
             finishReplies(server.bunHttpServer, async () => {
                 await databaseMaintenance.finish();
-                server.io.disconnectAll();
+                io.disconnectAll();
             })
         );
         if (!complete) {
