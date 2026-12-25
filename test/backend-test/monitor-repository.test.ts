@@ -87,6 +87,15 @@ test("an edit keeps what somebody else changed meanwhile, also in a column that 
     expect(await row(leaf)).toEqual({ ...previous, name: "mine", customNote: "second", description: "theirs" });
 });
 
+test("an edit stores a sent value although somebody else changed it meanwhile", async () => {
+    const previous = await find(leaf);
+    await store.exec("UPDATE monitor SET description = 'theirs' WHERE id = ?", [leaf]);
+    const sent = { description: previous.description };
+    const edited = { id: leaf, monitor: previous, previous, sent };
+    await runtime.runPromise(MonitorRepository.use((monitors) => monitors.edit(edited, {}, owner)));
+    expect(await row(leaf)).toMatchObject({ description: null });
+});
+
 test("a name that is no column is refused and nothing is stored", async () => {
     const before = await store.getAll("SELECT * FROM monitor");
     const probe = { name: "new", schemaProbe: 1 };

@@ -33,12 +33,7 @@ class Monitor extends SQLiteModel {
     }
 
     normalizeRuntimeConfig() {
-        const { retryInterval = this.retry_interval, packetSize = this.packet_size } = this;
-        const usable = usableSettings({ ...this.columns(), retry_interval: retryInterval, packet_size: packetSize });
-        Object.assign(this, usable, { retryInterval: usable.retry_interval });
-        if (usable.packet_size !== undefined) {
-            this.packetSize = usable.packet_size;
-        }
+        Object.assign(this, usableSettings(this.columns()));
     }
 
     /**
