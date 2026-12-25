@@ -1,19 +1,23 @@
 import fs from "node:fs";
-import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
-
-type Clear = (this: HeartbeatDataPlane, ...args: Array<unknown>) => Promise<void>;
-const read: (prototype: HeartbeatDataPlane, name: string) => Clear = Reflect.get;
-const call: (method: Clear, owner: HeartbeatDataPlane, args: Array<unknown>) => Promise<void> = Reflect.apply;
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { Heartbeats } from "@/server/services/heartbeats";
 
 /** Holds back a clearing, whose monitors have stopped by then, for as long as the file in TEST_HOLD exists. */
-for (const name of ["clearMonitor", "clearAll"]) {
-    const clear = read(HeartbeatDataPlane.prototype, name);
-    const heldClear: Clear = async function heldClear(...args) {
-        console.log("The clearing starts");
-        while (fs.existsSync(process.env.TEST_HOLD ?? "")) {
-            await Bun.sleep(10);
-        }
-        return call(clear, this, args);
-    };
-    Reflect.set(HeartbeatDataPlane.prototype, name, heldClear);
-}
+const held = Effect.promise(async () => {
+    console.log("The clearing starts");
+    while (fs.existsSync(process.env.TEST_HOLD ?? "")) {
+        await Bun.sleep(10);
+    }
+});
+
+const heldLayer = Layer.effect(
+    Heartbeats,
+    Effect.map(Heartbeats, (heartbeats) => ({
+        ...heartbeats,
+        clearMonitor: (userID: number | null, monitorID: number) =>
+            Effect.andThen(held, heartbeats.clearMonitor(userID, monitorID)),
+        clearAll: (userID: number | null) => Effect.andThen(held, heartbeats.clearAll(userID)),
+    }))
+).pipe(Layer.provide(Heartbeats.layer));
+Reflect.set(Heartbeats, "layer", heldLayer);
