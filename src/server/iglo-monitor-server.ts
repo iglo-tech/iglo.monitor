@@ -1,6 +1,5 @@
 // @ts-nocheck
 
-import fs from "fs";
 import { log } from "@/server/logger";
 import dayjs from "dayjs";
 import timezone from "@/modules/dayjs/plugin/timezone";
@@ -18,8 +17,6 @@ import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import Monitor from "@/server/model/monitor";
-import { isCompiledBinary } from "@/server/app-paths";
-import { isDev } from "@/server/runtime-flags";
 import type { AppConfigValues } from "@/server/services/app-config";
 import type { DataPaths } from "@/server/services/data-directory";
 
@@ -46,12 +43,6 @@ class IgloMonitorServer {
     httpServer = undefined;
     bunHttpServer = undefined;
     io = undefined;
-
-    /**
-     * Cache Index HTML
-     * @type {string}
-     */
-    indexHTML = "";
 
     /** Signs the tokens of the sessions. */
     jwtSecret: string | null = null;
@@ -86,28 +77,6 @@ class IgloMonitorServer {
         this.monitorRuntimeRegistry = new MonitorRuntimeRegistry(this);
         this.notificationProviderRegistry = new NotificationProviderRegistry(runtime);
         this.monitorTypeList = this.monitorRuntimeRegistry.monitorTypeList;
-    }
-
-    async loadFrontendAssets() {
-        try {
-            if (isCompiledBinary()) {
-                const { getEmbeddedAssetRef } = await import("@/server/embedded-assets");
-                const embeddedIndex = getEmbeddedAssetRef("index.html");
-                if (!embeddedIndex) {
-                    throw new Error("Embedded index.html is missing from the compiled binary.");
-                }
-                this.indexHTML = fs.readFileSync(embeddedIndex, "utf8");
-            } else {
-                this.indexHTML = fs.readFileSync("./dist/index.html", "utf8");
-            }
-        } catch (e) {
-            // "dist/index.html" is not necessary for development
-            if (!isDev) {
-                throw new Error("Cannot find frontend assets. Build the binary with `bun run build`.", {
-                    cause: e,
-                });
-            }
-        }
     }
 
     /**

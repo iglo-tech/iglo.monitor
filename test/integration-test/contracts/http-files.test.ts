@@ -71,11 +71,16 @@ test("HEAD has the status and the type of GET, and no body", async () => {
         for (const name of ["content-type", "location", "x-frame-options"]) {
             expect([pathname, name, head.headers.get(name)]).toEqual([pathname, name, expected.headers.get(name)]);
         }
+        // Bun decides what it sends for a redirect, which has no content.
+        if (expected.status !== 302) {
+            expect([pathname, head.headers.get("content-length")]).toEqual([
+                pathname,
+                expected.headers.get("content-length"),
+            ]);
+        }
         expect([pathname, head.status, await head.text()]).toEqual([pathname, expected.status, ""]);
     }
     expect((await get("/dashboard", {}, "HEAD")).headers.get("content-length")).toBe(String(Buffer.byteLength(page)));
-    // Bug #592: the length of a file is wrong from the binary, and missing from source.
-    expect([null, "0"]).toContain((await get("/icon.svg", {}, "HEAD")).headers.get("content-length"));
 });
 
 test("the path of a page ignores case and one slash at the end, but is not decoded", async () => {
@@ -94,6 +99,11 @@ test("the path of a file is exact, and never leaves the frontend", async () => {
     }
     const missing = [
         "/ICON.SVG",
+        "/icon%2esvg",
+        "/icon.svg/",
+        "/.vite/manifest.json",
+        "/constructor",
+        "/toString",
         "//icon.svg",
         "/icon.svg.br",
         "/assets",
@@ -127,16 +137,11 @@ test("a file is sent in Brotli to a client that names it, and otherwise as it is
         expect(headers.get("content-length")).toBe(String(compressed.length));
         expect(brotliDecompressSync(compressed).equals(content)).toBe(true);
     }
-    for (const accepted of ["gzip", "*", "xbr", "identity"]) {
+    for (const accepted of ["gzip", "*", "xbr", "identity", "br;q=0", "br; q=0.0, gzip"]) {
         const response = await get(script, { "Accept-Encoding": accepted });
         expect([accepted, response.headers.get("content-encoding")]).toEqual([accepted, null]);
         expect(response.headers.get("vary")).toBeNull();
         expect(Buffer.from(await response.arrayBuffer()).equals(content)).toBe(true);
-    }
-    // Bug #593: a weight of 0 means that the client does not accept it.
-    for (const refused of ["br;q=0", "br;q=0, gzip"]) {
-        const response = await get(script, { "Accept-Encoding": refused });
-        expect([refused, response.headers.get("content-encoding")]).toEqual([refused, "br"]);
     }
     // A page is never compressed, although its file also exists in Brotli.
     const document = await get("/dashboard", { "Accept-Encoding": "br" });

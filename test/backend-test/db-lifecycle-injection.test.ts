@@ -234,7 +234,7 @@ describe("database lifecycle wiring", () => {
             },
         };
         const fetchHandler = createBunFetchHandler({
-            server: { indexHTML: "", io: {} },
+            server: { io: {} },
             store: {},
             databaseMaintenance: coordinator,
             disableFrameSameOrigin: false,
@@ -301,7 +301,7 @@ describe("database maintenance coordination", () => {
         };
         scheduleBackgroundJobs(store, coordinator, "UTC", null, FakeCron, scheduledJobs);
         const fetchHandler = createBunFetchHandler({
-            server: { indexHTML: "", io: {} },
+            server: { io: {} },
             store,
             dataPaths,
             appRuntime: connectionTo(store, dataPaths).runtime,

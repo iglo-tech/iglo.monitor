@@ -29,6 +29,7 @@ import { AuthLimits } from "@/server/services/auth-limits";
 import { DataDirectory } from "@/server/services/data-directory";
 import { DatabaseTemplate } from "@/server/services/database-template";
 import { ErrorLog } from "@/server/services/error-log";
+import { FrontendFiles } from "@/server/services/frontend-files";
 import { Heartbeats } from "@/server/services/heartbeats";
 import { KumaDatabase } from "@/server/services/kuma-database";
 import { layerLogging } from "@/server/services/logging";
@@ -90,6 +91,7 @@ export function makeAppRuntime(
     );
     // Each one is built after the one below it: a wrong certificate stops the start before the database is upgraded.
     const database = KumaDatabase.layerFromStore(store).pipe(
+        Layer.provideMerge(FrontendFiles.layer),
         Layer.provideMerge(ListenerTls.layer),
         Layer.provideMerge(Layer.effectDiscard(DataDirectory.use(({ create }) => create))),
         recordStartFailure

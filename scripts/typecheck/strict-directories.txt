@@ -55,3 +55,6 @@ src/server/socket-handlers/remote-browser-socket-handler.ts
 src/server/socket-handlers/cloudflared-socket-handler.ts
 src/server/socket-handlers/notification-socket-handler.ts
 src/server/socket-handlers/settings-socket-handler.ts
+src/server/bun-response.ts
+src/server/embedded-assets.ts
+src/server/routers

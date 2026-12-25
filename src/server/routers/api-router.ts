@@ -1,6 +1,6 @@
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import { decodePathParam, jsonResponse } from "@/server/bun-response";
+import { jsonResponse } from "@/server/bun-response";
 import { describeFailure } from "@/server/listener-failure";
 import { REQUEST_FAILED } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
@@ -10,6 +10,14 @@ import { SqliteError } from "@/server/services/sqlite";
 interface ApiContext {
     readonly runtime: { runPromise<A>(effect: Effect.Effect<A, never, Pushes>): Promise<A> };
     readonly disableFrameSameOrigin: boolean;
+}
+
+function decodePathParam(value: string) {
+    try {
+        return decodeURIComponent(value);
+    } catch {
+        return value;
+    }
 }
 
 /** An error of the database names tables and columns, but no values. */

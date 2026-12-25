@@ -2,7 +2,6 @@
 "use strict";
 
 import fs from "fs";
-import path from "path";
 import * as Option from "effect/Option";
 import { Database as SQLiteDatabase } from "bun:sqlite";
 import { isDev } from "@/server/runtime-flags";
@@ -16,30 +15,8 @@ import type { SQLiteStoreContract } from "@/server/sqlite-store";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { handleApiRequest } from "@/server/routers/api-router";
-import { applyCommonHeaders, htmlResponse, jsonResponse, redirectResponse, textResponse } from "@/server/bun-response";
-import { isCompiledBinary } from "@/server/app-paths";
-
-const MIME_TYPES = {
-    ".br": "application/octet-stream",
-    ".css": "text/css; charset=utf-8",
-    ".gif": "image/gif",
-    ".gz": "application/gzip",
-    ".html": "text/html; charset=utf-8",
-    ".ico": "image/x-icon",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".js": "text/javascript; charset=utf-8",
-    ".json": "application/json; charset=utf-8",
-    ".map": "application/json; charset=utf-8",
-    ".png": "image/png",
-    ".svg": "image/svg+xml",
-    ".txt": "text/plain; charset=utf-8",
-    ".wasm": "application/wasm",
-    ".webmanifest": "application/manifest+json",
-    ".webp": "image/webp",
-    ".woff": "font/woff",
-    ".woff2": "font/woff2",
-};
+import { handleFrontendRequest } from "@/server/routers/frontend-router";
+import { jsonResponse, redirectResponse, textResponse } from "@/server/bun-response";
 
 function validateSqliteSnapshot(snapshotPath) {
     const db = new SQLiteDatabase(snapshotPath, { strict: true });
@@ -284,132 +261,6 @@ async function restoreSqliteSnapshot(
     });
 }
 
-function resolveRequestPath(root, requestPath) {
-    let decodedPath;
-    try {
-        decodedPath = decodeURIComponent(requestPath);
-    } catch {
-        return null;
-    }
-
-    if (decodedPath.includes("\0") || path.isAbsolute(decodedPath) || decodedPath.split(/[\\/]+/).includes("..")) {
-        return null;
-    }
-
-    const resolvedRoot = path.resolve(root);
-    const resolvedPath = path.resolve(resolvedRoot, decodedPath);
-    if (resolvedPath !== resolvedRoot && !resolvedPath.startsWith(resolvedRoot + path.sep)) {
-        return null;
-    }
-
-    return resolvedPath;
-}
-
-function acceptsEncoding(request, encoding) {
-    const acceptEncoding = request.headers.get("accept-encoding") || "";
-    return acceptEncoding
-        .split(",")
-        .map((part) => part.trim().toLowerCase())
-        .some((part) => part === encoding || part.startsWith(encoding + ";"));
-}
-
-async function pickFile(filePath, request, precompressed) {
-    if (precompressed && acceptsEncoding(request, "br")) {
-        const brotliFile = Bun.file(filePath + ".br");
-        if (await brotliFile.exists()) {
-            return {
-                file: brotliFile,
-                contentEncoding: "br",
-            };
-        }
-    }
-
-    if (precompressed && acceptsEncoding(request, "gzip")) {
-        const gzipFile = Bun.file(filePath + ".gz");
-        if (await gzipFile.exists()) {
-            return {
-                file: gzipFile,
-                contentEncoding: "gzip",
-            };
-        }
-    }
-
-    const file = Bun.file(filePath);
-    if (await file.exists()) {
-        return { file };
-    }
-
-    return null;
-}
-
-async function pickEmbeddedFile(webPath, request, precompressed) {
-    const { hasEmbeddedAsset, readEmbeddedAsset } = await import("@/server/embedded-assets");
-    if (precompressed && acceptsEncoding(request, "br") && hasEmbeddedAsset(`${webPath}.br`)) {
-        const file = await readEmbeddedAsset(`${webPath}.br`);
-        if (file) {
-            return { file, contentEncoding: "br" };
-        }
-    }
-
-    if (precompressed && acceptsEncoding(request, "gzip") && hasEmbeddedAsset(`${webPath}.gz`)) {
-        const file = await readEmbeddedAsset(`${webPath}.gz`);
-        if (file) {
-            return { file, contentEncoding: "gzip" };
-        }
-    }
-
-    const file = await readEmbeddedAsset(webPath);
-    if (file) {
-        return { file };
-    }
-
-    return null;
-}
-
-async function serveFile(root, urlPathname, request, disableFrameSameOrigin, options = {}) {
-    if (isCompiledBinary() && root === "dist") {
-        const picked = await pickEmbeddedFile(urlPathname, request, !!options.precompressed);
-        if (picked) {
-            const headers = new Headers();
-            const type = MIME_TYPES[path.extname(urlPathname)];
-            if (type) {
-                headers.set("Content-Type", type);
-            }
-            if (picked.contentEncoding) {
-                headers.set("Content-Encoding", picked.contentEncoding);
-                headers.set("Vary", "Accept-Encoding");
-            }
-            applyCommonHeaders(headers, disableFrameSameOrigin);
-            return new Response(request.method === "HEAD" ? null : picked.file, { headers });
-        }
-
-        return null;
-    }
-
-    const filePath = resolveRequestPath(root, urlPathname);
-    if (!filePath) {
-        return null;
-    }
-
-    const picked = await pickFile(filePath, request, !!options.precompressed);
-    if (!picked) {
-        return null;
-    }
-
-    const headers = new Headers();
-    const type = MIME_TYPES[path.extname(filePath)];
-    if (type) {
-        headers.set("Content-Type", type);
-    }
-    if (picked.contentEncoding) {
-        headers.set("Content-Encoding", picked.contentEncoding);
-        headers.set("Vary", "Accept-Encoding");
-    }
-    applyCommonHeaders(headers, disableFrameSameOrigin);
-
-    return new Response(request.method === "HEAD" ? null : picked.file, { headers });
-}
-
 /**
  * Bun gives a request without a usable host name only its path as URL. HTTP/1.0 allows a request without any host name,
  * and some health checks send one. Null if there is a host name that cannot be used.
@@ -489,14 +340,6 @@ async function handleDevRequest(
     return null;
 }
 
-const appDocumentRoutes = [
-    /^\/(?:index\.html|setup|empty|list|add|add-maintenance)\/?$/i,
-    /^\/dashboard(?:\/[^/]+)?\/?$/i,
-    /^\/(?:clone|edit)\/[^/]+\/?$/i,
-    /^\/settings(?:\/(?:general|appearance|notifications|reverse-proxy|tags|monitor-history|docker-hosts|remote-browsers|security|api-keys|proxies|about))?\/?$/i,
-    /^\/maintenance(?:\/(?:edit|clone)\/[^/]+)?\/?$/i,
-];
-
 function createBunFetchHandler({
     server,
     store,
@@ -558,21 +401,9 @@ function createBunFetchHandler({
             return apiResponse;
         }
 
-        if (
-            (request.method === "GET" || request.method === "HEAD") &&
-            appDocumentRoutes.some((route) => route.test(url.pathname))
-        ) {
-            return htmlResponse(server.indexHTML, { disableFrameSameOrigin });
-        }
-
-        if ((request.method === "GET" || request.method === "HEAD") && !url.pathname.endsWith(".html")) {
-            const staticPath = url.pathname.slice(1);
-            const staticResponse = await serveFile("dist", staticPath, request, disableFrameSameOrigin, {
-                precompressed: true,
-            });
-            if (staticResponse) {
-                return staticResponse;
-            }
+        const frontendResponse = await handleFrontendRequest(request, { runtime: appRuntime, disableFrameSameOrigin });
+        if (frontendResponse) {
+            return frontendResponse;
         }
 
         return textResponse("Not found.", { status: 404, disableFrameSameOrigin });
@@ -660,7 +491,6 @@ export {
     createBunFetchHandler,
     isSnapshotControlRequest,
     listenWithBunServe,
-    resolveRequestPath,
     restoreSqliteSnapshot,
     takeSqliteSnapshot,
 };
