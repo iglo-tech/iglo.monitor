@@ -34,8 +34,8 @@ let data: HeartbeatDataPlane;
 let gate: DatabaseMaintenanceCoordinator;
 let runner: ReturnType<typeof makeRunner>;
 let monitors: Array<LoadedMonitor>;
-/** Called when a check asks to store its result. */
-let onGate: () => void;
+/** One for each started monitor whose first check has not asked yet to store its result. */
+let waiting: Array<() => void>;
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-gate-"));
@@ -51,14 +51,14 @@ beforeEach(async () => {
     data = new HeartbeatDataPlane(store);
     gate = makeMaintenanceGate();
     monitors = [];
-    onGate = () => {};
+    waiting = [];
     runner = makeRunner(store, {
         io: server.io,
         server,
         heartbeatData: data,
         runHeartbeatWrite: (signal, operation) => {
             const result = gate.runUnlessAborted(signal, operation);
-            onGate();
+            waiting.shift()?.();
             return result;
         },
     });
@@ -76,7 +76,7 @@ async function startUntilGate(id: number) {
     const monitor = await runner.load(id);
     monitors.push(monitor);
     const { promise: reached, resolve } = Promise.withResolvers<void>();
-    onGate = resolve;
+    waiting.push(resolve);
     await runner.start(monitor);
     await reached;
     return monitor;
