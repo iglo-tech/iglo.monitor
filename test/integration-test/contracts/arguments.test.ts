@@ -92,10 +92,7 @@ test("null or no arguments change nothing", async () => {
             const reply = await client.request(event, ...args.map(() => null));
             expect<unknown>([event, reply]).toEqual([event, answer]);
         }
-        // This one has no reply, because its error comes while it handles another error.
-        const failed = client.track("add", null);
-        await until(() => failed.length > 0, "an error for add");
-        expect<unknown>(failed.map(({ envelope }) => envelope)).toEqual([listenerFailed]);
+        expect<unknown>(await client.request("add", null)).toEqual(refused("The form must be an object"));
         expect(server.dump()).toEqual(stored);
 
         // Without arguments an event has no reply. Issue #114 defines two of the events later.

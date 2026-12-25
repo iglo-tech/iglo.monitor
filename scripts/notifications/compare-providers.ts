@@ -27,6 +27,7 @@ import { Notifications } from "@/server/notifications/notifications";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { AppConfig } from "@/server/services/app-config";
 import { SettingsStore } from "@/server/services/settings-store";
+import type { StoredValue } from "@/server/services/settings-store";
 import { defaultAppConfig } from "@/../test/app-config";
 import type { OutboundRequest } from "@/../test/integration-test/contracts/outbound-stub";
 import { httpProviders } from "@/../test/integration-test/contracts/providers";
@@ -274,7 +275,7 @@ const directory = fs.mkdtempSync(path.join(os.tmpdir(), "compare-providers-"));
 const names = process.argv.slice(2);
 const started = performance.now();
 const totals = { cases: 0, requests: 0, delivered: 0 };
-/** Both fail before a request, with another text. That is fine if the setting could never work. */
+/** Both fail, with another text, and no message leaves. That is fine if the setting could never work. */
 const refusals = new Map<string, number>();
 const crashes = new Map<string, number>();
 const differences: Array<string> = [];
@@ -318,11 +319,26 @@ try {
     ] as const) {
         // The old code reads the variable for every message.
         process.env.notification_proxy = proxy ?? "";
-        const settings = { get: () => Promise.resolve(baseURL) };
+        // Slack and Rocket.Chat can store the address, and read it again for the same message.
+        let storedURL: StoredValue = baseURL;
+        const store = (type: string, values: Readonly<Record<string, StoredValue>>) => {
+            sent.push({ type, values });
+            storedURL = values.primaryBaseURL;
+        };
+        const settings = {
+            get: () => Promise.resolve(storedURL),
+            setSettings: (type: string, values: Readonly<Record<string, StoredValue>>) =>
+                Promise.resolve(store(type, values)),
+        };
         const runtime = ManagedRuntime.make(
             Notifications.layer.pipe(
                 Layer.provide(OutgoingHttp.layer),
-                Layer.provide(Layer.mock(SettingsStore, { read: () => Effect.succeed(baseURL) })),
+                Layer.provide(
+                    Layer.mock(SettingsStore, {
+                        read: () => Effect.sync(() => storedURL),
+                        setAll: (type, values) => Effect.sync(() => store(type, values)),
+                    })
+                ),
                 Layer.provide(
                     Layer.succeed(AppConfig, {
                         ...defaultAppConfig,
@@ -351,6 +367,7 @@ try {
             }
             for (const { registry, send } of [oldSender, newSender]) {
                 sent = [];
+                storedURL = baseURL;
                 const { text, monitor: m, heartbeat: h } = structuredClone(message);
                 const outcome = await send(registry, { type, ...structuredClone(config) }, text, m, h).then(
                     // The old PagerTree returns nothing if there is nothing to send.
@@ -373,7 +390,8 @@ try {
             if (
                 "error" in before.outcome &&
                 "error" in after.outcome &&
-                before.requests.length + after.requests.length === 0
+                (before.requests.length + after.requests.length === 0 ||
+                    (isRefusedBySchema && show(before.requests) === show(after.requests)))
             ) {
                 const change = `${type}: ${before.outcome.error} -> ${after.outcome.error}`;
                 refusals.set(change, (refusals.get(change) ?? 0) + 1);

@@ -699,6 +699,11 @@ const recorded = {
         },
     },
     "discord/minimal": { config: { discordWebhookUrl: "https://discord.test/hook" } },
+    // What Discord answers for a webhook without a picture.
+    "discord/no-avatar": {
+        config: { discordWebhookUrl: "https://discord.test/hook" },
+        answer: json({ avatar: null }),
+    },
     "discord/forum": {
         config: {
             discordWebhookUrl: "https://discord.test/hook",

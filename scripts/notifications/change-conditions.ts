@@ -21,6 +21,12 @@ const TITLES = new Map([
     ["apprise", "Apprise"],
 ]);
 
+/** Code outside the provider that belongs to it. Its first provider stands for the others. */
+const SHARED = new Map([
+    ["discord", "server/notifications/webhook-embeds"],
+    ["rocket.chat", "server/notifications/old-base-url"],
+]);
+
 interface Change {
     readonly id: number;
     readonly type: string;
@@ -110,8 +116,10 @@ try {
         if (module === undefined) {
             throw new Error(`${type} is not a rewritten provider`);
         }
-        const file = path.join(directory, "src", `${module}.ts`);
-        fs.writeFileSync(file, withSwitches(fs.readFileSync(file, "utf8"), type, changes));
+        for (const name of [module, SHARED.get(type) ?? []].flat()) {
+            const file = path.join(directory, "src", `${name}.ts`);
+            fs.writeFileSync(file, withSwitches(fs.readFileSync(file, "utf8"), type, changes));
+        }
     }
 
     /** Whether a test of the provider fails with this change. */

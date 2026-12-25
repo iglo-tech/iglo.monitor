@@ -1,12 +1,12 @@
 // @ts-nocheck
 
-async function clearWithStoppedMonitors(monitors, clear, restart) {
+async function clearWithStoppedMonitors(monitors, stop, clear, restart) {
     const running = monitors.filter((monitor) => Number(monitor.active) === 1);
     let operationError;
 
     try {
         for (const monitor of running) {
-            await monitor.stop();
+            await stop(monitor);
         }
         await clear();
     } catch (error) {
