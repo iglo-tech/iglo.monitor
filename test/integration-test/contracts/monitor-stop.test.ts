@@ -178,10 +178,11 @@ test.concurrent("a pause ends a token request that gets no answer", async () => 
     });
 });
 
+// Nobody trusts the certificate. The HTTP monitor of these tests accepts it, and the port monitor is down for it.
 test.concurrent.each([
-    ["http", (port: number) => ({ type: "http", url: `https://127.0.0.1:${port}/` })],
-    ["port", (port: number) => ({ type: "port", hostname: "127.0.0.1", port, smtpSecurity: "secure" })],
-])("a resumed %s monitor does not send the certificate notice that is under way", async (_type, settings) => {
+    ["http", (port: number) => ({ type: "http", url: `https://127.0.0.1:${port}/` }), 1],
+    ["port", (port: number) => ({ type: "port", hostname: "127.0.0.1", port, smtpSecurity: "secure" }), 0],
+])("a resumed %s monitor does not send the certificate notice that is under way", async (_type, settings, status) => {
     using target = Bun.serve({ hostname: "127.0.0.1", port: 0, tls: stubCertificate, fetch: () => new Response("ok") });
     const { server, client } = await ContractServer.startWithAdmin();
     await server.during(async () => {
@@ -189,7 +190,11 @@ test.concurrent.each([
         expect(await client.request("setSettings", limits, "")).toMatchObject({ ok: true });
         const answer = Promise.withResolvers<Response>();
         let notices = 0;
-        server.outbound.respond = () => {
+        server.outbound.respond = ({ body }) => {
+            // A monitor that is down also sends its alert here.
+            if (!body.includes("certificate will expire")) {
+                return new Response("ok");
+            }
             notices++;
             return answer.promise;
         };
@@ -205,7 +210,7 @@ test.concurrent.each([
         const records = () => server.query("SELECT type FROM notification_sent_history");
         await until(() => records().length > 0, "the record of the notice");
 
-        expect(beats()).toEqual([{ status: 1 }]);
+        expect(beats()).toEqual([{ status }]);
         expect(records()).toHaveLength(1);
         expect(notices).toBe(1);
     });
