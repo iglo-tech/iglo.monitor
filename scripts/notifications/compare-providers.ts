@@ -34,6 +34,9 @@ import { httpProviders } from "@/../test/integration-test/contracts/providers";
 
 /** The last commit with the old code of a provider. The later one has the proxy fix of #412. */
 const oldCommitOf = (type: string) => (["webhook", "smtp", "pushover"].includes(type) ? "d9f6c59e" : "a161db2a");
+/** The old code crashed on these answers. The new code fails too, with a text of ours, after the same requests. */
+const OLD_CRASHES =
+    /(?:In|evaluating) '(?:resp\.data\.filter\(|resp\.data\.response|resp\.data\.data|"error_code" in response\.data)/;
 const RANDOM_COMBINATIONS = 400;
 
 // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The comparison sets every setting to every kind of value.
@@ -274,6 +277,7 @@ const started = performance.now();
 const totals = { cases: 0, requests: 0, delivered: 0 };
 /** Both fail, with another text, and no message leaves. That is fine if the setting could never work. */
 const refusals = new Map<string, number>();
+const crashes = new Map<string, number>();
 const differences: Array<string> = [];
 /** Values that only the new code refuses, because the schema of the settings does not have their type. */
 const describeValue = (type: string, key: string, value: unknown) =>
@@ -393,6 +397,16 @@ try {
                 refusals.set(change, (refusals.get(change) ?? 0) + 1);
                 return;
             }
+            if (
+                "error" in before.outcome &&
+                "error" in after.outcome &&
+                OLD_CRASHES.test(before.outcome.error) &&
+                Bun.deepEquals(before.requests, after.requests, true)
+            ) {
+                const change = `${type}: ${before.outcome.error} -> ${after.outcome.error}`;
+                crashes.set(change, (crashes.get(change) ?? 0) + 1);
+                return;
+            }
             if (isRefusedBySchema) {
                 if (changed) {
                     refusedValues.add(describeValue(type, changed, config[changed]));
@@ -461,6 +475,9 @@ for (const difference of differences.slice(0, 10)) {
 }
 for (const [change, count] of refusals) {
     print(`Refused with another text, ${count} times: ${change}`);
+}
+for (const [change, count] of crashes) {
+    print(`Another text for a crash of the old code, ${count} times: ${change}`);
 }
 for (const value of refusedValues) {
     print(`Only the new code refuses ${value}`);
