@@ -17,10 +17,9 @@ function readOutput(output: string) {
         return new CheckError(NO_OUTPUT);
     }
     if (line.includes("pong from")) {
-        const time = line.split(" in ")[1]?.split(" ")[0];
-        return time === undefined
-            ? checkError`Unexpected output: "${line}"`
-            : { status: UP, msg: "OK", ping: Number.parseInt(time, 10) };
+        // A pong is up, also if it does not say how long it took.
+        const time = Number.parseInt(line.split(" in ")[1] ?? "", 10);
+        return { status: UP, msg: "OK", ...(!Number.isNaN(time) && { ping: time }) };
     }
     if (line.includes("timed out")) {
         return checkError`Ping timed out: "${line}"`;

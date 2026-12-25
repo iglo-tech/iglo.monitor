@@ -77,5 +77,6 @@ src/server/command.ts
 src/server/ping.ts
 test/backend-test/ping.test.ts
 test/backend-test/command.test.ts
+test/backend-test/tailscale-ping.test.ts
 test/backend-test/system-service.test.ts
 src/server/alert-details.ts

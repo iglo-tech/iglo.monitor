@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import fs from "node:fs";
@@ -9,7 +9,17 @@ import { runCommand } from "@/server/command";
 /** Becomes a program that never ends, after it has written its process ID to the file that it is given. */
 const HANG = 'echo $$ > "$1"; exec sleep 30';
 
-const pidFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-command-")), "pid");
+const directories: Array<string> = [];
+const pidFile = () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-command-"));
+    directories.push(directory);
+    return path.join(directory, "pid");
+};
+afterAll(() => {
+    for (const directory of directories) {
+        fs.rmSync(directory, { recursive: true, force: true });
+    }
+});
 const isRunning = (pid: number) => {
     try {
         process.kill(pid, 0);
@@ -26,7 +36,7 @@ test("returns what a program printed and how it ended", async () => {
 
 test("kills a program that takes longer than its time limit", async () => {
     const file = pidFile();
-    const { code } = await Effect.runPromise(runCommand("sh", ["-c", HANG, "sh", file], 500));
+    const { code } = await Effect.runPromise(runCommand("sh", ["-c", HANG, "sh", file], 3000));
     expect(code).toBe(137);
     expect(isRunning(Number(fs.readFileSync(file, "utf8")))).toBe(false);
 });

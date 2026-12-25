@@ -8,7 +8,6 @@ import {
 } from "@/constants";
 import { runCommand } from "@/server/command";
 import { CheckError, checkError } from "@/server/connection-error";
-import { convertToUTF8 } from "@/server/encoding";
 import { checkFailed } from "@/server/monitor-types/check";
 import type { CheckFailed } from "@/server/monitor-types/check";
 import { logModule } from "@/server/services/logging";
@@ -84,10 +83,8 @@ export const pingAsync = Effect.fnUntraced(function* (
     const output = result.stderr || result.stdout;
 
     if (result.code !== 0) {
-        // Only Windows needs its own encoding.
-        const message = process.platform === "win32" ? convertToUTF8(output) : output;
         return yield* checkFailed(
-            message ? new Error(message) : checkError`ping ${host} failed with exit code ${result.code}`
+            output ? new Error(output) : checkError`ping ${host} failed with exit code ${result.code}`
         );
     }
 

@@ -354,6 +354,8 @@ async function checkTarget(target: Target, model: CheckedBeat, signal: AbortSign
         await checkHttpMonitor(monitor, model, store, server, signal);
     } else if (monitor.type === "ping") {
         const { pingCheck } = await import("@/server/monitor-types/ping");
+        // A stop during the load must not start the ping.
+        signal.throwIfAborted();
         await runType({ run: prepareCheck(pingCheck) }, target, model, signal, context);
     } else if (monitor.type === "docker") {
         await checkDocker(monitor, model, context);

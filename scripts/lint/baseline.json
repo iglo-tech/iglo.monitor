@@ -371,7 +371,6 @@
             "src/server/bun-http-server.ts",
             "src/server/check-version.ts",
             "src/server/docker.ts",
-            "src/server/encoding.ts",
             "src/server/hash.ts",
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",

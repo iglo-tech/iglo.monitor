@@ -135,7 +135,6 @@ src/router.ts	0	nocheck
 src/server/bun-http-server.ts	0	nocheck
 src/server/check-version.ts	0	nocheck
 src/server/docker.ts	0	nocheck
-src/server/encoding.ts	0	nocheck
 src/server/hash.ts	2
 src/server/http-utils.ts	0	nocheck
 src/server/iglo-monitor-server.ts	0	nocheck
