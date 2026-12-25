@@ -169,7 +169,8 @@ async function sendFor(seconds: number, url: string) {
         }
     };
     await Promise.all(Array.from({ length: HTTP_CONNECTIONS }, connection));
-    return { latencies: latencies.sort((a, b) => a - b), elapsed: (performance.now() - begin) / 1000 };
+    const elapsed = (performance.now() - begin) / 1000;
+    return { latencies: latencies.sort((a, b) => a - b), elapsed };
 }
 
 async function measureHttp(pid: number, origin: string): Promise<Metrics> {

@@ -18,7 +18,7 @@ test("a stop waits for the request that runs, ends the one that waits, and only 
     const lines: Array<string> = [];
     const pushStarted = Promise.withResolvers<void>();
     const pushReleased = Promise.withResolvers<void>();
-    const pageArrived = Promise.withResolvers<void>();
+    const pageAtGate = Promise.withResolvers<void>();
 
     const closed = Effect.sync((): void => {
         events.push("database closed");
@@ -32,9 +32,24 @@ test("a stop waits for the request that runs, ends the one that waits, and only 
                 events.push("push done");
             }),
     });
+    let requests = 0;
+    const gate = Layer.effect(
+        DatabaseMaintenance,
+        Effect.map(DatabaseMaintenance, (real) => ({
+            ...real,
+            run: <A, E, R>(work: Effect.Effect<A, E, R>) =>
+                Effect.suspend(() => {
+                    requests += 1;
+                    if (requests === 2) {
+                        pageAtGate.resolve();
+                    }
+                    return real.run(work);
+                }),
+        }))
+    ).pipe(Layer.provide(DatabaseMaintenance.layer));
     const services = Layer.mergeAll(
         pushes,
-        DatabaseMaintenance.layer,
+        gate,
         FrontendFiles.layerFrom(() => new Map([["index.html", import.meta.path]]), false),
         Layer.mock(Realtime, { adapter: new BunRealtimeAdapter() }),
         Layer.succeed(AppConfig, { ...defaultAppConfig, hostname: "127.0.0.1", port: 0 }),
@@ -46,14 +61,7 @@ test("a stop waits for the request that runs, ends the one that waits, and only 
     const runtime = ManagedRuntime.make(HttpListener.layer.pipe(Layer.provideMerge(services)));
     const listener = await runtime.runPromise(HttpListener);
     try {
-        await runtime.runPromise(
-            listener.listen(({ url }) => {
-                if (url.endsWith("/dashboard")) {
-                    pageArrived.resolve();
-                }
-                return null;
-            })
-        );
+        await runtime.runPromise(listener.listen());
         const origin = lines.join("\n").replace("Listening on:  ", "");
 
         const push = fetch(`${origin}/api/push/one`);
@@ -61,7 +69,7 @@ test("a stop waits for the request that runs, ends the one that waits, and only 
         runtime.runFork(DatabaseMaintenance.use(({ finish }) => finish));
         await Bun.sleep(0);
         const page = fetch(`${origin}/dashboard`);
-        await pageArrived.promise;
+        await pageAtGate.promise;
 
         const disposed = runtime.dispose();
         expect((await page).status).toBe(500);
