@@ -265,7 +265,7 @@ describe("Email notification", () => {
     test("gives the reason for each address if none accepts a connection", async () => {
         const { port } = await startServer();
         resolveTo(["127.0.0.2", "127.0.0.3"]);
-        const registry = testRegistry("https://monitor.test");
+        const registry = testRegistry({ primaryBaseURL: "https://monitor.test" });
         const notification = { type: "smtp", ...settingsFor(port), smtpHost: "none.mail.test" };
         const message = await failure(sendNotification(registry, notification, "Testing"));
         expect(message).toContain(`connect ECONNREFUSED 127.0.0.2:${port}`);

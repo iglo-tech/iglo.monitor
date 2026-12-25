@@ -15,9 +15,9 @@ import { makeHeartbeatData } from "@/../test/heartbeats";
 import DomainExpiry from "@/server/domain-expiry";
 import { log } from "@/server/logger";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
-import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { SQLiteStore } from "@/server/sqlite-store";
+import { fakeProvider, testRegistry } from "@/../test/notification-registry";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { Notification } from "@/server/notification";
@@ -67,19 +67,18 @@ function createServer(owner, store, settings, monitorInstances = [], sends = [])
         },
     });
     server.monitorTypeList = server.monitorRuntimeRegistry.monitorTypeList;
-    const provider = (name) => () => ({
-        default: class {
-            name = name;
-            send() {
-                sends.push({ owner, name });
-                return "sent";
-            }
-        },
+    const provider = (name) => async () => ({
+        default: fakeProvider(name, () => {
+            sends.push({ owner, name });
+            return "sent";
+        }),
     });
-    server.notificationProviderRegistry = new NotificationProviderRegistry(settings, {
-        domain: provider("domain"),
-        normal: provider("normal"),
-        cert: provider("cert"),
+    server.notificationProviderRegistry = testRegistry({
+        loaders: {
+            domain: provider("domain"),
+            normal: provider("normal"),
+            cert: provider("cert"),
+        },
     });
     server.runtime = makeRepositories(store);
     server.io = {
