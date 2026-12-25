@@ -5149,7 +5149,7 @@ exports[`the requests for a certificate and a domain that expire discord: certif
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook?thread_id=42",
+    "request": "POST https://discord.test/hook?thread_id=42&wait=true",
   },
 ]
 `;
@@ -5175,7 +5175,7 @@ exports[`the requests for a certificate and a domain that expire discord: domain
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook?thread_id=42",
+    "request": "POST https://discord.test/hook?thread_id=42&wait=true",
   },
 ]
 `;
@@ -5200,7 +5200,7 @@ exports[`the requests for a certificate and a domain that expire discord/templat
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5225,7 +5225,7 @@ exports[`the requests for a certificate and a domain that expire discord/templat
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5250,7 +5250,7 @@ exports[`the requests for a certificate and a domain that expire discord/minimal
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5275,7 +5275,7 @@ exports[`the requests for a certificate and a domain that expire discord/minimal
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5300,7 +5300,7 @@ exports[`the requests for a certificate and a domain that expire discord/no-avat
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5325,7 +5325,7 @@ exports[`the requests for a certificate and a domain that expire discord/no-avat
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5350,7 +5350,7 @@ exports[`the requests for a certificate and a domain that expire discord/forum: 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5375,7 +5375,7 @@ exports[`the requests for a certificate and a domain that expire discord/forum: 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5402,7 +5402,7 @@ exports[`the requests for a certificate and a domain that expire discord/minimal
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5429,7 +5429,7 @@ exports[`the requests for a certificate and a domain that expire discord/minimal
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5453,7 +5453,7 @@ exports[`the requests for a certificate and a domain that expire discord/minimal
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5477,7 +5477,7 @@ exports[`the requests for a certificate and a domain that expire discord/minimal
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5501,7 +5501,7 @@ exports[`the requests for a certificate and a domain that expire discord/templat
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5525,7 +5525,7 @@ exports[`the requests for a certificate and a domain that expire discord/templat
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5550,7 +5550,7 @@ exports[`the requests for a certificate and a domain that expire discord/old-unu
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5575,7 +5575,7 @@ exports[`the requests for a certificate and a domain that expire discord/old-unu
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5600,7 +5600,7 @@ exports[`the requests for a certificate and a domain that expire discord/empty-t
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5625,7 +5625,7 @@ exports[`the requests for a certificate and a domain that expire discord/empty-t
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5651,7 +5651,7 @@ exports[`the requests for a certificate and a domain that expire discord/silent-
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5677,7 +5677,7 @@ exports[`the requests for a certificate and a domain that expire discord/silent-
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5702,7 +5702,7 @@ exports[`the requests for a certificate and a domain that expire discord/unused-
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5727,7 +5727,7 @@ exports[`the requests for a certificate and a domain that expire discord/unused-
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5753,7 +5753,7 @@ exports[`the requests for a certificate and a domain that expire discord/old-tem
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -5779,7 +5779,7 @@ exports[`the requests for a certificate and a domain that expire discord/old-tem
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12057,7 +12057,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook?thread_id=42",
+    "request": "POST https://discord.test/hook?thread_id=42&wait=true",
   },
 ]
 `;
@@ -12116,7 +12116,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook?thread_id=42",
+    "request": "POST https://discord.test/hook?thread_id=42&wait=true",
   },
 ]
 `;
@@ -12141,7 +12141,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12166,7 +12166,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12219,7 +12219,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12276,7 +12276,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12329,7 +12329,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12386,7 +12386,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12435,7 +12435,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12488,7 +12488,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12515,7 +12515,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12542,7 +12542,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12566,7 +12566,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12590,7 +12590,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12614,7 +12614,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12638,7 +12638,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12691,7 +12691,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12748,7 +12748,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12801,7 +12801,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12858,7 +12858,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12884,7 +12884,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12910,7 +12910,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -12963,7 +12963,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -13020,7 +13020,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -13046,7 +13046,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -13072,7 +13072,7 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -18542,7 +18542,7 @@ exports[`the requests for a port and a group that go down discord: port 1`] = `
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook?thread_id=42",
+    "request": "POST https://discord.test/hook?thread_id=42&wait=true",
   },
 ]
 `;
@@ -18593,7 +18593,7 @@ exports[`the requests for a port and a group that go down discord: group 1`] = `
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook?thread_id=42",
+    "request": "POST https://discord.test/hook?thread_id=42&wait=true",
   },
 ]
 `;
@@ -18618,7 +18618,7 @@ exports[`the requests for a port and a group that go down discord/template: port
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -18643,7 +18643,7 @@ exports[`the requests for a port and a group that go down discord/template: grou
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -18696,7 +18696,7 @@ exports[`the requests for a port and a group that go down discord/minimal: port 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -18745,7 +18745,7 @@ exports[`the requests for a port and a group that go down discord/minimal: group
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -18798,7 +18798,7 @@ exports[`the requests for a port and a group that go down discord/no-avatar: por
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -18847,7 +18847,7 @@ exports[`the requests for a port and a group that go down discord/no-avatar: gro
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -18896,7 +18896,7 @@ exports[`the requests for a port and a group that go down discord/forum: port 1`
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -18945,7 +18945,7 @@ exports[`the requests for a port and a group that go down discord/forum: group 1
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -18972,7 +18972,7 @@ exports[`the requests for a port and a group that go down discord/minimalist: po
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -18999,7 +18999,7 @@ exports[`the requests for a port and a group that go down discord/minimalist: gr
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -19023,7 +19023,7 @@ exports[`the requests for a port and a group that go down discord/minimalist-lef
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -19047,7 +19047,7 @@ exports[`the requests for a port and a group that go down discord/minimalist-lef
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -19071,7 +19071,7 @@ exports[`the requests for a port and a group that go down discord/template-lefto
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -19095,7 +19095,7 @@ exports[`the requests for a port and a group that go down discord/template-lefto
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -19148,7 +19148,7 @@ exports[`the requests for a port and a group that go down discord/old-unused-tem
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -19197,7 +19197,7 @@ exports[`the requests for a port and a group that go down discord/old-unused-tem
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -19250,7 +19250,7 @@ exports[`the requests for a port and a group that go down discord/empty-template
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -19299,7 +19299,7 @@ exports[`the requests for a port and a group that go down discord/empty-template
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -19325,7 +19325,7 @@ exports[`the requests for a port and a group that go down discord/silent-templat
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -19351,7 +19351,7 @@ exports[`the requests for a port and a group that go down discord/silent-templat
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -19404,7 +19404,7 @@ exports[`the requests for a port and a group that go down discord/unused-templat
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -19453,7 +19453,7 @@ exports[`the requests for a port and a group that go down discord/unused-templat
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -19479,7 +19479,7 @@ exports[`the requests for a port and a group that go down discord/old-template: 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -19505,7 +19505,7 @@ exports[`the requests for a port and a group that go down discord/old-template: 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -22608,7 +22608,7 @@ exports[`the requests for a group that goes up discord: group 1`] = `
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook?thread_id=42",
+    "request": "POST https://discord.test/hook?thread_id=42&wait=true",
   },
 ]
 `;
@@ -22633,7 +22633,7 @@ exports[`the requests for a group that goes up discord/template: group 1`] = `
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -22686,7 +22686,7 @@ exports[`the requests for a group that goes up discord/minimal: group 1`] = `
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -22739,7 +22739,7 @@ exports[`the requests for a group that goes up discord/no-avatar: group 1`] = `
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -22792,7 +22792,7 @@ exports[`the requests for a group that goes up discord/forum: group 1`] = `
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -22819,7 +22819,7 @@ exports[`the requests for a group that goes up discord/minimalist: group 1`] = `
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -22843,7 +22843,7 @@ exports[`the requests for a group that goes up discord/minimalist-leftovers: gro
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -22867,7 +22867,7 @@ exports[`the requests for a group that goes up discord/template-leftovers: group
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -22920,7 +22920,7 @@ exports[`the requests for a group that goes up discord/old-unused-template: grou
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -22973,7 +22973,7 @@ exports[`the requests for a group that goes up discord/empty-template: group 1`]
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -22999,7 +22999,7 @@ exports[`the requests for a group that goes up discord/silent-template: group 1`
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -23052,7 +23052,7 @@ exports[`the requests for a group that goes up discord/unused-template: group 1`
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -23078,7 +23078,7 @@ exports[`the requests for a group that goes up discord/old-template: group 1`] =
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;

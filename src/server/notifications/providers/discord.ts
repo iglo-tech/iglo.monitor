@@ -32,9 +32,11 @@ export default defineProvider(
         if (settings.discordChannelType === "postToThread") {
             address.searchParams.append("thread_id", String(settings.threadId));
         }
-        const { href } = address;
         const username = settings.discordUsername || "iglo.monitor";
-        const avatar = yield* avatarFor(href);
+        const avatar = yield* avatarFor(address.href);
+        // Without it, Discord reports success for a message that it did not save.
+        address.searchParams.set("wait", "true");
+        const { href } = address;
         const post = settings.discordChannelType === "createNewForumPost" ? { thread_name: settings.postName } : {};
         const flags = settings.discordSuppressNotifications ? { flags: SUPPRESS_NOTIFICATIONS } : {};
         const format = settings.discordMessageFormat || (settings.discordUseMessageTemplate ? "custom" : "normal");

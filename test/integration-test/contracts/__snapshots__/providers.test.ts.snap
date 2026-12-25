@@ -9162,7 +9162,7 @@ exports[`the requests for a test message, a down alert and an up alert discord: 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook?thread_id=42",
+    "request": "POST https://discord.test/hook?thread_id=42&wait=true",
   },
 ]
 `;
@@ -9217,7 +9217,7 @@ exports[`the requests for a test message, a down alert and an up alert discord: 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook?thread_id=42",
+    "request": "POST https://discord.test/hook?thread_id=42&wait=true",
   },
 ]
 `;
@@ -9276,7 +9276,7 @@ exports[`the requests for a test message, a down alert and an up alert discord: 
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook?thread_id=42",
+    "request": "POST https://discord.test/hook?thread_id=42&wait=true",
   },
 ]
 `;
@@ -9301,7 +9301,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/t
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9326,7 +9326,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/t
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9351,7 +9351,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/t
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9376,7 +9376,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/m
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9429,7 +9429,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/m
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9486,7 +9486,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/m
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9511,7 +9511,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/n
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9564,7 +9564,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/n
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9621,7 +9621,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/n
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9646,7 +9646,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/f
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9695,7 +9695,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/f
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9748,7 +9748,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/f
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9775,7 +9775,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/m
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9802,7 +9802,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/m
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9829,7 +9829,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/m
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9853,7 +9853,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/m
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9877,7 +9877,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/m
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9901,7 +9901,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/m
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9925,7 +9925,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/t
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9949,7 +9949,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/t
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9973,7 +9973,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/t
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -9998,7 +9998,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/o
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -10051,7 +10051,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/o
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -10108,7 +10108,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/o
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -10133,7 +10133,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/e
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -10186,7 +10186,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/e
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -10243,7 +10243,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/e
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -10269,7 +10269,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/s
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -10295,7 +10295,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/s
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -10321,7 +10321,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/s
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -10346,7 +10346,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/u
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -10399,7 +10399,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/u
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -10456,7 +10456,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/u
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -10482,7 +10482,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/o
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -10508,7 +10508,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/o
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -10534,7 +10534,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/o
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -22288,7 +22288,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/f
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -22341,7 +22341,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/f
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -22398,7 +22398,7 @@ exports[`the requests for a test message, a down alert and an up alert discord/f
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook",
+    "request": "POST https://discord.test/hook?wait=true",
   },
 ]
 `;
@@ -25260,7 +25260,7 @@ exports[`the requests for a recovery without a response time after the events we
       "content-type": "application/json",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST https://discord.test/hook?thread_id=42",
+    "request": "POST https://discord.test/hook?thread_id=42&wait=true",
   },
 ]
 `;
