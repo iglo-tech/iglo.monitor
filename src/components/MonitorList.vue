@@ -554,10 +554,7 @@ export default {
             // filter by status
             let statusMatch = true;
             if (this.filterState.status != null && this.filterState.status.length > 0) {
-                if (monitor.id in this.appStore.lastHeartbeatList && this.appStore.lastHeartbeatList[monitor.id]) {
-                    monitor.status = this.appStore.lastHeartbeatList[monitor.id].status;
-                }
-                statusMatch = this.filterState.status.includes(monitor.status);
+                statusMatch = this.filterState.status.includes(this.appStore.lastHeartbeatList[monitor.id]?.status);
             }
 
             // filter by active

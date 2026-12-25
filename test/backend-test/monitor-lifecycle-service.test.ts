@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -11,8 +12,9 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as TestClock from "effect/testing/TestClock";
 import { layerLoggingWith } from "@/server/services/logging";
 import { MonitorLifecycle, MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
-import { MonitorRunner } from "@/server/services/monitor-runner";
-import type { LoadedMonitor, StartOptions } from "@/server/services/monitor-runner";
+import { LoadedMonitor } from "@/server/services/monitor-runner";
+import type { StartOptions } from "@/server/services/monitor-runner";
+import { fakeRunnerLayer } from "@/../test/monitor-checks";
 import { Sqlite } from "@/server/services/sqlite";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
@@ -79,33 +81,19 @@ const stored = Effect.promise(async () => {
     return Object.fromEntries(rows.map(({ id, active }) => [String(id), active]));
 });
 
-class FakeMonitor implements LoadedMonitor {
-    isStop?: boolean;
-    isAsleep?: boolean;
-
-    constructor(
-        readonly id: number,
-        readonly user_id: number,
-        public active: number
-    ) {}
-
-    async stop() {
-        calls.push(`stop ${this.id}`);
-        this.isStop = true;
-        if (failingStops.has(this.id)) {
-            throw new Error("not stopped");
-        }
-        const slow = slowStops.get(this.id);
-        if (slow) {
-            await Effect.runPromise(Deferred.await(slow));
-            calls.push(`stopped ${this.id}`);
-        }
-    }
-}
-
 async function load(where: string, params: Array<number> = []) {
     const rows = await store.getAll(`SELECT id, user_id, active FROM monitor WHERE ${where} ORDER BY id`, params);
-    return rows.map(({ id, user_id: owner, active }) => new FakeMonitor(Number(id), Number(owner), Number(active)));
+    return rows.map(
+        ({ id, user_id: owner, active }) =>
+            new LoadedMonitor({
+                id: Number(id),
+                user_id: Number(owner),
+                active: Number(active),
+                interval: 60,
+                type: "http",
+                normalizeRuntimeConfig: () => {},
+            })
+    );
 }
 
 const runner = {
@@ -123,12 +111,24 @@ const runner = {
         monitor.isStop = false;
         ({ isShuttingDown } = options);
     },
+    async stop(monitor: LoadedMonitor) {
+        calls.push(`stop ${monitor.id}`);
+        monitor.isStop = true;
+        if (failingStops.has(monitor.id)) {
+            throw new Error("not stopped");
+        }
+        const slow = slowStops.get(monitor.id);
+        if (slow) {
+            await Effect.runPromise(Deferred.await(slow));
+            calls.push(`stopped ${monitor.id}`);
+        }
+    },
 };
 
 const makeLayer = () =>
     MonitorLifecycle.layer.pipe(
         Layer.provide(Sqlite.layerFromStore(store)),
-        Layer.provide(MonitorRunner.layerFromModels(runner)),
+        Layer.provide(fakeRunnerLayer(runner)),
         Layer.provideMerge(layerLoggingWith((...parts) => logged.push(parts.join(" ")))),
         Layer.provideMerge(TestClock.layer())
     );
@@ -305,7 +305,7 @@ test("a paused group puts its monitors to sleep, and a resumed one wakes them af
             yield* lifecycle.pause(user, 4);
             yield* setActive(1, 0);
             yield* lifecycle.refresh([2, 3, 4]);
-            expect((yield* lifecycle.loaded).map(({ isAsleep }) => isAsleep === true)).toEqual([true, true, false]);
+            expect((yield* lifecycle.loaded).map(({ isAsleep }) => isAsleep)).toEqual([true, true, false]);
 
             yield* setActive(1, 1);
             const release = yield* slowStop(2);
@@ -422,8 +422,8 @@ test("a shutdown stops the monitors after one that could not be stopped, and fai
             }
             failingStops.add(1);
             calls = [];
-            const error = yield* Effect.flip(lifecycle.stopAll);
-            expect(error.message).toBe("not stopped");
+            const exit = yield* Effect.exit(lifecycle.stopAll);
+            expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toEqual(new Error("not stopped"));
             expect(calls).toEqual(["stop 1", "stop 2", "stop 3"]);
         })
     ));
@@ -444,6 +444,42 @@ test("a suspended server starts the same monitors again, but no paused one", () 
             yield* resume;
             expect(calls).toEqual(["stop 1", "start 1"]);
             expect(yield* lifecycle.loaded).toEqual(before);
+        })
+    ));
+
+test("a suspended server starts no monitor again that was replaced or removed meanwhile", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            for (const id of [1, 2, 3]) {
+                yield* add(id);
+                yield* lifecycle.start(user, id);
+            }
+            const resume = yield* lifecycle.suspend;
+            yield* lifecycle.start(user, 1);
+            yield* lifecycle.remove(user, 2);
+            calls = [];
+            yield* resume;
+            expect(calls).toEqual(["start 3"]);
+        })
+    ));
+
+test("a monitor that a waiting change starts is suspended as well", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            const saved = yield* Deferred.make<void>();
+            const changing = yield* fork(
+                lifecycle.change(user, 1, ({ restart }) => Effect.andThen(Deferred.await(saved), restart))
+            );
+            const suspending = yield* fork(lifecycle.suspend);
+            yield* settle;
+            expect(calls).toEqual([]);
+            yield* Deferred.succeed(saved, undefined);
+            yield* Fiber.join(changing);
+            const resume = yield* Fiber.join(suspending);
+            expect(calls).toEqual(["start 1", "stop 1"]);
+            yield* resume;
+            expect(calls).toEqual(["start 1", "stop 1", "start 1"]);
         })
     ));
 
@@ -560,7 +596,7 @@ test("Promise code gets the same results, and a failure as a rejection with its 
 
     await Effect.runPromise(setActive(1, 0));
     await monitors.refresh([2]);
-    expect((await monitors.loaded()).map(({ id, isAsleep }) => [id, isAsleep === true])).toEqual([
+    expect((await monitors.loaded()).map(({ id, isAsleep }) => [id, isAsleep])).toEqual([
         [2, true],
         [3, false],
     ]);

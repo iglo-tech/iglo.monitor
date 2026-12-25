@@ -798,7 +798,7 @@
     "self-hosted container": "Contêiner auto-hospedado",
     "remoteBrowserToggle": "Por padrão, o Chromium é executado dentro do contêiner iglo.monitor. Você pode usar um navegador remoto diferente, substituindo esse.",
     "useRemoteBrowser": "Use um navegador remoto",
-    "deleteRemoteBrowserMessage": "Tem certeza de que deseja excluir este Navegador Remoto para todos os monitores?",
+    "deleteRemoteBrowserMessage": "Tem certeza de que deseja excluir este Navegador Remoto?",
     "openModalTo": "Abrir modal para {0}",
     "ntfyPriorityHelptextAllExceptDown": "Todos os eventos são enviados com esta prioridade, exceto {0}-events, que têm prioridade de {1}",
     "settingUpDatabaseMSG": "Configurando o banco de dados. Pode demorar um pouco, por favor, seja paciente.",

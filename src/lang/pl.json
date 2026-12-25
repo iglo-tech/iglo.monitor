@@ -823,7 +823,7 @@
     "successKeywordExplanation": "Słowo kluczowe MQTT, które zostanie uznane za sukces",
     "ntfyPriorityHelptextAllExceptDown": "Wszystkie zdarzenia są wysyłane z tym priorytetem, z wyjątkiem zdarzeń {0}, które mają priorytet {1}",
     "remoteBrowsersDescription": "Przeglądarki zdalne są alternatywą dla lokalnego uruchamiania Chromium. Skonfiguruj za pomocą usługi takiej jak browserless.io lub połącz z własną",
-    "deleteRemoteBrowserMessage": "Czy na pewno chcesz usunąć tę zdalną przeglądarkę dla wszystkich monitorów?",
+    "deleteRemoteBrowserMessage": "Czy na pewno chcesz usunąć tę zdalną przeglądarkę?",
     "GrafanaOncallUrl": "Adres URL Grafana Oncall",
     "Remote Browsers": "Zdalne przeglądarki",
     "self-hosted container": "kontener hostowany samodzielnie",

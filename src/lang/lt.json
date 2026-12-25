@@ -897,7 +897,7 @@
     "remoteBrowsersDescription": "Nuotolinės naršyklės yra alternatyva Chromium paleidimui vietoje. Nustatykite su tokia paslauga kaip browserless.io arba prisijunkite prie savo",
     "self-hosted container": "savarankiškai talpinamas konteineris",
     "remoteBrowserToggle": "Numatytuoju atveju Chromium veikia iglo.monitor konteineryje. Galite naudoti nuotolinę naršyklę, persijungę šį jungiklį.",
-    "deleteRemoteBrowserMessage": "Ar tikrai norite ištrinti šią nuotolinę naršyklę visiems stebėjimams?",
+    "deleteRemoteBrowserMessage": "Ar tikrai norite ištrinti šią nuotolinę naršyklę?",
     "GrafanaOncallUrl": "Grafana Oncall URL adresas",
     "mongodbCommandDescription": "Paleiskite MongoDB komandą prieš duomenų bazę. Daugiau informacijos apie galimas komandas rasite {documentation}",
     "wayToGetSevenIOApiKey": "Aplankykite valdymo skydelį adresu app.seven.io > developer > api key > žalias pridėjimo mygtukas",

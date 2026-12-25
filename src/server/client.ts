@@ -118,6 +118,7 @@ async function sendInfo(server, settings, versionChecker, socket) {
         primaryBaseURL: await settings.get("primaryBaseURL"),
         serverTimezone: await server.getTimezone(),
         serverTimezoneOffset: server.getTimezoneOffset(),
+        isServerTimezoneFromEnvironment: server.isTimezoneFromEnvironment(),
         version: versionChecker.version,
         latestVersion: versionChecker.latestVersion,
         isContainer: server.config.isContainer,

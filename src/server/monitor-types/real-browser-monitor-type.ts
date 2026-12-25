@@ -736,7 +736,7 @@ class RealBrowserMonitorType extends MonitorType {
     /**
      * @inheritdoc
      */
-    async check(monitor, heartbeat, server) {
+    async check(monitor, heartbeat, server, _heartbeatData, signal?: AbortSignal) {
         const configuredTimeout = monitor.getEffectiveTimeout?.() ?? Number(monitor.timeout);
         const timeout = (Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 20) * 1000;
         const deadline = Date.now() + timeout;
@@ -745,9 +745,8 @@ class RealBrowserMonitorType extends MonitorType {
             () => controller.abort(new CheckError("Browser monitor timed out")),
             Math.max(1, timeout)
         );
-        const heartbeatSignal = monitor.activeHeartbeatAbortController?.signal;
-        const stop = () => controller.abort(heartbeatSignal.reason ?? new CheckError("Browser monitor stopped"));
-        heartbeatSignal?.addEventListener("abort", stop, { once: true });
+        const stop = () => controller.abort(signal.reason ?? new CheckError("Browser monitor stopped"));
+        signal?.addEventListener("abort", stop, { once: true });
         let owner;
         let ownerInvalidated;
         let context;
@@ -873,7 +872,7 @@ class RealBrowserMonitorType extends MonitorType {
             } finally {
                 clearTimeout(deadlineTimer);
                 owner?.abortController.signal.removeEventListener("abort", ownerInvalidated);
-                heartbeatSignal?.removeEventListener("abort", stop);
+                signal?.removeEventListener("abort", stop);
             }
         }
         if (controller.signal.aborted) {

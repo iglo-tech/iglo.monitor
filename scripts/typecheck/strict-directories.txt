@@ -4,6 +4,7 @@ src/server/repositories
 src/server/services
 src/server/maintenance/pattern.ts
 src/server/app-lifecycle.ts
+src/server/web-push-delivery.ts
 src/server/app-runtime.ts
 src/server/jobs/clear-old-data.ts
 src/server/listener-tls.ts
@@ -25,11 +26,18 @@ scripts/admin/database.ts
 src/server/connection-error.ts
 src/util/timeslot.ts
 src/server/http-replies.ts
+src/server/translatable-error.ts
 src/server/bun-websocket-server.ts
 src/server/client-address.ts
 src/server/realtime.ts
 src/server/listener-failure.ts
 src/server/socket-session.ts
 src/server/socket-handlers/chart-socket-handler.ts
+src/server/socket-handlers/clear-socket-handler.ts
 src/server/socket-handlers/database-socket-handler.ts
 src/server/socket-handlers/general-socket-handler.ts
+src/server/socket-handlers/tag-socket-handler.ts
+src/server/monitor-id.ts
+src/server/monitor-clear.ts
+src/server/translatable-error.ts
+src/server/monitor-fields.ts

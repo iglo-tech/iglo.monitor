@@ -826,7 +826,7 @@
     "Add a Remote Browser": "Přidat vzdálený prohlížeč",
     "self-hosted container": "samostatně hostovaný kontejner",
     "useRemoteBrowser": "Použít Vzdálený prohlížeč",
-    "deleteRemoteBrowserMessage": "Opravdu chcete odstranit tento Vzdálený prohlížeč pro všechny dohledy?",
+    "deleteRemoteBrowserMessage": "Opravdu chcete odstranit tento Vzdálený prohlížeč?",
     "openModalTo": "otevřít modální okno {0}",
     "Remote Browsers": "Vzdálené prohlížeče",
     "Remote Browser": "Vzdálený prohlížeč",

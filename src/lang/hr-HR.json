@@ -814,7 +814,7 @@
     "successKeyword": "Ključna riječ za uspjeh",
     "successKeywordExplanation": "MQTT ključna riječ koja označava uspješan odgovor",
     "remoteBrowserToggle": "Chromium se pokreće unutar iglo.monitor kontejnera. Možete koristiti udaljeni preglednik uključivanjem ove opcije.",
-    "deleteRemoteBrowserMessage": "Jeste li sigurni da želite ukloniti ovaj udaljeni preglednik za sve Monitore?",
+    "deleteRemoteBrowserMessage": "Jeste li sigurni da želite ukloniti ovaj udaljeni preglednik?",
     "Remote Browsers": "Udaljeni preglednici",
     "settingUpDatabaseMSG": "Postavljanje baze podataka u tijeku. Ovaj postupak može potrajati, hvala na strpljenju.",
     "ntfyPriorityHelptextAllEvents": "Svi događaji šalju se s maksimalnim prioritetom",

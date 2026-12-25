@@ -20,7 +20,7 @@ src/components/EditMonitorConditions.vue	9
 src/components/HeartbeatBar.vue	52
 src/components/HiddenInput.vue	2
 src/components/Login.vue	6
-src/components/MonitorList.vue	61
+src/components/MonitorList.vue	55
 src/components/MonitorListFilter.vue	20
 src/components/MonitorListFilterDropdown.vue	1
 src/components/MonitorListItem.vue	13
@@ -127,9 +127,9 @@ src/pages/Dashboard.vue	1
 src/pages/DashboardHome.vue	30
 src/pages/Details.vue	79
 src/pages/EditMaintenance.vue	77
-src/pages/EditMonitor.vue	550
+src/pages/EditMonitor.vue	544
 src/pages/ManageMaintenance.vue	18
-src/pages/Settings.vue	33
+src/pages/Settings.vue	22
 src/pages/Setup.vue	8
 src/router.ts	0	nocheck
 src/server/bun-http-server.ts	0	nocheck
@@ -147,7 +147,6 @@ src/server/jwt.ts	0	nocheck
 src/server/kafka.ts	0	nocheck
 src/server/model/heartbeat.ts	0	nocheck
 src/server/model/monitor.ts	0	nocheck
-src/server/monitor-clear.ts	0	nocheck
 src/server/monitor-conditions/evaluator.ts	0	nocheck
 src/server/monitor-conditions/expression.ts	0	nocheck
 src/server/monitor-conditions/operators.ts	0	nocheck
@@ -177,12 +176,11 @@ src/server/monitor-types/system-service.ts	0	nocheck
 src/server/monitor-types/tailscale-ping.ts	0	nocheck
 src/server/monitor-types/tcp.ts	0	nocheck
 src/server/monitor-types/websocket-upgrade.ts	0	nocheck
-src/server/notification-provider-registry.ts	34
+src/server/notification-provider-registry.ts	25
 src/server/notification-providers/46elks.ts	0	nocheck
 src/server/notification-providers/Webpush.ts	0	nocheck
 src/server/notification-providers/call-me-bot.ts	0	nocheck
 src/server/notification-providers/cellsynt.ts	0	nocheck
-src/server/notification-providers/clicksendsms.ts	0	nocheck
 src/server/notification-providers/dingding.ts	0	nocheck
 src/server/notification-providers/egosms.ts	0	nocheck
 src/server/notification-providers/feishu.ts	0	nocheck
@@ -191,23 +189,15 @@ src/server/notification-providers/gtx-messaging.ts	0	nocheck
 src/server/notification-providers/line.ts	0	nocheck
 src/server/notification-providers/mattermost.ts	0	nocheck
 src/server/notification-providers/notification-provider.ts	0	nocheck
-src/server/notification-providers/octopush.ts	0	nocheck
 src/server/notification-providers/onechat.ts	0	nocheck
-src/server/notification-providers/promosms.ts	0	nocheck
 src/server/notification-providers/pumble.ts	0	nocheck
-src/server/notification-providers/serwersms.ts	0	nocheck
-src/server/notification-providers/sevenio.ts	0	nocheck
 src/server/notification-providers/sms-planet.ts	0	nocheck
 src/server/notification-providers/smsc.ts	0	nocheck
-src/server/notification-providers/smseagle.ts	0	nocheck
-src/server/notification-providers/smsir.ts	0	nocheck
 src/server/notification-providers/smsmanager.ts	0	nocheck
 src/server/notification-providers/smspartner.ts	0	nocheck
 src/server/notification-providers/stackfield.ts	0	nocheck
 src/server/notification-providers/telegram.ts	0	nocheck
 src/server/notification-providers/telnyx.ts	0	nocheck
-src/server/notification-providers/teltonika.ts	0	nocheck
-src/server/notification-providers/threema.ts	0	nocheck
 src/server/notification-providers/twilio.ts	0	nocheck
 src/server/notification-providers/wecom.ts	0	nocheck
 src/server/notification-providers/yzj.ts	0	nocheck
@@ -227,7 +217,6 @@ src/server/socket-handlers/cloudflared-socket-handler.ts	0	nocheck
 src/server/time-object.ts	0	nocheck
 src/server/tls-cert.ts	0	nocheck
 src/server/totp.ts	0	nocheck
-src/server/translatable-error.ts	0	nocheck
 src/server/uptime-calculator.ts	0	nocheck
 src/server/utils/array-with-key.ts	0	nocheck
 src/server/utils/limit-queue.ts	0	nocheck
@@ -259,7 +248,6 @@ test/backend-test/monitor-numeric-validation.test.ts	0	nocheck
 test/backend-test/monitor-provider-timeout.test.ts	0	nocheck
 test/backend-test/monitor-response.test.ts	0	nocheck
 test/backend-test/monitor-runtime-loading.test.ts	0	nocheck
-test/backend-test/monitor-scheduler.test.ts	0	nocheck
 test/backend-test/monitors/gamedig.test.ts	0	nocheck
 test/backend-test/monitors/grpc.test.ts	0	nocheck
 test/backend-test/monitors/kafka-producer.test.ts	0	nocheck
