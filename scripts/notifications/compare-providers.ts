@@ -31,8 +31,13 @@ import { defaultAppConfig } from "@/../test/app-config";
 import type { OutboundRequest } from "@/../test/integration-test/contracts/outbound-stub";
 import { httpProviders } from "@/../test/integration-test/contracts/providers";
 
-/** The last commit with the old code of a provider. The later one has the proxy fix of #412. */
-const oldCommitOf = (type: string) => (["webhook", "smtp", "pushover"].includes(type) ? "d9f6c59e" : "a161db2a");
+/** The last commit with the old code of a provider. The later ones have the fixes of #412 and #466. */
+const oldCommitOf = (type: string) => {
+    if (type === "Cellsynt") {
+        return "bc374ed7";
+    }
+    return ["webhook", "smtp", "pushover"].includes(type) ? "d9f6c59e" : "a161db2a";
+};
 /** The old code crashed on these answers. The new code fails too, with a text of ours, after the same requests. */
 const OLD_CRASHES =
     /(?:In|evaluating) '(?:resp\.data\.filter\(|resp\.data\.response|resp\.data\.data|"error_code" in response\.data)/;
