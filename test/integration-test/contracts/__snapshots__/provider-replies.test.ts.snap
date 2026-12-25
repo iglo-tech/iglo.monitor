@@ -6168,35 +6168,31 @@ exports[`the reply to a test message discord/old-template 1`] = `
 exports[`the reply to a test message egosms 1`] = `
 {
   "accepted": {
-    "msg": {},
-    "ok": true,
+    "msg": "EgoSMS did not confirm the message",
+    "ok": false,
   },
   "an empty body": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "EgoSMS did not confirm the message",
+    "ok": false,
   },
   "an empty list": {
-    "msg": [],
-    "ok": true,
+    "msg": "EgoSMS did not confirm the message",
+    "ok": false,
   },
   "an empty object": {
-    "msg": {},
-    "ok": true,
+    "msg": "EgoSMS did not confirm the message",
+    "ok": false,
   },
   "an empty text": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "EgoSMS did not confirm the message",
+    "ok": false,
   },
   "created": {
-    "msg": {},
-    "ok": true,
+    "msg": "EgoSMS did not confirm the message",
+    "ok": false,
   },
   "delivered": {
-    "msg": {
-      "code": 200,
-      "ok": true,
-      "success": true,
-    },
+    "msg": "OK",
     "ok": true,
   },
   "no answer": {
@@ -6204,8 +6200,8 @@ exports[`the reply to a test message egosms 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "EgoSMS did not confirm the message",
+    "ok": false,
   },
   "refused": {
     "msg": "Request failed with status code 403 (HTTP 403 Forbidden from www.egosms.co): refused by the service",
@@ -6217,28 +6213,28 @@ exports[`the reply to a test message egosms 1`] = `
 exports[`the reply to a test message egosms/minimal 1`] = `
 {
   "accepted": {
-    "msg": {},
-    "ok": true,
+    "msg": "EgoSMS did not confirm the message",
+    "ok": false,
   },
   "an empty body": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "EgoSMS did not confirm the message",
+    "ok": false,
   },
   "an empty list": {
-    "msg": [],
-    "ok": true,
+    "msg": "EgoSMS did not confirm the message",
+    "ok": false,
   },
   "an empty object": {
-    "msg": {},
-    "ok": true,
+    "msg": "EgoSMS did not confirm the message",
+    "ok": false,
   },
   "an empty text": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "EgoSMS did not confirm the message",
+    "ok": false,
   },
   "created": {
-    "msg": {},
-    "ok": true,
+    "msg": "EgoSMS did not confirm the message",
+    "ok": false,
   },
   "delivered": {
     "msg": "OK",
@@ -6249,8 +6245,8 @@ exports[`the reply to a test message egosms/minimal 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "EgoSMS did not confirm the message",
+    "ok": false,
   },
   "refused": {
     "msg": "Request failed with status code 403 (HTTP 403 Forbidden from www.egosms.co): refused by the service",
@@ -10745,8 +10741,8 @@ exports[`the reply after a failure that the provider recognizes clicksendsms 17 
 
 exports[`the reply after a failure that the provider recognizes egosms 18 1`] = `
 {
-  "msg": "Money Not Enough",
-  "ok": true,
+  "msg": "EgoSMS did not confirm the message: Money Not Enough",
+  "ok": false,
 }
 `;
 

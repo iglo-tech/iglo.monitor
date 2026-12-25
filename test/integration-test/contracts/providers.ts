@@ -793,6 +793,7 @@ const recorded = {
             egosmsSender: "sender",
             egosmsPhoneNumber: "100",
         },
+        answer: () => new Response("OK"),
     },
     "egosms/minimal": {
         config: { egosmsUsername: "user", egosmsPassword: "pass", egosmsPhoneNumber: "100" },

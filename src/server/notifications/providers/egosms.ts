@@ -1,3 +1,4 @@
+import { failWith } from "@/server/notifications/delivery-failed";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { anySetting, defineProvider } from "@/server/notifications/provider";
 import * as Effect from "effect/Effect";
@@ -24,9 +25,11 @@ export default defineProvider(
             priority: "0",
         });
         const { data } = yield* http.get(`https://www.egosms.co/api/v1/plain/?${params.toString()}`);
-        if (!data) {
-            return "Sent Successfully.";
+        // Refusals are free text with status 200, so only the text of success counts.
+        const answer = typeof data === "string" ? data : JSON.stringify(data);
+        if (!/^ok/i.test(answer.trim())) {
+            return yield* failWith("EgoSMS did not confirm the message", answer);
         }
-        return typeof data === "string" ? data : JSON.stringify(data);
+        return answer;
     })
 );
