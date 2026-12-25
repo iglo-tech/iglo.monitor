@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import dgram from "node:dgram";
 import { ContractServer } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkOnce, DOWN, PATIENT, UP } from "./monitor-checks";
+import { checkOnce, within, DOWN, PATIENT, UP } from "./monitor-checks";
 
 setDefaultTimeout(60_000);
 
@@ -107,7 +107,7 @@ test("a condition on the records decides", async () => {
 
 test("no such name, a failing resolver, no records and no answer are down", async () => {
     for (const hostname of ["missing.test", "broken.test", "empty.test", "silent.test"]) {
-        const result = await check(hostname);
+        const result = await within(8, () => check(hostname));
         expect(result.status).toBe(DOWN);
         expect(result.msg).toMatchSnapshot(hostname);
     }

@@ -34,6 +34,23 @@ export async function checkOnce(client: Client, values: Fields) {
     return { status, msg };
 }
 
+/** Fails if the work takes longer: without it, nothing notices a time limit that is ignored. */
+export async function within<Result>(seconds: number, work: () => Promise<Result>) {
+    const start = performance.now();
+    const result = await work();
+    expect(performance.now() - start).toBeLessThan(seconds * 1000);
+    return result;
+}
+
+/** Waits until it is true, and says whether it is. */
+export async function eventually(isTrue: () => boolean, timeout = 5000) {
+    const deadline = Date.now() + timeout;
+    while (!isTrue() && Date.now() < deadline) {
+        await Bun.sleep(20);
+    }
+    return isTrue();
+}
+
 /** A check gives a request what is left of its timeout, which changes by a few milliseconds. */
 export function withoutTime(message: string) {
     return message.replaceAll(/\d+ms/g, "<time>ms");
@@ -84,11 +101,7 @@ export class StandIn implements Disposable {
 
     /** Waits until the client has closed every connection that it opened. False if it opened none. */
     async allClosed(timeout = 5000) {
-        const deadline = Date.now() + timeout;
-        while (this.#open.size > 0 && Date.now() < deadline) {
-            await Bun.sleep(20);
-        }
-        return this.accepted > 0 && this.#open.size === 0;
+        return (await eventually(() => this.#open.size === 0, timeout)) && this.accepted > 0;
     }
 
     [Symbol.dispose]() {

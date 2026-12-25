@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ContractServer, credentials, record } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkBeat, checkOnce, DOWN, UP } from "./monitor-checks";
+import { checkBeat, checkOnce, within, DOWN, UP } from "./monitor-checks";
 
 setDefaultTimeout(60_000);
 
@@ -104,7 +104,7 @@ test("tailscale-ping", async () => {
         expect(result.status).toBe(DOWN);
         expect(result.msg).toMatchSnapshot(hostname);
     }
-    const hanging = await checkHanging("tailscale", { type: "tailscale-ping", hostname: "hang" });
+    const hanging = await within(8, () => checkHanging("tailscale", { type: "tailscale-ping", hostname: "hang" }));
     expect(hanging.status).toBe(DOWN);
     expect(hanging.msg).toMatchSnapshot("hang");
 });

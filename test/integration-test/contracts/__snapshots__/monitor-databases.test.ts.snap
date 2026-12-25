@@ -37,11 +37,6 @@ connect ECONNREFUSED 127.0.0.1:<port>"
 
 exports[`oracledb a server that never answers is down at the timeout, and the connection is closed 1`] = `"Database connection/query failed: NJS-510: connection to host 127.0.0.1 port <port> timed out. Request exceeded "connectTimeout" of 1 seconds. (CONNECTION_ID=<id>)"`;
 
-exports[`oracledb an answer of another protocol is down, and the connection is closed 1`] = `
-"Database connection/query failed: NJS-500: connection to Oracle Database was closed or broken
-NJS-521: connection to host 127.0.0.1 port <port> received end-of-file on communication channel. (CONNECTION_ID=<id>)"
-`;
-
 exports[`postgres: up, and a wrong password 1`] = `"password authentication failed for user "user""`;
 
 exports[`redis: up, and a wrong password 1`] = `"WRONGPASS invalid username-password pair or user is disabled."`;

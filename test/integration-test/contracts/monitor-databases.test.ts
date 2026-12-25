@@ -2,8 +2,18 @@ import type { Socket } from "bun";
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { ContractServer } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkOnce, DOWN, PATIENT, expectNoSecret, refusedPort, StandIn, UP, withoutTime } from "./monitor-checks";
-import { startServer as startMongo, stopStandIns as stopMongo } from "./stand-ins/mongodb";
+import {
+    checkOnce,
+    eventually,
+    DOWN,
+    PATIENT,
+    expectNoSecret,
+    refusedPort,
+    StandIn,
+    UP,
+    withoutTime,
+} from "./monitor-checks";
+import { sockets, startServer as startMongo, stopStandIns as stopMongo } from "./stand-ins/mongodb";
 import { startServer as startMssql, stopStandIns as stopMssql, serverError } from "./stand-ins/mssql";
 import { error as mysqlError, ok, startServer as startMysql, stopStandIns as stopMysql } from "./stand-ins/mysql";
 import { postgresStandIn } from "./stand-ins/postgres";
@@ -91,7 +101,13 @@ describe.each(databases)("%s", (type, settings) => {
         };
         // A MySQL server speaks first.
         using wrong = new StandIn(type === "mysql" ? { open: answer } : { data: answer });
-        expect(await down(wrong.port)).toMatchSnapshot();
+        const message = await down(wrong.port);
+        if (type === "oracledb") {
+            // The library notices the end of the file or the reset first, at random.
+            expect(message).toMatch(/NJS-521|NJS-501/);
+        } else {
+            expect(message).toMatchSnapshot();
+        }
         expect(answered).toBe(true);
         expect(await wrong.allClosed()).toBe(true);
     });
@@ -133,6 +149,7 @@ test("mysql: up, and a refused login", async () => {
     const open = startMysql(() => [ok]);
     const closed = startMysql(() => [mysqlError(1045, "Access denied for user 'user'")]);
     expect(await check(mysqlAt(open.address))).toEqual({ status: UP, msg: "Rows: 1" });
+    expect(await eventually(() => open.openConnections() === 0)).toBe(true);
     const refused = await check(mysqlAt(closed.address));
     expect(refused.status).toBe(DOWN);
     expect(refused.msg).toMatchSnapshot();
@@ -147,6 +164,7 @@ test("sqlserver: up, and a refused login", async () => {
     const open = startMssql();
     const closed = startMssql({ login: serverError(18_456, "Login failed for user 'user'.") });
     expect(await check(mssqlAt(open.address))).toEqual({ status: UP, msg: "Rows: 1" });
+    expect(await eventually(() => open.openConnections() === 0)).toBe(true);
     const refused = await check(mssqlAt(closed.address));
     expect(refused.status).toBe(DOWN);
     expect(refused.msg).toMatchSnapshot();
@@ -158,6 +176,7 @@ test("mongodb: up, and a refused login", async () => {
     const up = await check({ type: "mongodb", databaseConnectionString: `mongodb://127.0.0.1:${open.port}/shop` });
     expect(up.status).toBe(UP);
     expect(up.msg).toMatchSnapshot("up");
+    expect(await eventually(() => sockets.size === 0)).toBe(true);
     const refused = await check({
         type: "mongodb",
         databaseConnectionString: `mongodb://user:${password}@127.0.0.1:${closed.port}/shop`,

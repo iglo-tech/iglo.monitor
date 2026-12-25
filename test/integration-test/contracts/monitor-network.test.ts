@@ -2,7 +2,17 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import dgram from "node:dgram";
 import { ContractServer, number, record } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkOnce, DOWN, PATIENT, expectNoSecret, refusedPort, StandIn, UP, withoutTime } from "./monitor-checks";
+import {
+    checkOnce,
+    within,
+    DOWN,
+    PATIENT,
+    expectNoSecret,
+    refusedPort,
+    StandIn,
+    UP,
+    withoutTime,
+} from "./monitor-checks";
 
 setDefaultTimeout(60_000);
 
@@ -80,9 +90,8 @@ test("websocket-upgrade: up, refused, silent, not a WebSocket and a refused logi
     expect(await check(webSocketAt(`ws://127.0.0.1:${port}/open`))).toEqual({ status: UP, msg: "1000 - OK" });
     const refused = refusedPort();
     expect(await down(refused, webSocketAt(`ws://127.0.0.1:${refused}/`))).toMatchSnapshot("refused");
-    expect(await down(silent.port, { ...webSocketAt(`ws://127.0.0.1:${silent.port}/`), timeout: 2 })).toMatchSnapshot(
-        "silent"
-    );
+    const silentSocket = { ...webSocketAt(`ws://127.0.0.1:${silent.port}/`), timeout: 2 };
+    expect(await within(8, () => down(silent.port, silentSocket))).toMatchSnapshot("silent");
     expect(await down(port, webSocketAt(`ws://127.0.0.1:${port}/plain`))).toMatchSnapshot("not a WebSocket");
     const login = { authMethod: "basic", basic_auth_user: "user", basic_auth_pass: password };
     expect(await down(port, { ...webSocketAt(`ws://127.0.0.1:${port}/guarded`), ...login })).toMatchSnapshot("login");

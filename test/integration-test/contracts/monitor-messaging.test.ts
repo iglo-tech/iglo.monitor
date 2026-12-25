@@ -9,7 +9,18 @@ import os from "node:os";
 import path from "node:path";
 import { ContractServer } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkOnce, DOWN, PATIENT, expectNoSecret, refusedPort, StandIn, UP } from "./monitor-checks";
+import {
+    checkOnce,
+    eventually,
+    within,
+    DOWN,
+    PATIENT,
+    expectNoSecret,
+    refusedPort,
+    StandIn,
+    UP,
+} from "./monitor-checks";
+import { listen, sockets, stopStandIns } from "./stand-ins/mongodb";
 
 setDefaultTimeout(60_000);
 
@@ -23,7 +34,10 @@ beforeAll(async () => {
     ({ server, client } = await ContractServer.startWithAdmin());
 });
 
-afterAll(() => server?.dispose());
+afterAll(() => {
+    stopStandIns();
+    return server?.dispose();
+});
 
 async function check(values: Fields) {
     const result = await checkOnce(client, { timeout: PATIENT, ...values });
@@ -58,8 +72,8 @@ const brokers: Array<[string, (port: number) => Fields]> = [
 
 describe.each(brokers)("%s", (type, settings) => {
     // Some of these brokers only notice another protocol at the timeout.
-    const down = async (port: number) => {
-        const result = await check({ type, ...settings(port), timeout: 5 });
+    const down = async (port: number, timeout = 5) => {
+        const result = await check({ type, ...settings(port), timeout });
         expect(result.status).toBe(DOWN);
         return result.msg.replaceAll(String(port), "<port>");
     };
@@ -70,7 +84,7 @@ describe.each(brokers)("%s", (type, settings) => {
 
     test("a server that never answers is down at the timeout, and the connection is closed", async () => {
         using silent = new StandIn();
-        expect(await down(silent.port)).toMatchSnapshot();
+        expect(await within(8, () => down(silent.port, 2))).toMatchSnapshot();
         expect(await silent.allClosed()).toBe(true);
     });
 
@@ -253,6 +267,16 @@ test("grpc-keyword: a keyword in the answer, and a server that cannot be reached
     const target = await grpcServer();
     using silent = new StandIn();
     try {
+        let connections = 0;
+        const proxy = await listen((socket) => {
+            connections += 1;
+            const upstream = net.connect(target.port, "127.0.0.1");
+            socket.pipe(upstream).pipe(socket);
+            socket.on("close", () => upstream.destroy());
+        });
+        expect((await grpcCheck(proxy)).status).toBe(UP);
+        expect(await eventually(() => sockets.size === 0)).toBe(true);
+        expect(connections).toBe(1);
         const up = await grpcCheck(target.port);
         expect(up.status).toBe(UP);
         expect(up.msg).toMatchSnapshot("up");

@@ -133,10 +133,12 @@ export function startServer({
             },
         },
     });
+    const open = new Set<object>();
     const plain = Bun.listen<Connection>({
         ...local,
         socket: {
             open(socket) {
+                open.add(socket);
                 socket.data = { reader: new PacketReader(), negotiated: false };
             },
             async data(socket, chunk) {
@@ -169,10 +171,11 @@ export function startServer({
                 }
             },
             async close(socket) {
+                open.delete(socket);
                 (await socket.data.tunnel)?.end();
             },
         },
     });
     listeners.push(plain, secure);
-    return { address: `127.0.0.1,${plain.port}`, received };
+    return { address: `127.0.0.1,${plain.port}`, received, openConnections: () => open.size };
 }

@@ -2,7 +2,17 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import dgram from "node:dgram";
 import { ContractServer, number, record } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkOnce, DOWN, PATIENT, expectNoSecret, refusedPort, StandIn, UP, withoutTime } from "./monitor-checks";
+import {
+    checkOnce,
+    within,
+    DOWN,
+    PATIENT,
+    expectNoSecret,
+    refusedPort,
+    StandIn,
+    UP,
+    withoutTime,
+} from "./monitor-checks";
 
 setDefaultTimeout(60_000);
 
@@ -128,7 +138,7 @@ test("gamedig: a game server that does not answer", async () => {
         silent.bind(0, "127.0.0.1", resolve);
     });
     try {
-        const result = await check({
+        const values = {
             type: "gamedig",
             game: "csgo",
             hostname: "127.0.0.1",
@@ -136,7 +146,8 @@ test("gamedig: a game server that does not answer", async () => {
             gamedigGivenPortOnly: true,
             gamedigToken: gameToken,
             timeout: 1,
-        });
+        };
+        const result = await within(8, () => check(values));
         expect(result.status).toBe(DOWN);
         expect(result.msg.replaceAll(String(silent.address().port), "<port>")).toMatchSnapshot();
     } finally {

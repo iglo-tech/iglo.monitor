@@ -94,6 +94,9 @@ class Session {
                 send(socket, sequence + 1, reply);
             } else if (packet[0] === 3) {
                 send(socket, 1, this.result);
+            } else if (packet[0] === 1) {
+                // The client says goodbye, and a server closes the connection then.
+                socket.end();
             }
         }
     }
@@ -121,10 +124,12 @@ export function startServer(login: Login, { plugin = "mysql_native_password", re
             data: (socket, chunk) => socket.data.receive(socket, Buffer.from(chunk)),
         },
     });
+    const open = new Set<object>();
     const plain = Bun.listen<Session>({
         ...local,
         socket: {
             open(socket) {
+                open.add(socket);
                 socket.data = new Session(login, result, received);
                 send(socket, 0, [greeting(plugin)]);
             },
@@ -147,10 +152,11 @@ export function startServer(login: Login, { plugin = "mysql_native_password", re
                 );
             },
             async close(socket) {
+                open.delete(socket);
                 (await socket.data.tunnel)?.end();
             },
         },
     });
     listeners.push(plain, secure);
-    return { address: `127.0.0.1:${plain.port}`, received };
+    return { address: `127.0.0.1:${plain.port}`, received, openConnections: () => open.size };
 }
