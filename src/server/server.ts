@@ -30,6 +30,8 @@ import { endAppriseAtStop } from "@/server/apprise-program";
 import { BackgroundJobs, scheduleBackgroundJobs } from "@/server/jobs";
 import { loginRateLimiter, twoFaRateLimiter } from "@/server/rate-limiter";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
+import { checkMonitor } from "@/server/monitor-check";
+import { areGroupsActive } from "@/server/monitor-tree";
 import { databaseSocketHandler } from "@/server/socket-handlers/database-socket-handler";
 import { remoteBrowserSocketHandler } from "@/server/socket-handlers/remote-browser-socket-handler";
 import { createCloudflaredRuntime } from "@/server/socket-handlers/cloudflared-socket-handler";
@@ -84,9 +86,9 @@ const appRuntime = makeAppRuntime(args, {
     monitors: {
         load: (monitorID) => store.findOne("monitor", " id = ? ", [monitorID]),
         loadActive: () => store.find("monitor", " active = 1 "),
-        start: async (monitor, { firstDelay, isShuttingDown }) => {
-            await monitor.start(io, heartbeatData, server, runHeartbeatWrite, firstDelay, isShuttingDown);
-        },
+        areGroupsActive: (monitorID) => areGroupsActive(store, monitorID),
+        check: (monitor, run, signal) =>
+            checkMonitor(monitor, run, signal, { io, server, heartbeatData, runHeartbeatWrite }),
     },
 });
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.

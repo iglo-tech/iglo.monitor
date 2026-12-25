@@ -291,7 +291,6 @@ test/backend-test/monitor-numeric-validation.test.ts	0	nocheck
 test/backend-test/monitor-provider-timeout.test.ts	0	nocheck
 test/backend-test/monitor-response.test.ts	0	nocheck
 test/backend-test/monitor-runtime-loading.test.ts	0	nocheck
-test/backend-test/monitor-scheduler.test.ts	0	nocheck
 test/backend-test/monitors/gamedig.test.ts	0	nocheck
 test/backend-test/monitors/grpc.test.ts	0	nocheck
 test/backend-test/monitors/kafka-producer.test.ts	0	nocheck

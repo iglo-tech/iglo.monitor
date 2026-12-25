@@ -472,7 +472,6 @@
             "src/server/assets/push-examples/javascript-fetch/index.ts",
             "src/server/assets/push-examples/typescript-fetch/index.ts",
             "src/server/check-version.ts",
-            "src/server/model/monitor.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/integration-test/monitor-null-json-fields.test.ts",
             "test/integration-test/upgraded-heartbeat-response.test.ts"
@@ -872,7 +871,6 @@
             "test/backend-test/monitor-provider-timeout.test.ts",
             "test/backend-test/monitor-response.test.ts",
             "test/backend-test/monitor-runtime-loading.test.ts",
-            "test/backend-test/monitor-scheduler.test.ts",
             "test/backend-test/monitors/grpc.test.ts",
             "test/backend-test/monitors/steam.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
@@ -1431,7 +1429,6 @@
             "src/util-frontend.ts",
             "src/util/time.ts",
             "test/backend-test/monitor-numeric-validation.test.ts",
-            "test/backend-test/monitor-scheduler.test.ts",
             "test/backend-test/user-resources-injection.test.ts"
         ]
     },

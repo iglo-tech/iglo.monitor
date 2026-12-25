@@ -5,7 +5,7 @@ import { describeJsonSettings } from "@/server/monitor-json-settings";
 import utc from "dayjs/plugin/utc";
 import { areGroupsActive, lineage, readMonitorTree } from "@/server/monitor-tree";
 import dayjs from "dayjs";
-import { log, writeAlways } from "@/server/logger";
+import { log } from "@/server/logger";
 import {
     UP,
     DOWN,
@@ -36,7 +36,6 @@ import { getTotalClientInRoom } from "@/server/client-room";
 import { SQLiteModel } from "@/server/sqlite-model";
 import { Notification } from "@/server/notification";
 import { SENSITIVE_SETTINGS } from "@/server/connection-error";
-import { checkMonitor } from "@/server/monitor-check";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
 
@@ -418,134 +417,6 @@ class Monitor extends SQLiteModel {
     }
 
     /**
-     * Start monitor
-     * @param {Server} io Socket server instance
-     * @param {number} firstDelay Milliseconds before the first check
-     * @param {() => boolean} isShuttingDown Whether no check may start any more
-     * @returns {Promise<void>}
-     */
-    async start(
-        io,
-        heartbeatData,
-        server,
-        runHeartbeatWrite = (_signal, operation) => operation(),
-        firstDelay = 0,
-        isShuttingDown = () => false
-    ) {
-        const store = heartbeatData.store;
-        this.normalizeRuntimeConfig();
-        this.clearHeartbeatTimer();
-        this.isStop = false;
-        this.isAsleep = false;
-        const generation = (this.heartbeatGeneration || 0) + 1;
-        this.heartbeatGeneration = generation;
-
-        const isStale = () => this.isStop || this.heartbeatGeneration !== generation;
-        const monitor = this;
-        const run = {
-            previousBeat: null,
-            retries: 0,
-            isStopped: isStale,
-            get isAsleep() {
-                return monitor.isAsleep;
-            },
-            set isAsleep(isAsleep) {
-                monitor.isAsleep = isAsleep;
-            },
-        };
-
-        const beat = async (signal) => {
-            const delay = await checkMonitor(this, run, signal, { io, server, heartbeatData, runHeartbeatWrite });
-            if (delay !== null && !isStale()) {
-                this.scheduleHeartbeat(safeBeat, delay);
-            }
-        };
-
-        /**
-         * Get a heartbeat and handle errors7
-         * @returns {void}
-         */
-        const safeBeat = async () => {
-            // The shutdown stops the monitors one after the other, so the timer of a later one can still end.
-            if (isShuttingDown()) {
-                return;
-            }
-            const heartbeatAbortController = new AbortController();
-            this.activeHeartbeatAbortController = heartbeatAbortController;
-            const activeHeartbeat = (async () => {
-                try {
-                    await beat(heartbeatAbortController.signal);
-                } catch (e) {
-                    if (isStale()) {
-                        return;
-                    }
-                    writeAlways("monitor", "error", e);
-                    server.recordError(e);
-                    log.error("monitor", "Please report to https://github.com/iglo-tech/iglo.monitor/issues");
-
-                    if (!isStale()) {
-                        log.info("monitor", "Try to restart the monitor");
-                        this.scheduleHeartbeat(safeBeat, this.interval * 1000);
-                    }
-                }
-            })();
-            this.activeHeartbeat = activeHeartbeat;
-            return activeHeartbeat.finally(() => {
-                if (this.activeHeartbeat === activeHeartbeat) {
-                    this.activeHeartbeat = null;
-                }
-                if (this.activeHeartbeatAbortController === heartbeatAbortController) {
-                    this.activeHeartbeatAbortController = null;
-                }
-            });
-        };
-
-        // Delay Push Type
-        if (this.type === "push") {
-            // Marked before its first check, so that a group that resumes earlier gives it a full interval too.
-            if (!(await Monitor.isParentActive(this.id, store))) {
-                this.isAsleep = true;
-            }
-            if (isStale()) {
-                return;
-            }
-            this.scheduleHeartbeat(() => {
-                safeBeat();
-            }, this.interval * 1000);
-        } else if (firstDelay > 0) {
-            this.scheduleHeartbeat(safeBeat, firstDelay);
-        } else {
-            safeBeat();
-        }
-    }
-
-    /**
-     * Schedule the next heartbeat after clearing any pending heartbeat timer.
-     * @param {Function} callback Timer callback
-     * @param {number} delay Delay in milliseconds
-     * @returns {void}
-     */
-    scheduleHeartbeat(callback, delay) {
-        this.clearHeartbeatTimer();
-        const safeDelay = runtimeNumber(delay, MIN_INTERVAL_SECOND * 1000, {
-            min: 1,
-            max: MAX_INTERVAL_SECOND * 1000,
-        });
-        this.heartbeatInterval = setTimeout(callback, safeDelay);
-    }
-
-    /**
-     * Clear any scheduled heartbeat timer.
-     * @returns {void}
-     */
-    clearHeartbeatTimer() {
-        if (this.heartbeatInterval) {
-            clearTimeout(this.heartbeatInterval);
-            this.heartbeatInterval = null;
-        }
-    }
-
-    /**
      * Save response body to a heartbeat if response saving is enabled.
      * @param {import("@/server/sqlite-model").SQLiteModel} model Heartbeat model to populate.
      * @param {unknown} data Response payload.
@@ -594,22 +465,6 @@ class Monitor extends SQLiteModel {
     async makeHttpMonitorRequest(options, finalCall = false, deadline = Date.now() + options.timeout) {
         const { makeHttpMonitorRequest } = await import("@/server/monitor-http");
         return makeHttpMonitorRequest(this, options, finalCall, deadline);
-    }
-
-    /**
-     * Stop monitor
-     * @returns {Promise<void>}
-     */
-    async stop() {
-        this.clearHeartbeatTimer();
-        this.isStop = true;
-        this.isAsleep = false;
-        this.heartbeatGeneration = (this.heartbeatGeneration || 0) + 1;
-        this.activeHeartbeatAbortController?.abort(new Error("Monitor stopped"));
-
-        if (this.activeHeartbeat) {
-            await this.activeHeartbeat;
-        }
     }
 
     /**

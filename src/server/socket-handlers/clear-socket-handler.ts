@@ -4,6 +4,8 @@ import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { log } from "@/server/logger";
 import { clearWithStoppedMonitors } from "@/server/monitor-clear";
 import { readMonitorID } from "@/server/monitor-id";
+import type { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
+import type { LoadedMonitor } from "@/server/services/monitor-runner";
 import { checkLogin } from "@/server/socket-auth";
 
 type ClearUserID = number | null;
@@ -21,18 +23,8 @@ type ClearSocket = {
     on(event: "clearStatistics", listener: (callback: ClearCallback) => Promise<void>): unknown;
 };
 
-type ClearableMonitor = {
-    id: number;
-    user_id: ClearUserID;
-    active: number;
-    stop: () => Promise<void>;
-};
-
 /** The clearing stops monitors outside their turns, so a pause during it is undone by the restart (#112). */
-type ClearableMonitors = {
-    loaded: () => Promise<ReadonlyArray<ClearableMonitor>>;
-    start: (userID: ClearUserID, monitorID: number) => Promise<void>;
-};
+type ClearableMonitors = Pick<MonitorLifecycleClient, "loaded" | "start" | "stopNow">;
 
 /**
  * Returns the `message` of a thrown value. `null` and `undefined` are rethrown, so no acknowledgement is sent for them.
@@ -94,8 +86,9 @@ export function clearSocketHandler(
             );
             await clearWithStoppedMonitors(
                 ownedMonitors,
+                (monitor: LoadedMonitor) => monitors.stopNow(monitor),
                 () => heartbeatData.clearMonitor(userID, monitorID),
-                (runningMonitor: ClearableMonitor) => monitors.start(userID, runningMonitor.id)
+                (monitor: LoadedMonitor) => monitors.start(userID, monitor.id)
             );
 
             await sendHeartbeatList(heartbeatData, io, { userID }, monitorID, true, true);
@@ -122,8 +115,9 @@ export function clearSocketHandler(
             const ownedMonitors = (await monitors.loaded()).filter((monitor) => monitor.user_id === userID);
             await clearWithStoppedMonitors(
                 ownedMonitors,
+                (monitor: LoadedMonitor) => monitors.stopNow(monitor),
                 () => heartbeatData.clearAll(userID),
-                (monitor: ClearableMonitor) => monitors.start(userID, monitor.id)
+                (monitor: LoadedMonitor) => monitors.start(userID, monitor.id)
             );
 
             callback({

@@ -77,21 +77,25 @@ export interface Heartbeat {
 
 /** The checks of a monitor from one start to its stop. */
 export interface CheckRun {
-    /** A group above it is paused, so it waits without checking. */
-    isAsleep: boolean;
     previousBeat: Heartbeat | null;
     retries: number;
     /** Nothing is stored or announced any more. */
     isStopped(): boolean;
+    /** A group above it is paused, so it waits without checking. */
+    fallAsleep(): void;
+    /** Whether it was asleep until now. */
+    wakeUp(): boolean;
 }
 
 interface MonitorType {
     readonly allowCustomStatus: boolean;
+    /** The signal aborts when the monitor is stopped. */
     check(
         monitor: CheckedMonitor,
         model: Heartbeat,
         server: CheckServer,
-        heartbeatData: CheckHeartbeats
+        heartbeatData: CheckHeartbeats,
+        signal: AbortSignal
     ): Promise<void>;
 }
 
@@ -276,7 +280,7 @@ async function checkKafkaProducer(monitor: CheckedMonitor, model: Heartbeat) {
 }
 
 /** Asks the target. Throws if it is down. */
-async function checkTarget(monitor: CheckedMonitor, model: Heartbeat, context: CheckContext) {
+async function checkTarget(monitor: CheckedMonitor, model: Heartbeat, signal: AbortSignal, context: CheckContext) {
     const { heartbeatData, server } = context;
     if (monitor.type === "http" || monitor.type === "keyword" || monitor.type === "json-query") {
         const { checkHttpMonitor } = await import("@/server/monitor-http");
@@ -304,7 +308,7 @@ async function checkTarget(monitor: CheckedMonitor, model: Heartbeat, context: C
         if (!monitorType) {
             throw new CheckError("Unknown Monitor Type");
         }
-        await monitorType.check(monitor, model, server, heartbeatData);
+        await monitorType.check(monitor, model, server, heartbeatData, signal);
 
         if (!monitorType.allowCustomStatus && model.status !== UP) {
             throw new CheckError(
@@ -470,7 +474,7 @@ export async function checkMonitor(
             return false;
         }
         if (!run.isStopped()) {
-            run.isAsleep = true;
+            run.fallAsleep();
         }
         return true;
     };
@@ -484,12 +488,9 @@ export async function checkMonitor(
     if (run.isStopped()) {
         return null;
     }
-    if (run.isAsleep) {
-        run.isAsleep = false;
-        if (monitor.type === "push") {
-            // Nobody could push during the pause, so the next push gets a full interval.
-            return asleepDelay;
-        }
+    if (run.wakeUp() && monitor.type === "push") {
+        // Nobody could push during the pause, so the next push gets a full interval.
+        return asleepDelay;
     }
 
     let interval = monitor.interval;
@@ -522,7 +523,7 @@ export async function checkMonitor(
             run.retries = 0;
             return delay;
         } else {
-            await checkTarget(monitor, model, context);
+            await checkTarget(monitor, model, signal, context);
         }
 
         if (monitor.isUpsideDown()) {
