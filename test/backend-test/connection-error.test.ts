@@ -221,7 +221,7 @@ test.each(databases)("an address that the driver misreads is not repeated %#", a
 
 test.each([
     [new MysqlMonitorType(), "mysql://localhost:1?a@127.0.0.1:1/x", 'has an "@" after a "?"'],
-    [new MongodbMonitorType(), "mongodb://localhost:x=y", "mongodb://user:password@host:port/database"],
+    [new MongodbMonitorType(), "mongodb://localhost:x=y", "mongodb://host:port/database, with user:password@"],
     [new OracleDbMonitorType(), "localhost/x#y", "host:port/service, without a user name and password (NJS-515)"],
 ])("an address that cannot be read is explained %#", async (type, databaseConnectionString, text) => {
     const settings = { ...defaults, databaseConnectionString };

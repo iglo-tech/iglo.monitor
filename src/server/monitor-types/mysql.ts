@@ -66,7 +66,7 @@ function assertAddressOptions(connectionString: string) {
     if (misplaced.length > 0) {
         throw new CheckError(
             `The connection string sets ${misplaced.join(", ")} after the "?". ` +
-                "Login details, host, port and database belong in the address itself: mysql://user:password@host:port/database"
+                "Login details, host, port and database belong in the address itself: mysql://host:port/database, with user:password@ before the host"
         );
     }
 }

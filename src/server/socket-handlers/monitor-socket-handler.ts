@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { isHttpUrl } from "@/server/http-client";
+import { isHttpUrl, parseHttpUrl } from "@/server/http-client";
 import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import jwt from "@/server/jwt";
 import { log } from "@/server/logger";
@@ -38,19 +38,20 @@ type MonitorAck = (result: Record<string, unknown>) => void;
 
 const HTTP_URL_MONITOR_TYPES = new Set(["http", "keyword", "json-query"]);
 
-function hasHttpUrl(value: unknown): boolean {
+/** The monitor needs the scheme of a RabbitMQ node to build its address. */
+function isNodeUrl(value: unknown): boolean {
     const url = typeof value === "string" ? URL.parse(value) : null;
     return url !== null && isHttpUrl(url);
 }
 
 function validateMonitorUrl(monitor: { type: string; url?: unknown; rabbitmqNodes?: unknown }): void {
-    if (HTTP_URL_MONITOR_TYPES.has(monitor.type) && !hasHttpUrl(monitor.url)) {
+    if (HTTP_URL_MONITOR_TYPES.has(monitor.type) && !(typeof monitor.url === "string" && parseHttpUrl(monitor.url))) {
         throw new Error("Monitor URL must use HTTP or HTTPS");
     }
     if (
         monitor.type === "rabbitmq" &&
         Array.isArray(monitor.rabbitmqNodes) &&
-        !monitor.rabbitmqNodes.every(hasHttpUrl)
+        !monitor.rabbitmqNodes.every(isNodeUrl)
     ) {
         throw new Error("RabbitMQ node URLs must use HTTP or HTTPS");
     }

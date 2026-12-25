@@ -43,6 +43,13 @@ async function start(config?: Parameters<typeof makeRealtime>[1]) {
 
 type Realtime = Awaited<ReturnType<typeof start>>;
 
+/** An event as text of this length. */
+function messageOf(length: number) {
+    const message = { type: "event", event: "ask", args: [""] };
+    message.args = ["x".repeat(length - JSON.stringify(message).length)];
+    return JSON.stringify(message);
+}
+
 /** The server side of a connection, without a network. */
 function connection() {
     const sent: Array<unknown> = [];
@@ -175,6 +182,31 @@ describe("a message", () => {
         expect(sent).toEqual([{ type: "error", message: "Invalid WebSocket message envelope" }]);
         expect(calls).toEqual([]);
         expect(realtime.logs).toEqual([]);
+    });
+
+    test("has a limit for its length before the login", async () => {
+        const realtime = await start();
+        const lengths: Array<number> = [];
+        realtime.adapter.initialize = (socket) => {
+            socket.on("ask", (value: string) => {
+                lengths.push(value.length);
+            });
+        };
+        const { ws, sent, socket, receive } = await connect(realtime);
+        const limit = 256 * 1024;
+        await realtime.receive(ws, messageOf(limit));
+        expect(lengths.splice(0)).toHaveLength(1);
+        for (const message of [messageOf(limit + 1), Buffer.from(messageOf(limit + 1))]) {
+            await realtime.receive(ws, message);
+            expect(sent.splice(0)).toEqual([{ type: "error", message: "Invalid WebSocket message envelope" }]);
+        }
+        expect(lengths).toEqual([]);
+
+        await receive({ type: "event", event: "ask", args: ["short"] });
+        socket.userID = 1;
+        await realtime.receive(ws, messageOf(limit + 1));
+        expect(lengths).toHaveLength(2);
+        expect(sent).toEqual([]);
     });
 
     test("whose listener fails gets a fixed text, and the log says why", async () => {

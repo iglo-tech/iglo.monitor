@@ -316,7 +316,7 @@ describe("MysqlMonitorType with a fake server", () => {
         const message = await failure(`mysql://${login}@${address}/shop?${query}`);
         expect(message).toBe(
             `Error: Database connection/query failed: The connection string sets ${names} after the "?". ` +
-                "Login details, host, port and database belong in the address itself: mysql://user:password@host:port/database"
+                "Login details, host, port and database belong in the address itself: mysql://host:port/database, with user:password@ before the host"
         );
         expect(message).not.toContain("s3cret");
         expect(received).toEqual([]);

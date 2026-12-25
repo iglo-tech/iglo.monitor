@@ -22,6 +22,9 @@ const maintenanceEvents = new Set(["clearEvents", "clearHeartbeats", "clearStati
 /** What a client gets if an event fails without a reply. The server log says why. */
 const LISTENER_FAILED = "The server could not process the request. See the server log for details.";
 
+/** A client sends more than this only after its login. */
+const MAX_LENGTH_BEFORE_LOGIN = 256 * 1024;
+
 const Message = Schema.fromJsonString(Schema.Unknown);
 const MessageID = Schema.Union([Schema.String, Schema.Finite]);
 const ClientEvent = Schema.Struct({
@@ -120,6 +123,10 @@ export class Realtime extends Context.Service<
                     function* (ws: Connection, message: string | Buffer) {
                         const { socket } = ws.data;
                         if (!socket) {
+                            return;
+                        }
+                        if (socket.userID === null && message.length > MAX_LENGTH_BEFORE_LOGIN) {
+                            socket.send({ type: "error", message: "Invalid WebSocket message envelope" });
                             return;
                         }
                         const decoded = decodeMessage(String(message));
