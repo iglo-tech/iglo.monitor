@@ -1426,4 +1426,6 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     ["OneBot", { status: "async", retcode: 1, data: null }],
     ["whapi", { sent: false }],
     ["Bitrix24", { result: false }],
+    // JSON with the content type of a text.
+    ["VKTeams", '{"ok":false,"description":"no such chat"}'],
 ];
