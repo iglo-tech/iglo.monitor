@@ -240,7 +240,7 @@ export function monitorSocketHandler(
                 const edit = yield* decodeMonitorEdit(sent);
                 // Not for a refused field above. Its name comes from the client and does not belong in the log.
                 yield* Effect.tapError(editMonitor(userID, monitorID, edit), (error) =>
-                    Effect.logError(error.cause ?? error)
+                    Effect.logError(error._tag === "RequestRefused" ? (error.cause ?? error) : error)
                 );
                 return { msg: "Saved.", msgi18n: true, monitorID };
             },
