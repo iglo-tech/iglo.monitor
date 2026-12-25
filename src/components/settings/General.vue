@@ -138,16 +138,16 @@
 
             <!-- Chrome Executable -->
             <div class="mb-4">
-                <label class="form-label" for="primaryBaseURL">
+                <label class="form-label" for="chromeExecutable">
                     {{ $t("chromeExecutable") }}
                 </label>
 
                 <div class="input-group mb-3">
                     <input
-                        id="primaryBaseURL"
+                        id="chromeExecutable"
                         v-model="settings.chromeExecutable"
                         class="form-control"
-                        name="primaryBaseURL"
+                        name="chromeExecutable"
                         :placeholder="$t('chromeExecutableAutoDetect')"
                     />
                     <button class="btn btn-outline-primary" type="button" @click="testChrome">

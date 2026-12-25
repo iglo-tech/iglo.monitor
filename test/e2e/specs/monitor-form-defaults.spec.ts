@@ -111,7 +111,7 @@ test.describe("Add form defaults", () => {
         await mechanism.click();
         await page.getByRole("option", { name: "plain", exact: true }).click();
         await page.locator("#kafkaProducerSaslUsername").fill("kafka-user");
-        await page.locator("#kafkaProducerSaslPassword input").fill("kafka-password");
+        await page.locator("#kafkaProducerSaslPassword").fill("kafka-password");
         await expect(tags(page, "kafkaProducerBrokers")).toHaveText([broker]);
 
         await addInApp(page, "kafka-producer");
@@ -122,24 +122,24 @@ test.describe("Add form defaults", () => {
         await mechanism.click();
         await page.getByRole("option", { name: "plain", exact: true }).click();
         await expect(page.locator("#kafkaProducerSaslUsername")).toHaveValue("");
-        await expect(page.locator("#kafkaProducerSaslPassword input")).toHaveValue("");
+        await expect(page.locator("#kafkaProducerSaslPassword")).toHaveValue("");
     });
 
     test("does not carry RabbitMQ values over, and Edit and Clone keep the saved ones", async ({ page }) => {
         await addInApp(page, "rabbitmq");
         await addTag(page, "rabbitmqNodes", node);
         await page.locator("#rabbitmqUsername").fill("rabbit-user");
-        await page.locator("#rabbitmqPassword input").fill("rabbit-password");
+        await page.locator("#rabbitmqPassword").fill("rabbit-password");
         await expect(tags(page, "rabbitmqNodes")).toHaveText([node]);
 
         await addInApp(page, "rabbitmq");
         await expect(tags(page, "rabbitmqNodes")).toHaveCount(0);
         await expect(page.locator("#rabbitmqUsername")).toHaveValue("");
-        await expect(page.locator("#rabbitmqPassword input")).toHaveValue("");
+        await expect(page.locator("#rabbitmqPassword")).toHaveValue("");
 
         await addTag(page, "rabbitmqNodes", node);
         await page.locator("#rabbitmqUsername").fill("rabbit-user");
-        await page.locator("#rabbitmqPassword input").fill("rabbit-password");
+        await page.locator("#rabbitmqPassword").fill("rabbit-password");
         await page.getByTestId("save-button").click();
         await page.waitForURL("**/dashboard/*");
 

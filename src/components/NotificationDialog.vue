@@ -4,7 +4,7 @@
             <div class="modal-dialog">
                 <div class="modal-content">
                     <div class="modal-header">
-                        <h5 id="exampleModalLabel" class="modal-title">
+                        <h5 class="modal-title">
                             {{ $t("Setup Notification") }}
                         </h5>
                         <button type="button" class="btn-close" :aria-label="$t('Close')" @click="hide" />

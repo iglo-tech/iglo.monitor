@@ -11,7 +11,7 @@
             </select>
         </div>
         <div class="my-4">
-            <label for="timezone" class="form-label">{{ $t("Theme") }}</label>
+            <label class="form-label">{{ $t("Theme") }}</label>
             <div>
                 <div class="btn-group" role="group" :aria-label="$t('Basic checkbox toggle button group')">
                     <input
