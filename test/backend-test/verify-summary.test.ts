@@ -6,14 +6,14 @@ import path from "node:path";
 const projectRoot = path.resolve(import.meta.dirname, "../..");
 
 /** Runs the gate with a script in place of Bun. The gate gets its output read by `reader`. */
-function runGate(bunStub: string, reader = "cat") {
+function runGate(bunStub: string, reader = "cat", shards = 1) {
     const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "verify-summary-")));
     onTestFinished(() => fs.rmSync(repo, { recursive: true, force: true }));
     const inherited = Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"));
     const env = {
         ...Object.fromEntries(inherited),
         BUN_BIN: path.join(repo, "bun"),
-        IGLO_E2E_SHARDS: "1",
+        IGLO_E2E_SHARDS: String(shards),
         REAL_BUN: process.execPath,
     };
     for (const file of ["scripts/verify", ".githooks/lib.sh"]) {
@@ -42,6 +42,48 @@ fi
     expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" });
     const trace = path.join(repo, "private/e2e-shard-1/playwright-test-results/flaky/trace.zip");
     expect(stdout).toContain(`\nverify: trace of a failed attempt: ${trace}\n`);
+}, 30_000);
+
+/** Takes the place of Playwright, with seven tests. A shard runs those of its list, or all but those. */
+const splitStub = `
+all=$(for i in 1 2 3 4 5 6 7; do echo "  [specs] › a.spec.ts:$i:5 › Form › test $i"; done)
+case "$*" in
+    "x playwright "*" --list "*) echo "Listing tests:"; echo "$all"; echo "Total: 7 tests in 1 file"; exit "\${LIST_EXIT:-0}" ;;
+    "x playwright "*" --test-list "*) option=-xF ;;
+    "x playwright "*" --test-list-invert "*) option=-vxF ;;
+    *) exit 0 ;;
+esac
+while [ "$1" != --test-list ] && [ "$1" != --test-list-invert ]; do shift; done
+echo "$all" | sed "s/^ *//" | grep "$option" -f "$2" | sed "s/^/    /"
+`;
+
+test.each([
+    [1, [["1", "2", "3", "4", "5", "6", "7"]]],
+    [
+        3,
+        [
+            ["1", "4", "7"],
+            ["2", "5"],
+            ["3", "6"],
+        ],
+    ],
+])(
+    "each browser test runs once, in one of %i shards",
+    (shards, expected) => {
+        const { exitCode, stdout } = runGate(splitStub, "cat", shards);
+        expect(exitCode).toBe(0);
+        const parts = stdout.split("verify: e2e shard ").slice(1);
+        expect(parts).toHaveLength(shards);
+        expect(parts.map((part) => [...part.matchAll(/› test (\d)/g)].map(([, name]) => name))).toEqual(expected);
+    },
+    30_000
+);
+
+test("the gate fails if Playwright cannot list the browser tests", () => {
+    const { exitCode, stdout, stderr } = runGate(`LIST_EXIT=1\n${splitStub}`, "cat", 3);
+    expect(exitCode).toBe(1);
+    expect(stdout).toContain("Listing tests:");
+    expect(stderr).toContain("verify: FAILED: e2e");
 }, 30_000);
 
 test("a failed gate prints its whole output and names the failed tests at the end", () => {

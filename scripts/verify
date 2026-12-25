@@ -211,17 +211,33 @@ lint_and_typecheck() {
 # --retries=2 and --forbid-only are what config/playwright.config.ts applies when
 # CI is set; passing them here keeps local runs identical to CI. A test that only
 # passes on retry is reported as flaky in the shard summary.
+# With --shard, a file goes as a whole to the shard of its first test, and the slow files are next to each other.
+# Here each shard gets every nth test instead. The last one runs all that the others do not, so no test can be lost.
 e2e_tests() {
     shards=${IGLO_E2E_SHARDS:-3}
+    list="$scratch/e2e-list"
+    if ! "$bun" x playwright test --config ./config/playwright.config.ts \
+        --list --project specs --no-deps --forbid-only > "$list.log" 2>&1; then
+        cat "$list.log"
+        return 1
+    fi
+    sed -n 's/^ *\[specs\] /[specs] /p' "$list.log" > "$list"
     pids=""
     i=1
     while [ "$i" -le "$shards" ]; do
+        if [ "$i" -lt "$shards" ]; then
+            tests=--test-list
+            awk -v n="$shards" -v i="$i" 'NR % n == i' "$list" > "$list-$i"
+        else
+            tests=--test-list-invert
+            awk -v n="$shards" 'NR % n != 0' "$list" > "$list-$i"
+        fi
         (
             IGLO_E2E_PORT=$((30100 + i)) \
                 IGLO_E2E_DATA_DIR="$scratch/e2e-data-$i" \
                 IGLO_E2E_OUTPUT_DIR="$root/private/e2e-shard-$i" \
                 "$bun" x playwright test --config ./config/playwright.config.ts \
-                --shard="$i/$shards" --retries=2 --forbid-only --reporter=line \
+                "$tests" "$list-$i" --retries=2 --forbid-only --reporter=line \
                 > "$scratch/e2e-shard-$i.log" 2>&1
         ) &
         pids="$pids $!"
