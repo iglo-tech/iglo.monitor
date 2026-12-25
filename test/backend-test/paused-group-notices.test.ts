@@ -534,21 +534,24 @@ test("a stop does not wait for a certificate notice that gets no answer", async 
 });
 
 /** A check is stopped while its notice waits for `answer`. `next` sees the certificate as the check after it does. */
-async function replaceDuringNotice(answer: Promise<void>) {
+async function replaceDuringNotice(answer: Promise<void>, fingerprint256 = "AA") {
     const stop = new AbortController();
     const logged: Array<string> = [];
     const certificates = makeCertificates(
         handlers.store,
         async (_settings, text) => {
             sent.push(text);
-            stop.abort();
-            await answer;
+            // Only the first one is slow.
+            if (sent.length === 1) {
+                stop.abort();
+                await answer;
+            }
         },
         [],
         (_module, level) => logged.push(level)
     );
     const observing = tracked(certificates);
-    await observeUntil(observing, stop.signal).observe(seenChild, { certInfo: certificate() });
+    await observeUntil(observing, stop.signal).observe(seenChild, { certInfo: certificate({ fingerprint256 }) });
     return {
         certificates,
         logged,
@@ -581,6 +584,7 @@ test("a notice that was under way at a stop and then fails is sent by a later ch
     expect(await records()).toEqual([]);
     await next();
     expect(sent).toHaveLength(2);
+    expect(await records()).toEqual([7]);
     await certificates.dispose();
 });
 
@@ -594,20 +598,36 @@ test("a notice that the end of the server cuts off is no error and stays due", a
     await certificates.dispose();
 });
 
+test("an accepted notice of a stopped check is not recorded if its certificate has no fingerprint", async () => {
+    const answer = Promise.withResolvers<void>();
+    const { certificates, ended, records } = await replaceDuringNotice(answer.promise, "");
+    answer.resolve();
+    await ended();
+    expect(await records()).toEqual([]);
+    await certificates.dispose();
+});
+
 test("a notice that is already recorded is recorded without an error", async () => {
     const both = Promise.withResolvers<void>();
+    const logged: Array<string> = [];
     // Two servers on one database, so that neither knows what the other sends.
     const observers = [0, 1].map(() =>
-        makeCertificates(handlers.store, async (_settings, text) => {
-            sent.push(text);
-            if (sent.length === 2) {
-                both.resolve();
-            }
-            await both.promise;
-        })
+        makeCertificates(
+            handlers.store,
+            async (_settings, text) => {
+                sent.push(text);
+                if (sent.length === 2) {
+                    both.resolve();
+                }
+                await both.promise;
+            },
+            [],
+            (_module, level) => logged.push(level)
+        )
     );
     await Promise.all(observers.map(({ observe }) => observe(seenChild, { certInfo: certificate() })));
     expect(sent).toHaveLength(2);
     expect(await handlers.store.getCol("SELECT days FROM notification_sent_history")).toEqual([7]);
+    expect(logged).not.toContain("ERROR");
     await Promise.all(observers.map(({ dispose }) => dispose()));
 });

@@ -141,8 +141,9 @@ export class MonitorCertificates extends Context.Service<
                             })
                         );
                         // The record is for all notifications of the monitor. A notice that one of them has not got
-                        // because of the stop stays due: sent twice is better than never.
-                        if (taken.includes(true) && !isSkipped) {
+                        // because of the stop stays due, and so does one of a stopped check whose certificate cannot be
+                        // told from a later one: sent twice is better than never.
+                        if (taken.includes(true) && !isSkipped && (fingerprint || !isStopped())) {
                             yield* certificates.recordNotice(monitorID, limit, fingerprint || undefined);
                         }
                     }).pipe(Effect.ensuring(Effect.sync(() => underWay.delete(notice))));
