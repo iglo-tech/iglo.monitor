@@ -1,4 +1,5 @@
-import { readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import ts from "typescript";
 
@@ -163,8 +164,15 @@ function checkCoverage(report: string) {
 }
 
 const [mode, ...options] = process.argv.slice(2);
-if (mode !== "backend" && mode !== "parallel" && mode !== "serial" && mode !== "docker" && mode !== "coverage") {
-    throw new Error("Expected test group: backend, parallel, serial, docker or coverage");
+if (
+    mode !== "backend" &&
+    mode !== "parallel" &&
+    mode !== "contracts" &&
+    mode !== "serial" &&
+    mode !== "docker" &&
+    mode !== "coverage"
+) {
+    throw new Error("Expected test group: backend, parallel, contracts, serial, docker or coverage");
 }
 
 const files = [...discover()].sort();
@@ -188,26 +196,69 @@ if (problems.length > 0) {
 /** For a test without a limit of its own. Bun's 5 s are too short for one that starts processes on a busy machine. */
 const timeLimit = "--timeout=20000";
 
-function run(selected: "parallel" | "serial" | "docker", extraOptions: string[] = []) {
-    const paths = files.filter((file) => group(file) === selected);
+const shownLines = 200;
+
+/** Shows how the output of each server ended that a failed test file started. */
+function showServerLogs(directory: string, report: string) {
+    if (!existsSync(report)) {
+        console.error("The test run ended without a report, so the output of its servers is not shown.");
+        return;
+    }
+    const suites = readFileSync(report, "utf8").matchAll(/<testsuite [^>]*\bfile="([^"]+)"[^>]*\bfailures="[1-9]/g);
+    const failed = new Set([...suites].map(([, file]) => file.replaceAll("/", "%")));
+    for (const log of readdirSync(directory).sort()) {
+        const [file] = log.split("@");
+        if (failed.has(file)) {
+            const lines = readFileSync(path.join(directory, log), "utf8").trimEnd().split("\n");
+            const shown = lines.slice(-shownLines);
+            console.error(`\n--- Server of ${file.replaceAll("%", "/")}, ${shown.length} of ${lines.length} lines:`);
+            console.error(shown.join("\n"));
+        }
+    }
+}
+
+function run(selected: "parallel" | "contracts" | "serial" | "docker", extraOptions: string[] = []) {
+    const paths = files.filter((file) =>
+        selected === "contracts" ? file.startsWith("test/integration-test/contracts/") : group(file) === selected
+    );
     if (paths.length === 0) {
         throw new Error(`No test files found for group: ${selected}`);
     }
     const flags = {
         parallel: ["--parallel", timeLimit],
+        contracts: ["--parallel", timeLimit],
         serial: [timeLimit],
         docker: ["--parallel=1"],
     }[selected];
+    const logs = mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-server-logs-"));
+    const report = path.join(logs, "report.xml");
+    const reporter = ["--reporter=junit", `--reporter-outfile=${report}`];
     const result = Bun.spawnSync(
-        [process.execPath, "test", ...flags, ...options, ...extraOptions, ...paths.map((file) => `./${file}`)],
+        [
+            process.execPath,
+            "test",
+            ...flags,
+            ...reporter,
+            ...options,
+            ...extraOptions,
+            ...paths.map((file) => `./${file}`),
+        ],
         {
             cwd: root,
-            env: selected === "docker" ? process.env : { ...process.env, CI: "true" },
+            env: {
+                ...process.env,
+                CI: selected === "docker" ? process.env.CI : "true",
+                IGLO_TEST_SERVER_LOGS: logs,
+            },
             stdin: "inherit",
             stdout: "inherit",
             stderr: "inherit",
         }
     );
+    if (result.exitCode !== 0) {
+        showServerLogs(logs, report);
+    }
+    rmSync(logs, { recursive: true });
     if (result.exitCode !== 0) {
         process.exit(result.exitCode ?? 1);
     }

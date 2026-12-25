@@ -42,6 +42,13 @@ interface LaunchOptions extends ProcessOptions {
     args?: Array<string>;
 }
 
+/** Where to keep the output of a new server, if scripts/test/run-backend.ts asks for it to show it after a failure. */
+function newLogFile() {
+    const directory = process.env.IGLO_TEST_SERVER_LOGS;
+    const testFile = path.relative(projectRoot, Bun.main).replaceAll(path.sep, "%");
+    return directory ? path.join(directory, `${testFile}@${process.hrtime.bigint()}`) : null;
+}
+
 function launchProcess(command: Array<string>, { env, hideLog = "", cwd = projectRoot, onOutput }: ProcessOptions) {
     // Both streams go into one pipe. Two pipes would be read in any order, and the tests compare the order of lines.
     const child = Bun.spawn(["/bin/sh", "-c", 'exec "$@" 2>&1', "sh", ...command], {
@@ -52,8 +59,12 @@ function launchProcess(command: Array<string>, { env, hideLog = "", cwd = projec
         stderr: "ignore",
     });
     const output = { text: "" };
+    const logFile = newLogFile();
     const add = (lines: string) => {
         output.text += lines;
+        if (logFile) {
+            fs.appendFileSync(logFile, lines);
+        }
         onOutput?.(lines);
         if (process.env.IGLO_TEST_SERVER_OUTPUT) {
             process.stderr.write(lines);
