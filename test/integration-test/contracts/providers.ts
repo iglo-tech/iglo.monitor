@@ -1398,6 +1398,7 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     ["serwersms", { error: { code: 1001, type: "Login", message: "no such user" } }],
     ["serwersms", { success: false }],
     ["smsc", { error: "no credit", error_code: 3 }],
+    ["smsc", { error: "cannot be delivered", error_code: 8, id: 2 }],
     ["smsir", { status: 10, message: "no such key" }],
     ["threema", () => new Response("", { status: 402 })],
     ["telegram", { ok: false, description: "no such chat" }],

@@ -42,7 +42,8 @@ export default defineProvider(
             headers: { "Content-Type": "application/json", Accept: "text/json" },
         });
         const answer = Option.getOrUndefined(readAnswer(data));
-        if (answer?.id === undefined) {
+        // Some refusals have the ID of a message too.
+        if (answer?.id === undefined || answer.error_code !== undefined) {
             return yield* failDelivery(
                 `Something gone wrong. Api returned code ${String(answer?.error_code)}: ${String(answer?.error)}`
             );
