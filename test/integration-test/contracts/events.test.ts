@@ -32,7 +32,7 @@ describe("the coverage list", () => {
     test("has every event that the server registers", () => {
         const registered = eventNames(
             [...sources("src/server/socket-handlers/*.ts"), "src/server/server.ts"],
-            /(?:\bsocket\.on\(|\bon(?:Request|Notice)\(\s*runtime,\s*socket,\s*\{ event:)\s*(prefix \+ )?"([^"]+)"/g
+            /(?:\bsocket\.on\(|\bon(?:Request|Notice)\(\s*runtime,\s*socket,\s*\{\s*event:)\s*(prefix \+ )?"([^"]+)"/g
         );
         expect(registered.filter((event) => event !== "disconnect")).toEqual(listed);
     });
