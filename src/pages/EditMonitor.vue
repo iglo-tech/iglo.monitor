@@ -2497,7 +2497,8 @@ message HealthCheckResponse {
 
             // Change to http (override websocket-upgrade defaults)
             // Because user may see wss:// and default to http code 1000, which is strange for http monitor.
-            if (["http", "keyword", "real-browser"].includes(newType)) {
+            // Globalping needs it too, but shows its URL field only once the HTTP subtype is chosen.
+            if (["http", "keyword", "json-query", "real-browser", "globalping"].includes(newType)) {
                 if (!this.monitor.url || this.monitor.url === defaultValueList["websocket-upgrade"].url) {
                     this.monitor.url = defaultValueList.http.url;
                 }

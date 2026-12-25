@@ -177,6 +177,35 @@ test.describe("Add form defaults", () => {
         await expect(statusCodes(page)).toHaveText(["1000"]);
     });
 
+    for (const [name, monitorType] of [
+        ["HTTP", "http"],
+        ["keyword", "keyword"],
+        ["JSON query", "json-query"],
+        ["real browser", "real-browser"],
+        ["Globalping HTTP", "globalping"],
+    ]) {
+        test(`swaps only an untouched WebSocket URL when the type changes to ${name}`, async ({ page }) => {
+            const type = page.getByTestId("monitor-type-select");
+            const url = page.getByTestId("url-input");
+            const change = async () => {
+                await type.selectOption(monitorType);
+                if (monitorType === "globalping") {
+                    await page.locator("#subtype").selectOption("http");
+                }
+            };
+
+            await addInApp(page, "websocket-upgrade");
+            await expect(url).toHaveValue("wss://");
+            await change();
+            await expect(url).toHaveValue("https://");
+
+            await type.selectOption("websocket-upgrade");
+            await url.fill("wss://chat.example.test/");
+            await change();
+            await expect(url).toHaveValue("wss://chat.example.test/");
+        });
+    }
+
     test("keeps status codes that the user chose", async ({ page }) => {
         const type = page.getByTestId("monitor-type-select");
 
