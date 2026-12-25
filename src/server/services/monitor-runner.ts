@@ -50,7 +50,6 @@ export interface StartOptions {
 
 interface PromiseMonitors {
     load(monitorID: number): Promise<MonitorModel>;
-    loadActive(): Promise<ReadonlyArray<MonitorModel>>;
     /** Whether no group above it is paused. */
     areGroupsActive(monitorID: number): Promise<boolean>;
     /** Checks once. Returns the milliseconds until the next check, or null if the signal aborted meanwhile. */
@@ -78,7 +77,6 @@ export class MonitorRunner extends Context.Service<
     MonitorRunner,
     {
         load(monitorID: number): Effect.Effect<LoadedMonitor, MonitorRunError>;
-        readonly loadActive: Effect.Effect<ReadonlyArray<LoadedMonitor>, MonitorRunError>;
         /** Does not wait for the first check. */
         start(monitor: LoadedMonitor, options: StartOptions): Effect.Effect<void>;
         /** Ends the wait for the next check. A check that runs goes on to its end, and this waits for it. */
@@ -92,7 +90,11 @@ export class MonitorRunner extends Context.Service<
             Effect.gen(function* () {
                 const errorLog = yield* ErrorLog;
                 const scope = yield* Effect.scope;
-                const runs = new Map<LoadedMonitor, { controller: AbortController; fiber: Fiber.Fiber<void> }>();
+                /** By ID, so that a monitor never has two loops, also after it was loaded again. */
+                const runs = new Map<
+                    number,
+                    { monitor: LoadedMonitor; controller: AbortController; fiber: Fiber.Fiber<void> }
+                >();
 
                 const report = Effect.fnUntraced(function* ({ cause }: MonitorRunError) {
                     yield* Effect.sync(() => writeAlways("monitor", "error", cause));
@@ -161,16 +163,18 @@ export class MonitorRunner extends Context.Service<
                     Effect.suspend(() => {
                         monitor.isStop = true;
                         monitor.isAsleep = false;
-                        const run = runs.get(monitor);
+                        const run = runs.get(monitor.id);
                         if (!run) {
                             return Effect.void;
                         }
+                        run.monitor.isStop = true;
+                        run.monitor.isAsleep = false;
                         run.controller.abort(new Error("Monitor stopped"));
                         return Effect.andThen(
                             Fiber.interrupt(run.fiber),
                             Effect.sync(() => {
-                                if (runs.get(monitor) === run) {
-                                    runs.delete(monitor);
+                                if (runs.get(monitor.id) === run) {
+                                    runs.delete(monitor.id);
                                 }
                             })
                         );
@@ -182,10 +186,6 @@ export class MonitorRunner extends Context.Service<
                             attempt(() => monitors.load(monitorID)),
                             (model) => new LoadedMonitor(model)
                         ),
-                    loadActive: Effect.map(
-                        attempt(() => monitors.loadActive()),
-                        (models) => models.map((model) => new LoadedMonitor(model))
-                    ),
                     start: Effect.fnUntraced(function* (monitor, options) {
                         yield* stop(monitor);
                         monitor.model.normalizeRuntimeConfig();
@@ -196,7 +196,7 @@ export class MonitorRunner extends Context.Service<
                             startImmediately: true,
                             uninterruptible: true,
                         });
-                        runs.set(monitor, { controller, fiber });
+                        runs.set(monitor.id, { monitor, controller, fiber });
                     }),
                     stop,
                 });

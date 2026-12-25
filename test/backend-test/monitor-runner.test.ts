@@ -45,7 +45,6 @@ const run = <A, E>(use: (runner: MonitorRunner["Service"]) => Effect.Effect<A, E
                 runnerLayer(
                     {
                         load: async () => model(),
-                        loadActive: async () => [model()],
                         areGroupsActive: () => areGroupsActive(),
                         check: (_model, state, signal) => {
                             checks.push({ run: state, signal });
@@ -359,10 +358,24 @@ test("the end of the application waits for a running check", async () => {
 test("a loaded monitor takes its ID, account and state from the store", () =>
     run((runner) =>
         Effect.gen(function* () {
-            const [active] = yield* runner.loadActive;
-            for (const monitor of [active, yield* runner.load(1)]) {
-                expect(monitor).toMatchObject({ id: 1, user_id: 1, active: 1, isAsleep: false });
-                expect(monitor.isStop).toBeUndefined();
-            }
+            const monitor = yield* runner.load(1);
+            expect(monitor).toMatchObject({ id: 1, user_id: 1, active: 1, isAsleep: false });
+            expect(monitor.isStop).toBeUndefined();
+        })
+    ));
+
+test("a monitor that was loaded again replaces its own loop, and stops with either object", () =>
+    run((runner) =>
+        Effect.gen(function* () {
+            const [first, second] = [new LoadedMonitor(model()), new LoadedMonitor(model())];
+            yield* runner.start(first, options);
+            yield* runner.start(second, options);
+            expect([first.isStop, second.isStop, checks.length]).toEqual([true, false, 2]);
+            yield* advance(interval * 1000);
+            expect(checks).toHaveLength(3);
+            yield* runner.stop(first);
+            expect(second.isStop).toBe(true);
+            yield* advance(interval * 1000);
+            expect(checks).toHaveLength(3);
         })
     ));

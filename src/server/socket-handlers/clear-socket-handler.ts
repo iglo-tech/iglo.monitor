@@ -19,7 +19,10 @@ export function clearSocketHandler(
     io: BunRealtimeAdapter,
     monitors: ClearableMonitors
 ): void {
-    /** The monitors go on afterwards, also if the clearing fails. Its failure counts before that of a restart. */
+    /**
+     * The monitors go on afterwards, also if the clearing fails. Its failure counts before that of a restart. An
+     * interruption waits for the end, because nobody else starts them again.
+     */
     const clearSuspended = Effect.fnUntraced(function* (
         userID: number,
         isAffected: (monitor: LoadedMonitor) => boolean,
@@ -32,7 +35,7 @@ export function clearSocketHandler(
         const resumed = yield* Effect.exit(legacyRequest(resume));
         yield* cleared;
         yield* resumed;
-    });
+    }, Effect.uninterruptible);
 
     onRequest(
         runtime,
