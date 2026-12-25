@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { ContractServer } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkOnce, DOWN, PATIENT, refusedPort, StandIn, UP } from "./monitor-checks";
+import { checkOnce, DOWN, PATIENT, refusedPort, StandIn, UP, within } from "./monitor-checks";
 import { stubCertificate } from "./outbound-stub";
 
 setDefaultTimeout(60_000);
@@ -103,6 +103,22 @@ test("STARTTLS: an answer to EHLO that arrives line by line", async () => {
     const result = await check(target.port, { ...byName, smtpSecurity: "starttls" });
     expect(result.status).toBe(DOWN);
     expect(result.msg).toBe("Unexpected response: 454 TLS not available\r\n");
+});
+
+test("STARTTLS: a port that answers EHLO with something that is not SMTP, without end", async () => {
+    for (const piece of ["x".repeat(600), "not SMTP\n"]) {
+        using target = new StandIn({
+            open: (socket) => void socket.write("220 mail.test ESMTP\r\n"),
+            data: (socket) => {
+                const timer = setInterval(() => socket.write(piece) < 0 && clearInterval(timer), 10);
+            },
+        });
+        const result = await within(8, () => check(target.port, { ...byName, smtpSecurity: "starttls" }));
+        expect(result.status).toBe(DOWN);
+        expect(result.msg).toStartWith(`Unexpected response: ${piece.slice(0, 8)}`);
+        expect(result.msg.length).toBeLessThan(1100);
+        expect(await target.allClosed()).toBe(true);
+    }
 });
 
 test("an expected TLS alert: a server that answers without TLS, and one that says nothing", async () => {

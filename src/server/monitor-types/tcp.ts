@@ -14,6 +14,37 @@ import { checkCertificate } from "@/server/tls-cert";
 import tls from "tls";
 import net from "net";
 
+/** Far more than the 512 characters that SMTP allows a line of a reply. */
+const REPLY_LENGTH = 1000;
+
+/**
+ * Reads the answer to `EHLO`, whose lines can arrive one by one. It keeps only the start of it, so that a port that
+ * sends without end cannot fill the memory. Returns nothing until the answer has ended.
+ */
+function ehloReader() {
+    let partial = "";
+    let start = "";
+    let offersStartTls = false;
+    return (data: string) => {
+        const lines = (partial + data).split("\n");
+        partial = lines.pop() ?? "";
+        for (const line of lines.map((text) => text.replace(/\r$/, ""))) {
+            // The rest of a long greeting.
+            if (!line.startsWith("220")) {
+                start = `${start}${line}\r\n`.slice(0, REPLY_LENGTH);
+                offersStartTls ||= /^250[ -]STARTTLS\s*$/i.test(line);
+                // The last line has no dash after the code. A line without a code is not SMTP.
+                if (!/^\d{3}-/.test(line)) {
+                    return { offersStartTls: offersStartTls && /^250( |$)/.test(line), start };
+                }
+            }
+        }
+        if (partial.length > REPLY_LENGTH) {
+            return { offersStartTls: false, start: partial.slice(0, REPLY_LENGTH) };
+        }
+    };
+}
+
 /** The name that TLS asks the server for. An address is not one. */
 const serverName = (hostname: string) => (net.isIP(hostname) ? undefined : hostname);
 
@@ -160,8 +191,7 @@ class TCPMonitorType extends MonitorType {
         return new Promise((resolve, reject) => {
             let dialogTimeout;
             let bannerTimeout;
-            /** The answer to EHLO so far. It has several lines, which can arrive one by one. */
-            let ehloAnswer: string | null = null;
+            let readEhlo: ReturnType<typeof ehloReader> | undefined;
             const timeout = (monitor.timeout ?? TIMEOUT) * 1000;
             const socket_ = net.connect(monitor.port, monitor.hostname);
 
@@ -203,18 +233,15 @@ class TCPMonitorType extends MonitorType {
                 const response_ = response.toLowerCase();
                 log.debug(this.name, `[${monitor.name}] Pre-TLS response: ${response.length} characters`);
                 clearTimeout(bannerTimeout);
-                if (ehloAnswer !== null) {
-                    ehloAnswer += response;
-                    // Its last line has a space after the code. More lines of a long greeting do not end it.
-                    if (!/^(?!220)\d{3}( .*)?\r?\n/m.test(ehloAnswer)) {
-                        return;
-                    }
-                    const answer = ehloAnswer;
-                    ehloAnswer = null;
-                    if (/^250[ -]STARTTLS\s*$/im.test(answer)) {
-                        socket_.write("STARTTLS\r\n");
-                    } else {
-                        doReject(`Unexpected response: ${answer}`);
+                if (readEhlo) {
+                    const answer = readEhlo(response);
+                    if (answer) {
+                        readEhlo = undefined;
+                        if (answer.offersStartTls) {
+                            socket_.write("STARTTLS\r\n");
+                        } else {
+                            doReject(`Unexpected response: ${answer.start}`);
+                        }
                     }
                     return;
                 }
@@ -229,7 +256,7 @@ class TCPMonitorType extends MonitorType {
                         doResolve();
                         break;
                     case response.startsWith("220") || response.includes("ESMTP"):
-                        ehloAnswer = "";
+                        readEhlo = ehloReader();
                         socket_.write(`EHLO ${monitor.hostname}\r\n`);
                         break;
                     case response_.includes("<proceed"):
