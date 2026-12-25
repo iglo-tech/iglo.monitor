@@ -289,10 +289,13 @@ export function monitorSocketHandler(
     onRequest(
         runtime,
         socket,
-        { event: "getMonitorBeats", args: Schema.Tuple([SentID, SentNumber]), invalid: "Invalid period." },
+        { event: "getMonitorBeats", args: Schema.Tuple([SentID, Schema.NullOr(SentNumber)]) },
         Effect.fnUntraced(
             function* (userID, [monitorID, period]) {
                 yield* Effect.logInfo(`Get Monitor Beats: ${monitorID} User ID: ${userID}`);
+                if (period === null) {
+                    return yield* new RequestRefused({ message: "Invalid period." });
+                }
                 return { data: yield* legacyRequest(() => heartbeatData.recentForOwner(userID, monitorID, period)) };
             },
             Effect.annotateLogs(logModule("monitor"))

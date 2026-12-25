@@ -1,6 +1,9 @@
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import type { ManagedRuntime } from "effect/ManagedRuntime";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { describeFailure } from "@/server/listener-failure";
 import { errorMessage } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
 
@@ -50,7 +53,7 @@ interface SessionRequest<Args extends Arguments, R> extends SessionEvent<Args> {
     readonly isLastOptional?: boolean;
     /** The reply to a refused event, for an event whose clients expect more or less than the message. */
     readonly refusal?: (refusal: Refusal) => Reply;
-    /** What the clients hear only after the reply, if the event was carried out. */
+    /** What the clients hear only after the reply, if the event was carried out. A failure is only logged. */
     readonly afterReply?: (userID: number, args: Args["Type"]) => Effect.Effect<unknown, Refusal, R>;
 }
 
@@ -86,6 +89,15 @@ interface Reply {
 
 const messageOnly = ({ message }: Refusal): Reply & { readonly msg: string } => ({ ok: false, msg: message });
 
+/** The client already has its reply, so a failure must not reach the transport, which would send a second one. */
+const logLateFailure = (event: string) => (cause: Cause.Cause<Refusal>) => {
+    const thrown = Option.match(Cause.findErrorOption(cause), {
+        onNone: () => Cause.squash(cause),
+        onSome: (refusal) => refusal.cause ?? refusal,
+    });
+    return Effect.logError(`${event} was carried out, but not everything after its reply: ${describeFailure(thrown)}`);
+};
+
 const isReplyFunction = (value: unknown): value is (reply: Reply) => void => typeof value === "function";
 
 /**
@@ -114,7 +126,7 @@ export function onRequest<Args extends Arguments, A extends object, R>(
             handleEvent(socket, definition, sent.slice(0, count), (userID, decoded) =>
                 Effect.map(handle(userID, decoded), (result) => ({
                     answer: { ok: true, ...result },
-                    after: afterReply?.(userID, decoded) ?? Effect.void,
+                    after: Effect.catchCause(afterReply?.(userID, decoded) ?? Effect.void, logLateFailure(event)),
                 }))
             ).pipe(
                 Effect.catch((error) => Effect.succeed({ answer: refusal(error), after: Effect.void })),

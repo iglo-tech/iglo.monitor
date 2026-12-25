@@ -103,6 +103,18 @@ describe("an event with a reply", () => {
         expect(steps).toEqual(["work"]);
     });
 
+    test("logs what fails after the reply, without the text of the error", async () => {
+        const { runtime, socket, logs, request } = start();
+        const failure = legacyRequest(() => Promise.reject(new TypeError("private")));
+        onRequest(runtime, socket, { ...ask, afterReply: () => failure }, () => Effect.succeed({}));
+        expect(await request("value")).toEqual([[{ ok: true }]]);
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toContain(
+            "ask was carried out, but not everything after its reply: TypeError, its text is hidden."
+        );
+        expect(logs[0]).not.toContain("private");
+    });
+
     test("does nothing for a client that is not logged in", async () => {
         const { runtime, socket, request } = start(null);
         let runs = 0;
