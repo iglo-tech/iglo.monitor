@@ -97,13 +97,14 @@ step() {
 # Names the failed tests of a log, which are hard to find in it, or else repeats its end.
 repeat_failures() {
     # Playwright lists its tests by result: "2 failed", "1 flaky" and so on, each with its tests below.
-    found=$(awk '
+    # A log can contain any bytes, such as a NUL.
+    found=$(tr -d '\000' < "$2" 2>/dev/null | LC_ALL=C awk '
         /^\(fail\) / { sub(/^\(fail\) /, ""); sub(/ \[[0-9.]+ms\]$/, ""); print; next }
         /^ +[0-9]+ [a-z ]+/ { failed = / failed$/; next }
         /^ +\[(specs|run-once setup)\] / { if (failed) { sub(/^ +/, ""); sub(/( |─)+$/, ""); print }; next }
         { failed = 0 }
-    ' "$2" 2>/dev/null | sort -u) || true
-    [ -n "$found" ] || found=$(tail -n 20 "$2" 2>/dev/null) || true
+    ' | sort -u) || true
+    [ -n "$found" ] || found=$(tail -n 20 "$2" 2>/dev/null | tr -d '\000') || true
     printf '%s\n' "${found:-There is no output}" | while IFS= read -r line; do
         printf 'verify: %s: %s\n' "$1" "$line"
     done
@@ -164,7 +165,7 @@ wait_jobs() {
         echo "verify: ---- $name: $result in ${seconds:-?}s ----"
         if [ "$result" = ok ]; then
             # Passing runs only show their summary lines.
-            grep -E '^ *[0-9]+ (pass|fail|skip|passed|failed|flaky|skipped)|^Ran |^Coverage |^verify:|^ +\[(specs|run-once setup)\] ' "$scratch/job-$name.log" || true
+            grep -aE '^ *[0-9]+ (pass|fail|skip|passed|failed|flaky|skipped)|^Ran |^Coverage |^verify:|^ +\[(specs|run-once setup)\] ' "$scratch/job-$name.log" || true
         else
             cat "$scratch/job-$name.log" || echo "verify: the output of $name is missing"
             failed="$failed $name"
@@ -226,7 +227,7 @@ e2e_tests() {
         echo "verify: e2e shard $i/$shards"
         if [ "$status" = 0 ]; then
             # The summary, including the names of tests that passed only on retry.
-            grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run)|^ +\[(specs|run-once setup)\] ' "$scratch/e2e-shard-$i.log" || true
+            grep -aE '^ +[0-9]+ (passed|failed|flaky|skipped|did not run)|^ +\[(specs|run-once setup)\] ' "$scratch/e2e-shard-$i.log" || true
             # The first failure of a flaky test, with its error and its page. wait_jobs keeps the "verify:" lines.
             find "$root/private/e2e-shard-$i" -name trace.zip 2> /dev/null | sed 's/^/verify: trace of a failed attempt: /'
         else

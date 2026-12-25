@@ -144,3 +144,17 @@ fi
     expect(exitCode).toBe(1);
     expect(lastLines(stdout)).toEqual(["verify: e2e: [specs] › a.spec.ts:1:1 › fails"]);
 }, 30_000);
+
+test("bytes that are not text hide neither the failed tests nor the summary of a job that passes", () => {
+    const { exitCode, stdout } = runGate(`
+if [ "$1 $2" = "scripts/test/run-backend.ts coverage" ]; then
+    printf 'a \\000 and \\377\\n(fail) after it \\377 [1.00ms]\\n'
+    exit 1
+elif [ "$1 $2" = "test ./scripts/build/release.test.ts" ]; then
+    printf 'a \\000 and \\377\\n 3 pass\\n'
+fi
+`);
+    expect(exitCode).toBe(1);
+    expect(stdout).toMatch(/release: ok in \d+s ----\n 3 pass\n/);
+    expect(lastLines(stdout)).toEqual([expect.stringMatching(/^verify: backend: after it /)]);
+}, 30_000);
