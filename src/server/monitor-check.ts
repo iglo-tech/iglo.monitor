@@ -273,26 +273,6 @@ async function checkDocker(monitor: CheckedMonitor, model: CheckedBeat, { server
     }
 }
 
-async function checkRadius(monitor: CheckedMonitor, model: CheckedBeat) {
-    const startTime = dayjs().valueOf();
-    const { radius } = await import("@/server/radius");
-    const resp = await radius(
-        monitor.hostname,
-        monitor.radiusUsername,
-        monitor.radiusPassword,
-        monitor.radiusCalledStationId,
-        monitor.radiusCallingStationId,
-        monitor.radiusSecret,
-        // Monitors that were created before the update have no port.
-        monitor.port ?? 1812,
-        monitor.timeout * 1000 * 0.5
-    );
-
-    model.msg = resp.code;
-    model.status = UP;
-    model.ping = dayjs().valueOf() - startTime;
-}
-
 async function checkKafkaProducer(monitor: CheckedMonitor, model: CheckedBeat) {
     const startTime = dayjs().valueOf();
     const { kafkaProducerAsync } = await import("@/server/kafka");
@@ -361,7 +341,10 @@ async function checkTarget(target: Target, model: CheckedBeat, signal: AbortSign
     } else if (monitor.type === "docker") {
         await checkDocker(monitor, model, context);
     } else if (monitor.type === "radius") {
-        await checkRadius(monitor, model);
+        const { radiusCheck } = await import("@/server/monitor-types/radius");
+        // A stop during the load must not start the check.
+        signal.throwIfAborted();
+        await runType({ run: prepareCheck(radiusCheck) }, target, model, signal, context);
     } else if (monitor.type in server.monitorTypeList) {
         const startTime = dayjs().valueOf();
         const monitorType = await unlessStopped(server.getMonitorType(monitor.type), signal);
