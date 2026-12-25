@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
-import DomainExpiry from "@/server/model/domain_expiry";
+import DomainExpiry from "@/server/domain-expiry";
 import { log } from "@/server/logger";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";

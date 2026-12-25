@@ -23,7 +23,8 @@ import { Settings } from "@/server/settings";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { listenWithBunServe } from "@/server/bun-http-server";
 import { ListenerTls } from "@/server/listener-tls";
-import { initJWTSecret } from "@/server/server-auth-helpers";
+import { AccountRepository } from "@/server/repositories/accounts";
+import { SessionRepository } from "@/server/repositories/sessions";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { endAppriseAtStop } from "@/server/apprise-program";
 import { BackgroundJobs, scheduleBackgroundJobs } from "@/server/jobs";
@@ -184,7 +185,6 @@ async function startServer() {
 
         const { afterLogin } = authSocketHandler(
             socket,
-            store,
             appRuntime,
             server,
             io,
@@ -212,7 +212,6 @@ async function startServer() {
         );
         settingsSocketHandler(
             socket,
-            store,
             appRuntime,
             server,
             io,
@@ -222,11 +221,11 @@ async function startServer() {
         );
         clearSocketHandler(socket, heartbeatData, io, monitors);
 
-        cloudflared.socketHandler(socket, store);
+        cloudflared.socketHandler(socket, appRuntime);
         databaseSocketHandler(socket, appRuntime);
         proxySocketHandler(socket, appRuntime, io, server, monitors);
         dockerSocketHandler(socket, appRuntime, io, dataPaths.dockerTlsDir);
-        maintenanceSocketHandler(socket, store, server);
+        maintenanceSocketHandler(socket, appRuntime, server);
         apiKeySocketHandler(socket, appRuntime, io);
         remoteBrowserSocketHandler(socket, appRuntime, io, server);
         generalSocketHandler(socket, server, settings, versionChecker);
@@ -243,7 +242,9 @@ async function startServer() {
         let user;
         do {
             changes = server.automaticLoginChanges;
-            user = (await settings.get("disableAuth")) ? await store.findOne("user") : null;
+            user = (await settings.get("disableAuth"))
+                ? await appRuntime.runPromise(AccountRepository.use(({ first }) => first))
+                : null;
         } while (changes !== server.automaticLoginChanges);
         // Nothing may wait between that check and `afterLogin`, which makes the socket part of the account.
         if (user) {
@@ -304,23 +305,22 @@ async function startBackgroundWork(stopping: AbortSignal) {
  * @returns {Promise<void>}
  */
 async function initDatabase() {
-    let jwtSecretModel = await store.findOne("setting", " `key` = ? ", ["jwtSecret"]);
+    const stored = await appRuntime.runPromise(SessionRepository.use(({ secret }) => secret));
 
-    if (!jwtSecretModel) {
+    if (!stored) {
         log.info("server", "JWT secret is not found, generate one.");
-        jwtSecretModel = await initJWTSecret(store);
+        server.jwtSecret = await appRuntime.runPromise(SessionRepository.use(({ resetSecret }) => resetSecret));
         log.info("server", "Stored JWT secret into database");
     } else {
         log.debug("server", "Load JWT secret from database.");
+        server.jwtSecret = stored.value;
     }
 
     // If there is no record in user table, it is a new iglo.monitor instance, need to setup
-    if ((await store.count("user")) === 0) {
+    if (await appRuntime.runPromise(AccountRepository.use(({ none }) => none))) {
         log.info("server", "No user, need setup");
         authState.needSetup = true;
     }
-
-    server.jwtSecret = jwtSecretModel.value;
 }
 
 /** The steps of the shutdown. The database is closed afterwards, with the other services. */

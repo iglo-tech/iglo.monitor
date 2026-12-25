@@ -1211,6 +1211,48 @@ describe("heartbeat data plane", () => {
         expect(socketStatuses).toEqual([DOWN]);
     });
 
+    test("a silent push monitor under maintenance is not reported as down", async () => {
+        const { data, server: runtimeServer, store } = await createRuntime("push-scheduler-maintenance");
+        await store.exec("UPDATE monitor SET type = 'push', interval = 60, maxretries = 0 WHERE id = 1");
+        await data.write(
+            heartbeat(store, {
+                important: 0,
+                time: store.isoDateTimeMillis(dayjs.utc().subtract(5, "minute")),
+            })
+        );
+
+        const notifications = [];
+        const socketStatuses = [];
+        Monitor.sendNotification = async (_isFirstBeat, _monitor, model) => {
+            notifications.push(model.status);
+            return { attempted: true, sent: true };
+        };
+        const io = {
+            rooms: new Map(),
+            to: () => ({
+                emit: (event, payload) => {
+                    if (event === "heartbeat") {
+                        socketStatuses.push(payload.status);
+                    }
+                },
+            }),
+        };
+        runtimeServer.sendMaintenanceListByUserID = async () => {};
+        Monitor.isUnderMaintenance = async () => true;
+        const monitor = await store.load("monitor", 1);
+        let scheduled;
+        monitor.scheduleHeartbeat = (callback, delay) => {
+            scheduled = { callback, delay };
+        };
+        await monitor.start(io, data, runtimeServer);
+        scheduled.callback();
+        await monitor.activeHeartbeat;
+
+        expect((await data.list(1)).map((model) => model.status)).toEqual([UP, MAINTENANCE]);
+        expect(notifications).toEqual([]);
+        expect(socketStatuses).toEqual([MAINTENANCE]);
+    });
+
     test("pins an active calculator across LRU churn and queued writes", async () => {
         const { store } = await createRuntime("uptime-pin");
         await store.exec(

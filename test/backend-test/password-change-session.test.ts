@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import User from "@/server/model/user";
 import passwordHash from "@/server/password-hash";
 import {
     accounts,
+    afterSessionStart,
     createSocketHandlers,
     duringPasswordCheck,
     interruptions,
@@ -72,19 +72,12 @@ describe.each(endings)("after %s", (_name, interrupt) => {
                 return hash;
             });
         },
-        "while the new session is stored": () => {
-            const { createSession } = User;
-            return spyOn(User, "createSession").mockImplementationOnce(async (...args) => {
-                const session = await createSession(...args);
-                await interrupt(client);
-                return session;
-            });
-        },
+        "while the new session is stored": () => afterSessionStart(handlers, () => interrupt(client)),
     };
 
     test.each(Object.entries(steps))("%s, the client gets no new login", async (_step, spyOnStep) => {
         const before = await storedPassword();
-        const step = spyOnStep();
+        const step = await spyOnStep();
         try {
             const reply = await client.request("changePassword", change);
             expect(reply).toEqual({ ok: true, msg: "successAuthChangePassword", msgi18n: true });
