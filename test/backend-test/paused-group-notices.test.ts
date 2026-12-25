@@ -144,6 +144,20 @@ test("a push monitor gets a full interval for its next push when its group runs 
     expect(sent).toHaveLength(1);
 });
 
+test("a monitor that is stopped while its check begins does not ask its target", async () => {
+    let isStopped = false;
+    const asking = spyOn(handlers.server, "getMonitorType");
+    const reading = spyOn(Monitor, "isUnderMaintenance").mockImplementation(async () => {
+        isStopped = true;
+        return false;
+    });
+    restore.push(asking, reading);
+    await check({ isStopped: () => isStopped });
+    expect(reading).toHaveBeenCalledTimes(1);
+    expect(asking).not.toHaveBeenCalled();
+    expect(await beats()).toEqual([]);
+});
+
 test("a monitor that is stopped while its result is stored sends no alert", async () => {
     // The first transaction of a check stores its result.
     const saving = spyOn(handlers.store, "transact");

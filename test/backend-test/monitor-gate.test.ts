@@ -96,7 +96,7 @@ async function startUntilGate(id: number) {
 }
 
 /** Sends the event of the first user, whose monitors stop and start in the runner. */
-async function clearStatistics() {
+async function clearStatistics(startAgain = startUntilGate) {
     const events = new Map<string, (...args: Array<unknown>) => Promise<void>>();
     const socket = { userID: 1, on: events.set.bind(events) };
     const runtime = ManagedRuntime.make(Layer.empty);
@@ -105,7 +105,7 @@ async function clearStatistics() {
             const selected = monitors.filter(isSelected);
             await Promise.all(selected.map((monitor) => runner.stop(monitor)));
             return async () => {
-                await Promise.all(selected.map(({ id }) => startUntilGate(id)));
+                await Promise.all(selected.map(({ id }) => startAgain(id)));
             };
         },
     });
@@ -160,6 +160,18 @@ test.each([
         expect(stopped.map(({ isStop }) => isStop)).toEqual([true, true]);
         await Bun.sleep(20);
         expect(await heartbeats()).toEqual([1, 2, 3]);
+    },
+    TIME_LIMIT
+);
+
+test(
+    "a clear succeeds although a monitor does not start again",
+    async () => {
+        await addMonitor(1, 1);
+        await startUntilGate(1);
+        await untilStored([1]);
+        expect(await clearStatistics(() => Promise.reject(new Error("database is locked")))).toEqual({ ok: true });
+        expect(await heartbeats()).toEqual([]);
     },
     TIME_LIMIT
 );

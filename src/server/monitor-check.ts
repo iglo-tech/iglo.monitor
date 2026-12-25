@@ -435,6 +435,10 @@ async function runCheck(
             run.retries = 0;
             return delay;
         } else {
+            // A monitor that is deleted or paused while the check begins asks its target nothing more.
+            if (run.isStopped()) {
+                return null;
+            }
             await checkTarget(monitor, model, signal, context);
         }
 
