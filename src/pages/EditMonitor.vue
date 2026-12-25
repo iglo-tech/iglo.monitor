@@ -30,26 +30,29 @@
                             <div class="col-md-6">
                                 <h2 class="mb-2">{{ $t("General") }}</h2>
 
-                                <i18n-t
-                                    v-if="monitor.type === 'globalping'"
-                                    keypath="GlobalpingMonitorDescription"
-                                    tag="p"
-                                    class="form-text"
-                                >
-                                    <template #accountSettings>
-                                        <router-link to="/settings/general">
-                                            {{ $t("account settings") }}
-                                        </router-link>
-                                    </template>
-                                    <template #docs>
-                                        <a
-                                            href="https://github.com/jsdelivr/globalping?tab=readme-ov-file#uptime-monitoring-use-cases"
-                                            target="_blank"
-                                        >
-                                            {{ $t("documentation") }}
-                                        </a>
-                                    </template>
-                                </i18n-t>
+                                <!-- Always here, so that Vue does not move the type select, which would lose the focus -->
+                                <div>
+                                    <i18n-t
+                                        v-if="monitor.type === 'globalping'"
+                                        keypath="GlobalpingMonitorDescription"
+                                        tag="p"
+                                        class="form-text"
+                                    >
+                                        <template #accountSettings>
+                                            <router-link to="/settings/general">
+                                                {{ $t("account settings") }}
+                                            </router-link>
+                                        </template>
+                                        <template #docs>
+                                            <a
+                                                href="https://github.com/jsdelivr/globalping?tab=readme-ov-file#uptime-monitoring-use-cases"
+                                                target="_blank"
+                                            >
+                                                {{ $t("documentation") }}
+                                            </a>
+                                        </template>
+                                    </i18n-t>
+                                </div>
 
                                 <div class="my-3">
                                     <label for="type" class="form-label">{{ $t("Monitor Type") }}</label>
@@ -1724,6 +1727,7 @@
                                 />
 
                                 <EditMonitorGlobalpingHttpOptions
+                                    v-model:response-check="responseCheck"
                                     :monitor="monitor"
                                     :headers-placeholder="headersPlaceholder"
                                 />
@@ -1854,7 +1858,6 @@ import NotFoundState from "@/components/NotFoundState.vue";
 import { withoutDeletedNotifications, withoutHiddenFields } from "@/util/monitor-payload";
 import { MAX_INTERVAL_SECOND, MIN_INTERVAL_SECOND, TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD } from "@/constants";
 import { genSecret } from "@/util/random";
-import { formatDuration } from "@/util-frontend";
 import {
     describeSettings,
     emptySetting,
@@ -1956,7 +1959,6 @@ const monitorDefaults = {
     ipFamily: null,
     interval: 60,
     timeout: 48,
-    humanReadableInterval: formatDuration(60),
     retryInterval: 60,
     maxretries: 0,
     retryOnlyOnStatusCodeFailure: false,
@@ -2006,6 +2008,23 @@ const monitorDefaults = {
 };
 
 import { useMobile } from "@/composables/useMobile";
+
+/**
+ * If the monitor shows an HTTP URL, put the default one in the place of none or the untouched one of WebSocket Upgrade
+ * @param {{ type?: string, subtype?: string, url?: ?string }} monitor Monitor of the form
+ * @returns {void}
+ */
+function replaceWebsocketUrl(monitor) {
+    const showsHttpUrl =
+        ["http", "keyword", "json-query", "real-browser"].includes(monitor.type) ||
+        (monitor.type === "globalping" && monitor.subtype === "http");
+    if (!showsHttpUrl) {
+        return;
+    }
+    if (!monitor.url || monitor.url === defaultValueList["websocket-upgrade"].url) {
+        monitor.url = defaultValueList.http.url;
+    }
+}
 
 export default {
     setup() {
@@ -2069,6 +2088,8 @@ export default {
                 mongodb: "mongodb://username:password@host:port/database",
             },
             draftGroupName: null,
+            /** What a Globalping HTTP monitor looks for in the response, or undefined for every other monitor. */
+            responseCheck: /** @type {"keyword" | "json-query" | null | undefined} */ (undefined),
             // Names of settings that the server could not read, until the user replaces them.
             unreadableSettings: [],
             remoteBrowsersEnabled: false,
@@ -2434,8 +2455,6 @@ message HealthCheckResponse {
             if (this.monitor.retryInterval === oldValue) {
                 this.monitor.retryInterval = value;
             }
-            // Converting monitor.interval to human readable format.
-            this.monitor.humanReadableInterval = formatDuration(value);
         },
 
         "monitor.timeout"(value, oldValue) {
@@ -2498,9 +2517,7 @@ message HealthCheckResponse {
             // Change to http (override websocket-upgrade defaults)
             // Because user may see wss:// and default to http code 1000, which is strange for http monitor.
             if (["http", "keyword", "real-browser"].includes(newType)) {
-                if (!this.monitor.url || this.monitor.url === defaultValueList["websocket-upgrade"].url) {
-                    this.monitor.url = defaultValueList.http.url;
-                }
+                replaceWebsocketUrl(this.monitor);
             }
 
             if (this.monitor.type === "push") {
@@ -2590,16 +2607,16 @@ message HealthCheckResponse {
 
             if (newSubtype === "http") {
                 if (this.monitor.keyword) {
-                    this.monitor.responsecheck = "keyword";
+                    this.responseCheck = "keyword";
                 } else if (this.monitor.expectedValue) {
-                    this.monitor.responsecheck = "json-query";
+                    this.responseCheck = "json-query";
                 } else {
-                    this.monitor.responsecheck = null;
+                    this.responseCheck = null;
                 }
             }
         },
 
-        "monitor.responsecheck"(newSubtype) {
+        responseCheck(newSubtype) {
             // No choice sets undefined: a saved monitor without a response check has replaced the form.
             if (newSubtype === undefined) {
                 return;
@@ -2689,6 +2706,8 @@ message HealthCheckResponse {
             this.monitor.timeout = defaultTimeouts[type] ?? monitorDefaults.timeout;
             this.monitor.conditions = [];
 
+            replaceWebsocketUrl(this.monitor);
+
             if (wasWebsocket !== isWebsocket) {
                 const before = defaultValueList[wasWebsocket ? "websocket-upgrade" : "http"].accepted_statuscodes;
                 const after = defaultValueList[isWebsocket ? "websocket-upgrade" : "http"].accepted_statuscodes;
@@ -2715,6 +2734,7 @@ message HealthCheckResponse {
                 monitor.port = "53";
             } else if (monitor.subtype === "http") {
                 monitor.protocol = null;
+                replaceWebsocketUrl(monitor);
             }
         },
 
@@ -2727,6 +2747,7 @@ message HealthCheckResponse {
             this.loadError = null;
             this.unreadableSettings = [];
             if (this.isAdd) {
+                this.responseCheck = undefined;
                 this.monitor = {
                     ...structuredClone(monitorDefaults),
                     ping_count: 3,
@@ -2764,21 +2785,17 @@ message HealthCheckResponse {
                         }
                         this.unreadableSettings = unreadableSettings;
                         this.monitor = monitor;
+                        this.responseCheck = undefined;
 
                         if (this.isClone) {
-                            /*
-                             * Cloning a monitor will include properties that can not be posted to backend
-                             * as they are not valid columns in the SQLite table.
-                             */
-                            this.monitor.id = undefined; // Remove id when cloning as we want a new id
+                            // These belong to the monitor that is cloned, not to the new one.
+                            this.monitor.id = undefined;
                             this.monitor.includeSensitiveData = undefined;
                             this.monitor.maintenance = undefined;
-                            // group monitor fields
                             this.monitor.childrenIDs = undefined;
                             this.monitor.forceInactive = undefined;
                             this.monitor.path = undefined;
                             this.monitor.pathName = undefined;
-                            this.monitor.screenshot = undefined;
 
                             this.monitor.name = this.$t("cloneOf", [this.monitor.name]);
                             this.$refs.tagsManager.newTags = this.monitor.tags.map((monitorTag) => {
@@ -2795,11 +2812,11 @@ message HealthCheckResponse {
 
                         if (this.monitor.type === "globalping" && this.monitor.subtype === "http") {
                             if (this.monitor.keyword) {
-                                this.monitor.responsecheck = "keyword";
+                                this.responseCheck = "keyword";
                             } else if (this.monitor.expectedValue) {
-                                this.monitor.responsecheck = "json-query";
+                                this.responseCheck = "json-query";
                             } else {
-                                this.monitor.responsecheck = null;
+                                this.responseCheck = null;
                             }
                         }
 

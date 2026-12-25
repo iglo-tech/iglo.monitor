@@ -10,12 +10,12 @@ import { defaultAppConfig } from "@/../test/app-config";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
-import type Monitor from "@/server/model/monitor";
-import { clearWithStoppedMonitors } from "@/server/monitor-clear";
+import { clearStopped } from "@/../test/backend-test/clear-stopped";
+import type { LoadedMonitor } from "@/server/services/monitor-runner";
 import { dataPathsIn } from "@/server/services/data-directory";
+import { makeRunner } from "@/../test/monitor-checks";
 import { makeSettings } from "@/../test/settings";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
-import type { SQLiteModel } from "@/server/sqlite-model";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 import { makeMaintenanceGate } from "../maintenance-gate";
@@ -32,7 +32,10 @@ let settings: ReturnType<typeof makeSettings>;
 let server: IgloMonitorServer;
 let data: HeartbeatDataPlane;
 let gate: DatabaseMaintenanceCoordinator;
-let monitors: Array<Monitor>;
+let runner: ReturnType<typeof makeRunner>;
+let monitors: Array<LoadedMonitor>;
+/** One for each started monitor whose first check has not asked yet to store its result. */
+let waiting: Array<() => void>;
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-gate-"));
@@ -48,30 +51,33 @@ beforeEach(async () => {
     data = new HeartbeatDataPlane(store);
     gate = makeMaintenanceGate();
     monitors = [];
+    waiting = [];
+    runner = makeRunner(store, {
+        io: server.io,
+        server,
+        heartbeatData: data,
+        runHeartbeatWrite: (signal, operation) => {
+            const result = gate.runUnlessAborted(signal, operation);
+            waiting.shift()?.();
+            return result;
+        },
+    });
 });
 
 afterEach(async () => {
-    await Promise.race([Promise.all(monitors.map((monitor) => monitor.stop())), Bun.sleep(500)]);
+    await Promise.race([runner.dispose(), Bun.sleep(500)]);
     await settings.dispose();
     await store.close();
     fs.rmSync(directory, { recursive: true, force: true });
 });
 
-const isMonitor = (model: SQLiteModel | null): model is Monitor => model !== null && "start" in model;
-
 /** Starts a monitor, and returns when its first check asks to store its result. */
 async function startUntilGate(id: number) {
-    const monitor = await store.load("monitor", id);
-    if (!isMonitor(monitor)) {
-        throw new Error(`Monitor ${id} is missing`);
-    }
+    const monitor = await runner.load(id);
     monitors.push(monitor);
     const { promise: reached, resolve } = Promise.withResolvers<void>();
-    await monitor.start(server.io, data, server, <T>(signal: AbortSignal, operation: () => Promise<T>) => {
-        const result = gate.runUnlessAborted(signal, operation);
-        resolve();
-        return result;
-    });
+    waiting.push(resolve);
+    await runner.start(monitor);
     await reached;
     return monitor;
 }
@@ -101,15 +107,18 @@ test.each([
         const closed = Promise.withResolvers<void>();
         const cleared = gate.maintain(async () => {
             await closed.promise;
-            await clearWithStoppedMonitors(
+            await clearStopped(
                 monitors.filter(({ user_id: userID }) => userID === 1),
+                (monitor) => runner.stop(monitor),
                 async () => {
                     if (failure) {
                         throw failure;
                     }
                     await data.clearAll(1);
                 },
-                ({ id }: { id: number }) => startUntilGate(id)
+                async ({ id }) => {
+                    await startUntilGate(Number(id));
+                }
             );
             // Nothing was stored while the gate was closed, neither by a stopped check nor by another one.
             expect(await heartbeats()).toEqual([]);
@@ -142,7 +151,7 @@ test(
         const release = Promise.withResolvers<void>();
         const paused = gate.run(async () => {
             await release.promise;
-            await monitors[0].stop();
+            await runner.stop(monitors[0]);
         });
         let cleaned = false;
         const cleanup = gate.maintain(() => {

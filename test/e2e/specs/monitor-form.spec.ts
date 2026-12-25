@@ -136,6 +136,39 @@ test.describe("Monitor Form", () => {
         expect(await timeout.evaluate((input) => input.checkValidity())).toBe(true);
     });
 
+    test("keeps the focus on the type select while the arrow keys go through the types", async ({ page }) => {
+        await page.goto("./add");
+        await login(page);
+        const select = page.getByTestId("monitor-type-select");
+        const types = await select.locator("option").evaluateAll((options) => options.map((option) => option.value));
+        await select.focus();
+
+        for (const [key, expected] of [
+            ["ArrowDown", types.slice(1)],
+            ["ArrowUp", types.slice(0, -1).reverse()],
+        ]) {
+            for (const type of expected) {
+                await page.keyboard.press(key);
+                await expect(select).toHaveValue(type);
+                await expect(select).toBeFocused();
+            }
+        }
+    });
+
+    test("describes the interval while the user types it", async ({ page }) => {
+        await page.goto("./add");
+        await login(page);
+        await selectMonitorType(page, "http");
+        const interval = page.locator("#interval");
+        const description = interval.locator("+ .form-text");
+        await interval.fill("90");
+        await expect(description).toHaveText(/^1 minute\W+30 seconds$/);
+        await interval.fill("1.5");
+        await expect(description).toHaveText("");
+        await interval.fill("60");
+        await expect(description).toHaveText("1 minute");
+    });
+
     test("successful condition", async ({ page }, testInfo) => {
         await page.goto("./add");
         await login(page);

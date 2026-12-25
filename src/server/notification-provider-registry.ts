@@ -26,12 +26,16 @@ type Send = (
 /** A provider that is not rewritten yet. */
 type LegacyProvider = new (
     settings: Settings,
-    interruption?: AbortSignal
+    interruption?: AbortSignal,
+    runtime?: Runtime
 ) => { readonly name: string; readonly send: Send };
 type Loader = () => Promise<{ readonly default: LegacyProvider | Provider }>;
 type LoadedProvider = { readonly name: string; readonly send: Send };
 /** The part of the runtime of the server that sends a message. */
-type Runtime = { runPromiseExit<A, E>(effect: Effect.Effect<A, E, Notifications>): Promise<Exit.Exit<A, E>> };
+type Runtime = {
+    runPromise<A, E>(effect: Effect.Effect<A, E>): Promise<A>;
+    runPromiseExit<A, E>(effect: Effect.Effect<A, E, Notifications>): Promise<Exit.Exit<A, E>>;
+};
 
 // IMPORTANT: every provider must use a static import() path.
 // Template-string dynamic imports cannot be resolved by bun build --compile,
@@ -172,7 +176,7 @@ class NotificationProviderRegistry {
     }
 
     #adapt(name: string, provider: LegacyProvider | Provider | undefined): LoadedProvider {
-        const loaded = typeof provider === "function" ? new provider(this.settings) : provider;
+        const loaded = typeof provider === "function" ? new provider(this.settings, undefined, this.runtime) : provider;
         const loadedName = loaded && ("type" in loaded ? loaded.type : loaded.name);
         if (loadedName !== name || typeof loaded?.send !== "function") {
             throw new Error(`Invalid notification provider factory for "${name}": expected name "${name}" and send()`);
@@ -193,7 +197,9 @@ class NotificationProviderRegistry {
                 this.#run((service) =>
                     service.deliver(
                         name,
-                        Effect.tryPromise((interruption) => new provider(this.settings, interruption).send(...message))
+                        Effect.tryPromise((interruption) =>
+                            new provider(this.settings, interruption, this.runtime).send(...message)
+                        )
                     )
                 ),
         };

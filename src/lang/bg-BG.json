@@ -828,7 +828,7 @@
     "Remote Browser not found!": "Отдалеченият браузър не е намерен!",
     "self-hosted container": "самостоятелно хостван контейнер",
     "useRemoteBrowser": "Използвай отдалечен браузър",
-    "deleteRemoteBrowserMessage": "Сигурни ли сте, че желаете да изтриете този отдалечен браузър за всички монитори?",
+    "deleteRemoteBrowserMessage": "Сигурни ли сте, че желаете да изтриете този отдалечен браузър?",
     "successKeyword": "Ключова дума за успех",
     "successKeywordExplanation": "MQTT ключова дума, която ще се счита за успех",
     "ntfyPriorityHelptextAllExceptDown": "Всички събития се изпращат с този приоритет, с изключение на {0}-събития, които имат приоритет {1}",

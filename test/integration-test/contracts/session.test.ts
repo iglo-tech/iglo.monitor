@@ -127,6 +127,7 @@ describe("login", () => {
                     primaryBaseURL: null,
                     serverTimezone: expect.any(String),
                     serverTimezoneOffset: expect.stringMatching(/^[+-]\d\d:\d\d$/),
+                    isServerTimezoneFromEnvironment: false,
                     version: expect.stringMatching(/^\d+\.\d+\.\d+/),
                     latestVersion: null,
                     isContainer: false,

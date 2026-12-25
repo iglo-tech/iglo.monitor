@@ -116,6 +116,12 @@ function monitor(timeout = 30) {
     return monitor;
 }
 
+/** As the loop of a monitor stops it: it tells the check, and waits for its end. */
+async function stopCheck(controller, check) {
+    controller.abort(new Error("Monitor stopped"));
+    await check;
+}
+
 /**
  * Moves the fake clock past the deadline of `monitor(0.1)` once the checks have reached the operation that hangs.
  * On the real clock, a busy machine passes the deadline before the browser has launched.
@@ -796,7 +802,7 @@ describe("real-browser monitor lifecycle", () => {
         }
     });
 
-    test("Monitor.stop() cancels a hung browser.newContext() and closes its browser", async () => {
+    test("a stop cancels a hung browser.newContext() and closes its browser", async () => {
         const newContext = deferred();
         const close = mock(async () => undefined);
         const context = {
@@ -812,14 +818,13 @@ describe("real-browser monitor lifecycle", () => {
         };
         useBrowser(browser);
         const instance = monitor();
-        instance.activeHeartbeatAbortController = new AbortController();
+        const controller = new AbortController();
         const check = runtimeType()
-            .check(instance, {}, { jwtSecret: "test" })
+            .check(instance, {}, { jwtSecret: "test" }, undefined, controller.signal)
             .catch((error) => error);
-        instance.activeHeartbeat = check.then(() => {});
         await waitForCondition(() => browser.newContext.mock.calls.length >= 1, "calls to browser.newContext");
 
-        const stopping = instance.stop();
+        const stopping = stopCheck(controller, check);
         const stoppedWithoutReleasingProvider = await settleWithin(stopping, 350);
         if (!stoppedWithoutReleasingProvider) {
             newContext.resolve(context);
@@ -831,7 +836,7 @@ describe("real-browser monitor lifecycle", () => {
         expect(close).toHaveBeenCalledTimes(1);
     });
 
-    test("Monitor.stop() bounds a hung context.close() and invalidates its browser", async () => {
+    test("a stop bounds a hung context.close() and invalidates its browser", async () => {
         const contextClosed = deferred();
         const close = mock(async () => undefined);
         const context = {
@@ -845,15 +850,14 @@ describe("real-browser monitor lifecycle", () => {
         };
         useBrowser(browser);
         const instance = monitor();
-        instance.activeHeartbeatAbortController = new AbortController();
+        const controller = new AbortController();
         const heartbeat = {};
         const check = runtimeType()
-            .check(instance, heartbeat, { jwtSecret: "test" })
+            .check(instance, heartbeat, { jwtSecret: "test" }, undefined, controller.signal)
             .catch((error) => error);
-        instance.activeHeartbeat = check.then(() => {});
         await waitForCondition(() => context.close.mock.calls.length >= 1, "calls to context.close");
 
-        const stopping = instance.stop();
+        const stopping = stopCheck(controller, check);
         const stoppedWithoutReleasingProvider = await settleWithin(stopping, 350);
         if (!stoppedWithoutReleasingProvider) {
             contextClosed.resolve();
@@ -866,39 +870,37 @@ describe("real-browser monitor lifecycle", () => {
         expect(heartbeat.status).toBeUndefined();
     });
 
-    test("Monitor.stop() actively aborts a real-browser check before its configured deadline", async () => {
+    test("a stop actively aborts a real-browser check before its configured deadline", async () => {
         const newContext = deferred();
         const browser = successfulBrowser({ newContext: mock(() => newContext.promise) });
         useBrowser(browser);
         const instance = monitor(5);
-        instance.activeHeartbeatAbortController = new AbortController();
+        const controller = new AbortController();
         const check = runtimeType()
-            .check(instance, {}, { jwtSecret: "test" })
+            .check(instance, {}, { jwtSecret: "test" }, undefined, controller.signal)
             .catch((error) => error);
-        instance.activeHeartbeat = check.then(() => {});
         await waitForCondition(() => browser.newContext.mock.calls.length >= 1, "calls to browser.newContext");
 
         const started = performance.now();
-        await instance.stop();
+        await stopCheck(controller, check);
 
         expect(performance.now() - started).toBeLessThan(300);
         expect(await check).toBeInstanceOf(Error);
         expect(browser.close).toHaveBeenCalledTimes(1);
     });
 
-    test("Monitor.stop() waits for a pending local launch to retire", async () => {
+    test("a stop waits for a pending local launch to retire", async () => {
         const launch = deferred();
         const lateBrowser = successfulBrowser();
         chromium.launch.mockReturnValue(launch.promise);
         const instance = monitor();
-        instance.activeHeartbeatAbortController = new AbortController();
+        const controller = new AbortController();
         const check = runtimeType()
-            .check(instance, {}, { jwtSecret: "test" })
+            .check(instance, {}, { jwtSecret: "test" }, undefined, controller.signal)
             .catch((error) => error);
-        instance.activeHeartbeat = check.then(() => {});
         await waitForCondition(() => chromium.launch.mock.calls.length >= 1, "calls to chromium.launch");
 
-        const stopping = instance.stop();
+        const stopping = stopCheck(controller, check);
         const stopReturnedBeforeRetirement = await settleWithin(stopping, 25);
         launch.resolve(lateBrowser);
         await stopping;
@@ -984,14 +986,13 @@ describe("real-browser monitor lifecycle", () => {
         browser._connection = { toImpl: () => ({ options: { browserProcess } }) };
         useBrowser(browser);
         const instance = monitor();
-        instance.activeHeartbeatAbortController = new AbortController();
+        const controller = new AbortController();
         const check = runtimeType()
-            .check(instance, {}, { jwtSecret: "test" })
+            .check(instance, {}, { jwtSecret: "test" }, undefined, controller.signal)
             .catch((error) => error);
-        instance.activeHeartbeat = check.then(() => {});
         await waitForCondition(() => browser.newContext.mock.calls.length >= 1, "calls to browser.newContext");
 
-        await instance.stop();
+        await stopCheck(controller, check);
 
         expect(await check).toBeInstanceOf(Error);
         expect(browser.close).toHaveBeenCalledTimes(1);
@@ -1011,14 +1012,13 @@ describe("real-browser monitor lifecycle", () => {
         };
         useBrowser(browser);
         const instance = monitor();
-        instance.activeHeartbeatAbortController = new AbortController();
+        const controller = new AbortController();
         const check = runtimeType()
-            .check(instance, {}, { jwtSecret: "test" })
+            .check(instance, {}, { jwtSecret: "test" }, undefined, controller.signal)
             .catch((error) => error);
-        instance.activeHeartbeat = check.then(() => {});
         await waitForCondition(() => browser.newContext.mock.calls.length >= 1, "calls to browser.newContext");
 
-        await instance.stop();
+        await stopCheck(controller, check);
 
         expect(await check).toBeInstanceOf(Error);
         if (process.platform === "win32") {
@@ -1159,18 +1159,17 @@ describe("real-browser monitor lifecycle", () => {
         });
         chromium.connect.mockResolvedValue(browser);
         const instance = monitor();
+        const controller = new AbortController();
         Object.assign(instance, {
-            activeHeartbeatAbortController: new AbortController(),
             remote_browser: 8,
             user_id: 11,
         });
         const check = runtimeType()
-            .check(instance, {}, { jwtSecret: "test" })
+            .check(instance, {}, { jwtSecret: "test" }, undefined, controller.signal)
             .catch((error) => error);
-        instance.activeHeartbeat = check.then(() => {});
         await waitForCondition(() => browser.newContext.mock.calls.length >= 1, "calls to browser.newContext");
         try {
-            await instance.stop();
+            await stopCheck(controller, check);
             expect(await check).toBeInstanceOf(Error);
             expect(remote).toHaveBeenCalledWith(store, 8, 11);
             expect(browser.close).toHaveBeenCalledTimes(1);
