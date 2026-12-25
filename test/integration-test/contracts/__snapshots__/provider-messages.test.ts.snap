@@ -642,6 +642,52 @@ exports[`the requests for a certificate and a domain that expire DingDing/users:
 ]
 `;
 
+exports[`the requests for a certificate and a domain that expire DingDing/no-users: certificate 1`] = `
+[
+  {
+    "body": {
+      "at": {
+        "atMobiles": [],
+        "isAtAll": false,
+      },
+      "msgtype": "text",
+      "text": {
+        "content": "[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+      },
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://dingding.test/send?access_token=token&timestamp=<milliseconds>&sign=<signature>",
+  },
+]
+`;
+
+exports[`the requests for a certificate and a domain that expire DingDing/no-users: domain 1`] = `
+[
+  {
+    "body": {
+      "at": {
+        "atMobiles": [],
+        "isAtAll": false,
+      },
+      "msgtype": "text",
+      "text": {
+        "content": "Domain name example.com will expire in 5 days",
+      },
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://dingding.test/send?access_token=token&timestamp=<milliseconds>&sign=<signature>",
+  },
+]
+`;
+
 exports[`the requests for a certificate and a domain that expire Elks: certificate 1`] = `
 [
   {
@@ -9448,6 +9494,50 @@ exports[`the requests for a certificate and a domain that expire telegram/plain-
 ]
 `;
 
+exports[`the requests for a certificate and a domain that expire telegram/template-off: certificate 1`] = `
+[
+  {
+    "body": {
+      "chat_id": "chat",
+      "disable_notification": false,
+      "link_preview_options": {
+        "is_disabled": true,
+      },
+      "protect_content": false,
+      "text": "[Certificate][https://localhost:<port>/] self-signed certificate contract-stub.test will expire in <days> days",
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://api.telegram.org/bottoken/sendMessage",
+  },
+]
+`;
+
+exports[`the requests for a certificate and a domain that expire telegram/template-off: domain 1`] = `
+[
+  {
+    "body": {
+      "chat_id": "chat",
+      "disable_notification": false,
+      "link_preview_options": {
+        "is_disabled": true,
+      },
+      "protect_content": false,
+      "text": "Domain name example.com will expire in 5 days",
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://api.telegram.org/bottoken/sendMessage",
+  },
+]
+`;
+
 exports[`the requests for a certificate and a domain that expire telnyx: certificate 1`] = `
 [
   {
@@ -15634,6 +15724,50 @@ exports[`the requests for a web monitor in a group with tags that goes down and 
 ]
 `;
 
+exports[`the requests for a web monitor in a group with tags that goes down and up telegram/template-off: down 1`] = `
+[
+  {
+    "body": {
+      "chat_id": "chat",
+      "disable_notification": false,
+      "link_preview_options": {
+        "is_disabled": true,
+      },
+      "protect_content": false,
+      "text": "[Web & <shop>] [🔴 Down] Request failed with status code 503",
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://api.telegram.org/bottoken/sendMessage",
+  },
+]
+`;
+
+exports[`the requests for a web monitor in a group with tags that goes down and up telegram/template-off: up 1`] = `
+[
+  {
+    "body": {
+      "chat_id": "chat",
+      "disable_notification": false,
+      "link_preview_options": {
+        "is_disabled": true,
+      },
+      "protect_content": false,
+      "text": "[Web & <shop>] [✅ Up] 200 - OK",
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://api.telegram.org/bottoken/sendMessage",
+  },
+]
+`;
+
 exports[`the requests for a web monitor in a group with tags that goes down and up webhook: down 1`] = `
 [
   {
@@ -21787,6 +21921,50 @@ exports[`the requests for a port and a group that go down telegram/plain-templat
       },
       "protect_content": false,
       "text": "Services () is 🔴 Down: [Services] [🔴 Down] Child monitors down: Service [group 0]",
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://api.telegram.org/bottoken/sendMessage",
+  },
+]
+`;
+
+exports[`the requests for a port and a group that go down telegram/template-off: port 1`] = `
+[
+  {
+    "body": {
+      "chat_id": "chat",
+      "disable_notification": false,
+      "link_preview_options": {
+        "is_disabled": true,
+      },
+      "protect_content": false,
+      "text": "[Port] [🔴 Down] Connection failed",
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://api.telegram.org/bottoken/sendMessage",
+  },
+]
+`;
+
+exports[`the requests for a port and a group that go down telegram/template-off: group 1`] = `
+[
+  {
+    "body": {
+      "chat_id": "chat",
+      "disable_notification": false,
+      "link_preview_options": {
+        "is_disabled": true,
+      },
+      "protect_content": false,
+      "text": "[Services] [🔴 Down] Child monitors down: Service",
     },
     "headers": {
       "accept": "*/*",

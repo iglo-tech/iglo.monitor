@@ -765,6 +765,51 @@ exports[`the reply to a test message DingDing/users 1`] = `
 }
 `;
 
+exports[`the reply to a test message DingDing/no-users 1`] = `
+{
+  "accepted": {
+    "msg": "DingDing reported an error",
+    "ok": false,
+  },
+  "an empty body": {
+    "msg": "DingDing reported an error",
+    "ok": false,
+  },
+  "an empty list": {
+    "msg": "DingDing reported an error",
+    "ok": false,
+  },
+  "an empty object": {
+    "msg": "DingDing reported an error",
+    "ok": false,
+  },
+  "an empty text": {
+    "msg": "DingDing reported an error",
+    "ok": false,
+  },
+  "created": {
+    "msg": "DingDing reported an error",
+    "ok": false,
+  },
+  "delivered": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "DingDing reported an error",
+    "ok": false,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from dingding.test): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
 exports[`the reply to a test message Elks 1`] = `
 {
   "accepted": {
@@ -9766,6 +9811,51 @@ exports[`the reply to a test message telegram/html-template 1`] = `
 `;
 
 exports[`the reply to a test message telegram/plain-template 1`] = `
+{
+  "accepted": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty body": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty list": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty object": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty text": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "created": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "delivered": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from api.telegram.org): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
+exports[`the reply to a test message telegram/template-off 1`] = `
 {
   "accepted": {
     "msg": "Sent Successfully.",

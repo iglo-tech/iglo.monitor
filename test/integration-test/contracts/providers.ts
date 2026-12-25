@@ -123,6 +123,14 @@ const recorded = {
         },
         answer: json({ errmsg: "ok" }),
     },
+    "DingDing/no-users": {
+        config: {
+            webHookUrl: "https://dingding.test/send?access_token=token",
+            secretKey: "secret",
+            mentioning: "specify-users",
+        },
+        answer: json({ errmsg: "ok" }),
+    },
     Elks: { config: { elksUsername: "user", elksAuthToken: "token", elksFromNumber: "sender", elksToNumber: "+100" } },
     Feishu: { config: { feishuWebHookUrl: "https://feishu.test/hook" } },
     FlashDuty: { config: { flashdutyIntegrationKey: "key", flashdutySeverity: "Warning" } },
@@ -1247,6 +1255,15 @@ const recorded = {
             telegramChatID: "chat",
             telegramUseTemplate: true,
             telegramTemplateParseMode: "plain",
+            telegramTemplate: template,
+        },
+    },
+    "telegram/template-off": {
+        config: {
+            telegramBotToken: "token",
+            telegramChatID: "chat",
+            telegramUseTemplate: false,
+            telegramTemplateParseMode: "HTML",
             telegramTemplate: template,
         },
     },
