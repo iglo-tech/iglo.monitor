@@ -8,6 +8,7 @@ import { isDev } from "@/server/runtime-flags";
 import { log } from "@/server/logger";
 import { Realtime } from "@/server/realtime";
 import { printServerUrls } from "@/server/server-urls";
+import { Heartbeats } from "@/server/services/heartbeats";
 import { KumaDatabase } from "@/server/services/kuma-database";
 import { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
 import type { DataPaths } from "@/server/services/data-directory";
@@ -41,7 +42,7 @@ function validateSqliteSnapshot(snapshotPath) {
     }
 }
 
-async function stopRuntimeForSnapshot(server, monitors, settings, heartbeatData, backgroundJobs) {
+async function stopRuntimeForSnapshot(server, monitors, settings, backgroundJobs, appRuntime) {
     backgroundJobs.stop();
     for (const maintenance of Object.values(server.maintenanceList)) {
         maintenance.stop();
@@ -49,7 +50,7 @@ async function stopRuntimeForSnapshot(server, monitors, settings, heartbeatData,
     await monitors.unload();
     await server.getLoadedMonitorType("real-browser")?.resetChrome();
     server.maintenanceList = {};
-    await heartbeatData.reset();
+    await appRuntime.runPromise(Heartbeats.use(({ reset }) => reset));
     await settings.clearCache();
 }
 
@@ -160,14 +161,13 @@ async function restoreSqliteSnapshot(
     databaseMaintenance: DatabaseMaintenanceCoordinator,
     runtime = null,
     settings,
-    heartbeatData,
     backgroundJobs,
     snapshotState = { phase: "idle" },
     appRuntime
 ) {
     const monitors = new MonitorLifecycleClient(appRuntime);
     runtime ||= {
-        stop: () => stopRuntimeForSnapshot(server, monitors, settings, heartbeatData, backgroundJobs),
+        stop: () => stopRuntimeForSnapshot(server, monitors, settings, backgroundJobs, appRuntime),
         reload: () => reloadRuntimeAfterSnapshot(server, monitors, settings, backgroundJobs, appRuntime),
     };
     return databaseMaintenance.maintain(async () => {
@@ -289,7 +289,6 @@ async function handleDevRequest(
     databaseMaintenance: DatabaseMaintenanceCoordinator,
     snapshotRuntime,
     settings,
-    heartbeatData,
     backgroundJobs,
     snapshotState,
     appRuntime,
@@ -328,7 +327,6 @@ async function handleDevRequest(
             databaseMaintenance,
             null,
             settings,
-            heartbeatData,
             backgroundJobs,
             snapshotState,
             appRuntime
@@ -345,7 +343,6 @@ function createBunFetchHandler({
     store,
     dataPaths,
     databaseMaintenance,
-    heartbeatData,
     backgroundJobs,
     appRuntime,
     disableFrameSameOrigin,
@@ -373,24 +370,6 @@ function createBunFetchHandler({
 
         if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/") {
             return redirectResponse("/dashboard", { disableFrameSameOrigin });
-        }
-
-        const devResponse = await handleDevRequest(
-            request,
-            server,
-            store,
-            dataPaths,
-            databaseMaintenance,
-            snapshotRuntime,
-            settings,
-            heartbeatData,
-            backgroundJobs,
-            snapshotState,
-            disableFrameSameOrigin,
-            development
-        );
-        if (devResponse) {
-            return devResponse;
         }
 
         const apiResponse = await handleApiRequest(request, {
@@ -423,7 +402,6 @@ function createBunFetchHandler({
                 databaseMaintenance,
                 snapshotRuntime,
                 settings,
-                heartbeatData,
                 backgroundJobs,
                 snapshotState,
                 appRuntime,
@@ -441,7 +419,6 @@ function listenWithBunServe({
     store,
     dataPaths,
     databaseMaintenance,
-    heartbeatData,
     backgroundJobs,
     appRuntime,
     settings,
@@ -459,7 +436,6 @@ function listenWithBunServe({
             store,
             dataPaths,
             databaseMaintenance,
-            heartbeatData,
             backgroundJobs,
             appRuntime,
             settings,

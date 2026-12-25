@@ -198,7 +198,6 @@ test/backend-test/db-lifecycle-injection.test.ts	0	nocheck
 test/backend-test/domain.test.ts	0	nocheck
 test/backend-test/gamedig-map.test.ts	0	nocheck
 test/backend-test/globalping.test.ts	0	nocheck
-test/backend-test/heartbeat-data-plane.test.ts	0	nocheck
 test/backend-test/http-client.test.ts	0	nocheck
 test/backend-test/maintenance.test.ts	0	nocheck
 test/backend-test/monitor-conditions/evaluator.test.ts	0	nocheck

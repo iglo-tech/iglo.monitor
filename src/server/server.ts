@@ -30,7 +30,6 @@ import { AccountRepository } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { BackgroundJobs, scheduleBackgroundJobs } from "@/server/jobs";
-import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { makeCertificateObserver } from "@/server/certificate-observer";
 import { findDomainExpiry, makeStatsPublisher } from "@/server/stats-publisher";
 import { Notification } from "@/server/notification";
@@ -102,8 +101,6 @@ const appRuntime = makeAppRuntime(args, {
     },
 });
 const stats = makeStatsPublisher(appRuntime);
-// oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const heartbeatData = new HeartbeatDataPlane(store, appRuntime);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const settings = new Settings(appRuntime);
 const phases = Promise.withResolvers();
@@ -254,7 +251,6 @@ async function startServer() {
         server,
         store: store,
         databaseMaintenance,
-        heartbeatData,
         backgroundJobs,
         appRuntime,
         settings,
