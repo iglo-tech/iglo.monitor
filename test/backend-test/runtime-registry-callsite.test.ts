@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { checksOf } from "@/../test/monitor-checks";
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import dayjs from "dayjs";
@@ -125,13 +126,10 @@ describe("runtime registry production call sites", () => {
 
         const firstMonitor = await firstRuntime.store.load("monitor", 1);
         const secondMonitor = await secondRuntime.store.load("monitor", 1);
-        firstMonitor.scheduleHeartbeat = () => {};
-        secondMonitor.scheduleHeartbeat = () => {};
         await Promise.all([
-            firstMonitor.start(first.io, firstRuntime.heartbeatData, first),
-            secondMonitor.start(second.io, secondRuntime.heartbeatData, second),
+            checksOf(firstMonitor, { io: first.io, server: first, heartbeatData: firstRuntime.heartbeatData })(),
+            checksOf(secondMonitor, { io: second.io, server: second, heartbeatData: secondRuntime.heartbeatData })(),
         ]);
-        await Promise.all([firstMonitor.activeHeartbeat, secondMonitor.activeHeartbeat].filter(Boolean));
         await Promise.all(domainLoads);
 
         expect(first.monitorRuntimeRegistry.getLoadedTypes()).toEqual(["owned"]);
@@ -160,9 +158,7 @@ describe("runtime registry production call sites", () => {
         process.on("unhandledRejection", onUnhandled);
         try {
             const monitor = await store.load("monitor", 1);
-            monitor.scheduleHeartbeat = () => {};
-            await monitor.start(server.io, heartbeatData, server);
-            await monitor.activeHeartbeat;
+            await checksOf(monitor, { io: server.io, server, heartbeatData })();
             await Bun.sleep(0);
         } finally {
             process.off("unhandledRejection", onUnhandled);

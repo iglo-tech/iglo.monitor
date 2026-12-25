@@ -5715,6 +5715,51 @@ exports[`the reply to a test message discord/minimal 1`] = `
 }
 `;
 
+exports[`the reply to a test message discord/no-avatar 1`] = `
+{
+  "accepted": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty body": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty list": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty object": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "an empty text": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "created": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "delivered": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "no answer": {
+    "msg": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass \`verbose: true\` in the second argument to fetch() (code=ECONNRESET)",
+    "ok": false,
+  },
+  "no content": {
+    "msg": "Sent Successfully.",
+    "ok": true,
+  },
+  "refused": {
+    "msg": "Request failed with status code 403 (HTTP 403 Forbidden from discord.test): refused by the service",
+    "ok": false,
+  },
+}
+`;
+
 exports[`the reply to a test message discord/forum 1`] = `
 {
   "accepted": {
