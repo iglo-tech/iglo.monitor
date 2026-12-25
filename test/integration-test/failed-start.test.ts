@@ -7,7 +7,6 @@ const reason = "HTTPS needs a file path in both --ssl-key and --ssl-cert (or the
 
 const reasonLine = /The server did not start: HTTPS needs a file path in both .*\.$/;
 
-// The order inside one stream is fixed, but not between stdout and stderr.
 const expectInOrder = (text: string, parts: Array<string>) => {
     const positions = parts.map((part) => text.indexOf(part));
     expect(positions).not.toContain(-1);
