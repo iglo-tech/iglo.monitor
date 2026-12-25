@@ -27,7 +27,7 @@ class DnsMonitorType extends MonitorType {
     /**
      * @inheritdoc
      */
-    async check(monitor, heartbeat, _server) {
+    async check(monitor, heartbeat, _server, _heartbeatData?, signal?: AbortSignal) {
         let startTime = dayjs().valueOf();
         let dnsMessage = "";
 
@@ -102,7 +102,8 @@ class DnsMonitorType extends MonitorType {
                 break;
         }
 
-        if (monitor.dns_last_result !== dnsMessage && dnsMessage !== undefined) {
+        // A check that the stop has given up on must not write over the result of a newer one.
+        if (monitor.dns_last_result !== dnsMessage && dnsMessage !== undefined && !signal?.aborted) {
             await this.store.exec("UPDATE `monitor` SET dns_last_result = ? WHERE id = ? ", [dnsMessage, monitor.id]);
         }
 

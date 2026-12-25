@@ -59,7 +59,7 @@ class GlobalpingMonitorType extends MonitorType {
                 });
                 break;
             case "dns":
-                await this.dns(client, monitor, heartbeat, hasAPIToken, this.store, clientOptions, deadline);
+                await this.dns(client, monitor, heartbeat, hasAPIToken, this.store, clientOptions, deadline, signal);
                 break;
         }
     }
@@ -268,7 +268,7 @@ class GlobalpingMonitorType extends MonitorType {
      * @param {object} store - The SQLite store.
      * @returns {Promise<void>} A promise that resolves when the HTTP monitor is handled.
      */
-    async dns(client, monitor, heartbeat, hasAPIToken, store, clientOptions, deadline) {
+    async dns(client, monitor, heartbeat, hasAPIToken, store, clientOptions, deadline, signal?: AbortSignal) {
         const opts = {
             type: "dns",
             target: monitor.hostname,
@@ -337,7 +337,7 @@ class GlobalpingMonitorType extends MonitorType {
             recordMatched = this.checkDNSRecordValueMatch(monitor, values, monitor.keyword);
         }
 
-        if (monitor.dns_last_result !== dnsMessage && dnsMessage !== undefined) {
+        if (monitor.dns_last_result !== dnsMessage && dnsMessage !== undefined && !signal?.aborted) {
             await store.exec("UPDATE `monitor` SET dns_last_result = ? WHERE id = ? ", [dnsMessage, monitor.id]);
         }
 

@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import dgram from "node:dgram";
-import { ContractServer } from "./harness";
+import { ContractServer, number, record } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkOnce, within, DOWN, PATIENT, UP } from "./monitor-checks";
+import { checkOnce, eventually, within, DOWN, PATIENT, UP } from "./monitor-checks";
+import { monitorPayload } from "./payloads";
 
 setDefaultTimeout(60_000);
 
@@ -55,12 +56,17 @@ function answer(query: Buffer) {
 }
 
 const resolver = dgram.createSocket("udp4");
+/** The replies to the queries for "held.test", for a test to send when it wants to. */
+const held: Array<() => void> = [];
 
 beforeAll(async () => {
     resolver.on("message", (query, sender) => {
         const reply = answer(query);
-        if (reply) {
-            resolver.send(reply, sender.port, sender.address);
+        const send = () => reply && resolver.send(reply, sender.port, sender.address);
+        if (query.includes("\u0004held")) {
+            held.push(send);
+        } else {
+            send();
         }
     });
     await new Promise<void>((resolve) => {
@@ -126,4 +132,32 @@ test("a resolver that cannot be used is down", async () => {
         expect(result.status).toBe(DOWN);
         expect(result.msg).toMatchSnapshot();
     }
+});
+
+test("an answer that comes after an edit does not replace the newer result", async () => {
+    const values = {
+        type: "dns",
+        hostname: "held.test",
+        port: resolver.address().port,
+        dns_resolve_server: "127.0.0.1",
+        dns_resolve_type: "A",
+        timeout: PATIENT,
+        interval: 3600,
+    };
+    const id = number(record(await client.request("add", monitorPayload(values))).monitorID);
+    expect(await eventually(() => held.length > 0)).toBe(true);
+    const mark = client.mark();
+    await client.request("editMonitor", {
+        ...monitorPayload(values),
+        id,
+        hostname: "up.test",
+        dns_resolve_type: "MX",
+    });
+    await client.next(mark, "heartbeat", ([beat]) => record(beat).monitorID === id);
+    held[0]?.();
+    await Bun.sleep(500);
+    expect(server.query("SELECT dns_last_result FROM monitor WHERE id = ?", id)).toEqual([
+        { dns_last_result: "Hostname: mail.test - Priority: 10" },
+    ]);
+    await client.request("deleteMonitor", id, false);
 });
