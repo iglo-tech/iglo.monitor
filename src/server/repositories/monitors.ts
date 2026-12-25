@@ -4,16 +4,18 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { findUnknownColumn } from "@/db/schema/column-metadata";
+import { expectedMonitorColumns } from "@/db/schema/expected-schema";
 import { otherOwnerSql } from "@/server/account-ownership";
 import type { OwnedTable } from "@/server/account-ownership";
-import { findChange } from "@/server/monitor-edit";
+import { findChange, storedColumns } from "@/server/monitor-edit";
+import type { SavedRow } from "@/server/monitor-edit";
 import type { MonitorFields } from "@/server/monitor-fields";
-import { lineage } from "@/server/monitor-tree";
+import type { SentID } from "@/server/monitor-id";
+import type { MonitorValues, StoredMonitor, StoredValue } from "@/server/monitor-record";
+import { lineage, MONITOR_TREE_SQL, MonitorTree } from "@/server/monitor-tree";
 import { FoundRow, IdRow } from "@/server/repositories/stored-table";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
-import { normalizeRowForStore } from "@/server/sqlite-model-hydration";
-import type { ModelRow } from "@/server/sqlite-model-hydration";
 import { usesDockerTls } from "@/util/docker-url";
 
 /** The monitor would use something that is missing or that its account may not use. */
@@ -36,12 +38,42 @@ export interface MonitorReferences {
 
 export interface EditedMonitor {
     readonly id: number;
-    readonly monitor: ModelRow;
+    readonly monitor: MonitorValues;
     /** The monitor before the edit. */
-    readonly previous: ModelRow;
+    readonly previous: MonitorValues;
     /** The columns of the sent fields. */
-    readonly sentColumns: Array<string>;
+    readonly sent: MonitorValues;
 }
+
+/** A tag of a monitor, with its own value there. */
+export interface MonitorTagEntry {
+    readonly tag_id: StoredValue;
+    readonly monitor_id: StoredValue;
+    readonly value: StoredValue;
+    readonly name: StoredValue;
+    readonly color: StoredValue;
+}
+
+interface Relations {
+    /** The groups of all monitors, not only of those that were asked for. */
+    readonly tree: MonitorTree;
+    /** Without links of old databases to deleted notifications. */
+    readonly notifications: ReadonlyArray<{ readonly monitor_id: StoredValue; readonly notification_id: StoredValue }>;
+    readonly tags: ReadonlyArray<MonitorTagEntry>;
+    /** The maintenances of all monitors, because one of a group counts for the monitors below it. */
+    readonly maintenances: ReadonlyArray<{ readonly monitor_id: StoredValue; readonly maintenance_id: StoredValue }>;
+}
+
+/** SQLite returns the named columns with values of its own types, so only the ID has to be checked. */
+const rowOf = <Row extends object>() =>
+    Schema.declare((row: unknown): row is Row => typeof row === "object" && row !== null);
+const MonitorRow = Schema.declare(
+    (row: unknown): row is StoredMonitor =>
+        typeof row === "object" && row !== null && "id" in row && typeof row.id === "number"
+);
+const COLUMNS = expectedMonitorColumns.map((column) => `"${column}"`).join(", ");
+
+type SentMonitorID = typeof SentID.Type;
 
 const TypeRow = Schema.Struct({ type: Schema.Unknown });
 const DockerHostRow = Schema.Struct({ docker_type: Schema.Unknown, docker_daemon: Schema.Unknown });
@@ -59,7 +91,7 @@ const isSet = (value: unknown) => value !== null && value !== undefined;
 const refuse = (message: string) => Effect.fail(new MonitorReferenceRefused({ message }));
 
 /** The names go into the statement, so a name that is no column is a bug and ends the request. */
-const columnsOf = (row: ModelRow) => {
+const columnsOf = (row: SavedRow) => {
     const names = Object.keys(row);
     const unknown = findUnknownColumn("monitor", names);
     return unknown === undefined
@@ -71,8 +103,22 @@ const columnsOf = (row: ModelRow) => {
 export class MonitorRepository extends Context.Service<
     MonitorRepository,
     {
+        /** The monitors of the account, or only those with these IDs. A monitor of another account is left out. */
+        ofOwner(
+            userID: number | null,
+            monitorIDs: ReadonlyArray<number> | null
+        ): Effect.Effect<ReadonlyArray<StoredMonitor>, SqliteError>;
+        /** A missing monitor and one of another account are both `None`. */
+        find(monitorID: SentMonitorID, userID: number): Effect.Effect<Option.Option<StoredMonitor>, SqliteError>;
+        relations(monitorIDs: ReadonlyArray<number>): Effect.Effect<Relations, SqliteError>;
+        /** Everything below a monitor. Each child is followed by what is below it. */
+        descendantIDs(monitorID: number): Effect.Effect<ReadonlyArray<number>, SqliteError>;
+        /** The monitors right below a group, without those that are in a loop with it. */
+        childIDs(groupID: number): Effect.Effect<ReadonlyArray<number>, SqliteError>;
+        /** The monitors right below a group no longer belong to one. */
+        releaseChildren(groupID: number): Effect.Effect<void, SqliteError>;
         /** The type of a monitor of the account. A missing monitor and one of another account have none. */
-        findType(monitorID: number | string | null, userID: number): Effect.Effect<Option.Option<unknown>, SqliteError>;
+        findType(monitorID: SentMonitorID, userID: number): Effect.Effect<Option.Option<unknown>, SqliteError>;
         /** `add` and `edit` check this again, because something may be gone or changed since. A new monitor has no ID. */
         check(
             references: MonitorReferences,
@@ -81,7 +127,7 @@ export class MonitorRepository extends Context.Service<
         ): Effect.Effect<void, MonitorReferenceRefused | SqliteError>;
         /** The caller has checked the values of the monitor. */
         add(
-            monitor: ModelRow,
+            monitor: MonitorValues,
             references: MonitorReferences,
             userID: number
         ): Effect.Effect<number, MonitorReferenceRefused | SqliteError>;
@@ -169,7 +215,7 @@ export class MonitorRepository extends Context.Service<
             });
 
             /** A choice that the form hides, because the Docker host has no TLS, must not count once the host gets TLS. */
-            const clearUnusedIgnoreTls = Effect.fnUntraced(function* (row: ModelRow) {
+            const clearUnusedIgnoreTls = Effect.fnUntraced(function* (row: SavedRow) {
                 if (row.type !== "docker") {
                     return row;
                 }
@@ -206,8 +252,70 @@ export class MonitorRepository extends Context.Service<
                 );
             });
 
+            const tree = Effect.map(
+                sqlite.getAll(rowOf<Pick<StoredMonitor, "active" | "id" | "name" | "parent">>(), MONITOR_TREE_SQL),
+                (rows) => new MonitorTree(rows)
+            );
+
             return MonitorRepository.of({
-                findType: Effect.fn("MonitorRepository.findType")((monitorID: number | string | null, userID: number) =>
+                ofOwner: Effect.fn("MonitorRepository.ofOwner")((userID, monitorIDs) => {
+                    const condition = monitorIDs === null ? "" : "AND id IN (SELECT value FROM json_each(?))";
+                    return sqlite.getAll(
+                        MonitorRow,
+                        `SELECT ${COLUMNS} FROM monitor WHERE user_id = ? ${condition}`,
+                        monitorIDs === null ? [userID] : [userID, JSON.stringify(monitorIDs)]
+                    );
+                }),
+                find: Effect.fn("MonitorRepository.find")((monitorID, userID) =>
+                    Effect.map(
+                        sqlite.getAll(MonitorRow, `SELECT ${COLUMNS} FROM monitor WHERE id = ? AND user_id = ?`, [
+                            monitorID,
+                            userID,
+                        ]),
+                        ([monitor]) => Option.fromUndefinedOr(monitor)
+                    )
+                ),
+                relations: Effect.fn("MonitorRepository.relations")(function* (monitorIDs) {
+                    const ids = JSON.stringify(monitorIDs);
+                    return {
+                        tree: yield* tree,
+                        notifications: yield* sqlite.getAll(
+                            rowOf<Relations["notifications"][number]>(),
+                            `SELECT link.monitor_id, link.notification_id
+                             FROM monitor_notification link JOIN notification ON notification.id = link.notification_id
+                             WHERE link.monitor_id IN (SELECT value FROM json_each(?))`,
+                            [ids]
+                        ),
+                        tags: yield* sqlite.getAll(
+                            rowOf<MonitorTagEntry>(),
+                            `SELECT link.tag_id, link.monitor_id, link.value, tag.name, tag.color
+                             FROM monitor_tag link JOIN tag ON tag.id = link.tag_id
+                             WHERE link.monitor_id IN (SELECT value FROM json_each(?)) ORDER BY link.id`,
+                            [ids]
+                        ),
+                        maintenances: yield* sqlite.getAll(
+                            rowOf<Relations["maintenances"][number]>(),
+                            "SELECT monitor_id, maintenance_id FROM monitor_maintenance"
+                        ),
+                    };
+                }),
+                descendantIDs: Effect.fn("MonitorRepository.descendantIDs")((monitorID) =>
+                    Effect.map(tree, (monitors) => monitors.descendantIDs(monitorID))
+                ),
+                childIDs: Effect.fn("MonitorRepository.childIDs")((groupID) =>
+                    Effect.map(
+                        sqlite.getAll(IdRow, `SELECT id FROM monitor WHERE parent = ? AND id NOT IN ${lineage("?")}`, [
+                            groupID,
+                            groupID,
+                        ]),
+                        (monitors) => monitors.map(({ id }) => id)
+                    )
+                ),
+                releaseChildren: Effect.fn("MonitorRepository.releaseChildren")((groupID) =>
+                    // A transaction, so that a locked database is refused with a message for the user.
+                    sqlite.transaction(sqlite.exec("UPDATE monitor SET parent = NULL WHERE parent = ?", [groupID]))
+                ),
+                findType: Effect.fn("MonitorRepository.findType")((monitorID, userID) =>
                     Effect.map(
                         sqlite.getAll(TypeRow, "SELECT type FROM monitor WHERE id = ? AND user_id = ?", [
                             monitorID,
@@ -218,12 +326,12 @@ export class MonitorRepository extends Context.Service<
                 ),
                 check: Effect.fn("MonitorRepository.check")(check),
                 add: Effect.fn("MonitorRepository.add")(
-                    (monitor: ModelRow, references: MonitorReferences, userID: number) =>
+                    (monitor: MonitorValues, references: MonitorReferences, userID: number) =>
                         sqlite.transaction(
                             Effect.gen(function* () {
                                 yield* checkParent(references.parent, null);
                                 yield* check(references, userID, null);
-                                const row = yield* clearUnusedIgnoreTls(normalizeRowForStore("monitor", monitor));
+                                const row = yield* clearUnusedIgnoreTls(storedColumns(monitor));
                                 const columns = yield* columnsOf(row);
                                 const [{ id }] = yield* sqlite.query(
                                     IdRow,
@@ -237,18 +345,14 @@ export class MonitorRepository extends Context.Service<
                         )
                 ),
                 edit: Effect.fn("MonitorRepository.edit")(
-                    (
-                        { id, monitor, previous, sentColumns }: EditedMonitor,
-                        references: MonitorReferences,
-                        userID: number
-                    ) =>
+                    ({ id, monitor, previous, sent }: EditedMonitor, references: MonitorReferences, userID: number) =>
                         // One transaction, so that two edits at once cannot complete a loop of groups.
                         sqlite.transaction(
                             Effect.gen(function* () {
                                 yield* checkParent(references.parent, id);
                                 yield* check(references, userID, id);
-                                const row = yield* clearUnusedIgnoreTls(normalizeRowForStore("monitor", monitor));
-                                const change = findChange(row, previous, sentColumns);
+                                const row = yield* clearUnusedIgnoreTls(storedColumns(monitor));
+                                const change = findChange(row, previous, sent);
                                 const columns = yield* columnsOf(change);
                                 if (columns.length > 0) {
                                     yield* sqlite.exec(

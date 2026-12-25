@@ -214,6 +214,18 @@ test("a save of an automatic login is not stored after another client has turned
     expect(await late).toEqual({ ok: false, msg: "You are not logged in." });
 });
 
+test("a save of an automatic login that begins after authentication was turned on is not stored", async () => {
+    await handlers.settings.set("disableAuth", true, "general");
+    const visitor = await handlers.connect();
+    visitor.socket.userID = admin.id;
+    expect(await client.request("setSettings", { disableAuth: false }, "")).toEqual(saved);
+    visitor.close();
+    visitor.socket.userID = admin.id;
+    const late = await visitor.request("setSettings", { primaryBaseURL: "https://late.example" }, "");
+    expect(late).toEqual({ ok: false, msg: "You are not logged in." });
+    expect(await handlers.store.getCell("SELECT value FROM setting WHERE key = 'primaryBaseURL'")).toBeNull();
+});
+
 test("a browser that does not end holds up no later save, and an older save never wins", async () => {
     const reset = Promise.withResolvers<void>();
     using _type = spyOn(handlers.server, "getLoadedMonitorType").mockReturnValue(
@@ -280,4 +292,18 @@ test("a slow start of nscd ends before a later save stops it, and holds up no ot
     start.resolve();
     expect(await Promise.all([on, off])).toEqual([saved, saved]);
     expect(service.commands).toEqual(["start", "stop"]);
+});
+
+test("authentication stays on if the client logs out at the moment of the store", async () => {
+    let logouts = 0;
+    const change = spyOn(handlers.store, "transact").mockImplementationOnce((body, signal) => {
+        logouts++;
+        client.socket.userID = null;
+        change.mockRestore();
+        return handlers.store.transact(body, signal);
+    });
+    const answer = await client.request("setSettings", { disableAuth: true }, admin.password);
+    expect(logouts).toBe(1);
+    expect(answer).toEqual({ ok: false, msg: "You are not logged in." });
+    expect(await stored()).toBeNull();
 });

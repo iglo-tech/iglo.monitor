@@ -45,7 +45,11 @@ afterEach(async () => {
 });
 
 /** Links a notification to the monitor. Its ID is that of the link too. */
-async function link(id: number, config: { resendInterval?: number } | string = {}, lastAttempt: string | null = null) {
+async function link(
+    id: number,
+    config: { resendInterval?: number; resend_interval?: number } | string = {},
+    lastAttempt: string | null = null
+) {
     const text = typeof config === "string" ? config : JSON.stringify({ id, ...config });
     await store.exec("INSERT INTO notification (id, name, user_id, config) VALUES (?, ?, 1, ?)", [id, `n${id}`, text]);
     await store.exec(
@@ -135,6 +139,18 @@ test("a service that refuses the message and settings that cannot be read do not
     expect(logged.join("\n")).not.toMatch(/walrus99|quokka/);
 });
 
+test("a delivery that fails keeps the time of the last one that worked", async () => {
+    await link(1);
+    await run((alerts) => alerts.send(alert()));
+    const [delivered] = await stored();
+    expect(delivered?.sent).toBeString();
+
+    refusing.add(1);
+    const later = "2026-08-07 12:30:00.000";
+    await run((alerts) => alerts.send(alert({ time: later })));
+    expect(await stored()).toEqual([{ ...delivered, tried: later }]);
+});
+
 test.each([
     ["the first result is up", { isFirst: true, status: UP }, 1, false],
     ["the first result is down", { isFirst: true }, 1, true],
@@ -192,6 +208,14 @@ test("only notifications whose interval has passed are due again", async () => {
     await link(9);
     expect(await dueIDs()).toEqual([1, 3, 6, 7]);
     expect(await dueIDs(100)).toEqual([1, 2, 3, 6, 7]);
+});
+
+test("the old name of the interval counts if the new one is missing", async () => {
+    const old = { resend_interval: 10 };
+    await link(1, old, "2026-08-07 12:05:00.000");
+    await link(2, old, "2026-08-07 12:06:00.000");
+    await link(3, { ...old, resendInterval: 0 }, "2026-08-07 12:05:00.000");
+    expect(await dueIDs()).toEqual([1]);
 });
 
 test("a repeat is stored before it is sent, and not sent if that fails", async () => {

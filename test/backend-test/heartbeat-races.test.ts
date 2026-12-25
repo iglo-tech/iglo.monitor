@@ -124,6 +124,13 @@ test("pending counts as down, maintenance does not count, and a ping of zero is 
     expect(await store.getCol("SELECT extras FROM stat_daily WHERE extras IS NOT NULL")).toEqual(['{"maintenance":1}']);
 });
 
+test("a first beat that is pending with a ping of zero is listed with it, but has no average", async () => {
+    const { heartbeats } = handlers;
+    await heartbeats.record(1, { status: PENDING, ping: 0, important: true, retries: 1 });
+    expect(await heartbeats.list(1)).toMatchObject([{ status: PENDING, ping: 0, important: 1, retries: 1 }]);
+    expect((await heartbeats.stats(1)).day).toMatchObject({ uptime: 0, avgPing: null });
+});
+
 test("the removal of old beats next to a write removes only old ones", async () => {
     const { heartbeats, store } = handlers;
     await heartbeats.record(1, { msg: "expired", time: storedTime(Date.now() - 31 * 86_400_000), important: true });

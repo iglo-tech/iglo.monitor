@@ -115,6 +115,16 @@ describe.each(["", "json"])("format %p", (format) => {
         return stdout + stderr;
     };
 
+    test("each line has the time at which it was written", async () => {
+        const text = await print("times");
+
+        expect(text.match(/\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)/g)).toEqual([
+            "2027-01-19T12:00:00+09:00",
+            "2027-01-20T00:59:59+09:00",
+            "2027-07-01T09:00:00+09:00",
+        ]);
+    });
+
     test("an inserted text cannot add a place to the stack of a check error", async () => {
         const text = await print("forgedPlaces");
 
@@ -260,18 +270,18 @@ describe("IGLO_MONITOR_HIDE_LOG", () => {
     });
 });
 
-describe("TimeLogger", () => {
-    test("prints the elapsed time in development when TIMELOGGER is 1", async () => {
-        const { stdout } = await run("timeLogger", { NODE_ENV: "development", TIMELOGGER: "1" });
+describe("the time that a list takes", () => {
+    test("is logged in development when TIMELOGGER is 1", async () => {
+        const { stdout } = await run("timings", { NODE_ENV: "development", TIMELOGGER: "1" });
 
-        expect(stdout).toMatch(/^query: \d+ms\n$/);
+        expect(messages(stdout)).toEqual([expect.stringMatching(/^Sent proxyList: \d+ms$/)]);
     });
 
     test.each([
         { NODE_ENV: "production", TIMELOGGER: "1" },
         { NODE_ENV: "development", TIMELOGGER: "true" },
-    ])("prints nothing with %p", async (env) => {
-        expect((await run("timeLogger", env)).stdout).toBe("");
+    ])("logs nothing with %p", async (env) => {
+        expect((await run("timings", env)).stdout).toBe("");
     });
 });
 

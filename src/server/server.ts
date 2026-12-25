@@ -12,7 +12,7 @@ import { parseArgs, redactArgs } from "@/server/args";
 import { sleep } from "@/util/sleep";
 import { log, writeAlways } from "@/server/logger";
 import { finishReplies } from "@/server/http-replies";
-import { nodeEnv, removeSecretsFromEnvironment, setEnvironmentDefaults } from "@/server/runtime-flags";
+import { nodeEnv, removeOwnSettingsFromEnvironment, setEnvironmentDefaults } from "@/server/runtime-flags";
 import { createVersionChecker } from "@/server/check-version";
 import { version } from "@/package-meta";
 import { SQLiteStore } from "@/server/sqlite-store";
@@ -31,7 +31,7 @@ import { SessionRepository } from "@/server/repositories/sessions";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { BackgroundJobs, scheduleBackgroundJobs } from "@/server/jobs";
 import { makeCertificateObserver } from "@/server/certificate-observer";
-import { findDomainExpiry, makeStatsPublisher } from "@/server/stats-publisher";
+import { findDomainExpiry } from "@/server/stats-publisher";
 import { Notification } from "@/server/notification";
 import { pushModels } from "@/server/push-models";
 import { databaseSocketHandler } from "@/server/socket-handlers/database-socket-handler";
@@ -100,7 +100,6 @@ const appRuntime = makeAppRuntime(args, {
         domainExpiry: (target) => findDomainExpiry(target, settings, appRuntime),
     },
 });
-const stats = makeStatsPublisher(appRuntime);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const settings = new Settings(appRuntime);
 const phases = Promise.withResolvers();
@@ -117,7 +116,7 @@ const { config, dataPaths, tls, recordError, io } = await appRuntime
     )
     // `runApp` reports the failure and ends the process.
     .catch(() => new Promise(() => {}));
-removeSecretsFromEnvironment();
+removeOwnSettingsFromEnvironment();
 
 log.debug("server", "Inside Container: " + config.isContainer);
 
@@ -191,7 +190,7 @@ async function startServer() {
         // Public Socket API
         // ***************************
 
-        const { afterLogin } = authSocketHandler(socket, appRuntime, server, io, settings, versionChecker, stats);
+        const { logInAutomatically } = authSocketHandler(socket, appRuntime, server, io, settings, versionChecker);
 
         // ***************************
         // Auth Only API
@@ -234,10 +233,10 @@ async function startServer() {
                 ? await appRuntime.runPromise(AccountRepository.use(({ first }) => first))
                 : null;
         } while (changes !== server.automaticLoginChanges);
-        // Nothing may wait between that check and `afterLogin`, which makes the socket part of the account.
+        // Nothing may wait between that check and `logInAutomatically`, which makes the socket part of the account.
         if (user) {
             log.info("auth", "Disabled Auth: auto login to admin");
-            await afterLogin(user);
+            await logInAutomatically(user);
             socket.emit("autoLogin");
         } else {
             socket.emit("loginRequired");

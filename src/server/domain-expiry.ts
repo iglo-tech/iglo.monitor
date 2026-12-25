@@ -40,7 +40,7 @@ interface DomainAlert {
 interface DomainExpiryServer {
     runtime: RepositoryRuntime;
     settings: DomainSettings;
-    notificationProviderRegistry: Pick<NotificationProviderRegistry, "get">;
+    notificationProviderRegistry: Pick<NotificationProviderRegistry, "get" | "proxy">;
     domainExpiryRuns: {
         lookups: Map<string, Promise<StoredDate | null>>;
         /** When each alert may be tried again. */

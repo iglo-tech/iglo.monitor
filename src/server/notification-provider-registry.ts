@@ -6,6 +6,7 @@ import { STOPPED } from "@/server/notifications/delivery-failed";
 import type { HeartbeatDetails, Message, MonitorDetails } from "@/server/notifications/message";
 import { Notifications } from "@/server/notifications/notifications";
 import type { Provider } from "@/server/notifications/provider";
+import type { AppConfigValues } from "@/server/services/app-config";
 
 /** The settings of a notification. Each provider reads its own. */
 export interface StoredNotification {
@@ -135,6 +136,8 @@ class NotificationProviderRegistry {
 
     constructor(
         private readonly runtime: Runtime,
+        /** Its login must not be in an error. */
+        readonly proxy: AppConfigValues["notificationProxy"],
         private readonly loaders: Record<string, Loader> = providerLoaders
     ) {}
 
@@ -193,7 +196,7 @@ class NotificationProviderRegistry {
 }
 
 async function sendNotification(
-    providerRegistry: Pick<NotificationProviderRegistry, "get">,
+    providerRegistry: Pick<NotificationProviderRegistry, "get" | "proxy">,
     notification: StoredNotification,
     msg: string,
     monitorJSON: MonitorDetails | null = null,
@@ -211,6 +214,7 @@ async function sendNotification(
             message: msg,
             monitor: monitorJSON,
             heartbeat: heartbeatJSON,
+            proxy: providerRegistry.proxy,
         });
     }
 }

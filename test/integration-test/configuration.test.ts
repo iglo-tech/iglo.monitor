@@ -344,6 +344,8 @@ describe("environment", () => {
                 IGLO_MONITOR_CLOUDFLARED_TOKEN: "a-secret-token",
                 IGLO_MONITOR_SSL_KEY_PASSPHRASE: "a-secret-passphrase",
                 SSL_KEY_PASSPHRASE: "a-secret-passphrase",
+                notification_proxy: "http://a-secret-proxy",
+                NOTIFICATION_PROXY: "http://a-secret-proxy",
             };
             addMonitor(databasePath, { type: "ping", hostname: "127.0.0.1" });
             const PATH = withPrograms(directory, { ping: `env > "${file}.tmp" && mv "${file}.tmp" "${file}"` });

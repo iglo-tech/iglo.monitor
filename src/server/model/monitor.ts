@@ -1,77 +1,19 @@
 // @ts-nocheck
 
-import { parseJsonSetting } from "@/server/json-setting";
-import { describeJsonSettings } from "@/server/monitor-json-settings";
 import utc from "dayjs/plugin/utc";
-import { areGroupsActive, lineage, readMonitorTree } from "@/server/monitor-tree";
+import { areGroupsActive, lineage } from "@/server/monitor-tree";
 import dayjs from "dayjs";
 import { log } from "@/server/logger";
-import {
-    UP,
-    DOWN,
-    PENDING,
-    MAINTENANCE,
-    MAX_INTERVAL_SECOND,
-    MIN_INTERVAL_SECOND,
-    MIN_PROVIDER_TIMEOUT_SECOND,
-    MAX_MONITOR_RETRIES,
-    MAX_MONITOR_REDIRECTS,
-    SQL_DATETIME_FORMAT,
-    PING_PACKET_SIZE_MIN,
-    PING_PACKET_SIZE_MAX,
-    PING_PACKET_SIZE_DEFAULT,
-    PING_GLOBAL_TIMEOUT_MIN,
-    PING_GLOBAL_TIMEOUT_MAX,
-    PING_GLOBAL_TIMEOUT_DEFAULT,
-    PING_COUNT_MIN,
-    PING_COUNT_MAX,
-    PING_COUNT_DEFAULT,
-    PING_PER_REQUEST_TIMEOUT_MIN,
-    PING_PER_REQUEST_TIMEOUT_MAX,
-    PING_PER_REQUEST_TIMEOUT_DEFAULT,
-    RESPONSE_BODY_LENGTH_DEFAULT,
-    RESPONSE_BODY_LENGTH_MAX,
-} from "@/constants";
+import { RESPONSE_BODY_LENGTH_DEFAULT } from "@/constants";
+import { usableSettings, usableTimeout } from "@/server/monitor-config";
+import type { StoredMonitor } from "@/server/monitor-record";
 import { SQLiteModel } from "@/server/sqlite-model";
-import { SENSITIVE_SETTINGS } from "@/server/connection-error";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
 
 const brotliCompress = promisify(zlib.brotliCompress);
 
 dayjs.extend(utc);
-
-function normalizeNumber(value, { error, integer = false, safeInteger = false, min, max }) {
-    if (
-        (typeof value !== "number" && typeof value !== "string") ||
-        (typeof value === "string" && value.trim() === "")
-    ) {
-        throw new Error(error);
-    }
-
-    const number = Number(value);
-    if (
-        !Number.isFinite(number) ||
-        (integer && !Number.isInteger(number)) ||
-        (safeInteger && !Number.isSafeInteger(number)) ||
-        number < min ||
-        number > max
-    ) {
-        throw new Error(error);
-    }
-    return number;
-}
-
-function runtimeNumber(value, fallback, { integer = false, safeInteger = false, min, max }) {
-    const number = Number(value);
-    return Number.isFinite(number) &&
-        (!integer || Number.isInteger(number)) &&
-        (!safeInteger || Number.isSafeInteger(number)) &&
-        number >= min &&
-        number <= max
-        ? number
-        : fallback;
-}
 
 /**
  * status:
@@ -81,211 +23,17 @@ function runtimeNumber(value, fallback, { integer = false, safeInteger = false, 
  *      3 = MAINTENANCE
  */
 class Monitor extends SQLiteModel {
+    /** Loading a monitor gives it every column under its own name. */
+    columns(): StoredMonitor {
+        return this;
+    }
+
     getEffectiveTimeout() {
-        const interval = runtimeNumber(this.interval, MIN_INTERVAL_SECOND, {
-            integer: true,
-            min: MIN_INTERVAL_SECOND,
-            max: MAX_INTERVAL_SECOND,
-        });
-        const minimum = this.type === "oracledb" ? 1 : MIN_PROVIDER_TIMEOUT_SECOND;
-        return runtimeNumber(this.timeout, Math.max(minimum, interval * 0.8), {
-            min: minimum,
-            max: MAX_INTERVAL_SECOND,
-        });
+        return usableTimeout(this);
     }
 
     normalizeRuntimeConfig() {
-        this.interval = runtimeNumber(this.interval, MIN_INTERVAL_SECOND, {
-            integer: true,
-            min: MIN_INTERVAL_SECOND,
-            max: MAX_INTERVAL_SECOND,
-        });
-        this.retryInterval = runtimeNumber(this.retryInterval, this.interval, {
-            integer: true,
-            min: MIN_INTERVAL_SECOND,
-            max: MAX_INTERVAL_SECOND,
-        });
-        this.maxretries = runtimeNumber(this.maxretries, 0, {
-            safeInteger: true,
-            min: 0,
-            max: MAX_MONITOR_RETRIES,
-        });
-        this.timeout = this.getEffectiveTimeout();
-        this.maxredirects = runtimeNumber(this.maxredirects, 10, {
-            safeInteger: true,
-            min: 0,
-            max: MAX_MONITOR_REDIRECTS,
-        });
-        this.response_max_length = runtimeNumber(
-            this.response_max_length !== undefined ? this.response_max_length : this.responseMaxLength,
-            RESPONSE_BODY_LENGTH_DEFAULT,
-            {
-                integer: true,
-                min: 0,
-                max: RESPONSE_BODY_LENGTH_MAX,
-            }
-        );
-        this.port =
-            this.port === null || this.port === undefined || (typeof this.port === "string" && !this.port.trim())
-                ? null
-                : runtimeNumber(this.port, null, { integer: true, min: 0, max: 65535 });
-
-        if (this.type === "ping") {
-            this.packetSize = runtimeNumber(this.packetSize, PING_PACKET_SIZE_DEFAULT, {
-                integer: true,
-                min: PING_PACKET_SIZE_MIN,
-                max: PING_PACKET_SIZE_MAX,
-            });
-            this.ping_count = runtimeNumber(this.ping_count, PING_COUNT_DEFAULT, {
-                integer: true,
-                min: PING_COUNT_MIN,
-                max: PING_COUNT_MAX,
-            });
-            this.ping_per_request_timeout = runtimeNumber(
-                this.ping_per_request_timeout,
-                PING_PER_REQUEST_TIMEOUT_DEFAULT,
-                {
-                    integer: true,
-                    min: PING_PER_REQUEST_TIMEOUT_MIN,
-                    max: PING_PER_REQUEST_TIMEOUT_MAX,
-                }
-            );
-        }
-
-        if (this.type === "real-browser") {
-            this.screenshot_delay = runtimeNumber(this.screenshot_delay, 0, {
-                safeInteger: true,
-                min: 0,
-                max: Number.MAX_SAFE_INTEGER,
-            });
-        }
-    }
-
-    /**
-     * Return an object that ready to parse to JSON
-     * @param {object} preloadData to prevent n+1 problems, we query the data in a batch outside of this function
-     * @param {boolean} includeSensitiveData Include sensitive data in
-     * JSON
-     * @returns {object} Object ready to parse
-     */
-    toJSON(preloadData = {}, includeSensitiveData = true) {
-        const path = preloadData.paths.get(this.id) || [];
-        const pathName = path.join(" / ");
-        const { value: jsonSetting, ...unreadable } = describeJsonSettings(this);
-
-        let data = {
-            id: this.id,
-            name: this.name,
-            description: this.description,
-            path,
-            pathName,
-            parent: preloadData.inLoop.has(this.id) ? null : this.parent,
-            childrenIDs: preloadData.childrenIDs.get(this.id) || [],
-            url: this.url,
-            wsIgnoreSecWebsocketAcceptHeader: this.getWsIgnoreSecWebsocketAcceptHeader(),
-            wsSubprotocol: this.wsSubprotocol,
-            method: this.method,
-            hostname: this.hostname,
-            port: this.port,
-            location: this.location,
-            protocol: this.protocol,
-            maxretries: this.maxretries,
-            weight: this.weight,
-            active: preloadData.activeStatus.get(this.id),
-            forceInactive: preloadData.forceInactive.get(this.id),
-            type: this.type,
-            subtype: this.subtype,
-            timeout: this.timeout,
-            interval: this.interval,
-            retryInterval: this.retryInterval,
-            retryOnlyOnStatusCodeFailure: Boolean(this.retry_only_on_status_code_failure),
-            keyword: this.keyword,
-            invertKeyword: this.isInvertKeyword(),
-            expiryNotification: this.isEnabledExpiryNotification(),
-            domainExpiryNotification: Boolean(this.domainExpiryNotification),
-            ignoreTls: this.getIgnoreTls(),
-            upsideDown: this.isUpsideDown(),
-            packetSize: this.packetSize,
-            maxredirects: this.maxredirects,
-            accepted_statuscodes: jsonSetting("accepted_statuscodes"),
-            dns_resolve_type: this.dns_resolve_type,
-            dns_resolve_server: this.dns_resolve_server,
-            dns_last_result: this.dns_last_result,
-            docker_container: this.docker_container,
-            docker_host: this.docker_host,
-            proxyId: this.proxy_id,
-            notificationIDList: preloadData.notifications.get(this.id) || {},
-            tags: preloadData.tags.get(this.id) || [],
-            maintenance: preloadData.maintenanceStatus.get(this.id),
-            mqttTopic: this.mqttTopic,
-            mqttSuccessMessage: this.mqttSuccessMessage,
-            mqttCheckType: this.mqttCheckType,
-            databaseQuery: this.databaseQuery,
-            authMethod: this.authMethod,
-            grpcUrl: this.grpcUrl,
-            grpcProtobuf: this.grpcProtobuf,
-            grpcMethod: this.grpcMethod,
-            grpcServiceName: this.grpcServiceName,
-            grpcEnableTls: this.getGrpcEnableTls(),
-            radiusCalledStationId: this.radiusCalledStationId,
-            radiusCallingStationId: this.radiusCallingStationId,
-            game: this.game,
-            gamedigGivenPortOnly: this.getGameDigGivenPortOnly(),
-            httpBodyEncoding: this.httpBodyEncoding,
-            jsonPath: this.jsonPath,
-            expectedValue: this.expectedValue,
-            system_service_name: this.system_service_name,
-            kafkaProducerTopic: this.kafkaProducerTopic,
-            kafkaProducerBrokers: jsonSetting("kafkaProducerBrokers"),
-            kafkaProducerSsl: this.getKafkaProducerSsl(),
-            kafkaProducerAllowAutoTopicCreation: this.getKafkaProducerAllowAutoTopicCreation(),
-            kafkaProducerMessage: this.kafkaProducerMessage,
-            screenshot_delay: this.screenshot_delay,
-            cacheBust: this.getCacheBust(),
-            remote_browser: this.remote_browser,
-            snmpOid: this.snmpOid,
-            jsonPathOperator: this.jsonPathOperator,
-            snmpVersion: this.snmpVersion,
-            smtpSecurity: this.smtpSecurity,
-            rabbitmqNodes: jsonSetting("rabbitmqNodes"),
-            conditions: jsonSetting("conditions"),
-            ...unreadable,
-            ipFamily: this.ipFamily,
-            expectedTlsAlert: this.expected_tls_alert,
-
-            // ping advanced options
-            ping_numeric: this.isPingNumeric(),
-            ping_count: this.ping_count,
-            ping_per_request_timeout: this.ping_per_request_timeout,
-
-            // response saving options
-            saveResponse: this.getSaveResponse(),
-            saveErrorResponse: this.getSaveErrorResponse(),
-            responseMaxLength: this.response_max_length ?? RESPONSE_BODY_LENGTH_DEFAULT,
-        };
-
-        if (includeSensitiveData) {
-            data = {
-                ...data,
-                ...Object.fromEntries(Object.keys(SENSITIVE_SETTINGS).map((name) => [name, this[name]])),
-                kafkaProducerSaslOptions: jsonSetting("kafkaProducerSaslOptions"),
-            };
-        }
-
-        data.includeSensitiveData = includeSensitiveData;
-        return data;
-    }
-
-    /**
-     * Get all tags applied to this monitor
-     * @returns {Promise<LooseObject<any>[]>} List of tags on the
-     * monitor
-     */
-    async getTags(store) {
-        return await store.getAll(
-            "SELECT mt.*, tag.name, tag.color FROM monitor_tag mt JOIN tag ON mt.tag_id = tag.id WHERE mt.monitor_id = ? ORDER BY tag.name",
-            [this.id]
-        );
+        Object.assign(this, usableSettings(this.columns()));
     }
 
     /**
@@ -297,27 +45,11 @@ class Monitor extends SQLiteModel {
     }
 
     /**
-     * Check if ping should use numeric output only
-     * @returns {boolean} True if IP addresses will be output instead of symbolic hostnames
-     */
-    isPingNumeric() {
-        return Boolean(this.ping_numeric);
-    }
-
-    /**
      * Parse to boolean
      * @returns {boolean} Should TLS errors be ignored?
      */
     getIgnoreTls() {
         return Boolean(this.ignoreTls);
-    }
-
-    /**
-     * Parse to boolean
-     * @returns {boolean} Should WS headers be ignored?
-     */
-    getWsIgnoreSecWebsocketAcceptHeader() {
-        return Boolean(this.wsIgnoreSecWebsocketAcceptHeader);
     }
 
     /**
@@ -337,51 +69,11 @@ class Monitor extends SQLiteModel {
     }
 
     /**
-     * Parse to boolean
-     * @returns {boolean} Enable TLS for gRPC?
-     */
-    getGrpcEnableTls() {
-        return Boolean(this.grpcEnableTls);
-    }
-
-    /**
-     * Parse to boolean
-     * @returns {boolean} if cachebusting is enabled
-     */
-    getCacheBust() {
-        return Boolean(this.cacheBust);
-    }
-
-    /**
      * Get accepted status codes
      * @returns {object} Accepted status codes
      */
     getAcceptedStatuscodes() {
         return JSON.parse(this.accepted_statuscodes_json);
-    }
-
-    /**
-     * Get if game dig should only use the port which was provided
-     * @returns {boolean} gamedig should only use the provided port
-     */
-    getGameDigGivenPortOnly() {
-        return Boolean(this.gamedigGivenPortOnly);
-    }
-
-    /**
-     * Parse to boolean
-     * @returns {boolean} Kafka Producer Ssl enabled?
-     */
-    getKafkaProducerSsl() {
-        return Boolean(this.kafkaProducerSsl);
-    }
-
-    /**
-     * Parse to boolean
-     * @returns {boolean} Kafka Producer Allow Auto Topic Creation Enabled?
-     */
-    getKafkaProducerAllowAutoTopicCreation() {
-        return Boolean(this.kafkaProducerAllowAutoTopicCreation);
     }
 
     /**
@@ -519,264 +211,6 @@ class Monitor extends SQLiteModel {
     }
 
     /**
-     * Get which of the monitors are under maintenance, themselves or through a group above them
-     * @param {number[]} monitorIDs IDs of monitors to check
-     * @param {object} tree Groups of the monitors
-     * @returns {Promise<Set<number>>} IDs of the monitors under maintenance
-     */
-    static async getMonitorsUnderMaintenance(store, monitorIDs, tree, server) {
-        const links = await store.getAll("SELECT monitor_id, maintenance_id FROM monitor_maintenance");
-        const running = new Set();
-        for (const id of new Set(links.map((link) => link.maintenance_id))) {
-            if (await server.getMaintenance(id)?.isUnderMaintenance(server)) {
-                running.add(id);
-            }
-        }
-        const maintained = new Set(
-            links.filter((link) => running.has(link.maintenance_id)).map((link) => link.monitor_id)
-        );
-        return new Set(monitorIDs.filter((id) => [id, ...tree.groupIDs(id)].some((group) => maintained.has(group))));
-    }
-
-    /**
-     * Make sure monitor interval is between bounds
-     * @returns {void}
-     * @throws Interval is outside of range
-     */
-    validate() {
-        this.interval = normalizeNumber(this.interval, {
-            error: `Interval must be an integer between ${MIN_INTERVAL_SECOND} and ${MAX_INTERVAL_SECOND} seconds`,
-            integer: true,
-            min: MIN_INTERVAL_SECOND,
-            max: MAX_INTERVAL_SECOND,
-        });
-        this.retryInterval = normalizeNumber(this.retryInterval, {
-            error: `Retry interval must be an integer between ${MIN_INTERVAL_SECOND} and ${MAX_INTERVAL_SECOND} seconds`,
-            integer: true,
-            min: MIN_INTERVAL_SECOND,
-            max: MAX_INTERVAL_SECOND,
-        });
-        this.maxretries = normalizeNumber(this.maxretries, {
-            error: `Retries must be an integer between 0 and ${MAX_MONITOR_RETRIES}`,
-            safeInteger: true,
-            min: 0,
-            max: MAX_MONITOR_RETRIES,
-        });
-        const minimumTimeout = this.type === "oracledb" ? 1 : MIN_PROVIDER_TIMEOUT_SECOND;
-        this.timeout = normalizeNumber(this.timeout, {
-            error: `${this.type === "oracledb" ? "Oracle timeout" : "Timeout"} must be 0 or a finite number between ${minimumTimeout} and ${MAX_INTERVAL_SECOND} seconds`,
-            min: Number(this.timeout) === 0 ? 0 : minimumTimeout,
-            max: MAX_INTERVAL_SECOND,
-        });
-        this.maxredirects = normalizeNumber(this.maxredirects, {
-            error: `Max redirects must be an integer between 0 and ${MAX_MONITOR_REDIRECTS}`,
-            safeInteger: true,
-            min: 0,
-            max: MAX_MONITOR_REDIRECTS,
-        });
-        this.response_max_length = normalizeNumber(
-            this.response_max_length !== undefined ? this.response_max_length : this.responseMaxLength,
-            {
-                error: `Response max length must be an integer between 0 and ${RESPONSE_BODY_LENGTH_MAX} bytes`,
-                integer: true,
-                min: 0,
-                max: RESPONSE_BODY_LENGTH_MAX,
-            }
-        );
-        if (this.responseMaxLength !== undefined) {
-            this.responseMaxLength = this.response_max_length;
-        }
-        if (this.port === null || this.port === undefined || (typeof this.port === "string" && !this.port.trim())) {
-            this.port = null;
-        } else {
-            this.port = normalizeNumber(this.port, {
-                error: "Port must be an integer between 0 and 65535",
-                integer: true,
-                min: 0,
-                max: 65535,
-            });
-        }
-
-        // The lists and objects that are stored as JSON are checked by checkJsonSettings.
-        if (this.headers) {
-            try {
-                parseJsonSetting(this.headers);
-            } catch (e) {
-                throw new Error(`Headers must be valid JSON: ${e.message}`);
-            }
-        }
-
-        if (this.type === "ping") {
-            // ping parameters validation
-            this.packetSize = normalizeNumber(this.packetSize, {
-                error: `Packet size must be an integer between ${PING_PACKET_SIZE_MIN} and ${PING_PACKET_SIZE_MAX}`,
-                integer: true,
-                min: PING_PACKET_SIZE_MIN,
-                max: PING_PACKET_SIZE_MAX,
-            });
-            this.ping_per_request_timeout = normalizeNumber(this.ping_per_request_timeout, {
-                error: `Per-ping timeout must be an integer between ${PING_PER_REQUEST_TIMEOUT_MIN} and ${PING_PER_REQUEST_TIMEOUT_MAX} seconds`,
-                integer: true,
-                min: PING_PER_REQUEST_TIMEOUT_MIN,
-                max: PING_PER_REQUEST_TIMEOUT_MAX,
-            });
-            this.ping_count = normalizeNumber(this.ping_count, {
-                error: `Echo requests count must be an integer between ${PING_COUNT_MIN} and ${PING_COUNT_MAX}`,
-                integer: true,
-                min: PING_COUNT_MIN,
-                max: PING_COUNT_MAX,
-            });
-
-            if (this.timeout) {
-                const pingGlobalTimeout = Math.round(this.timeout);
-
-                if (
-                    pingGlobalTimeout < this.ping_per_request_timeout ||
-                    pingGlobalTimeout < PING_GLOBAL_TIMEOUT_MIN ||
-                    pingGlobalTimeout > PING_GLOBAL_TIMEOUT_MAX
-                ) {
-                    throw new Error(
-                        `Timeout must be between ${PING_GLOBAL_TIMEOUT_MIN} and ${PING_GLOBAL_TIMEOUT_MAX} seconds (default: ${PING_GLOBAL_TIMEOUT_DEFAULT})`
-                    );
-                }
-
-                this.timeout = pingGlobalTimeout;
-            }
-        }
-
-        if (this.type === "real-browser") {
-            // screenshot_delay validation
-            const delay = normalizeNumber(this.screenshot_delay, {
-                error: "Screenshot delay must be a non-negative safe integer",
-                safeInteger: true,
-                min: 0,
-                max: Number.MAX_SAFE_INTEGER,
-            });
-
-            // Must not exceed 0.8 * timeout (page.goto timeout is interval * 1000 * 0.8)
-            const maxDelayFromTimeout = this.interval * 1000 * 0.8;
-            if (delay >= maxDelayFromTimeout) {
-                throw new Error(`Screenshot delay must be less than ${maxDelayFromTimeout}ms (0.8 × interval)`);
-            }
-
-            // Must not exceed 0.5 * interval to prevent blocking next check
-            const maxDelayFromInterval = this.interval * 1000 * 0.5;
-            if (delay >= maxDelayFromInterval) {
-                throw new Error(`Screenshot delay must be less than ${maxDelayFromInterval}ms (0.5 × interval)`);
-            }
-            this.screenshot_delay = delay;
-        }
-
-        if (this.type === "mongodb" && this.databaseQuery) {
-            // Validate that databaseQuery is valid JSON
-            try {
-                parseJsonSetting(this.databaseQuery);
-            } catch (error) {
-                throw new Error(`Invalid JSON in database query: ${error.message}`);
-            }
-        }
-    }
-
-    /**
-     * Gets monitor notification of multiple monitor, without links of old databases to deleted notifications
-     * @param {Array} monitorIDs IDs of monitor to get
-     * @returns {Promise<LooseObject<any>>} object
-     */
-    static async getMonitorNotification(store, monitorIDs) {
-        return await store.getAll(
-            `
-            SELECT monitor_notification.monitor_id, monitor_notification.notification_id
-            FROM monitor_notification
-            JOIN notification ON notification.id = monitor_notification.notification_id
-            WHERE monitor_notification.monitor_id IN (${monitorIDs.map(() => "?").join(",")})
-        `,
-            monitorIDs
-        );
-    }
-
-    /**
-     * Gets monitor tags of multiple monitor
-     * @param {Array} monitorIDs IDs of monitor to get
-     * @returns {Promise<LooseObject<any>>} object
-     */
-    static async getMonitorTag(store, monitorIDs) {
-        return await store.getAll(
-            `
-            SELECT monitor_tag.monitor_id, monitor_tag.tag_id, monitor_tag.value, tag.name, tag.color
-            FROM monitor_tag
-            JOIN tag ON monitor_tag.tag_id = tag.id
-            WHERE monitor_tag.monitor_id IN (${monitorIDs.map(() => "?").join(",")})
-        `,
-            monitorIDs
-        );
-    }
-
-    /**
-     * prepare preloaded data for efficient access
-     * @param {Array} monitorData IDs & active field of monitor to get
-     * @returns {Promise<LooseObject<any>>} object
-     */
-    static async preparePreloadData(store, monitorData, server) {
-        const notificationsMap = new Map();
-        const tagsMap = new Map();
-        const maintenanceStatusMap = new Map();
-        const childrenIDsMap = new Map();
-        const activeStatusMap = new Map();
-        const forceInactiveMap = new Map();
-        const pathsMap = new Map();
-        let inLoop = new Set();
-
-        if (monitorData.length > 0) {
-            const monitorIDs = monitorData.map((monitor) => monitor.id);
-            const tree = await readMonitorTree(store);
-            inLoop = new Set(monitorIDs.filter((id) => tree.isInLoop(id)));
-            const notifications = await Monitor.getMonitorNotification(store, monitorIDs);
-            const tags = await Monitor.getMonitorTag(store, monitorIDs);
-            const maintained = await Monitor.getMonitorsUnderMaintenance(store, monitorIDs, tree, server);
-
-            notifications.forEach((row) => {
-                if (!notificationsMap.has(row.monitor_id)) {
-                    notificationsMap.set(row.monitor_id, {});
-                }
-                notificationsMap.get(row.monitor_id)[row.notification_id] = true;
-            });
-
-            tags.forEach((row) => {
-                if (!tagsMap.has(row.monitor_id)) {
-                    tagsMap.set(row.monitor_id, []);
-                }
-                tagsMap.get(row.monitor_id).push({
-                    tag_id: row.tag_id,
-                    monitor_id: row.monitor_id,
-                    value: row.value,
-                    name: row.name,
-                    color: row.color,
-                });
-            });
-
-            for (const { id, active, name } of monitorData) {
-                const isRunnable = tree.isRunnable(id);
-                maintenanceStatusMap.set(id, maintained.has(id));
-                childrenIDsMap.set(id, tree.descendantIDs(id));
-                activeStatusMap.set(id, active === 1 && isRunnable);
-                forceInactiveMap.set(id, !isRunnable);
-                pathsMap.set(id, [...tree.groupNames(id), name]);
-            }
-        }
-
-        return {
-            notifications: notificationsMap,
-            tags: tagsMap,
-            maintenanceStatus: maintenanceStatusMap,
-            childrenIDs: childrenIDsMap,
-            activeStatus: activeStatusMap,
-            forceInactive: forceInactiveMap,
-            paths: pathsMap,
-            inLoop,
-        };
-    }
-
-    /**
      * Gets Parent of the monitor, or null if the monitor is in a parent loop
      * @param {number} monitorID ID of monitor to get
      * @returns {Promise<LooseObject<any>>} Parent
@@ -805,24 +239,6 @@ class Monitor extends SQLiteModel {
         `,
             [monitorID, monitorID]
         );
-    }
-
-    /**
-     * Gets recursive all child ids
-     * @param {number} monitorID ID of the monitor to get
-     * @returns {Promise<Array>} IDs of all children
-     */
-    static async getAllChildrenIDs(monitorID, store): Promise<Array<number>> {
-        return (await readMonitorTree(store)).descendantIDs(monitorID);
-    }
-
-    /**
-     * Unlinks all children of the group monitor
-     * @param {number} groupID ID of group to remove children of
-     * @returns {Promise<void>}
-     */
-    static async unlinkAllChildren(store, groupID) {
-        return await store.exec("UPDATE `monitor` SET parent = ? WHERE parent = ? ", [null, groupID]);
     }
 
     /**

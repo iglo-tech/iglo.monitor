@@ -5,6 +5,13 @@ import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP } from "@/constants";
 import { runCommand } from "@/server/process-helper";
 
+/** The last status line is the final answer. A header may quote another one. */
+const lastStatusLine = (output: string): string | undefined =>
+    output
+        .split("\n")
+        .filter((line: string) => line.startsWith("SIP/2.0 "))
+        .at(-1);
+
 class SIPMonitorType extends MonitorType {
     name = "sip-options";
     supportsConditions = false;
@@ -38,7 +45,9 @@ class SIPMonitorType extends MonitorType {
         );
 
         if (!stdout && stderr) {
-            throw checkError`Error in output: ${stderr}`;
+            // sipsak reports some answers, such as 401, as its own error.
+            const answer = lastStatusLine(stderr);
+            throw answer ? checkError`${answer.trim()}` : checkError`Error in output: ${stderr}`;
         }
         if (stdout) {
             return stdout;
@@ -52,15 +61,17 @@ class SIPMonitorType extends MonitorType {
      * @param {object} heartbeat heartbeat object to update
      * @returns {void} returns nothing
      */
-    parseSipsakResponse(res, heartbeat) {
-        let lines = res.split("\n");
-        for (let line of lines) {
-            if (line.includes("200 OK")) {
-                heartbeat.status = UP;
-                heartbeat.msg = line;
-                break;
-            }
+    parseSipsakResponse(res: string, heartbeat) {
+        const answer = lastStatusLine(res);
+        if (answer?.startsWith("SIP/2.0 200 ")) {
+            heartbeat.status = UP;
+            heartbeat.msg = answer;
+            return;
         }
+        if (answer) {
+            throw checkError`${answer.trim()}`;
+        }
+        throw checkError`No SIP answer in the output of sipsak: ${res}`;
     }
 }
 

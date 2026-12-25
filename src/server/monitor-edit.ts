@@ -1,8 +1,8 @@
-import { monitorPropertyColumns } from "@/db/schema/column-metadata";
+import { monitorBooleanColumns, monitorPropertyColumns, normalizeBoolean } from "@/db/schema/column-metadata";
 import { EDITABLE_FIELDS } from "@/server/monitor-fields";
+import type { MonitorEdit, MonitorFields } from "@/server/monitor-fields";
 import { describeJsonSettings } from "@/server/monitor-json-settings";
-import { normalizeRowForStore } from "@/server/sqlite-model-hydration";
-import type { ModelRow } from "@/server/sqlite-model-hydration";
+import type { MonitorValues, SavedValue, StoredMonitor } from "@/server/monitor-record";
 
 /**
  * Edits of a stored monitor. A field that is left out keeps its value, `null` clears it, and a value replaces it.
@@ -20,42 +20,49 @@ const propertyColumns: Record<string, string | undefined> = monitorPropertyColum
 const columnOf = (field: string) =>
     field === "accepted_statuscodes" ? "accepted_statuscodes_json" : (propertyColumns[field] ?? field);
 
-/** The text to store for a list or an object, or undefined for a field that is stored as it is. */
-function toJsonText(field: string, value: unknown) {
+/** A list or an object is stored as text. */
+function toSaved(field: string, value: unknown): SavedValue {
     if (field === "conditions") {
         return JSON.stringify(value ?? []);
     }
-    return JSON_FIELDS.has(field) ? JSON.stringify(value) : undefined;
+    if (JSON_FIELDS.has(field)) {
+        return JSON.stringify(value);
+    }
+    return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? value : null;
 }
 
-/**
- * Puts the sent fields into a loaded or a new monitor, which can be checked then. Returns the names of the columns to
- * write. The others may have changed since the monitor was loaded.
- */
-export function applyEdit(monitor: ModelRow, sent: ModelRow): Array<string> {
-    const fields = EDITABLE_FIELDS.filter((field) => sent[field] !== undefined);
-    for (const field of fields) {
-        const isNoProxy = field === "proxyId" && !Number.isInteger(sent.proxyId);
-        const value = isNoProxy ? null : (toJsonText(field, sent[field]) ?? sent[field]);
-        monitor[columnOf(field)] = value;
-        // A loaded monitor has no second name for a column without a value.
-        if (field in propertyColumns) {
-            monitor[field] = value;
-        }
-    }
-    return fields.map(columnOf);
-}
+const editable = new Set(EDITABLE_FIELDS);
+
+/** The columns of the sent fields. The others may have changed since the monitor was read. */
+export const sentColumns = (sent: MonitorFields): MonitorValues =>
+    Object.fromEntries(
+        Object.entries(sent).flatMap(([field, value]) => {
+            if (value === undefined || !editable.has(field)) {
+                return [];
+            }
+            const isNoProxy = field === "proxyId" && !Number.isInteger(value);
+            return [[columnOf(field), isNoProxy ? null : toSaved(field, value)]];
+        })
+    );
+
+export type SavedRow = Record<string, SavedValue>;
+
+/** The columns as they are stored, without those that have no value yet. */
+export const storedColumns = (monitor: MonitorValues): SavedRow =>
+    Object.fromEntries(
+        Object.entries(monitor).flatMap(([column, value]) =>
+            value === undefined ? [] : [[column, monitorBooleanColumns.has(column) ? normalizeBoolean(value) : value]]
+        )
+    );
 
 /**
  * The columns to save: those of the sent fields, and those that the server has changed itself, for example because the
  * new type allows only whole seconds. `previous` is the monitor before the edit.
  */
-export function findChange(monitor: ModelRow, previous: ModelRow, sentColumns: Array<string>) {
-    const before = normalizeRowForStore("monitor", previous);
-    const after = normalizeRowForStore("monitor", monitor);
-    const sent = new Set(sentColumns);
+export function findChange(row: SavedRow, previous: MonitorValues, sent: MonitorValues) {
+    const before = storedColumns(previous);
     return Object.fromEntries(
-        Object.entries(after).filter(([column, value]) => sent.has(column) || value !== before[column])
+        Object.entries(row).filter(([column, value]) => column in sent || value !== before[column])
     );
 }
 
@@ -65,8 +72,8 @@ export function findChange(monitor: ModelRow, previous: ModelRow, sentColumns: A
  * notifications count only if they were sent, because they stay as they are. So does a proxy that is sent unchanged: the
  * form sends it for every type, but shows it only for those that use it, which check it again.
  */
-export function describeEdited(monitor: ModelRow, sent: ModelRow, previous: ModelRow) {
-    const reference = (field: string, type: string) =>
+export function describeEdited(monitor: MonitorValues, sent: MonitorEdit, previous: StoredMonitor) {
+    const reference = (field: "docker_host" | "remote_browser", type: string) =>
         sent[field] === undefined && monitor.type !== type ? undefined : monitor[field];
     return {
         type: String(monitor.type),

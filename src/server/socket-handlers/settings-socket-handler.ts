@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import { changePassword, checkSameLogin, confirmPassword } from "@/server/auth";
 import type { createVersionChecker } from "@/server/check-version";
 import { sendInfo } from "@/server/client";
+import type { ServerInfo } from "@/server/client";
 import { readForm } from "@/server/client-form";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { log } from "@/server/logger";
@@ -20,6 +21,7 @@ import { legacyRequest, NoArguments, onRequest, RequestRefused } from "@/server/
 import type { SessionRuntime } from "@/server/socket-session";
 
 type SettingsSocket = Parameters<typeof onRequest>[1] & {
+    emit(event: string, info: ServerInfo): void;
     readonly id: string;
     userID: number | null;
     sessionID: string | null;
@@ -118,7 +120,7 @@ export function settingsSocketHandler(
     /** Checks the settings and stores them. It changes nothing if it refuses them. */
     const store = Effect.fnUntraced(function* (
         login: ClientLogin,
-        isAutomaticLoginOver: () => boolean,
+        isAutomaticLoginOver: (isLoginDisabled: boolean) => boolean,
         sent: unknown,
         currentPassword: unknown
     ) {
@@ -151,7 +153,7 @@ export function settingsSocketHandler(
                     refuse: (stored) => {
                         wasDisabled = Boolean(stored);
                         // Turning authentication off is also refused if the client logged out in this moment.
-                        if ((needsPassword && socket.userID !== login.userID) || isAutomaticLoginOver()) {
+                        if ((needsPassword && socket.userID !== login.userID) || isAutomaticLoginOver(wasDisabled)) {
                             return new Error("You are not logged in.");
                         }
                         return data.disableAuth && !wasDisabled && !needsPassword ? new Error(incorrectPassword) : null;
@@ -181,8 +183,10 @@ export function settingsSocketHandler(
         function* (userID: number, sent: unknown, currentPassword: unknown) {
             const login = loginOf(userID);
             const { automaticLoginChanges } = server;
-            const isAutomaticLoginOver = () =>
-                login.sessionID === null && !socket.connected && server.automaticLoginChanges !== automaticLoginChanges;
+            const isAutomaticLoginOver = (isLoginDisabled: boolean) =>
+                login.sessionID === null &&
+                !socket.connected &&
+                (!isLoginDisabled || server.automaticLoginChanges !== automaticLoginChanges);
             const saves = yield* SettingsSaves;
             const { newChromeExecutable, isNSCDChanged } = yield* saves.inTurn(
                 store(login, isAutomaticLoginOver, sent, currentPassword)
@@ -215,7 +219,7 @@ export function settingsSocketHandler(
             args: SettingsArguments,
             answer: () => ({ ok: true, msg: "Saved.", msgi18n: true }),
             afterReply: Effect.fnUntraced(function* (userID, _args, { hasMaintenanceList }) {
-                yield* legacyRequest(() => sendInfo(server, settings, versionChecker, socket));
+                yield* sendInfo(server, settings, versionChecker, socket);
                 if (!hasMaintenanceList) {
                     yield* legacyRequest(() => server.sendMaintenanceList({ userID }));
                 }
