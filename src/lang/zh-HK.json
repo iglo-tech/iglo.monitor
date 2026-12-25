@@ -848,7 +848,7 @@
     "self-hosted container": "自託管容器",
     "remoteBrowserToggle": "默認情況下 Chromium 運行於 iglo.monitor 所在容器內。您可以通過切換此開關來使用遠程瀏覽器。",
     "useRemoteBrowser": "使用遠程瀏覽器",
-    "deleteRemoteBrowserMessage": "您確定要刪除此遠程瀏覽器嗎，這會影響所有監控項？",
+    "deleteRemoteBrowserMessage": "您確定要刪除此遠程瀏覽器嗎？",
     "GrafanaOncallUrl": "Grafana Oncall 服務 URL",
     "Browser Screenshot": "瀏覽器截圖",
     "Command": "命令",
