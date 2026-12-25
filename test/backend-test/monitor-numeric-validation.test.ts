@@ -1,6 +1,5 @@
-// @ts-nocheck
-
-import { beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import * as Effect from "effect/Effect";
 import {
     MAX_INTERVAL_SECOND,
     PING_COUNT_MAX,
@@ -8,66 +7,62 @@ import {
     PING_PER_REQUEST_TIMEOUT_MAX,
     RESPONSE_BODY_LENGTH_MAX,
 } from "@/constants";
-
-let Monitor;
-
-beforeAll(async () => {
-    await import("@/server/sqlite-store");
-    Monitor = (await import("@/server/model/monitor")).default;
-});
+import { checkSettings, usableSettings, usableTimeout } from "@/server/monitor-config";
+import type { MonitorColumn, MonitorValues } from "@/server/monitor-record";
 
 const TIMEOUT_ERROR = `Timeout must be 0 or a finite number between 0.1 and ${MAX_INTERVAL_SECOND} seconds`;
 const MAX_MONITOR_RETRIES = 100;
 const MAX_MONITOR_REDIRECTS = 100;
 
-function monitor(overrides = {}) {
-    const model = new Monitor();
-    Object.assign(model, {
-        type: "http",
-        interval: 60,
-        retryInterval: 20,
-        maxretries: 0,
-        timeout: 1,
-        maxredirects: 10,
-        response_max_length: 1024,
-        port: null,
-        ...overrides,
-    });
-    return model;
-}
+const monitor = (changes: MonitorValues = {}): MonitorValues => ({
+    type: "http",
+    interval: 60,
+    retry_interval: 20,
+    maxretries: 0,
+    timeout: 1,
+    maxredirects: 10,
+    response_max_length: 1024,
+    port: null,
+    ...changes,
+});
 
-function expectInvalid(field, values, message) {
+const checked = (changes: MonitorValues) => Effect.runSync(checkSettings(monitor(changes)));
+
+/** Values that no setting takes, with those that are wrong only for this one. */
+const wrong = (...values: Array<string | number>) => [
+    "",
+    "bogus",
+    Number.NaN,
+    Infinity,
+    -Infinity,
+    -1,
+    1.5,
+    null,
+    undefined,
+    true,
+    ...values,
+];
+
+function expectRefused(column: MonitorColumn, values: ReturnType<typeof wrong>, message: string, others = {}) {
     for (const value of values) {
-        const model = monitor({ [field]: value });
-        expect(() => model.validate(), `${field}=${String(value)}`).toThrow(message);
+        expect(() => checked({ ...others, [column]: value }), `${column}=${String(value)}`).toThrow(message);
     }
 }
 
-describe("monitor numeric validation", () => {
-    test("validate() normalizes numeric WebSocket strings before persistence", () => {
-        const model = monitor({
+describe("a save", () => {
+    test("turns text into numbers", () => {
+        const sent = {
             interval: "60",
-            retryInterval: "20",
+            retry_interval: "20",
             maxretries: "2",
             timeout: "0.25",
             maxredirects: "10",
             response_max_length: "1024",
             port: "5432",
-        });
-
-        model.validate();
-
-        expect({
-            interval: model.interval,
-            retryInterval: model.retryInterval,
-            maxretries: model.maxretries,
-            timeout: model.timeout,
-            maxredirects: model.maxredirects,
-            response_max_length: model.response_max_length,
-            port: model.port,
-        }).toEqual({
+        };
+        expect(checked(sent)).toEqual({
             interval: 60,
-            retryInterval: 20,
+            retry_interval: 20,
             maxretries: 2,
             timeout: 0.25,
             maxredirects: 10,
@@ -76,269 +71,135 @@ describe("monitor numeric validation", () => {
         });
     });
 
-    test("validate() preserves zero and UI-representable provider timeout values", () => {
-        for (const value of [0, "0", "0.0", 0.1, "0.25", MAX_INTERVAL_SECOND]) {
-            const model = monitor({ timeout: value });
-            model.validate();
-            expect(model.timeout).toBe(Number(value));
+    test("takes every timeout that the form can show", () => {
+        for (const timeout of [0, "0", "0.0", 0.1, "0.25", MAX_INTERVAL_SECOND]) {
+            expect(checked({ timeout }).timeout).toBe(Number(timeout));
+        }
+        const wrongTimeouts = ["", "   ", "bogus", Number.NaN, Infinity, -Infinity, Number.MIN_VALUE, 0.099, -0.001];
+        expectRefused("timeout", [...wrongTimeouts, MAX_INTERVAL_SECOND + 1, null, undefined, true], TIMEOUT_ERROR);
+    });
+
+    test("takes only a timeout of at least one second for Oracle", () => {
+        for (const timeout of [0, 1, "1", MAX_INTERVAL_SECOND]) {
+            expect(checked({ type: "oracledb", timeout }).timeout).toBe(Number(timeout));
+        }
+        const message = `Oracle timeout must be 0 or a finite number between 1 and ${MAX_INTERVAL_SECOND} seconds`;
+        expectRefused("timeout", [0.1, 0.999], message, { type: "oracledb" });
+    });
+
+    test("refuses whole numbers out of range", () => {
+        const times = wrong(0, MAX_INTERVAL_SECOND + 1);
+        const range = `must be an integer between 1 and ${MAX_INTERVAL_SECOND} seconds`;
+        expectRefused("interval", times, `Interval ${range}`);
+        expectRefused("retry_interval", times, `Retry interval ${range}`);
+        const counts = wrong(101, Number.MAX_SAFE_INTEGER);
+        expectRefused("maxretries", counts, `Retries must be an integer between 0 and ${MAX_MONITOR_RETRIES}`);
+        const redirects = `Max redirects must be an integer between 0 and ${MAX_MONITOR_REDIRECTS}`;
+        expectRefused("maxredirects", counts, redirects);
+        const length = `Response max length must be an integer between 0 and ${RESPONSE_BODY_LENGTH_MAX} bytes`;
+        expectRefused("response_max_length", wrong(RESPONSE_BODY_LENGTH_MAX + 1), length);
+    });
+
+    test("takes the first and the last allowed number", () => {
+        for (const value of [0, "0", 100, "100"]) {
+            expect(checked({ maxretries: value, maxredirects: value })).toMatchObject({
+                maxretries: Number(value),
+                maxredirects: Number(value),
+            });
         }
     });
 
-    test("validate() respects Oracle's one-second connection timeout granularity", () => {
-        const error = `Oracle timeout must be 0 or a finite number between 1 and ${MAX_INTERVAL_SECOND} seconds`;
-        for (const value of [0.1, 0.999]) {
-            expect(() => monitor({ type: "oracledb", timeout: value }).validate()).toThrow(error);
-            expect(monitor({ type: "oracledb", interval: 60, timeout: value }).getEffectiveTimeout()).toBe(48);
+    test("may leave out the port", () => {
+        for (const port of ["", "   ", null, undefined]) {
+            expect(checked({ port }).port).toBeNull();
         }
-        expect(monitor({ type: "oracledb", interval: 1, timeout: 0.1 }).getEffectiveTimeout()).toBe(1);
-        for (const value of [0, 1, "1", MAX_INTERVAL_SECOND]) {
-            const model = monitor({ type: "oracledb", timeout: value });
-            model.validate();
-            expect(model.timeout).toBe(Number(value));
+        for (const port of ["0", 0, "65535", 65_535]) {
+            expect(checked({ port }).port).toBe(Number(port));
         }
+        const wrongPorts = ["bogus", "80garbage", Number.NaN, Infinity, -1, 1.5, 65_536, true];
+        expectRefused("port", wrongPorts, "Port must be an integer between 0 and 65535");
     });
 
-    test("validate() rejects malformed, non-finite, negative, missing, and overflowing timeouts", () => {
-        expectInvalid(
-            "timeout",
-            [
-                "",
-                "   ",
-                "bogus",
-                NaN,
-                Infinity,
-                -Infinity,
-                Number.MIN_VALUE,
-                0.001,
-                0.099,
-                0.000999,
-                -0.001,
-                MAX_INTERVAL_SECOND + 1,
-                null,
-                undefined,
-                true,
-                false,
-                {},
-                [],
-            ],
-            TIMEOUT_ERROR
-        );
-    });
-
-    test("validate() bounds integral scheduling and retry fields", () => {
-        const cases = [
-            [
-                "interval",
-                ["", "bogus", NaN, Infinity, -Infinity, 0, -1, 1.5, MAX_INTERVAL_SECOND + 1, null, undefined],
-                `Interval must be an integer between 1 and ${MAX_INTERVAL_SECOND} seconds`,
-            ],
-            [
-                "retryInterval",
-                ["", "bogus", NaN, Infinity, -Infinity, 0, -1, 1.5, MAX_INTERVAL_SECOND + 1, null, undefined],
-                `Retry interval must be an integer between 1 and ${MAX_INTERVAL_SECOND} seconds`,
-            ],
-            [
-                "maxretries",
-                [
-                    "",
-                    "bogus",
-                    NaN,
-                    Infinity,
-                    -Infinity,
-                    -1,
-                    0.5,
-                    MAX_MONITOR_RETRIES + 1,
-                    1000,
-                    Number.MAX_SAFE_INTEGER,
-                    null,
-                    undefined,
-                ],
-                `Retries must be an integer between 0 and ${MAX_MONITOR_RETRIES}`,
-            ],
-        ];
-
-        for (const [field, values, message] of cases) {
-            expectInvalid(field, values, message);
-        }
-    });
-
-    test("validate() bounds HTTP counts and persisted response length", () => {
-        expectInvalid(
-            "maxredirects",
-            [
-                "",
-                "bogus",
-                NaN,
-                Infinity,
-                -Infinity,
-                -1,
-                0.5,
-                MAX_MONITOR_REDIRECTS + 1,
-                1000,
-                Number.MAX_SAFE_INTEGER,
-                null,
-                undefined,
-            ],
-            `Max redirects must be an integer between 0 and ${MAX_MONITOR_REDIRECTS}`
-        );
-        expectInvalid(
-            "response_max_length",
-            ["", "bogus", NaN, Infinity, -Infinity, -1, 0.5, RESPONSE_BODY_LENGTH_MAX + 1, null, undefined],
-            `Response max length must be an integer between 0 and ${RESPONSE_BODY_LENGTH_MAX} bytes`
-        );
-    });
-
-    test("validate() accepts retry and redirect boundary values", () => {
-        for (const value of [0, "0", MAX_MONITOR_RETRIES, String(MAX_MONITOR_RETRIES)]) {
-            const model = monitor({ maxretries: value });
-            model.validate();
-            expect(model.maxretries).toBe(Number(value));
-        }
-        for (const value of [0, "0", MAX_MONITOR_REDIRECTS, String(MAX_MONITOR_REDIRECTS)]) {
-            const model = monitor({ maxredirects: value });
-            model.validate();
-            expect(model.maxredirects).toBe(Number(value));
-        }
-    });
-
-    test("validate() normalizes optional ports and rejects invalid endpoints", () => {
-        for (const value of ["", "   ", null, undefined]) {
-            const model = monitor({ port: value });
-            model.validate();
-            expect(model.port).toBeNull();
-        }
-        for (const value of ["0", 0, "65535", 65535]) {
-            const model = monitor({ port: value });
-            model.validate();
-            expect(model.port).toBe(Number(value));
-        }
-        expectInvalid(
-            "port",
-            ["bogus", "80garbage", NaN, Infinity, -Infinity, -1, 1.5, 65536],
-            "Port must be an integer between 0 and 65535"
-        );
-    });
-
-    test("validate() normalizes and bounds ping scheduling fields", () => {
-        const model = monitor({
+    test("checks the numbers of a ping, and rounds its timeout", () => {
+        const ping = {
             type: "ping",
             timeout: "10.4",
-            packetSize: "56",
+            packet_size: "56",
             ping_count: "3",
             ping_per_request_timeout: "2",
-        });
-        model.validate();
-        expect(model.timeout).toBe(10);
-        expect(model.packetSize).toBe(56);
-        expect(model.ping_count).toBe(3);
-        expect(model.ping_per_request_timeout).toBe(2);
+        };
+        const numbers = { timeout: 10, packet_size: 56, ping_count: 3, ping_per_request_timeout: 2 };
+        expect(checked(ping)).toMatchObject(numbers);
 
-        const fields = [
-            [
-                "packetSize",
-                ["", "bogus", NaN, Infinity, -Infinity, 0, -1, 1.5, PING_PACKET_SIZE_MAX + 1, null, undefined],
-                `Packet size must be an integer between 1 and ${PING_PACKET_SIZE_MAX}`,
-            ],
-            [
-                "ping_count",
-                ["", "bogus", NaN, Infinity, -Infinity, 0, -1, 1.5, PING_COUNT_MAX + 1, null, undefined],
-                `Echo requests count must be an integer between 1 and ${PING_COUNT_MAX}`,
-            ],
-            [
-                "ping_per_request_timeout",
-                ["", "bogus", NaN, Infinity, -Infinity, 0, -1, 1.5, PING_PER_REQUEST_TIMEOUT_MAX + 1, null, undefined],
-                `Per-ping timeout must be an integer between 1 and ${PING_PER_REQUEST_TIMEOUT_MAX} seconds`,
-            ],
-        ];
-        for (const [field, values, message] of fields) {
-            for (const value of values) {
-                const invalid = monitor({
-                    type: "ping",
-                    timeout: 10,
-                    packetSize: 56,
-                    ping_count: 3,
-                    ping_per_request_timeout: 2,
-                    [field]: value,
-                });
-                expect(() => invalid.validate(), `${field}=${String(value)}`).toThrow(message);
-            }
-        }
+        const size = `Packet size must be an integer between 1 and ${PING_PACKET_SIZE_MAX}`;
+        expectRefused("packet_size", wrong(0, PING_PACKET_SIZE_MAX + 1), size, ping);
+        const count = `Echo requests count must be an integer between 1 and ${PING_COUNT_MAX}`;
+        expectRefused("ping_count", wrong(0, PING_COUNT_MAX + 1), count, ping);
+        const perPing = `Per-ping timeout must be an integer between 1 and ${PING_PER_REQUEST_TIMEOUT_MAX} seconds`;
+        const wrongTimes = wrong(0, PING_PER_REQUEST_TIMEOUT_MAX + 1);
+        expectRefused("ping_per_request_timeout", wrongTimes, perPing, ping);
+        expectRefused("timeout", [1, 301], "Timeout must be between 1 and 300 seconds (default: 10)", ping);
     });
 
-    test("validate() persists real-browser delay as a finite integer", () => {
-        const model = monitor({ type: "real-browser", screenshot_delay: "250" });
-        model.validate();
-        expect(model.screenshot_delay).toBe(250);
-
-        for (const value of ["", "bogus", NaN, Infinity, -Infinity, -1, 0.5, null, undefined]) {
-            const invalid = monitor({ type: "real-browser", screenshot_delay: value });
-            expect(() => invalid.validate(), `screenshot_delay=${String(value)}`).toThrow(
-                "Screenshot delay must be a non-negative safe integer"
-            );
-        }
+    test("checks the screenshot delay of a browser", () => {
+        const browser = { type: "real-browser", screenshot_delay: "250" };
+        expect(checked(browser)).toMatchObject({ screenshot_delay: 250 });
+        const message = "Screenshot delay must be a non-negative safe integer";
+        expectRefused("screenshot_delay", wrong(), message, browser);
+        expectRefused(
+            "screenshot_delay",
+            [48_000],
+            "Screenshot delay must be less than 48000ms (0.8 × interval)",
+            browser
+        );
+        expectRefused(
+            "screenshot_delay",
+            [30_000],
+            "Screenshot delay must be less than 30000ms (0.5 × interval)",
+            browser
+        );
     });
+});
 
-    test("normalizeRuntimeConfig() gives malformed legacy rows finite safe defaults without a database write", () => {
-        const model = monitor({
+describe("a check", () => {
+    test("gets a usual number for every stored one that makes no sense", () => {
+        const stored = {
             type: "ping",
             interval: "bogus",
-            retryInterval: 0,
+            retry_interval: 0,
             maxretries: Number.MAX_SAFE_INTEGER,
             timeout: 0.001,
             maxredirects: Number.MAX_SAFE_INTEGER,
             response_max_length: "bogus",
             port: "80garbage",
-            packetSize: "bogus",
+            packet_size: "bogus",
             ping_count: Infinity,
             ping_per_request_timeout: 0,
-        });
-
-        model.normalizeRuntimeConfig();
-
-        expect({
-            interval: model.interval,
-            retryInterval: model.retryInterval,
-            maxretries: model.maxretries,
-            timeout: model.timeout,
-            maxredirects: model.maxredirects,
-            response_max_length: model.response_max_length,
-            port: model.port,
-            packetSize: model.packetSize,
-            ping_count: model.ping_count,
-            ping_per_request_timeout: model.ping_per_request_timeout,
-        }).toEqual({
+        };
+        expect(usableSettings(monitor(stored))).toEqual({
             interval: 1,
-            retryInterval: 1,
+            retry_interval: 1,
             maxretries: 0,
             timeout: 0.8,
             maxredirects: 10,
             response_max_length: 1024,
             port: null,
-            packetSize: 56,
+            packet_size: 56,
             ping_count: 1,
             ping_per_request_timeout: 2,
         });
+        expect(usableSettings(monitor({ interval: 45, retry_interval: 0 }))).toMatchObject({ retry_interval: 45 });
     });
 
-    test("getEffectiveTimeout() preserves finite values and replaces zero, missing, malformed, and overflow values", () => {
-        for (const [value, expected] of [
-            ["0.25", 0.25],
-            [0, 48],
-            ["0", 48],
-            ["", 48],
-            ["bogus", 48],
-            [NaN, 48],
-            [Infinity, 48],
-            [-1, 48],
-            [MAX_INTERVAL_SECOND + 1, 48],
-            [null, 48],
-            [undefined, 48],
-            [Number.MIN_VALUE, 48],
-            [0.001, 48],
-            [0.099, 48],
-            [0.000999, 48],
-        ]) {
-            expect(monitor({ interval: 60, timeout: value }).getEffectiveTimeout(), String(value)).toBe(expected);
+    test("may take 0.8 of the interval if no usable timeout is stored", () => {
+        const wrongTimeouts = [0, "0", "", "bogus", Number.NaN, Infinity, -1, MAX_INTERVAL_SECOND + 1, null, undefined];
+        for (const timeout of [...wrongTimeouts, Number.MIN_VALUE, 0.099]) {
+            expect(usableTimeout(monitor({ timeout })), String(timeout)).toBe(48);
         }
+        expect(usableTimeout(monitor({ timeout: "0.25" }))).toBe(0.25);
+        for (const timeout of [0.1, 0.999]) {
+            expect(usableTimeout(monitor({ type: "oracledb", timeout }))).toBe(48);
+        }
+        expect(usableTimeout(monitor({ type: "oracledb", interval: 1, timeout: 0.1 }))).toBe(1);
     });
 });

@@ -1,13 +1,19 @@
 import type { expectedMonitorColumns } from "@/db/schema/expected-schema";
 import type { NewBeat } from "@/server/repositories/heartbeats";
 
-type MonitorColumn = (typeof expectedMonitorColumns)[number];
+export type MonitorColumn = (typeof expectedMonitorColumns)[number];
 export type StoredValue = string | number | Uint8Array | null;
 
 /** A row of `monitor`. Only the ID is certain, because an imported database can hold anything in the other columns. */
 export type StoredMonitor = { readonly id: number } & {
     readonly [Column in Exclude<MonitorColumn, "id">]: StoredValue;
 };
+
+/** SQLite stores a boolean as a number. */
+export type SavedValue = StoredValue | boolean;
+
+/** Columns of a monitor that is about to be saved, or a stored monitor. The values may not make sense. */
+export type MonitorValues = { readonly [Column in MonitorColumn]?: SavedValue };
 
 type MonitorFlag =
     | "active"

@@ -39,6 +39,7 @@ src/server/socket-handlers/general-socket-handler.ts
 src/server/uptime.ts
 src/server/socket-handlers/tag-socket-handler.ts
 src/server/monitor-id.ts
+src/server/monitor-config.ts
 src/server/monitor-json.ts
 src/server/monitor-record.ts
 src/server/translatable-error.ts

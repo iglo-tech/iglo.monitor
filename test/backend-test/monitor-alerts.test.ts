@@ -139,6 +139,18 @@ test("a service that refuses the message and settings that cannot be read do not
     expect(logged.join("\n")).not.toMatch(/walrus99|quokka/);
 });
 
+test("a delivery that fails keeps the time of the last one that worked", async () => {
+    await link(1);
+    await run((alerts) => alerts.send(alert()));
+    const [delivered] = await stored();
+    expect(delivered?.sent).toBeString();
+
+    refusing.add(1);
+    const later = "2026-08-07 12:30:00.000";
+    await run((alerts) => alerts.send(alert({ time: later })));
+    expect(await stored()).toEqual([{ ...delivered, tried: later }]);
+});
+
 test.each([
     ["the first result is up", { isFirst: true, status: UP }, 1, false],
     ["the first result is down", { isFirst: true }, 1, true],
