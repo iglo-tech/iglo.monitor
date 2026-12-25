@@ -406,6 +406,17 @@ describe("sessions and passwords", () => {
         }
     );
 
+    test("settings saves are applied in the order in which they arrive", async () => {
+        const client = await server.connect();
+        await client.login();
+        const saves = await Promise.all([
+            client.request("setSettings", { disableAuth: true }, credentials.password),
+            client.request("setSettings", { disableAuth: false }, ""),
+        ]);
+        expect(saves).toMatchObject([{ ok: true }, { ok: true }]);
+        expect(await client.request("getSettings")).toMatchObject({ ok: true, data: { disableAuth: false } });
+    });
+
     test("disabled authentication logs every client in", async () => {
         const client = await connect();
         await client.login();

@@ -40,9 +40,11 @@ import { MonitorRunner } from "@/server/services/monitor-runner";
 import type { MonitorModel } from "@/server/services/monitor-runner";
 import { MonitorStats } from "@/server/services/monitor-stats";
 import { Pushes } from "@/server/services/pushes";
+import { SettingsSaves } from "@/server/services/settings-saves";
 import { SettingsStore } from "@/server/services/settings-store";
 import { Setup } from "@/server/services/setup";
 import type { Sqlite } from "@/server/services/sqlite";
+import { Tunnel } from "@/server/services/tunnel";
 import { recordStartFailure } from "@/server/start-failure";
 
 interface LegacyInstances {
@@ -100,6 +102,8 @@ export function makeAppRuntime(
             MonitorLifecycle.layer,
             Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer)),
             Pushes.layerFromModels(pushes),
+            Tunnel.layer,
+            SettingsSaves.layer,
             Setup.layer,
             VapidKeys.layer
         ).pipe(

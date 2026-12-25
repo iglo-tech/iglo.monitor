@@ -276,3 +276,28 @@ test("a jump of the system time neither gives nor takes attempts", async () => {
         now.mockRestore();
     }
 });
+
+const tryClient = (sessionID: string) => (limits: AuthLimits["Service"]) => limits.tryClient({ userID: 1, sessionID });
+
+test("a client that keeps trying does not extend its penalty, and leaves the other sessions their attempts", async () => {
+    await Effect.gen(function* () {
+        expect(yield* countAllowed(tryClient("stubborn"), 200)).toBe(30);
+        for (const _ of range(4)) {
+            yield* TestClock.adjust("1 second");
+            yield* countAllowed(tryClient("stubborn"), 50);
+        }
+        // Two seconds bring one attempt back, whatever was refused before.
+        yield* TestClock.adjust("2 seconds");
+        expect(yield* countAllowed(tryClient("stubborn"), 5)).toBe(1);
+        expect(yield* countAllowed(tryClient("another"), 40)).toBe(30);
+    }).pipe(Effect.provide(Layer.merge(limits, TestClock.layer())), Effect.runPromise);
+});
+
+test("all sessions of an account together have 120 attempts a minute", async () => {
+    await Effect.gen(function* () {
+        const allowed = yield* Effect.forEach(range(6), (session) => countAllowed(tryClient(`session ${session}`), 40));
+        expect(allowed).toEqual([30, 30, 30, 30, 0, 0]);
+        yield* TestClock.adjust("5 seconds");
+        expect(yield* countAllowed(tryClient("session 5"), 40)).toBe(10);
+    }).pipe(Effect.provide(Layer.merge(limits, TestClock.layer())), Effect.runPromise);
+});

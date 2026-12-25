@@ -54,3 +54,6 @@ src/server/socket-handlers/api-key-socket-handler.ts
 src/server/socket-handlers/docker-socket-handler.ts
 src/server/socket-handlers/proxy-socket-handler.ts
 src/server/socket-handlers/remote-browser-socket-handler.ts
+src/server/socket-handlers/cloudflared-socket-handler.ts
+src/server/socket-handlers/notification-socket-handler.ts
+src/server/socket-handlers/settings-socket-handler.ts
