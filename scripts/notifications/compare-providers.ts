@@ -34,8 +34,11 @@ import type { OutboundRequest } from "@/../test/integration-test/contracts/outbo
 import type { EventTemplate, NostrEvent } from "nostr-tools";
 import { httpProviders } from "@/../test/integration-test/contracts/providers";
 
-/** The last commit with the old code of a provider. The later ones have the proxy fix of #412 and the stop limit of #418. */
+/** The last commit with the old code of a provider. The later ones have the fixes of #412, #418 and #466. */
 function oldCommitOf(type: string) {
+    if (type === "Cellsynt") {
+        return "bc374ed7";
+    }
     if (["webhook", "smtp", "pushover"].includes(type)) {
         return "d9f6c59e";
     }

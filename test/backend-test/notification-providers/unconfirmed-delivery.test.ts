@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { runApprise } from "@/server/apprise-program";
 import httpClient, { setDefaults } from "@/server/http-client";
-import { NotificationProviderRegistry, sendNotification } from "@/server/notification-provider-registry";
+import { sendNotification } from "@/server/notification-provider-registry";
 import { testRegistry } from "@/../test/notification-registry";
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "unconfirmed-delivery-"));
@@ -17,17 +17,6 @@ afterEach(() => {
 });
 
 afterAll(() => fs.rmSync(directory, { recursive: true, force: true }));
-
-type Configured = {
-    type: string;
-};
-
-const send = (notification: Configured, settings: Record<string, string> = {}) =>
-    sendNotification(
-        new NotificationProviderRegistry({ get: async (name: string) => settings[name] }),
-        notification,
-        "Contract Testing"
-    );
 
 /** The error of a delivery as the owner sees it. */
 const failureOf = (delivery: Promise<unknown>) => delivery.then(() => "delivered", String);
@@ -224,7 +213,8 @@ test.each(["", "Unknown request", "<html>Maintenance</html>"])(
             url: "",
             request: null,
         });
-        expect(await failureOf(send({ type: "Cellsynt" }))).toContain("Cellsynt did not confirm the message");
+        const delivery = sendNotification(testRegistry(), { type: "Cellsynt" }, "Contract Testing");
+        expect(await failureOf(delivery)).toContain("Cellsynt did not confirm the message");
         expect(post).toHaveBeenCalledTimes(1);
     }
 );
