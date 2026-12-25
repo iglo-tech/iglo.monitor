@@ -63,7 +63,8 @@ if [ "$(uname -s)" = Linux ] && [ -d /dev/shm ] && [ -w /dev/shm ]; then
     scratch_parent=/dev/shm
 fi
 scratch="$scratch_parent/iglo-monitor-verify-$$"
-mkdir -p "$scratch"
+rm -rf "$scratch"
+mkdir "$scratch"
 export TMPDIR="$scratch"
 
 # No test may open a window or a real browser by accident.
@@ -93,16 +94,42 @@ step() {
     echo "verify: $1"
 }
 
+# Names the failed tests of a log, which are hard to find in it, or else repeats its end.
+repeat_failures() {
+    # Playwright lists its tests by result: "2 failed", "1 flaky" and so on, each with its tests below.
+    found=$(awk '
+        /^\(fail\) / { sub(/^\(fail\) /, ""); sub(/ \[[0-9.]+ms\]$/, ""); print; next }
+        /^ +[0-9]+ [a-z ]+/ { failed = / failed$/; next }
+        /^ +\[(specs|run-once setup)\] / { if (failed) { sub(/^ +/, ""); sub(/( |─)+$/, ""); print }; next }
+        { failed = 0 }
+    ' "$2" 2>/dev/null | sort -u) || true
+    [ -n "$found" ] || found=$(tail -n 20 "$2" 2>/dev/null) || true
+    printf '%s\n' "${found:-There is no output}" | while IFS= read -r line; do
+        printf 'verify: %s: %s\n' "$1" "$line"
+    done
+}
+
+# Each step has its own pipe: a Bun program can leave its stdout non-blocking, and then the output of this script would
+# break off. A step that leaves no exit code has failed.
 timed() {
     label=$1
     shift
     step "$label"
     t0=$(now)
-    # Its own pipe: a Bun program can leave its stdout non-blocking, and then the output of this script would break off.
+    rm -f "$scratch/step.exit"
     {
-        "$@" 2>&1 || : > "$scratch/step-failed"
-    } | cat
-    [ ! -e "$scratch/step-failed" ]
+        code=0
+        "$@" 2>&1 || code=$?
+        echo "$code" > "$scratch/step.exit"
+    } | tee "$scratch/step.log"
+    code=""
+    [ ! -e "$scratch/step.exit" ] || read -r code < "$scratch/step.exit" || true
+    if [ "$code" != 0 ]; then
+        echo ""
+        repeat_failures "$label" "$scratch/step.log"
+        echo "verify: FAILED: $label (after $(($(now) - started))s)" >&2
+        exit "${code:-1}"
+    fi
     echo "verify: $label done in $(($(now) - t0))s"
 }
 
@@ -131,6 +158,7 @@ wait_jobs() {
     job_pids=""
     failed=""
     for name in $job_names; do
+        seconds=""
         read -r result seconds < "$scratch/job-$name.status" || result=failed
         echo ""
         echo "verify: ---- $name: $result in ${seconds:-?}s ----"
@@ -138,7 +166,7 @@ wait_jobs() {
             # Passing runs only show their summary lines.
             grep -E '^ *[0-9]+ (pass|fail|skip|passed|failed|flaky|skipped)|^Ran |^Coverage |^verify:|^ +\[(specs|run-once setup)\] ' "$scratch/job-$name.log" || true
         else
-            cat "$scratch/job-$name.log"
+            cat "$scratch/job-$name.log" || echo "verify: the output of $name is missing"
             failed="$failed $name"
         fi
     done
@@ -146,10 +174,7 @@ wait_jobs() {
     if [ -n "$failed" ]; then
         echo ""
         for name in $failed; do
-            # The failed tests of bun test and Playwright, or else the end of the log, are hard to find above.
-            tests=$(grep -E '^\(fail\)|^ +\[(specs|run-once setup)\] ' "$scratch/job-$name.log" | sort -u) ||
-                tests=$(tail -n 20 "$scratch/job-$name.log")
-            printf '%s\n' "$tests" | sed "s/^ */verify: $name: /"
+            repeat_failures "$name" "$scratch/job-$name.log"
         done
         echo "verify: FAILED:$failed (after $(($(now) - started))s)" >&2
         exit 1

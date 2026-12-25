@@ -28,6 +28,9 @@ function runGate(bunStub: string, reader = "cat") {
     return { repo, exitCode, stdout: stdout.toString(), stderr: stderr.toString() };
 }
 
+/** What follows the last empty line. */
+const lastLines = (output: string) => output.trimEnd().split("\n\n").at(-1)?.split("\n");
+
 test("a passing gate says where the trace of a flaky browser test is", () => {
     const { repo, exitCode, stdout, stderr } = runGate(`
 if [ "$1 $2" = "x playwright" ]; then
@@ -58,7 +61,7 @@ fi
     expect(exitCode).toBe(1);
     expect(stdout).toContain("Bun has written\n");
     expect(stdout.length).toBeGreaterThan(3_000_000);
-    expect(stdout).toEndWith("\nverify: backend: (fail) a test that fails [1.00ms]\n");
+    expect(lastLines(stdout)).toEqual(["verify: backend: a test that fails"]);
     expect(stderr).toContain("verify: FAILED: backend");
 }, 30_000);
 
@@ -72,4 +75,72 @@ fi
     expect(exitCode).toBe(1);
     expect(stdout).toContain("a type error\n");
     expect(stdout).not.toContain("verify: tests (parallel jobs)");
+}, 30_000);
+
+test("a step that is killed before it can report fails the gate", () => {
+    const { exitCode, stdout, stderr } = runGate(`
+if [ "$1 $2" = "run typecheck" ]; then
+    kill -9 "$PPID"
+    exit 23
+fi
+`);
+    expect(exitCode).toBe(1);
+    expect(stdout).not.toContain("all checks passed");
+    expect(stderr).toContain("verify: FAILED: typecheck");
+}, 30_000);
+
+test.each([
+    ["(alone)", '-z "$IGLO_MONITOR_BINARY"'],
+    ["against the binary (alone)", '-n "$IGLO_MONITOR_BINARY"'],
+])(
+    "a failed rate-limit test %s is named at the end, and the gate keeps its exit code",
+    (name, binary) => {
+        const { exitCode, stdout, stderr } = runGate(`
+if [ "$1 $2" = "scripts/test/run-backend.ts serial" ] && [ ${binary} ]; then
+    echo "(fail) a burst [2.00ms]"
+    exit 7
+fi
+`);
+        expect(exitCode).toBe(7);
+        expect(lastLines(stdout)?.[0]).toContain("a burst");
+        expect(stderr).toContain(name);
+    },
+    30_000
+);
+
+test("a failed job without a name of a test or without a log does not hide the others", () => {
+    const { exitCode, stdout, stderr } = runGate(`
+if [ "$1 $2" = "run typecheck:effect" ]; then
+    rm "$TMPDIR/job-effect.log"
+    exit 1
+elif [ "$1 $2" = "scripts/test/run-backend.ts coverage" ]; then
+    echo "Coverage data missing"
+    exit 1
+elif [ "$1 $2" = "test ./scripts/build/release.test.ts" ]; then
+    echo "(fail) a release [1.00ms]"
+    exit 1
+fi
+`);
+    expect(exitCode).toBe(1);
+    expect(lastLines(stdout)).toEqual([
+        "verify: effect: There is no output",
+        "verify: release: a release",
+        "verify: backend: Coverage data missing",
+    ]);
+    expect(stderr).toContain("verify: FAILED: effect release backend");
+}, 30_000);
+
+test("a browser test that passed on its retry is not named as failed", () => {
+    const { exitCode, stdout } = runGate(`
+if [ "$1 $2" = "x playwright" ] && [ "$3" = test ]; then
+    echo "  1 failed"
+    echo "    [specs] › a.spec.ts:1:1 › fails ─────"
+    echo "  1 flaky"
+    echo "    [specs] › b.spec.ts:1:1 › passes on its retry ─────"
+    echo "  3 passed (1.0s)"
+    exit 1
+fi
+`);
+    expect(exitCode).toBe(1);
+    expect(lastLines(stdout)).toEqual(["verify: e2e: [specs] › a.spec.ts:1:1 › fails"]);
 }, 30_000);
