@@ -1,9 +1,12 @@
 import crypto from "node:crypto";
 
+const COST = { memoryCost: 65_536, timeCost: 2 };
+
+/** A hash with the cost of `generate` that no known password matches. */
+export const placeholder = `$argon2id$v=19$m=${COST.memoryCost},t=${COST.timeCost},p=1$${"A".repeat(43)}$${"A".repeat(43)}`;
+
 export async function generate(password: string) {
-    return await Bun.password.hash(password, {
-        algorithm: "argon2id",
-    });
+    return await Bun.password.hash(password, { algorithm: "argon2id", ...COST });
 }
 
 /** Whether the password matches the hash. A value that is no hash matches nothing. */
@@ -59,4 +62,4 @@ function isBunPasswordHash(hash: unknown) {
     return typeof hash === "string" && hash.startsWith("$argon2id$");
 }
 
-export default { generate, verify, needRehash };
+export default { generate, verify, needRehash, placeholder };

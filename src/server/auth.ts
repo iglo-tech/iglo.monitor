@@ -21,8 +21,12 @@ const Claims = Schema.Struct({
 });
 const decodeClaims = Schema.decodeUnknownEffect(Claims);
 
-const matches = (password: string, { password: hash }: Account) =>
-    Effect.promise(() => passwordHash.verify(password, hash));
+/** Without a stored hash it does the same work and matches nothing. */
+const matches = (password: string, account: Account | undefined) =>
+    Effect.map(
+        Effect.promise(() => passwordHash.verify(password, account?.password ?? passwordHash.placeholder)),
+        (isMatch) => isMatch && typeof account?.password === "string"
+    );
 const hashOf = (password: string) => Effect.promise(() => passwordHash.generate(password));
 
 /** A password change makes the token invalid. */
@@ -43,7 +47,8 @@ export const login = Effect.fn("login")(function* (
 
     const accounts = yield* AccountRepository;
     const user = yield* accounts.findActiveByTypedName(username);
-    if (user === undefined || !(yield* matches(password, user))) {
+    const isMatch = yield* matches(password, user);
+    if (user === undefined || !isMatch) {
         return undefined;
     }
     if (!passwordHash.needRehash(user.password)) {

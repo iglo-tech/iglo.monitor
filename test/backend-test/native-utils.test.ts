@@ -7,6 +7,9 @@ import jwt from "@/server/jwt";
 import passwordHash from "@/server/password-hash";
 import { verify as verifyTotp, encodeSecretForUri } from "@/server/totp";
 
+/** The parameters of a hash, and how long its salt and digest are. */
+const shape = (hash: string) => hash.split("$").map((part, index) => (index < 4 ? part : part.length));
+
 const PASSWORD_DIVERSITY_PATTERNS = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/];
 const PASSWORD_STRENGTH_LEVELS = [
     { value: "Too weak", minDiversity: 0, minLength: 0 },
@@ -190,6 +193,12 @@ describe("native password hashes", () => {
         const hash = await passwordHash.generate("production-cost");
         expect(hash).toMatch(/^\$argon2id\$v=19\$m=65536,t=2,p=1\$/);
         expect(await passwordHash.verify("production-cosT", hash)).toBe(false);
+    });
+
+    test("the placeholder is a valid hash with the parameters of a new one", async () => {
+        expect(shape(passwordHash.placeholder)).toEqual(shape(await passwordHash.generate("password")));
+        // An invalid hash would be an error here.
+        expect(await Bun.password.verify("password", passwordHash.placeholder)).toBe(false);
     });
 
     test("verifies legacy SHA-1 hashes and marks them for migration", async () => {
