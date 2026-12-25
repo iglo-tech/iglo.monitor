@@ -258,7 +258,7 @@ const noGlobalState: Rule = {
         const report = (node: Node, what: string) =>
             context.report({
                 node,
-                message: `${what} is process-global state. Give it an owner (an instance or an Effect service).`,
+                message: `${what} is process-global state. Give it an owner (an instance or an Effect service), or mark a constant table with \`as const\`.`,
             });
         const staticField = (node: Node) => {
             const value = isNode(node.value) ? node.value : undefined;

@@ -127,6 +127,7 @@ function normalizeBody(body: unknown, headers: Headers): RequestInit["body"] {
     if (body === null || body === undefined) {
         return undefined;
     }
+    // oxlint-disable-next-line @nkzw/no-instanceof -- Only `fetch` can encode these two, and only as real instances.
     if (typeof body === "string" || body instanceof URLSearchParams || body instanceof FormData) {
         return body;
     }
@@ -215,6 +216,8 @@ async function fetchWithRedirects(
     maxRedirects: number | undefined,
     isNotification: boolean
 ) {
+    // `transport` must not keep the first `method`, `headers` and `body`: a redirect would send them again.
+    // oxlint-disable-next-line prefer-const -- A second destructuring for the constants would leave them in `transport`.
     let { method, headers, body, signal, ...transport } = init;
     const limit = maxRedirects ?? NATIVE_REDIRECT_LIMIT;
     let crossedOrigin = false;
@@ -323,12 +326,14 @@ async function fetchWithRedirects(
     throw new HttpClientError("max redirects exceeded", null, "ERR_FR_TOO_MANY_REDIRECTS");
 }
 
+function defaultHeaders(accept: string | undefined): Record<string, string> {
+    const headers = { "User-Agent": USER_AGENT };
+    return accept ? { ...headers, Accept: accept } : headers;
+}
+
 async function send(options: HttpClientOptions, isNotification: boolean): Promise<HttpClientResponse> {
     const method = (options.method || "GET").toUpperCase();
-    const defaults = {
-        "User-Agent": USER_AGENT,
-        ...(options.accept ? { Accept: options.accept } : {}),
-    };
+    const defaults = defaultHeaders(options.accept);
     // The error of `Headers` repeats the name.
     if (Object.keys(options.headers ?? {}).some((name) => !HEADER_NAME.test(name))) {
         throw new HttpClientError("Invalid header name", null, "ERR_INVALID_HEADER_NAME");
@@ -403,6 +408,7 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
     return result;
 }
 
+// oxlint-disable-next-line iglo/no-process-env -- `fetch` of Bun reads them from there too (docs/effect.md).
 const variable = (name: string) => process.env[name] || process.env[name.toUpperCase()];
 
 /** The proxies that the request of a notification can go through. */
@@ -420,7 +426,7 @@ const request = (options: HttpClientOptions) => send(options, false);
 const verb =
     (method: string) =>
     (url: unknown, data?: unknown, options: HttpClientOptions = {}) =>
-        send({ ...options, url, ...(data !== undefined ? { data } : {}), method }, true);
+        send({ ...options, url, data: data === undefined ? options.data : data, method }, true);
 
 const get = (url: unknown, options: HttpClientOptions = {}) => send({ ...options, url, method: "GET" }, true);
 const post = verb("POST");

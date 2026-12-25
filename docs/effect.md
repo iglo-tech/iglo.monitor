@@ -385,7 +385,8 @@ When you add or change a provider:
 - Compare with the documentation of the service when a message counts as delivered. If the service can answer 2xx and
   still refuse it, fail. If in doubt, count it as delivered, because a wrong failure sends the alert again.
 
-`DeliveryTimeout` is the time limit of a service. A test sets it with `testRegistry({ timeout })`.
+`DeliveryTimeout` is the time limit of a service. It applies to `OutgoingHttp`, Apprise and Web push. Nostr has
+limits of its own, and SMTP those of its library. A test sets it with `testRegistry({ timeout })`.
 
 A stop waits for the alerts of running checks, but at most 10 seconds from its start (`Notifications.endAtStop`). Then
 every delivery fails with one text, which does not say that the message was lost: the service can have accepted it. A

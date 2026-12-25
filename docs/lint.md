@@ -31,6 +31,9 @@ Anything lexically inside an `Effect.tryPromise` or `Effect.promise` callback is
 and `iglo/no-throw` allow it. `iglo/no-throw` also allows an `Effect.try` callback, where a `bun:sqlite` transaction
 rolls back by throwing.
 
+`iglo/no-raw-async` and `iglo/no-throw` are off for the Promise edge of the notifications: `http-client.ts`,
+`notification.ts` and `notification-provider-registry.ts`. Code that is not rewritten yet awaits them.
+
 `iglo/no-process-env` has one exception: `oxlint.config.ts` turns it off for `src/server/runtime-flags.ts`. [Effect
 services](effect.md#config) lists every direct read of the environment with its reason.
 

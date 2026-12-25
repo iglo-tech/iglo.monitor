@@ -3,7 +3,6 @@
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
         "files": [
             "scripts/benchmark/aot.ts",
-            "src/server/http-client.ts",
             "src/server/json-query.ts",
             "src/server/monitor-conditions/evaluator.ts",
             "test/backend-test/domain.test.ts"
@@ -176,7 +175,6 @@
             "scripts/dev/simple-mqtt-server.ts",
             "src/i18n.ts",
             "src/server/docker.ts",
-            "src/server/http-client.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/model/monitor.ts",
             "src/server/monitor-http.ts",
@@ -240,7 +238,6 @@
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "config/playwright.config.ts",
-            "src/server/http-client.ts",
             "src/server/monitor-http.ts",
             "src/server/monitor-types/gamedig.ts",
             "src/server/monitor-types/globalping.ts"
