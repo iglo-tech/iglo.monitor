@@ -104,7 +104,8 @@ export const webSocketOptions = Effect.fnUntraced(function* (settings: WebSocket
                     settings.oauth_client_secret,
                     settings.oauth_scopes ?? undefined,
                     settings.oauth_audience ?? undefined,
-                    settings.oauth_auth_method ? String(settings.oauth_auth_method) : undefined,
+                    // A stored null or empty text is refused. Only a monitor without the setting gets the default.
+                    settings.oauth_auth_method === undefined ? undefined : String(settings.oauth_auth_method),
                     handshakeTimeout,
                     undefined,
                     signal

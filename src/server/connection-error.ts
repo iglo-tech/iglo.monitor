@@ -416,7 +416,7 @@ const READERS: Record<Reading, (secrets: PrivateText, value: unknown) => void> =
 };
 
 /** What an error of a monitor must not show. */
-export function secretsOfMonitor(monitor: unknown) {
+export function secretsOfMonitor(monitor: unknown, memory?: unknown) {
     const nodes: Array<unknown> = Object.values(parse(field(monitor, "rabbitmqNodes")));
     const secrets = secretsOfConnections(...ADDRESSES.map((name) => field(monitor, name)), ...nodes);
     for (const [name, reading] of Object.entries(SENSITIVE_SETTINGS)) {
@@ -424,6 +424,8 @@ export function secretsOfMonitor(monitor: unknown) {
     }
     // A check adds these two while it runs.
     addCredential(secrets, field(field(monitor, "oauthAccessToken"), "access_token"));
+    // A rewritten type keeps its token in the memory of the running monitor.
+    addCredential(secrets, field(field(memory, "oauthAccessToken"), "access_token"));
     const proxy = field(monitor, "proxyInUse");
     addCredential(secrets, field(proxy, "username"));
     addPassword(secrets, field(proxy, "password"));
