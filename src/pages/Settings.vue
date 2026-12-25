@@ -71,17 +71,22 @@ export default {
             /** @type {Record<string, unknown>} */
             settings: {},
             /**
-             * The settings as they were loaded, each as JSON, to find out what was changed since.
+             * The settings as they were last loaded or saved, each as JSON, to find out what was changed since.
              * @type {Record<string, string>}
              */
-            loadedSettings: {},
+            storedSettings: {},
             /**
              * The settings as the last save or load left them, each as JSON, to keep what was edited since.
              * @type {Record<string, string>}
              */
             untouchedSettings: {},
-            /** @type {Set<string[]>} The keys of each save that the server has not answered yet */
-            unansweredSaves: new Set(),
+            /**
+             * The number of the last save that sent a setting, until the server has answered that save. What the server
+             * has stored is not known until then.
+             * @type {Record<string, number>}
+             */
+            unconfirmed: {},
+            saves: 0,
             loads: 0,
             settingsLoaded: false,
         };
@@ -207,14 +212,10 @@ export default {
                     settings.trustProxy = false;
                 }
 
-                const saving = new Set([...this.unansweredSaves].flat());
                 const kept = Object.entries(this.settings).filter(
-                    ([key, value]) => saving.has(key) || JSON.stringify(value) !== this.untouchedSettings[key]
+                    ([key, value]) => key in this.unconfirmed || JSON.stringify(value) !== this.untouchedSettings[key]
                 );
-                this.loadedSettings = settingsAsJSON(settings);
-                for (const key of saving) {
-                    delete this.loadedSettings[key];
-                }
+                this.storedSettings = settingsAsJSON(settings);
                 this.untouchedSettings = {
                     ...settingsAsJSON(settings),
                     ...Object.fromEntries(kept.map(([key]) => [key, this.untouchedSettings[key]])),
@@ -252,17 +253,23 @@ export default {
                 this.untouchedSettings = settingsAsJSON(this.settings);
                 const changed = Object.fromEntries(
                     Object.entries(this.savableSettings()).filter(
-                        ([key]) => this.untouchedSettings[key] !== this.loadedSettings[key]
+                        ([key]) => key in this.unconfirmed || this.untouchedSettings[key] !== this.storedSettings[key]
                     )
                 );
-                const save = Object.keys(changed);
-                this.unansweredSaves.add(save);
-                // Until the server answers, a change back to the loaded value is a change too.
-                for (const key of save) {
-                    delete this.loadedSettings[key];
+                const sent = settingsAsJSON(changed);
+                const save = ++this.saves;
+                for (const key of Object.keys(sent)) {
+                    this.unconfirmed[key] = save;
                 }
                 this.$root.getSocket().emit("setSettings", changed, currentPassword, (res) => {
-                    this.unansweredSaves.delete(save);
+                    if (res.ok) {
+                        Object.assign(this.storedSettings, sent);
+                    }
+                    for (const key of Object.keys(sent)) {
+                        if (this.unconfirmed[key] === save) {
+                            delete this.unconfirmed[key];
+                        }
+                    }
                     this.$root.toastRes(res);
                     this.loadSettings();
 
