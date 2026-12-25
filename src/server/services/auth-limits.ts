@@ -20,7 +20,8 @@ export class ServerBusy extends Schema.TaggedError<ServerBusy>()("ServerBusy", {
 const MAX_WAIT = "10 seconds";
 const MAX_WAITING_LOGINS = 20;
 
-const isBusy = Effect.fail(new ServerBusy({ message: "The server is busy. Try again in a moment." }));
+/** The answer to a client that cannot get its turn. */
+export const refuseAsBusy = Effect.fail(new ServerBusy({ message: "The server is busy. Try again in a moment." }));
 
 interface Turns {
     readonly places: number;
@@ -43,16 +44,19 @@ function makeTurns({ places, maxWaiting, gate, stopping }: Turns) {
     let present = 0;
     const enter = Effect.suspend(() => {
         if (present >= places + maxWaiting) {
-            return isBusy;
+            return refuseAsBusy;
         }
         present += 1;
         return Effect.void;
     });
-    const refuseAtStop = Effect.suspend(() => (Deferred.isDoneUnsafe(stopping) ? isBusy : Effect.void));
+    const refuseAtStop = Effect.suspend(() => (Deferred.isDoneUnsafe(stopping) ? refuseAsBusy : Effect.void));
     const leave = Effect.sync(() => {
         present -= 1;
     });
-    const refusals = [Effect.andThen(Effect.sleep(MAX_WAIT), isBusy), Effect.andThen(Deferred.await(stopping), isBusy)];
+    const refusals = [
+        Effect.andThen(Effect.sleep(MAX_WAIT), refuseAsBusy),
+        Effect.andThen(Deferred.await(stopping), refuseAsBusy),
+    ];
     return <A, E, R, Reason = never>(
         check: Effect.Effect<A, E, R>,
         giveUp: Effect.Effect<never, Reason> = Effect.never

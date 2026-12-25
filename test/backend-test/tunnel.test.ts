@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -68,7 +68,7 @@ function makeTunnel(script: string | null, token?: string) {
         }
         expect(events).toContainEqual([event, value]);
     };
-    return { run, events, waitFor };
+    return { run, events, waitFor, dispose: () => runtime.dispose() };
 }
 
 const reportToken = 'echo "$* | $TUNNEL_TOKEN" >> "$(dirname "$0")/runs"; exec sleep 30';
@@ -80,6 +80,19 @@ const runs = async () => {
     }
     return fs.readFileSync(file, "utf8");
 };
+
+const readRuns = () =>
+    fs.readFileSync(path.join(directory, "runs"), { encoding: "utf8", flag: "a+" }).trim().split("\n");
+
+/** The lines that the script has written to `runs`, once there are so many. */
+async function waitForRuns(count: number) {
+    const deadline = performance.now() + 5000;
+    while (readRuns().length < count || readRuns()[0] === "") {
+        expect(performance.now()).toBeLessThan(deadline);
+        await Bun.sleep(5);
+    }
+    return readRuns();
+}
 
 test.each([
     ["a token", " token-1 ", "token-1"],
@@ -104,6 +117,16 @@ test("the token is left out of what the process reports", async () => {
         ["cloudflared_running", false],
         ["cloudflared_message", "Stopped cloudflared"],
     ]);
+});
+
+test("a token that the process reports in two parts is left out too", async () => {
+    const { run, events, waitFor } = makeTunnel(
+        'printf "bad token-" >&2; sleep 0.2; printf "1, token-2, at the end: tok" >&2'
+    );
+    await run((tunnel) => tunnel.start("token-1"));
+    await waitFor("cloudflared_message", "Stopped cloudflared");
+    const reported = events.filter(([event]) => event === "cloudflared_errorMessage").map(([, text]) => text);
+    expect(reported).toEqual(["bad ", "[redacted], token-2, at the end: ", "tok"]);
 });
 
 test.each([
@@ -147,4 +170,56 @@ test("the token of the configuration is stored and used, and without one the sto
     const third = makeTunnel(reportToken);
     await third.run(({ startAutomatically }) => startAutomatically);
     expect(third.events).toEqual([]);
+});
+
+test("the token is left out of the output of the server", async () => {
+    const written: Array<string> = [];
+    const outputs = [process.stdout, process.stderr].map((stream) =>
+        spyOn(stream, "write").mockImplementation((text) => {
+            written.push(String(text));
+            return true;
+        })
+    );
+    try {
+        const { run, waitFor } = makeTunnel('echo "out $TUNNEL_TOKEN"; echo "error $TUNNEL_TOKEN" >&2');
+        await run((tunnel) => tunnel.start("token-1"));
+        await waitFor("cloudflared_message", "Stopped cloudflared");
+    } finally {
+        outputs.forEach((output) => output.mockRestore());
+    }
+    expect(written.sort()).toEqual(["error [redacted]\n", "out [redacted]\n"]);
+});
+
+const stubborn = `trap '' INT; echo $$ >> "$(dirname "$0")/runs"; while :; do sleep 0.05; done`;
+const isAlive = (pid: number) => fs.existsSync(`/proc/${pid}`);
+
+test("no process outlives the server, also one that ignores its stop", async () => {
+    const { run, waitFor, dispose } = makeTunnel(stubborn);
+    await run((tunnel) => tunnel.start("token-1"));
+    await waitForRuns(1);
+    await run(({ stop }) => stop);
+    await run((tunnel) => tunnel.start("token-2"));
+    const pids = (await waitForRuns(2)).map(Number);
+    expect(pids.map(isAlive)).toEqual([true, true]);
+    await waitFor("cloudflared_message", "Stopping cloudflared");
+    await dispose();
+    expect(pids.map(isAlive)).toEqual([false, false]);
+});
+
+test("the late end of an old process does not say that a newer one has ended", async () => {
+    const { run, events } = makeTunnel(stubborn);
+    await run((tunnel) => tunnel.start("token-1"));
+    await waitForRuns(1);
+    await run(({ stop }) => stop);
+    await run((tunnel) => tunnel.start("token-2"));
+    const [first, second] = (await waitForRuns(2)).map(Number);
+    await run(({ stop }) => stop);
+    const ends = () => events.filter(([, value]) => value === "Stopped cloudflared").length;
+
+    process.kill(Number(first), "SIGKILL");
+    await Bun.sleep(300);
+    expect([ends(), await run(({ isRunning }) => isRunning)]).toEqual([0, true]);
+    process.kill(Number(second), "SIGKILL");
+    await Bun.sleep(300);
+    expect([ends(), await run(({ isRunning }) => isRunning)]).toEqual([1, false]);
 });

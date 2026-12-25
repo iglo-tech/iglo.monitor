@@ -22,13 +22,36 @@ class OutputError extends Schema.TaggedError<OutputError>()("OutputError", { mes
 /** Also takes the whole command that Cloudflare shows, such as `cloudflared.exe service install <token>`. */
 const readToken = (text: string) => /(?:^|.* )install (?<token>[^ ]+)/.exec(text.trim())?.groups?.token ?? text.trim();
 
+/** How long a process has to end by itself when the server stops. */
+const END_TIME = "2 seconds";
+
+type Child = ReturnType<typeof spawnTunnel>;
+
+const endProcess = Effect.fnUntraced(function* (child: Child) {
+    child.kill("SIGINT");
+    const ended = Effect.interruptible(Effect.promise(() => child.exited));
+    yield* Effect.raceFirst(ended, Effect.interruptible(Effect.sleep(END_TIME)));
+    // Does nothing to a process that has ended.
+    child.kill("SIGKILL");
+    yield* Effect.promise(() => child.exited);
+});
+
+/** How many characters at the end of the text can be the start of the token. */
+function countTokenStart(text: string, token: string) {
+    let count = Math.min(text.length, token.length - 1);
+    while (!token.startsWith(text.slice(text.length - count))) {
+        count--;
+    }
+    return count;
+}
+
 const spawnTunnel = (program: string, token: string) =>
     Bun.spawn([program, "tunnel", "--no-autoupdate", "run"], {
         // The token is passed through the environment.
         // oxlint-disable-next-line iglo/no-process-env -- The process gets the environment of the server, not settings.
         env: { ...process.env, TUNNEL_TOKEN: token },
         stdin: "ignore",
-        stdout: "inherit",
+        stdout: "pipe",
         stderr: "pipe",
     });
 
@@ -56,7 +79,12 @@ export class Tunnel extends Context.Service<
             const settings = yield* SettingsStore;
             const { adapter } = yield* Realtime;
             const scope = yield* Scope.Scope;
-            let current: ReturnType<typeof spawnTunnel> | undefined;
+            /** Every process that has not ended, also after a stop. */
+            const children = new Set<Child>();
+            /** The process that a stop would end. */
+            let current: Child | undefined;
+            /** The process that was started last. Only its end is news for the clients. */
+            let latest: Child | undefined;
             let isRunning: boolean | null = null;
 
             const clients = () => adapter.to(TUNNEL_ROOM);
@@ -69,25 +97,51 @@ export class Tunnel extends Context.Service<
                 Effect.sync(() => clients().emit("cloudflared_errorMessage", message));
             const findProgram = Effect.sync(() => Bun.which(PROGRAM, { PATH: searchPath }));
 
-            /** Passes on what the process writes, and says when it has ended. */
+            /** Passes on what the process writes to a stream, without the token. */
             const follow = Effect.fnUntraced(
-                function* (child: ReturnType<typeof spawnTunnel>, token: string) {
-                    const reader = child.stderr.getReader();
+                function* (
+                    stream: ReadableStream<Uint8Array>,
+                    token: string,
+                    passOn: (text: string) => Effect.Effect<void>
+                ) {
+                    const reader = stream.getReader();
                     const decoder = new TextDecoder();
                     const read = Effect.tryPromise({
                         try: () => reader.read(),
                         catch: (error) => new OutputError({ message: errorMessage(error) }),
                     });
+                    let rest = "";
                     let chunk = yield* read;
                     while (!chunk.done) {
-                        const text = decoder.decode(chunk.value, { stream: true }).replaceAll(token, "[redacted]");
-                        process.stderr.write(text);
-                        yield* announceError(text);
+                        const received = rest + decoder.decode(chunk.value, { stream: true });
+                        const text = received.replaceAll(token, "[redacted]");
+                        // The next chunk can have the other part of the token.
+                        const end = text.length - countTokenStart(text, token);
+                        rest = text.slice(end);
+                        if (end > 0) {
+                            yield* passOn(text.slice(0, end));
+                        }
                         chunk = yield* read;
+                    }
+                    if (rest !== "") {
+                        yield* passOn(rest);
                     }
                 },
                 Effect.catchTag("OutputError", ({ message }) => announceError(message))
             );
+            const followBoth = (child: Child, token: string) =>
+                Effect.all(
+                    [
+                        follow(child.stdout, token, (text) => Effect.sync(() => process.stdout.write(text))),
+                        follow(child.stderr, token, (text) =>
+                            Effect.andThen(
+                                Effect.sync(() => process.stderr.write(text)),
+                                announceError(text)
+                            )
+                        ),
+                    ],
+                    { concurrency: "unbounded", discard: true }
+                );
 
             const run = Effect.fnUntraced(
                 function* (program: string, token: string) {
@@ -95,15 +149,19 @@ export class Tunnel extends Context.Service<
                         try: () => spawnTunnel(program, token),
                         catch: (error) => new OutputError({ message: errorMessage(error) }),
                     });
+                    children.add(child);
                     current = child;
+                    latest = child;
                     isRunning = true;
                     yield* announce("Starting cloudflared");
                     const end = Effect.gen(function* () {
-                        yield* follow(child, token);
+                        yield* followBoth(child, token);
                         yield* Effect.promise(() => child.exited);
-                        // After a stop, another process may have taken its place.
-                        if (current === undefined || current === child) {
+                        children.delete(child);
+                        if (current === child) {
                             current = undefined;
+                        }
+                        if (latest === child) {
                             isRunning = false;
                             yield* announce("Stopped cloudflared");
                         }
@@ -126,6 +184,10 @@ export class Tunnel extends Context.Service<
                 }
                 return yield* run(program, token);
             });
+
+            yield* Effect.addFinalizer(() =>
+                Effect.forEach(children, endProcess, { concurrency: "unbounded", discard: true })
+            );
 
             const storedToken = settings.read(TOKEN_SETTING);
 

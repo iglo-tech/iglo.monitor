@@ -10,7 +10,7 @@ import { log } from "@/server/logger";
 import { passwordStrength } from "@/server/password-strength";
 import type { AccountRepository } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
-import type { AuthLimits } from "@/server/services/auth-limits";
+import type { AuthLimits, ServerBusy } from "@/server/services/auth-limits";
 import { errorMessage } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
 import { SettingsSaves } from "@/server/services/settings-saves";
@@ -128,7 +128,13 @@ export function settingsSocketHandler(
     );
 
     const save = Effect.fnUntraced(
-        function* (userID: number, sessionID: string | null, sent: unknown, currentPassword: unknown) {
+        function* (
+            userID: number,
+            sessionID: string | null,
+            sent: unknown,
+            currentPassword: unknown,
+            checkTurn: Effect.Effect<void, ServerBusy>
+        ) {
             const data = yield* Effect.flatMap(readForm(sent), (form) => decodeValues(form)).pipe(
                 Effect.catchTag("SchemaError", () => new RequestRefused({ message: "Invalid arguments." }))
             );
@@ -150,6 +156,7 @@ export function settingsSocketHandler(
             if (needsPassword) {
                 yield* checkSameLogin(userID, sessionID);
             }
+            yield* checkTurn;
             let wasDisabled = false;
             yield* legacyRequest(() =>
                 settings.setSettings("general", data, {
@@ -207,7 +214,9 @@ export function settingsSocketHandler(
         },
         (userID, [sent, currentPassword]) => {
             const { sessionID } = socket;
-            return SettingsSaves.use((saves) => saves.inTurn(save(userID, sessionID, sent, currentPassword)));
+            return SettingsSaves.use((saves) =>
+                saves.inTurn((checkTurn) => save(userID, sessionID, sent, currentPassword, checkTurn))
+            );
         }
     );
 }
