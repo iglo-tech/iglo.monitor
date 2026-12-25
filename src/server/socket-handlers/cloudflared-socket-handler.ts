@@ -32,12 +32,14 @@ export function cloudflaredSocketHandler(
         { event: "cloudflared_join", args: NoArguments, module },
         Effect.fnUntraced(function* (userID) {
             const tunnel = yield* Tunnel;
-            const emit = (event: string, value: unknown) =>
-                Effect.sync(() => io.to(userID).emit(`cloudflared_${event}`, value));
             yield* Effect.sync(() => socket.join(TUNNEL_ROOM));
-            yield* emit("installed", yield* tunnel.isInstalled);
-            yield* emit("running", yield* tunnel.isRunning);
-            yield* emit("token", yield* tunnel.storedToken);
+            const client = io.to(userID);
+            const isInstalled = yield* tunnel.isInstalled;
+            yield* Effect.sync(() => client.emit("cloudflared_installed", isInstalled));
+            const isRunning = yield* tunnel.isRunning;
+            yield* Effect.sync(() => client.emit("cloudflared_running", isRunning));
+            const token = yield* tunnel.storedToken;
+            yield* Effect.sync(() => client.emit("cloudflared_token", token));
         })
     );
 

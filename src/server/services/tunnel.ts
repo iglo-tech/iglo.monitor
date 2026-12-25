@@ -59,14 +59,14 @@ export class Tunnel extends Context.Service<
             let current: ReturnType<typeof spawnTunnel> | undefined;
             let isRunning: boolean | null = null;
 
-            const emit = (event: string, value: unknown) =>
-                Effect.sync(() => adapter.to(TUNNEL_ROOM).emit(`cloudflared_${event}`, value));
+            const clients = () => adapter.to(TUNNEL_ROOM);
             const announce = (message: string) =>
-                Effect.andThen(
-                    Effect.suspend(() => emit("running", isRunning)),
-                    emit("message", message)
-                );
-            const announceError = (message: string) => emit("errorMessage", message);
+                Effect.sync(() => {
+                    clients().emit("cloudflared_running", isRunning);
+                    clients().emit("cloudflared_message", message);
+                });
+            const announceError = (message: string) =>
+                Effect.sync(() => clients().emit("cloudflared_errorMessage", message));
             const findProgram = Effect.sync(() => Bun.which(PROGRAM, { PATH: searchPath }));
 
             /** Passes on what the process writes, and says when it has ended. */
