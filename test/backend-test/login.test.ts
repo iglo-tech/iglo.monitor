@@ -5,6 +5,7 @@ import type { Client } from "@/../test/backend-test/socket-handler-harness";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import passwordHash from "@/server/password-hash";
 import { SessionRepository } from "@/server/repositories/sessions";
+import { AuthLimits } from "@/server/services/auth-limits";
 import { toSqliteError } from "@/server/services/sqlite";
 
 const { admin, other } = accounts;
@@ -150,6 +151,27 @@ test("a flood of logins blocks no session, and the login works again seconds aft
     }
     expect(answer).toMatchObject({ ok: true });
     expect(performance.now() - stopped).toBeLessThan(6000);
+});
+
+test("a login that has its turn but waits for a cleanup is refused if the server stops meanwhile", async () => {
+    const { checked, end } = holdChecks();
+    const running = [login("nobody", "1"), login("nobody", "2")];
+    const waiting = login(admin.username, admin.password);
+    await Bun.sleep(50);
+    const cleanup = Promise.withResolvers<void>();
+    const maintenance = handlers.repositories.runPromise(
+        DatabaseMaintenance.use((gate) => gate.maintain(Effect.promise(() => cleanup.promise)))
+    );
+    end(0);
+    end(1);
+    expect(await Promise.all(running)).toEqual([refused, refused]);
+    // The login has its turn now, and only the cleanup holds it up.
+    await Bun.sleep(50);
+    await handlers.repositories.runPromise(AuthLimits.use(({ endAtStop }) => endAtStop));
+    cleanup.resolve();
+    await maintenance;
+    expect(await waiting).toEqual({ ok: false, msg: "The server is busy. Try again in a moment." });
+    expect(checked()).toEqual(["1", "2"]);
 });
 
 const failures: Array<[string, () => Promise<{ mockRestore(): void }>]> = [

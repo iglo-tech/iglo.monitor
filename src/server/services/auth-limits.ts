@@ -42,12 +42,13 @@ function makeTurns({ places, maxWaiting, gate, stopping }: Turns) {
     /** Those that wait and those that run. */
     let present = 0;
     const enter = Effect.suspend(() => {
-        if (present >= places + maxWaiting || Deferred.isDoneUnsafe(stopping)) {
+        if (present >= places + maxWaiting) {
             return isBusy;
         }
         present += 1;
         return Effect.void;
     });
+    const refuseAtStop = Effect.suspend(() => (Deferred.isDoneUnsafe(stopping) ? isBusy : Effect.void));
     const leave = Effect.sync(() => {
         present -= 1;
     });
@@ -59,6 +60,7 @@ function makeTurns({ places, maxWaiting, gate, stopping }: Turns) {
         const checkPresence = Effect.raceFirst(giveUp, Effect.void);
         return Effect.uninterruptibleMask((restore) =>
             Effect.gen(function* () {
+                yield* refuseAtStop;
                 yield* enter;
                 const hasPlace = yield* Deferred.make<void>();
                 // Its own fiber holds the place, so that the place is free again however the wait or the check ends.
@@ -70,8 +72,9 @@ function makeTurns({ places, maxWaiting, gate, stopping }: Turns) {
                 return yield* restore(
                     gate.outside(Effect.raceAllFirst([giveUp, Deferred.await(hasPlace), ...refusals]))
                 ).pipe(
-                    // The client may have left while maintenance ran.
+                    // The client may have left, or the server may stop, since maintenance began.
                     Effect.andThen(checkPresence),
+                    Effect.andThen(refuseAtStop),
                     Effect.andThen(check),
                     Effect.tap(checkPresence),
                     Effect.ensuring(Effect.andThen(Fiber.interrupt(holder), leave))
