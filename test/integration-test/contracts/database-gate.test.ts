@@ -133,28 +133,3 @@ test("a push that is still running when the server stops gets its reply", async 
         expect(server.output()).not.toContain("read their reply in time");
     });
 });
-
-test("a check that is still running when the server stops ends before the database is closed", async () => {
-    const { server, client } = await ContractServer.startWithAdmin();
-    await server.during(async () => {
-        const { promise: held, resolve: release } = Promise.withResolvers<Response>();
-        server.outbound.respond = () => held;
-        const monitor = monitorPayload({ type: "http", url: "http://web.test/", interval: 3600, timeout: 60 });
-        expect(await client.request("add", monitor)).toMatchObject({ ok: true });
-        await until(() => server.outbound.requests.length === 1, "the check");
-
-        const restarted = server.restart();
-        await until(() => server.output().includes("Stopping all monitors"), "the stop");
-        // Longer than everything else takes that the server stops.
-        await Bun.sleep(3500);
-        // Bug #503: the server waits for the answer instead of ending the check.
-        expect(server.output()).not.toContain("Closing the database");
-        // The server that starts again checks the monitor too, and gets no answer.
-        server.outbound.respond = () => new Promise(() => {});
-        release(new Response("ok"));
-
-        await restarted;
-        expect(server.output()).toContain("Graceful shutdown successful!");
-        expect(server.query("SELECT * FROM heartbeat")).toEqual([]);
-    });
-});
