@@ -26,15 +26,23 @@ export function limitedAddress(address: string): string {
     if (!isIPv6(withoutZone)) {
         return address;
     }
-    // The URL has the shortest form of the address, in lower case and without dots.
-    const [start = "", end] = new URL(`http://[${withoutZone}]`).hostname.slice(1, -1).split("::");
-    const before = start.split(":").filter(Boolean);
-    const after = end?.split(":").filter(Boolean) ?? [];
-    const groups = [...before, ...Array.from({ length: 8 - before.length - after.length }, () => "0"), ...after];
-    if (groups.slice(0, 6).join(":") === "0:0:0:0:0:ffff") {
-        return groups
-            .slice(6)
+    // The last 32 bits can be written as an IPv4 address.
+    const hex = withoutZone.replace(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/, (_, ...parts: Array<string>) => {
+        const [a = 0, b = 0, c = 0, d = 0] = parts.slice(0, 4).map(Number);
+        return `${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+    });
+    const [before = [], after = []] = hex.split("::").map((half) =>
+        half
+            .split(":")
+            .filter(Boolean)
             .map((group) => Number.parseInt(group, 16))
+    );
+    const zeros = Array.from({ length: 8 - before.length - after.length }, () => 0);
+    const values = [...before, ...zeros, ...after];
+    const groups = values.map((value) => value.toString(16));
+    if (groups.slice(0, 6).join(":") === "0:0:0:0:0:ffff") {
+        return values
+            .slice(6)
             .flatMap((value) => [value >> 8, value & 255])
             .join(".");
     }
