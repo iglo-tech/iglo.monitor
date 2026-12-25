@@ -3,7 +3,8 @@ import { Database } from "bun:sqlite";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { saveMonitor } from "@/server/monitor-tree";
+import { makeRepositories } from "@/../test/repositories";
+import { MonitorRepository } from "@/server/repositories/monitors";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
@@ -12,6 +13,7 @@ const REFUSED = "Another program is using the database. Try again.";
 let directory: string;
 let file: string;
 let store: SQLiteStore;
+let repositories: ReturnType<typeof makeRepositories>;
 /** Called right before the store starts a transaction. */
 let beforeBegin: () => void;
 /** Stands for another program that has the database open. It never waits for a lock. */
@@ -45,26 +47,29 @@ beforeEach(async () => {
     await store.exec(
         "INSERT INTO monitor (id, name, type, user_id) VALUES (1, 'child', 'manual', 1), (2, 'group', 'group', 1)"
     );
+    repositories = makeRepositories(store);
     other = new Database(file);
     other.run("PRAGMA busy_timeout = 0");
 });
 
 afterEach(async () => {
     other.close();
+    await repositories.dispose();
     await store.close();
     fs.rmSync(directory, { recursive: true, force: true });
 });
 
-async function moveIntoGroup() {
-    const model = await store.load("monitor", 1);
-    if (model === null) {
-        throw new Error("The monitor is missing");
-    }
-    Object.assign(model, { parent: 2 });
-    await saveMonitor(store, model.id, 2, async (transaction) => {
-        await transaction.saveModel(model);
-    });
-}
+const child = { id: 1, name: "child", type: "manual", parent: null };
+const moveIntoGroup = () =>
+    repositories.runPromise(
+        MonitorRepository.use((monitors) =>
+            monitors.edit(
+                { id: 1, monitor: { ...child, parent: 2 }, previous: child, sentColumns: ["parent"] },
+                { parent: 2 },
+                1
+            )
+        )
+    );
 
 const rename = () => other.run("UPDATE monitor SET name = 'renamed' WHERE id = 2");
 const parent = () => store.getCell("SELECT parent FROM monitor WHERE id = 1");
