@@ -361,6 +361,29 @@ const push = async (token: string, query = "") => {
     expect(await response.json()).toEqual(ok);
 };
 
+/**
+ * Returns once the push is on its way to the server, which `advance` then lets work before it moves the clock. The
+ * promise of `fetch` tells nothing until the answer, and the request may leave after the clock has moved.
+ */
+async function sendPush(token: string) {
+    const { hostname, port, host } = new URL(server.url);
+    const { promise: answered, resolve } = Promise.withResolvers<void>();
+    let reply = "";
+    const connection = await Bun.connect({
+        hostname,
+        port: Number(port),
+        socket: {
+            data: (_socket, bytes) => {
+                reply += bytes.toString();
+            },
+            close: () => resolve(),
+        },
+    });
+    connection.write(`GET /api/push/${token} HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`);
+    connection.flush();
+    return { answered: answered.then(() => expect(reply).toContain('{"ok":true}')) };
+}
+
 test("a push monitor that hears nothing goes down after one interval, and is judged again in each", async () => {
     const id = await add({ type: "push", pushToken: "silent", interval: 60 });
     await advance(59.999);
@@ -419,10 +442,10 @@ test("a push that waits for the alert of another one counts when the interval en
     await advance(59);
     const down = push("busy", "?status=down");
     await until(() => isAlerting, "the alert");
-    const up = push("busy");
+    const up = await sendPush("busy");
     await advance(2);
     alert.resolve();
-    await Promise.all([down, up]);
+    await Promise.all([down, up.answered]);
     await advance(0);
     await expectBeats(id, [
         [0, UP],
