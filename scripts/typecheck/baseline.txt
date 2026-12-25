@@ -133,9 +133,7 @@ src/pages/Settings.vue	20
 src/pages/Setup.vue	8
 src/router.ts	0	nocheck
 src/server/bun-http-server.ts	0	nocheck
-src/server/bun-response.ts	0	nocheck
 src/server/check-version.ts	0	nocheck
-src/server/client.ts	0	nocheck
 src/server/docker.ts	0	nocheck
 src/server/encoding.ts	0	nocheck
 src/server/hash.ts	2

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } f
 import dayjs from "dayjs";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import fs from "node:fs";
@@ -486,6 +487,33 @@ describe.each(["UTC", "America/New_York"])("the start of a running window, on a 
             expect(await actions[name]()).toMatchObject({ ok: false, msg: "Maintenance not found" });
             expect(maintenances()).toEqual(before);
             expect(before[0].getStatus(await readZone())).toBe("under-maintenance");
+        },
+        TIME_LIMIT
+    );
+
+    test(
+        "is not found by another account, which can neither read nor change it",
+        async () => {
+            setSystemTime(night.now);
+            await store.exec("INSERT INTO monitor (id, name, user_id) VALUES (1, 'Watched', 1)");
+            await send("addMaintenance", night.values, { monitors: [{ id: 1 }] });
+            const row = await stored();
+            const attempts = [
+                service.find(2, 1),
+                service.show(2, 1),
+                service.edit(2, 1, { ...night.values, title: "Edited" }, null),
+                service.pause(2, 1),
+                service.resume(2, 1),
+                service.remove(2, 1),
+                service.replaceMonitors(2, 1, []),
+            ];
+            const refusals = await Promise.all(attempts.map((attempt) => Effect.runPromise(Effect.result(attempt))));
+            expect(
+                refusals.map((refusal) => (Result.isFailure(refusal) ? refusal.failure.message : "allowed"))
+            ).toEqual(attempts.map(() => "Maintenance not found"));
+            expect(await stored()).toEqual(row);
+            expect(await store.getAll("SELECT monitor_id FROM monitor_maintenance")).toEqual([{ monitor_id: 1 }]);
+            expect(maintenances()[0].getStatus(await readZone())).toBe("under-maintenance");
         },
         TIME_LIMIT
     );

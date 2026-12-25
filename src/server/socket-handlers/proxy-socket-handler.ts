@@ -24,7 +24,7 @@ export function proxySocketHandler(
     server: Pick<IgloMonitorServer, "sendMonitorList">,
     monitors: LoadedMonitors
 ): void {
-    const sendProxies = (userID: number) => legacyRequest(() => sendProxyList(runtime, io, { userID }));
+    const sendProxies = (userID: number) => sendProxyList(io, userID);
     const sendMonitors = (userID: number) => legacyRequest(() => server.sendMonitorList({ userID }));
 
     /** Gives the running monitors the proxies that are stored for them. */

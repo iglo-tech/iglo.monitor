@@ -4,6 +4,8 @@ import { expect } from "bun:test";
 import { number, record, string } from "./harness";
 import type { Client, ContractServer, Fields } from "./harness";
 import { monitorPayload } from "./payloads";
+import { once } from "node:events";
+import { connect, createServer } from "node:net";
 
 export const DOWN = 0;
 export const UP = 1;
@@ -109,10 +111,29 @@ export class StandIn implements Disposable {
     }
 }
 
-/** A port on which nothing listens. */
+const heldPort = await holdPort();
+
+/** The local port of a connection that stays open for as long as the test file runs. */
+async function holdPort() {
+    const server = createServer().listen(0, "127.0.0.1").unref();
+    await once(server, "listening");
+    const address = server.address();
+    if (address === null || typeof address === "string") {
+        throw new Error("The listener has no port");
+    }
+    const client = connect(address.port, "127.0.0.1").unref();
+    await once(client, "connect");
+    const { localPort } = client;
+    if (localPort === undefined) {
+        throw new Error("The connection has no local port");
+    }
+    return localPort;
+}
+
+/**
+ * A port on which nothing listens, so that a connection to it is refused. No parallel test can take it: a free port
+ * that was just closed would not do.
+ */
 export function refusedPort() {
-    const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
-    const { port } = listener;
-    listener.stop(true);
-    return port;
+    return heldPort;
 }

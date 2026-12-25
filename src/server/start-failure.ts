@@ -7,6 +7,7 @@ import { writeAlways } from "@/server/logger";
 import type { DataDirectoryError } from "@/server/services/data-directory";
 import type { DatabaseOpenError } from "@/server/services/database-connection";
 import { ErrorLog } from "@/server/services/error-log";
+import type { FrontendFilesError } from "@/server/services/frontend-files";
 import { logModule } from "@/server/services/logging";
 
 /** The owner has to change an option or a directory, so the reason is enough. Its message says what is wrong. */
@@ -40,7 +41,7 @@ const recordConfigurationError = (error: ListenerTlsError | DataDirectoryError) 
 
 /** Writes why these services could not be built to `error.log`. Without them the server does not start. */
 export const recordStartFailure = <A, R>(
-    services: Layer.Layer<A, DatabaseOpenError | ListenerTlsError | DataDirectoryError, R>
+    services: Layer.Layer<A, DatabaseOpenError | FrontendFilesError | ListenerTlsError | DataDirectoryError, R>
 ) =>
     services.pipe(
         Layer.catchTag(["ListenerTlsError", "DataDirectoryError"], (error) =>

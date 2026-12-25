@@ -2,6 +2,7 @@
 
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { describe, test, expect } from "bun:test";
+import * as Effect from "effect/Effect";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { sendMonitorTypeList } from "@/server/client";
@@ -231,7 +232,7 @@ describe("runtime-owned lazy registries", () => {
             },
         };
 
-        await sendMonitorTypeList(monitorTypeList, io, { userID: 1 });
+        Effect.runSync(sendMonitorTypeList(io, 1, monitorTypeList));
 
         expect(emissions).toEqual([
             [

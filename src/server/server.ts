@@ -31,7 +31,6 @@ import { SessionRepository } from "@/server/repositories/sessions";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { BackgroundJobs, scheduleBackgroundJobs } from "@/server/jobs";
 import { makeCertificateObserver } from "@/server/certificate-observer";
-import { makeStatsPublisher } from "@/server/stats-publisher";
 import { Notification } from "@/server/notification";
 import { databaseSocketHandler } from "@/server/socket-handlers/database-socket-handler";
 import { remoteBrowserSocketHandler } from "@/server/socket-handlers/remote-browser-socket-handler";
@@ -95,7 +94,6 @@ const appRuntime = makeAppRuntime(args, {
     domains: { deliver: (...message) => Notification.send(server.notificationProviderRegistry, ...message) },
     maintenances: () => server,
 });
-const stats = makeStatsPublisher(appRuntime);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const settings = new Settings(appRuntime);
 const phases = Promise.withResolvers();
@@ -169,8 +167,6 @@ if (hostname) {
  * @returns {Promise<void>}
  */
 async function startServer() {
-    await server.loadFrontendAssets();
-
     await initDatabase().catch((cause: unknown) => {
         throw new Error("Failed to prepare your database: " + errorMessage(cause), { cause });
     });
@@ -186,7 +182,7 @@ async function startServer() {
         // Public Socket API
         // ***************************
 
-        const { afterLogin } = authSocketHandler(socket, appRuntime, server, io, settings, versionChecker, stats);
+        const { logInAutomatically } = authSocketHandler(socket, appRuntime, server, io, settings, versionChecker);
 
         // ***************************
         // Auth Only API
@@ -229,10 +225,10 @@ async function startServer() {
                 ? await appRuntime.runPromise(AccountRepository.use(({ first }) => first))
                 : null;
         } while (changes !== server.automaticLoginChanges);
-        // Nothing may wait between that check and `afterLogin`, which makes the socket part of the account.
+        // Nothing may wait between that check and `logInAutomatically`, which makes the socket part of the account.
         if (user) {
             log.info("auth", "Disabled Auth: auto login to admin");
-            await afterLogin(user);
+            await logInAutomatically(user);
             socket.emit("autoLogin");
         } else {
             socket.emit("loginRequired");

@@ -63,7 +63,6 @@ describe("user resource storage injection", () => {
         const repositories = makeRepositories(first);
         const emissions: Array<[string, unknown]> = [];
         const io = { to: () => ({ emit: (event: string, payload: unknown) => emissions.push([event, payload]) }) };
-        const socket = { userID: 1 };
 
         try {
             const key = await repositories.runPromise(addKey("first"));
@@ -82,11 +81,11 @@ describe("user resource storage injection", () => {
             );
 
             await Promise.all([
-                sendAPIKeyList(repositories, io, socket),
-                sendProxyList(repositories, io, socket),
-                sendNotificationList(repositories, io, socket),
-                sendDockerHostList(repositories, io, socket),
-                sendRemoteBrowserList(repositories, io, socket),
+                repositories.runPromise(sendAPIKeyList(io, 1)),
+                repositories.runPromise(sendProxyList(io, 1)),
+                repositories.runPromise(sendNotificationList(io, 1)),
+                repositories.runPromise(sendDockerHostList(io, 1)),
+                repositories.runPromise(sendRemoteBrowserList(io, 1)),
             ]);
 
             expect(emissions).toEqual(

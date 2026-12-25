@@ -10,7 +10,6 @@ import { MonitorStats } from "@/server/services/monitor-stats";
 import { Sqlite } from "@/server/services/sqlite";
 import type { UptimeStats } from "@/server/uptime";
 import type { SQLiteStore } from "@/server/sqlite-store";
-import { makeStatsPublisher } from "@/server/stats-publisher";
 
 /** Records what the pages get. Only the given accounts have one open. */
 class RecordingAdapter extends BunRealtimeAdapter {
@@ -59,8 +58,9 @@ export function makeStats(
             Layer.provideMerge(layerLogging)
         )
     );
-    return { ...makeStatsPublisher(runtime), events: adapter.events };
+    return {
+        publish: (userID: number, monitorID: number | string) =>
+            runtime.runPromise(MonitorStats.use((service) => service.publish(userID, monitorID))),
+        events: adapter.events,
+    };
 }
-
-/** For a test that does not look at the statistics. */
-export const noStats = { publish: async () => {} };

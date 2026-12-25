@@ -1,12 +1,12 @@
 "use strict";
 
 import type { CheckedBeat, CheckedMonitor } from "@/server/monitor-check";
-import type * as ManagedRuntime from "effect/ManagedRuntime";
 import type { SQLiteStore } from "@/server/sqlite-store";
 import type { Settings } from "@/server/settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { AppConfigValues } from "@/server/services/app-config";
 import type { DataPaths } from "@/server/services/data-directory";
+import type * as ManagedRuntime from "effect/ManagedRuntime";
 import type { HeartbeatRepository } from "@/server/repositories/heartbeats";
 import type { Sqlite } from "@/server/services/sqlite";
 import { prepareCheck } from "@/server/monitor-types/check";
