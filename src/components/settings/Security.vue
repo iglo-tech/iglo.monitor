@@ -168,8 +168,8 @@ export default {
         settings() {
             return this.$parent.$parent.$parent.settings;
         },
-        saveSettings() {
-            return this.$parent.$parent.$parent.saveSettings;
+        sendSettings() {
+            return this.$parent.$parent.$parent.sendSettings;
         },
         settingsLoaded() {
             return this.$parent.$parent.$parent.settingsLoaded;
@@ -213,16 +213,17 @@ export default {
          * @returns {void}
          */
         disableAuth() {
-            this.settings.disableAuth = true;
-
-            // Need current password to disable auth
-            this.saveSettings((/** @type {{ ok: boolean }} */ res) => {
-                this.password.currentPassword = "";
-                if (res.ok) {
-                    this.appStore.username = null;
-                    this.appStore.socket.token = "autoLogin";
+            this.sendSettings(
+                { disableAuth: true },
+                this.password.currentPassword,
+                (/** @type {{ ok: boolean }} */ res) => {
+                    this.password.currentPassword = "";
+                    if (res.ok) {
+                        this.appStore.username = null;
+                        this.appStore.socket.token = "autoLogin";
+                    }
                 }
-            }, this.password.currentPassword);
+            );
         },
 
         /**
@@ -230,8 +231,7 @@ export default {
          * @returns {void}
          */
         enableAuth() {
-            this.settings.disableAuth = false;
-            this.saveSettings((/** @type {{ ok: boolean }} */ res) => {
+            this.sendSettings({ disableAuth: false }, undefined, (/** @type {{ ok: boolean }} */ res) => {
                 if (res.ok) {
                     this.appStore.storage().removeItem("token");
                     location.reload();

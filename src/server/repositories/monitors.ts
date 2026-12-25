@@ -1,6 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { findUnknownColumn } from "@/db/schema/column-metadata";
 import { otherOwnerSql } from "@/server/account-ownership";
@@ -40,6 +41,7 @@ export interface EditedMonitor {
     readonly sentColumns: Array<string>;
 }
 
+const TypeRow = Schema.Struct({ type: Schema.Unknown });
 const DockerHostRow = Schema.Struct({ docker_type: Schema.Unknown, docker_daemon: Schema.Unknown });
 
 function selectedNotificationIDs(selection: MonitorReferences["notificationIDList"]) {
@@ -67,6 +69,8 @@ const columnsOf = (row: ModelRow) => {
 export class MonitorRepository extends Context.Service<
     MonitorRepository,
     {
+        /** The type of a monitor of the account. A missing monitor and one of another account have none. */
+        findType(monitorID: number | string | null, userID: number): Effect.Effect<Option.Option<unknown>, SqliteError>;
         /** `add` and `edit` check this again, because something may be gone or changed since. A new monitor has no ID. */
         check(
             references: MonitorReferences,
@@ -200,6 +204,15 @@ export class MonitorRepository extends Context.Service<
             });
 
             return MonitorRepository.of({
+                findType: Effect.fn("MonitorRepository.findType")((monitorID: number | string | null, userID: number) =>
+                    Effect.map(
+                        sqlite.getAll(TypeRow, "SELECT type FROM monitor WHERE id = ? AND user_id = ?", [
+                            monitorID,
+                            userID,
+                        ]),
+                        ([monitor]) => (monitor === undefined ? Option.none() : Option.some(monitor.type))
+                    )
+                ),
                 check: Effect.fn("MonitorRepository.check")(check),
                 add: Effect.fn("MonitorRepository.add")(
                     (monitor: ModelRow, references: MonitorReferences, userID: number) =>
