@@ -15,6 +15,8 @@ export interface MonitorDetails {
     readonly url?: string | null;
     readonly hostname?: string | null;
     readonly port?: number | string | null;
+    /** The names of its groups, from the outermost one, and its own name at the end. */
+    readonly path?: ReadonlyArray<string>;
     readonly tags?: ReadonlyArray<{ readonly name: string; readonly value?: string | null }>;
 }
 

@@ -27,6 +27,7 @@ import { Notifications } from "@/server/notifications/notifications";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { AppConfig } from "@/server/services/app-config";
 import { SettingsStore } from "@/server/services/settings-store";
+import type { StoredValue } from "@/server/services/settings-store";
 import { defaultAppConfig } from "@/../test/app-config";
 import type { OutboundRequest } from "@/../test/integration-test/contracts/outbound-stub";
 import { httpProviders } from "@/../test/integration-test/contracts/providers";
@@ -314,11 +315,26 @@ try {
     ] as const) {
         // The old code reads the variable for every message.
         process.env.notification_proxy = proxy ?? "";
-        const settings = { get: () => Promise.resolve(baseURL) };
+        // Slack and Rocket.Chat can store the address, and read it again for the same message.
+        let storedURL: StoredValue = baseURL;
+        const store = (type: string, values: Readonly<Record<string, StoredValue>>) => {
+            sent.push({ type, values });
+            storedURL = values.primaryBaseURL;
+        };
+        const settings = {
+            get: () => Promise.resolve(storedURL),
+            setSettings: (type: string, values: Readonly<Record<string, StoredValue>>) =>
+                Promise.resolve(store(type, values)),
+        };
         const runtime = ManagedRuntime.make(
             Notifications.layer.pipe(
                 Layer.provide(OutgoingHttp.layer),
-                Layer.provide(Layer.mock(SettingsStore, { read: () => Effect.succeed(baseURL) })),
+                Layer.provide(
+                    Layer.mock(SettingsStore, {
+                        read: () => Effect.sync(() => storedURL),
+                        setAll: (type, values) => Effect.sync(() => store(type, values)),
+                    })
+                ),
                 Layer.provide(
                     Layer.succeed(AppConfig, {
                         ...defaultAppConfig,
@@ -347,6 +363,7 @@ try {
             }
             for (const { registry, send } of [oldSender, newSender]) {
                 sent = [];
+                storedURL = baseURL;
                 const { text, monitor: m, heartbeat: h } = structuredClone(message);
                 const outcome = await send(registry, { type, ...structuredClone(config) }, text, m, h).then(
                     // The old PagerTree returns nothing if there is nothing to send.
