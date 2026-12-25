@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type * as Effect from "effect/Effect";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Redacted from "effect/Redacted";
@@ -240,6 +240,19 @@ test("no process outlives the server, also one that ignores its stop", async () 
     await waitFor("cloudflared_message", "Stopping cloudflared");
     await dispose();
     expect(pids.map(isAlive)).toEqual([false, false]);
+});
+
+test("nothing is started while the server ends the tunnel", async () => {
+    const { run, dispose } = makeTunnel(stubborn);
+    const tunnel = await run(Effect.succeed);
+    await run(({ start }) => start("token-1"));
+    await waitForRuns(1);
+    await run(({ stop }) => stop);
+    const end = dispose();
+    await Bun.sleep(100);
+    await Effect.runPromise(tunnel.start("token-2"));
+    await end;
+    expect(readRuns()).toHaveLength(1);
 });
 
 test("the late end of an old process does not say that a newer one has ended", async () => {

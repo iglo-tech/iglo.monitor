@@ -14,9 +14,11 @@ export function setEnvironmentDefaults() {
     }
 }
 
-/** Takes the secrets that only this server needs out of what child processes find. Call it once they are read. */
-export function removeSecretsFromEnvironment() {
+/** Child programs get only the settings they need. Call it once the configuration is read. */
+export function removeOwnSettingsFromEnvironment() {
     delete process.env.IGLO_MONITOR_CLOUDFLARED_TOKEN;
     delete process.env.IGLO_MONITOR_SSL_KEY_PASSPHRASE;
     delete process.env.SSL_KEY_PASSPHRASE;
+    delete process.env.notification_proxy;
+    delete process.env.NOTIFICATION_PROXY;
 }
