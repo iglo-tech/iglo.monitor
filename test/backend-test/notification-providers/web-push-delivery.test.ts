@@ -156,7 +156,7 @@ function subscriptionTo(host: string, port = service.port) {
 function deliver(host = "127.0.0.1") {
     const subscription = subscriptionTo(host);
     return sendNotification(
-        testRegistry(null, undefined, { get: async (name: string) => settings.get(name) }),
+        testRegistry(null, process.env.notification_proxy, { get: async (name: string) => settings.get(name) }),
         { type: "Webpush", subscription },
         "Contract Testing"
     ).then(String, String);

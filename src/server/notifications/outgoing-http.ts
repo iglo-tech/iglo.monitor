@@ -27,6 +27,8 @@ type Request = Effect.Effect<HttpClientResponse, DeliveryFailed, CurrentDelivery
 export class OutgoingHttp extends Context.Service<
     OutgoingHttp,
     {
+        /** The proxy for notifications, for a provider that cannot use this client. */
+        readonly proxy: AppConfig["Service"]["notificationProxy"];
         get(url: unknown, options?: Options): Request;
         /** An object is sent as JSON. */
         post(url: unknown, body: unknown, options?: Options): Request;
@@ -41,6 +43,7 @@ export class OutgoingHttp extends Context.Service<
             const request = (run: (transport: HttpClientOptions) => Promise<HttpClientResponse>) =>
                 tryDelivery((interruption) => run({ ...proxy, interruption }));
             return {
+                proxy: notificationProxy,
                 get: (url, options) =>
                     request((transport) => httpClient.get(url, { ...optionsOf(options), ...transport })),
                 post: (url, body, options) =>

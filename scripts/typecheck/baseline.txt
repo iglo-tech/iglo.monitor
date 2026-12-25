@@ -176,8 +176,7 @@ src/server/monitor-types/system-service.ts	0	nocheck
 src/server/monitor-types/tailscale-ping.ts	0	nocheck
 src/server/monitor-types/tcp.ts	0	nocheck
 src/server/monitor-types/websocket-upgrade.ts	0	nocheck
-src/server/notification-provider-registry.ts	13
-src/server/notification-providers/Webpush.ts	0	nocheck
+src/server/notification-provider-registry.ts	12
 src/server/notification-providers/dingding.ts	0	nocheck
 src/server/notification-providers/feishu.ts	0	nocheck
 src/server/notification-providers/line.ts	0	nocheck

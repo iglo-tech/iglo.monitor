@@ -8,10 +8,15 @@
  */
 import { $ } from "bun";
 import crypto from "node:crypto";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
+import http from "node:http";
+import type { RequestOptions } from "node:http";
+import https from "node:https";
 import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { PassThrough, Readable } from "node:stream";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
@@ -22,6 +27,7 @@ import nodemailer from "nodemailer";
 import type { SMTPTransportOptions } from "nodemailer";
 import SMTPConnection from "nodemailer/lib/smtp-connection";
 import type { MailMessage } from "nodemailer/lib/mailer";
+import webpush from "web-push";
 import { NotificationProviderRegistry, sendNotification } from "@/server/notification-provider-registry";
 import type { Message } from "@/server/notifications/message";
 import { Notifications } from "@/server/notifications/notifications";
@@ -41,6 +47,9 @@ function oldCommitOf(type: string) {
     }
     if (["webhook", "smtp", "pushover"].includes(type)) {
         return "d9f6c59e";
+    }
+    if (type === "Webpush") {
+        return "58d21899";
     }
     return ["nostr", "apprise"].includes(type) ? "dbe9159b" : "a161db2a";
 }
@@ -74,6 +83,16 @@ const nostr = {
     recipients: [2, 3].map((byte) => nip19.npubEncode(getPublicKey(nostrKey(byte)))).join("\n"),
     relays: "wss://relay.test\nwss://relay2.test",
 };
+const vapid = webpush.generateVAPIDKeys();
+const subscription = {
+    endpoint: "https://push.test:8443/send/token?a=1",
+    expirationTime: null,
+    keys: {
+        p256dh: crypto.createECDH("prime256v1").generateKeys("base64url"),
+        auth: Buffer.alloc(16, 5).toString("base64url"),
+    },
+};
+const { p256dh, auth: subscriptionAuth } = subscription.keys;
 /** Configurations of the providers that do not use the shared HTTP client. */
 const otherConfigurations: Array<[string, Settings]> = [
     ["smtp", smtp],
@@ -109,6 +128,16 @@ const otherConfigurations: Array<[string, Settings]> = [
     ["nostr/keys", { ...nostr, recipients: nostr.sender }],
     ["apprise", { appriseURL: "json://target.test", title: "Title; $(id)" }],
     ["apprise/minimal", { appriseURL: "json://target.test" }],
+    ["Webpush", { subscription }],
+    ["Webpush/ip", { subscription: { ...subscription, endpoint: "https://[2001:db8::1]/send" } }],
+    ["Webpush/http", { subscription: { ...subscription, endpoint: "http://push.test/send" } }],
+    ["Webpush/fcm", { subscription: { ...subscription, endpoint: "https://fcm.googleapis.com/fcm/send/token" } }],
+    ["Webpush/no-address", { subscription: { ...subscription, endpoint: "push" } }],
+    ["Webpush/no-endpoint", { subscription: { keys: subscription.keys } }],
+    ["Webpush/no-keys", { subscription: { endpoint: subscription.endpoint } }],
+    ["Webpush/no-auth", { subscription: { ...subscription, keys: { p256dh } } }],
+    ["Webpush/short-auth", { subscription: { ...subscription, keys: { p256dh, auth: "AAAA" } } }],
+    ["Webpush/wrong-key", { subscription: { ...subscription, keys: { p256dh: "AAAA", auth: subscriptionAuth } } }],
 ];
 
 const monitor = {
@@ -199,6 +228,51 @@ globalThis.Date = new Proxy(Date, {
 Math.random = () => 0.123456789;
 Object.assign(globalThis.crypto, { getRandomValues: (bytes: Uint8Array) => bytes.fill(7) });
 Object.assign(crypto, { randomBytes: (size: number) => Buffer.alloc(size, 7), randomUUID: () => "random-uuid" });
+const { createECDH } = crypto;
+Object.assign(crypto, {
+    createECDH(name: string) {
+        const curve = createECDH(name);
+        return Object.assign(curve, {
+            generateKeys() {
+                curve.setPrivateKey(Buffer.alloc(32, 1));
+                return curve.getPublicKey();
+            },
+        });
+    },
+});
+/** The connections of web push: the tunnel through a proxy, and the request itself. */
+const request =
+    (protocol: string) =>
+    (
+        { agent, signal, headers, ...options }: Omit<RequestOptions, "headers"> & { headers: object },
+        respond?: (response: Readable) => void
+    ) => {
+        const exchange = new EventEmitter();
+        const isTunnel = options.method === "CONNECT";
+        const end = (body?: Buffer) => {
+            const { Authorization, ...others } = { Authorization: undefined, ...headers };
+            // The signature is another one each time.
+            const authorization = String(Authorization).replace(/\.[\w-]+(?=, k=)/, ".<signature>");
+            const content = body?.toString("base64");
+            sent.push({ protocol, ...options, headers: { ...others, authorization }, body: content });
+            queueMicrotask(() => {
+                if (isTunnel) {
+                    exchange.emit("connect", { statusCode: 200 }, new PassThrough());
+                    return;
+                }
+                const { status, body: text } = typeof answer === "function" ? { status: 201, body: "" } : answer;
+                if (status === 0) {
+                    exchange.emit("error", Object.assign(new Error("Unable to connect"), { code: "ECONNREFUSED" }));
+                    return;
+                }
+                const response = Object.assign(Readable.from([Buffer.from(text)]), { statusCode: status });
+                respond?.(response);
+            });
+        };
+        return Object.assign(exchange, { end, destroy() {} });
+    };
+Object.assign(http, { request: request("http") });
+Object.assign(https, { request: request("https") });
 syncBuiltinESMExports();
 const wait = globalThis.setTimeout;
 // Google Chat waits for minutes.
@@ -323,9 +397,7 @@ Object.assign(Bun, {
 });
 
 type OldCode = {
-    NotificationProviderRegistry: new (
-        settings: ConstructorParameters<typeof NotificationProviderRegistry>[0]
-    ) => Registry;
+    NotificationProviderRegistry: new (...args: ConstructorParameters<typeof NotificationProviderRegistry>) => Registry;
     sendNotification: typeof sendNotification;
 };
 
@@ -386,8 +458,10 @@ try {
             sent.push({ type, values });
             storedURL = values.primaryBaseURL;
         };
+        const read = (key: string) =>
+            ({ webpushPublicVapidKey: vapid.publicKey, webpushPrivateVapidKey: vapid.privateKey })[key] ?? storedURL;
         const settings = {
-            get: () => Promise.resolve(storedURL),
+            get: (key: string) => Promise.resolve(read(key)),
             setSettings: (type: string, values: Readonly<Record<string, StoredValue>>) =>
                 Promise.resolve(store(type, values)),
         };
@@ -396,7 +470,7 @@ try {
                 Layer.provide(OutgoingHttp.layer),
                 Layer.provide(
                     Layer.mock(SettingsStore, {
-                        read: () => Effect.sync(() => storedURL),
+                        read: (key) => Effect.sync(() => read(key)),
                         setAll: (type, values) => Effect.sync(() => store(type, values)),
                     })
                 ),
@@ -411,7 +485,10 @@ try {
         const oldSenders = new Map(
             [...oldCode].map(([commit, old]) => [
                 commit,
-                { registry: new old.NotificationProviderRegistry(settings), send: old.sendNotification },
+                {
+                    registry: new old.NotificationProviderRegistry(settings, undefined, runtime),
+                    send: old.sendNotification,
+                },
             ])
         );
         const newSender = {
