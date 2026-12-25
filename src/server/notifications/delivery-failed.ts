@@ -1,6 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { programProxies } from "@/server/http-client";
 import { DeliveryError, describeDeliveryError } from "@/server/notification-error";
 
 /**
@@ -71,6 +72,10 @@ export const hidingIssued =
             ...delivery,
             notification: Object.assign({}, delivery.notification, { issuedToken }),
         }));
+
+/** For a delivery through another program, whose errors can repeat the login of a proxy in its environment. */
+export const hidingProgramProxies = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.updateService(effect, CurrentDelivery, (delivery) => ({ ...delivery, programProxies: programProxies() }));
 
 /** Runs a call of a library. The signal aborts when the delivery is interrupted. */
 export const tryDelivery = <A>(run: (signal: AbortSignal) => PromiseLike<A>) =>

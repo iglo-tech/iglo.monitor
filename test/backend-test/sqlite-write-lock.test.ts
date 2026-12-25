@@ -72,7 +72,7 @@ const moveIntoGroup = () =>
     repositories.runPromise(
         MonitorRepository.use((monitors) =>
             monitors.edit(
-                { id: 1, monitor: { ...child, parent: 2 }, previous: child, sentColumns: ["parent"] },
+                { id: 1, monitor: { ...child, parent: 2 }, previous: child, sent: { parent: 2 } },
                 { parent: 2 },
                 1
             )

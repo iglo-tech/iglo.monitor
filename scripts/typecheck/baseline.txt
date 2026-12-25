@@ -135,7 +135,6 @@ src/router.ts	0	nocheck
 src/server/bun-http-server.ts	0	nocheck
 src/server/bun-response.ts	0	nocheck
 src/server/check-version.ts	0	nocheck
-src/server/client.ts	0	nocheck
 src/server/docker.ts	0	nocheck
 src/server/encoding.ts	0	nocheck
 src/server/hash.ts	2
@@ -203,7 +202,6 @@ test/backend-test/monitor-conditions/evaluator.test.ts	0	nocheck
 test/backend-test/monitor-conditions/expressions.test.ts	0	nocheck
 test/backend-test/monitor-conditions/operators.test.ts	0	nocheck
 test/backend-test/monitor-lifecycle.test.ts	0	nocheck
-test/backend-test/monitor-numeric-validation.test.ts	0	nocheck
 test/backend-test/monitor-provider-timeout.test.ts	0	nocheck
 test/backend-test/monitor-response.test.ts	0	nocheck
 test/backend-test/monitor-runtime-loading.test.ts	0	nocheck

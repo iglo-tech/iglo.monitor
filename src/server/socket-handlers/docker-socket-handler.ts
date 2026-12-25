@@ -17,7 +17,7 @@ export function dockerSocketHandler(
     io: Pick<BunRealtimeAdapter, "to">,
     dockerTlsDir: string
 ): void {
-    const sendHosts = (userID: number) => legacyRequest(() => sendDockerHostList(runtime, io, { userID }));
+    const sendHosts = (userID: number) => sendDockerHostList(io, userID);
 
     onRequest(
         runtime,

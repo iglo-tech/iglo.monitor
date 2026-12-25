@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
 import { isHttpUrl, parseHttpUrl } from "@/server/http-client";
 import { sentBeat } from "@/server/heartbeat-list";
 import jwt from "@/server/jwt";
-import type Monitor from "@/server/model/monitor";
+import { checkSettings } from "@/server/monitor-config";
 import { MonitorID, SentID } from "@/server/monitor-id";
 import { monitorJson, readRelations } from "@/server/monitor-json";
 import { checkDescendantIDs } from "@/server/monitor-tree";
@@ -16,7 +16,7 @@ import { MonitorRepository } from "@/server/repositories/monitors";
 import type { RepositoryRuntime } from "@/server/app-runtime";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { legacyRequest, NoArguments, onRequest, RequestRefused } from "@/server/socket-session";
-import { applyEdit, describeEdited } from "@/server/monitor-edit";
+import { describeEdited, sentColumns } from "@/server/monitor-edit";
 import { decodeMonitorEdit, decodeNewMonitor, SentMonitor } from "@/server/monitor-fields";
 import type { MonitorEdit, NewMonitor } from "@/server/monitor-fields";
 import { checkJsonSettings } from "@/server/monitor-json-settings";
@@ -24,7 +24,6 @@ import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { logModule } from "@/server/services/logging";
 import type { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
 import type { Settings } from "@/server/settings";
-import type { StoredModel } from "@/server/sqlite-model";
 import type { SQLiteStore } from "@/server/sqlite-store";
 import TranslatableError from "@/server/translatable-error";
 
@@ -99,23 +98,23 @@ export function monitorSocketHandler(
         await runtime.runPromise(MonitorRepository.use((repository) => repository.check(references, userID, null)));
         await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
 
-        const model = store.createModel("monitor") as StoredModel<Monitor>;
-        applyEdit(model, { conditions: [], ...monitor });
-        if (monitor.active !== undefined) {
-            model.active = monitor.active;
-        }
-        model.user_id = userID;
-        checkJsonSettings(model.export(), monitor, null);
-        model.validate();
+        const { active } = monitor;
+        const row = {
+            ...sentColumns({ conditions: [], ...monitor }),
+            ...(active !== undefined && { active }),
+            user_id: userID,
+        };
+        checkJsonSettings(row, monitor, null);
+        const numbers = await runtime.runPromise(checkSettings(row));
 
         const monitorID = await runtime.runPromise(
-            MonitorRepository.use((repository) => repository.add(model.export(), references, userID))
+            MonitorRepository.use((repository) => repository.add({ ...row, ...numbers }, references, userID))
         );
         try {
             await server.sendUpdateMonitorIntoList({ userID }, monitorID);
         } finally {
             // It is stored as active, so it runs even if the client could not be told.
-            if (monitor.active ?? true) {
+            if (active ?? true) {
                 await monitors.start(userID, monitorID);
             }
         }
@@ -127,30 +126,33 @@ export function monitorSocketHandler(
         const descendantIDs = await descendantsOf(monitorID);
 
         await monitors.change(userID, monitorID, async ({ restart }) => {
-            const model = (await store.findOne("monitor", " id = ? ", [monitorID])) as StoredModel<Monitor> | null;
-            if (model === null || model.user_id !== userID) {
+            const found = await runtime.runPromise(
+                MonitorRepository.use((repository) => repository.find(monitorID, userID))
+            );
+            if (Option.isNone(found)) {
                 throw new Error("You do not own this monitor.");
             }
 
-            const previous = model.export();
-            const sentColumns = applyEdit(model, monitor);
+            const previous = found.value;
+            const sent = sentColumns(monitor);
+            const row = { ...previous, ...sent };
             const { parent, notificationIDList } = monitor;
-            const edited = { ...describeEdited(model, monitor, previous), parent, notificationIDList };
+            const edited = { ...describeEdited(row, monitor, previous), parent, notificationIDList };
             validateMonitorUrl(edited);
             await runtime.runPromise(
                 MonitorRepository.use((repository) => repository.check(edited, userID, monitorID))
             );
             await resolveCoreHttpProxy(store, edited.type, edited.proxyId, userID, edited.ignoreTls);
-            checkJsonSettings(model.export(), monitor, previous);
-            model.validate();
+            checkJsonSettings(row, monitor, previous);
+            const numbers = await runtime.runPromise(checkSettings(row));
 
-            const change = { id: monitorID, monitor: model.export(), previous, sentColumns };
+            const change = { id: monitorID, monitor: { ...row, ...numbers }, previous, sent };
             await runtime.runPromise(MonitorRepository.use((repository) => repository.edit(change, edited, userID)));
 
-            if (model.active) {
+            if (previous.active) {
                 await restart();
             }
-            await server.sendUpdateMonitorIntoList({ userID }, model.id);
+            await server.sendUpdateMonitorIntoList({ userID }, monitorID);
         });
         await refreshMonitors(userID, descendantIDs);
     }

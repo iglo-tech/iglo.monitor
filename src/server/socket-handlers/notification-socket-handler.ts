@@ -26,7 +26,7 @@ export function notificationSocketHandler(
     server: Pick<IgloMonitorServer, "sendMonitorList">,
     providers: NotificationProviderRegistry
 ): void {
-    const sendList = (userID: number) => legacyRequest(() => sendNotificationList(runtime, io, { userID }));
+    const sendList = (userID: number) => sendNotificationList(io, userID);
 
     onRequest(
         runtime,

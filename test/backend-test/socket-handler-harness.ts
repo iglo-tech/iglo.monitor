@@ -1,4 +1,3 @@
-import { noStats } from "@/../test/stats";
 import { spyOn } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -105,12 +104,17 @@ export async function createSocketHandlers() {
     const versionChecker = createVersionChecker(settings);
     const heartbeats = makeHeartbeats(store);
 
+    const automaticLogins = new WeakMap<object, ReturnType<typeof authSocketHandler>["logInAutomatically"]>();
     realtime.initialize = (socket) => {
-        authSocketHandler(
+        const { logInAutomatically } = authSocketHandler(
             socket,
             repositories,
             {
                 jwtSecret,
+                config: defaultAppConfig,
+                getTimezone: () => server.getTimezone(),
+                getTimezoneOffset: () => server.getTimezoneOffset(),
+                isTimezoneFromEnvironment: () => server.isTimezoneFromEnvironment(),
                 monitorTypeList: {},
                 getClientIP: (client) => server.getClientIP(client),
                 sendMonitorList: (client) => server.sendMonitorList(client),
@@ -118,9 +122,9 @@ export async function createSocketHandlers() {
             },
             realtime,
             settings,
-            versionChecker,
-            noStats
+            versionChecker
         );
+        automaticLogins.set(socket, logInAutomatically);
         twoFactorSocketHandler(socket, repositories, server);
         settingsSocketHandler(socket, repositories, server, settings, versionChecker);
         notificationSocketHandler(socket, repositories, realtime, server, testRegistry());
@@ -163,7 +167,10 @@ export async function createSocketHandlers() {
             return request("loginByToken", token);
         }
 
-        return { socket, received, request, loginAs, close: () => ws.close() };
+        /** Logs in as the server does while authentication is turned off. */
+        const logInAutomatically = (user: { id: number }) => automaticLogins.get(socket)?.(user);
+
+        return { socket, received, request, loginAs, logInAutomatically, close: () => ws.close() };
     }
 
     return {

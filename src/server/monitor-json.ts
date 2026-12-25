@@ -98,13 +98,7 @@ export function monitorJson(monitor: MonitorRow, relations: MonitorRelations, in
     const { tree } = relations;
     const isRunnable = tree.isRunnable(id);
     const path = [...tree.groupNames(id), monitor.name];
-    const { value: jsonSetting, ...unreadable } = describeJsonSettings({
-        accepted_statuscodes_json: monitor.accepted_statuscodes_json,
-        conditions: monitor.conditions,
-        kafkaProducerBrokers: monitor.kafka_producer_brokers,
-        kafkaProducerSaslOptions: monitor.kafka_producer_sasl_options,
-        rabbitmqNodes: monitor.rabbitmq_nodes,
-    });
+    const { value: jsonSetting, ...unreadable } = describeJsonSettings(monitor);
 
     return {
         id,
@@ -208,6 +202,9 @@ export const monitorList = Effect.fnUntraced(function* (
     isMaintenanceOpen: (maintenanceID: number) => Promise<boolean>
 ) {
     const monitors = yield* MonitorRepository.use((repository) => repository.ofOwner(userID, monitorIDs));
+    if (monitors.length === 0) {
+        return {};
+    }
     const relations = yield* readRelations(
         monitors.map(({ id }) => id),
         isMaintenanceOpen

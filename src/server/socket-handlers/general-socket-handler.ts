@@ -9,7 +9,7 @@ import type { Settings } from "@/server/settings";
 import { legacyRequest, NoArguments, onNotice, onRequest } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
 
-type GeneralSocket = Parameters<typeof onRequest>[1] & { readonly id: string };
+type GeneralSocket = Parameters<typeof onRequest>[1] & Parameters<typeof sendInfo>[3] & { readonly id: string };
 
 const TimezoneArguments = Schema.Tuple([Schema.String]);
 /** Without a path, the server looks for the program. */
@@ -47,7 +47,7 @@ export function generalSocketHandler(
             yield* Effect.annotateLogs(Effect.logDebug(`Timezone: ${timezone}`), logModule("generalSocketHandler"));
             yield* legacyRequest(() => settings.set("initServerTimezone", true));
             yield* legacyRequest(() => server.setTimezone(timezone));
-            yield* legacyRequest(() => sendInfo(server, settings, versionChecker, socket));
+            yield* sendInfo(server, settings, versionChecker, socket);
         })
     );
 
