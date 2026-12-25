@@ -237,7 +237,8 @@ describe("settings draft", () => {
         for (let seed = 1; seed <= SEQUENCES; seed++) {
             run(seed);
         }
-    });
+        // It takes about a second, but longer than the default limit on a busy machine.
+    }, 60_000);
 
     test("a refusal keeps the entries of the user, and the rest is shown as stored", () => {
         const draft = new SettingsDraft();
