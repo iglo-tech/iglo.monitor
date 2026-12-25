@@ -1,7 +1,7 @@
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { MonitorRuntimeRegistry, OPTIONAL_MONITOR_TYPES } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry, OPTIONAL_NOTIFICATION_PROVIDERS } from "@/server/notification-provider-registry";
-import DomainExpiry from "@/server/model/domain_expiry";
+import DomainExpiry from "@/server/domain-expiry";
 import { createCloudflaredRuntime } from "@/server/socket-handlers/cloudflared-socket-handler";
 import { getWebpushVapidPublicKey } from "@/server/webpush-vapid";
 import { SQLiteStore } from "@/server/sqlite-store";

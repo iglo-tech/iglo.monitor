@@ -69,6 +69,7 @@ class IgloMonitorServer {
         this.settings = settings;
         this.config = config;
         this.dataPaths = dataPaths;
+        this.runtime = runtime;
         this.environmentTimezone = config.timezone;
 
         httpClient.setDefaults({

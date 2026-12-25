@@ -127,7 +127,7 @@ export function authSocketHandler(
         const monitorPromises = [];
         for (let monitorID in monitorList) {
             monitorPromises.push(sendHeartbeatList(heartbeatData, io, socket, monitorID));
-            monitorPromises.push(Monitor.sendStats(heartbeatData, io, monitorID, user.id, settings));
+            monitorPromises.push(Monitor.sendStats(heartbeatData, io, monitorID, user.id, settings, runtime));
         }
 
         await Promise.all(monitorPromises);

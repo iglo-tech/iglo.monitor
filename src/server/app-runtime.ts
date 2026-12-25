@@ -9,6 +9,7 @@ import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { ApiKeyRepository } from "@/server/repositories/api-keys";
 import { DockerHostRepository } from "@/server/repositories/docker-hosts";
+import { DomainRepository } from "@/server/repositories/domains";
 import { NotificationRepository } from "@/server/repositories/notifications";
 import { ProxyRepository } from "@/server/repositories/proxies";
 import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
@@ -37,6 +38,7 @@ export const repositories = Layer.mergeAll(
     AccountRepository.layer,
     ApiKeyRepository.layer,
     DockerHostRepository.layer,
+    DomainRepository.layer,
     NotificationRepository.layer,
     ProxyRepository.layer,
     RemoteBrowserRepository.layer,
