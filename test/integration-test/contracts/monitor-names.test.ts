@@ -27,7 +27,7 @@ async function load(id: number) {
 const edit = (monitor: Fields) => client.request("editMonitor", monitor);
 const saved = (monitorID: number) => ({ ok: true, msg: "Saved.", msgi18n: true, monitorID });
 
-/** What `getMonitor` returns and an edit does not store. The values differ from those of a new monitor. */
+/** What `getMonitor` returns and no client can store, except `active` of a new monitor. The values differ from those of a new monitor. */
 const readOnly: Fields = {
     active: true,
     childrenIDs: [999],
@@ -41,7 +41,7 @@ const readOnly: Fields = {
     weight: 1,
 };
 
-/** What only the form uses. */
+/** What only the form used, and sent before the server refused it. */
 const formOnly: Fields = {
     globalpingdnsresolvetypeoptions: ["A"],
     humanReadableInterval: "1 minute",
@@ -71,90 +71,62 @@ test("an edit accepts what getMonitor and the monitor list return, and stores no
     expect(await load(id)).toEqual(loaded);
 });
 
-test("a new monitor may have some of the read-only fields, and the others are refused", async () => {
-    const accepted: Fields = {};
-    const refused: Array<string> = [];
-    for (const [name, value] of Object.entries(readOnly).filter(([field]) => field !== "active")) {
-        const before = count();
-        const reply = record(await client.request("add", manual({ [name]: value })));
-        if (reply.ok === true) {
-            accepted[name] = row(number(reply.monitorID))[name];
-        } else {
-            expect(reply).toEqual({ ok: false, msg: `Refusing to store unknown column monitor.${name}` });
-            expect(count()).toBe(before);
-            refused.push(name);
-        }
+test("a new monitor ignores the read-only fields", async () => {
+    const plain = row(await add(manual()));
+    const { active: _, ...ignored } = readOnly;
+    const id = await add(manual({ ...ignored, id: plain.id, unreadableSettings: ["conditions"] }));
+    expect(row(id)).toEqual({ ...plain, id, created_date: expect.any(String) });
+    expect(id).not.toBe(number(plain.id));
+});
+
+/** Adds and edits a monitor with each of these fields, and expects that nothing is stored. */
+async function expectRefused(fields: Fields, message: (name: string) => string) {
+    const id = await add(manual());
+    const loaded = await load(id);
+    const before = server.query("SELECT * FROM monitor ORDER BY id");
+    for (const [name, value] of Object.entries(fields)) {
+        const refused = { ok: false, msg: message(name) };
+        expect(await client.request("add", manual({ [name]: value }))).toEqual(refused);
+        expect(await edit({ ...loaded, [name]: value })).toEqual(refused);
     }
-    // Issue #114 changes both: a new monitor will ignore them, as an edit does.
-    expect(accepted).toEqual({ dns_last_result: "other", weight: 1 });
-    expect(refused).toEqual([
-        "childrenIDs",
-        "forceInactive",
-        "includeSensitiveData",
-        "maintenance",
-        "path",
-        "pathName",
-        "tags",
-    ]);
+    expect(server.query("SELECT * FROM monitor ORDER BY id")).toEqual(before);
+}
+
+test("a field that the server does not know is refused by name", async () => {
+    const unknown = { intervall: 90, user_id: 2, created_date: "2020-01-01", constructor: 1, ...formOnly };
+    await expectRefused(unknown, (name) => `${name} is not a field of a monitor`);
 });
 
-test("fields that only the form uses are not stored", async () => {
-    const id = await add(manual(formOnly));
-    const plain = await add(manual());
-    const { id: _id, created_date: _created, ...stored } = row(id);
-    expect(row(plain)).toMatchObject(stored);
-    // Issue #114 changes this: the form will not send them, and the server will refuse them.
-    expect(await edit({ ...(await load(id)), ...formOnly })).toEqual(saved(id));
-    expect(row(id)).toMatchObject(stored);
+test("the name of a column is refused, and the error has the name of the field", async () => {
+    const names = [
+        ["mqtt_topic", "mqttTopic"],
+        ["json_path", "jsonPath"],
+        ["proxy_id", "proxyId"],
+        ["retry_only_on_status_code_failure", "retryOnlyOnStatusCodeFailure"],
+        ["expected_tls_alert", "expectedTlsAlert"],
+        ["pingCount", "ping_count"],
+        ["dnsResolveServer", "dns_resolve_server"],
+    ] as const;
+    for (const [other, field] of names) {
+        await expectRefused({ [other]: 1 }, () => `${other} is not accepted, send ${field} instead`);
+    }
 });
 
-test("a name that the server does not know is refused for a new monitor and ignored by an edit", async () => {
+test("a list or an object is refused where one value belongs", async () => {
+    await expectRefused({ hostname: {}, port: [1], parent: { id: 1 } }, (name) => `${name} must be text or a number`);
+    await expectRefused({ notificationIDList: "1" }, (name) => `${name} must be an object`);
+});
+
+test("a monitor needs a name", async () => {
+    const { name: _, ...unnamed } = manual();
     const before = count();
-    expect(await client.request("add", manual({ intervall: 90 }))).toEqual({
-        ok: false,
-        msg: "Refusing to store unknown column monitor.intervall",
-    });
+    expect(await client.request("add", unnamed)).toEqual({ ok: false, msg: "name must not be empty" });
     expect(count()).toBe(before);
+    for (const name of ["", "  "]) {
+        await expectRefused({ name }, () => "name must not be empty");
+    }
 
     const id = await add(manual());
-    const stored = row(id);
-    // Issue #114 changes this: an edit will refuse the name too.
-    expect(await edit({ ...(await load(id)), intervall: 90 })).toEqual(saved(id));
-    expect(row(id)).toEqual(stored);
-});
-
-test("a new monitor may have the name of a column instead of the field, and an edit ignores it", async () => {
-    const columns: Fields = {
-        mqtt_topic: "topic",
-        json_path: "$.path",
-        snmp_oid: "1.3.6.1",
-        created_date: "2020-01-01",
-    };
-    // Issue #114 changes both: each field will have one name, and any other will be refused.
-    const id = await add(manual(columns));
-    expect(row(id)).toMatchObject(columns);
-    expect(await load(id)).toMatchObject({ mqttTopic: "topic", jsonPath: "$.path", snmpOid: "1.3.6.1" });
-
-    const others = Object.fromEntries(Object.keys(columns).map((name) => [name, "other"]));
-    expect(await edit({ ...(await load(id)), ...others })).toEqual(saved(id));
-    expect(row(id)).toMatchObject(columns);
-});
-
-test("a new monitor without a name is stored", async () => {
-    const { name: _, ...unnamed } = manual();
-    // Issue #114 changes this: the name will be required.
-    const id = await add(unnamed);
-    expect(row(id).name).toBeNull();
-    expect(await load(id)).toMatchObject({ name: null, path: [null], pathName: "" });
-});
-
-test("a blank name is stored for a new monitor and by an edit", async () => {
-    // Issue #114 changes this: both will be refused.
-    for (const name of ["", "  "]) {
-        const id = await add(manual({ name }));
-        expect(row(id).name).toBe(name);
-        const named = await add(manual());
-        expect(await edit({ ...(await load(named)), name })).toEqual(saved(named));
-        expect(row(named).name).toBe(name);
-    }
+    expect(await edit({ id, description: "Changed" })).toEqual(saved(id));
+    expect(row(id)).toMatchObject({ name: "Contract monitor", description: "Changed" });
 });

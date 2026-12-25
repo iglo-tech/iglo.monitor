@@ -216,7 +216,7 @@ export default {
             this.settings.disableAuth = true;
 
             // Need current password to disable auth
-            this.saveSettings((res) => {
+            this.saveSettings((/** @type {{ ok: boolean }} */ res) => {
                 this.password.currentPassword = "";
                 if (res.ok) {
                     this.appStore.username = null;
@@ -231,7 +231,7 @@ export default {
          */
         enableAuth() {
             this.settings.disableAuth = false;
-            this.saveSettings((res) => {
+            this.saveSettings((/** @type {{ ok: boolean }} */ res) => {
                 if (res.ok) {
                     this.appStore.storage().removeItem("token");
                     location.reload();
