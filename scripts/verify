@@ -294,7 +294,7 @@ if [ "$mode" = changed ]; then
         timed "backend tests changed since $base" "$bun" scripts/test/run-backend.ts parallel --changed="$base"
     fi
     # The tests start the server as a separate process, so --changed cannot see which of its files they use.
-    server_changed=$(git diff --name-only "$base" -- src/server src/db src/util src/constants.ts src/notification-provider-metadata.ts src/package-meta.ts)
+    server_changed=$(git diff --name-only "$base" -- src/server src/db src/modules src/util src/constants.ts src/notification-provider-metadata.ts src/package-meta.ts)
     if [ -n "$server_changed" ]; then
         timed "auth and session tests (server changed)" env CI=true "$bun" test --parallel "$timing_ignore" ./test/integration-test/auth-security
         timed "rate-limit tests (server changed)" "$bun" scripts/test/run-backend.ts serial
@@ -321,10 +321,10 @@ paths_match() {
     ' "$1" "$2" < "$paths_file"
 }
 
-# touches REGEX: true when running everything, or when a changed path matches.
+# touches REGEX [1]: true when running everything, or when a changed path matches (with 1: does not match).
 touches() {
     [ "$mode" != paths ] || [ ! -s "$paths_file" ] ||
-        ! result=$(paths_match "$1" 0) || [ "$result" != no-match ]
+        ! result=$(paths_match "$1" "${2:-0}") || [ "$result" != no-match ]
 }
 
 if [ "$mode" = paths ] && [ -s "$paths_file" ] &&
@@ -333,14 +333,16 @@ if [ "$mode" = paths ] && [ -s "$paths_file" ] &&
     exit 0
 fi
 
-ui_paths='^(src/(pages|components|composables|layouts|mixins|util|lang|assets|router|stores|i18n|icon)|src/[^/]+\.(vue|ts|js)$|config/(vite|playwright)|test/e2e/|scripts/test/|package\.json$|bun\.lock$)'
-binary_paths='^(scripts/build/|package\.json$|bun\.lock$|src/server/(server|embedded-assets|database-template|bun-http-server|.*-loader|.*-registry|.*-loading)\.ts$|src/server/notification-providers/|test/integration-test/)'
+# A changed path starts both the end-to-end and the compiled-binary tests, unless a list here names it.
+no_app_tests='docs/|.*\.md$|LICENSE$|skills/|renovate\.json$|ecosystem\.config\.ts$|oxlint\.config\.ts$|\.(editorconfig|gitignore|oxfmtrc\.json|stylelintrc)$|\.github/|scripts/(admin|benchmark|dev|lint|notifications|typecheck)/|scripts/install-git-hooks\.sh$|src/types/|test/(backend-test/|manual-test-|test-radius\.dockerfile$)'
+no_e2e_tests="^($no_app_tests|scripts/build/|src/(server|db)/|test/integration-test/|test/[^/]+\.ts$)"
+no_binary_tests="^($no_app_tests|config/playwright\.config\.ts$|src/(assets|components|composables|icons|lang|layouts|mixins|pages|stores)/|src/(App\.vue|i18n\.ts|main\.ts|router\.ts|serviceWorker\.ts|util-frontend\.ts)$|test/e2e/)"
 run_binary=0
-if touches "$binary_paths"; then
+if touches "$no_binary_tests" 1; then
     run_binary=1
 fi
 run_e2e=0
-if touches "$ui_paths"; then
+if touches "$no_e2e_tests" 1; then
     run_e2e=1
 fi
 
@@ -366,12 +368,12 @@ job backend env IGLO_TEST_COVERAGE_DIR="$scratch/coverage" "$bun" scripts/test/r
 if [ "$run_e2e" = 1 ]; then
     job e2e e2e_tests
 else
-    echo "verify: no UI paths changed, end-to-end tests skipped"
+    echo "verify: no changed path needs the end-to-end tests, skipped"
 fi
 if [ "$run_binary" = 1 ]; then
     job binary binary_tests
 else
-    echo "verify: no build or runtime-loading paths changed, compiled-binary tests skipped"
+    echo "verify: no changed path needs the compiled-binary tests, skipped"
 fi
 
 wait_jobs
