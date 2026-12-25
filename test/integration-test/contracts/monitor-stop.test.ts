@@ -157,3 +157,67 @@ test.concurrent("a pause does not wait for a certificate notice that gets no ans
         expect(record(await within(5, () => client.request("pauseMonitor", id))).ok).toBe(true);
     });
 });
+
+test.concurrent("a pause ends a token request that gets no answer", async () => {
+    using tokens = new StandIn();
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        const oauth = {
+            authMethod: "oauth2-cc",
+            oauth_auth_method: "client_secret_basic",
+            oauth_token_url: `http://127.0.0.1:${tokens.port}/token`,
+            oauth_client_id: "a",
+            oauth_client_secret: "b",
+        };
+        const { id } = await add(client, { type: "http", url: "http://127.0.0.1:1/", ...oauth });
+        await until(() => tokens.accepted > 0, "the token request");
+
+        expect(record(await within(5, () => client.request("pauseMonitor", id))).ok).toBe(true);
+        expect(await tokens.allClosed(5000)).toBe(true);
+        expectNoResult(server);
+    });
+});
+
+test.concurrent("a port check that was given up does not store the certificate that it still reads", async () => {
+    using target = Bun.serve({ hostname: "127.0.0.1", port: 0, tls: stubCertificate, fetch: () => new Response() });
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        // Holds what a client sends until the test lets the TLS handshake go on.
+        const held = Promise.withResolvers<void>();
+        let handshakes = 0;
+        let closed = 0;
+        using gate = Bun.listen<{ site?: Promise<Bun.Socket> }>({
+            hostname: "127.0.0.1",
+            port: 0,
+            socket: {
+                open: (socket) => void (socket.data = {}),
+                data(socket, chunk) {
+                    const sent = Uint8Array.from(chunk);
+                    if (socket.data.site === undefined) {
+                        handshakes++;
+                        socket.data.site = held.promise.then(() =>
+                            Bun.connect({
+                                hostname: "127.0.0.1",
+                                port: target.port ?? 0,
+                                socket: { data: (_site, answer) => void socket.write(answer) },
+                            })
+                        );
+                    }
+                    void socket.data.site.then((site) => site.write(sent));
+                },
+                close: () => void closed++,
+            },
+        });
+        const values = { type: "port", hostname: "127.0.0.1", port: gate.port, smtpSecurity: "secure" };
+        const { id } = await add(client, { ...values, expiryNotification: true, ignoreTls: true });
+        await until(() => handshakes > 0, "the TLS handshake");
+
+        expect(record(await client.request("pauseMonitor", id)).ok).toBe(true);
+        held.resolve();
+        // The one that only asked whether the port is open, and the one with the handshake.
+        await until(() => closed > 1, "the end of the check");
+        await Bun.sleep(500);
+        expect(server.query("SELECT monitor_id FROM monitor_tls_info")).toEqual([]);
+        expectNoResult(server);
+    });
+});
