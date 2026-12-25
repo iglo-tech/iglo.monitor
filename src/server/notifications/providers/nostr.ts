@@ -1,5 +1,6 @@
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Function from "effect/Function";
 import * as Schema from "effect/Schema";
 import { finalizeEvent, nip19, nip59, Relay } from "nostr-tools";
 import type { NostrEvent } from "nostr-tools";
@@ -25,21 +26,36 @@ const recipientKey = Effect.fnUntraced(function* (recipient: string, index: numb
     return decoded.type === "npub" ? decoded.data : yield* fail;
 });
 
+const relayAt = (address: string) =>
+    Effect.try(() => {
+        const relay = new Relay(address);
+        // The library would write a notice with the address to the console.
+        relay.onnotice = Function.constVoid;
+        return relay;
+    }).pipe(Effect.catch(() => failWith("The address of a relay is not valid")));
+
 /** The connection ends with the delivery, also if that is interrupted before the relay has answered. */
 const connectTo = (address: string) =>
-    Effect.acquireRelease(
-        Effect.sync(() => new Relay(address)),
-        (relay) =>
-            Effect.sync(() => {
-                relay.close();
-                // `close` leaves a connection alone that is not open yet.
-                const socket: unknown = relay["ws"];
-                // oxlint-disable-next-line @nkzw/no-instanceof -- The library hides the type of its socket.
-                if (socket instanceof WebSocket) {
-                    socket.close();
-                }
-            })
-    ).pipe(Effect.tap((relay) => tryDelivery(() => relay.connect())));
+    Effect.acquireRelease(relayAt(address), (relay) =>
+        Effect.sync(() => {
+            relay.close();
+            // `close` leaves a connection alone that is not open yet.
+            const socket: unknown = relay["ws"];
+            // oxlint-disable-next-line @nkzw/no-instanceof -- The library hides the type of its socket.
+            if (socket instanceof WebSocket) {
+                socket.close();
+            }
+        })
+    ).pipe(
+        Effect.tap((relay) =>
+            tryDelivery(() => relay.connect()).pipe(
+                Effect.timeoutOrElse({
+                    duration: "30 seconds",
+                    orElse: () => failWith("A relay did not answer in time"),
+                })
+            )
+        )
+    );
 
 /** Whether the relay took all events. */
 const publishAll = Effect.fnUntraced(function* (address: string, events: Array<NostrEvent>, key: Uint8Array) {
