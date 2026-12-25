@@ -1,0 +1,43 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`mqtt a refused connection is down 1`] = `"connect ECONNREFUSED 127.0.0.1:<port>"`;
+
+exports[`mqtt a server that never answers is down at the timeout, and the connection is closed 1`] = `"Timeout, Message not received"`;
+
+exports[`mqtt an answer of another protocol is down, and the connection is closed 1`] = `"Timeout, Message not received"`;
+
+exports[`rabbitmq a refused connection is down 1`] = `"All 1 nodes failed because Node 1: ECONNREFUSED: Unable to connect. Is the computer able to access the url?"`;
+
+exports[`rabbitmq a server that never answers is down at the timeout, and the connection is closed 1`] = `"All 1 nodes failed because Node 1: Request timed out"`;
+
+exports[`rabbitmq an answer of another protocol is down, and the connection is closed 1`] = `"All 1 nodes failed because Node 1: Malformed_HTTP_Response fetching "http://127.0.0.1:<port>/api/health/checks/alarms/". For more information, pass \`verbose: true\` in the second argument to fetch()"`;
+
+exports[`smtp a refused connection is down 1`] = `"SMTP connection doesn't verify: Error: connect ECONNREFUSED 127.0.0.1:<port>"`;
+
+exports[`smtp a server that never answers is down at the timeout, and the connection is closed 1`] = `"SMTP connection doesn't verify: Error: Timeout"`;
+
+exports[`smtp an answer of another protocol is down, and the connection is closed 1`] = `"SMTP connection doesn't verify: Error: Invalid greeting. response=SSH-2.0-OpenSSH_9.6: SSH-2.0-OpenSSH_9.6"`;
+
+exports[`kafka-producer a refused connection is down 1`] = `"Error in producer connection: Connection error: connect ECONNREFUSED 127.0.0.1:<port>"`;
+
+exports[`kafka-producer a server that never answers is down at the timeout, and the connection is closed 1`] = `"Error in producer connection: Request ApiVersions(key: 18, version: 2) timed out"`;
+
+exports[`kafka-producer an answer of another protocol is down, and the connection is closed 1`] = `"Error in producer connection: Closed connection"`;
+
+exports[`mqtt: the message of a topic decides, and a wrong password is refused: other text 1`] = `"Message Mismatch - Topic: shop; Message: open today"`;
+
+exports[`mqtt: the message of a topic decides, and a wrong password is refused: no message 1`] = `"Timeout, Message not received"`;
+
+exports[`mqtt: the message of a topic decides, and a wrong password is refused: wrong password 1`] = `"Connection refused: Not authorized"`;
+
+exports[`rabbitmq: healthy, an alarm and a wrong password: alarm 1`] = `"All 1 nodes failed because Node 1: memory alarm"`;
+
+exports[`rabbitmq: healthy, an alarm and a wrong password: wrong password 1`] = `"All 1 nodes failed because Node 1: Request failed with status code 401"`;
+
+exports[`grpc-keyword: a keyword in the answer, and a server that cannot be reached or says nothing: up 1`] = `"{"message":"open today"}, keyword [open] is found"`;
+
+exports[`grpc-keyword: a keyword in the answer, and a server that cannot be reached or says nothing: keyword not found 1`] = `"keyword [closed] is not in [" + {"message":"open today"} + "]"`;
+
+exports[`grpc-keyword: a keyword in the answer, and a server that cannot be reached or says nothing: inverted 1`] = `"keyword [open] is present in [" + {"message":"open today"} + "]"`;
+
+exports[`grpc-keyword: a keyword in the answer, and a server that cannot be reached or says nothing: refused 1`] = `"14 UNAVAILABLE: No connection established. Last error: Error: connect ECONNREFUSED 127.0.0.1:<port>. Resolution note: "`;
