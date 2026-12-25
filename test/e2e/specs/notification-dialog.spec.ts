@@ -136,7 +136,7 @@ test.describe("Notification dialog", () => {
 
         const providerFields = [
             ["telegram", ["#telegram-bot-token", "#telegram-chat-id"]],
-            ["smtp", ["#hostname", "#port", "#from-email", "#to-email"]],
+            ["smtp", ["#smtp-hostname", "#smtp-port", "#smtp-from-email", "#smtp-to-email"]],
             ["pumble", ["#pumble-webhook-url"]],
             ["squadcast", ["#squadcast-webhook-url"]],
             ["Resend", ["#resend-api-key", "#resend-from-email", "#resend-to-email"]],
@@ -192,10 +192,10 @@ test.describe("Notification dialog", () => {
             await page.getByLabel("Notification Type").selectOption("smtp");
 
             const modal = page.locator(".modal").filter({ has: page.locator("#notification-type") });
-            const hostname = page.locator("#hostname");
-            const port = page.locator("#port");
-            const from = page.locator("#from-email");
-            const to = page.locator("#to-email");
+            const hostname = page.locator("#smtp-hostname");
+            const port = page.locator("#smtp-port");
+            const from = page.locator("#smtp-from-email");
+            const to = page.locator("#smtp-to-email");
             const name = "Local SMTP E2E";
             const savedRecipient = "saved@example.invalid";
 
@@ -209,7 +209,7 @@ test.describe("Notification dialog", () => {
             await page.getByLabel("Friendly Name").fill(name);
             await hostname.fill("127.0.0.1");
             await port.fill(String(smtpSink.port));
-            await page.locator("#ignore-starttls").check();
+            await page.locator("#smtp-ignore-starttls").check();
             await from.fill("sender@example.invalid");
             await to.fill("recipient@example.invalid");
 

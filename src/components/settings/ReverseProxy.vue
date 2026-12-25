@@ -111,17 +111,17 @@
         </div>
 
         <h4 class="my-4">{{ $t("HTTP Headers") }}</h4>
-        <div class="my-3">
-            <label class="form-label">
+        <div class="my-3" role="radiogroup" aria-labelledby="trust-proxy-heading">
+            <div id="trust-proxy-heading" class="form-label">
                 {{ $t("Trust Proxy") }}
-            </label>
+            </div>
             <div class="form-check">
                 <input
                     id="trustProxyYes"
                     v-model="settings.trustProxy"
                     class="form-check-input"
                     type="radio"
-                    name="trustProxyYes"
+                    name="trustProxy"
                     :value="true"
                     required
                 />
@@ -135,7 +135,7 @@
                     v-model="settings.trustProxy"
                     class="form-check-input"
                     type="radio"
-                    name="flexRadioDefault"
+                    name="trustProxy"
                     :value="false"
                     required
                 />

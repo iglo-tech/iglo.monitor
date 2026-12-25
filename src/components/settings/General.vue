@@ -24,7 +24,7 @@
                     v-model="serverTimezone"
                     class="form-select"
                     :disabled="serverInfo.isServerTimezoneFromEnvironment"
-                    aria-describedby="serverTimezoneHelp"
+                    :aria-describedby="serverInfo.isServerTimezoneFromEnvironment ? 'serverTimezoneHelp' : undefined"
                 >
                     <option value="UTC">UTC</option>
                     <option v-if="unlistedServerTimezone" :value="unlistedServerTimezone">
@@ -100,10 +100,10 @@
             </div>
 
             <!-- DNS Cache (nscd) -->
-            <div v-if="appStore.info.isContainer" class="mb-4">
-                <label class="form-label">
+            <div v-if="appStore.info.isContainer" class="mb-4" role="radiogroup" aria-labelledby="nscd-heading">
+                <div id="nscd-heading" class="form-label">
                     {{ $t("enableNSCD") }}
-                </label>
+                </div>
 
                 <div class="form-check">
                     <input
@@ -138,16 +138,16 @@
 
             <!-- Chrome Executable -->
             <div class="mb-4">
-                <label class="form-label" for="primaryBaseURL">
+                <label class="form-label" for="chromeExecutable">
                     {{ $t("chromeExecutable") }}
                 </label>
 
                 <div class="input-group mb-3">
                     <input
-                        id="primaryBaseURL"
+                        id="chromeExecutable"
                         v-model="settings.chromeExecutable"
                         class="form-control"
-                        name="primaryBaseURL"
+                        name="chromeExecutable"
                         :placeholder="$t('chromeExecutableAutoDetect')"
                     />
                     <button class="btn btn-outline-primary" type="button" @click="testChrome">
