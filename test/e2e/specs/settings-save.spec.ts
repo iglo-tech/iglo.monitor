@@ -252,3 +252,27 @@ test("a saved value is not sent again before the settings are loaded", async ({ 
     await page.getByRole("link", { name: "Monitor History" }).click();
     await expect(history).toHaveValue("90");
 });
+
+test("an entry that is saved while the connection is lost stays in the form", async ({ page }) => {
+    const settings = await interceptSettings(page);
+    await page.goto("./dashboard");
+    await login(page);
+    await page.goto("./settings/monitor-history");
+    const history = page.locator("#keepDataPeriodDays");
+    const save = page.getByRole("button", { name: "Save" });
+    await expect(history).toHaveValue("365");
+
+    const logins = settings.answers("loginByToken");
+    await settings.lose();
+    await history.fill("42");
+    // The page sends this once it is connected again, before it has logged in.
+    await save.click();
+    await expect.poll(() => settings.answers("loginByToken"), { timeout: 15_000 }).toBeGreaterThan(logins);
+    await expect.poll(() => settings.answers("setSettings")).toBe(1);
+    await expect(history).toHaveValue("42");
+
+    await save.click();
+    await expect.poll(() => settings.answers("setSettings")).toBe(2);
+    await page.reload();
+    await expect(history).toHaveValue("42");
+});
