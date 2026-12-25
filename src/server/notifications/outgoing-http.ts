@@ -6,6 +6,7 @@ import httpClient from "@/server/http-client";
 import type { HttpClientOptions, HttpClientResponse } from "@/server/http-client";
 import { tryDelivery } from "@/server/notifications/delivery-failed";
 import type { CurrentDelivery, DeliveryFailed } from "@/server/notifications/delivery-failed";
+import { DeliveryTimeout } from "@/server/notifications/delivery-timeout";
 import { AppConfig } from "@/server/services/app-config";
 
 type Options = Partial<Pick<HttpClientOptions, "headers" | "params" | "tls">> & {
@@ -21,7 +22,7 @@ type Request = Effect.Effect<HttpClientResponse, DeliveryFailed, CurrentDelivery
 
 /**
  * The HTTP client of the notification providers. It uses the proxy for notifications, refuses a redirect that would
- * drop the message, and fails for a status other than 2xx or after the timeout of the server. An interruption ends the request.
+ * drop the message, and fails for a status other than 2xx or after `DeliveryTimeout`. An interruption ends the request.
  * An address can be a stored setting of any type. The client refuses what is not an HTTP address.
  */
 export class OutgoingHttp extends Context.Service<
@@ -41,7 +42,9 @@ export class OutgoingHttp extends Context.Service<
             const { notificationProxy } = yield* AppConfig;
             const proxy = notificationProxy && { proxy: Redacted.value(notificationProxy) };
             const request = (run: (transport: HttpClientOptions) => Promise<HttpClientResponse>) =>
-                tryDelivery((interruption) => run({ ...proxy, interruption }));
+                Effect.flatMap(DeliveryTimeout, (timeout) =>
+                    tryDelivery((interruption) => run({ ...proxy, timeout, interruption }))
+                );
             return {
                 proxy: notificationProxy,
                 get: (url, options) =>

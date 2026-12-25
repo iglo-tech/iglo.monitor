@@ -84,7 +84,6 @@
         "mssql": "~12.8.4",
         "mysql2": "3.26.5",
         "net-snmp": "~3.26.1",
-        "node-cloudflared-tunnel": "~1.0.10",
         "nodemailer": "~10.6.6",
         "nostr-tools": "~2.20.0",
         "oracledb": "~6.10.0",

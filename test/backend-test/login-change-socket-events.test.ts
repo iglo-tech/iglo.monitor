@@ -37,7 +37,7 @@ describe("clearing the history", () => {
     let onRestart: () => Promise<void>;
 
     beforeEach(async () => {
-        const { store, realtime, heartbeatData } = handlers;
+        const { store, realtime, heartbeats } = handlers;
         running = new Set([adminMonitor, otherMonitor]);
         onStop = async () => {};
         onRestart = async () => {};
@@ -68,7 +68,7 @@ describe("clearing the history", () => {
             );
         }
 
-        clearSocketHandler(client.socket, handlers.repositories, heartbeatData, realtime, {
+        clearSocketHandler(client.socket, heartbeats.runtime, realtime, {
             suspend: async (isSelected = () => true) => {
                 const ids = loaded.flatMap((monitor) => (isSelected(monitor) ? [monitor.id] : []));
                 for (const id of ids) {
@@ -189,6 +189,15 @@ describe("remote browsers", () => {
         }
         expect(connections.size).toBe(0);
     });
+
+    test.each(["addRemoteBrowser", "deleteRemoteBrowser"])(
+        "%s closes the connection also for a padded ID",
+        async (event) => {
+            const args = event === "addRemoteBrowser" ? [remoteBrowser] : [];
+            expect(await client.request(event, ...args, `00${id}`)).toMatchObject({ ok: true });
+            expect(connections.size).toBe(0);
+        }
+    );
 });
 
 const endings: typeof interruptions = [

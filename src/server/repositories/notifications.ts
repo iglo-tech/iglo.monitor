@@ -2,6 +2,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import type { SentID } from "@/server/monitor-id";
 import { findsRow, IdRow, storedTable } from "@/server/repositories/stored-table";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
@@ -42,12 +43,12 @@ export class NotificationRepository extends Context.Service<
             userID: number | null
         ): Effect.Effect<number, NotificationNotFound | SqliteError>;
         change(
-            id: number,
+            id: typeof SentID.Type,
             input: NotificationInput,
             applyExisting: boolean,
             userID: number | null
         ): Effect.Effect<number, NotificationNotFound | SqliteError>;
-        delete(id: number, userID: number | null): Effect.Effect<void, NotificationNotFound | SqliteError>;
+        delete(id: typeof SentID.Type, userID: number | null): Effect.Effect<void, NotificationNotFound | SqliteError>;
     }
 >()("iglo.monitor/repositories/NotificationRepository") {
     static readonly layer = Layer.effect(
@@ -105,7 +106,10 @@ export class NotificationRepository extends Context.Service<
                             userID
                         )
                 ),
-                delete: Effect.fn("NotificationRepository.delete")(function* (id: number, userID: number | null) {
+                delete: Effect.fn("NotificationRepository.delete")(function* (
+                    id: typeof SentID.Type,
+                    userID: number | null
+                ) {
                     const sql = "DELETE FROM notification WHERE id = ? AND user_id = ? RETURNING 1 AS found";
                     if (!(yield* findsRow(sqlite, sql, [id, userID]))) {
                         return yield* notFound;

@@ -334,8 +334,8 @@ if [ "$mode" = paths ] && [ -s "$paths_file" ] &&
 fi
 
 # A changed path starts both the end-to-end and the compiled-binary tests, unless a list here names it.
-no_app_tests='docs/|.*\.md$|LICENSE$|skills/|renovate\.json$|ecosystem\.config\.ts$|oxlint\.config\.ts$|\.(editorconfig|gitignore|oxfmtrc\.json|stylelintrc)$|\.github/|scripts/(admin|benchmark|dev|lint|notifications|typecheck)/|scripts/install-git-hooks\.sh$|src/types/|test/(backend-test/|manual-test-|test-radius\.dockerfile$)'
-no_e2e_tests="^($no_app_tests|scripts/build/|src/(server|db)/|test/integration-test/|test/[^/]+\.ts$)"
+no_app_tests='docs/|.*\.md$|LICENSE$|skills/|renovate\.json$|ecosystem\.config\.ts$|oxlint\.config\.ts$|\.(editorconfig|gitignore|oxfmtrc\.json|stylelintrc)$|\.github/|scripts/(admin|benchmark|dev|lint|typecheck)/|scripts/install-git-hooks\.sh$|src/types/|test/(backend-test/(?!fixtures/)|manual-test-|test-radius\.dockerfile$)'
+no_e2e_tests="^($no_app_tests|scripts/build/|src/(server|db)/|test/(backend|integration)-test/|test/[^/]+\.ts$)"
 no_binary_tests="^($no_app_tests|config/playwright\.config\.ts$|src/(assets|components|composables|icons|lang|layouts|mixins|pages|stores)/|src/(App\.vue|i18n\.ts|main\.ts|router\.ts|serviceWorker\.ts|util-frontend\.ts)$|test/e2e/)"
 run_binary=0
 if touches "$no_binary_tests" 1; then

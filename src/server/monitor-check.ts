@@ -51,7 +51,7 @@ type HttpMonitor = Parameters<typeof checkHttpMonitor>[0];
 type DomainServer = Parameters<typeof DomainExpiry.checkExpiry>[1];
 
 /** What a check reads from a monitor. `normalizeRuntimeConfig` has put its numbers in range. */
-export interface CheckedMonitor extends Omit<HttpMonitor, "id">, Pick<AlertMonitor, "toJSON"> {
+export interface CheckedMonitor extends Omit<HttpMonitor, "id">, Pick<AlertMonitor, "columns"> {
     readonly id: number;
     interval: number;
     retryInterval: number;
@@ -682,7 +682,7 @@ export const makeMonitorChecks = (contextOf: () => CheckContext) =>
                         model,
                         previous: run.previousBeat,
                         tolerance: monitor.type === "push" ? PUSH_RESEND_TOLERANCE_MS : RESEND_SCHEDULER_TOLERANCE_MS,
-                        details: alertDetails(server, store, monitor, model),
+                        details: alertDetails(server, monitor, model),
                     },
                     {
                         mayStore: Effect.suspend(() => {

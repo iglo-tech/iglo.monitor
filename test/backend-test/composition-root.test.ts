@@ -7,12 +7,13 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
-import { makeHeartbeatData } from "@/../test/heartbeats";
+import { makeHeartbeats } from "@/../test/heartbeats";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { checksOf } from "@/../test/monitor-checks";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
+import { Heartbeats } from "@/server/services/heartbeats";
 import { UP } from "@/constants";
 
 const runtimes = [];
@@ -28,7 +29,7 @@ async function createRuntime(name, timezone, trustProxy) {
     const settings = makeSettings(store);
     const repositories = makeRepositories(store);
     const server = new IgloMonitorServer(store, settings, defaultAppConfig, unusedDataPaths, () => {}, repositories);
-    const heartbeatData = makeHeartbeatData(store);
+    const heartbeats = makeHeartbeats(store);
     const emissions = [];
     server.environmentTimezone = undefined;
     server.jwtSecret = `${name}-jwt`;
@@ -56,7 +57,7 @@ async function createRuntime(name, timezone, trustProxy) {
     await settings.set("primaryBaseURL", `https://${name}.example`, "general");
     await settings.set("apiKey", `${name}-token`, "general");
 
-    const runtime = { directory, emissions, heartbeatData, name, server, settings, repositories, store };
+    const runtime = { directory, emissions, heartbeats, name, server, settings, repositories, store };
     runtimes.push(runtime);
     return runtime;
 }
@@ -117,9 +118,7 @@ describe("explicit composition root", () => {
             await Promise.all([first.settings.get("primaryBaseURL"), second.settings.get("primaryBaseURL")])
         ).toEqual(["https://first.example", "https://second.example"]);
 
-        const firstBeat = first.store.createModel("heartbeat");
-        Object.assign(firstBeat, {
-            monitor_id: 1,
+        const firstBeat = {
             status: UP,
             msg: "first-heartbeat",
             time: first.store.isoDateTimeMillis(new Date("2026-01-01T00:00:00Z")),
@@ -127,10 +126,8 @@ describe("explicit composition root", () => {
             duration: 60,
             important: 1,
             retries: 0,
-        });
-        const secondBeat = second.store.createModel("heartbeat");
-        Object.assign(secondBeat, {
-            monitor_id: 1,
+        };
+        const secondBeat = {
             status: UP,
             msg: "second-heartbeat",
             time: second.store.isoDateTimeMillis(new Date("2025-12-31T23:59:50Z")),
@@ -138,23 +135,34 @@ describe("explicit composition root", () => {
             duration: 60,
             important: 1,
             retries: 0,
-        });
-        await Promise.all([first.heartbeatData.write(firstBeat), second.heartbeatData.write(secondBeat)]);
-        expect((await first.heartbeatData.latest(1)).msg).toBe("first-heartbeat");
-        expect((await second.heartbeatData.latest(1)).msg).toBe("second-heartbeat");
-        expect((await first.heartbeatData.stats(1)).day.avgPing).toBe(11);
-        expect((await second.heartbeatData.stats(1)).day.avgPing).toBe(22);
+        };
+        await first.heartbeats.record(1, firstBeat);
+        expect(await second.heartbeats.latest(1)).toBeUndefined();
+        expect((await second.heartbeats.stats(1)).day.avgPing).toBeNull();
+        await second.heartbeats.record(1, secondBeat);
+        expect((await first.heartbeats.latest(1)).msg).toBe("first-heartbeat");
+        expect((await second.heartbeats.latest(1)).msg).toBe("second-heartbeat");
+        expect((await first.heartbeats.stats(1)).day.avgPing).toBe(11);
+        expect((await second.heartbeats.stats(1)).day.avgPing).toBe(22);
+
+        // Only the server that is reset reads its statistics again.
+        for (const { store } of [first, second]) {
+            await store.exec("UPDATE stat_minutely SET ping = 99");
+        }
+        await first.heartbeats.runtime.runPromise(Heartbeats.use(({ reset }) => reset));
+        expect((await first.heartbeats.stats(1)).day.avgPing).toBe(99);
+        expect((await second.heartbeats.stats(1)).day.avgPing).toBe(22);
 
         const firstMonitor = await first.store.load("monitor", 1);
         const secondMonitor = await second.store.load("monitor", 1);
         // A push is not due yet, so each check only finds out when to look again, from its own last heartbeat.
         setSystemTime(new Date("2026-01-01T00:00:20Z"));
         const delays = await Promise.all([
-            checksOf(firstMonitor, { io: first.server.io, server: first.server, heartbeatData: first.heartbeatData })(),
+            checksOf(firstMonitor, { io: first.server.io, server: first.server, heartbeats: first.heartbeats })(),
             checksOf(secondMonitor, {
                 io: second.server.io,
                 server: second.server,
-                heartbeatData: second.heartbeatData,
+                heartbeats: second.heartbeats,
             })(),
         ]);
         setSystemTime();

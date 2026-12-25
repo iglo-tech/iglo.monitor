@@ -22,7 +22,7 @@ afterAll(() => server.stop(true));
 
 async function alertFor(baseURL: string | null, msg: string | null) {
     const heartbeat = Object.freeze({ monitorID: 7, status: 0, msg });
-    const provider = await testRegistry(baseURL).get("PagerTree");
+    const provider = await testRegistry({ primaryBaseURL: baseURL }).get("PagerTree");
     await provider?.send({ type: "PagerTree", pagertreeIntegrationUrl: url }, "Shop is down", monitor, heartbeat);
     // Other providers get the same object.
     expect(heartbeat).toEqual({ monitorID: 7, status: 0, msg });
