@@ -9,6 +9,7 @@ import { HeartbeatRepository } from "@/server/repositories/heartbeats";
 import { NotificationRepository } from "@/server/repositories/notifications";
 import { ProxyRepository } from "@/server/repositories/proxies";
 import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
+import { Maintenances } from "@/server/services/maintenances";
 import { toSqliteError } from "@/server/services/sqlite";
 
 const { admin } = accounts;
@@ -78,6 +79,7 @@ test.each([
     ["apiKeyList", ApiKeyRepository.use(asReader)],
     ["remoteBrowserList", RemoteBrowserRepository.use(asReader)],
     ["notificationList", NotificationRepository.use(asReader)],
+    ["maintenanceList", Maintenances.use(asReader)],
 ] as const)("the login goes on without the %s if it cannot be read", async (missing, reader) => {
     const service = await handlers.repositories.runPromise(reader);
     const { list } = service;
@@ -111,10 +113,13 @@ test("the other monitors are still sent if one fails, and the connection of a lo
 });
 
 test("a client that logs out while its lists are sent gets nothing more of the account", async () => {
-    const spy = spyOn(handlers.server, "sendMaintenanceList").mockImplementationOnce(async () => {
-        await client.request("logout");
-        return {};
-    });
+    const maintenances = await handlers.repositories.runPromise(Maintenances);
+    const spy = spyOn(maintenances, "list").mockImplementationOnce(() =>
+        Effect.promise(async () => {
+            await client.request("logout");
+            return {};
+        })
+    );
     try {
         await login();
     } finally {

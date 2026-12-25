@@ -11,6 +11,7 @@ import { ProxyRepository } from "@/server/repositories/proxies";
 import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
 import { getRuntimeInfo } from "@/server/runtime";
 import { logModule } from "@/server/services/logging";
+import { Maintenances } from "@/server/services/maintenances";
 import type { Settings } from "@/server/settings";
 import { legacyRequest } from "@/server/socket-session";
 
@@ -94,6 +95,14 @@ export const sendRemoteBrowserList = (io: Clients, userID: UserID) =>
         userID,
         "remoteBrowserList",
         RemoteBrowserRepository.use((browsers) => browsers.list(userID))
+    );
+
+export const sendMaintenanceList = (io: Clients, userID: UserID) =>
+    sendList(
+        io,
+        userID,
+        "maintenanceList",
+        Maintenances.use((maintenances) => maintenances.list(userID))
     );
 
 /** Sends what the forms need to know about each type of monitor. */

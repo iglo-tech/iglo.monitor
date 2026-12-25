@@ -172,7 +172,7 @@ beforeEach(async () => {
     const runtime = withFakeMonitorLifecycle(store, handlers.repositories, start, () => onQueued());
     monitorSocketHandler(client.socket, store, runtime, server, settings, os.tmpdir());
     tagSocketHandler(client.socket, handlers.repositories, server);
-    maintenanceSocketHandler(client.socket, handlers.repositories, server);
+    maintenanceSocketHandler(client.socket, handlers.repositories, handlers.realtime);
 });
 
 afterEach(() => handlers.dispose());

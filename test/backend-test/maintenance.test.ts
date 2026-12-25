@@ -31,6 +31,8 @@ const addRow = (repositories, maintenance) =>
 const readInput = (sent) => Effect.runSync(readMaintenanceInput(sent));
 const use = (repositories, work) => repositories.runPromise(Maintenances.use(work));
 const host = detachedHost();
+/** Clients that receive nothing. */
+const nobody = { to: () => ({ emit: () => {} }) };
 
 describe("maintenance validation and timer lifecycle", () => {
     const originalClearTimeout = global.clearTimeout;
@@ -53,7 +55,6 @@ describe("maintenance validation and timer lifecycle", () => {
             repositories
         );
         originals = {
-            sendMaintenanceList: runtimeServer.sendMaintenanceList,
             sendMaintenanceListByUserID: runtimeServer.sendMaintenanceListByUserID,
             getTimezone: runtimeServer.getTimezone,
         };
@@ -62,7 +63,6 @@ describe("maintenance validation and timer lifecycle", () => {
     afterEach(async () => {
         setSystemTime();
         global.clearTimeout = originalClearTimeout;
-        runtimeServer.sendMaintenanceList = originals.sendMaintenanceList;
         runtimeServer.sendMaintenanceListByUserID = originals.sendMaintenanceListByUserID;
         runtimeServer.getTimezone = originals.getTimezone;
         await repositories.dispose();
@@ -514,7 +514,6 @@ describe("maintenance validation and timer lifecycle", () => {
             const maintenanceID = await addRow(repositories, model);
             await server.loadMaintenanceList();
             const running = await use(repositories, ({ find }) => find(1, maintenanceID));
-            server.sendMaintenanceList = async () => ({});
 
             await runtimeStore.exec(
                 "CREATE TABLE maintenance_commit_guard (parent_id INTEGER REFERENCES maintenance(id) DEFERRABLE INITIALLY DEFERRED)"
@@ -537,7 +536,7 @@ describe("maintenance validation and timer lifecycle", () => {
                     },
                 },
                 repositories,
-                server
+                nobody
             );
             const editCallbacks = [];
             const pauseCallbacks = [];
@@ -579,7 +578,6 @@ describe("maintenance validation and timer lifecycle", () => {
                 active: 0,
             });
         } finally {
-            server.sendMaintenanceList = originals.sendMaintenanceList;
             await runtimeStore.close();
             fs.rmSync(directory, { recursive: true, force: true });
         }
@@ -596,7 +594,6 @@ describe("maintenance validation and timer lifecycle", () => {
                 handlers.set(event, handler);
             },
         });
-        const server = { sendMaintenanceList: async () => {} };
         try {
             await Promise.all([
                 first.connect({
@@ -616,8 +613,8 @@ describe("maintenance validation and timer lifecycle", () => {
             ]);
             const firstHandlers = new Map();
             const secondHandlers = new Map();
-            maintenanceSocketHandler(socket(1, firstHandlers), firstRepositories, server);
-            maintenanceSocketHandler(socket(2, secondHandlers), secondRepositories, server);
+            maintenanceSocketHandler(socket(1, firstHandlers), firstRepositories, nobody);
+            maintenanceSocketHandler(socket(2, secondHandlers), secondRepositories, nobody);
 
             const firstResult = [];
             const secondResult = [];
@@ -636,7 +633,7 @@ describe("maintenance validation and timer lifecycle", () => {
             expect(await second.getCell("SELECT title FROM maintenance WHERE id = 1")).toBe("Second");
 
             const foreignHandlers = new Map();
-            maintenanceSocketHandler(socket(3, foreignHandlers), firstRepositories, server);
+            maintenanceSocketHandler(socket(3, foreignHandlers), firstRepositories, nobody);
             const denied = [];
             await foreignHandlers.get("deleteMaintenance")(1, (result) => denied.push(result));
             expect(denied).toEqual([{ ok: false, msg: "Maintenance not found" }]);

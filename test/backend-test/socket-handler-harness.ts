@@ -130,7 +130,6 @@ export async function createSocketHandlers() {
                 monitorTypeList: {},
                 getClientIP: (client) => server.getClientIP(client),
                 sendMonitorList: (client) => server.sendMonitorList(client),
-                sendMaintenanceList: (client) => server.sendMaintenanceList(client),
             },
             realtime,
             settings,
@@ -138,7 +137,7 @@ export async function createSocketHandlers() {
         );
         automaticLogins.set(socket, logInAutomatically);
         twoFactorSocketHandler(socket, repositories, server);
-        settingsSocketHandler(socket, repositories, server, settings, versionChecker);
+        settingsSocketHandler(socket, repositories, realtime, server, settings, versionChecker);
         notificationSocketHandler(socket, repositories, realtime, server, testRegistry());
     };
 
