@@ -133,7 +133,7 @@ async function afterMaintenance(method: "ownsMonitor" | "find" | "pause" | "dele
 
 beforeEach(async () => {
     handlers = await createSocketHandlers();
-    const { store, server, settings, heartbeatData } = handlers;
+    const { store, server, settings } = handlers;
     for (const [id, { id: owner, username }] of [
         [adminMonitor, admin],
         [otherMonitor, other],
@@ -170,7 +170,7 @@ beforeEach(async () => {
         await onRun();
     };
     const monitors = fakeMonitorLifecycle(store, start);
-    monitorSocketHandler(client.socket, store, handlers.repositories, server, settings, heartbeatData, os.tmpdir(), {
+    monitorSocketHandler(client.socket, store, handlers.repositories, server, settings, os.tmpdir(), {
         ...monitors,
         change: async (userID, monitorID, work) => {
             await onQueued();

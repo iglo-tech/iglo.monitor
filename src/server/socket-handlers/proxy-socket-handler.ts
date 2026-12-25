@@ -1,104 +1,79 @@
-import { sendProxyList } from "@/server/client";
-import { validateProxyDefinition } from "@/server/proxy-validation";
-import { ProxyRepository } from "@/server/repositories/proxies";
-import { errorMessage } from "@/server/services/error-message";
-import { checkLogin } from "@/server/socket-auth";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import type { RepositoryRuntime } from "@/server/app-runtime";
 import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
+import { sendProxyList } from "@/server/client";
+import { isForm } from "@/server/client-form";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import { SentID } from "@/server/monitor-id";
+import { validateProxyDefinition } from "@/server/proxy-validation";
 import type { ProxyInput } from "@/server/proxy-validation";
-
-type ProxySocket = {
-    userID: number | null;
-    on(event: string, listener: (...args: Array<never>) => Promise<void>): void;
-};
-
-type Ack = (reply: { ok: boolean; msg?: string; msgi18n?: boolean; id?: number }) => void;
+import { ProxyRepository } from "@/server/repositories/proxies";
+import { legacyRequest, onRequest } from "@/server/socket-session";
 
 interface LoadedMonitors {
     loaded(): Promise<ReadonlyArray<{ id: number; model: { proxy_id?: unknown } }>>;
 }
 
-/** Gives the running monitors the proxies that are stored for them. */
-async function reloadProxies(runtime: RepositoryRuntime, monitors: LoadedMonitors) {
-    // Before the proxies are read, because a monitor that is loaded later has the stored one.
-    const loaded = await monitors.loaded();
-    const stored = await runtime.runPromise(ProxyRepository.use(({ ofMonitors }) => ofMonitors));
-    const proxyIDs = new Map(stored.map(({ id, proxy_id }) => [id, proxy_id]));
-    for (const monitor of loaded) {
-        if (proxyIDs.has(monitor.id)) {
-            monitor.model.proxy_id = proxyIDs.get(monitor.id);
-        }
-    }
-}
-
-export const proxySocketHandler = (
-    socket: ProxySocket,
+/** The proxies of an account. */
+export function proxySocketHandler(
+    socket: Parameters<typeof onRequest>[1],
     runtime: RepositoryRuntime,
     io: Pick<BunRealtimeAdapter, "to">,
     server: Pick<IgloMonitorServer, "sendMonitorList">,
     monitors: LoadedMonitors
-) => {
-    socket.on(
-        "addProxy",
-        async (input: ProxyInput & { applyExisting?: unknown }, proxyID: number | null, callback: Ack) => {
-            try {
-                checkLogin(socket);
-                const { userID } = socket;
+): void {
+    const sendProxies = (userID: number) => legacyRequest(() => sendProxyList(runtime, io, { userID }));
+    const sendMonitors = (userID: number) => legacyRequest(() => server.sendMonitorList({ userID }));
 
-                const proxy = validateProxyDefinition(input);
-                const applyExisting = Boolean(input.applyExisting);
-                const id = await runtime.runPromise(
-                    ProxyRepository.use((proxies) =>
-                        proxyID
-                            ? proxies.change(proxyID, proxy, applyExisting, userID)
-                            : proxies.add(proxy, applyExisting, userID)
-                    )
-                );
-                // First, so that no monitor goes on without the stored proxy if a list cannot be sent.
-                if (applyExisting) {
-                    await reloadProxies(runtime, monitors);
-                }
-                await sendProxyList(runtime, io, { userID });
-                if (applyExisting) {
-                    await server.sendMonitorList({ userID });
-                }
-
-                callback({
-                    ok: true,
-                    msg: "Saved.",
-                    msgi18n: true,
-                    id,
-                });
-            } catch (e) {
-                callback({
-                    ok: false,
-                    msg: errorMessage(e),
-                });
+    /** Gives the running monitors the proxies that are stored for them. */
+    const reloadProxies = Effect.gen(function* () {
+        // Before the proxies are read, because a monitor that is loaded later has the stored one.
+        const loaded = yield* legacyRequest(() => monitors.loaded());
+        const stored = yield* ProxyRepository.use(({ ofMonitors }) => ofMonitors);
+        const proxyIDs = new Map(stored.map(({ id, proxy_id }) => [id, proxy_id]));
+        for (const { id, model } of loaded) {
+            if (proxyIDs.has(id)) {
+                model.proxy_id = proxyIDs.get(id);
             }
         }
+    });
+
+    onRequest(
+        runtime,
+        socket,
+        { event: "addProxy", args: Schema.Tuple([Schema.Unknown, SentID]) },
+        Effect.fnUntraced(function* (userID, [sent, proxyID]) {
+            const input: ProxyInput & { readonly applyExisting?: unknown } = isForm(sent) ? sent : {};
+            const proxy = yield* legacyRequest(() => validateProxyDefinition(input));
+            const applyExisting = Boolean(input.applyExisting);
+            const id = yield* ProxyRepository.use((proxies) =>
+                proxyID
+                    ? proxies.change(proxyID, proxy, applyExisting, userID)
+                    : proxies.add(proxy, applyExisting, userID)
+            );
+            // First, so that no monitor goes on without the stored proxy if a list cannot be sent.
+            if (applyExisting) {
+                yield* reloadProxies;
+            }
+            yield* sendProxies(userID);
+            if (applyExisting) {
+                yield* sendMonitors(userID);
+            }
+            return { msg: "Saved.", msgi18n: true, id };
+        })
     );
 
-    socket.on("deleteProxy", async (proxyID: number, callback: Ack) => {
-        try {
-            checkLogin(socket);
-            const { userID } = socket;
-
-            await runtime.runPromise(ProxyRepository.use((proxies) => proxies.delete(proxyID, userID)));
-            await reloadProxies(runtime, monitors);
-            await sendProxyList(runtime, io, { userID });
-            await server.sendMonitorList({ userID });
-
-            callback({
-                ok: true,
-                msg: "successDeleted",
-                msgi18n: true,
-            });
-        } catch (e) {
-            callback({
-                ok: false,
-                msg: errorMessage(e),
-            });
-        }
-    });
-};
+    onRequest(
+        runtime,
+        socket,
+        { event: "deleteProxy", args: Schema.Tuple([SentID]) },
+        Effect.fnUntraced(function* (userID, [proxyID]) {
+            yield* ProxyRepository.use((proxies) => proxies.delete(proxyID, userID));
+            yield* reloadProxies;
+            yield* sendProxies(userID);
+            yield* sendMonitors(userID);
+            return { msg: "successDeleted", msgi18n: true };
+        })
+    );
+}

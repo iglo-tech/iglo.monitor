@@ -12,7 +12,6 @@ import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { makeHeartbeatData } from "@/../test/heartbeats";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { createSession } from "@/server/auth";
-import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import passwordHash from "@/server/password-hash";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
@@ -24,6 +23,7 @@ import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-
 import { twoFactorSocketHandler } from "@/server/socket-handlers/two-factor-socket-handler";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
+import { testRegistry } from "@/../test/notification-registry";
 
 type Reply = {
     ok?: boolean;
@@ -118,19 +118,10 @@ export async function createSocketHandlers() {
             realtime,
             settings,
             versionChecker,
-            heartbeatData,
             noStats
         );
         twoFactorSocketHandler(socket, repositories, server);
-        settingsSocketHandler(
-            socket,
-            repositories,
-            server,
-            realtime,
-            settings,
-            versionChecker,
-            new NotificationProviderRegistry(settings)
-        );
+        settingsSocketHandler(socket, repositories, server, realtime, settings, versionChecker, testRegistry());
     };
 
     async function connect() {

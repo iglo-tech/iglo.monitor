@@ -412,6 +412,15 @@ const tables: Array<Table> = [
     },
 ];
 
+test("a remote browser is deleted also if its ID is too large for JavaScript", async () => {
+    const id = "9007199254740993";
+    await store.exec(
+        `INSERT INTO remote_browser (id, user_id, name, url) VALUES (${id}, ${owner}, 'large', 'ws://large')`
+    );
+    expect(await run(RemoteBrowserRepository.use((service) => service.delete(id, owner)))).toBe(id);
+    expect(await store.count("remote_browser")).toBe(0);
+});
+
 describe.each(tables)("the table $table", ({ table, add, change, list, odd, listedOdd }) => {
     test("keeps the columns of another program to itself, and their values survive a change", async () => {
         await store.exec(`ALTER TABLE ${table} ADD COLUMN extra TEXT DEFAULT 'kept'`);
