@@ -36,8 +36,8 @@ exports[`rabbitmq: healthy, an alarm and a wrong password: wrong password 1`] = 
 
 exports[`grpc-keyword: a keyword in the answer, and a server that cannot be reached or says nothing: up 1`] = `"{"message":"open today"}, keyword [open] is found"`;
 
-exports[`grpc-keyword: a keyword in the answer, and a server that cannot be reached or says nothing: keyword not found 1`] = `"keyword [closed] is not in [" + {"message":"open today"} + "]"`;
+exports[`grpc-keyword: a keyword in the answer, and a server that cannot be reached or says nothing: keyword not found 1`] = `"keyword [closed] is not in [{"message":"open today"}]"`;
 
-exports[`grpc-keyword: a keyword in the answer, and a server that cannot be reached or says nothing: inverted 1`] = `"keyword [open] is present in [" + {"message":"open today"} + "]"`;
+exports[`grpc-keyword: a keyword in the answer, and a server that cannot be reached or says nothing: inverted 1`] = `"keyword [open] is present in [{"message":"open today"}]"`;
 
 exports[`grpc-keyword: a keyword in the answer, and a server that cannot be reached or says nothing: refused 1`] = `"14 UNAVAILABLE: No connection established. Last error: Error: connect ECONNREFUSED 127.0.0.1:<port>. Resolution note: "`;
