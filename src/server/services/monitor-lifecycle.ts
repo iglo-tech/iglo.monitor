@@ -1,6 +1,5 @@
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -9,11 +8,12 @@ import * as Schema from "effect/Schema";
 import { lineage, MONITOR_TREE_SQL, MonitorTree } from "@/server/monitor-tree";
 import { logModule } from "@/server/services/logging";
 import { MonitorRunner } from "@/server/services/monitor-runner";
-import type { LoadedMonitor, MonitorRunError } from "@/server/services/monitor-runner";
+import type { LoadedMonitor, MonitorMissing } from "@/server/services/monitor-runner";
 import { countFailure } from "@/server/services/repeated-failures";
 import type { Attempts } from "@/server/services/repeated-failures";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
+import { makeTurns } from "@/server/services/turns";
 import { getRandomInt } from "@/util/random";
 
 export class MonitorNotOwned extends Schema.TaggedError<MonitorNotOwned>()("MonitorNotOwned", {
@@ -21,7 +21,7 @@ export class MonitorNotOwned extends Schema.TaggedError<MonitorNotOwned>()("Moni
 }) {}
 
 type UserID = number | null;
-type RunFailure = MonitorRunError | SqliteError;
+type RunFailure = MonitorMissing | SqliteError;
 
 const IdRow = Schema.Struct({ id: Schema.Int });
 const IntervalRow = Schema.Struct({ interval: Schema.Finite });
@@ -128,8 +128,7 @@ export class MonitorLifecycle extends Context.Service<
              * deleted.
              */
             const states = new Map<number, State>();
-            /** The end of the last change of each monitor that has one waiting or running. */
-            const lastChanges = new Map<number, Deferred.Deferred<void>>();
+            const { inTurn, ids: changing } = makeTurns();
             let isShuttingDown = false;
             /** Changes when the database is replaced, which ends a start of the server that still runs. */
             let generation = 0;
@@ -138,27 +137,6 @@ export class MonitorLifecycle extends Context.Service<
                 const state = states.get(monitorID);
                 return isLoaded(state) ? state : undefined;
             };
-
-            /**
-             * The turn is taken when the effect starts. It cannot be interrupted: the next change would otherwise start
-             * while the one before this still runs.
-             */
-            const inTurn = <A, E, R>(monitorID: number, change: Effect.Effect<A, E, R>) =>
-                Effect.uninterruptible(
-                    Effect.suspend(() => {
-                        const previous = lastChanges.get(monitorID);
-                        const end = Deferred.makeUnsafe<void>();
-                        lastChanges.set(monitorID, end);
-                        const finish = Effect.suspend(() => {
-                            if (lastChanges.get(monitorID) === end) {
-                                lastChanges.delete(monitorID);
-                            }
-                            return Deferred.succeed(end, undefined);
-                        });
-                        const work = previous ? Effect.andThen(Deferred.await(previous), change) : change;
-                        return Effect.ensuring(work, finish);
-                    })
-                );
 
             const byID = () => [...states.values()].filter(isLoaded).sort((a, b) => a.id - b.id);
 
@@ -220,7 +198,7 @@ export class MonitorLifecycle extends Context.Service<
                         `Monitor ${monitorID} did not start.`,
                         cause
                     );
-                    const known = isLoaded(before) ? before.model.interval : before?.interval;
+                    const known = isLoaded(before) ? before.settings.interval : before?.interval;
                     const interval = known ?? (yield* storedInterval(monitorID));
                     const waiting: Waiting = { ...attempts, interval };
                     states.set(monitorID, waiting);
@@ -283,7 +261,6 @@ export class MonitorLifecycle extends Context.Service<
                     const monitor = loadedMonitor(monitorID);
                     if (monitor) {
                         yield* runner.stop(monitor);
-                        monitor.active = 0;
                     } else {
                         states.delete(monitorID);
                     }
@@ -435,7 +412,7 @@ export class MonitorLifecycle extends Context.Service<
                         return !isLoaded(state) || isSelected(state);
                     };
                     return Effect.forEach(
-                        [...new Set([...states.keys(), ...lastChanges.keys()])].filter(mayMatch),
+                        [...new Set([...states.keys(), ...changing()])].filter(mayMatch),
                         (monitorID) =>
                             inTurn(
                                 monitorID,

@@ -85,11 +85,14 @@ const alert = (values: Partial<StatusAlert> = {}): StatusAlert => ({
     status: DOWN,
     message: "No answer",
     time,
-    isFirst: false,
-    details: async () => {
-        const heartbeat: HeartbeatDetails = { status: values.status ?? DOWN, msg: values.message ?? "No answer", time };
+    details: Effect.sync(() => {
+        const heartbeat: HeartbeatDetails = {
+            status: values.status ?? DOWN,
+            msg: String(values.message ?? "No answer"),
+            time,
+        };
         return { monitor: () => ({ id: 1, name: "Shop" }), heartbeat };
-    },
+    }),
     ...values,
 });
 
@@ -152,25 +155,24 @@ test("a delivery that fails keeps the time of the last one that worked", async (
 });
 
 test.each([
-    ["the first result is up", { isFirst: true, status: UP }, 1, false],
-    ["the first result is down", { isFirst: true }, 1, true],
-    ["a group above the monitor is paused", {}, 0, false],
-])("%s", async (_name, values, isGroupActive, isSent) => {
+    ["a group above the monitor runs", 1, true],
+    ["a group above the monitor is paused", 0, false],
+])("%s", async (_name, isGroupActive, isSent) => {
     await store.exec("INSERT INTO monitor (id, name, type, user_id, active) VALUES (2, 'Group', 'group', 1, ?)", [
         isGroupActive,
     ]);
     await store.exec("UPDATE monitor SET parent = 2 WHERE id = 1");
     await link(1);
-    await run((alerts) => alerts.send(alert(values)));
+    await run((alerts) => alerts.send(alert()));
     expect(receivers()).toEqual(isSent ? [1] : []);
 });
 
 test("the details are not read if nobody gets the alert", async () => {
     let isRead = false;
-    const details = async () => {
+    const details = Effect.suspend(() => {
         isRead = true;
-        return alert().details();
-    };
+        return alert().details;
+    });
     await run((alerts) => alerts.send(alert({ details })));
     expect(isRead).toBe(false);
 });

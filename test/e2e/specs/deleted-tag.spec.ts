@@ -127,7 +127,7 @@ test("a save can be repeated if the connection is lost during the tag check", as
     state.next = "lost";
     await page.getByTestId("save-button").click();
     await expect(
-        page.locator(".Vue-Toastification__toast", { hasText: "Lost connection to the socket server." })
+        page.locator(".Vue-Toastification__toast", { hasText: "The connection was lost. Try again." })
     ).toBeVisible();
     await expect(page.getByTestId("save-button")).toBeEnabled();
 
@@ -173,7 +173,7 @@ test("a retry after a lost tag check saves the group and the monitor as they wer
     state.next = "lost";
     await page.getByTestId("save-button").click();
     await expect(
-        page.locator(".Vue-Toastification__toast", { hasText: "Lost connection to the socket server." })
+        page.locator(".Vue-Toastification__toast", { hasText: "The connection was lost. Try again." })
     ).toBeVisible();
     await expect(page.getByTestId("save-button")).toBeEnabled();
     await expect(page.locator(".lost-connection")).toBeVisible();

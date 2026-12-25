@@ -53,7 +53,7 @@ const requests: Array<[string, Payload]> = [
 
 beforeEach(async () => {
     handlers = await createSocketHandlers();
-    const { store, server, settings } = handlers;
+    const { store, server } = handlers;
     await store.exec(
         `INSERT INTO monitor (id, name, type, user_id, parent)
          VALUES (${group}, 'group', 'group', ${admin.id}, NULL), (${child}, 'child', 'manual', ${admin.id}, ${group})`
@@ -75,7 +75,6 @@ beforeEach(async () => {
         store,
         handlers.repositories,
         server,
-        settings,
         os.tmpdir(),
         fakeMonitorLifecycle(store, run)
     );

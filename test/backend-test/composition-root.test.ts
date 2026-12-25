@@ -13,6 +13,7 @@ import { SQLiteStore } from "@/server/sqlite-store";
 import { checksOf } from "@/../test/monitor-checks";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
+import { loadMonitor } from "@/../test/monitors";
 import { Heartbeats } from "@/server/services/heartbeats";
 import { UP } from "@/constants";
 
@@ -27,7 +28,7 @@ async function createRuntime(name, timezone, trustProxy) {
         testMode: true,
     });
     const settings = makeSettings(store);
-    const repositories = makeRepositories(store);
+    const repositories = makeRepositories(store, () => server);
     const server = new IgloMonitorServer(store, settings, defaultAppConfig, unusedDataPaths, () => {}, repositories);
     const heartbeats = makeHeartbeats(store);
     const emissions = [];
@@ -82,7 +83,7 @@ describe("explicit composition root", () => {
         "src/server/sqlite-store.ts",
         "src/server/sqlite-model-mapping.ts",
         "src/server/model/monitor.ts",
-        "src/server/domain-expiry.ts",
+        "src/server/services/domain-expiry.ts",
         "src/server/jobs.ts",
     ].map((modulePath) => pathToFileURL(path.join(process.cwd(), modulePath)).href);
     const orders = [
@@ -153,8 +154,8 @@ describe("explicit composition root", () => {
         expect((await first.heartbeats.stats(1)).day.avgPing).toBe(99);
         expect((await second.heartbeats.stats(1)).day.avgPing).toBe(22);
 
-        const firstMonitor = await first.store.load("monitor", 1);
-        const secondMonitor = await second.store.load("monitor", 1);
+        const firstMonitor = await loadMonitor(first.store, 1);
+        const secondMonitor = await loadMonitor(second.store, 1);
         // A push is not due yet, so each check only finds out when to look again, from its own last heartbeat.
         setSystemTime(new Date("2026-01-01T00:00:20Z"));
         const delays = await Promise.all([

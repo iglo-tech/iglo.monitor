@@ -1,13 +1,14 @@
 "use strict";
 
-import type Heartbeat from "@/server/model/heartbeat";
-import type Monitor from "@/server/model/monitor";
+import type { CheckedBeat, CheckedMonitor } from "@/server/monitor-check";
 import type { SQLiteStore } from "@/server/sqlite-store";
 import type { Settings } from "@/server/settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { AppConfigValues } from "@/server/services/app-config";
 import type { DataPaths } from "@/server/services/data-directory";
-import type { RepositoryRuntime } from "@/server/app-runtime";
+import type * as ManagedRuntime from "effect/ManagedRuntime";
+import type { HeartbeatRepository } from "@/server/repositories/heartbeats";
+import type { Sqlite } from "@/server/services/sqlite";
 import { prepareCheck } from "@/server/monitor-types/check";
 import type { PreparedCheck } from "@/server/monitor-types/check";
 import { ConditionVariable } from "@/server/monitor-conditions/variables";
@@ -19,12 +20,12 @@ type MonitorRuntimeServer = {
     config: Pick<AppConfigValues, "allowAnyChromeExecutable" | "hasContainerServices" | "searchPath">;
     dataPaths: Pick<DataPaths, "screenshotDir">;
     getUserAgent: () => string;
-    runtime: RepositoryRuntime;
+    runtime: ManagedRuntime.ManagedRuntime<HeartbeatRepository | Sqlite, unknown>;
 };
 
 type MonitorCheck = (
-    monitor: Monitor,
-    heartbeat: Heartbeat,
+    monitor: CheckedMonitor,
+    heartbeat: CheckedBeat,
     server: IgloMonitorServer,
     context: { store: SQLiteStore }
 ) => Promise<void>;

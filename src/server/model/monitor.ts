@@ -196,8 +196,7 @@ class Monitor extends SQLiteModel {
         );
 
         for (const maintenanceID of maintenanceIDList) {
-            const maintenance = await server.getMaintenance(maintenanceID);
-            if (maintenance && (await maintenance.isUnderMaintenance(server))) {
+            if (await server.isMaintenanceOpen(maintenanceID)) {
                 return true;
             }
         }

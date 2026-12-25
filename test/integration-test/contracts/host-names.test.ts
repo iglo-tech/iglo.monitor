@@ -63,7 +63,7 @@ test("a request without a usable host name gets a clear answer, and no error in 
     expect(server.output()).not.toContain("request failed");
 });
 
-test("a push that fails because of the server gets a fixed answer, and the log has the reason", async () => {
+test("a push that fails because of the server gets a fixed answer, and the log has the kind of error", async () => {
     const beats = server.query("SELECT id FROM heartbeat");
     server.execute(
         "CREATE TRIGGER refused BEFORE INSERT ON heartbeat BEGIN SELECT RAISE(ABORT, 'no-host sent private text'); END"

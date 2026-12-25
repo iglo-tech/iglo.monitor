@@ -45,6 +45,7 @@
 </template>
 
 <script>
+import { request } from "@/composables/requests";
 import TagEditDialog from "@/components/TagEditDialog.vue";
 import Tag from "@/components/Tag.vue";
 import Confirm from "@/components/Confirm.vue";
@@ -96,7 +97,7 @@ export default {
          */
         getExistingTags() {
             this.processing = true;
-            this.appStore.getSocket().emit("getTags", (res) => {
+            request("getTags", [], "repeat").then((res) => {
                 this.processing = false;
                 if (res.ok) {
                     this.tagsList = res.tags;
@@ -140,11 +141,13 @@ export default {
          */
         deleteTag() {
             this.processing = true;
-            this.appStore.getSocket().emit("deleteTag", this.deletingTag.id, (res) => {
+            request("deleteTag", [this.deletingTag.id], "repeat").then((res) => {
                 this.appStore.toastRes(res);
                 this.processing = false;
                 // Also after a refusal, because the tag may be gone.
-                this.tagsUpdated();
+                if (!res.lost) {
+                    this.tagsUpdated();
+                }
             });
         },
 

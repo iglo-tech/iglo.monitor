@@ -81,9 +81,9 @@ A push monitor waits for requests to `/api/push/<token>`. The token in the path 
 | `msg`    | `OK`       | The message of the heartbeat.                                                                    |
 | `ping`   | none       | Milliseconds from 0 to 100000000000. The number at the start of the text counts, so `5abc` is 5. |
 
-- With **Upside Down Mode**, up counts as down and down as up. During a maintenance, the heartbeat gets the status and the message of the maintenance instead.
+- With **Upside Down Mode**, up counts as down and down as up. During a maintenance, the heartbeat gets the status of the maintenance and the message `Monitor under maintenance` instead.
 - An empty value counts as missing. If a value is there twice, the first one counts.
-- Every usual method counts as a push, also `HEAD` and `OPTIONS`. A link preview or a check that opens the URL therefore counts as a push with the status `up`.
+- Every usual method counts as a push, also `HEAD` and `OPTIONS`. A link preview or a check that opens the URL therefore counts as `up`, unless the URL has another `status`.
 - The body of the request is ignored. Send the values in the URL. A body that is too large gets status 413, and the push does not count.
 - The answer is `{"ok":true}` with status 200, and for `HEAD` only the status. An unknown token, a paused monitor, an invalid ping and an error of the server get status 404 and `{"ok":false,"msg":"..."}` with the reason. For an error of the server, the server log says more.
 

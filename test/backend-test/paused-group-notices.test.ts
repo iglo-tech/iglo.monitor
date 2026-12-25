@@ -2,12 +2,12 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import { makeAlerts } from "@/../test/alerts";
 import { certificate, makeCertificates } from "@/../test/certificates";
+import { makeDomains } from "@/../test/domains";
 import { answerPush, checksOf } from "@/../test/monitor-checks";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
+import { loadMonitor } from "@/../test/monitors";
 import { DOWN, PENDING, UP } from "@/constants";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
-import DomainExpiry from "@/server/domain-expiry";
-import Monitor from "@/server/model/monitor";
 import { observeUntil } from "@/server/certificate-observer";
 import { areGroupsActive, readMonitorTree } from "@/server/monitor-tree";
 import { Notification } from "@/server/notification";
@@ -17,7 +17,7 @@ const group = 1;
 const child = 2;
 
 let handlers: Awaited<ReturnType<typeof createSocketHandlers>>;
-let monitor: Monitor;
+let monitor: Awaited<ReturnType<typeof loadMonitor>>;
 let sent: Array<string>;
 let restore: Array<{ mockRestore: () => void }>;
 
@@ -41,7 +41,7 @@ beforeEach(async () => {
     );
     await store.exec("INSERT INTO notification (id, name, user_id, config) VALUES (1, 'hook', 1, '{}')");
     await store.exec("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (?, 1)", [child]);
-    monitor = Object.assign(new Monitor(), await store.load("monitor", child));
+    monitor = await loadMonitor(store, child);
     sent = [];
     restore = [
         spyOn(Notification, "send").mockImplementation(async (_registry: unknown, _config: unknown, msg: string) => {
@@ -101,21 +101,47 @@ test("a pause during the first of several notices does not stop the others", asy
     expect(sent).toHaveLength(2);
 });
 
-test("a pause during the domain lookup sends no expiry notice", async () => {
-    monitor.domainExpiryNotification = 1;
-    const notices = spyOn(DomainExpiry, "sendNotifications").mockResolvedValue();
-    const support = { domain: "example.com", tld: "com" };
-    const lookup = spyOn(DomainExpiry, "checkExpiry").mockResolvedValue("2027-01-01 00:00:00");
-    restore.push(notices, lookup, spyOn(DomainExpiry, "checkSupport").mockResolvedValue(support));
-    await check();
-    expect(notices).toHaveBeenCalledTimes(1);
+test("the domain of a monitor is not looked up during its maintenance", async () => {
+    monitor.domain_expiry_notification = true;
+    // The check would never end if it waited for the alerts.
+    const observeDomain = mock(() => Effect.succeed({ sent: Effect.never }));
+    await check({ observeDomain, isMaintained: async () => true });
+    expect(observeDomain).not.toHaveBeenCalled();
+    await check({ observeDomain });
+    expect(observeDomain).toHaveBeenCalledTimes(1);
+});
 
-    lookup.mockImplementation(async () => {
-        await pauseGroup();
-        return "2027-01-01 00:00:00";
+test("a pause during the domain lookup sends no expiry notice", async () => {
+    monitor.domain_expiry_notification = true;
+    const notices: Array<string> = [];
+    let isPausedByLookup = false;
+    const domains = makeDomains(handlers.store, {
+        deliver: async (_config, text) => {
+            notices.push(text);
+        },
+        rdap: {
+            serverOf: () => Effect.succeed("https://rdap.test/"),
+            expiryOf: () =>
+                Effect.promise(async () => {
+                    if (isPausedByLookup) {
+                        await pauseGroup();
+                    }
+                    return Date.now() + 5.5 * 86_400_000;
+                }),
+        },
     });
-    await check();
-    expect(notices).toHaveBeenCalledTimes(1);
+    /** Goes on when the notices are sent. */
+    const observing = (hostname: string) => ({
+        observeDomain: ({ id, name }: { readonly id: number; readonly name: string }) =>
+            Effect.tap(domains.observe({ id, name, type: "ping", hostname }), ({ sent }) => sent),
+    });
+    await check(observing("first.com"));
+    expect(notices).toEqual(["Domain name first.com will expire in 5 days"]);
+
+    isPausedByLookup = true;
+    await check(observing("second.com"));
+    await domains.dispose();
+    expect(notices).toHaveLength(1);
 });
 
 test("a monitor below a paused group looks again after its interval", async () => {
@@ -149,23 +175,24 @@ test("a push monitor gets a full interval for its next push when its group runs 
 test("a monitor that is stopped while its check begins does not ask its target", async () => {
     let isStopped = false;
     const asking = spyOn(handlers.server, "getMonitorType");
-    const reading = spyOn(Monitor, "isUnderMaintenance").mockImplementation(async () => {
+    const reading = mock(async () => {
         isStopped = true;
         return false;
     });
-    restore.push(asking, reading);
-    await check({ isStopped: () => isStopped });
+    restore.push(asking);
+    await check({ isStopped: () => isStopped, isMaintained: reading });
     expect(reading).toHaveBeenCalledTimes(1);
     expect(asking).not.toHaveBeenCalled();
     expect(await beats()).toEqual([]);
 });
 
 /** Runs a check that is stopped as soon as its result is stored. */
-async function checkStoppedAfterStoring() {
+async function checkStoppedAfterStoring(changed: Parameters<typeof check>[0] = {}) {
     // The first transaction of a check stores its result.
     const saving = spyOn(handlers.store, "transact");
     restore.push(saving);
     await check({
+        ...changed,
         isStopped: () =>
             saving.mock.results.length > 0 && Bun.peek.status(saving.mock.results[0].value) === "fulfilled",
     });
@@ -176,6 +203,14 @@ test("a stop right after a new status is stored does not drop its alert", async 
     await checkStoppedAfterStoring();
     expect(await beats()).toEqual([DOWN]);
     expect(sent).toEqual([expect.stringContaining("[child] [🔴 Down]")]);
+});
+
+test("the pages hear about a result whose monitor is stopped right after it is stored", async () => {
+    const events: Array<ReadonlyArray<unknown>> = [];
+    await checkStoppedAfterStoring({
+        io: { to: (userID) => ({ emit: (...event) => events.push([userID, ...event]) }) },
+    });
+    expect(events).toContainEqual([1, "heartbeat", expect.objectContaining({ monitorID: child, status: DOWN })]);
 });
 
 test("a stop right after storing leaves out a repeated alert, which stays due", async () => {
@@ -208,7 +243,10 @@ test("a monitor that stays down alerts once, and once when it is up again", asyn
     expect(alerts).toEqual([0, 1, 0, 0, 1, 0]);
 });
 
-test("a push that waits for its turn is refused if its group is paused meanwhile", async () => {
+test.each<[string, () => Promise<void>]>([
+    ["its group", () => pauseGroup()],
+    ["its monitor", () => handlers.store.exec("UPDATE monitor SET active = 0 WHERE id = ?", [child])],
+])("a push that waits for its turn is refused if %s is paused meanwhile", async (_name, pause) => {
     const { heartbeats, server, store } = handlers;
     await store.exec("UPDATE monitor SET type = 'push', push_token = 'token' WHERE id = ?", [child]);
     const turn = Promise.withResolvers<void>();
@@ -223,7 +261,7 @@ test("a push that waits for its turn is refused if its group is paused meanwhile
         await Bun.sleep(5);
     }
     await Bun.sleep(50);
-    await pauseGroup();
+    await pause();
     turn.resolve();
     await earlier;
     const response = await push;
@@ -336,7 +374,10 @@ test("the tree ends at a stored loop", async () => {
 /** A monitor that is stopped by `stop.abort()`, as a pause, an edit or a delete does. */
 const stopped = () => {
     const stop = new AbortController();
-    return { stop, check: () => check({ signal: stop.signal }) };
+    return {
+        stop,
+        check: (changed: Parameters<typeof check>[0] = {}) => check({ ...changed, signal: stop.signal }),
+    };
 };
 
 test("a stop while the type of a check is loading does not start the check", async () => {
@@ -354,22 +395,31 @@ test("a stop while the type of a check is loading does not start the check", asy
 });
 
 test("a stop does not wait for the domain lookup, and no expiry notice follows", async () => {
-    monitor.domainExpiryNotification = 1;
+    monitor.domain_expiry_notification = true;
     const { stop, check: checkStopped } = stopped();
-    const notices = spyOn(DomainExpiry, "sendNotifications").mockResolvedValue();
-    const answer = Promise.withResolvers<string>();
-    restore.push(
-        notices,
-        spyOn(DomainExpiry, "checkSupport").mockResolvedValue({ domain: "example.com", tld: "com" }),
-        spyOn(DomainExpiry, "checkExpiry").mockImplementation(() => {
-            stop.abort();
-            return answer.promise;
-        })
-    );
-    await checkStopped();
-    answer.resolve("2027-01-01 00:00:00");
+    const notices: Array<string> = [];
+    const answer = Promise.withResolvers<number>();
+    const domains = makeDomains(handlers.store, {
+        deliver: async (_config, text) => {
+            notices.push(text);
+        },
+        rdap: {
+            serverOf: () => Effect.succeed("https://rdap.test/"),
+            expiryOf: () =>
+                Effect.promise(() => {
+                    stop.abort();
+                    return answer.promise;
+                }),
+        },
+    });
+    await checkStopped({
+        observeDomain: ({ id, name }) => domains.observe({ id, name, type: "ping", hostname: "example.com" }),
+    });
+    answer.resolve(Date.now() + 5.5 * 86_400_000);
     await Bun.sleep(50);
-    expect(notices).not.toHaveBeenCalled();
+    // Waits for the alerts that had started.
+    await domains.dispose();
+    expect(notices).toEqual([]);
 });
 
 const seenChild = { id: child, name: "child", getIgnoreTls: () => false, isEnabledExpiryNotification: () => true };

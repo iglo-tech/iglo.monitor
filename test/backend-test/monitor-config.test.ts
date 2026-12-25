@@ -2,12 +2,11 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import os from "node:os";
 import { accounts, createSocketHandlers, fakeMonitorLifecycle } from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
+import { loadMonitor } from "@/../test/monitors";
 import { monitorBooleanColumns, monitorPropertyColumns } from "@/db/schema/column-metadata";
 import { expectedMonitorColumns } from "@/db/schema/expected-schema";
-import type Monitor from "@/server/model/monitor";
 import { EDITABLE_FIELDS } from "@/server/monitor-fields";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
-import type { SQLiteModel } from "@/server/sqlite-model";
 import type { SQLiteStore } from "@/server/sqlite-store";
 
 /** What a save stores or refuses, and which numbers a check uses, whatever a client sends or the database holds. */
@@ -92,7 +91,7 @@ let runs: Array<number>;
 
 beforeEach(async () => {
     handlers = await createSocketHandlers();
-    const { store, repositories, server, settings } = handlers;
+    const { store, repositories, server } = handlers;
     await store.exec("PRAGMA synchronous = OFF");
     client = await handlers.connect();
     await client.loginAs(accounts.admin);
@@ -100,15 +99,13 @@ beforeEach(async () => {
     const monitors = fakeMonitorLifecycle(store, async (_userID, monitorID) => {
         runs.push(monitorID);
     });
-    monitorSocketHandler(client.socket, store, repositories, server, settings, os.tmpdir(), monitors);
+    monitorSocketHandler(client.socket, store, repositories, server, os.tmpdir(), monitors);
 });
 
 afterEach(() => handlers.dispose());
 
 const show = (value: unknown) =>
     ArrayBuffer.isView(value) ? `bytes ${Buffer.from(value.buffer).join(" ")}` : (JSON.stringify(value) ?? "nothing");
-
-const isMonitor = (model: SQLiteModel | null): model is Monitor => model !== null && "normalizeRuntimeConfig" in model;
 
 const newestID = async () => Number(await handlers.store.getCell("SELECT MAX(id) FROM monitor"));
 
@@ -193,13 +190,10 @@ test.each(TYPES)("a check of the type %s gets numbers in range from any stored v
             } catch {
                 continue;
             }
-            const monitor = await handlers.store.load("monitor", id);
-            if (!isMonitor(monitor)) {
-                throw new Error("The model of a monitor is missing");
-            }
-            const before = monitor.export();
-            monitor.normalizeRuntimeConfig();
-            results[`${column} = ${show(value)}`] = difference(monitor.export(), before);
+            const stored = await readRow(id);
+            const numbers = Object.fromEntries(Object.keys(usualRow).map((name) => [name, stored[name]]));
+            const used = Object.fromEntries(Object.entries(await loadMonitor(handlers.store, id)));
+            results[`${column} = ${show(value)}`] = difference(used, numbers);
         }
     }
     expect(results).toMatchSnapshot();
