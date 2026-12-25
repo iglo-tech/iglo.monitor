@@ -3,7 +3,7 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { failWith } from "@/server/notifications/delivery-failed";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
-import { anySetting, defineProvider } from "@/server/notifications/provider";
+import { anySetting, answerOf, defineProvider } from "@/server/notifications/provider";
 
 const Settings = Schema.Struct({ smsirApiKey: anySetting, smsirNumber: Schema.String, smsirTemplate: anySetting });
 
@@ -43,11 +43,12 @@ export default defineProvider(
         const templateId = Number.parseInt(String(settings.smsirTemplate));
         const value = shorten(text);
         const sendTo = Effect.fnUntraced(function* (mobile: string) {
-            const { data } = yield* http.post(
+            const response = yield* http.post(
                 "https://api.sms.ir/v1/send/verify",
                 { mobile, templateId, parameters: [{ name: "uptkumaalert", value }] },
                 { headers }
             );
+            const data = answerOf(response);
             if (hasStatus(data) && data.status !== 1) {
                 return yield* failWith("SMS.ir did not accept the message", data);
             }
