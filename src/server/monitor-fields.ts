@@ -198,11 +198,14 @@ const onOffFields = new Set(Object.entries(fields).flatMap(([name, schema]) => (
 );
 
 function describeWrongValue(name: string, value: unknown) {
-    if (value === null && name !== "type") {
+    if (name === "type") {
+        return "type must not be empty";
+    }
+    if (value === null) {
         return `${name} must not be null`;
     }
-    if (name === "name" || name === "type") {
-        return typeof value === "object" ? `${name} must be text` : `${name} must not be empty`;
+    if (name === "name") {
+        return typeof value === "object" ? "name must be text" : "name must not be empty";
     }
     if (onOffFields.has(name)) {
         return `${name} must be true or false`;

@@ -123,12 +123,12 @@ test.each(requests)("%s stores nothing if a notification cannot be linked", asyn
 
 test.each(requests)("%s stores nothing if a notification is deleted after the check", async (event, monitor) => {
     const { store } = handlers;
-    const begin = spyOn(store, "begin").mockImplementationOnce(async () => {
+    const transact = spyOn(store, "transact").mockImplementationOnce(async (body, signal) => {
         await store.exec("DELETE FROM notification WHERE id = ?", [chosen]);
-        return await store.begin();
+        return await store.transact(body, signal);
     });
     await expectNothingChanged(event, monitor, "notification not found");
-    begin.mockRestore();
+    transact.mockRestore();
 });
 
 test.each(requests)("%s judges the Docker host as it is when the monitor is stored", async (event, monitor) => {
@@ -137,13 +137,13 @@ test.each(requests)("%s judges the Docker host as it is when the monitor is stor
         `INSERT INTO docker_host (id, user_id, name, docker_type, docker_daemon)
          VALUES (1, ${admin.id}, 'd', 'tcp', 'https://127.0.0.1:9')`
     );
-    const begin = spyOn(store, "begin").mockImplementationOnce(async () => {
+    const transact = spyOn(store, "transact").mockImplementationOnce(async (body, signal) => {
         await store.exec("UPDATE docker_host SET docker_daemon = 'http://127.0.0.1:9'");
-        return await store.begin();
+        return await store.transact(body, signal);
     });
     const docker = { ...monitor, type: "docker", docker_host: 1, docker_container: "web", ignoreTls: true };
     expect(await client.request(event, docker)).toMatchObject({ ok: true });
-    begin.mockRestore();
+    transact.mockRestore();
     expect(await store.getAll("SELECT ignore_tls FROM monitor WHERE type = 'docker'")).toEqual([{ ignore_tls: 0 }]);
 });
 

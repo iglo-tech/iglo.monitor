@@ -1,24 +1,23 @@
 import { join } from "node:path";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { belongsToOtherAccount } from "@/server/account-ownership";
-import type { OwnedTable } from "@/server/account-ownership";
 import { isHttpUrl } from "@/server/http-client";
 import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import jwt from "@/server/jwt";
 import { log } from "@/server/logger";
 import Monitor from "@/server/model/monitor";
 import { readMonitorID } from "@/server/monitor-id";
-import { checkDescendantIDs, saveMonitor } from "@/server/monitor-tree";
+import { checkDescendantIDs } from "@/server/monitor-tree";
+import { MonitorRepository } from "@/server/repositories/monitors";
 import { TagRepository } from "@/server/repositories/tags";
 import type { MonitorTagNotFound, TagInput } from "@/server/repositories/tags";
 import type { RepositoryRuntime } from "@/server/app-runtime";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { checkLogin } from "@/server/socket-auth";
 import { legacyRequest, onRequest } from "@/server/socket-session";
-import { applyEdit, describeEdited, findChange } from "@/server/monitor-edit";
+import { applyEdit, describeEdited } from "@/server/monitor-edit";
 import { decodeMonitorEdit, decodeNewMonitor, SentMonitor } from "@/server/monitor-fields";
-import type { MonitorEdit, MonitorFields, NewMonitor } from "@/server/monitor-fields";
+import type { MonitorEdit, NewMonitor } from "@/server/monitor-fields";
 import { checkJsonSettings } from "@/server/monitor-json-settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { logModule } from "@/server/services/logging";
@@ -26,8 +25,7 @@ import type { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle
 import type { SqliteError } from "@/server/services/sqlite";
 import type { Settings } from "@/server/settings";
 import type { StoredModel } from "@/server/sqlite-model";
-import type { SQLiteStore, StoreTransaction } from "@/server/sqlite-store";
-import { usesDockerTls } from "@/util/docker-url";
+import type { SQLiteStore } from "@/server/sqlite-store";
 
 type MonitorSocket = {
     userID: number | null;
@@ -37,20 +35,6 @@ type MonitorSocket = {
 type MonitorError = Error & { msgi18n?: boolean; meta?: unknown };
 
 type MonitorAck = (result: Record<string, unknown>) => void;
-
-/** What a monitor uses. `newProxyId` is a proxy that it did not use before. */
-interface References {
-    docker_host?: unknown;
-    remote_browser?: unknown;
-    parent?: unknown;
-    newProxyId?: unknown;
-    notificationIDList?: SelectedNotifications;
-}
-
-type SelectedNotifications = MonitorFields["notificationIDList"];
-
-/** The store or a transaction. */
-type Reader = Pick<SQLiteStore, "getCell">;
 
 const HTTP_URL_MONITOR_TYPES = new Set(["http", "keyword", "json-query"]);
 
@@ -72,118 +56,9 @@ function validateMonitorUrl(monitor: { type: string; url?: unknown; rabbitmqNode
     }
 }
 
-/**
- * Whether the account may use a row. A missing row counts as one of another account: that account could create it
- * before the monitor is saved. IDs are never used again, so the answer stays true for a row that exists.
- */
-async function canUse(store: Reader, table: OwnedTable, id: unknown, userID: number | null) {
-    const exists = await store.getCell(`SELECT 1 FROM "${table}" WHERE id = ?`, [id]);
-    return userID !== null && exists !== null && !(await belongsToOtherAccount(store, table, id, userID));
-}
-
-/** Refuses a monitor that would use something missing or of another account. An edited monitor has an ID. */
-async function checkReferences(store: Reader, monitor: References, userID: number, monitorID: number | null) {
-    const { docker_host: dockerHost, parent, remote_browser: remoteBrowser, newProxyId } = monitor;
-    if (dockerHost !== null && dockerHost !== undefined && !(await canUse(store, "docker_host", dockerHost, userID))) {
-        throw new Error("docker host not found");
-    }
-    if (
-        remoteBrowser !== null &&
-        remoteBrowser !== undefined &&
-        // A check uses only a browser of the account, so one without an owner is refused here too.
-        !(await store.getCell("SELECT 1 FROM remote_browser WHERE id = ? AND user_id = ?", [remoteBrowser, userID]))
-    ) {
-        throw new Error("Remote browser not found");
-    }
-    if (
-        newProxyId !== null &&
-        newProxyId !== undefined &&
-        !(Number.isInteger(newProxyId) && (await canUse(store, "proxy", newProxyId, userID)))
-    ) {
-        throw new Error("Assigned proxy is unavailable for this monitor");
-    }
-    if (parent !== null && parent !== undefined && !(await canUse(store, "monitor", parent, userID))) {
-        throw new Error("Invalid Monitor Group");
-    }
-    for (const notificationID of getSelectedNotificationIDs(monitor.notificationIDList)) {
-        if (
-            !(await canUse(store, "notification", notificationID, userID)) &&
-            !(await hasDeadLink(store, monitorID, notificationID))
-        ) {
-            throw new Error("notification not found");
-        }
-    }
-}
-
-/** A choice that the form hides, because the Docker host has no TLS, must not count once the host gets TLS. */
-async function clearUnusedIgnoreTls(transaction: StoreTransaction, model: StoredModel<Monitor>) {
-    if (model.type !== "docker") {
-        return;
-    }
-    const host = await transaction.getRow("SELECT docker_type, docker_daemon FROM docker_host WHERE id = ?", [
-        model.docker_host ?? null,
-    ]);
-    if (host === null || !usesDockerTls(String(host.docker_type), String(host.docker_daemon))) {
-        model.ignoreTls = false;
-    }
-}
-
-/** Old databases may link a monitor to a deleted notification. Such a monitor can still be saved. */
-async function hasDeadLink(store: Reader, monitorID: number | null, notificationID: number) {
-    const link = await store.getCell(
-        `SELECT 1 FROM monitor_notification WHERE monitor_id = ? AND notification_id = ?
-         AND notification_id NOT IN (SELECT id FROM notification)`,
-        [monitorID, notificationID]
-    );
-    return link !== null;
-}
-
-function getSelectedNotificationIDs(notificationIDList: SelectedNotifications) {
-    return new Set(
-        Object.entries(notificationIDList || {})
-            .filter(([, selected]) => selected)
-            .map(([notificationID]) => Number(notificationID))
-            .filter((notificationID) => Number.isSafeInteger(notificationID) && notificationID > 0)
-    );
-}
-
 async function checkMonitorOwner(store: SQLiteStore, monitorID: number, userID: number | null) {
     if (!(await store.getCell("SELECT 1 FROM monitor WHERE id = ? AND user_id = ?", [monitorID, userID]))) {
         throw new Error("You do not own this monitor.");
-    }
-}
-
-/**
- * Update notifications for a given monitor
- * @param {number} monitorID ID of monitor to update
- * @param {number[]} notificationIDList List of new notification
- * providers to add
- * @returns {Promise<void>}
- */
-async function updateMonitorNotification(
-    store: StoreTransaction,
-    monitorID: number,
-    notificationIDList: SelectedNotifications
-) {
-    const selectedNotificationIDs = getSelectedNotificationIDs(notificationIDList);
-    const existingRelations = await store.getAll(
-        "SELECT id, notification_id FROM monitor_notification WHERE monitor_id = ?",
-        [monitorID]
-    );
-
-    for (const relation of existingRelations) {
-        if (!selectedNotificationIDs.has(Number(relation.notification_id))) {
-            await store.exec("DELETE FROM monitor_notification WHERE id = ?", [relation.id]);
-        } else {
-            selectedNotificationIDs.delete(Number(relation.notification_id));
-        }
-    }
-
-    for (const notificationID of selectedNotificationIDs) {
-        const relation = store.createModel("monitor_notification");
-        relation.monitor_id = monitorID;
-        relation.notification_id = notificationID;
-        await store.saveModel(relation);
     }
 }
 
@@ -208,7 +83,7 @@ export function monitorSocketHandler(
     async function addMonitor(userID: number, monitor: NewMonitor) {
         const references = { ...monitor, newProxyId: monitor.proxyId };
         validateMonitorUrl(monitor);
-        await checkReferences(store, references, userID, null);
+        await runtime.runPromise(MonitorRepository.use((repository) => repository.check(references, userID, null)));
         await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
 
         const model = store.createModel("monitor") as StoredModel<Monitor>;
@@ -220,18 +95,14 @@ export function monitorSocketHandler(
         checkJsonSettings(model.export(), monitor, null);
         model.validate();
 
-        await saveMonitor(store, model.id, monitor.parent, async (transaction) => {
-            // Again, because something may be gone since the first check.
-            await checkReferences(transaction, references, userID, null);
-            await clearUnusedIgnoreTls(transaction, model);
-            await transaction.saveModel(model);
-            await updateMonitorNotification(transaction, model.id, monitor.notificationIDList);
-        });
-        await server.sendUpdateMonitorIntoList({ userID }, model.id);
+        const monitorID = await runtime.runPromise(
+            MonitorRepository.use((repository) => repository.add(model.export(), references, userID))
+        );
+        await server.sendUpdateMonitorIntoList({ userID }, monitorID);
         if (monitor.active ?? true) {
-            await monitors.start(userID, model.id);
+            await monitors.start(userID, monitorID);
         }
-        return Number(model.id);
+        return monitorID;
     }
 
     async function editMonitor(userID: number, monitorID: number, monitor: MonitorEdit) {
@@ -245,30 +116,19 @@ export function monitorSocketHandler(
             }
 
             const previous = model.export();
-            const columns = applyEdit(model, monitor);
+            const sentColumns = applyEdit(model, monitor);
             const { parent, notificationIDList } = monitor;
             const edited = { ...describeEdited(model, monitor, previous), parent, notificationIDList };
             validateMonitorUrl(edited);
-            await checkReferences(store, edited, userID, monitorID);
+            await runtime.runPromise(
+                MonitorRepository.use((repository) => repository.check(edited, userID, monitorID))
+            );
             await resolveCoreHttpProxy(store, edited.type, edited.proxyId, userID, edited.ignoreTls);
             checkJsonSettings(model.export(), monitor, previous);
             model.validate();
 
-            await saveMonitor(store, model.id, parent, async (transaction) => {
-                // Again, because something may be gone since the first check.
-                await checkReferences(transaction, edited, userID, monitorID);
-                await clearUnusedIgnoreTls(transaction, model);
-                const change = transaction.createModel("monitor");
-                change.import({ id: monitorID, ...findChange(model.export(), previous, columns) });
-                await transaction.saveModel(change);
-                // Only a group has monitors below it.
-                if (previous.type === "group" && edited.type !== "group") {
-                    await Monitor.unlinkAllChildren(transaction, monitorID);
-                }
-                if (notificationIDList !== undefined) {
-                    await updateMonitorNotification(transaction, model.id, notificationIDList);
-                }
-            });
+            const change = { id: monitorID, monitor: model.export(), previous, sentColumns };
+            await runtime.runPromise(MonitorRepository.use((repository) => repository.edit(change, edited, userID)));
 
             if (model.active) {
                 await restart();
