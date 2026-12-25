@@ -81,7 +81,6 @@ export function makeRunner(store: SQLiteStore, parts: Context) {
     const runtime = ManagedRuntime.make(
         runnerLayer({
             load: async (id) => requireMonitor(await store.load("monitor", id)),
-            loadActive: async () => [],
             areGroupsActive: (id) => areGroupsActive(store, id),
             check: (model, run, signal) => checkMonitor(requireMonitor(model), run, signal, context),
         })
@@ -99,7 +98,6 @@ export function makeRunner(store: SQLiteStore, parts: Context) {
 
 interface PromiseRunner {
     load(id: number): Promise<LoadedMonitor>;
-    loadActive(): Promise<Array<LoadedMonitor>>;
     start(monitor: LoadedMonitor, options: StartOptions): Promise<void>;
     stop(monitor: LoadedMonitor): Promise<void>;
 }
@@ -115,7 +113,6 @@ const attempt = <A>(evaluate: () => Promise<A>) =>
 export function fakeRunnerLayer(runner: PromiseRunner) {
     return Layer.succeed(MonitorRunner, {
         load: (id) => attempt(() => runner.load(id)),
-        loadActive: attempt(() => runner.loadActive()),
         start: (monitor, options) => Effect.promise(() => runner.start(monitor, options)),
         stop: (monitor) => Effect.promise(() => runner.stop(monitor)),
     });

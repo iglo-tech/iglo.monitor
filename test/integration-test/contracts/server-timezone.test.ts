@@ -105,3 +105,19 @@ test.concurrent.each(events)("%s moves the maintenances that use the timezone of
         expect((await list(reader)).map(schedule)).toEqual(after.map(schedule));
     });
 });
+
+test.concurrent.each([
+    ["wins over the setting, and info says so", "Asia/Tokyo", "Asia/Tokyo", true],
+    ["is ignored if it is invalid", "Mars/Base", "Europe/Warsaw", false],
+])("the timezone of the environment %s", async (_, TZ, serverTimezone, isServerTimezoneFromEnvironment) => {
+    const { server, client } = await ContractServer.startWithAdmin({ env: { TZ } });
+    await server.during(async () => {
+        const mark = client.mark();
+        expect(await client.request("setSettings", { serverTimezone: "Europe/Warsaw" }, "")).toMatchObject({
+            ok: true,
+        });
+        const [info] = await client.next(mark, "info");
+        expect(info).toMatchObject({ serverTimezone, isServerTimezoneFromEnvironment });
+        expect(await client.request("getSettings")).toMatchObject({ data: { serverTimezone: "Europe/Warsaw" } });
+    });
+});

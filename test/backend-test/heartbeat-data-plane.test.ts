@@ -11,7 +11,6 @@ import path from "node:path";
 import { makeMaintenanceGate } from "../maintenance-gate";
 import { sendHeartbeatList } from "@/server/client";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
-import { clearStopped } from "@/../test/backend-test/clear-stopped";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { HeartbeatCache } from "@/server/services/heartbeat-cache";
@@ -636,14 +635,12 @@ describe("heartbeat data plane", () => {
                 return result;
             };
         }
-        const monitor = {
-            id: 1,
-            user_id: 1,
-            active: 1,
-            stop: async () => {
-                trace.push("stop");
-            },
-        };
+        const monitors = [
+            { id: 1, user_id: 1 },
+            { id: 2, user_id: 1 },
+            { id: 3, user_id: 2 },
+        ];
+        let restartFailure = null;
         const io = {
             to: () => ({
                 emit: (...args) => {
@@ -653,10 +650,15 @@ describe("heartbeat data plane", () => {
             }),
         };
         clearSocketHandler(socket, makeRepositories(store), data, io, {
-            loaded: async () => [monitor],
-            stopNow: (loaded) => loaded.stop(),
-            start: async (userID, monitorID) => {
-                trace.push(`restart:${userID}:${monitorID}`);
+            suspend: async (isSelected) => {
+                const ids = monitors.flatMap((monitor) => (isSelected(monitor) ? [monitor.id] : []));
+                trace.push(`stop:${ids}`);
+                return async () => {
+                    trace.push(`restart:${ids}`);
+                    if (restartFailure) {
+                        throw restartFailure;
+                    }
+                };
             },
         });
         const ack = (event) => (result) => trace.push(`ack:${event}:${JSON.stringify(result)}`);
@@ -670,9 +672,9 @@ describe("heartbeat data plane", () => {
         await data.write(heartbeat(store, { msg: "heartbeat" }));
         await handlers.clearHeartbeats(1, ack("clearHeartbeats"));
         expect(trace).toEqual([
-            "stop",
+            "stop:1",
             "clear:clearMonitor",
-            "restart:1:1",
+            "restart:1",
             "emit:heartbeatList",
             'ack:clearHeartbeats:{"ok":true}',
         ]);
@@ -682,8 +684,19 @@ describe("heartbeat data plane", () => {
         trace.length = 0;
         await data.write(heartbeat(store, { msg: "statistics" }));
         await handlers.clearStatistics(ack("clearStatistics"));
-        expect(trace).toEqual(["stop", "clear:clearAll", "restart:1:1", 'ack:clearStatistics:{"ok":true}']);
+        expect(trace).toEqual(["stop:1,2", "clear:clearAll", "restart:1,2", 'ack:clearStatistics:{"ok":true}']);
         expect(await data.list(1)).toEqual([]);
+
+        trace.length = 0;
+        restartFailure = new Error("restart failed");
+        await handlers.clearStatistics(ack("clearStatistics"));
+        expect(trace.at(-1)).toBe('ack:clearStatistics:{"ok":false,"msg":"restart failed"}');
+
+        // The client hears of the first failure.
+        trace.length = 0;
+        data.clearAll = () => Promise.reject(new Error("clear failed"));
+        await handlers.clearStatistics(ack("clearStatistics"));
+        expect(trace).toEqual(["stop:1,2", "restart:1,2", 'ack:clearStatistics:{"ok":false,"msg":"clear failed"}']);
     });
 
     test("keeps monitor tag and important-heartbeat socket contracts", async () => {
@@ -1392,35 +1405,6 @@ describe("heartbeat data plane", () => {
         }
     });
 
-    test("restores the exact running set when stopping or clearing fails", async () => {
-        const restarted = [];
-        const first = { id: 1, active: 1, stop: async () => {} };
-        const second = { id: 2, active: true, stop: async () => Promise.reject(new Error("stop failed")) };
-        const inactive = { id: 3, active: 0, stop: async () => Promise.reject(new Error("unexpected stop")) };
-
-        await expect(
-            clearStopped(
-                [first, second, inactive],
-                (monitor) => monitor.stop(),
-                async () => {},
-                async ({ id }) => restarted.push(id)
-            )
-        ).rejects.toThrow("stop failed");
-        expect(restarted.sort()).toEqual([1, 2]);
-
-        restarted.length = 0;
-        second.stop = async () => {};
-        await expect(
-            clearStopped(
-                [first, second, inactive],
-                (monitor) => monitor.stop(),
-                async () => Promise.reject(new Error("clear failed")),
-                async ({ id }) => restarted.push(id)
-            )
-        ).rejects.toThrow("clear failed");
-        expect(restarted.sort()).toEqual([1, 2]);
-    });
-
     test("drains a racing write before clear and gates the next write until restore", async () => {
         const { data, store } = await createRuntime("clear-race");
         const coordinator = makeMaintenanceGate();
@@ -1443,32 +1427,19 @@ describe("heartbeat data plane", () => {
             };
             return transaction;
         };
-        const running = {
-            id: 1,
-            active: 1,
-            stop: async () => events.push("stop"),
-        };
-
         const firstWrite = coordinator.run(() => data.write(heartbeat(store, { msg: "before-clear" })));
         await started.promise;
-        const clear = coordinator.maintain(() =>
-            clearStopped(
-                [running],
-                (monitor) => monitor.stop(),
-                async () => {
-                    events.push("clear");
-                    await data.clearMonitor(1, 1);
-                },
-                async () => events.push("restart")
-            )
-        );
+        const clear = coordinator.maintain(async () => {
+            events.push("clear");
+            await data.clearMonitor(1, 1);
+        });
         const nextWrite = coordinator.run(() => data.write(heartbeat(store, { msg: "after-clear" })));
         await Bun.sleep(0);
         expect(events).toEqual(["write-start"]);
 
         release.resolve();
         await Promise.all([firstWrite, clear, nextWrite]);
-        expect(events).toEqual(["write-start", "stop", "clear", "restart"]);
+        expect(events).toEqual(["write-start", "clear"]);
         expect((await data.list(1)).map((beat) => beat.msg)).toEqual(["after-clear"]);
     });
 

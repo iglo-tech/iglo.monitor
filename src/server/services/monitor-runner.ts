@@ -1,3 +1,4 @@
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -9,6 +10,8 @@ import type { CheckedMonitor, CheckRun } from "@/server/monitor-check";
 import { ErrorLog } from "@/server/services/error-log";
 import { errorMessage } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
+import { countFailure, isDatabaseLocked } from "@/server/services/repeated-failures";
+import type { Attempts } from "@/server/services/repeated-failures";
 
 export class MonitorRunError extends Schema.TaggedError<MonitorRunError>()("MonitorRunError", {
     message: Schema.String,
@@ -50,7 +53,6 @@ export interface StartOptions {
 
 interface PromiseMonitors {
     load(monitorID: number): Promise<MonitorModel>;
-    loadActive(): Promise<ReadonlyArray<MonitorModel>>;
     /** Whether no group above it is paused. */
     areGroupsActive(monitorID: number): Promise<boolean>;
     /** Checks once. Returns the milliseconds until the next check, or null if the signal aborted meanwhile. */
@@ -78,7 +80,6 @@ export class MonitorRunner extends Context.Service<
     MonitorRunner,
     {
         load(monitorID: number): Effect.Effect<LoadedMonitor, MonitorRunError>;
-        readonly loadActive: Effect.Effect<ReadonlyArray<LoadedMonitor>, MonitorRunError>;
         /** Does not wait for the first check. */
         start(monitor: LoadedMonitor, options: StartOptions): Effect.Effect<void>;
         /** Ends the wait for the next check. A check that runs goes on to its end, and this waits for it. */
@@ -92,7 +93,11 @@ export class MonitorRunner extends Context.Service<
             Effect.gen(function* () {
                 const errorLog = yield* ErrorLog;
                 const scope = yield* Effect.scope;
-                const runs = new Map<LoadedMonitor, { controller: AbortController; fiber: Fiber.Fiber<void> }>();
+                /** By ID, so that a monitor never has two loops, also after it was loaded again. */
+                const runs = new Map<
+                    number,
+                    { monitor: LoadedMonitor; controller: AbortController; fiber: Fiber.Fiber<void> }
+                >();
 
                 const report = Effect.fnUntraced(function* ({ cause }: MonitorRunError) {
                     yield* Effect.sync(() => writeAlways("monitor", "error", cause));
@@ -118,14 +123,36 @@ export class MonitorRunner extends Context.Service<
                                 return wasAsleep;
                             },
                         };
-                        /** After an error the monitor goes on in its interval. */
-                        const orReport = <A>(work: Effect.Effect<A, MonitorRunError>, fallback: A) =>
-                            survive(
-                                Effect.catchTag(work, "MonitorRunError", (error) =>
-                                    Effect.as(signal.aborted ? Effect.void : report(error), fallback)
-                                ),
-                                fallback
+                        /** The checks in a row that failed because another program uses the database. */
+                        let locked: Attempts | undefined;
+                        const reportFailure = Effect.fnUntraced(function* (error: MonitorRunError) {
+                            if (signal.aborted) {
+                                return;
+                            }
+                            if (isDatabaseLocked(error.cause)) {
+                                const message = `The check of monitor ${monitor.id} failed.`;
+                                locked = yield* countFailure(locked, message, Cause.fail(error.cause));
+                            } else {
+                                yield* report(error);
+                            }
+                        });
+                        const reportRecovery = Effect.suspend(() => {
+                            if (!locked || signal.aborted) {
+                                return Effect.void;
+                            }
+                            const { count } = locked;
+                            locked = undefined;
+                            return Effect.logInfo(
+                                `Monitor ${monitor.id} is checked again after ${count} failed checks`
                             );
+                        });
+                        /** After an error the monitor goes on in its interval. */
+                        const orReport = <A>(work: Effect.Effect<A, MonitorRunError>, fallback: A) => {
+                            const reported = Effect.catchTag(work, "MonitorRunError", (error) =>
+                                Effect.as(reportFailure(error), fallback)
+                            );
+                            return survive(reported, fallback);
+                        };
 
                         let delay: number | null = options.firstDelay;
                         if (model.type === "push") {
@@ -148,8 +175,9 @@ export class MonitorRunner extends Context.Service<
                             if (yield* survive(Effect.sync(options.isShuttingDown), false)) {
                                 return;
                             }
+                            const check = attempt(() => monitors.check(model, run, signal));
                             delay = yield* orReport<number | null>(
-                                attempt(() => monitors.check(model, run, signal)),
+                                Effect.tap(check, () => reportRecovery),
                                 interval
                             );
                         }
@@ -161,16 +189,18 @@ export class MonitorRunner extends Context.Service<
                     Effect.suspend(() => {
                         monitor.isStop = true;
                         monitor.isAsleep = false;
-                        const run = runs.get(monitor);
+                        const run = runs.get(monitor.id);
                         if (!run) {
                             return Effect.void;
                         }
+                        run.monitor.isStop = true;
+                        run.monitor.isAsleep = false;
                         run.controller.abort(new Error("Monitor stopped"));
                         return Effect.andThen(
                             Fiber.interrupt(run.fiber),
                             Effect.sync(() => {
-                                if (runs.get(monitor) === run) {
-                                    runs.delete(monitor);
+                                if (runs.get(monitor.id) === run) {
+                                    runs.delete(monitor.id);
                                 }
                             })
                         );
@@ -182,10 +212,6 @@ export class MonitorRunner extends Context.Service<
                             attempt(() => monitors.load(monitorID)),
                             (model) => new LoadedMonitor(model)
                         ),
-                    loadActive: Effect.map(
-                        attempt(() => monitors.loadActive()),
-                        (models) => models.map((model) => new LoadedMonitor(model))
-                    ),
                     start: Effect.fnUntraced(function* (monitor, options) {
                         yield* stop(monitor);
                         monitor.model.normalizeRuntimeConfig();
@@ -196,7 +222,7 @@ export class MonitorRunner extends Context.Service<
                             startImmediately: true,
                             uninterruptible: true,
                         });
-                        runs.set(monitor, { controller, fiber });
+                        runs.set(monitor.id, { monitor, controller, fiber });
                     }),
                     stop,
                 });
