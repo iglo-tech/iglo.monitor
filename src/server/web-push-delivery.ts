@@ -40,25 +40,39 @@ function tunnelProxy(address: string) {
 }
 
 /**
- * A tunnel through the proxy. It has its own time limit. The cleanup is registered first, so that an interruption also
- * ends a request for a tunnel that the proxy has not answered.
+ * Aborted when the delivery ends, however it ends. It is made before any connection, so that an interruption also ends
+ * one that is still being opened.
  */
-const openTunnel = Effect.fnUntraced(function* (proxy: string, target: URL, limit: number) {
-    const owner = yield* Effect.acquireRelease(
-        Effect.sync(() => new AbortController()),
-        (controller) => Effect.sync(() => controller.abort())
-    );
-    return yield* Effect.tryPromise({
-        try: () => openProxyTunnel(tunnelProxy(proxy), `${target.hostname}:${target.port || 443}`, limit, owner.signal),
+const deliveryEnd = Effect.acquireRelease(
+    Effect.sync(() => new AbortController()),
+    (controller) => Effect.sync(() => controller.abort())
+);
+
+/** A tunnel through the proxy. It has its own time limit. */
+const openTunnel = (proxy: string, target: URL, limit: number, end: AbortSignal) =>
+    Effect.tryPromise({
+        try: () => openProxyTunnel(tunnelProxy(proxy), `${target.hostname}:${target.port || 443}`, limit, end),
         catch: failed,
     });
-});
 
-/** An agent of its own, because Bun ignores `createConnection` with `agent: false`. */
-function tunnelAgent(tunnel: Socket, host: string) {
+/**
+ * An agent of its own, so that the delivery owns the socket: a request that is given up before the socket has connected
+ * does not close it. Bun ignores `createConnection` with `agent: false`.
+ */
+function ownAgent(host: string, port: number, tunnel: Socket | undefined, end: AbortSignal) {
     const agent = new https.Agent();
-    // oxlint-disable-next-line typescript/no-unsafe-return -- tsgolint reads `tls.connect` as an error type, tsc does not.
-    agent.createConnection = () => tls.connect({ socket: tunnel, host, servername: isIP(host) ? "" : host });
+    const servername = isIP(host) ? "" : host;
+    agent.createConnection = () => {
+        // oxlint-disable-next-line typescript/no-unsafe-assignment -- tsgolint reads `tls.connect` as an error type, tsc does not.
+        const socket: Socket = tls.connect(tunnel ? { socket: tunnel, host, servername } : { host, port, servername });
+        // It can be asked for after the end.
+        if (end.aborted) {
+            socket.destroy();
+        } else {
+            end.addEventListener("abort", () => socket.destroy(), { once: true });
+        }
+        return socket;
+    };
     return agent;
 }
 
@@ -96,17 +110,19 @@ export const sendWebPush = Effect.fn("sendWebPush")(function* (
     const started = yield* Clock.currentTimeMillis;
     const target = yield* Effect.try({ try: () => new URL(endpoint), catch: failed });
     const host = hostOf(target);
-    const tunnel = proxy ? yield* openTunnel(proxy, target, limit) : undefined;
+    const port = Number(target.port) || 443;
+    const end = (yield* deliveryEnd).signal;
+    const tunnel = proxy ? yield* openTunnel(proxy, target, limit, end) : undefined;
     const spent = (yield* Clock.currentTimeMillis) - started;
 
     const answer = yield* exchange(
         {
             method,
             hostname: host,
-            port: target.port || 443,
+            port,
             path: `${target.pathname}${target.search}`,
             headers,
-            agent: tunnel && tunnelAgent(tunnel, host),
+            agent: ownAgent(host, port, tunnel, end),
         },
         body
     ).pipe(

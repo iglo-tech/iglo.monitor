@@ -7,7 +7,7 @@ const MAX_JSON_LENGTH = 10_000;
 // One for each address of a host, usually two.
 const MAX_CAUSES = 5;
 // Also a temporary value, which is not in the settings.
-const AUTHORIZATION = /\b(basic|bearer)\W+\w{6}|\bvapid\W+[tk]=|\beyJ[\w-]{4,}\.[\w-]{4,}\./i;
+const AUTHORIZATION = /\b(basic|bearer)\W+\w{6}|vapid\W+[tk]=|eyJ[\w-]{4,}\.[\w-]{4,}\./i;
 const MESSAGE_FIELDS = [
     "message",
     "msg",

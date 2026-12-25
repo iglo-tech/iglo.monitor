@@ -248,6 +248,27 @@ for (const at of STAGES) {
     });
 }
 
+test.each([
+    { route: "direct", proxied: false },
+    { route: "through a proxy", proxied: true },
+])("an interruption right after the start leaves no connection open: $route", async ({ proxied }) => {
+    setDefaults({ timeout: 30_000 });
+    const interruption = new AbortController();
+    const outcome = Effect.runPromise(
+        sendWebPush(requestTo(proxied ? "push.test" : "127.0.0.1"), proxied ? proxyAddress : undefined),
+        { signal: interruption.signal }
+    ).then(
+        () => "delivered",
+        () => "failed"
+    );
+    queueMicrotask(() => interruption.abort());
+    expect(await outcome).toBe("failed");
+    // A connection that is opened late reaches the other side a moment later.
+    await Bun.sleep(300);
+    expect(requests).toBe(0);
+    await expectClosed();
+});
+
 test("an interrupted delivery sends nothing", async () => {
     const outcome = Effect.runPromise(sendWebPush(requestTo("127.0.0.1"), undefined), {
         signal: AbortSignal.abort(),
