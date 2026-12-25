@@ -257,8 +257,8 @@ test("grpc-keyword: a keyword in the answer, and a server that cannot be reached
         ] as const) {
             expect(await grpcDown(target.port, values)).toMatchSnapshot(name);
         }
-        // Bug #544: the text is the source of a function of the server.
-        expect(await grpcDown(target.port, { grpcMethod: "missing" })).toStartWith("service[method] is not a function");
+        // Bug #544: the text is the source of a function of the server, whose names a build changes.
+        expect(await grpcDown(target.port, { grpcMethod: "missing" })).toContain("is not a function");
         expect(await grpcDown(refusedPort())).toMatchSnapshot("refused");
         // The rest of the text has times that change.
         expect(await grpcDown(silent.port, { timeout: 2 })).toStartWith("4 DEADLINE_EXCEEDED: Deadline exceeded");

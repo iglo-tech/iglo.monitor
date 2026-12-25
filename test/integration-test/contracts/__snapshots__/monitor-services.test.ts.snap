@@ -18,9 +18,9 @@ exports[`globalping: up, a refused token, a rate limit and an API that does not 
 
 exports[`gamedig: a game server that does not answer 1`] = `"Failed all 1 attempts"`;
 
-exports[`real-browser: a remote browser that refuses the connection or says nothing: refused 1`] = `"connect: WebSocket error: connect ECONNREFUSED 127.0.0.1:<port>"`;
+exports[`real-browser: a remote browser that refuses the connection or says nothing: refused 1`] = `"WebSocket error: connect ECONNREFUSED 127.0.0.1:<port>"`;
 
-exports[`real-browser: a remote browser that refuses the connection or says nothing: silent 1`] = `"connect: Timeout <time>ms exceeded."`;
+exports[`real-browser: a remote browser that refuses the connection or says nothing: silent 1`] = `"Timeout <time>ms exceeded."`;
 
 exports[`group: a group without children is pending 1`] = `
 {

@@ -161,7 +161,9 @@ test("real-browser: a remote browser that refuses the connection or says nothing
             ...(name === "silent" && { timeout: 2 }),
         });
         expect(result.status).toBe(DOWN);
-        expect(withoutTime(result.msg).replaceAll(String(port), "<port>")).toMatchSnapshot(name);
+        // A compiled binary does not name the call that failed.
+        const msg = result.msg.replace(/^connect: /, "");
+        expect(withoutTime(msg).replaceAll(String(port), "<port>")).toMatchSnapshot(name);
     }
     expect(await silent.allClosed()).toBe(true);
 });
