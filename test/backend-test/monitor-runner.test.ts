@@ -17,6 +17,7 @@ let checks: Array<{ run: CheckRun; signal: AbortSignal }>;
 let check: () => Promise<number | null>;
 let areGroupsActive: () => Promise<boolean>;
 let recorded: Array<unknown>;
+let record: (error: unknown) => void;
 let logged: Array<string>;
 
 beforeEach(() => {
@@ -24,6 +25,7 @@ beforeEach(() => {
     check = async () => interval * 1000;
     areGroupsActive = async () => true;
     recorded = [];
+    record = (error) => recorded.push(error);
     logged = [];
 });
 
@@ -50,7 +52,7 @@ const run = <A, E>(use: (runner: MonitorRunner["Service"]) => Effect.Effect<A, E
                             return check();
                         },
                     },
-                    (error) => recorded.push(error)
+                    (error) => record(error)
                 ).pipe(
                     Layer.provideMerge(layerLoggingWith((...parts) => logged.push(parts.join(" ")))),
                     Layer.provideMerge(TestClock.layer())
@@ -255,6 +257,59 @@ test("a failed check is reported, and the next one runs after the interval", asy
         expect.stringContaining("Please report to https://github.com/iglo-tech/iglo.monitor/issues"),
         expect.stringContaining("Try to restart the monitor"),
     ]);
+});
+
+test.each([
+    ["whose message is a number", { message: 5 }],
+    ["without a prototype", Object.create(null)],
+])("a check that rejects with an object %s is logged, and the loop goes on", async (_name, value: unknown) => {
+    check = () => (checks.length === 1 ? Promise.reject(value) : Promise.resolve(null));
+    await run((runner) =>
+        Effect.gen(function* () {
+            yield* runner.start(new LoadedMonitor(model()), options);
+            yield* advance(interval * 1000);
+            expect(checks).toHaveLength(2);
+        })
+    );
+    expect(logged).toEqual([expect.stringContaining("The check loop failed and goes on")]);
+});
+
+test("a mistake while an error is reported is logged, and the loop goes on", async () => {
+    record = () => {
+        throw new Error("a mistake in the report");
+    };
+    check = () => (checks.length === 1 ? Promise.reject(new Error("failed")) : Promise.resolve(null));
+    await run((runner) =>
+        Effect.gen(function* () {
+            yield* runner.start(new LoadedMonitor(model()), options);
+            yield* advance(interval * 1000 - 1);
+            expect(checks).toHaveLength(1);
+            yield* advance(1);
+            expect(checks).toHaveLength(2);
+        })
+    );
+    expect(logged).toEqual([expect.stringMatching(/The check loop failed and goes on.*a mistake in the report/s)]);
+});
+
+test("an error in the question whether the server stops is logged, and the loop goes on", async () => {
+    let questions = 0;
+    const isShuttingDown = () => {
+        questions++;
+        if (questions === 1) {
+            throw new Error("a mistake in the question");
+        }
+        return false;
+    };
+    await run((runner) =>
+        Effect.gen(function* () {
+            yield* runner.start(new LoadedMonitor(model()), { ...options, isShuttingDown });
+            yield* settle;
+            expect(checks).toHaveLength(1);
+            yield* advance(interval * 1000);
+            expect(checks).toHaveLength(2);
+        })
+    );
+    expect(logged).toEqual([expect.stringMatching(/The check loop failed and goes on.*a mistake in the question/s)]);
 });
 
 test("a check that fails because its monitor stopped is not reported", async () => {

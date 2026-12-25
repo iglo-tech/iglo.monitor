@@ -67,6 +67,12 @@ const attempt = <A>(evaluate: () => Promise<A>) =>
 const inRange = (delay: number) =>
     delay >= 1 && delay <= MAX_INTERVAL_SECOND * 1000 ? delay : MIN_INTERVAL_SECOND * 1000;
 
+/** Nobody looks at the fiber of a loop, so a mistake in it must not end it unnoticed. */
+const survive = <A>(work: Effect.Effect<A>, fallback: A) =>
+    Effect.catchDefect(work, (defect) =>
+        Effect.logError("The check loop failed and goes on", defect).pipe(Effect.exit, Effect.as(fallback))
+    );
+
 /** Loads monitors and runs their checks, each monitor in a fiber of its own. */
 export class MonitorRunner extends Context.Service<
     MonitorRunner,
@@ -114,8 +120,11 @@ export class MonitorRunner extends Context.Service<
                         };
                         /** After an error the monitor goes on in its interval. */
                         const orReport = <A>(work: Effect.Effect<A, MonitorRunError>, fallback: A) =>
-                            Effect.catchTag(work, "MonitorRunError", (error) =>
-                                Effect.as(signal.aborted ? Effect.void : report(error), fallback)
+                            survive(
+                                Effect.catchTag(work, "MonitorRunError", (error) =>
+                                    Effect.as(signal.aborted ? Effect.void : report(error), fallback)
+                                ),
+                                fallback
                             );
 
                         let delay: number | null = options.firstDelay;
@@ -136,7 +145,7 @@ export class MonitorRunner extends Context.Service<
                                 yield* Effect.interruptible(Effect.sleep(inRange(delay)));
                             }
                             // The shutdown stops the monitors one after the other, so a later one can still wake up.
-                            if (options.isShuttingDown()) {
+                            if (yield* survive(Effect.sync(options.isShuttingDown), false)) {
                                 return;
                             }
                             delay = yield* orReport<number | null>(
