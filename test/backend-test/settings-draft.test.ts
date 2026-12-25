@@ -18,13 +18,14 @@ function randomNumbers(seed: number) {
 }
 
 /**
- * A page with the settings `a`, `b` and the button `auth`, and a server that handles the requests in the order they
- * arrive. The replies arrive in any order, or never.
+ * A page with the fields `a` and `b` and a button for `auth`, and a server that handles the requests in the order they
+ * arrive. The replies arrive in any order, or never. Requests made without a connection are sent once there is one
+ * again, before the login, so the server refuses them.
  */
 class Simulation {
     readonly history: Array<string> = [];
     readonly #random: (limit: number) => number;
-    readonly #draft = new SettingsDraft(["auth"]);
+    readonly #draft = new SettingsDraft();
     readonly #server = new Map<string, Settings[string]>([
         ["a", 1],
         ["b", 1],
@@ -37,6 +38,9 @@ class Simulation {
     readonly #newestSuccess = new Map<string, number>();
     /** Requests on their way. A request answers with what the page does once its reply arrives. */
     #requests: Array<() => () => void> = [];
+    /** Requests that wait for a connection, or `null` while there is one. */
+    #waiting: Array<() => () => void> | null = null;
+    #isLoggedIn = true;
     #replies: Array<() => void> = [];
     #shown: Settings = {};
     /** What the page knows as stored, from the last load or successful save. */
@@ -48,23 +52,28 @@ class Simulation {
         this.#settle();
     }
 
-    #edit(key: string, value: number | boolean) {
+    #send(request: () => () => void) {
+        (this.#waiting ?? this.#requests).push(request);
+    }
+
+    #edit(key: string, value: number) {
         this.history.push(`edit ${key}=${value}`);
         this.#shown[key] = value;
         this.#intended.add(key);
     }
 
-    #save(isRefused: boolean) {
+    #save(isInvalid: boolean) {
         const shown = { ...this.#shown };
         const save = this.#draft.beginSave(shown);
         const keys = Object.keys(save.changed);
-        this.history.push(`save ${save.number}${isRefused ? " (refused)" : ""} ${JSON.stringify(save.changed)}`);
+        this.history.push(`save ${save.number}${isInvalid ? " (invalid)" : ""} ${JSON.stringify(save.changed)}`);
         for (const key of keys) {
             // A value that the user has not touched can be older than that of another tab.
             expect(this.#intended, `${key} is sent although it was not edited`).toContain(key);
             this.#newestSend.set(key, save.number);
         }
-        this.#requests.push(() => {
+        this.#send(() => {
+            const isRefused = isInvalid || !this.#isLoggedIn;
             if (!isRefused) {
                 for (const key of keys) {
                     this.#server.set(key, save.changed[key]);
@@ -77,7 +86,7 @@ class Simulation {
                 }
             }
             return () => {
-                this.history.push(`reply to save ${save.number}`);
+                this.history.push(`reply to save ${save.number}: ${isRefused ? "refused" : "stored"}`);
                 this.#draft.endSave(save, !isRefused);
                 for (const key of keys) {
                     if (!isRefused && save.number > (this.#newestSuccess.get(key) ?? 0)) {
@@ -93,9 +102,24 @@ class Simulation {
         });
     }
 
+    /** The button sends its setting on its own, and the page shows it once it is loaded. */
+    #pressAuthButton(isPasswordWrong: boolean) {
+        const auth = this.#shown.auth !== true;
+        this.history.push(`button auth=${auth}${isPasswordWrong ? " (wrong password)" : ""}`);
+        this.#send(() => {
+            if (this.#isLoggedIn && !isPasswordWrong) {
+                this.#server.set("auth", auth);
+            }
+            return () => this.#load();
+        });
+    }
+
     #load() {
         const load = this.#draft.beginLoad();
-        this.#requests.push(() => {
+        this.#send(() => {
+            if (!this.#isLoggedIn) {
+                return () => this.history.push(`load ${load} refused`);
+            }
             const stored = Object.fromEntries(this.#server);
             return () => {
                 this.history.push(`load ${load} ${JSON.stringify(stored)}`);
@@ -104,12 +128,11 @@ class Simulation {
                 for (const key of this.#intended) {
                     if (this.#shown[key] !== before[key]) {
                         this.#intended.delete(key);
-                        if (key !== "auth") {
-                            expect(before[key], `load ${load} replaced an entry of ${key}`).toBe(this.#known.get(key));
-                        }
+                        expect(before[key], `load ${load} replaced an entry of ${key}`).toBe(this.#known.get(key));
                     }
                 }
                 if (this.#shown !== before) {
+                    expect(this.#shown.auth, `load ${load} does not show the stored auth`).toBe(stored.auth);
                     for (const [key, value] of Object.entries(stored)) {
                         this.#known.set(key, value);
                     }
@@ -130,7 +153,34 @@ class Simulation {
         reply?.();
     }
 
+    #breakConnection() {
+        // The server has handled some of the requests, and their replies are lost too.
+        this.history.push("the connection breaks");
+        for (let handled = this.#random(this.#requests.length + 1); handled > 0; handled--) {
+            this.#handleRequest();
+        }
+        this.#requests = [];
+        this.#replies = [];
+        this.#waiting = [];
+    }
+
+    #connect(waiting: Array<() => () => void>) {
+        this.history.push("the page connects again");
+        this.#isLoggedIn = false;
+        this.#waiting = null;
+        this.#requests = [
+            ...waiting,
+            () => {
+                this.#isLoggedIn = true;
+                return () => {};
+            },
+        ];
+    }
+
     #settle() {
+        if (this.#waiting) {
+            this.#connect(this.#waiting);
+        }
         while (this.#requests.length + this.#replies.length > 0) {
             this.#handleRequest();
             this.#receive(0);
@@ -145,8 +195,7 @@ class Simulation {
         } else if (action < 8) {
             this.#save(this.#random(4) === 0);
         } else if (action < 9) {
-            this.#edit("auth", this.#shown.auth !== true);
-            this.#save(this.#random(2) === 0);
+            this.#pressAuthButton(this.#random(2) === 0);
         } else if (action < 11) {
             this.#server.set(key, 1 + this.#random(3));
             this.#lastWrite.set(key, LAST_WRITE.other);
@@ -155,14 +204,10 @@ class Simulation {
             this.#handleRequest();
         } else if (action < 19) {
             this.#receive(this.#random(Math.max(this.#replies.length, 1)));
+        } else if (this.#waiting) {
+            this.#connect(this.#waiting);
         } else {
-            // The server has handled some of the requests, and their replies are lost too.
-            this.history.push("the connection breaks");
-            for (let handled = this.#random(this.#requests.length + 1); handled > 0; handled--) {
-                this.#handleRequest();
-            }
-            this.#requests = [];
-            this.#replies = [];
+            this.#breakConnection();
         }
     }
 
@@ -194,15 +239,15 @@ describe("settings draft", () => {
         }
     });
 
-    test("a refusal keeps the entries of the user, but not what a button has changed", () => {
-        const draft = new SettingsDraft(["auth"]);
-        const stored = { a: 1, b: 1, auth: false };
+    test("a refusal keeps the entries of the user, and the rest is shown as stored", () => {
+        const draft = new SettingsDraft();
+        const stored = { a: 1, b: 1 };
         draft.endLoad(draft.beginLoad(), stored, {});
-        const shown = { a: 2, b: 1, auth: true };
+        const shown = { a: 2, b: 1 };
         const save = draft.beginSave(shown);
-        expect(save.changed).toEqual({ a: 2, auth: true });
+        expect(save.changed).toEqual({ a: 2 });
         draft.endSave(save, false);
-        expect(draft.endLoad(draft.beginLoad(), { ...stored, b: 3 }, shown)).toEqual({ a: 2, b: 3, auth: false });
+        expect(draft.endLoad(draft.beginLoad(), { ...stored, b: 3 }, shown)).toEqual({ a: 2, b: 3 });
     });
 
     test("a list that is changed in place after the save is sent again", () => {

@@ -12,6 +12,9 @@ interface Save {
  * The baseline is what the server has stored as far as the page knows, each value as JSON. A successful save and a load
  * change it. A setting counts as edited if it differs from the baseline, or if a save that sent it has no answer yet,
  * because the page does not know then what is stored.
+ *
+ * It is only for form fields. What a button changes at once, such as the authentication, must be sent on its own and
+ * shown as loaded. Otherwise a later save would repeat it.
  */
 export class SettingsDraft {
     private baseline = new Map<string, string | undefined>();
@@ -21,9 +24,6 @@ export class SettingsDraft {
     private readonly confirmed = new Map<string, number>();
     private saves = 0;
     private loads = 0;
-
-    /** @param buttons Settings that a button changes. They are no entries of the user to keep after a refusal. */
-    constructor(private readonly buttons: ReadonlyArray<string> = []) {}
 
     private isUnanswered(key: string) {
         return (this.unanswered.get(key)?.size ?? 0) > 0;
@@ -73,9 +73,7 @@ export class SettingsDraft {
         if (load !== this.loads) {
             return shown;
         }
-        const edits = Object.entries(shown).filter(([key, value]) =>
-            this.buttons.includes(key) ? this.isUnanswered(key) : this.isEdited(key, value)
-        );
+        const edits = Object.entries(shown).filter(([key, value]) => this.isEdited(key, value));
         this.baseline = new Map(Object.entries(stored).map(([key, value]) => [key, JSON.stringify(value)]));
         return { ...stored, ...Object.fromEntries(edits) };
     }

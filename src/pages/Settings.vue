@@ -63,7 +63,7 @@ export default {
             show: true,
             /** @type {import("@/util/settings-draft").Settings} */
             settings: {},
-            draft: new SettingsDraft(["disableAuth"]),
+            draft: new SettingsDraft(),
             settingsLoaded: false,
         };
     },
@@ -194,13 +194,6 @@ export default {
         },
 
         /**
-         * Callback for saving settings
-         * @callback saveSettingsCB
-         * @param {object} res Result of operation
-         * @returns {void}
-         */
-
-        /**
          * The settings that this page may save. While the environment sets the server timezone, its field is locked.
          * @returns {import("@/util/settings-draft").Settings} A copy without the locked setting
          */
@@ -211,26 +204,31 @@ export default {
 
         /**
          * Save the settings that were changed. Another tab can have changed the other ones in the meantime.
-         * @param {saveSettingsCB} callback Callback for socket response
-         * @param {string} currentPassword Only need for disableAuth to true
          * @returns {void}
          */
-        saveSettings(callback, currentPassword) {
+        saveSettings() {
             let valid = this.validateSettings();
             if (valid.success) {
                 const save = this.draft.beginSave(this.savableSettings());
-                this.$root.getSocket().emit("setSettings", save.changed, currentPassword, (res) => {
-                    this.draft.endSave(save, res.ok);
-                    this.$root.toastRes(res);
-                    this.loadSettings();
-
-                    if (callback) {
-                        callback();
-                    }
-                });
+                this.sendSettings(save.changed, undefined, (res) => this.draft.endSave(save, res.ok));
             } else {
                 this.$root.toastError(valid.msg);
             }
+        },
+
+        /**
+         * Save these settings, whether they were changed or not, and load all of them again.
+         * @param {import("@/util/settings-draft").Settings} settings What to save
+         * @param {string | undefined} currentPassword Needed to turn the authentication off
+         * @param {(res: { ok: boolean }) => void} onReply Runs when the server has answered, also if it refused
+         * @returns {void}
+         */
+        sendSettings(settings, currentPassword, onReply) {
+            this.$root.getSocket().emit("setSettings", settings, currentPassword, (res) => {
+                onReply(res);
+                this.$root.toastRes(res);
+                this.loadSettings();
+            });
         },
 
         /**

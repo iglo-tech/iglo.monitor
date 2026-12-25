@@ -38,6 +38,7 @@ interface StoredSettings {
     disableAuth?: boolean;
     keepDataPeriodDays?: number;
     primaryBaseURL?: string;
+    steamAPIKey?: string;
 }
 
 interface Frame {
@@ -50,9 +51,8 @@ interface Frame {
 /**
  * Records what the page saves. After `hold`, the replies to this event wait for `release`.
  * @param stored Settings that the page finds stored at first
- * @param isServerSpared Answers the saves here, so that they do not reach the server
  */
-async function interceptSettings(page: Page, stored: StoredSettings = {}, isServerSpared = false) {
+async function interceptSettings(page: Page, stored: StoredSettings = {}) {
     const saved: Array<StoredSettings | undefined> = [];
     const held: Array<() => void> = [];
     const answered: Array<string> = [];
@@ -67,12 +67,6 @@ async function interceptSettings(page: Page, stored: StoredSettings = {}, isServ
             requests.set(id ?? "", event ?? "");
             if (event === "setSettings") {
                 saved.push(args?.[0]);
-                if (isServerSpared) {
-                    socket.send(
-                        JSON.stringify({ type: "reply", id, args: [{ ok: true, msg: "Saved.", msgi18n: true }] })
-                    );
-                    return;
-                }
             }
             server.send(data);
         });
@@ -165,33 +159,39 @@ test("a late reply keeps what was edited since the save", async ({ page }) => {
     await expect(baseURL).toHaveValue("https://second.test");
 });
 
-test("authentication that is enabled again before the settings are loaded is saved", async ({ page }) => {
-    // The page reloads right after the second save, and Playwright would lose that save on its way to the server.
-    const settings = await interceptSettings(page, { disableAuth: false }, true);
+// A change of the settings page loads the settings again, so these cases need two fields of one page.
+const secondField = (page: Page) => page.locator('form input[type="password"]').first();
+
+test("the page shows authentication as stored while the reply to disabling it is lost", async ({ page }) => {
+    const settings = await interceptSettings(page);
     await page.goto("./dashboard");
     await login(page);
     await page.goto("./settings/security");
-    await page.getByRole("button", { name: "Disable Auth" }).click();
-    await page.locator("#current-password2").fill("admin123");
+    const disable = page.getByRole("button", { name: "Disable Auth" });
+    await disable.click();
+    await page.locator("#current-password2").fill("wrong-password");
 
-    settings.hold("getSettings");
+    settings.hold("setSettings");
     await page.getByRole("button", { name: "I understand, please disable" }).click();
-    await expect.poll(() => settings.held.length).toBe(1);
-    await page.getByRole("button", { name: "Enable Auth" }).click();
-    await expect.poll(() => settings.saved).toEqual([{ disableAuth: true }, { disableAuth: false }]);
+    await expect.poll(() => settings.held.length, { timeout: 15_000 }).toBe(1);
+    const logins = settings.answers("loginByToken");
+    await settings.lose();
+    await expect.poll(() => settings.answers("loginByToken"), { timeout: 15_000 }).toBeGreaterThan(logins);
+    expect(settings.saved).toEqual([{ disableAuth: true }]);
+    await expect(disable).toBeVisible();
 });
 
 test("a save that is repeated after a lost connection does not come back later", async ({ page, context }) => {
     const settings = await interceptSettings(page);
     await page.goto("./dashboard");
     await login(page);
-    await page.goto("./settings/monitor-history");
-    const history = page.locator("#keepDataPeriodDays");
+    await page.goto("./settings/general");
+    const baseURL = page.getByPlaceholder("https://", { exact: true });
     const save = page.getByRole("button", { name: "Save" });
-    await expect(history).toHaveValue("365");
+    await expect(page.locator("select").last()).toHaveValue(/./);
 
     settings.hold("setSettings");
-    await history.fill("42");
+    await baseURL.fill("https://first.test");
     await save.click();
     await expect.poll(() => settings.held.length).toBe(1);
     const logins = settings.answers("loginByToken");
@@ -201,56 +201,55 @@ test("a save that is repeated after a lost connection does not come back later",
     const loads = settings.answers("getSettings");
     await save.click();
     await expect.poll(() => settings.answers("getSettings")).toBeGreaterThan(loads);
-    expect(settings.saved).toEqual([{ keepDataPeriodDays: 42 }, { keepDataPeriodDays: 42 }]);
+    expect(settings.saved).toEqual([
+        { primaryBaseURL: "https://first.test" },
+        { primaryBaseURL: "https://first.test" },
+    ]);
 
     const other = await context.newPage();
-    await other.goto("./settings/monitor-history");
-    const otherHistory = other.locator("#keepDataPeriodDays");
-    await expect(otherHistory).toHaveValue("42");
-    await otherHistory.fill("90");
+    await other.goto("./settings/general");
+    const otherBaseURL = other.getByPlaceholder("https://", { exact: true });
+    await expect(otherBaseURL).toHaveValue("https://first.test");
+    await otherBaseURL.fill("https://second.test");
     await other.getByRole("button", { name: "Save" }).click();
     await expect(other.getByText("Saved.")).toBeVisible();
 
-    await page.getByRole("link", { name: "General" }).click();
-    await page.getByPlaceholder("https://", { exact: true }).fill("https://monitor.test");
+    await secondField(page).fill("key");
     await save.click();
     await expect.poll(() => settings.saved.length).toBe(3);
-    expect(settings.saved[2]).toEqual({ primaryBaseURL: "https://monitor.test" });
-    await other.reload();
-    await expect(otherHistory).toHaveValue("90");
+    expect(settings.saved[2]).toEqual({ steamAPIKey: "key" });
+    await expect(baseURL).toHaveValue("https://second.test");
 });
 
 test("a saved value is not sent again before the settings are loaded", async ({ page, context }) => {
     const settings = await interceptSettings(page);
     await page.goto("./dashboard");
     await login(page);
-    await page.goto("./settings/monitor-history");
-    const history = page.locator("#keepDataPeriodDays");
+    await page.goto("./settings/general");
+    const baseURL = page.getByPlaceholder("https://", { exact: true });
     const save = page.getByRole("button", { name: "Save" });
-    await expect(history).toHaveValue("365");
+    await expect(page.locator("select").last()).toHaveValue(/./);
 
     settings.hold("getSettings");
-    await history.fill("42");
+    await baseURL.fill("https://first.test");
     await save.click();
     await expect.poll(() => settings.held.length).toBe(1);
 
     const other = await context.newPage();
-    await other.goto("./settings/monitor-history");
-    const otherHistory = other.locator("#keepDataPeriodDays");
-    await expect(otherHistory).toHaveValue("42");
-    await otherHistory.fill("90");
+    await other.goto("./settings/general");
+    const otherBaseURL = other.getByPlaceholder("https://", { exact: true });
+    await expect(otherBaseURL).toHaveValue("https://first.test");
+    await otherBaseURL.fill("https://second.test");
     await other.getByRole("button", { name: "Save" }).click();
     await expect(other.getByText("Saved.")).toBeVisible();
 
-    await page.getByRole("link", { name: "General" }).click();
-    await page.getByPlaceholder("https://", { exact: true }).fill("https://monitor.test");
+    await secondField(page).fill("key");
     await save.click();
     await expect.poll(() => settings.held.length).toBe(2);
-    expect(settings.saved).toEqual([{ keepDataPeriodDays: 42 }, { primaryBaseURL: "https://monitor.test" }]);
+    expect(settings.saved).toEqual([{ primaryBaseURL: "https://first.test" }, { steamAPIKey: "key" }]);
 
     settings.release();
-    await page.getByRole("link", { name: "Monitor History" }).click();
-    await expect(history).toHaveValue("90");
+    await expect(baseURL).toHaveValue("https://second.test");
 });
 
 test("an entry that is saved while the connection is lost stays in the form", async ({ page }) => {
