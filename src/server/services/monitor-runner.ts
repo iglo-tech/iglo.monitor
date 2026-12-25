@@ -1,3 +1,4 @@
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -9,6 +10,8 @@ import type { CheckedMonitor, CheckRun } from "@/server/monitor-check";
 import { ErrorLog } from "@/server/services/error-log";
 import { errorMessage } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
+import { countFailure, isDatabaseLocked } from "@/server/services/repeated-failures";
+import type { Attempts } from "@/server/services/repeated-failures";
 
 export class MonitorRunError extends Schema.TaggedError<MonitorRunError>()("MonitorRunError", {
     message: Schema.String,
@@ -126,14 +129,36 @@ export class MonitorRunner extends Context.Service<
                                 return wasAsleep;
                             },
                         };
-                        /** After an error the monitor goes on in its interval. */
-                        const orReport = <A>(work: Effect.Effect<A, MonitorRunError>, fallback: A) =>
-                            survive(
-                                Effect.catchTag(work, "MonitorRunError", (error) =>
-                                    Effect.as(signal.aborted ? Effect.void : report(error), fallback)
-                                ),
-                                fallback
+                        /** The checks in a row that failed because another program uses the database. */
+                        let locked: Attempts | undefined;
+                        const reportFailure = Effect.fnUntraced(function* (error: MonitorRunError) {
+                            if (signal.aborted) {
+                                return;
+                            }
+                            if (isDatabaseLocked(error.cause)) {
+                                const message = `The check of monitor ${monitor.id} failed.`;
+                                locked = yield* countFailure(locked, message, Cause.fail(error.cause));
+                            } else {
+                                yield* report(error);
+                            }
+                        });
+                        const reportRecovery = Effect.suspend(() => {
+                            if (!locked || signal.aborted) {
+                                return Effect.void;
+                            }
+                            const { count } = locked;
+                            locked = undefined;
+                            return Effect.logInfo(
+                                `Monitor ${monitor.id} is checked again after ${count} failed checks`
                             );
+                        });
+                        /** After an error the monitor goes on in its interval. */
+                        const orReport = <A>(work: Effect.Effect<A, MonitorRunError>, fallback: A) => {
+                            const reported = Effect.catchTag(work, "MonitorRunError", (error) =>
+                                Effect.as(reportFailure(error), fallback)
+                            );
+                            return survive(reported, fallback);
+                        };
 
                         let delay: number | null = options.firstDelay;
                         if (model.type === "push") {
@@ -153,7 +178,11 @@ export class MonitorRunner extends Context.Service<
                             if (yield* survive(Effect.sync(options.isShuttingDown), false)) {
                                 return;
                             }
-                            delay = yield* orReport<number | null>(checks.check(model, run, signal), interval);
+                            const check = checks.check(model, run, signal);
+                            delay = yield* orReport<number | null>(
+                                Effect.tap(check, () => reportRecovery),
+                                interval
+                            );
                         }
                     },
                     Effect.annotateLogs(logModule("monitor"))

@@ -1,4 +1,8 @@
-import { beforeEach, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -19,6 +23,7 @@ let areGroupsActive: () => Promise<boolean>;
 let recorded: Array<unknown>;
 let record: (error: unknown) => void;
 let logged: Array<string>;
+let directory: string;
 
 beforeEach(() => {
     checks = [];
@@ -27,7 +32,10 @@ beforeEach(() => {
     recorded = [];
     record = (error) => recorded.push(error);
     logged = [];
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-runner-"));
 });
+
+afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
 
 const model = (type = "http") => ({
     id: 1,
@@ -255,6 +263,42 @@ test("a failed check is reported, and the next one runs after the interval", asy
     expect(logged).toEqual([
         expect.stringContaining("Please report to https://github.com/iglo-tech/iglo.monitor/issues"),
         expect.stringContaining("Try to restart the monitor"),
+    ]);
+});
+
+test("a locked database takes one line a minute without a stack, and one when the checks work again", async () => {
+    const { promise: lockedError, resolve } = Promise.withResolvers<unknown>();
+    const file = path.join(directory, "locked.db");
+    using holder = new Database(file);
+    using other = new Database(file);
+    holder.run("BEGIN IMMEDIATE");
+    try {
+        other.run("BEGIN IMMEDIATE");
+    } catch (error) {
+        resolve(new Error("Another program is using the database. Try again.", { cause: error }));
+    }
+    const failure = await lockedError;
+    check = async () => {
+        if (checks.length <= 10) {
+            throw failure;
+        }
+        return 10_000;
+    };
+    await run((runner) =>
+        Effect.gen(function* () {
+            yield* runner.start(new LoadedMonitor({ ...model(), interval: 10 }), options);
+            for (let checked = 1; checked <= 12; checked++) {
+                expect(checks).toHaveLength(checked);
+                yield* advance(10_000);
+            }
+        })
+    );
+    expect(recorded).toEqual([]);
+    const line = "The check of monitor 1 failed. Another program is using the database. It is tried again.";
+    expect(logged).toEqual([
+        `monitor error ${line}`,
+        `monitor error ${line}`,
+        "monitor info Monitor 1 is checked again after 10 failed checks",
     ]);
 });
 

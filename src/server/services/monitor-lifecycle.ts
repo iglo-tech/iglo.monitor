@@ -1,5 +1,4 @@
 import * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -11,6 +10,8 @@ import { lineage, MONITOR_TREE_SQL, MonitorTree } from "@/server/monitor-tree";
 import { logModule } from "@/server/services/logging";
 import { MonitorRunner } from "@/server/services/monitor-runner";
 import type { LoadedMonitor, MonitorRunError } from "@/server/services/monitor-runner";
+import { countFailure } from "@/server/services/repeated-failures";
+import type { Attempts } from "@/server/services/repeated-failures";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
 import { getRandomInt } from "@/util/random";
@@ -33,13 +34,6 @@ const startDelay = () => getRandomInt(300, 1000);
 /** Seconds before the first tries after a failed start. */
 const RETRY_PAUSES = [1, 2, 5, 10];
 const LONGEST_RETRY_PAUSE = 30;
-const LOG_PAUSE_MS = 60_000;
-
-/** Failed starts in a row. */
-interface Attempts {
-    readonly count: number;
-    readonly loggedAt: number;
-}
 
 /** A monitor that could not be started. Each try has an object of its own, so that an older timer cannot start it. */
 interface Waiting extends Attempts {
@@ -53,20 +47,6 @@ const isLoaded = (state: State | undefined): state is LoadedMonitor => state !==
 
 const pauseAfter = ({ count }: Attempts, interval = LONGEST_RETRY_PAUSE) =>
     Math.min(RETRY_PAUSES[count - 1] ?? LONGEST_RETRY_PAUSE, interval) * 1000;
-
-/** Logs the first failure, and one a minute after it. */
-const countFailure = Effect.fnUntraced(
-    function* (previous: Attempts | undefined, message: string, cause: Cause.Cause<unknown>) {
-        const now = yield* Clock.currentTimeMillis;
-        const count = (previous?.count ?? 0) + 1;
-        if (previous && now - previous.loggedAt < LOG_PAUSE_MS) {
-            return { count, loggedAt: previous.loggedAt };
-        }
-        yield* Effect.logError(`${message} It is tried again.`, cause);
-        return { count, loggedAt: now };
-    },
-    Effect.annotateLogs(logModule("monitor"))
-);
 
 /**
  * Decides which monitors run. It alone knows the loaded monitors, and it makes the changes of one monitor wait for each
@@ -465,9 +445,9 @@ export class MonitorLifecycle extends Context.Service<
                                     ? orStartLater(monitor.id, startLoaded(monitor))
                                     : Effect.void
                             )
-                        ),
-                    { concurrency: "unbounded", discard: true }
-                );
+                        ).pipe(Effect.exit),
+                    { concurrency: "unbounded" }
+                ).pipe(Effect.flatMap(Exit.asVoidAll));
 
             return MonitorLifecycle.of({
                 loaded: Effect.sync(byID),
