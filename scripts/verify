@@ -334,7 +334,8 @@ if [ "$mode" = paths ] && [ -s "$paths_file" ] &&
 fi
 
 ui_paths='^(src/(pages|components|composables|layouts|mixins|util|lang|assets|router|stores|i18n|icon)|src/[^/]+\.(vue|ts|js)$|config/(vite|playwright)|test/e2e/|scripts/test/|package\.json$|bun\.lock$)'
-binary_paths='^(scripts/build/|package\.json$|bun\.lock$|src/server/(server|embedded-assets|database-template|bun-http-server|.*-loader|.*-registry|.*-loading)\.ts$|src/server/notification-providers/|test/integration-test/)'
+# Many server modules are loaded at run time, so any of them can work from source and fail in the binary.
+binary_paths='^(scripts/build/|package\.json$|bun\.lock$|src/(server|db|util)/|src/(constants|notification-provider-metadata|package-meta)\.ts$|test/integration-test/)'
 run_binary=0
 if touches "$binary_paths"; then
     run_binary=1
@@ -371,7 +372,7 @@ fi
 if [ "$run_binary" = 1 ]; then
     job binary binary_tests
 else
-    echo "verify: no build or runtime-loading paths changed, compiled-binary tests skipped"
+    echo "verify: no build or server paths changed, compiled-binary tests skipped"
 fi
 
 wait_jobs

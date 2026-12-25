@@ -1,12 +1,18 @@
-import { expect, onTestFinished, test } from "bun:test";
+import { describe, expect, onTestFinished, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 const projectRoot = path.resolve(import.meta.dirname, "../..");
 
-/** Runs the gate with a script in place of Bun. The gate gets its output read by `reader`. */
-function runGate(bunStub: string, reader = "cat", shards = "1", files: Record<string, string> = {}) {
+/** Runs the gate with a script in place of Bun, for `paths` only if there are any. Its output is read by `reader`. */
+function runGate(
+    bunStub: string,
+    reader = "cat",
+    shards = "1",
+    files: Record<string, string> = {},
+    paths: Array<string> = []
+) {
     const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "verify-summary-")));
     onTestFinished(() => fs.rmSync(repo, { recursive: true, force: true }));
     const inherited = Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"));
@@ -27,7 +33,9 @@ function runGate(bunStub: string, reader = "cat", shards = "1", files: Record<st
     fs.symlinkSync(path.join(projectRoot, "node_modules"), path.join(repo, "node_modules"));
     fs.writeFileSync(env.BUN_BIN, `#!/bin/sh\n${bunStub}`, { mode: 0o755 });
     expect(Bun.spawnSync(["git", "init", "-q"], { cwd: repo, env }).exitCode).toBe(0);
-    const command = `{ sh scripts/verify; echo "$?" > exit-code; } | { ${reader}; }`;
+    fs.writeFileSync(path.join(repo, "paths"), paths.join("\n"));
+    const mode = paths.length > 0 ? "--paths paths" : "";
+    const command = `{ sh scripts/verify ${mode}; echo "$?" > exit-code; } | { ${reader}; }`;
     const { stdout, stderr } = Bun.spawnSync(["sh", "-c", command], { cwd: repo, env });
     const exitCode = Number(fs.readFileSync(path.join(repo, "exit-code"), "utf8"));
     return { repo, exitCode, stdout: stdout.toString(), stderr: stderr.toString() };
@@ -359,3 +367,35 @@ fi
     },
     30_000
 );
+
+describe("the compiled binary is tested for", () => {
+    const binaryJob = "---- binary: ok in ";
+    const serverFiles = [...new Bun.Glob("src/{server,db}/**/*.ts").scanSync(projectRoot)];
+    const directories = new Map(serverFiles.map((file) => [path.dirname(file), file]));
+
+    test("every directory of the server, one at a time", () => {
+        expect([...directories.keys()]).toContain("src/server/notifications/providers");
+        const pattern = /^binary_paths='(.+)'$/m.exec(
+            fs.readFileSync(path.join(projectRoot, "scripts/verify"), "utf8")
+        )?.[1];
+        const starts = new RegExp(pattern ?? "$^");
+        expect([...directories.values()].filter((file) => !starts.test(file))).toEqual([]);
+    });
+
+    test.each([
+        ["src/server/notifications/providers/webhook.ts", true],
+        ["src/server/monitor-types/tcp.ts", true],
+        ["src/server/services/settings-store.ts", true],
+        ["src/pages/Settings.vue", false],
+    ])(
+        "a push that changes only %s: %p",
+        (file, isTested) => {
+            expect(fs.existsSync(path.join(projectRoot, file))).toBe(true);
+            const { exitCode, stdout } = runGate("", "cat", "1", {}, [file]);
+            expect(exitCode).toBe(0);
+            expect(stdout.includes("compiled-binary tests skipped")).toBe(!isTested);
+            expect(stdout.includes(binaryJob)).toBe(isTested);
+        },
+        30_000
+    );
+});
