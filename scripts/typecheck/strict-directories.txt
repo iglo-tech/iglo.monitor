@@ -41,3 +41,7 @@ src/server/socket-handlers/tag-socket-handler.ts
 src/server/monitor-id.ts
 src/server/translatable-error.ts
 src/server/monitor-fields.ts
+src/server/auth.ts
+src/server/rate-limiter.ts
+src/server/totp.ts
+src/server/socket-handlers/two-factor-socket-handler.ts

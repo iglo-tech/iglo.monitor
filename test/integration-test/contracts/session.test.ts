@@ -6,6 +6,11 @@ import type { Client } from "./harness";
 setDefaultTimeout(60_000);
 
 let server: ContractServer;
+let addresses = 0;
+
+/** Each client has its own address, because the tests log in more often than one address may. */
+const connect = () => server.connect({ "x-forwarded-for": `198.51.100.${++addresses}` });
+const countSessions = () => server.query("SELECT key FROM setting WHERE key LIKE 'session:%'").length;
 
 afterAll(() => server?.dispose());
 afterEach(() => expect(server.repeatedReplies()).toEqual([]));
@@ -34,7 +39,7 @@ describe("setup", () => {
 
     beforeAll(async () => {
         server = await ContractServer.start();
-        visitor = await server.connect();
+        visitor = await connect();
     });
 
     test("is announced to every client until an account exists", async () => {
@@ -55,6 +60,12 @@ describe("setup", () => {
             msg: "passwordTooWeak",
             msgi18n: true,
         });
+        for (const password of [null, 1_234_567_890, ["Abc12345!@"], { length: 10 }]) {
+            expect<unknown>([password, await visitor.request("setup", "admin", password)]).toEqual([
+                password,
+                { ok: false, msg: "passwordTooWeak", msgi18n: true },
+            ]);
+        }
         expect(server.query("SELECT * FROM user")).toEqual([]);
     });
 
@@ -82,22 +93,39 @@ describe("setup", () => {
             msg: alreadySetUp,
             msgi18n: false,
         });
-        const next = await server.connect();
+        const next = await connect();
         expect(next.events).toEqual([{ event: "loginRequired", args: [] }]);
     });
 });
 
 describe("login", () => {
+    beforeAll(async () => {
+        const client = await connect();
+        await client.login();
+        expect(await client.request("setSettings", { trustProxy: true }, "")).toMatchObject({ ok: true });
+    });
+
     test("refuses wrong credentials in one way", async () => {
-        const client = await server.connect();
+        const client = await connect();
         expect(await client.request("login", { ...credentials, password: "wrong" })).toEqual(incorrect);
         expect(await client.request("login", { ...credentials, username: "nobody" })).toEqual(incorrect);
         expect(await client.request("login", { ...credentials, password: null })).toEqual(incorrect);
+        for (const sent of ["text", 1, true, [], {}, { username: { toString: 1 }, password: [] }]) {
+            expect<unknown>([sent, await client.request("login", sent)]).toEqual([sent, incorrect]);
+        }
         expect(await client.request("getTags")).toEqual({ ok: false, msg: "You are not logged in." });
     });
 
+    test("lets a person in after several wrong attempts from one address", async () => {
+        const client = await connect();
+        for (let attempt = 0; attempt < 10; attempt++) {
+            expect(await client.request("login", { ...credentials, password: "wrong" })).toEqual(incorrect);
+        }
+        expect(await client.request("login", credentials)).toMatchObject({ ok: true });
+    });
+
     test("returns a token and sends the dashboard state before the reply", async () => {
-        const client = await server.connect();
+        const client = await connect();
         const mark = client.mark();
         const { reply, before } = await client.exchange("login", {
             ...credentials,
@@ -154,7 +182,7 @@ describe("login", () => {
     });
 
     test("stores the browser's timezone once", async () => {
-        const client = await server.connect();
+        const client = await connect();
         await client.login();
         const mark = client.mark();
         client.send("initServerTimezone", "Asia/Kathmandu");
@@ -166,15 +194,15 @@ describe("login", () => {
             { key: "initServerTimezone", value: "true", type: null },
             { key: "serverTimezone", value: '"Asia/Kathmandu"', type: "general" },
         ]);
-        const later = await server.connect();
+        const later = await connect();
         await later.login();
         expect(later.since(0, "initServerTimezone")).toEqual([]);
     });
 
     test("accepts a stored token until its session ends", async () => {
-        const first = await server.connect();
+        const first = await connect();
         const token = await first.login();
-        const second = await server.connect();
+        const second = await connect();
         const { reply, before } = await second.exchange("loginByToken", token);
         expect(reply).toEqual({ ok: true });
         expect(before.map(({ event }) => event).sort()).toEqual([
@@ -200,33 +228,47 @@ describe("login", () => {
     test.each(["login", "loginByToken"])(
         "%s ends the size limit for messages, and a logout starts it",
         async (event) => {
-            const token = await (await server.connect()).login();
-            const client = await server.connect();
-            const long = "x".repeat(256 * 1024);
-            async function expectRefused() {
+            const token = await (await connect()).login();
+            const long = "x".repeat(64 * 1024);
+            async function expectClosed(client: Client) {
                 const replies = client.track("getMonitor", long);
-                await client.settle();
+                await until(() => client.closed, "the connection to close");
                 expect(replies).toEqual([]);
-                expect(client.errors.splice(0)).toEqual([
-                    { type: "error", message: "Invalid WebSocket message envelope" },
-                ]);
             }
 
-            await expectRefused();
+            await expectClosed(await connect());
+            const client = await connect();
             expect(await client.request(event, event === "login" ? credentials : token)).toMatchObject({ ok: true });
             expect(await client.request("getMonitor", long)).toMatchObject({ ok: false, msg: "monitorNotFound" });
             await client.request("logout");
-            await expectRefused();
+            await expectClosed(client);
         }
     );
 
+    test("a client that leaves during its login disturbs nobody", async () => {
+        const other = await connect();
+        await other.login();
+        const before = countSessions();
+        const leaving = await connect();
+        const replies = leaving.track("login", credentials);
+        leaving.close();
+
+        // The login ends or goes on without the client, which never gets its token.
+        await until(() => leaving.closed, "the client to be gone");
+        expect(replies).toEqual([]);
+        expect(await other.request("twoFAStatus")).toEqual({ ok: true, status: false });
+        expect(other.closed).toBe(false);
+        expect(await (await connect()).login()).toBeString();
+        expect(countSessions() - before).toBeOneOf([1, 2]);
+    });
+
     test("refuses malformed, forged and inactive tokens", async () => {
-        const client = await server.connect();
+        const client = await connect();
         const token = await client.login();
         const [header, claims] = token.split(".");
         const unsigned = `${Buffer.from('{"alg":"none","typ":"JWT"}').toString("base64url")}.${claims}.`;
-        const stranger = await server.connect();
-        for (const forged of ["", null, "a.b.c", `${header}.${claims}.AAAA`, unsigned]) {
+        const stranger = await connect();
+        for (const forged of ["", null, 1, [token], "a.b.c", `${header}.${claims}.AAAA`, unsigned]) {
             expect(await stranger.request("loginByToken", forged)).toEqual(invalidToken);
         }
         expect(await stranger.request("getTags")).toMatchObject({ ok: false });
@@ -236,7 +278,7 @@ describe("login", () => {
 describe("two-factor authentication", () => {
     test("is prepared, verified, saved, required at login, and disabled", async () => {
         const { password } = credentials;
-        const client = await server.connect();
+        const client = await connect();
         await client.login();
 
         expect(await client.request("prepare2FA", "wrong")).toEqual(wrongPassword);
@@ -276,7 +318,7 @@ describe("two-factor authentication", () => {
             msgi18n: true,
         });
 
-        const next = await server.connect();
+        const next = await connect();
         expect(await next.request("login", credentials)).toEqual({ tokenRequired: true });
         expect(await next.request("login", { ...credentials, token: used })).toEqual(invalidToken);
         expect(await next.request("twoFAStatus")).toMatchObject({ ok: false });
@@ -293,9 +335,9 @@ describe("two-factor authentication", () => {
 
 describe("sessions and passwords", () => {
     test("a password change ends every other session and returns a new token", async () => {
-        const client = await server.connect();
+        const client = await connect();
         const oldToken = await client.login();
-        const other = await server.connect();
+        const other = await connect();
         await other.login();
         const change = (currentPassword: unknown, newPassword: string) =>
             client.request("changePassword", { currentPassword, newPassword });
@@ -325,7 +367,7 @@ describe("sessions and passwords", () => {
         expect(await other.next(mark, "refresh")).toEqual([]);
         await until(() => other.closed, "the other session to close");
 
-        const next = await server.connect();
+        const next = await connect();
         expect(await next.request("login", credentials)).toEqual(incorrect);
         expect(await next.request("loginByToken", oldToken)).toEqual(invalidToken);
         expect(await next.request("loginByToken", record(reply).token)).toEqual({ ok: true });
@@ -333,11 +375,11 @@ describe("sessions and passwords", () => {
     });
 
     test("disconnectOtherSocketClients keeps only the caller", async () => {
-        const client = await server.connect();
+        const client = await connect();
         await client.login();
-        const other = await server.connect();
+        const other = await connect();
         const token = await other.login();
-        const stranger = await server.connect();
+        const stranger = await connect();
         const mark = other.mark();
         client.send("disconnectOtherSocketClients");
         await other.next(mark, "refresh");
@@ -346,14 +388,32 @@ describe("sessions and passwords", () => {
         expect(await stranger.request("loginByToken", token)).toEqual({ ok: true });
     });
 
+    test.each([null, ""])(
+        "a missing signing secret (%p) is created at the start, and ends the sessions",
+        async (value) => {
+            const secret = () => server.row("SELECT value FROM setting WHERE key = 'jwtSecret'")?.value;
+            const token = await (await connect()).login();
+            await server.restart(() => server.execute("UPDATE setting SET value = ? WHERE key = 'jwtSecret'", value));
+            const created = secret();
+            expect(created).toMatch(/^[A-Za-z0-9]{64}$/);
+
+            const client = await connect();
+            expect(await client.request("loginByToken", token)).toEqual(invalidToken);
+            const next = await client.login();
+            await server.restart();
+            expect(secret()).toBe(created);
+            expect(await (await connect()).request("loginByToken", next)).toEqual({ ok: true });
+        }
+    );
+
     test("disabled authentication logs every client in", async () => {
-        const client = await server.connect();
+        const client = await connect();
         await client.login();
         expect(await client.request("setSettings", { disableAuth: true }, "wrong")).toEqual(wrongPassword);
         expect(await client.request("setSettings", { disableAuth: true }, credentials.password)).toMatchObject({
             ok: true,
         });
-        const visitor = await server.connect();
+        const visitor = await connect();
         expect(visitor.since(0).map(({ event }) => event)[0]).toBe("monitorList");
         expect(await visitor.next(0, "autoLogin")).toEqual([]);
         expect(visitor.since(0, "loginRequired")).toEqual([]);
@@ -363,7 +423,7 @@ describe("sessions and passwords", () => {
         expect(await client.request("setSettings", { disableAuth: false }, "")).toMatchObject({ ok: true });
         await visitor.next(mark, "refresh");
         await until(() => visitor.closed, "the automatic login to close");
-        const next = await server.connect();
+        const next = await connect();
         expect(await next.next(0, "loginRequired")).toEqual([]);
         expect(next.since(0, "setup")).toEqual([]);
     });
