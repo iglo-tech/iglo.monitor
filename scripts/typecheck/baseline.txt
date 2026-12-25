@@ -111,7 +111,7 @@ src/components/settings/Notifications.vue	26
 src/components/settings/Proxies.vue	5
 src/components/settings/RemoteBrowsers.vue	10
 src/components/settings/ReverseProxy.vue	27
-src/components/settings/Security.vue	18
+src/components/settings/Security.vue	16
 src/components/settings/Tags.vue	20
 src/composables/useDatetime.ts	0	nocheck
 src/composables/useLang.ts	0	nocheck

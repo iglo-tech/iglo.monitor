@@ -144,6 +144,7 @@
 </template>
 
 <script>
+import { request } from "@/util/requests";
 import Confirm from "@/components/Confirm.vue";
 import TwoFADialog from "@/components/TwoFADialog.vue";
 
@@ -191,7 +192,7 @@ export default {
             if (this.password.newPassword !== this.password.repeatNewPassword) {
                 this.invalidPassword = true;
             } else {
-                this.appStore.getSocket().emit("changePassword", this.password, (res) => {
+                request("changePassword", [this.password], "newPassword").then((res) => {
                     this.appStore.toastRes(res);
                     if (res.ok) {
                         this.password.currentPassword = "";

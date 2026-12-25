@@ -1052,6 +1052,7 @@
     "connectionLostTryAgain": "The connection was lost. Try again.",
     "connectionLostCheckList": "The connection was lost. The entry may already be saved. Check the list before you save again.",
     "connectionLostCheckKeys": "The connection was lost. The key may already be saved. Check the list before you save again. A key that was not shown has to be deleted and created again.",
+    "connectionLostNewPassword": "The connection was lost. The new password may already be saved. If the login fails, try the old one.",
     "selectedEntryGone": "“{0}” was selected here, but it no longer exists.",
     "maintenanceNotFound": "Maintenance not found.",
     "foundChromiumVersion": "Found Chromium/Chrome. Version: {0}",
