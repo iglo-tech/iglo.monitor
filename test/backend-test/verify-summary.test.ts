@@ -49,7 +49,10 @@ fi
     expect(stdout).toContain(`\nverify: trace of a failed attempt: ${trace}\n`);
 }, 30_000);
 
-/** Runs the browser tests of the gate with the real Playwright. The tests need no browser and write down their names. */
+/**
+ * Runs the browser tests of the gate with the real Playwright. The tests need no browser and write down their names.
+ * Playwright runs under Bun here, wherever Node is installed. Bun gives a test in a helper the place of its spec file.
+ */
 function runBrowserTests(shards: string, specs: Record<string, string>) {
     const start = `import fs from "node:fs";
 import { test } from "@playwright/test";
@@ -57,10 +60,11 @@ const ran = (name: string) => () => fs.appendFileSync("ran", name + " " + proces
 `;
     const files = Object.entries(specs).map(([name, body]) => [`test/e2e/specs/${name}`, start + body]);
     const { repo, ...result } = runGate(
-        `case "$*" in "x playwright test "* | "scripts/test/e2e-shards.ts "*) exec "$REAL_BUN" "$@" ;; esac`,
+        `case "$*" in "x playwright test "* | "scripts/test/e2e-shards.ts "*) exec "$REAL_BUN" --bun "$@" ;; esac`,
         "cat",
         shards,
         {
+            "package.json": `{ "type": "module" }`,
             "config/playwright.config.ts": `export default {
     testDir: "../test/e2e/specs",
     workers: 1,
@@ -137,14 +141,14 @@ test("fine", ran("fine"));`,
     });
     expect(exitCode).toBe(1);
     expect(stdout.match(/^verify: browser test .*/gm)?.map((line) => line.replace(/:\d+:\d+ › /, " › "))).toEqual([
-        "verify: browser test passed 1 times too few: [specs] › a.spec.ts › helper.ts › in a helper",
+        "verify: browser test passed 1 times too few: [specs] › a.spec.ts › in a helper",
         "verify: browser test passed 1 times too few: [specs] › a.spec.ts › fails and then skips itself",
         "verify: browser test passed 1 times too few: [specs] › a.spec.ts › missing in its shard",
         "verify: browser test passed 1 times too few: [specs] › a.spec.ts › skips itself in its shard",
         "verify: browser test passed 2 times too often: [specs] › a.spec.ts › Playwright splits › this name",
         "verify: browser test passed 1 times too few: [specs] › a.spec.ts › Form › is left out with the test above",
         "verify: browser test passed 3 times too often: [specs] › a.spec.ts › only in the shards",
-        "verify: browser test passed 1 times too often: [specs] › b.spec.ts › helper.ts › in a helper",
+        "verify: browser test passed 3 times too often: [specs] › b.spec.ts › in a helper",
     ]);
     expect(stderr).toContain("verify: FAILED: e2e");
 }, 60_000);
