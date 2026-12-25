@@ -1,4 +1,8 @@
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
+import { repositories } from "@/server/app-runtime";
+import { Sqlite } from "@/server/services/sqlite";
 import { MonitorRuntimeRegistry, OPTIONAL_MONITOR_TYPES } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry, OPTIONAL_NOTIFICATION_PROVIDERS } from "@/server/notification-provider-registry";
 import DomainExpiry from "@/server/domain-expiry";
@@ -17,7 +21,8 @@ const server = {
     config: defaultAppConfig,
     dataPaths: unusedDataPaths,
     getUserAgent: () => "iglo.monitor compiled loader smoke",
-    runtime: makeRepositories(store),
+    // No database is open here, so without the services that read one when they are built.
+    runtime: ManagedRuntime.make(Layer.provideMerge(repositories, Sqlite.layerFromStore(store))),
 };
 const monitorRegistry = new MonitorRuntimeRegistry(server);
 const notificationRegistry = new NotificationProviderRegistry(settings);
