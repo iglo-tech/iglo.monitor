@@ -63,7 +63,8 @@ if [ "$(uname -s)" = Linux ] && [ -d /dev/shm ] && [ -w /dev/shm ]; then
     scratch_parent=/dev/shm
 fi
 scratch="$scratch_parent/iglo-monitor-verify-$$"
-mkdir -p "$scratch"
+rm -rf "$scratch"
+mkdir "$scratch"
 export TMPDIR="$scratch"
 
 # No test may open a window or a real browser by accident.
@@ -93,12 +94,52 @@ step() {
     echo "verify: $1"
 }
 
+# Names the failed tests of a log, which are hard to find in it, or else repeats its end.
+repeat_failures() {
+    # Bun has no (fail) line for a file that crashes or cannot be loaded.
+    # Playwright lists its tests by result: "2 failed", "1 flaky" and so on, each with its tests below.
+    # A log can contain any bytes, such as a NUL.
+    found=$(tr -d '\000' < "$2" 2>/dev/null | LC_ALL=C awk '
+        /^(::group::|##\[group\])?[^ ]+\.test\.ts:$/ { file = $0; sub(/^(::group::|##\[group\])/, "", file) }
+        /^✗ .*\(worker crashed/ { sub(/^✗ /, ""); print; next }
+        /^# Unhandled error between tests/ { print (file ? file : "no file name:") " unhandled error between tests"; next }
+        /^\(fail\) / { sub(/^\(fail\) /, ""); sub(/ \[[0-9.]+ms\]$/, ""); print; next }
+        /^ +[0-9]+ [a-z ]+/ { failed = / failed$/; next }
+        /^ +\[(specs|run-once setup)\] / { if (failed) { sub(/^ +/, ""); sub(/( |─)+$/, ""); print }; next }
+        { failed = 0 }
+    ' | sort -u) || true
+    case $found in
+        "" | *"no file name:"*)
+            found="${found:+$found
+}$(tail -n 20 "$2" 2>/dev/null | tr -d '\000')" || true
+            ;;
+    esac
+    printf '%s\n' "${found:-There is no output}" | while IFS= read -r line; do
+        printf 'verify: %s: %s\n' "$1" "$line"
+    done
+}
+
+# Each step has its own pipe: a Bun program can leave its stdout non-blocking, and then the output of this script would
+# break off. A step that leaves no exit code has failed.
 timed() {
     label=$1
     shift
     step "$label"
     t0=$(now)
-    "$@"
+    rm -f "$scratch/step.exit"
+    {
+        code=0
+        "$@" 2>&1 || code=$?
+        echo "$code" > "$scratch/step.exit"
+    } | tee "$scratch/step.log"
+    code=""
+    [ ! -e "$scratch/step.exit" ] || read -r code < "$scratch/step.exit" || true
+    if [ "$code" != 0 ]; then
+        echo ""
+        repeat_failures "$label" "$scratch/step.log"
+        echo "verify: FAILED: $label (after $(($(now) - started))s)" >&2
+        exit "${code:-1}"
+    fi
     echo "verify: $label done in $(($(now) - t0))s"
 }
 
@@ -127,20 +168,24 @@ wait_jobs() {
     job_pids=""
     failed=""
     for name in $job_names; do
+        seconds=""
         read -r result seconds < "$scratch/job-$name.status" || result=failed
         echo ""
         echo "verify: ---- $name: $result in ${seconds:-?}s ----"
         if [ "$result" = ok ]; then
             # Passing runs only show their summary lines.
-            grep -E '^ *[0-9]+ (pass|fail|skip|passed|failed|flaky|skipped)|^Ran |^Coverage |^verify:|^ +\[(specs|run-once setup)\] ' "$scratch/job-$name.log" || true
+            grep -aE '^ *[0-9]+ (pass|fail|skip|passed|failed|flaky|skipped)|^Ran |^Coverage |^verify:|^ +\[(specs|run-once setup)\] ' "$scratch/job-$name.log" || true
         else
-            cat "$scratch/job-$name.log"
+            cat "$scratch/job-$name.log" || echo "verify: the output of $name is missing"
             failed="$failed $name"
         fi
     done
     job_names=""
     if [ -n "$failed" ]; then
         echo ""
+        for name in $failed; do
+            repeat_failures "$name" "$scratch/job-$name.log"
+        done
         echo "verify: FAILED:$failed (after $(($(now) - started))s)" >&2
         exit 1
     fi
@@ -191,7 +236,7 @@ e2e_tests() {
         echo "verify: e2e shard $i/$shards"
         if [ "$status" = 0 ]; then
             # The summary, including the names of tests that passed only on retry.
-            grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run)|^ +\[(specs|run-once setup)\] ' "$scratch/e2e-shard-$i.log" || true
+            grep -aE '^ +[0-9]+ (passed|failed|flaky|skipped|did not run)|^ +\[(specs|run-once setup)\] ' "$scratch/e2e-shard-$i.log" || true
             # The first failure of a flaky test, with its error and its page. wait_jobs keeps the "verify:" lines.
             find "$root/private/e2e-shard-$i" -name trace.zip 2> /dev/null | sed 's/^/verify: trace of a failed attempt: /'
         else

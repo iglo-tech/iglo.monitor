@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type { SQLiteStoreContract, SynchronousTransaction } from "@/server/sqlite-store";
 import { log } from "@/server/logger";
@@ -43,8 +44,11 @@ const runWithoutWaiting = <A, E, R>(effect: Effect.Effect<A, E, R>, context: Con
     );
 };
 
-const decodeAll = <A, I>(row: Schema.Codec<A, I>, rows: Array<unknown>) =>
-    Effect.orDie(Schema.decodeUnknownEffect(Schema.Array(row))(rows));
+/** Row by row, because a schema for the whole list would be compiled again for every statement. */
+const decodeAll = <A, I>(row: Schema.Codec<A, I>, rows: Array<unknown>): Effect.Effect<ReadonlyArray<A>> => {
+    const decode = Schema.decodeUnknownResult(row);
+    return Effect.sync(() => rows.map((value) => Result.getOrThrow(decode(value))));
+};
 
 function runAfterCommit(callback: () => void) {
     try {

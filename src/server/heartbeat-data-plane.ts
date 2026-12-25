@@ -1,183 +1,136 @@
-// @ts-nocheck
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import type { ManagedRuntime } from "effect/ManagedRuntime";
+import { HeartbeatRepository } from "@/server/repositories/heartbeats";
+import type { SentMonitorID, SentNumber, StoredBeat } from "@/server/repositories/heartbeats";
+import { Heartbeats } from "@/server/services/heartbeats";
+import type { BeatsInTurn } from "@/server/services/heartbeats";
+import type { SQLiteStore } from "@/server/sqlite-store";
 
-import { UptimeCalculators } from "@/server/uptime-calculator";
+type Runtime = Pick<ManagedRuntime<Heartbeats | HeartbeatRepository, unknown>, "runPromise">;
 
-class HeartbeatDataPlane {
-    constructor(store, { now, maxCalculators } = {}) {
+/** The fields of a heartbeat model that a check fills in. */
+interface BeatModel {
+    id?: number;
+    monitor_id: number;
+    status: number;
+    time: string;
+    important: boolean | number;
+    msg?: string | null;
+    ping?: number | null;
+    duration?: number;
+    downCount?: number;
+    retries?: number;
+    response?: string | null;
+    end_time?: string;
+}
+
+/** The heartbeats for Promise code that is not rewritten yet (#112, #115). */
+export class HeartbeatDataPlane {
+    readonly store: SQLiteStore;
+    readonly #runtime: Runtime;
+    readonly #turns = new Map<number, BeatsInTurn>();
+
+    constructor(store: SQLiteStore, runtime: Runtime) {
         this.store = store;
-        this.uptime = new UptimeCalculators(store, { now, maxSize: maxCalculators });
-        this.operationQueues = new Map();
+        this.#runtime = runtime;
     }
 
-    runOperation(monitorID, operation) {
-        const key = String(monitorID);
-        this.uptime.pin(key);
-        const previous = this.operationQueues.get(key);
-        const pending = previous ? previous.then(operation) : Promise.resolve().then(operation);
-        const settled = pending.catch(() => {});
-        this.operationQueues.set(key, settled);
-        return pending.finally(() => {
-            this.uptime.release(key);
-            if (this.operationQueues.get(key) === settled) {
-                this.operationQueues.delete(key);
-            }
-        });
+    #models(rows: ReadonlyArray<StoredBeat>) {
+        return this.store.hydrateModels("heartbeat", [...rows]);
     }
 
-    write(model) {
-        return this.runOperation(model.monitor_id, () => this.commitWrite(model));
-    }
-
-    async commitWrite(model) {
-        const calculator = await this.uptime.get(model.monitor_id);
-        const staged = await calculator.stageUpdate(model.status, Number.parseFloat(model.ping));
-        const transaction = await this.store.begin();
-        const previousID = model.id;
-
-        try {
-            model.end_time = this.store.isoDateTimeMillis(staged.date);
-            await transaction.saveModel(model);
-            await staged.persist(transaction);
-            await transaction.commit();
-            staged.commit();
-            return calculator;
-        } catch (error) {
-            await transaction.rollback();
-            if (previousID === undefined) {
-                delete model.id;
-            } else {
-                model.id = previousID;
-            }
-            throw error;
-        }
-    }
-
-    async latest(monitorID) {
-        return this.store.findOne("heartbeat", " monitor_id = ? ORDER BY time DESC, id DESC", [monitorID]);
-    }
-
-    async list(monitorID, limit = 100) {
-        const rows = await this.store.getAll(
-            "SELECT * FROM heartbeat WHERE monitor_id = ? ORDER BY time DESC, id DESC LIMIT ?",
-            [monitorID, limit]
-        );
-        return this.store.hydrateModels("heartbeat", rows.reverse());
-    }
-
-    async recentForOwner(userID, monitorID, period) {
-        return this.store.getAll(
-            `SELECT heartbeat.* FROM heartbeat JOIN monitor ON monitor.id = heartbeat.monitor_id
-             WHERE heartbeat.monitor_id = ? AND monitor.user_id = ?
-               AND heartbeat.time > DATETIME('now', ? || ' hours')
-             ORDER BY heartbeat.time ASC, heartbeat.id ASC`,
-            [monitorID, userID, -period]
-        );
-    }
-
-    async stats(monitorID) {
-        const calculator = await this.uptime.get(monitorID);
-        return {
-            day: calculator.get24Hour(),
-            week: calculator.get7Day(),
-            month: calculator.get30Day(),
-            year: calculator.get1Year(),
-        };
-    }
-
-    async importantCount(userID, monitorID: number | string | null = null) {
-        const params = [userID];
-        let monitorFilter = "";
-        if (monitorID !== null && monitorID !== undefined) {
-            monitorFilter = " AND heartbeat.monitor_id = ?";
-            params.push(monitorID);
-        }
-        return Number(
-            await this.store.getCell(
-                `SELECT COUNT(*) FROM heartbeat JOIN monitor ON monitor.id = heartbeat.monitor_id
-                 WHERE heartbeat.important = 1 AND monitor.user_id = ?${monitorFilter}`,
-                params
+    /** Runs the operation in the turn of the monitor. Only `commitWrite` inside it can store a beat. */
+    runOperation<T>(monitorID: number, operation: () => Promise<T>): Promise<T> {
+        return this.#runtime.runPromise(
+            Heartbeats.use((heartbeats) =>
+                heartbeats.exclusively(monitorID, (beats) =>
+                    Effect.ensuring(
+                        Effect.suspend(() => {
+                            this.#turns.set(monitorID, beats);
+                            return Effect.promise(operation);
+                        }),
+                        Effect.sync(() => this.#turns.delete(monitorID))
+                    )
+                )
             )
         );
     }
 
-    async importantPage(userID, monitorID, offset, count) {
-        const params = [userID];
-        let monitorFilter = "";
-        if (monitorID !== null && monitorID !== undefined) {
-            monitorFilter = " AND heartbeat.monitor_id = ?";
-            params.push(monitorID);
+    write(model: BeatModel) {
+        return this.runOperation(model.monitor_id, () => this.commitWrite(model));
+    }
+
+    async commitWrite(model: BeatModel) {
+        const beats = this.#turns.get(model.monitor_id);
+        if (!beats) {
+            throw new Error(`Monitor ${model.monitor_id} can store a heartbeat only in its turn`);
         }
-        params.push(count, offset);
-        const rows = await this.store.getAll(
-            `SELECT heartbeat.* FROM heartbeat JOIN monitor ON monitor.id = heartbeat.monitor_id
-             WHERE heartbeat.important = 1 AND monitor.user_id = ?${monitorFilter}
-             ORDER BY heartbeat.time DESC LIMIT ? OFFSET ?`,
-            params
+        const { status, time, important, msg, ping, duration, downCount, retries, response } = model;
+        const { id, end_time } = await this.#runtime.runPromise(
+            beats.record({ status, time, important, msg, ping, duration, down_count: downCount, retries, response })
         );
-        return this.store.hydrateModels("heartbeat", rows);
+        model.id = id;
+        model.end_time = end_time;
     }
 
-    async clearEvents(userID, monitorID) {
-        await this.checkOwner(userID, monitorID);
-        await this.store.exec(
-            `UPDATE heartbeat SET msg = ?, important = ?
-             WHERE monitor_id = ? AND EXISTS (
-                 SELECT 1 FROM monitor WHERE monitor.id = heartbeat.monitor_id AND monitor.user_id = ?
-             )`,
-            ["", 0, monitorID, userID]
+    async latest(monitorID: number) {
+        const beat = await this.#runtime.runPromise(Heartbeats.use((heartbeats) => heartbeats.latest(monitorID)));
+        return beat ? (this.#models([beat])[0] ?? null) : null;
+    }
+
+    async list(monitorID: number, limit = 100) {
+        return this.#models(
+            await this.#runtime.runPromise(HeartbeatRepository.use((beats) => beats.list(monitorID, limit)))
         );
     }
 
-    async checkOwner(userID, monitorID) {
-        const owned = await this.store.getCell("SELECT 1 FROM monitor WHERE id = ? AND user_id = ?", [
-            monitorID,
-            userID,
-        ]);
-        if (!owned) {
-            throw new Error("You do not own this monitor.");
-        }
+    recentForOwner(userID: number | null, monitorID: SentMonitorID, period: SentNumber) {
+        return this.#runtime.runPromise(
+            Effect.flatMap(Clock.currentTimeMillis, (now) =>
+                HeartbeatRepository.use((beats) => beats.recentForOwner(userID, monitorID, period, now))
+            )
+        );
     }
 
-    async clearMonitor(userID, monitorID) {
-        await this.checkOwner(userID, monitorID);
-
-        const transaction = await this.store.begin();
-        try {
-            for (const table of ["heartbeat", "stat_minutely", "stat_hourly", "stat_daily"]) {
-                await transaction.exec(`DELETE FROM ${table} WHERE monitor_id = ?`, [monitorID]);
-            }
-            await transaction.commit();
-            this.uptime.remove(monitorID);
-        } catch (error) {
-            await transaction.rollback();
-            throw error;
-        }
+    stats(monitorID: number) {
+        return this.#runtime.runPromise(Heartbeats.use((heartbeats) => heartbeats.stats(monitorID)));
     }
 
-    async clearAll(userID) {
-        const monitorIDs = await this.store.getCol("SELECT id FROM monitor WHERE user_id = ?", [userID]);
-        const transaction = await this.store.begin();
-        try {
-            for (const table of ["heartbeat", "stat_minutely", "stat_hourly", "stat_daily"]) {
-                await transaction.exec(
-                    `DELETE FROM ${table} WHERE monitor_id IN (SELECT id FROM monitor WHERE user_id = ?)`,
-                    [userID]
-                );
-            }
-            await transaction.commit();
-            for (const monitorID of monitorIDs) {
-                this.uptime.remove(monitorID);
-            }
-        } catch (error) {
-            await transaction.rollback();
-            throw error;
-        }
+    importantCount(userID: number | null, monitorID?: SentMonitorID) {
+        return this.#runtime.runPromise(
+            HeartbeatRepository.use((beats) => beats.importantCount(userID, monitorID ?? null))
+        );
+    }
+
+    async importantPage(
+        userID: number | null,
+        monitorID: SentMonitorID | undefined,
+        offset: SentNumber,
+        count: SentNumber
+    ) {
+        return this.#models(
+            await this.#runtime.runPromise(
+                HeartbeatRepository.use((beats) => beats.importantPage(userID, monitorID ?? null, offset, count))
+            )
+        );
+    }
+
+    clearEvents(userID: number | null, monitorID: SentMonitorID) {
+        return this.#runtime.runPromise(HeartbeatRepository.use((beats) => beats.clearEvents(userID, monitorID)));
+    }
+
+    /** Waits for the turn of the monitor, so do not call it inside `runOperation`. */
+    clearMonitor(userID: number | null, monitorID: number) {
+        return this.#runtime.runPromise(Heartbeats.use((heartbeats) => heartbeats.clearMonitor(userID, monitorID)));
+    }
+
+    /** Waits for the turns of all monitors of the account, so do not call it inside `runOperation`. */
+    clearAll(userID: number | null) {
+        return this.#runtime.runPromise(Heartbeats.use((heartbeats) => heartbeats.clearAll(userID)));
     }
 
     reset() {
-        this.uptime.removeAll();
-        this.operationQueues.clear();
+        return this.#runtime.runPromise(Heartbeats.use(({ reset }) => reset));
     }
 }
-
-export { HeartbeatDataPlane };

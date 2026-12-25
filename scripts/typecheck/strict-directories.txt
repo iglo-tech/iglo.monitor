@@ -35,6 +35,7 @@ src/server/socket-handlers/chart-socket-handler.ts
 src/server/socket-handlers/clear-socket-handler.ts
 src/server/socket-handlers/database-socket-handler.ts
 src/server/socket-handlers/general-socket-handler.ts
+src/server/uptime.ts
 src/server/socket-handlers/tag-socket-handler.ts
 src/server/monitor-id.ts
 src/server/translatable-error.ts
