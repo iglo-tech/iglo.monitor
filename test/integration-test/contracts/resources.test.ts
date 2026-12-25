@@ -44,8 +44,8 @@ beforeAll(async () => {
     ({ server, client } = await ContractServer.startWithAdmin({
         programs: {
             apprise: "exit 0",
-            // Keeps running like a tunnel does, and reports its arguments the way cloudflared logs.
-            cloudflared: 'echo "started $*" >&2; exec sleep 60',
+            // Keeps running like a tunnel does, and reports its arguments and its token the way cloudflared logs.
+            cloudflared: 'echo "started $* with $TUNNEL_TOKEN" >&2; exec sleep 60',
         },
     }));
     secondSession = await server.connect();
@@ -430,10 +430,11 @@ test("cloudflared reports its state, starts with a stored token, and stops with 
         { event: "cloudflared_message", args: ["Starting cloudflared"] },
         {
             event: "cloudflared_errorMessage",
-            args: ["started tunnel --no-autoupdate run --token contract-token\n"],
+            args: ["started tunnel --no-autoupdate run with [redacted]\n"],
         },
     ]);
     expect(token()).toBe('"contract-token"');
+    expect(server.output()).not.toContain("contract-token");
 
     expect(await client.request("cloudflared_stop", "wrong-password")).toMatchObject({ ok: false });
     mark = client.mark();

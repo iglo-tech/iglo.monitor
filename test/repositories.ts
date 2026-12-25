@@ -6,6 +6,7 @@ import { VapidKeys } from "@/server/notifications/vapid-keys";
 import { AuthLimits } from "@/server/services/auth-limits";
 import { Maintenances } from "@/server/services/maintenances";
 import type { MaintenanceServer } from "@/server/services/maintenances";
+import { SettingsSaves } from "@/server/services/settings-saves";
 import { SettingsStore } from "@/server/services/settings-store";
 import { Setup } from "@/server/services/setup";
 import { Sqlite } from "@/server/services/sqlite";
@@ -19,6 +20,7 @@ export const makeRepositories = (store: SQLiteStore, serverOf = () => noServer) 
         Layer.mergeAll(
             AuthLimits.layer,
             Maintenances.layerFromServer(serverOf),
+            SettingsSaves.layer,
             Setup.layer,
             VapidKeys.layer.pipe(Layer.provide(SettingsStore.layer))
         ).pipe(

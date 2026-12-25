@@ -13,7 +13,7 @@ import { AppConfig } from "@/server/services/app-config";
 import { SettingsStore } from "@/server/services/settings-store";
 import { defaultAppConfig } from "@/../test/app-config";
 
-type Loaders = ConstructorParameters<typeof NotificationProviderRegistry>[1];
+type Loaders = ConstructorParameters<typeof NotificationProviderRegistry>[2];
 
 interface ServerParts {
     readonly primaryBaseURL?: string | null;
@@ -37,6 +37,7 @@ export function testRegistry({
     loaders,
     timeout = DEFAULT_TIMEOUT,
 }: ServerParts = {}) {
+    const proxy = notificationProxy === undefined ? undefined : Redacted.make(notificationProxy);
     const runtime = ManagedRuntime.make(
         Notifications.layer.pipe(
             Layer.provide(OutgoingHttp.layer),
@@ -48,13 +49,13 @@ export function testRegistry({
             Layer.provide(
                 Layer.succeed(AppConfig, {
                     ...defaultAppConfig,
-                    notificationProxy: notificationProxy === undefined ? undefined : Redacted.make(notificationProxy),
+                    notificationProxy: proxy,
                 })
             ),
             Layer.provide(Layer.succeed(DeliveryTimeout, timeout))
         )
     );
-    return new NotificationProviderRegistry(runtime, loaders);
+    return new NotificationProviderRegistry(runtime, proxy, loaders);
 }
 
 /** Sends a message without a monitor. It fails with the original error of the provider. */

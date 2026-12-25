@@ -26,14 +26,14 @@ test.each([
     // Read as local times, these two lie on both sides of the change.
     ["autumn, with UTC times that look like it", "2026-10-25 02:30:00.000", "2026-10-25T03:30:02Z"],
 ])("a push after the clock change in %s stores the time that has passed", async (_season, last, now) => {
-    const { store, server, heartbeatData } = handlers;
+    const { store, server, heartbeats } = handlers;
     process.env.TZ = "Europe/Warsaw";
     await store.exec(
         "INSERT INTO monitor (id, name, user_id, type, push_token, interval) VALUES (1, 'push', 1, 'push', 'token', 7200)"
     );
     await store.exec("INSERT INTO heartbeat (monitor_id, status, time) VALUES (1, ?, ?)", [UP, last]);
     setSystemTime(new Date(now));
-    const response = await answerPush(new Request("http://localhost/api/push/token"), { server, heartbeatData });
+    const response = await answerPush(new Request("http://localhost/api/push/token"), { server, heartbeats });
     expect(await response.json()).toEqual({ ok: true });
     expect(await store.getCol("SELECT duration FROM heartbeat ORDER BY id")).toEqual([
         0,

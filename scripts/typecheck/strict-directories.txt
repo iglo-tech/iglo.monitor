@@ -40,6 +40,8 @@ src/server/socket-handlers/general-socket-handler.ts
 src/server/uptime.ts
 src/server/socket-handlers/tag-socket-handler.ts
 src/server/monitor-id.ts
+src/server/monitor-json.ts
+src/server/monitor-record.ts
 src/server/translatable-error.ts
 src/server/monitor-fields.ts
 src/server/auth.ts
@@ -55,3 +57,6 @@ src/server/socket-handlers/api-key-socket-handler.ts
 src/server/socket-handlers/docker-socket-handler.ts
 src/server/socket-handlers/proxy-socket-handler.ts
 src/server/socket-handlers/remote-browser-socket-handler.ts
+src/server/socket-handlers/cloudflared-socket-handler.ts
+src/server/socket-handlers/notification-socket-handler.ts
+src/server/socket-handlers/settings-socket-handler.ts

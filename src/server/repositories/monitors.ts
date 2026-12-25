@@ -4,11 +4,14 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { findUnknownColumn } from "@/db/schema/column-metadata";
+import { expectedMonitorColumns } from "@/db/schema/expected-schema";
 import { otherOwnerSql } from "@/server/account-ownership";
 import type { OwnedTable } from "@/server/account-ownership";
 import { findChange } from "@/server/monitor-edit";
 import type { MonitorFields } from "@/server/monitor-fields";
-import { lineage } from "@/server/monitor-tree";
+import type { SentID } from "@/server/monitor-id";
+import type { StoredMonitor, StoredValue } from "@/server/monitor-record";
+import { lineage, MONITOR_TREE_SQL, MonitorTree } from "@/server/monitor-tree";
 import { FoundRow, IdRow } from "@/server/repositories/stored-table";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
@@ -43,6 +46,37 @@ export interface EditedMonitor {
     readonly sentColumns: Array<string>;
 }
 
+/** A tag of a monitor, with its own value there. */
+export interface MonitorTagEntry {
+    readonly tag_id: StoredValue;
+    readonly monitor_id: StoredValue;
+    readonly value: StoredValue;
+    readonly name: StoredValue;
+    readonly color: StoredValue;
+}
+
+interface Relations {
+    /** The groups of all monitors, not only of those that were asked for. */
+    readonly tree: MonitorTree;
+    /** Without links of old databases to deleted notifications. */
+    readonly notifications: ReadonlyArray<{ readonly monitor_id: StoredValue; readonly notification_id: StoredValue }>;
+    readonly tags: ReadonlyArray<MonitorTagEntry>;
+    /** The maintenances of all monitors, because one of a group counts for the monitors below it. */
+    readonly maintenances: ReadonlyArray<{ readonly monitor_id: StoredValue; readonly maintenance_id: StoredValue }>;
+}
+
+/** SQLite returns the named columns with values of its own types, so only the ID has to be checked. */
+const rowOf = <Row extends object>() =>
+    Schema.declare((row: unknown): row is Row => typeof row === "object" && row !== null);
+const MonitorRow = Schema.declare(
+    (row: unknown): row is StoredMonitor =>
+        typeof row === "object" && row !== null && "id" in row && typeof row.id === "number"
+);
+const TreeRow = Schema.Record(Schema.String, Schema.Unknown);
+const COLUMNS = expectedMonitorColumns.map((column) => `"${column}"`).join(", ");
+
+type SentMonitorID = typeof SentID.Type;
+
 const TypeRow = Schema.Struct({ type: Schema.Unknown });
 const DockerHostRow = Schema.Struct({ docker_type: Schema.Unknown, docker_daemon: Schema.Unknown });
 
@@ -71,8 +105,22 @@ const columnsOf = (row: ModelRow) => {
 export class MonitorRepository extends Context.Service<
     MonitorRepository,
     {
+        /** The monitors of the account in the order of its list, or only those with these IDs. */
+        ofOwner(
+            userID: number | null,
+            monitorIDs: ReadonlyArray<number> | null
+        ): Effect.Effect<ReadonlyArray<StoredMonitor>, SqliteError>;
+        /** A missing monitor and one of another account are both `None`. */
+        find(monitorID: SentMonitorID, userID: number): Effect.Effect<Option.Option<StoredMonitor>, SqliteError>;
+        relations(monitorIDs: ReadonlyArray<number>): Effect.Effect<Relations, SqliteError>;
+        /** Everything below a monitor. Each child is followed by what is below it. */
+        descendantIDs(monitorID: number): Effect.Effect<ReadonlyArray<number>, SqliteError>;
+        /** The monitors right below a group, without those that are in a loop with it. */
+        childIDs(groupID: number): Effect.Effect<ReadonlyArray<number>, SqliteError>;
+        /** The monitors right below a group no longer belong to one. */
+        releaseChildren(groupID: number): Effect.Effect<void, SqliteError>;
         /** The type of a monitor of the account. A missing monitor and one of another account have none. */
-        findType(monitorID: number | string | null, userID: number): Effect.Effect<Option.Option<unknown>, SqliteError>;
+        findType(monitorID: SentMonitorID, userID: number): Effect.Effect<Option.Option<unknown>, SqliteError>;
         /** `add` and `edit` check this again, because something may be gone or changed since. A new monitor has no ID. */
         check(
             references: MonitorReferences,
@@ -206,8 +254,66 @@ export class MonitorRepository extends Context.Service<
                 );
             });
 
+            const tree = Effect.map(sqlite.getAll(TreeRow, MONITOR_TREE_SQL), (rows) => new MonitorTree(rows));
+
             return MonitorRepository.of({
-                findType: Effect.fn("MonitorRepository.findType")((monitorID: number | string | null, userID: number) =>
+                ofOwner: Effect.fn("MonitorRepository.ofOwner")((userID, monitorIDs) => {
+                    const condition = monitorIDs === null ? "" : "AND id IN (SELECT value FROM json_each(?))";
+                    return sqlite.getAll(
+                        MonitorRow,
+                        `SELECT ${COLUMNS} FROM monitor WHERE user_id = ? ${condition} ORDER BY weight DESC, name`,
+                        monitorIDs === null ? [userID] : [userID, JSON.stringify(monitorIDs)]
+                    );
+                }),
+                find: Effect.fn("MonitorRepository.find")((monitorID, userID) =>
+                    Effect.map(
+                        sqlite.getAll(MonitorRow, `SELECT ${COLUMNS} FROM monitor WHERE id = ? AND user_id = ?`, [
+                            monitorID,
+                            userID,
+                        ]),
+                        ([monitor]) => Option.fromUndefinedOr(monitor)
+                    )
+                ),
+                relations: Effect.fn("MonitorRepository.relations")(function* (monitorIDs) {
+                    const ids = JSON.stringify(monitorIDs);
+                    return {
+                        tree: yield* tree,
+                        notifications: yield* sqlite.getAll(
+                            rowOf<Relations["notifications"][number]>(),
+                            `SELECT link.monitor_id, link.notification_id
+                             FROM monitor_notification link JOIN notification ON notification.id = link.notification_id
+                             WHERE link.monitor_id IN (SELECT value FROM json_each(?))`,
+                            [ids]
+                        ),
+                        tags: yield* sqlite.getAll(
+                            rowOf<MonitorTagEntry>(),
+                            `SELECT link.tag_id, link.monitor_id, link.value, tag.name, tag.color
+                             FROM monitor_tag link JOIN tag ON tag.id = link.tag_id
+                             WHERE link.monitor_id IN (SELECT value FROM json_each(?)) ORDER BY link.id`,
+                            [ids]
+                        ),
+                        maintenances: yield* sqlite.getAll(
+                            rowOf<Relations["maintenances"][number]>(),
+                            "SELECT monitor_id, maintenance_id FROM monitor_maintenance"
+                        ),
+                    };
+                }),
+                descendantIDs: Effect.fn("MonitorRepository.descendantIDs")((monitorID) =>
+                    Effect.map(tree, (monitors) => monitors.descendantIDs(monitorID))
+                ),
+                childIDs: Effect.fn("MonitorRepository.childIDs")((groupID) =>
+                    Effect.map(
+                        sqlite.getAll(IdRow, `SELECT id FROM monitor WHERE parent = ? AND id NOT IN ${lineage("?")}`, [
+                            groupID,
+                            groupID,
+                        ]),
+                        (monitors) => monitors.map(({ id }) => id)
+                    )
+                ),
+                releaseChildren: Effect.fn("MonitorRepository.releaseChildren")((groupID) =>
+                    sqlite.exec("UPDATE monitor SET parent = NULL WHERE parent = ?", [groupID])
+                ),
+                findType: Effect.fn("MonitorRepository.findType")((monitorID, userID) =>
                     Effect.map(
                         sqlite.getAll(TypeRow, "SELECT type FROM monitor WHERE id = ? AND user_id = ?", [
                             monitorID,

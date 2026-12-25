@@ -605,6 +605,8 @@ describe("the log", () => {
     const lines = () => info.mock.calls.map(([, text]) => text);
 
     beforeEach(() => {
+        // The window is closed from 00:00 to 01:00 in Tokyo, the timezone of this server.
+        setSystemTime(new Date("2027-01-19T03:00:00Z"));
         info = spyOn(log, "info");
         debug = spyOn(log, "debug");
         error = spyOn(log, "error");
@@ -980,6 +982,7 @@ describe("while the opening of a window waits", () => {
     };
     const opened = "2027-01-19 23:00:00";
     let release: () => void;
+    let saved: Promise<void>;
     let job: Promise<unknown> | undefined;
 
     /** The job opens the window of 23:00 late, at 00:30, and then waits for the clients or for the database. */
@@ -989,30 +992,32 @@ describe("while the opening of a window waits", () => {
         setSystemTime(new Date("2027-01-20T00:30:00Z"));
         const wait = Promise.withResolvers<void>();
         release = wait.resolve;
+        const save = Promise.withResolvers<void>();
+        saved = save.promise;
         if (waitsFor === "clients") {
             server.sendMaintenanceListByUserID = () => wait.promise.then(announce);
-        } else {
-            const repository = await repositories.runPromise(MaintenanceRepository);
-            spyOn(repository, "saveOpening").mockImplementationOnce((...args) =>
-                Effect.andThen(
-                    Effect.promise(() => wait.promise),
-                    repository.saveOpening(...args)
-                )
-            );
         }
+        const repository = await repositories.runPromise(MaintenanceRepository);
+        spyOn(repository, "saveOpening").mockImplementationOnce((...args) =>
+            Effect.promise(async () => (waitsFor === "database" ? wait.promise : undefined)).pipe(
+                Effect.andThen(repository.saveOpening(...args)),
+                Effect.tap(() => Effect.sync(save.resolve))
+            )
+        );
         job = maintenances()[0].modelMeta.job?.trigger();
+        expect(job).toBeDefined();
         expect(maintenances()[0].last_start_date).toBe(opened);
     }
 
     async function finish() {
         release();
-        await answer(Promise.resolve(job));
+        expect(await answer(Promise.resolve(job).then(() => "finished"))).toBe("finished");
         return stored();
     }
 
     test("for the clients, its start is stored already", async () => {
         await openLate("clients");
-        await Bun.sleep(50);
+        expect(await answer(saved.then(() => "saved"))).toBe("saved");
         expect(await stored()).toMatchObject([{ last_start_date: opened }]);
         await finish();
     });

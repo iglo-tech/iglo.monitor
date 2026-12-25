@@ -422,7 +422,11 @@ test("tags can be created, changed, put on a monitor and removed", async () => {
     expect(listed()).toEqual([]);
 
     await client.request("addMonitorTag", tagID, id, "last");
+    const recoloured = { ...changed, color: "#333333" };
+    expect(await client.request("editTag", recoloured)).toEqual({ ...saved, tag: recoloured });
+    expect(listed()).toEqual([{ ...tag, color: "#333333", value: "last" }]);
     expect(await client.request("deleteTag", tagID)).toEqual(deleted);
+    expect(listed()).toEqual([]);
     expect(await client.request("addMonitorTag", tagID, id, "late")).toEqual({
         ok: false,
         msg: "tagNotFound",

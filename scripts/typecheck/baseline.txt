@@ -182,7 +182,6 @@ src/server/server-urls.ts	0	nocheck
 src/server/server.ts	0	nocheck
 src/server/shared-helpers.ts	0	nocheck
 src/server/socket-auth.ts	1
-src/server/socket-handlers/cloudflared-socket-handler.ts	0	nocheck
 src/server/time-object.ts	0	nocheck
 src/server/tls-cert.ts	0	nocheck
 src/serviceWorker.ts	0	nocheck
@@ -195,13 +194,11 @@ src/util/native-websocket-client.ts	0	nocheck
 src/util/version-compare.ts	0	nocheck
 test/backend-test/cert-hostname-match.test.ts	0	nocheck
 test/backend-test/check-translations.test.ts	1
-test/backend-test/compiled-loader-smoke.ts	2
 test/backend-test/composition-root.test.ts	0	nocheck
 test/backend-test/db-lifecycle-injection.test.ts	0	nocheck
 test/backend-test/domain.test.ts	0	nocheck
 test/backend-test/gamedig-map.test.ts	0	nocheck
 test/backend-test/globalping.test.ts	0	nocheck
-test/backend-test/heartbeat-data-plane.test.ts	0	nocheck
 test/backend-test/http-client.test.ts	0	nocheck
 test/backend-test/maintenance.test.ts	0	nocheck
 test/backend-test/monitor-conditions/evaluator.test.ts	0	nocheck

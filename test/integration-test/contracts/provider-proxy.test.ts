@@ -72,3 +72,50 @@ describe.each([
         expect(server.outbound.requests).toEqual([]);
     });
 });
+
+const countErrors = (server: ContractServer) => server.output().split("its text is hidden").length - 1;
+
+describe("a proxy with a login", () => {
+    const user = "proxyUser7";
+    const password = "proxyPassword8";
+    let server: ContractServer;
+    let client: Client;
+
+    beforeAll(async () => {
+        const address = notificationProxy.proxyUrl.replace("http://", `http://${user}:${password}@`);
+        ({ server, client } = await ContractServer.startWithAdmin({ env: { NOTIFICATION_PROXY: address } }));
+    });
+
+    afterAll(() => server?.dispose());
+
+    test.each([
+        ["the user name", user, false],
+        ["the password", password, false],
+        ["the header", Buffer.from(`${user}:${password}`).toString("base64"), false],
+        ["something else", "no route", true],
+    ])("answers with %s", async (_name, text, isShown) => {
+        notificationProxy.requests.length = 0;
+        notificationProxy.respond = () => new Response(`denied: ${text}`, { status: 502 });
+        const message = {
+            name: "Contract",
+            type: "webhook",
+            webhookURL: "http://service.test/",
+            webhookContentType: "json",
+        };
+        const { ok, msg } = Object(await client.request("testNotification", message));
+        expect(notificationProxy.requests).toHaveLength(1);
+        expect(ok).toBe(false);
+        expect(msg).toContain("HTTP 502");
+        expect(String(msg).includes(text)).toBe(isShown);
+    });
+
+    test("is not in the output of the server", async () => {
+        const deadline = performance.now() + 5000;
+        while (countErrors(server) < 4 && performance.now() < deadline) {
+            await Bun.sleep(20);
+        }
+        expect(countErrors(server)).toBe(4);
+        const login = Buffer.from(`${user}:${password}`).toString("base64");
+        expect([user, password, login].filter((part) => server.output().includes(part))).toEqual([]);
+    });
+});
