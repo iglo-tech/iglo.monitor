@@ -1,7 +1,10 @@
+import * as Effect from "effect/Effect";
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { accounts, createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
 import passwordHash from "@/server/password-hash";
+import { SessionRepository } from "@/server/repositories/sessions";
+import { toSqliteError } from "@/server/services/sqlite";
 
 const { admin, other } = accounts;
 const refused = { ok: false, msg: "authIncorrectCreds", msgi18n: true };
@@ -145,4 +148,39 @@ test("a flood of logins blocks no session, and the login works again seconds aft
     }
     expect(answer).toMatchObject({ ok: true });
     expect(performance.now() - stopped).toBeLessThan(6000);
+});
+
+const failures: Array<[string, () => Promise<{ mockRestore(): void }>]> = [
+    [
+        "reading the session",
+        async () => {
+            const sessions = await handlers.repositories.runPromise(SessionRepository);
+            return spyOn(sessions, "has").mockReturnValue(Effect.fail(toSqliteError(new Error("database is locked"))));
+        },
+    ],
+    [
+        "sending the monitors",
+        async () => spyOn(handlers.server, "sendMonitorList").mockRejectedValue(new Error("database is locked")),
+    ],
+    [
+        "reading the address",
+        async () => spyOn(handlers.server, "getClientIP").mockRejectedValue(new Error("database is locked")),
+    ],
+];
+
+test.each(failures)("a failure while %s does not refuse the token, but closes the connection", async (_name, fail) => {
+    const { token } = await client.request("login", admin);
+    const failing = await handlers.connect();
+    const failure = await fail();
+    try {
+        expect(await failing.request("loginByToken", token)).not.toHaveProperty("msg");
+        expect(failing.socket.connected).toBe(false);
+    } finally {
+        failure.mockRestore();
+    }
+    // The browser connects again with the same token.
+    const next = await handlers.connect();
+    expect(await next.request("loginByToken", token)).toEqual({ ok: true });
+    expect(await next.request("loginByToken", `${token}x`)).toMatchObject({ ok: false, msg: "authInvalidToken" });
+    expect(next.socket.connected).toBe(true);
 });

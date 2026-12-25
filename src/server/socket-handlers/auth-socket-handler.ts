@@ -19,6 +19,7 @@ import {
 import type { RepositoryRuntime } from "@/server/app-runtime";
 import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import { describeFailure } from "@/server/listener-failure";
 import { log } from "@/server/logger";
 import Monitor from "@/server/model/monitor";
 import type { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
@@ -26,7 +27,6 @@ import { AccountRepository } from "@/server/repositories/accounts";
 import type { Account } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { AuthLimits } from "@/server/services/auth-limits";
-import { errorMessage } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
 import { Setup } from "@/server/services/setup";
 import type { Settings } from "@/server/settings";
@@ -230,6 +230,13 @@ export function authSocketHandler(
         return { ok: true };
     });
 
+    /** The browser forgets a token that is refused. If the connection closes instead, it tries the token again. */
+    const closeAfterFailure = (cause: Cause.Cause<unknown>) =>
+        Effect.logError(`A login by token failed: ${describeFailure(Cause.squash(cause))}`).pipe(
+            Effect.andThen(Effect.sync(() => socket.disconnect())),
+            Effect.as({ ok: false })
+        );
+
     onOpenRequest(
         runtime,
         socket,
@@ -239,14 +246,15 @@ export function authSocketHandler(
                 const address = yield* clientAddress;
                 yield* Effect.logInfo(`Login by token. IP=${address}`);
                 return yield* loginByToken(token, address).pipe(
-                    Effect.catchCause((cause) =>
+                    Effect.catchTag("TokenRefused", ({ message }) =>
                         Effect.logError(`Invalid token. IP=${address}`).pipe(
-                            Effect.andThen(Effect.logError(errorMessage(Cause.squash(cause)), `IP=${address}`)),
+                            Effect.andThen(Effect.logError(message, `IP=${address}`)),
                             Effect.as(invalidToken)
                         )
                     )
                 );
             },
+            Effect.catchCause(closeAfterFailure),
             Effect.annotateLogs(logModule("auth"))
         )
     );
