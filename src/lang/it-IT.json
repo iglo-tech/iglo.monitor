@@ -823,7 +823,7 @@
     "remoteBrowserToggle": "Per impostazione predefinita, Chromium viene eseguito all'interno del contenitore iglo.monitor. È possibile utilizzare un browser remoto attivando questa opzione.",
     "tagNotFound": "Etichetta non trovata.",
     "successDeleted": "Eliminato con successo.",
-    "deleteRemoteBrowserMessage": "Sei sicuro di eliminare questo Browser Remoto per tutti i monitoraggi?",
+    "deleteRemoteBrowserMessage": "Sei sicuro di eliminare questo Browser Remoto?",
     "wayToGetSevenIOApiKey": "Visita il Cruscotto in app.seven.io > sviluppatore > chiave API > pulsante verde Aggiungi",
     "conditionAdd": "Aggiungi condizione",
     "smseagleGroup": "Nome(i) del gruppo della rubrica",
