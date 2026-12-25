@@ -183,6 +183,8 @@ function makeRelay({ whenOpen = Promise.resolve(), asksForLogin = true } = {}) {
     const server = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,
+        // Or the relay itself ends a connection that waits, after 10 seconds.
+        idleTimeout: 0,
         async fetch(request, bun) {
             connections++;
             request.signal.addEventListener("abort", () => givenUp.resolve());
