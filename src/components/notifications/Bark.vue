@@ -1,18 +1,18 @@
 <template>
     <div class="mb-3">
-        <label for="Bark API Version" class="form-label">{{ $t("Bark API Version") }}</label>
-        <select id="Bark API Version" v-model="$parent.notification.apiVersion" class="form-select" required>
+        <label for="bark-api-version" class="form-label">{{ $t("Bark API Version") }}</label>
+        <select id="bark-api-version" v-model="$parent.notification.apiVersion" class="form-select" required>
             <option value="v1">v1</option>
             <option value="v2">v2</option>
         </select>
     </div>
     <div class="mb-3">
-        <label for="Bark Endpoint" class="form-label">
+        <label for="bark-endpoint" class="form-label">
             {{ $t("Bark Endpoint") }}
             <span style="color: red"><sup>*</sup></span>
         </label>
         <input
-            id="Bark Endpoint"
+            id="bark-endpoint"
             v-model="$parent.notification.barkEndpoint"
             type="text"
             class="form-control"
@@ -23,12 +23,12 @@
         </i18n-t>
     </div>
     <div class="mb-3">
-        <label for="Bark Group" class="form-label">{{ $t("Bark Group") }}</label>
-        <input id="Bark Group" v-model="$parent.notification.barkGroup" type="text" class="form-control" required />
+        <label for="bark-group" class="form-label">{{ $t("Bark Group") }}</label>
+        <input id="bark-group" v-model="$parent.notification.barkGroup" type="text" class="form-control" required />
     </div>
     <div class="mb-3">
-        <label for="Bark Sound" class="form-label">{{ $t("Bark Sound") }}</label>
-        <select id="Bark Sound" v-model="$parent.notification.barkSound" class="form-select" required>
+        <label for="bark-sound" class="form-label">{{ $t("Bark Sound") }}</label>
+        <select id="bark-sound" v-model="$parent.notification.barkSound" class="form-select" required>
             <option value="alarm">alarm</option>
             <option value="anticipate">anticipate</option>
             <option value="bell">bell</option>

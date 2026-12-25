@@ -1,8 +1,8 @@
 <template>
     <div class="mb-3">
-        <label for="host-onesender" class="form-label">{{ $t("Host Onesender") }}</label>
+        <label for="onesender-host" class="form-label">{{ $t("Host Onesender") }}</label>
         <input
-            id="host-onesender"
+            id="onesender-host"
             v-model="$parent.notification.onesenderURL"
             type="url"
             placeholder="https://xxxxxxxxxxx.com/api/v1/messages"
@@ -13,9 +13,9 @@
     </div>
 
     <div class="mb-3">
-        <label for="receiver-onesender" class="form-label">{{ $t("Token Onesender") }}</label>
+        <label for="onesender-token" class="form-label">{{ $t("Token Onesender") }}</label>
         <HiddenInput
-            id="receiver-onesender"
+            id="onesender-token"
             v-model="$parent.notification.onesenderToken"
             :required="true"
             autocomplete="false"
@@ -26,9 +26,9 @@
     </div>
 
     <div class="mb-3">
-        <label for="webhook-request-body" class="form-label">{{ $t("Recipient Type") }}</label>
+        <label for="onesender-recipient-type" class="form-label">{{ $t("Recipient Type") }}</label>
         <select
-            id="webhook-request-body"
+            id="onesender-recipient-type"
             v-model="$parent.notification.onesenderTypeReceiver"
             class="form-select"
             required
@@ -43,7 +43,7 @@
     <div v-else class="form-text">{{ $t("groupOnesenderDesc") }}</div>
     <div class="mb-3">
         <input
-            id="type-receiver-onesender"
+            id="onesender-recipient"
             v-model="$parent.notification.onesenderReceiver"
             type="text"
             placeholder="628123456789 or 628123456789-34534"
@@ -53,7 +53,7 @@
     </div>
     <div class="mb-3">
         <input
-            id="receiver-result-onesender"
+            id="onesender-recipient-result"
             :aria-label="$t('Result')"
             v-model="computedReceiverResult"
             type="text"

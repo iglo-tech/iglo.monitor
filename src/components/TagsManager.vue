@@ -43,6 +43,7 @@
                         </div>
 
                         <vue-multiselect
+                            id="new-tag-select"
                             v-model="newDraftTag.select"
                             class="mb-2"
                             :options="tagOptions"
@@ -91,6 +92,7 @@
                             </div>
                             <div class="w-50 ps-2">
                                 <vue-multiselect
+                                    id="new-tag-color"
                                     v-model="newDraftTag.color"
                                     :options="colorOptions"
                                     :multiple="false"

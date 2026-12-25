@@ -29,7 +29,8 @@ test("a click on a label of the general settings goes to its own field", async (
     const labels = page.locator("form div:not(:has(> :disabled)) > label[for]").filter({ visible: true });
     await expect(labels.filter({ hasText: "Chrome/Chromium Executable" })).toBeVisible();
     const count = await labels.count();
-    expect(count).toBeGreaterThanOrEqual(6);
+    const isTimezoneLocked = await page.locator("#serverTimezone").isDisabled();
+    expect(count).toBeGreaterThanOrEqual(isTimezoneLocked ? 5 : 6);
     for (let index = 0; index < count; index++) {
         const label = labels.nth(index);
         await label.click();
@@ -59,10 +60,12 @@ test("each label of the settings pages has its own field, and no ID is used twic
 
 /**
  * Labels without a field of their own, fields and groups without a name, and IDs used twice.
- * @param isDialog Also looks at each choice of the form and at each switch turned on
+ * @param isDialog Also looks at each option of each select and at each switch, on and off. A field that only some
+ * options show is looked at while one of them is chosen.
  */
 function findProblems(content: Locator, isDialog: boolean) {
     return content.evaluate(async (root, isExplored) => {
+        type Choice = HTMLInputElement | HTMLSelectElement;
         const problems = new Set<string>();
         const check = async (state: string) => {
             await new Promise((resolve) => {
@@ -73,6 +76,8 @@ function findProblems(content: Locator, isDialog: boolean) {
                 const text = label.textContent.trim();
                 if (!label.control) {
                     problems.add(`${state}: the label "${text}" has no field`);
+                } else if (!root.contains(label.control)) {
+                    problems.add(`${state}: the label "${text}" belongs to a field of the page underneath`);
                 } else if (controls.has(label.control)) {
                     problems.add(`${state}: the field of the label "${text}" has another label`);
                 } else {
@@ -94,25 +99,62 @@ function findProblems(content: Locator, isDialog: boolean) {
                 problems.add(`${state}: the ID "${id}" is used twice`);
             }
         };
-        const switchOn = async () => {
-            for (const box of root.querySelectorAll<HTMLInputElement>("input[type=checkbox]:not(:checked)")) {
-                box.click();
-                await check(box.id);
-            }
-        };
         await check("as opened");
         if (!isExplored) {
             return Array.from(problems);
         }
-        await switchOn();
-        const selects = Array.from(root.querySelectorAll("select")).filter(({ id }) => id !== "notification-type");
-        for (const select of selects) {
-            for (const option of Array.from(select.options)) {
-                select.value = option.value;
-                select.dispatchEvent(new Event("change", { bubbles: true }));
-                await check(`${select.id} = ${option.value}`);
-                await switchOn();
+
+        const findChoices = () => {
+            const choices = root.querySelectorAll<Choice>(
+                "select:not(#notification-type, :disabled), [type=checkbox]:not(:disabled)"
+            );
+            for (const { id, type } of choices) {
+                if (!id) {
+                    problems.add(`a field of the type ${type} has no ID, so its options were not looked at`);
+                }
             }
+            return Array.from(choices, ({ id }) => id).filter(Boolean);
+        };
+        const choose = async (id: string, option: number, parents: string) => {
+            const choice = root.querySelector<Choice>(`#${CSS.escape(id)}`);
+            const state = `${parents}${id} = ${option}`;
+            if (!choice) {
+                problems.add(`${state}: the field is gone before it was looked at`);
+                return;
+            }
+            if ("options" in choice) {
+                choice.selectedIndex = option;
+                choice.dispatchEvent(new Event("change", { bubbles: true }));
+            } else if (choice.checked !== (option === 1)) {
+                choice.click();
+            }
+            await check(state);
+        };
+        const explored = new Set<string>();
+        const explore = async (id: string, parents: string) => {
+            explored.add(id);
+            const choice = root.querySelector<Choice>(`#${CSS.escape(id)}`);
+            const count = choice && "options" in choice ? choice.options.length : 2;
+            const shown: Array<Array<string>> = [];
+            for (let option = 0; option < count; option++) {
+                await choose(id, option, parents);
+                shown.push(findChoices());
+            }
+            // Fields that depend on this choice are looked at while an option that shows them is chosen.
+            for (const [option, choices] of shown.entries()) {
+                const children = choices.filter(
+                    (child) => !explored.has(child) && shown.some((others) => !others.includes(child))
+                );
+                for (const child of children) {
+                    await choose(id, option, parents);
+                    await explore(child, `${parents}${id} = ${option}, `);
+                }
+            }
+        };
+        let next = findChoices().find((id) => !explored.has(id));
+        while (next !== undefined) {
+            await explore(next, "");
+            next = findChoices().find((id) => !explored.has(id));
         }
         return Array.from(problems);
     }, isDialog);
@@ -135,9 +177,14 @@ for (const [name, button] of [
     });
 }
 
-test("each label of the notification dialog has its own field, for every type", async ({ page }) => {
+test("each label of the notification dialog has its own field over the monitor form, for every type", async ({
+    page,
+}) => {
     test.setTimeout(240_000);
-    await page.goto("./settings/notifications");
+    // The monitor form stays in the page underneath, and that of an SMTP monitor has a hostname and a port too.
+    await page.goto("./add");
+    await page.getByTestId("monitor-type-select").selectOption("smtp");
+    await expect(page.locator("#hostname")).toBeVisible();
     await page.getByRole("button", { name: "Set Up Notification" }).click();
     const dialog = page.locator(".modal.show");
     const type = dialog.locator("#notification-type");
