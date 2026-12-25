@@ -22,7 +22,7 @@ const history = () => store.getAll("SELECT type, monitor_id, days FROM notificat
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-domains-"));
-    store = new SQLiteStore({ modelMapping: {} });
+    store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),

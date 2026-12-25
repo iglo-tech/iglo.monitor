@@ -13,7 +13,6 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { log } from "@/server/logger";
 import { Sqlite, SqliteError } from "@/server/services/sqlite";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 // A deadlock must show up as a failure of its test, not as a gate that never ends.
@@ -41,7 +40,6 @@ beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-sqlite-transaction-"));
     faults = {};
     store = new SQLiteStore({
-        modelMapping: SQLITE_MODEL_MAPPING,
         databaseFactory(sqlitePath, options) {
             const db = new Database(sqlitePath, options);
             return {
@@ -292,7 +290,7 @@ describe("commit and rollback", () => {
         const exit = await run(transaction(Effect.andThen(add(1), Effect.repeat(fill, { times: 100 }))));
         expect(failureOf(exit)).toBe("database or disk is full");
         expect(await stored()).toEqual([]);
-        expect(await store.count("filled")).toBe(0);
+        expect(await store.getCell("SELECT COUNT(*) FROM filled")).toBe(0);
         expect(await run(transaction(add(2)))).toEqual(Exit.void);
     });
 
@@ -311,7 +309,6 @@ describe("waiting", () => {
 
     test.each<[string, () => Effect.Effect<unknown, unknown, Sqlite | Notes>]>([
         ["a call to the store that bypasses the transaction", () => Effect.promise(() => store.exec("SELECT 1"))],
-        ["a Promise transaction", () => Effect.promise(() => store.begin())],
         ["a service in a fiber of its own runtime", () => Effect.promise(() => run(add(9)))],
         ["a timer", () => Effect.sleep("10 millis")],
         ["something that never happens", () => Effect.never],
@@ -346,7 +343,7 @@ describe("waiting", () => {
     });
 
     test("another database is refused before it stores anything", async () => {
-        const other = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+        const other = new SQLiteStore();
         await other.connect({
             sqlitePath: path.join(directory, "other.db"),
             templatePath: path.join(process.cwd(), "out/kuma.db"),
@@ -478,49 +475,7 @@ describe("handles", () => {
     });
 });
 
-describe("queue and interruption", () => {
-    test("waits for a Promise transaction, and later work waits for it", async () => {
-        const before = await store.begin();
-        await before.exec("INSERT INTO note VALUES (1)");
-        const effect = run(
-            transaction(
-                Effect.andThen(
-                    Sqlite.use((sqlite) => sqlite.getAll(Row, "SELECT id FROM note")),
-                    (rows) => Effect.as(add(2), rows)
-                )
-            )
-        );
-        const after = store.getCol("SELECT id FROM note ORDER BY id");
-        await Bun.sleep(20);
-        await before.commit();
-        expect(await effect).toEqual(Exit.succeed([{ id: 1 }]));
-        expect(await after).toEqual([1, 2]);
-    });
-
-    test("interrupted while it waits, it never starts", async () => {
-        const before = await store.begin();
-        let started = false;
-        const exit = await run(
-            Effect.gen(function* () {
-                const fiber = yield* Effect.forkChild(
-                    transaction(
-                        Effect.andThen(
-                            Effect.sync(() => (started = true)),
-                            add(1)
-                        )
-                    )
-                );
-                yield* Effect.sleep("20 millis");
-                yield* Fiber.interrupt(fiber);
-                return yield* Fiber.await(fiber);
-            })
-        );
-        await before.commit();
-        expect(exit).toMatchObject({ _tag: "Success", value: { _tag: "Failure" } });
-        expect(await stored()).toEqual([]);
-        expect(started).toBe(false);
-    });
-
+describe("interruption", () => {
     test("interrupted after it started, it still commits all of its writes", async () => {
         const exit = await run(
             Effect.gen(function* () {

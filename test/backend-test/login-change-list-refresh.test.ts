@@ -53,9 +53,9 @@ const writes = {
                 await exec.call(store, sql, params);
                 await actAfter(sql);
             }),
-            spyOn(store, "transact").mockImplementation(async (body, signal) => {
+            spyOn(store, "transact").mockImplementation(async (body, mode) => {
                 const statements: Array<string> = [];
-                const outcome = await transact((transaction) => body(recording(transaction, statements)), signal);
+                const outcome = await transact((transaction) => body(recording(transaction, statements)), mode);
                 for (const sql of statements) {
                     await actAfter(sql);
                 }

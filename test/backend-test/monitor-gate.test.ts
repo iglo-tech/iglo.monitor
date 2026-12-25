@@ -22,7 +22,6 @@ import { makeRunner } from "@/../test/monitor-checks";
 import { makeSettings } from "@/../test/settings";
 import { Heartbeats } from "@/server/services/heartbeats";
 import { toSqliteError } from "@/server/services/sqlite";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 import { makeMaintenanceGate } from "../maintenance-gate";
@@ -47,7 +46,7 @@ let waiting: Array<() => void>;
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-gate-"));
-    store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),

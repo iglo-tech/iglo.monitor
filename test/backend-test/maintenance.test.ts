@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { SQL_DATETIME_FORMAT } from "@/constants";
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { afterEach, beforeEach, describe, expect, test, setSystemTime } from "bun:test";
 import { Cron } from "croner";
@@ -14,7 +15,6 @@ import { readMaintenanceInput } from "@/server/maintenance/input";
 import { Maintenance } from "@/server/maintenance/maintenance";
 import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { Maintenances } from "@/server/services/maintenances";
 import { detachedHost } from "@/../test/maintenances";
@@ -41,7 +41,7 @@ describe("maintenance validation and timer lifecycle", () => {
     let originals;
 
     beforeEach(() => {
-        runtimeStore = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+        runtimeStore = new SQLiteStore();
         runtimeSettings = makeSettings(runtimeStore);
         repositories = makeRepositories(runtimeStore, () => runtimeServer);
         runtimeServer = new IgloMonitorServer(
@@ -169,8 +169,8 @@ describe("maintenance validation and timer lifecycle", () => {
                 description: "",
                 active: true,
                 strategy: "single",
-                start_date: runtimeStore.isoDateTime(dayjs.utc().subtract(1, "hour")),
-                end_date: runtimeStore.isoDateTime(dayjs.utc().add(1, "hour")),
+                start_date: dayjs.utc().subtract(1, "hour").format(SQL_DATETIME_FORMAT),
+                end_date: dayjs.utc().add(1, "hour").format(SQL_DATETIME_FORMAT),
                 timezone: "SAME_AS_SERVER",
             });
             maintenance.id = await addRow(repositories, maintenance);
@@ -586,8 +586,8 @@ describe("maintenance validation and timer lifecycle", () => {
 
     test("uses the supplied store and keeps maintenance ownership isolated", async () => {
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-maintenance-stores-"));
-        const first = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-        const second = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+        const first = new SQLiteStore();
+        const second = new SQLiteStore();
         const [firstRepositories, secondRepositories] = [first, second].map((store) => makeRepositories(store));
         const socket = (userID, handlers) => ({
             userID,
@@ -639,8 +639,8 @@ describe("maintenance validation and timer lifecycle", () => {
             const denied = [];
             await foreignHandlers.get("deleteMaintenance")(1, (result) => denied.push(result));
             expect(denied).toEqual([{ ok: false, msg: "Maintenance not found" }]);
-            expect(await first.count("maintenance")).toBe(1);
-            expect(await second.count("maintenance")).toBe(1);
+            expect(await first.getCell("SELECT COUNT(*) FROM maintenance")).toBe(1);
+            expect(await second.getCell("SELECT COUNT(*) FROM maintenance")).toBe(1);
         } finally {
             await Promise.all([firstRepositories.dispose(), secondRepositories.dispose()]);
             await Promise.all([first.close(), second.close()]);

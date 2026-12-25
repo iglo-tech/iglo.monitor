@@ -14,7 +14,6 @@ import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 const cleanups: Array<() => void | Promise<void>> = [];
@@ -43,7 +42,7 @@ async function save(
 ) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-settings-socket-"));
     cleanups.push(() => fs.rmSync(directory, { recursive: true, force: true }));
-    const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    const store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),
@@ -112,10 +111,10 @@ const turnAuthenticationOn = (prepare: Parameters<typeof save>[1]) =>
 
 /** Stores another value right before the save that a test makes. */
 function changeBeforeSave(store: SQLiteStore, disableAuth: boolean) {
-    const change = spyOn(store, "transact").mockImplementationOnce(async (body, signal) => {
+    const change = spyOn(store, "transact").mockImplementationOnce(async (body, mode) => {
         change.mockRestore();
         await store.exec("UPDATE setting SET value = ? WHERE key = 'disableAuth'", [String(disableAuth)]);
-        return store.transact(body, signal);
+        return store.transact(body, mode);
     });
     cleanups.push(() => change.mockRestore());
 }

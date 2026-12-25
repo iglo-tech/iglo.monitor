@@ -8,7 +8,6 @@ import path from "node:path";
 import { makeSettings } from "@/../test/settings";
 import { SettingsStore } from "@/server/services/settings-store";
 import { Sqlite } from "@/server/services/sqlite";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 const MINUTE = 60_000;
@@ -19,7 +18,7 @@ let settings: ReturnType<typeof makeSettings>;
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-settings-"));
-    store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),
@@ -206,13 +205,13 @@ test("a save tells its caller in one step with the commit", async () => {
     using other = new Database(path.join(directory, "kuma.db"));
     const steps: Array<unknown> = [];
     const reads: Array<Promise<unknown>> = [];
-    const commit = spyOn(store, "transact").mockImplementation((body, signal) => {
+    const commit = spyOn(store, "transact").mockImplementation((body, mode) => {
         commit.mockRestore();
         return store.transact((transaction) => {
             const outcome = body(transaction);
             queueMicrotask(() => steps.push("the first code after the commit"));
             return outcome;
-        }, signal);
+        }, mode);
     });
     await settings.setSettings(
         "general",

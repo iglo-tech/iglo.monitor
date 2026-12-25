@@ -110,6 +110,35 @@ test("the domain of a monitor is not looked up during its maintenance", async ()
     expect(observeDomain).toHaveBeenCalledTimes(1);
 });
 
+test("the domain of a monitor that is stopped during its check is not looked up", async () => {
+    monitor.domain_expiry_notification = true;
+    let isStopped = false;
+    const check = async () => {
+        isStopped = true;
+    };
+    using _ = spyOn(handlers.server, "getMonitorType").mockResolvedValue({ allowCustomStatus: true, check });
+    const observeDomain = mock(() => Effect.succeed({ sent: Effect.void }));
+    await checksOf(monitor, { ...handlers, observeDomain, isStopped: () => isStopped })();
+    expect(isStopped).toBe(true);
+    expect(observeDomain).not.toHaveBeenCalled();
+});
+
+test("the domain of a gRPC monitor is that of its own address", async () => {
+    Object.assign(monitor, { type: "grpc-keyword", grpc_url: "grpc.example.com:50051", url: "https://other.test" });
+    monitor.domain_expiry_notification = true;
+    using _ = spyOn(handlers.server, "getMonitorType").mockResolvedValue({
+        allowCustomStatus: true,
+        check: async () => {},
+    });
+    const observed: Array<unknown> = [];
+    const observeDomain = (watched: unknown) => {
+        observed.push(watched);
+        return Effect.succeed({ sent: Effect.void });
+    };
+    await checksOf(monitor, { ...handlers, observeDomain })();
+    expect(observed).toMatchObject([{ id: child, type: "grpc-keyword", grpcUrl: "grpc.example.com:50051" }]);
+});
+
 test("a pause during the domain lookup sends no expiry notice", async () => {
     monitor.domain_expiry_notification = true;
     const notices: Array<string> = [];

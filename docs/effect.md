@@ -229,22 +229,16 @@ Socket handlers that are not rewritten yet get the runtime and call `runtime.run
 that rejects has the message that the client gets. The checks of the monitors cannot reach the services before #113 and
 read these tables with SQL of their own, also with named columns.
 
-### Code that is not rewritten
-
-Modules that still use `store.begin()` keep their own rules: every call that does not go through that transaction object
-waits until it ends, so code between `begin()` and `commit()` must not call an Effect service, nor anything else that uses
-the store. Convert the whole transaction at once.
-
 ### Why not `effect/sql`
 
 We keep our own small service, for these reasons (`effect` 4.2.1):
 
-- The modules that are not rewritten yet use the Promise store, and both must share one connection and one queue. The
-  official client, `@effect/sql-sqlite-bun`, opens its own database behind its own semaphore and accepts neither.
+- The modules that are not rewritten yet use the Promise store, and both must share one connection. The official client,
+  `@effect/sql-sqlite-bun`, opens its own database behind its own semaphore and accepts no other.
 - Its transactions allow waiting. With one connection, a call that does not go through the fiber's transaction then waits
   for itself.
 
-Reconsider it when the Promise store is gone (#112, #114, #115).
+Reconsider it when no module uses the Promise store directly (#112, #113, #114).
 
 ## Resources and shutdown
 

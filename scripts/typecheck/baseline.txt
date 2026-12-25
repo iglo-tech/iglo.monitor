@@ -141,8 +141,6 @@ src/server/http-utils.ts	0	nocheck
 src/server/iglo-monitor-server.ts	0	nocheck
 src/server/jobs/incremental-vacuum.ts	0	nocheck
 src/server/kafka.ts	0	nocheck
-src/server/model/heartbeat.ts	0	nocheck
-src/server/model/monitor.ts	0	nocheck
 src/server/monitor-conditions/evaluator.ts	0	nocheck
 src/server/monitor-conditions/expression.ts	0	nocheck
 src/server/monitor-conditions/operators.ts	0	nocheck

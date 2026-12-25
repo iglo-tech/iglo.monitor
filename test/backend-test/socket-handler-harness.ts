@@ -21,7 +21,6 @@ import { authSocketHandler } from "@/server/socket-handlers/auth-socket-handler"
 import { notificationSocketHandler } from "@/server/socket-handlers/notification-socket-handler";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
 import { twoFactorSocketHandler } from "@/server/socket-handlers/two-factor-socket-handler";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { testRegistry } from "@/../test/notification-registry";
 
@@ -74,7 +73,7 @@ export function fakeMonitorLifecycle(store: SQLiteStore, start: Start) {
 /** The login and settings handlers with a real store and real sockets, but without a network. */
 export async function createSocketHandlers() {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-socket-handlers-"));
-    const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    const store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),
