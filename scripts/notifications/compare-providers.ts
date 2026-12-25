@@ -272,7 +272,7 @@ const directory = fs.mkdtempSync(path.join(os.tmpdir(), "compare-providers-"));
 const names = process.argv.slice(2);
 const started = performance.now();
 const totals = { cases: 0, requests: 0, delivered: 0 };
-/** Both fail before a request, with another text. That is fine if the setting could never work. */
+/** Both fail, with another text, and no message leaves. That is fine if the setting could never work. */
 const refusals = new Map<string, number>();
 const differences: Array<string> = [];
 /** Values that only the new code refuses, because the schema of the settings does not have their type. */
@@ -386,7 +386,8 @@ try {
             if (
                 "error" in before.outcome &&
                 "error" in after.outcome &&
-                before.requests.length + after.requests.length === 0
+                (before.requests.length + after.requests.length === 0 ||
+                    (isRefusedBySchema && show(before.requests) === show(after.requests)))
             ) {
                 const change = `${type}: ${before.outcome.error} -> ${after.outcome.error}`;
                 refusals.set(change, (refusals.get(change) ?? 0) + 1);
