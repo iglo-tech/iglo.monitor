@@ -1445,4 +1445,5 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     ["AliyunSMS", { Code: "isv.OUT_OF_SERVICE", Message: "OK" }],
     ["AliyunSMS", { Message: "OK" }],
     ["Feishu", { code: 19_021, msg: "sign match fail" }],
+    ["WeCom", { errcode: 93_000, errmsg: "invalid webhook url" }],
 ];

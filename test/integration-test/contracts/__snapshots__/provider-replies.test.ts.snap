@@ -11011,3 +11011,10 @@ exports[`the reply after a failure that the provider recognizes Feishu 56 1`] = 
   "ok": false,
 }
 `;
+
+exports[`the reply after a failure that the provider recognizes WeCom 57 1`] = `
+{
+  "msg": "WeCom did not accept the message: invalid webhook url",
+  "ok": false,
+}
+`;
