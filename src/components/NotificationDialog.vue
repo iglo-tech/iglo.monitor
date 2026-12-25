@@ -1,6 +1,13 @@
 <template>
     <form @submit.prevent="submit">
-        <div ref="modal" class="modal fade" tabindex="-1" data-bs-backdrop="static" @keydown.esc.stop="hide">
+        <div
+            ref="modal"
+            class="modal fade"
+            tabindex="-1"
+            data-bs-backdrop="static"
+            @keydown.esc.stop="hide"
+            v-on="{ 'hide.bs.modal': () => opening++ }"
+        >
             <div class="modal-dialog">
                 <div class="modal-content">
                     <div class="modal-header">
@@ -140,6 +147,7 @@
 </template>
 
 <script>
+import { request } from "@/composables/requests";
 import { createModalPreservingFocus } from "@/util/modal-focus";
 
 import Confirm from "@/components/Confirm.vue";
@@ -156,6 +164,8 @@ export default {
         return {
             model: null,
             processing: false,
+            /** Changes when the dialog opens or closes, so that a late reply leaves alone what the user did after it. */
+            opening: 0,
             id: null,
             notificationTypes: [...notificationProviderTypes].sort((a, b) => {
                 return a.toLowerCase().localeCompare(b.toLowerCase());
@@ -223,6 +233,31 @@ export default {
     },
     methods: {
         /**
+         * Unlocks the form, unless the dialog was closed or opened again since the request.
+         * @param {number} opening The opening that sent the request
+         * @returns {boolean} Whether the dialog still shows what was sent
+         */
+        unlock(opening) {
+            const isCurrent = opening === this.opening;
+            if (isCurrent) {
+                this.processing = false;
+            }
+            return isCurrent;
+        },
+
+        /**
+         * Unlocks the form after a reply, and closes it if the request succeeded.
+         * @param {number} opening The opening that sent the request
+         * @param {import("@/composables/requests").Reply} res Reply to the request
+         * @returns {void}
+         */
+        finish(opening, res) {
+            if (this.unlock(opening) && res.ok) {
+                this.modal.hide();
+            }
+        },
+
+        /**
          * Show dialog to confirm deletion
          * @returns {void}
          */
@@ -237,6 +272,8 @@ export default {
          * @returns {void}
          */
         show(notificationID) {
+            this.opening++;
+            this.processing = false;
             this.returnFocus = document.activeElement;
 
             if (notificationID) {
@@ -286,19 +323,15 @@ export default {
          * @returns {void}
          */
         submit() {
+            const { id, opening } = this;
             this.processing = true;
-            this.appStore.getSocket().emit("addNotification", this.notification, this.id, (res) => {
+            request("addNotification", [this.notification, id], id ? "repeat" : "add").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
-
-                if (res.ok) {
-                    this.modal.hide();
-
-                    // Emit added event, doesn't emit edit.
-                    if (!this.id) {
-                        this.$emit("added", res.id);
-                    }
+                // Emit added event, doesn't emit edit. The form selects the entry, unless the user has moved on.
+                if (res.ok && !id && opening === this.opening) {
+                    this.$emit("added", res.id);
                 }
+                this.finish(opening, res);
             });
         },
 
@@ -307,10 +340,11 @@ export default {
          * @returns {void}
          */
         test() {
+            const { opening } = this;
             this.processing = true;
-            this.appStore.getSocket().emit("testNotification", this.notification, (res) => {
+            request("testNotification", [this.notification], "repeat").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
+                this.unlock(opening);
             });
         },
 
@@ -319,14 +353,11 @@ export default {
          * @returns {void}
          */
         deleteNotification() {
+            const { id, opening } = this;
             this.processing = true;
-            this.appStore.getSocket().emit("deleteNotification", this.id, (res) => {
+            request("deleteNotification", [id], "repeat").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
-
-                if (res.ok) {
-                    this.modal.hide();
-                }
+                this.finish(opening, res);
             });
         },
         /**

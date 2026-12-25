@@ -187,7 +187,6 @@
             "src/server/tls-cert.ts",
             "src/serviceWorker.ts",
             "src/util-frontend.ts",
-            "test/backend-test/domain.test.ts",
             "test/backend-test/sqlite-store.test.ts",
             "test/backend-test/startup-memory-harness.test.ts",
             "test/integration-test/auth-security/harness.ts",
@@ -545,13 +544,11 @@
             "src/util/native-websocket-client.ts",
             "test/backend-test/composition-root.test.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
-            "test/backend-test/domain.test.ts",
             "test/backend-test/globalping.test.ts",
             "test/backend-test/http-client.test.ts",
             "test/backend-test/maintenance.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
-            "test/backend-test/monitor-response.test.ts",
             "test/backend-test/monitor-runtime-loading.test.ts",
             "test/backend-test/monitors/grpc.test.ts",
             "test/backend-test/monitors/steam.test.ts",
@@ -968,11 +965,7 @@
     },
     "unicorn/prefer-single-call": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
-        "files": [
-            "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/tls-cert.ts",
-            "test/backend-test/runtime-registry-callsite.test.ts"
-        ]
+        "files": ["src/server/monitor-types/real-browser-monitor-type.ts", "src/server/tls-cert.ts"]
     },
     "unicorn/prefer-string-raw": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",

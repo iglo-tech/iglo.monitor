@@ -1,3 +1,4 @@
+import { monitorOf } from "@/../test/monitors";
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -84,17 +85,10 @@ const stored = Effect.promise(async () => {
 });
 
 async function load(where: string, params: Array<number> = []) {
-    const rows = await store.getAll(`SELECT id, user_id, active FROM monitor WHERE ${where} ORDER BY id`, params);
+    const rows = await store.getAll(`SELECT id, user_id FROM monitor WHERE ${where} ORDER BY id`, params);
     return rows.map(
-        ({ id, user_id: owner, active }) =>
-            new LoadedMonitor({
-                id: Number(id),
-                user_id: Number(owner),
-                active: Number(active),
-                interval: 60,
-                type: "http",
-                normalizeRuntimeConfig: () => {},
-            })
+        ({ id, user_id: owner }) =>
+            new LoadedMonitor(monitorOf({ id: Number(id), user_id: Number(owner), interval: 60 }))
     );
 }
 
@@ -199,7 +193,7 @@ test("a change that fails reports it and lets the next one run", () =>
             yield* settle;
             yield* Deferred.succeed(release, undefined);
             yield* Fiber.join(first);
-            expect(yield* Fiber.join(failing)).toMatchObject({ _tag: "MonitorRunError", message: "disk I/O error" });
+            expect(yield* Fiber.join(failing)).toMatchObject({ _tag: "SqliteError", message: "disk I/O error" });
             yield* Fiber.join(next);
             expect(yield* stored).toEqual({ 1: 0 });
         })
@@ -462,8 +456,8 @@ test.each([true, false])("a monitor is tried again at least once in its interval
             yield* execute("UPDATE monitor SET interval = 3");
             if (wasLoaded) {
                 yield* lifecycle.start(user, 1);
-                const [{ model }] = yield* lifecycle.loaded;
-                model.interval = 3;
+                const [monitor] = yield* lifecycle.loaded;
+                monitor.settings = monitorOf({ interval: 3 });
             }
             yield* failLoads;
             yield* Effect.exit(lifecycle.start(user, 1));
@@ -705,7 +699,7 @@ test("a suspended server starts the same monitors again, but no paused one", () 
             }
             yield* lifecycle.pause(user, 2);
             const before = yield* lifecycle.loaded;
-            expect(before.map(({ active }) => active)).toEqual([1, 0]);
+            expect(before.map(({ id }) => id)).toEqual([1, 2]);
             calls = [];
             const resume = yield* lifecycle.suspend();
             expect(calls).toEqual(["stop 1"]);

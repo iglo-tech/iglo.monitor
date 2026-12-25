@@ -40,7 +40,7 @@ describe("the coverage list", () => {
     test("has every event that the frontend sends", () => {
         const sent = eventNames(
             sources("src/**/*.{ts,vue}", (file) => !file.startsWith("src/server/")),
-            /(?:getSocket\(\)|\bsocket)\s*\.emit\(\s*(prefix \+ )?"([^"]+)"/g
+            /(?:(?:getSocket\(\)|\bsocket)\s*\.emit|(?<![.\w])(?:request|socketRequest|socketEmit))\(\s*(prefix \+ )?"([^"]+)"/g
         );
         expect(sent.length).toBeGreaterThan(50);
         expect(sent.filter((event) => !listed.includes(event))).toEqual([]);

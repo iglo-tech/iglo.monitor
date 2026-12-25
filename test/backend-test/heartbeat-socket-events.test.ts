@@ -1,3 +1,4 @@
+import { monitorOf } from "@/../test/monitors";
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import os from "node:os";
@@ -109,9 +110,9 @@ const ofPeriod = (...minutes: Array<number>) => ({
 });
 
 test("the heartbeats of a period end now", async () => {
-    const { heartbeats, repositories, server, settings, store } = handlers;
+    const { heartbeats, repositories, server, store } = handlers;
     const runtime = withFakeMonitorLifecycle(store, repositories, async () => {});
-    monitorSocketHandler(client.socket, store, runtime, server, settings, os.tmpdir());
+    monitorSocketHandler(client.socket, store, runtime, server, os.tmpdir());
     for (const minutes of [121, 119, 61, 59, 1]) {
         await heartbeats.record(1, { msg: `${minutes} minutes ago`, time: storedTime(Date.now() - minutes * 60_000) });
     }
@@ -147,17 +148,7 @@ test("a clearing stops the monitors, clears, starts them, sends the list and the
         [1, 1],
         [2, 1],
         [3, 2],
-    ].map(
-        ([id = 0, user_id = 0]) =>
-            new LoadedMonitor({
-                id,
-                user_id,
-                active: 1,
-                interval: 60,
-                type: "http",
-                normalizeRuntimeConfig: () => {},
-            })
-    );
+    ].map(([id = 0, user_id = 0]) => new LoadedMonitor(monitorOf({ id, user_id })));
     let canStart = true;
     const runtime = withMonitorLifecycle(heartbeats.runtime, {
         suspend: (isSelected = () => true) =>

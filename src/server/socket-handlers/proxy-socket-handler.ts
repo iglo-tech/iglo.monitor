@@ -28,9 +28,10 @@ export function proxySocketHandler(
         const loaded = yield* MonitorLifecycle.use(({ loaded }) => loaded);
         const stored = yield* ProxyRepository.use(({ ofMonitors }) => ofMonitors);
         const proxyIDs = new Map(stored.map(({ id, proxy_id }) => [id, proxy_id]));
-        for (const { id, model } of loaded) {
-            if (proxyIDs.has(id)) {
-                model.proxy_id = proxyIDs.get(id);
+        for (const monitor of loaded) {
+            const proxyID = proxyIDs.get(monitor.id);
+            if (proxyID !== undefined) {
+                monitor.settings = { ...monitor.settings, proxy_id: proxyID };
             }
         }
     });

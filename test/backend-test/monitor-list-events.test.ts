@@ -81,7 +81,7 @@ test("a delete that was refused, or of another account, takes no monitor out of 
 
 /** A client that can delete monitors. Monitor 3 has the given type, and 4 and 5 are below it. */
 async function connectWithParent(type: string, ownerOfLast = admin.id) {
-    const { repositories, server, settings, store } = handlers;
+    const { repositories, server, store } = handlers;
     await store.exec(
         `INSERT INTO monitor (id, name, user_id, type, parent)
          VALUES (3, 'parent', ?, ?, NULL), (4, 'first', ?, 'manual', 3), (5, 'last', ?, 'manual', 3)`,
@@ -90,7 +90,7 @@ async function connectWithParent(type: string, ownerOfLast = admin.id) {
     const client = await handlers.connect();
     await client.loginAs(admin);
     const runtime = withFakeMonitorLifecycle(store, repositories, async () => {});
-    monitorSocketHandler(client.socket, store, runtime, server, settings, os.tmpdir());
+    monitorSocketHandler(client.socket, store, runtime, server, os.tmpdir());
     client.received.length = 0;
     return client;
 }

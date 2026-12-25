@@ -108,6 +108,8 @@ export class MonitorRepository extends Context.Service<
             userID: number | null,
             monitorIDs: ReadonlyArray<number> | null
         ): Effect.Effect<ReadonlyArray<StoredMonitor>, SqliteError>;
+        /** Whoever owns it. */
+        load(monitorID: number): Effect.Effect<Option.Option<StoredMonitor>, SqliteError>;
         /** A missing monitor and one of another account are both `None`. */
         find(monitorID: SentMonitorID, userID: number): Effect.Effect<Option.Option<StoredMonitor>, SqliteError>;
         relations(monitorIDs: ReadonlyArray<number>): Effect.Effect<Relations, SqliteError>;
@@ -270,6 +272,12 @@ export class MonitorRepository extends Context.Service<
                         `SELECT ${COLUMNS} FROM monitor WHERE user_id = ? ${condition}`,
                         monitorIDs === null ? [userID] : [userID, JSON.stringify(monitorIDs)]
                     );
+                }),
+                load: Effect.fnUntraced(function* (monitorID: number) {
+                    const [monitor] = yield* sqlite.getAll(MonitorRow, `SELECT ${COLUMNS} FROM monitor WHERE id = ?`, [
+                        monitorID,
+                    ]);
+                    return Option.fromUndefinedOr(monitor);
                 }),
                 find: Effect.fn("MonitorRepository.find")((monitorID, userID) =>
                     Effect.map(

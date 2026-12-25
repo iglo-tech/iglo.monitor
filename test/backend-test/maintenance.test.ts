@@ -185,9 +185,8 @@ describe("maintenance validation and timer lifecycle", () => {
             };
             await runtimeServer.loadMaintenanceList();
 
-            const { default: Monitor } = await import("@/server/model/monitor");
-            expect(await Monitor.isUnderMaintenance(runtimeStore, 1, runtimeServer)).toBe(true);
-            expect(await Monitor.isUnderMaintenance(runtimeStore, 2, runtimeServer)).toBe(true);
+            expect(await use(repositories, ({ covers }) => covers(1))).toBe(true);
+            expect(await use(repositories, ({ covers }) => covers(2))).toBe(true);
             expect(timezoneCalls).toBeGreaterThan(0);
         } finally {
             await runtimeStore.close();

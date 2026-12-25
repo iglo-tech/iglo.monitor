@@ -7,6 +7,7 @@ import type { PlainMonitor, StoredMonitor, StoredValue } from "@/server/monitor-
 import type { MonitorTree } from "@/server/monitor-tree";
 import { MonitorRepository } from "@/server/repositories/monitors";
 import type { MonitorTagEntry } from "@/server/repositories/monitors";
+import { Maintenances } from "@/server/services/maintenances";
 
 type MonitorRow = PlainMonitor | StoredMonitor;
 
@@ -33,14 +34,12 @@ function byMonitor<Row extends { readonly monitor_id: StoredValue }>(rows: Reado
 }
 
 /** Reads the relations of all these monitors at once, because a list can have hundreds. */
-export const readRelations = Effect.fnUntraced(function* (
-    monitorIDs: ReadonlyArray<number>,
-    isMaintenanceOpen: (maintenanceID: number) => Promise<boolean>
-) {
+export const readRelations = Effect.fnUntraced(function* (monitorIDs: ReadonlyArray<number>) {
     const repository = yield* MonitorRepository;
+    const maintenanceWindows = yield* Maintenances;
     const { tree, notifications, tags, maintenances } = yield* repository.relations(monitorIDs);
     const open = yield* Effect.filter(new Set(maintenances.map(({ maintenance_id }) => maintenance_id)), (id) =>
-        Effect.promise(() => isMaintenanceOpen(Number(id)))
+        maintenanceWindows.isOpen(Number(id))
     );
     const relations: MonitorRelations = {
         tree,
@@ -198,16 +197,12 @@ export function monitorJson(monitor: MonitorRow, relations: MonitorRelations, in
 /** The monitors of an account for its clients, by ID. */
 export const monitorList = Effect.fnUntraced(function* (
     userID: number | null,
-    monitorIDs: ReadonlyArray<number> | null,
-    isMaintenanceOpen: (maintenanceID: number) => Promise<boolean>
+    monitorIDs: ReadonlyArray<number> | null
 ) {
     const monitors = yield* MonitorRepository.use((repository) => repository.ofOwner(userID, monitorIDs));
     if (monitors.length === 0) {
         return {};
     }
-    const relations = yield* readRelations(
-        monitors.map(({ id }) => id),
-        isMaintenanceOpen
-    );
+    const relations = yield* readRelations(monitors.map(({ id }) => id));
     return Object.fromEntries(monitors.map((monitor) => [monitor.id, monitorJson(monitor, relations, true)]));
 });

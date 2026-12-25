@@ -3,8 +3,8 @@ import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harn
 import { makeAlerts } from "@/../test/alerts";
 import { makeHeartbeats, storedTime } from "@/../test/heartbeats";
 import { answerPush, checksOf } from "@/../test/monitor-checks";
+import { loadMonitor } from "@/../test/monitors";
 import { DOWN, PENDING, UP } from "@/constants";
-import Monitor from "@/server/model/monitor";
 import { Notification } from "@/server/notification";
 
 const START = Date.UTC(2026, 7, 7, 12);
@@ -75,7 +75,7 @@ async function push(status = "down") {
 
 const setType = (type: string, interval: number) =>
     handlers.store.exec("UPDATE monitor SET type = ?, interval = ? WHERE id = 1", [type, interval]);
-const firstCheck = async () => checksOf(await handlers.store.load("monitor", 1), parts);
+const firstCheck = async () => checksOf(await loadMonitor(handlers.store, 1), parts);
 
 const times = () => deliveries.map(({ at }) => at);
 const pushAt = async (at: number) => {
@@ -289,10 +289,10 @@ test("repeats count for each monitor and notification, also after a restart, a r
     expect(await pushTo("first")).toEqual([]);
 
     clock(10);
-    {
-        using _maintenance = spyOn(Monitor, "isUnderMaintenance").mockResolvedValue(true);
-        expect(await pushTo("first")).toEqual([]);
-    }
+    const usual = parts;
+    parts = { ...usual, isMaintained: async () => true };
+    expect(await pushTo("first")).toEqual([]);
+    parts = usual;
     expect(await pushTo("first")).toEqual(both(DOWN));
 
     await store.exec("UPDATE monitor SET active = 0 WHERE id = 1");

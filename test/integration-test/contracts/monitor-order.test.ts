@@ -151,6 +151,20 @@ test("a check sends its events in a fixed order, to every session of the account
     expect(await client.request("resumeMonitor", id)).toMatchObject(ok);
     await client.next(mark, "uptime", ([about, period]) => about === id && period === "1y");
     expect(eventsAbout(client, mark, id)).toEqual(order);
+    // Every field. The first result after a start has no duration.
+    expect(client.since(mark, "heartbeat").map(({ args }) => args)).toEqual([
+        [
+            {
+                monitorID: id,
+                status: UP,
+                time: expect.stringMatching(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}$/),
+                msg: "200 - OK",
+                ping: expect.any(Number),
+                important: false,
+                retries: 0,
+            },
+        ],
+    ]);
 });
 
 test("each push waits for the alert of the one before it, and its events come after the alert", async () => {

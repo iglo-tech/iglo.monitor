@@ -4,7 +4,9 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
+import { lineage } from "@/server/monitor-tree";
 import { findsRow, FoundRow, IdRow, storedTable } from "@/server/repositories/stored-table";
+import { lineageOf } from "@/server/services/active-groups";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
 
@@ -62,6 +64,8 @@ const maintenances = storedTable("maintenance", columns);
 /** A linked monitor. The number is not checked further, so that one odd ID does not hide the others. */
 const LinkedMonitor = Schema.Struct({ id: Schema.Number });
 
+const Link = Schema.Struct({ monitor_id: Schema.Unknown, maintenance_id: Schema.Unknown });
+
 const instantOf = (start: unknown) =>
     typeof start === "string" || typeof start === "number" ? dayjs.utc(start).valueOf() : Number.NaN;
 
@@ -105,6 +109,8 @@ export class MaintenanceRepository extends Context.Service<
         delete(id: number, userID: number | null): Effect.Effect<void, MaintenanceNotFound | SqliteError>;
         ownsMonitor(monitorID: number, userID: number | null): Effect.Effect<boolean, SqliteError>;
         monitorsOf(id: number): Effect.Effect<ReadonlyArray<{ readonly id: number }>, SqliteError>;
+        /** The maintenances of a monitor and of the groups above it. */
+        covering(monitorID: number): Effect.Effect<ReadonlyArray<number>, SqliteError>;
         replaceMonitors(id: number, monitorIDs: ReadonlyArray<number>): Effect.Effect<void, SqliteError>;
     }
 >()("iglo.monitor/repositories/MaintenanceRepository") {
@@ -222,6 +228,21 @@ export class MaintenanceRepository extends Context.Service<
                         [id]
                     )
                 ),
+                covering: Effect.fnUntraced(function* (monitorID: number) {
+                    const links = yield* sqlite.getAll(
+                        Link,
+                        `SELECT monitor_id, maintenance_id FROM monitor_maintenance WHERE monitor_id IN ${lineage("?")}`,
+                        [monitorID]
+                    );
+                    if (links.length === 0) {
+                        return [];
+                    }
+                    // The query also finds the rest of a loop of groups, which counts as not above the monitor.
+                    const groups = (yield* lineageOf(sqlite, monitorID)).groupIDs(monitorID);
+                    return links
+                        .filter(({ monitor_id }) => [monitorID, ...groups].includes(Number(monitor_id)))
+                        .map(({ maintenance_id }) => Number(maintenance_id));
+                }),
                 replaceMonitors: Effect.fn("MaintenanceRepository.replaceMonitors")(
                     (id: number, monitorIDs: ReadonlyArray<number>) => sqlite.transaction(writeMonitors(id, monitorIDs))
                 ),

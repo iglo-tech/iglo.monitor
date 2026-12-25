@@ -20,11 +20,11 @@ import { decodeMonitorEdit, decodeNewMonitor, SentMonitor } from "@/server/monit
 import type { MonitorEdit, NewMonitor } from "@/server/monitor-fields";
 import { checkJsonSettings } from "@/server/monitor-json-settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import { DomainExpiry, DomainUnsupported } from "@/server/services/domain-expiry";
 import { logModule } from "@/server/services/logging";
+import type { Maintenances } from "@/server/services/maintenances";
 import { MonitorLifecycle } from "@/server/services/monitor-lifecycle";
-import type { Settings } from "@/server/settings";
 import type { SQLiteStore } from "@/server/sqlite-store";
-import TranslatableError from "@/server/translatable-error";
 
 const HTTP_URL_MONITOR_TYPES = new Set(["http", "keyword", "json-query"]);
 
@@ -67,6 +67,8 @@ const DomainTarget = Schema.Struct({
     grpcUrl: Schema.optionalKey(Schema.Unknown),
 });
 
+const isUnsupportedDomain = Schema.is(DomainUnsupported);
+
 /** What the log says before and after a monitor is deleted. */
 function describeDeletion(isGroup: boolean, deleteChildren: boolean) {
     if (!isGroup) {
@@ -82,9 +84,8 @@ const descendantsOf = (monitorID: number) => MonitorRepository.use((repository) 
 export function monitorSocketHandler(
     socket: Parameters<typeof onRequest>[1],
     store: SQLiteStore,
-    runtime: SessionRuntime<HeartbeatRepository | MonitorLifecycle | MonitorRepository>,
+    runtime: SessionRuntime<DomainExpiry | HeartbeatRepository | Maintenances | MonitorLifecycle | MonitorRepository>,
     server: IgloMonitorServer,
-    settings: Settings,
     screenshotDir: string
 ): void {
     const sendMonitors = (userID: number, ...monitorIDs: ReadonlyArray<number>) =>
@@ -275,7 +276,7 @@ export function monitorSocketHandler(
                     // The same answer for a monitor of another account, which the account must not learn about.
                     return { ok: false, msg: "monitorNotFound", msgi18n: true };
                 }
-                const relations = yield* readRelations([monitor.value.id], (id) => server.isMaintenanceOpen(id));
+                const relations = yield* readRelations([monitor.value.id]);
                 return { ok: true, monitor: monitorJson(monitor.value, relations, true) };
             },
             Effect.annotateLogs(logModule("monitor"))
@@ -305,19 +306,14 @@ export function monitorSocketHandler(
         {
             event: "checkDomain",
             args: Schema.Tuple([DomainTarget]),
-            refusal: ({ message, cause }) => ({
+            refusal: (error) => ({
                 ok: false,
-                msg: message,
-                msgi18n: cause instanceof TranslatableError,
-                meta: cause instanceof TranslatableError ? cause.meta : {},
+                msg: error.message,
+                msgi18n: isUnsupportedDomain(error),
+                meta: isUnsupportedDomain(error) ? error.meta : {},
             }),
         },
-        Effect.fnUntraced(function* (_userID, [{ type, ...target }]) {
-            const { default: DomainExpiry } = yield* legacyRequest(() => import("@/server/domain-expiry"));
-            const monitor = { ...target, type: typeof type === "string" ? type : "" };
-            const { domain, tld } = yield* legacyRequest(() => DomainExpiry.checkSupport(monitor, settings));
-            return { domain, tld };
-        })
+        (_userID, [target]) => DomainExpiry.use((domains) => domains.support(target))
     );
 
     onRequest(
