@@ -374,7 +374,10 @@ async function checkTarget(target: Target, model: CheckedBeat, signal: AbortSign
         // A rewritten type is interrupted, and the stop waits for what it releases then.
         await ("run" in monitorType || endsItself.has(monitor.type) ? check : unlessStopped(check, signal));
 
-        model.ping ??= dayjs().valueOf() - startTime;
+        // A type that has no response time says `null`. One that says nothing gets the time of the check.
+        if (model.ping === undefined) {
+            model.ping = dayjs().valueOf() - startTime;
+        }
     } else if (monitor.type === "kafka-producer") {
         await checkKafkaProducer(monitor, model);
     } else {

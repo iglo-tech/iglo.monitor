@@ -19,7 +19,7 @@ function readOutput(output: string) {
     if (line.includes("pong from")) {
         // A pong is up, also if it does not say how long it took.
         const time = Number.parseInt(line.split(" in ")[1] ?? "", 10);
-        return { status: UP, msg: "OK", ...(!Number.isNaN(time) && { ping: time }) };
+        return { status: UP, msg: "OK", ping: Number.isNaN(time) ? null : time };
     }
     if (line.includes("timed out")) {
         return checkError`Ping timed out: "${line}"`;

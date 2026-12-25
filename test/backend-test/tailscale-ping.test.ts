@@ -8,7 +8,7 @@ import { tailscalePingCheck } from "@/server/monitor-types/tailscale-ping";
 
 test.each([
     ["pong from peer (100.64.0.1) via DERP(fra) in 12ms", { status: UP, msg: "OK", ping: 12 }],
-    ["pong from peer (100.64.0.1)", { status: UP, msg: "OK" }],
+    ["pong from peer (100.64.0.1)", { status: UP, msg: "OK", ping: null }],
 ])("a pong is up, with the time if it says one: %s", async (stdout, expected) => {
     using _ = spyOn(command, "runCommand").mockReturnValue(Effect.succeed({ code: 0, stdout, stderr: "" }));
     const check = prepareCheck(tailscalePingCheck)({ hostname: "peer", timeout: 1 });
