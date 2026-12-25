@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { evaluateExpressionGroup } from "@/server/monitor-conditions/evaluator";
+import { ConditionExpressionGroup } from "@/server/monitor-conditions/expression";
 import { checkJsonSettings, describeJsonSettings, findSettingsError } from "@/server/monitor-json-settings";
 import type { MonitorValues } from "@/server/monitor-record";
 import type { JsonSettingName } from "@/server/monitor-json-settings";
@@ -139,4 +141,17 @@ test("a check fails only because of the settings that it uses", () => {
 test("a time of day", () => {
     expect(["0:00", "09:30", "23:59", "10:00:00", "10:00:00.000"].filter((time) => !isTimeOfDay(time))).toEqual([]);
     expect([null, undefined, "", "5", "24:00", "10:60", "10:", "not json", "a:b", -1].filter(isTimeOfDay)).toEqual([]);
+});
+
+const nested = (levels: number) =>
+    `${'[{"type":"group","children":'.repeat(levels - 1)}[{"type":"expression","variable":"result","operator":"equals","value":"1"}]${"}]".repeat(levels - 1)}`;
+
+test("conditions can have 1000 levels, and more cannot be read", () => {
+    const deepest = { type: "mysql", conditions: nested(1000) };
+    expect(findSettingsError(deepest, true)).toBeNull();
+    const group = ConditionExpressionGroup.fromMonitor(deepest);
+    expect(group && evaluateExpressionGroup(group, { result: "1" })).toBe(true);
+    expect(findSettingsError({ type: "mysql", conditions: nested(1001) }, true)?.message).toBe(
+        "Not checked: the stored conditions cannot be read. Edit the monitor."
+    );
 });

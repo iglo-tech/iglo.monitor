@@ -252,6 +252,13 @@ describe.each(tables)("%s with conditions", (_type, answering) => {
                 group("and", expression("equals", ""), expression("contains", "42", "or")),
             ],
         ],
+        ["a group that is not met", false, [expression("contains", "shop"), group("and", expression("equals", ""))]],
+        // Without the group it would be met.
+        [
+            "or inside a group",
+            false,
+            [expression("equals", ""), group("and", expression("equals", ""), expression("contains", "42", "or"))],
+        ],
         ["a group after or", true, [expression("equals", ""), group("or", expression("contains", "42"))]],
     ])("%s decides: %p", async (_name, isMet, conditions) => {
         expect(await check({ ...answering(["value"], ["shop-42"]), conditions })).toEqual(isMet ? met : notMet);
