@@ -103,7 +103,7 @@ const columnsOf = (row: SavedRow) => {
 export class MonitorRepository extends Context.Service<
     MonitorRepository,
     {
-        /** The monitors of the account in the order of its list, or only those with these IDs. */
+        /** The monitors of the account, or only those with these IDs. A monitor of another account is left out. */
         ofOwner(
             userID: number | null,
             monitorIDs: ReadonlyArray<number> | null
@@ -262,7 +262,7 @@ export class MonitorRepository extends Context.Service<
                     const condition = monitorIDs === null ? "" : "AND id IN (SELECT value FROM json_each(?))";
                     return sqlite.getAll(
                         MonitorRow,
-                        `SELECT ${COLUMNS} FROM monitor WHERE user_id = ? ${condition} ORDER BY weight DESC, name`,
+                        `SELECT ${COLUMNS} FROM monitor WHERE user_id = ? ${condition}`,
                         monitorIDs === null ? [userID] : [userID, JSON.stringify(monitorIDs)]
                     );
                 }),
@@ -312,7 +312,8 @@ export class MonitorRepository extends Context.Service<
                     )
                 ),
                 releaseChildren: Effect.fn("MonitorRepository.releaseChildren")((groupID) =>
-                    sqlite.exec("UPDATE monitor SET parent = NULL WHERE parent = ?", [groupID])
+                    // A transaction, so that a locked database is refused with a message for the user.
+                    sqlite.transaction(sqlite.exec("UPDATE monitor SET parent = NULL WHERE parent = ?", [groupID]))
                 ),
                 findType: Effect.fn("MonitorRepository.findType")((monitorID, userID) =>
                     Effect.map(
