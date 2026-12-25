@@ -9,6 +9,7 @@ import dayjs from "dayjs";
 import grpc from "@grpc/grpc-js";
 import protojs from "protobufjs";
 import { isIP } from "node:net";
+import type { Socket } from "node:net";
 import { checkServerIdentity } from "node:tls";
 
 /**
@@ -33,6 +34,35 @@ function createTlsCredentials() {
     return credentials;
 }
 
+/**
+ * Closing a client says goodbye to the server and waits for the answer, which a silent one never gives. This destroys
+ * what the credentials have connected, also a connection that is made only after the call.
+ */
+function destroyConnectionsWith(credentials: grpc.ChannelCredentials) {
+    const sockets = new Set<Socket>();
+    let isDone = false;
+    const createSecureConnector: typeof credentials._createSecureConnector =
+        credentials._createSecureConnector.bind(credentials);
+    credentials._createSecureConnector = (...args) => {
+        const connector = createSecureConnector(...args);
+        const connect: typeof connector.connect = connector.connect.bind(connector);
+        connector.connect = (socket) => {
+            sockets.add(socket);
+            if (isDone) {
+                socket.destroy();
+            }
+            return connect(socket);
+        };
+        return connector;
+    };
+    return () => {
+        isDone = true;
+        for (const socket of sockets) {
+            socket.destroy();
+        }
+    };
+}
+
 class GrpcKeywordMonitorType extends MonitorType {
     name = "grpc-keyword";
 
@@ -41,7 +71,7 @@ class GrpcKeywordMonitorType extends MonitorType {
      */
     async check(monitor, heartbeat, _server) {
         const startTime = dayjs().valueOf();
-        const { service, client } = this.constructGrpcService(
+        const { service, client, disconnect } = this.constructGrpcService(
             monitor.grpcUrl,
             monitor.grpcProtobuf,
             monitor.grpcServiceName,
@@ -53,6 +83,7 @@ class GrpcKeywordMonitorType extends MonitorType {
             response = await this.grpcQuery(service, monitor.grpcMethod, monitor.grpcBody);
         } finally {
             client.close();
+            disconnect();
         }
         heartbeat.ping = dayjs().valueOf() - startTime;
         log.debug(this.name, `gRPC response: ${response.length} characters`);
@@ -66,8 +97,8 @@ class GrpcKeywordMonitorType extends MonitorType {
             const shown = response.length > 50 ? new Excerpt(response.toString(), 47) : response;
 
             throw keywordFound
-                ? checkError`keyword [${monitor.keyword}] is present in [" + ${shown} + "]`
-                : checkError`keyword [${monitor.keyword}] is not in [" + ${shown} + "]`;
+                ? checkError`keyword [${monitor.keyword}] is present in [${shown}]`
+                : checkError`keyword [${monitor.keyword}] is not in [${shown}]`;
         }
         heartbeat.status = UP;
         heartbeat.msg = keywordFound
@@ -93,7 +124,9 @@ class GrpcKeywordMonitorType extends MonitorType {
         const protoServiceObject = protocObject.root.lookupService(serviceName);
         const Client = grpc.makeGenericClientConstructor({});
         const credentials = enableTls ? createTlsCredentials() : grpc.credentials.createInsecure();
-        const client = new Client(url, credentials);
+        const disconnect = destroyConnectionsWith(credentials);
+        // A pool of its own, so that no other check shares a connection that is destroyed here.
+        const client = new Client(url, credentials, { "grpc.use_local_subchannel_pool": 1 });
         const service = protoServiceObject.create(
             (method, requestData, cb) => {
                 const fullServiceName = method.fullName;
@@ -113,7 +146,7 @@ class GrpcKeywordMonitorType extends MonitorType {
             false,
             false
         );
-        return { service, client };
+        return { service, client, disconnect };
     }
 
     /**
@@ -126,6 +159,10 @@ class GrpcKeywordMonitorType extends MonitorType {
     async grpcQuery(service, method, body) {
         return new Promise((resolve, reject) => {
             try {
+                if (typeof service[method] !== "function") {
+                    reject(checkError`The service has no method ${method}`);
+                    return;
+                }
                 service[method](parseJsonSetting(body), (err, response) => {
                     if (err) {
                         if (err.code === 1) {

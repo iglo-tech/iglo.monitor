@@ -280,20 +280,17 @@ test("grpc-keyword: a keyword in the answer, and a server that cannot be reached
         const up = await grpcCheck(target.port);
         expect(up.status).toBe(UP);
         expect(up.msg).toMatchSnapshot("up");
-        // Bug #544: the text has a stray quote and plus signs.
         for (const [name, values] of [
             ["keyword not found", { keyword: "closed" }],
             ["inverted", { invertKeyword: true }],
         ] as const) {
             expect(await grpcDown(target.port, values)).toMatchSnapshot(name);
         }
-        // Bug #544: the text is the source of a function of the server, whose names a build changes.
-        expect(await grpcDown(target.port, { grpcMethod: "missing" })).toContain("is not a function");
+        expect(await grpcDown(target.port, { grpcMethod: "missing" })).toBe("The service has no method missing");
         expect(await grpcDown(refusedPort())).toMatchSnapshot("refused");
         // The rest of the text has times that change.
         expect(await grpcDown(silent.port, { timeout: 2 })).toStartWith("4 DEADLINE_EXCEEDED: Deadline exceeded");
-        // Bug #562: the connection to the silent server stays open after the check.
-        expect(await silent.allClosed(2000)).toBe(false);
+        expect(await silent.allClosed(2000)).toBe(true);
     } finally {
         target.stop();
     }
