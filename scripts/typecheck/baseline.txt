@@ -209,7 +209,6 @@ test/backend-test/monitor-conditions/evaluator.test.ts	0	nocheck
 test/backend-test/monitor-conditions/expressions.test.ts	0	nocheck
 test/backend-test/monitor-conditions/operators.test.ts	0	nocheck
 test/backend-test/monitor-lifecycle.test.ts	0	nocheck
-test/backend-test/monitor-numeric-validation.test.ts	0	nocheck
 test/backend-test/monitor-provider-timeout.test.ts	0	nocheck
 test/backend-test/monitor-response.test.ts	0	nocheck
 test/backend-test/monitor-runtime-loading.test.ts	0	nocheck
