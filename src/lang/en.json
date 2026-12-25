@@ -1047,6 +1047,7 @@
     "tagNotFound": "Tag not found.",
     "Monitor": "Monitor",
     "monitorNotFound": "Monitor not found.",
+    "notificationNotFound": "A selected notification no longer exists. Choose the notifications again and save.",
     "maintenanceNotFound": "Maintenance not found.",
     "foundChromiumVersion": "Found Chromium/Chrome. Version: {0}",
     "Remote Browsers": "Remote Browsers",
