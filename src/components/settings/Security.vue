@@ -216,11 +216,12 @@ export default {
             this.settings.disableAuth = true;
 
             // Need current password to disable auth
-            // Set it to empty if done
-            this.saveSettings(() => {
+            this.saveSettings((res) => {
                 this.password.currentPassword = "";
-                this.appStore.username = null;
-                this.appStore.socket.token = "autoLogin";
+                if (res.ok) {
+                    this.appStore.username = null;
+                    this.appStore.socket.token = "autoLogin";
+                }
             }, this.password.currentPassword);
         },
 
@@ -230,9 +231,12 @@ export default {
          */
         enableAuth() {
             this.settings.disableAuth = false;
-            this.saveSettings();
-            this.appStore.storage().removeItem("token");
-            location.reload();
+            this.saveSettings((res) => {
+                if (res.ok) {
+                    this.appStore.storage().removeItem("token");
+                    location.reload();
+                }
+            });
         },
 
         /**

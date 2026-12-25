@@ -266,7 +266,7 @@ export default {
                     this.loadSettings();
 
                     if (callback) {
-                        callback();
+                        callback(res);
                     }
                 });
             } else {
