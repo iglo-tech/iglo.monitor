@@ -115,6 +115,11 @@ export class MonitorRepository extends Context.Service<
         descendantIDs(monitorID: number): Effect.Effect<ReadonlyArray<number>, SqliteError>;
         /** The monitors right below a group, without those that are in a loop with it. */
         childIDs(groupID: number): Effect.Effect<ReadonlyArray<number>, SqliteError>;
+        /**
+         * Whether something below a group has an ID that `MonitorID` refuses. An imported database can hold such an ID,
+         * and JavaScript could round it to that of another monitor, so SQLite has to compare it.
+         */
+        hasUnsafeDescendant(groupID: number): Effect.Effect<boolean, SqliteError>;
         /** The monitors right below a group no longer belong to one. */
         releaseChildren(groupID: number): Effect.Effect<void, SqliteError>;
         /** The type of a monitor of the account. A missing monitor and one of another account have none. */
@@ -309,6 +314,17 @@ export class MonitorRepository extends Context.Service<
                             groupID,
                         ]),
                         (monitors) => monitors.map(({ id }) => id)
+                    )
+                ),
+                hasUnsafeDescendant: Effect.fn("MonitorRepository.hasUnsafeDescendant")((groupID) =>
+                    exists(
+                        `WITH RECURSIVE descendant(id) AS (
+                            SELECT id FROM monitor WHERE parent = ?
+                            UNION
+                            SELECT monitor.id FROM monitor JOIN descendant ON monitor.parent = descendant.id
+                        )
+                        SELECT 1 AS found FROM descendant WHERE id NOT BETWEEN 1 AND ${Number.MAX_SAFE_INTEGER}`,
+                        [groupID]
                     )
                 ),
                 releaseChildren: Effect.fn("MonitorRepository.releaseChildren")((groupID) =>

@@ -9,7 +9,7 @@ import { SQLiteStore } from "@/server/sqlite-store";
 import {
     accounts,
     createSocketHandlers,
-    fakeMonitorLifecycle,
+    withFakeMonitorLifecycle,
     interruptions,
 } from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
@@ -169,14 +169,8 @@ beforeEach(async () => {
         started.push([userID, monitorID]);
         await onRun();
     };
-    const monitors = fakeMonitorLifecycle(store, start);
-    monitorSocketHandler(client.socket, store, handlers.repositories, server, settings, os.tmpdir(), {
-        ...monitors,
-        change: async (userID, monitorID, work) => {
-            await onQueued();
-            return await monitors.change(userID, monitorID, work);
-        },
-    });
+    const runtime = withFakeMonitorLifecycle(store, handlers.repositories, start, () => onQueued());
+    monitorSocketHandler(client.socket, store, runtime, server, settings, os.tmpdir());
     tagSocketHandler(client.socket, handlers.repositories, server);
     maintenanceSocketHandler(client.socket, handlers.repositories, server);
 });

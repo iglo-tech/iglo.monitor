@@ -917,39 +917,45 @@ test("a monitor that wakes up while the database is replaced or suspended is sto
     }
 });
 
+test.each(["start", "pause"] as const)("a %s is done even if it cannot be announced", (method) =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            yield* add(1);
+            yield* lifecycle.start(user, 1);
+            calls = [];
+            const announced = lifecycle[method](user, 1, Effect.fail("not announced"));
+            expect(yield* Effect.flip(announced)).toBe("not announced");
+            yield* pass(40);
+            expect(calls).toEqual(method === "start" ? ["stop 1", "start 1"] : ["stop 1"]);
+            expect(yield* stored).toEqual({ 1: method === "start" ? 1 : 0 });
+        })
+    )
+);
+
 test("Promise code gets the same results, and a failure as a rejection with its message", async () => {
     await Effect.runPromise(Effect.all([add(1, { type: "group" }), add(2, { parent: 1 }), add(3)]));
     const runtime = ManagedRuntime.make(makeLayer());
     const monitors = new MonitorLifecycleClient(runtime);
-    await monitors.start(user, 2);
-    await monitors.start(user, 3);
-    expect(await monitors.pause(stranger, 2).catch(String)).toContain("You do not own this monitor.");
-    expect(await monitors.change(user, 2, ({ restart }) => restart().then(() => "saved"))).toBe("saved");
-    const failing = monitors.change(user, 2, () => Promise.reject(new Error("not saved")));
-    expect(await failing.catch(String)).toBe("Error: not saved");
+    const { loaded } = await runtime.runPromise(MonitorLifecycle);
+    const loadedIDs = async () => (await runtime.runPromise(loaded)).map(({ id }) => id);
+    await monitors.reload();
+    expect(await loadedIDs()).toEqual([1, 2, 3]);
 
-    await Effect.runPromise(setActive(1, 0));
-    await monitors.refresh([2]);
-    expect((await monitors.loaded()).map(({ id, isAsleep }) => [id, isAsleep])).toEqual([
-        [2, true],
-        [3, false],
-    ]);
     calls = [];
-    const resume = await monitors.suspend();
+    const resume = await monitors.suspend(({ id }) => id !== 1);
     await resume();
     expect(calls).toEqual(["stop 2", "stop 3", "start 2", "start 3"]);
+    const resumeAgain = await monitors.suspend(({ id }) => id === 2);
+    failingStarts.add(2);
+    expect(await resumeAgain().catch(String)).toContain("not started");
 
-    await monitors.pause(user, 3);
-    await monitors.remove(user, 3);
-    expect(await monitors.removeFromGroup(user, 1, 2)).toEqual([2]);
-    await monitors.change(user, 1, ({ remove }) => remove());
-    expect(await Effect.runPromise(stored)).toEqual({});
     await monitors.unload();
-    await monitors.reload();
+    expect(await loadedIDs()).toEqual([]);
+    // It waits after each monitor that it starts, and the clock of this test stands still.
+    await Effect.runPromise(Effect.all([setActive(1, 0), setActive(2, 0), setActive(3, 0)]));
     await monitors.startAll();
     await monitors.beginShutdown();
     await monitors.stopAll();
-    expect(await monitors.loaded()).toEqual([]);
     expect(isShuttingDown()).toBe(true);
     await runtime.dispose();
 });

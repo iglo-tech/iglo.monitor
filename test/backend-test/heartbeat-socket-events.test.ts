@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import os from "node:os";
+import { withMonitorLifecycle } from "@/../test/monitor-lifecycle";
 import {
     accounts,
     createSocketHandlers,
-    fakeMonitorLifecycle,
+    withFakeMonitorLifecycle,
     interruptions,
 } from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
@@ -54,7 +55,7 @@ test("the chart refuses a monitor or period of the wrong kind before it reads an
 test("the chart and the clearing of events refuse the monitor of another account", async () => {
     const { heartbeats, realtime } = handlers;
     chartSocketHandler(client.socket, heartbeats.runtime);
-    clearSocketHandler(client.socket, heartbeats.runtime, realtime, { suspend: async () => async () => {} });
+    clearSocketHandler(client.socket, withMonitorLifecycle(heartbeats.runtime, {}), realtime);
     await heartbeats.record(3, { msg: "theirs", important: true });
     const refused = { ok: false, msg: "You do not own this monitor." };
     expect(await client.request("getMonitorChartData", 3, 24)).toEqual(refused);
@@ -109,8 +110,8 @@ const ofPeriod = (...minutes: Array<number>) => ({
 
 test("the heartbeats of a period end now", async () => {
     const { heartbeats, repositories, server, settings, store } = handlers;
-    const monitors = fakeMonitorLifecycle(store, async () => {});
-    monitorSocketHandler(client.socket, store, repositories, server, settings, os.tmpdir(), monitors);
+    const runtime = withFakeMonitorLifecycle(store, repositories, async () => {});
+    monitorSocketHandler(client.socket, store, runtime, server, settings, os.tmpdir());
     for (const minutes of [121, 119, 61, 59, 1]) {
         await heartbeats.record(1, { msg: `${minutes} minutes ago`, time: storedTime(Date.now() - minutes * 60_000) });
     }
@@ -158,18 +159,18 @@ test("a clearing stops the monitors, clears, starts them, sends the list and the
             })
     );
     let canStart = true;
-    clearSocketHandler(client.socket, heartbeats.runtime, realtime, {
-        suspend: async (isSelected = () => true) => {
-            const ids = loaded.flatMap((monitor) => (isSelected(monitor) ? [monitor.id] : []));
-            trace.push(`stop ${ids}`);
-            return async () => {
-                trace.push(`start ${ids}`);
-                if (!canStart) {
-                    throw new Error("start failed");
-                }
-            };
-        },
+    const runtime = withMonitorLifecycle(heartbeats.runtime, {
+        suspend: (isSelected = () => true) =>
+            Effect.sync(() => {
+                const ids = loaded.flatMap((monitor) => (isSelected(monitor) ? [monitor.id] : []));
+                trace.push(`stop ${ids}`);
+                return Effect.suspend(() => {
+                    trace.push(`start ${ids}`);
+                    return canStart ? Effect.void : Effect.fail(toSqliteError(new Error("start failed")));
+                });
+            }),
     });
+    clearSocketHandler(client.socket, runtime, realtime);
     const traceOf = async (event: string, ...args: Array<unknown>) => {
         await heartbeats.record(1, { msg: "beat", important: true });
         trace.length = 0;

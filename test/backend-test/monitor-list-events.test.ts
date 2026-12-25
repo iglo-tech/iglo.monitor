@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import os from "node:os";
-import { accounts, createSocketHandlers, fakeMonitorLifecycle } from "@/../test/backend-test/socket-handler-harness";
+import {
+    accounts,
+    createSocketHandlers,
+    withFakeMonitorLifecycle,
+} from "@/../test/backend-test/socket-handler-harness";
 import * as Effect from "effect/Effect";
 import { MonitorRepository } from "@/server/repositories/monitors";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
@@ -85,8 +89,8 @@ async function connectWithParent(type: string, ownerOfLast = admin.id) {
     );
     const client = await handlers.connect();
     await client.loginAs(admin);
-    const monitors = fakeMonitorLifecycle(store, async () => {});
-    monitorSocketHandler(client.socket, store, repositories, server, settings, os.tmpdir(), monitors);
+    const runtime = withFakeMonitorLifecycle(store, repositories, async () => {});
+    monitorSocketHandler(client.socket, store, runtime, server, settings, os.tmpdir());
     client.received.length = 0;
     return client;
 }

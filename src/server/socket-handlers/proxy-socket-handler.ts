@@ -1,6 +1,5 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type { RepositoryRuntime } from "@/server/app-runtime";
 import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { sendProxyList } from "@/server/client";
 import { isForm } from "@/server/client-form";
@@ -9,19 +8,16 @@ import { SentID } from "@/server/monitor-id";
 import { validateProxyDefinition } from "@/server/proxy-validation";
 import type { ProxyInput } from "@/server/proxy-validation";
 import { ProxyRepository } from "@/server/repositories/proxies";
+import { MonitorLifecycle } from "@/server/services/monitor-lifecycle";
 import { legacyRequest, onRequest } from "@/server/socket-session";
-
-interface LoadedMonitors {
-    loaded(): Promise<ReadonlyArray<{ id: number; model: { proxy_id?: unknown } }>>;
-}
+import type { SessionRuntime } from "@/server/socket-session";
 
 /** The proxies of an account. */
 export function proxySocketHandler(
     socket: Parameters<typeof onRequest>[1],
-    runtime: RepositoryRuntime,
+    runtime: SessionRuntime<MonitorLifecycle | ProxyRepository>,
     io: Pick<BunRealtimeAdapter, "to">,
-    server: Pick<IgloMonitorServer, "sendMonitorList">,
-    monitors: LoadedMonitors
+    server: Pick<IgloMonitorServer, "sendMonitorList">
 ): void {
     const sendProxies = (userID: number) => sendProxyList(io, userID);
     const sendMonitors = (userID: number) => legacyRequest(() => server.sendMonitorList({ userID }));
@@ -29,7 +25,7 @@ export function proxySocketHandler(
     /** Gives the running monitors the proxies that are stored for them. */
     const reloadProxies = Effect.gen(function* () {
         // Before the proxies are read, because a monitor that is loaded later has the stored one.
-        const loaded = yield* legacyRequest(() => monitors.loaded());
+        const loaded = yield* MonitorLifecycle.use(({ loaded }) => loaded);
         const stored = yield* ProxyRepository.use(({ ofMonitors }) => ofMonitors);
         const proxyIDs = new Map(stored.map(({ id, proxy_id }) => [id, proxy_id]));
         for (const { id, model } of loaded) {

@@ -11,8 +11,7 @@ import { MonitorRunner } from "@/server/services/monitor-runner";
 import type { LoadedMonitor, MonitorRunError } from "@/server/services/monitor-runner";
 import { countFailure } from "@/server/services/repeated-failures";
 import type { Attempts } from "@/server/services/repeated-failures";
-import { Sqlite } from "@/server/services/sqlite";
-import type { SqliteError } from "@/server/services/sqlite";
+import { Sqlite, SqliteError } from "@/server/services/sqlite";
 import { makeTurns } from "@/server/services/turns";
 import { getRandomInt } from "@/util/random";
 
@@ -64,17 +63,17 @@ export class MonitorLifecycle extends Context.Service<
          * Marks a monitor as active and starts it in place of the one that runs. `announce` runs in the same turn, so
          * that clients hear of this change before the next one, which may delete the monitor.
          */
-        start(
+        start<E = never>(
             userID: UserID,
             monitorID: number,
-            announce?: Effect.Effect<void>
-        ): Effect.Effect<void, MonitorNotOwned | RunFailure>;
+            announce?: Effect.Effect<void, E>
+        ): Effect.Effect<void, E | MonitorNotOwned | RunFailure>;
         /** Marks a monitor as paused and waits until its check has ended. `announce` is the same as for a start. */
-        pause(
+        pause<E = never>(
             userID: UserID,
             monitorID: number,
-            announce?: Effect.Effect<void>
-        ): Effect.Effect<void, MonitorNotOwned | RunFailure>;
+            announce?: Effect.Effect<void, E>
+        ): Effect.Effect<void, E | MonitorNotOwned | RunFailure>;
         /**
          * Runs `work` in the turn of a monitor. It must not wait for another turn: `start` and `remove` of the same
          * monitor would never come, and two changes could wait for each other. It gets `inTurn` instead.
@@ -444,28 +443,31 @@ export class MonitorLifecycle extends Context.Service<
 
             return MonitorLifecycle.of({
                 loaded: Effect.sync(byID),
-                start: Effect.fn("MonitorLifecycle.start")((userID, monitorID, announce = Effect.void) =>
+                start: <E = never>(userID: UserID, monitorID: number, announce: Effect.Effect<void, E> = Effect.void) =>
                     inOwnTurn(
                         userID,
                         monitorID,
                         Effect.andThen(orStartLater(monitorID, activate(userID, monitorID)), announce)
                     ).pipe(
                         // It may be a new monitor that nobody else starts.
-                        Effect.tapErrorTag("SqliteError", (error) =>
-                            inTurn(
-                                monitorID,
-                                Effect.suspend(() =>
-                                    states.has(monitorID)
-                                        ? Effect.void
-                                        : startLater(monitorID, undefined, Cause.fail(error))
-                                )
-                            )
-                        )
-                    )
-                ),
-                pause: Effect.fn("MonitorLifecycle.pause")((userID, monitorID, announce = Effect.void) =>
-                    inOwnTurn(userID, monitorID, Effect.andThen(deactivate(userID, monitorID), announce))
-                ),
+                        Effect.tapError((error) =>
+                            error instanceof SqliteError
+                                ? inTurn(
+                                      monitorID,
+                                      Effect.suspend(() =>
+                                          states.has(monitorID)
+                                              ? Effect.void
+                                              : startLater(monitorID, undefined, Cause.fail(error))
+                                      )
+                                  )
+                                : Effect.void
+                        ),
+                        Effect.withSpan("MonitorLifecycle.start")
+                    ),
+                pause: <E = never>(userID: UserID, monitorID: number, announce: Effect.Effect<void, E> = Effect.void) =>
+                    inOwnTurn(userID, monitorID, Effect.andThen(deactivate(userID, monitorID), announce)).pipe(
+                        Effect.withSpan("MonitorLifecycle.pause")
+                    ),
                 change: (userID, monitorID, work) =>
                     inTurn(
                         monitorID,
@@ -534,7 +536,7 @@ export class MonitorLifecycle extends Context.Service<
     );
 }
 
-/** The same service for Promise code that is not rewritten yet (#114, #116). A failure rejects with its error. */
+/** The same service for Promise code that is not rewritten yet (#116). A failure rejects with its error. */
 export class MonitorLifecycleClient {
     readonly #runtime: Pick<ManagedRuntime<MonitorLifecycle, unknown>, "runPromise">;
 
@@ -544,48 +546,6 @@ export class MonitorLifecycleClient {
 
     #run<A, E>(use: (lifecycle: MonitorLifecycle["Service"]) => Effect.Effect<A, E>): Promise<A> {
         return this.#runtime.runPromise(MonitorLifecycle.use(use));
-    }
-
-    loaded() {
-        return this.#run(({ loaded }) => loaded);
-    }
-
-    start(userID: UserID, monitorID: number, announce?: () => Promise<void>) {
-        return this.#run((lifecycle) => lifecycle.start(userID, monitorID, announce && Effect.promise(announce)));
-    }
-
-    pause(userID: UserID, monitorID: number, announce?: () => Promise<void>) {
-        return this.#run((lifecycle) => lifecycle.pause(userID, monitorID, announce && Effect.promise(announce)));
-    }
-
-    /** `work` must use what it gets instead of `start` and `remove`, which would wait for `work` itself. */
-    change<A>(
-        userID: UserID,
-        monitorID: number,
-        work: (inTurn: Record<"restart" | "remove", () => Promise<void>>) => Promise<A>
-    ): Promise<A> {
-        return this.#run((lifecycle) =>
-            lifecycle.change(userID, monitorID, ({ restart, remove }) =>
-                Effect.promise(() =>
-                    work({
-                        restart: () => this.#runtime.runPromise(restart),
-                        remove: () => this.#runtime.runPromise(remove),
-                    })
-                )
-            )
-        );
-    }
-
-    remove(userID: UserID, monitorID: number) {
-        return this.#run((lifecycle) => lifecycle.remove(userID, monitorID));
-    }
-
-    removeFromGroup(userID: UserID, groupID: number, monitorID: number) {
-        return this.#run((lifecycle) => lifecycle.removeFromGroup(userID, groupID, monitorID));
-    }
-
-    refresh(monitorIDs: ReadonlyArray<number>) {
-        return this.#run((lifecycle) => lifecycle.refresh(monitorIDs));
     }
 
     startAll() {

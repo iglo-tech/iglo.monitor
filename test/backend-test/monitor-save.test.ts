@@ -3,7 +3,11 @@ import { Database } from "bun:sqlite";
 import os from "node:os";
 import { EDITABLE_FIELDS, READ_ONLY_FIELDS } from "@/server/monitor-fields";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
-import { accounts, createSocketHandlers, fakeMonitorLifecycle } from "@/../test/backend-test/socket-handler-harness";
+import {
+    accounts,
+    createSocketHandlers,
+    withFakeMonitorLifecycle,
+} from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
 
 const { admin } = accounts;
@@ -73,11 +77,10 @@ beforeEach(async () => {
     monitorSocketHandler(
         client.socket,
         store,
-        handlers.repositories,
+        withFakeMonitorLifecycle(store, handlers.repositories, run),
         server,
         settings,
-        os.tmpdir(),
-        fakeMonitorLifecycle(store, run)
+        os.tmpdir()
     );
 });
 

@@ -10,19 +10,18 @@ import jwt from "@/server/jwt";
 import { checkSettings } from "@/server/monitor-config";
 import { MonitorID, SentID } from "@/server/monitor-id";
 import { monitorJson, readRelations } from "@/server/monitor-json";
-import { checkDescendantIDs } from "@/server/monitor-tree";
 import { HeartbeatRepository } from "@/server/repositories/heartbeats";
 import { MonitorRepository } from "@/server/repositories/monitors";
-import type { RepositoryRuntime } from "@/server/app-runtime";
 import { resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { legacyRequest, NoArguments, onRequest, RequestRefused } from "@/server/socket-session";
+import type { SessionRuntime } from "@/server/socket-session";
 import { describeEdited, sentColumns } from "@/server/monitor-edit";
 import { decodeMonitorEdit, decodeNewMonitor, SentMonitor } from "@/server/monitor-fields";
 import type { MonitorEdit, NewMonitor } from "@/server/monitor-fields";
 import { checkJsonSettings } from "@/server/monitor-json-settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { logModule } from "@/server/services/logging";
-import type { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
+import { MonitorLifecycle } from "@/server/services/monitor-lifecycle";
 import type { Settings } from "@/server/settings";
 import type { SQLiteStore } from "@/server/sqlite-store";
 import TranslatableError from "@/server/translatable-error";
@@ -35,17 +34,20 @@ function isNodeUrl(value: unknown): boolean {
     return url !== null && isHttpUrl(url);
 }
 
-function validateMonitorUrl(monitor: { type: string; url?: unknown; rabbitmqNodes?: unknown }): void {
+const refuse = (message: string) => Effect.fail(new RequestRefused({ message }));
+
+function checkUrls(monitor: { type: string; url?: unknown; rabbitmqNodes?: unknown }) {
     if (HTTP_URL_MONITOR_TYPES.has(monitor.type) && !(typeof monitor.url === "string" && parseHttpUrl(monitor.url))) {
-        throw new Error("Monitor URL must use HTTP or HTTPS");
+        return refuse("Monitor URL must use HTTP or HTTPS");
     }
     if (
         monitor.type === "rabbitmq" &&
         Array.isArray(monitor.rabbitmqNodes) &&
         !monitor.rabbitmqNodes.every(isNodeUrl)
     ) {
-        throw new Error("RabbitMQ node URLs must use HTTP or HTTPS");
+        return refuse("RabbitMQ node URLs must use HTTP or HTTPS");
     }
+    return Effect.void;
 }
 
 const decodeMonitorID = (sent: unknown) =>
@@ -75,28 +77,39 @@ function describeDeletion(isGroup: boolean, deleteChildren: boolean) {
         : (["Delete Group (unlink children)", "Delete Monitor completed (group deleted, children unlinked)"] as const);
 }
 
+const descendantsOf = (monitorID: number) => MonitorRepository.use((repository) => repository.descendantIDs(monitorID));
+
 export function monitorSocketHandler(
     socket: Parameters<typeof onRequest>[1],
     store: SQLiteStore,
-    runtime: RepositoryRuntime,
+    runtime: SessionRuntime<HeartbeatRepository | MonitorLifecycle | MonitorRepository>,
     server: IgloMonitorServer,
     settings: Settings,
-    screenshotDir: string,
-    monitors: Pick<MonitorLifecycleClient, "change" | "pause" | "refresh" | "remove" | "removeFromGroup" | "start">
+    screenshotDir: string
 ): void {
-    /** Tells the clients and the scheduler that a group above these monitors was paused, resumed, edited or removed. */
-    async function refreshMonitors(userID: number | null, monitorIDs: ReadonlyArray<number>) {
-        if (monitorIDs.length > 0) {
-            await server.sendUpdateMonitorIntoList({ userID }, ...monitorIDs);
-            await monitors.refresh(monitorIDs);
-        }
-    }
+    const sendMonitors = (userID: number, ...monitorIDs: ReadonlyArray<number>) =>
+        legacyRequest(() => server.sendUpdateMonitorIntoList({ userID }, ...monitorIDs));
 
-    async function addMonitor(userID: number, monitor: NewMonitor) {
+    const sendDeleted = (userID: number, monitorID: number) =>
+        legacyRequest(() => server.sendDeletedMonitor(userID, monitorID));
+
+    /** Tells the clients and the scheduler that a group above these monitors was paused, resumed, edited or removed. */
+    const refreshMonitors = Effect.fnUntraced(function* (userID: number, monitorIDs: ReadonlyArray<number>) {
+        if (monitorIDs.length > 0) {
+            yield* sendMonitors(userID, ...monitorIDs);
+            yield* MonitorLifecycle.use((lifecycle) => lifecycle.refresh(monitorIDs));
+        }
+    });
+
+    const checkProxy = (userID: number, monitor: { type: string; proxyId?: unknown; ignoreTls?: unknown }) =>
+        legacyRequest(() => resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls));
+
+    const addMonitor = Effect.fnUntraced(function* (userID: number, monitor: NewMonitor) {
+        const repository = yield* MonitorRepository;
         const references = { ...monitor, newProxyId: monitor.proxyId };
-        validateMonitorUrl(monitor);
-        await runtime.runPromise(MonitorRepository.use((repository) => repository.check(references, userID, null)));
-        await resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls);
+        yield* checkUrls(monitor);
+        yield* repository.check(references, userID, null);
+        yield* checkProxy(userID, monitor);
 
         const { active } = monitor;
         const row = {
@@ -104,89 +117,101 @@ export function monitorSocketHandler(
             ...(active !== undefined && { active }),
             user_id: userID,
         };
-        checkJsonSettings(row, monitor, null);
-        const numbers = await runtime.runPromise(checkSettings(row));
+        yield* legacyRequest(() => checkJsonSettings(row, monitor, null));
+        const numbers = yield* checkSettings(row);
 
-        const monitorID = await runtime.runPromise(
-            MonitorRepository.use((repository) => repository.add({ ...row, ...numbers }, references, userID))
-        );
-        try {
-            await server.sendUpdateMonitorIntoList({ userID }, monitorID);
-        } finally {
-            // It is stored as active, so it runs even if the client could not be told.
-            if (active ?? true) {
-                await monitors.start(userID, monitorID);
-            }
+        const monitorID = yield* repository.add({ ...row, ...numbers }, references, userID);
+        const told = yield* Effect.exit(sendMonitors(userID, monitorID));
+        // It is stored as active, so it runs even if the client could not be told.
+        if (active ?? true) {
+            yield* MonitorLifecycle.use((lifecycle) => lifecycle.start(userID, monitorID));
         }
+        yield* told;
         return monitorID;
-    }
+    });
 
-    async function editMonitor(userID: number, monitorID: number, monitor: MonitorEdit) {
+    /** Only in the turn of the monitor, because the change before may have edited or deleted it. */
+    const saveEdit = Effect.fnUntraced(function* (userID: number, monitorID: number, monitor: MonitorEdit) {
+        const repository = yield* MonitorRepository;
+        const found = yield* repository.find(monitorID, userID);
+        if (Option.isNone(found)) {
+            return yield* refuse("You do not own this monitor.");
+        }
+
+        const previous = found.value;
+        const sent = sentColumns(monitor);
+        const row = { ...previous, ...sent };
+        const { parent, notificationIDList } = monitor;
+        const edited = { ...describeEdited(row, monitor, previous), parent, notificationIDList };
+        yield* checkUrls(edited);
+        yield* repository.check(edited, userID, monitorID);
+        yield* checkProxy(userID, edited);
+        yield* legacyRequest(() => checkJsonSettings(row, monitor, previous));
+        const numbers = yield* checkSettings(row);
+
+        yield* repository.edit({ id: monitorID, monitor: { ...row, ...numbers }, previous, sent }, edited, userID);
+        return previous;
+    });
+
+    const editMonitor = Effect.fnUntraced(function* (userID: number, monitorID: number, monitor: MonitorEdit) {
+        const lifecycle = yield* MonitorLifecycle;
+        const context = yield* Effect.context<MonitorRepository>();
         // An edit can unlink them, so they are read before it.
-        const descendantIDs = await descendantsOf(monitorID);
+        const descendantIDs = yield* descendantsOf(monitorID);
+        yield* lifecycle.change(userID, monitorID, ({ restart }) =>
+            Effect.gen(function* () {
+                const previous = yield* saveEdit(userID, monitorID, monitor);
+                if (previous.active) {
+                    yield* restart;
+                }
+                yield* sendMonitors(userID, monitorID);
+            }).pipe(Effect.provideContext(context))
+        );
+        yield* refreshMonitors(userID, descendantIDs);
+    });
 
-        await monitors.change(userID, monitorID, async ({ restart }) => {
-            const found = await runtime.runPromise(
-                MonitorRepository.use((repository) => repository.find(monitorID, userID))
-            );
-            if (Option.isNone(found)) {
-                throw new Error("You do not own this monitor.");
+    /** Returns the children that have to be deleted before the group, or null if the monitor is deleted. */
+    const deleteUnlessParent = Effect.fnUntraced(function* <E>(
+        userID: number,
+        monitorID: number,
+        deleteChildren: boolean,
+        remove: Effect.Effect<void, E>
+    ) {
+        const repository = yield* MonitorRepository;
+        const isGroup = Option.getOrNull(yield* repository.findType(monitorID, userID)) === "group";
+        if (isGroup && deleteChildren) {
+            if (yield* repository.hasUnsafeDescendant(monitorID)) {
+                return yield* refuse(
+                    `A monitor in this group has an ID outside 1 to ${Number.MAX_SAFE_INTEGER} and cannot be deleted.`
+                );
             }
+            return yield* repository.childIDs(monitorID);
+        }
+        if (isGroup) {
+            const descendantIDs = yield* repository.descendantIDs(monitorID);
+            yield* repository.releaseChildren(monitorID);
+            yield* refreshMonitors(userID, descendantIDs);
+        }
+        yield* remove;
+        return null;
+    });
 
-            const previous = found.value;
-            const sent = sentColumns(monitor);
-            const row = { ...previous, ...sent };
-            const { parent, notificationIDList } = monitor;
-            const edited = { ...describeEdited(row, monitor, previous), parent, notificationIDList };
-            validateMonitorUrl(edited);
-            await runtime.runPromise(
-                MonitorRepository.use((repository) => repository.check(edited, userID, monitorID))
-            );
-            await resolveCoreHttpProxy(store, edited.type, edited.proxyId, userID, edited.ignoreTls);
-            checkJsonSettings(row, monitor, previous);
-            const numbers = await runtime.runPromise(checkSettings(row));
-
-            const change = { id: monitorID, monitor: { ...row, ...numbers }, previous, sent };
-            await runtime.runPromise(MonitorRepository.use((repository) => repository.edit(change, edited, userID)));
-
-            if (previous.active) {
-                await restart();
-            }
-            await server.sendUpdateMonitorIntoList({ userID }, monitorID);
-        });
-        await refreshMonitors(userID, descendantIDs);
-    }
-
-    const descendantsOf = (monitorID: number) =>
-        runtime.runPromise(MonitorRepository.use((repository) => repository.descendantIDs(monitorID)));
-
-    async function deleteMonitor(userID: number, monitorID: number, deleteChildren: boolean) {
+    const deleteMonitor = Effect.fnUntraced(function* (userID: number, monitorID: number, deleteChildren: boolean) {
+        const lifecycle = yield* MonitorLifecycle;
+        const context = yield* Effect.context<MonitorLifecycle | MonitorRepository>();
         // An edit that was sent before may still change the type, so only its turn can tell.
-        const children = await monitors.change(userID, monitorID, async ({ remove }) => {
-            const repository = await runtime.runPromise(MonitorRepository);
-            const type = await runtime.runPromise(repository.findType(monitorID, userID));
-            const isGroup = Option.getOrNull(type) === "group";
-            if (isGroup && deleteChildren) {
-                await checkDescendantIDs(store, monitorID);
-                return await runtime.runPromise(repository.childIDs(monitorID));
-            }
-            if (isGroup) {
-                const descendantIDs = await descendantsOf(monitorID);
-                await runtime.runPromise(repository.releaseChildren(monitorID));
-                await refreshMonitors(userID, descendantIDs);
-            }
-            await remove();
-            return null;
-        });
+        const children = yield* lifecycle.change(userID, monitorID, ({ remove }) =>
+            Effect.provideContext(deleteUnlessParent(userID, monitorID, deleteChildren, remove), context)
+        );
         if (children !== null) {
             for (const id of children) {
-                for (const removedID of await monitors.removeFromGroup(userID, monitorID, id)) {
-                    await server.sendDeletedMonitor(userID, removedID);
+                for (const removedID of yield* lifecycle.removeFromGroup(userID, monitorID, id)) {
+                    yield* sendDeleted(userID, removedID);
                 }
             }
-            await monitors.remove(userID, monitorID);
+            yield* lifecycle.remove(userID, monitorID);
         }
-    }
+    });
 
     onRequest(
         runtime,
@@ -195,7 +220,7 @@ export function monitorSocketHandler(
         Effect.fnUntraced(
             function* (userID, [sent]) {
                 const monitor = yield* decodeNewMonitor(sent);
-                const monitorID = yield* legacyRequest(() => addMonitor(userID, monitor));
+                const monitorID = yield* addMonitor(userID, monitor);
                 yield* Effect.logInfo(`Added Monitor: ${monitorID} User ID: ${userID}`);
                 return { msg: "successAdded", msgi18n: true, monitorID };
             },
@@ -213,11 +238,12 @@ export function monitorSocketHandler(
             function* (userID, [sent]) {
                 const monitorID = yield* decodeMonitorID(sent.id);
                 const edit = yield* decodeMonitorEdit(sent);
-                yield* legacyRequest(() => editMonitor(userID, monitorID, edit));
+                // Not for a refused field above. Its name comes from the client and does not belong in the log.
+                yield* Effect.tapError(editMonitor(userID, monitorID, edit), (error) =>
+                    Effect.logError(error.cause ?? error)
+                );
                 return { msg: "Saved.", msgi18n: true, monitorID };
             },
-            // A refused field has no cause. Its name comes from the client and does not belong in the log.
-            Effect.tapError(({ cause }) => (cause === undefined ? Effect.void : Effect.logError(cause))),
             Effect.annotateLogs(logModule("monitor"))
         )
     );
@@ -302,7 +328,7 @@ export function monitorSocketHandler(
             function* (userID, [monitorID, period]) {
                 yield* Effect.logInfo(`Get Monitor Beats: ${monitorID} User ID: ${userID}`);
                 if (period === null) {
-                    return yield* new RequestRefused({ message: "Invalid period." });
+                    return yield* refuse("Invalid period.");
                 }
                 const now = yield* Clock.currentTimeMillis;
                 const beats = yield* HeartbeatRepository;
@@ -314,9 +340,9 @@ export function monitorSocketHandler(
 
     const changeActive = (method: "start" | "pause", msg: string) =>
         Effect.fnUntraced(function* (userID: number, [monitorID]: readonly [number]) {
-            const announce = () => server.sendUpdateMonitorIntoList({ userID }, monitorID);
-            yield* legacyRequest(() => monitors[method](userID, monitorID, announce));
-            yield* legacyRequest(async () => refreshMonitors(userID, await descendantsOf(monitorID)));
+            const lifecycle = yield* MonitorLifecycle;
+            yield* lifecycle[method](userID, monitorID, sendMonitors(userID, monitorID));
+            yield* refreshMonitors(userID, yield* descendantsOf(monitorID));
             return { msg, msgi18n: true };
         });
 
@@ -342,7 +368,7 @@ export function monitorSocketHandler(
             args: Schema.Tuple([MonitorID, Schema.optionalKey(Schema.Unknown)]),
             invalid: "Invalid monitor ID.",
             isLastOptional: true,
-            afterReply: (userID, [monitorID]) => legacyRequest(() => server.sendDeletedMonitor(userID, monitorID)),
+            afterReply: (userID, [monitorID]) => sendDeleted(userID, monitorID),
         },
         Effect.fnUntraced(function* (userID, [monitorID, sentChoice]) {
             const deleteChildren = Boolean(sentChoice);
@@ -350,7 +376,7 @@ export function monitorSocketHandler(
             if (Option.isNone(type)) {
                 // The client that asked may still show it.
                 yield* legacyRequest(() => server.sendDeleteMonitorFromList({ userID }, monitorID));
-                return yield* new RequestRefused({ message: "You do not own this monitor." });
+                return yield* refuse("You do not own this monitor.");
             }
 
             const [action, result] = describeDeletion(type.value === "group", deleteChildren);
@@ -358,9 +384,7 @@ export function monitorSocketHandler(
                 Effect.logInfo(`${action}: ${monitorID} User ID: ${userID}`),
                 logModule("manage")
             );
-            const [duration] = yield* Effect.timed(
-                legacyRequest(() => deleteMonitor(userID, monitorID, deleteChildren))
-            );
+            const [duration] = yield* Effect.timed(deleteMonitor(userID, monitorID, deleteChildren));
             yield* Effect.annotateLogs(
                 Effect.logInfo(`${result} in: ${Math.round(Duration.toMillis(duration))} ms`),
                 logModule("DB")
