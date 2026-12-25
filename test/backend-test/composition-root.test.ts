@@ -147,7 +147,7 @@ describe("explicit composition root", () => {
 
         // Only the server that is reset reads its statistics again.
         for (const { store } of [first, second]) {
-            await store.exec("UPDATE stat_daily SET ping = 99");
+            await store.exec("UPDATE stat_minutely SET ping = 99");
         }
         await first.heartbeats.runtime.runPromise(Heartbeats.use(({ reset }) => reset));
         expect((await first.heartbeats.stats(1)).day.avgPing).toBe(99);

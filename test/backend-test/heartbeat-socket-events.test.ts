@@ -1,13 +1,21 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import * as Effect from "effect/Effect";
-import { accounts, createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
+import os from "node:os";
+import {
+    accounts,
+    createSocketHandlers,
+    fakeMonitorLifecycle,
+    interruptions,
+} from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
+import { storedTime } from "@/../test/heartbeats";
 import { HeartbeatRepository } from "@/server/repositories/heartbeats";
 import { LoadedMonitor } from "@/server/services/monitor-runner";
 import { Heartbeats } from "@/server/services/heartbeats";
 import { toSqliteError } from "@/server/services/sqlite";
 import { chartSocketHandler } from "@/server/socket-handlers/chart-socket-handler";
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
+import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
 
 let handlers: Awaited<ReturnType<typeof createSocketHandlers>>;
 let client: Client;
@@ -41,6 +49,62 @@ test("the chart refuses a monitor or period of the wrong kind before it reads an
         msg: "You do not own this monitor.",
     });
     expect(await client.request("getMonitorChartData", "1", "24")).toMatchObject({ ok: true });
+});
+
+const lists = ({ received }: Client) => received.filter((message) => message.includes('"heartbeatList"'));
+
+const whileListsAreRead: Array<[string, (reading: Client) => Promise<object>, boolean]> = [
+    ["nothing happened", async () => ({}), true],
+    ...interruptions.map(([name, interrupt]): (typeof whileListsAreRead)[number] => [name, interrupt, false]),
+];
+
+test.each(whileListsAreRead)(
+    "a login sends the last 100 heartbeats, but not to another account: %s",
+    async (_name, act, isSent) => {
+        for (let number = 0; number <= 100; number++) {
+            await handlers.store.exec("INSERT INTO heartbeat (monitor_id, status, msg, time) VALUES (1, 1, ?, ?)", [
+                `beat ${number}.`,
+                storedTime(Date.UTC(2026, 0, 1) + number * 60_000),
+            ]);
+        }
+        const reading = await handlers.connect();
+        const repository = await handlers.repositories.runPromise(HeartbeatRepository);
+        const { list } = repository;
+        const held = spyOn(repository, "list").mockImplementationOnce((...args) =>
+            Effect.tap(list(...args), () =>
+                Effect.promise(async () => {
+                    await act(reading);
+                    reading.received.length = 0;
+                })
+            )
+        );
+        await reading.loginAs(accounts.admin);
+        expect(held).toHaveBeenCalled();
+        held.mockRestore();
+
+        const sent = lists(reading).filter((message) => message.includes("beat "));
+        expect(sent).toHaveLength(isSent ? 1 : 0);
+        if (isSent) {
+            const numbers = [...(sent[0] ?? "").matchAll(/beat (\d+)\./g)].map(([, number]) => Number(number));
+            expect(numbers).toEqual(Array.from({ length: 100 }, (_, index) => index + 1));
+        }
+    }
+);
+
+const ofPeriod = (...minutes: Array<number>) => ({
+    ok: true,
+    data: minutes.map((past) => ({ msg: `${past} minutes ago` })),
+});
+
+test("the heartbeats of a period end now", async () => {
+    const { heartbeats, repositories, server, settings, store } = handlers;
+    const monitors = fakeMonitorLifecycle(store, async () => {});
+    monitorSocketHandler(client.socket, store, repositories, server, settings, os.tmpdir(), monitors);
+    for (const minutes of [121, 119, 61, 59, 1]) {
+        await heartbeats.record(1, { msg: `${minutes} minutes ago`, time: storedTime(Date.now() - minutes * 60_000) });
+    }
+    expect(await client.request("getMonitorBeats", 1, 1)).toMatchObject(ofPeriod(59, 1));
+    expect(await client.request("getMonitorBeats", 1, 2)).toMatchObject(ofPeriod(119, 61, 59, 1));
 });
 
 test("a clearing stops the monitors, clears, starts them, sends the list and then replies", async () => {

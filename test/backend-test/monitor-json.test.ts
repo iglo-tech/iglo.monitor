@@ -45,12 +45,13 @@ const TYPES = [
     "oracledb",
     "a type of another version",
 ];
-const JSON_TEXT: Partial<Record<Column, string>> = {
+const USUAL_TEXT: Partial<Record<Column, string>> = {
     accepted_statuscodes_json: '["200-299","304"]',
     conditions: '[{"type":"expression","variable":"record","operator":"equals","value":"a"}]',
     kafka_producer_brokers: '["broker:9092"]',
     kafka_producer_sasl_options: '{"mechanism":"plain","username":"user","password":"kafka secret"}',
     rabbitmq_nodes: '["http://node:15672"]',
+    snmp_version: "3",
 };
 /** They belong to the test itself, or name another row. */
 const FIXED = new Set<Column>(["id", "name", "type", "user_id", "parent", "created_date"]);
@@ -76,13 +77,14 @@ let lastID: number;
 beforeEach(async () => {
     handlers = await createSocketHandlers();
     lastID = 0;
+    await handlers.store.exec("PRAGMA foreign_keys = OFF");
     const info = await handlers.store.getAll("PRAGMA table_info(monitor)");
     const kinds = new Map(info.map((column) => [column.name, String(column.type)]));
     usualValues = Object.fromEntries(
         changeable.map((column, index) => {
             const kind = kinds.get(column) ?? "";
             const other = /bool/i.test(kind) ? 1 : 100 + index;
-            return [column, /text|char/i.test(kind) ? (JSON_TEXT[column] ?? `${column} text`) : other];
+            return [column, /text|char/i.test(kind) ? (USUAL_TEXT[column] ?? `${column} text`) : other];
         })
     );
 });
@@ -211,7 +213,6 @@ test("a monitor has its groups, monitors, tags, notifications and maintenance", 
         child,
     ]);
     await store.exec("INSERT INTO notification (id, name, user_id, config) VALUES (1, 'hook', 1, '{}')");
-    await store.exec("PRAGMA foreign_keys = OFF");
     await store.exec("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (?, 1), (?, 99)", [
         child,
         child,
