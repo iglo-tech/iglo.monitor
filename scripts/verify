@@ -100,15 +100,20 @@ repeat_failures() {
     # Playwright lists its tests by result: "2 failed", "1 flaky" and so on, each with its tests below.
     # A log can contain any bytes, such as a NUL.
     found=$(tr -d '\000' < "$2" 2>/dev/null | LC_ALL=C awk '
-        /^(::group::|##\[group\])?test\/.*\.test\.ts:$/ { file = $0; sub(/^(::group::|##\[group\])/, "", file) }
+        /^(::group::|##\[group\])?[^ ]+\.test\.ts:$/ { file = $0; sub(/^(::group::|##\[group\])/, "", file) }
         /^✗ .*\(worker crashed/ { sub(/^✗ /, ""); print; next }
-        /^# Unhandled error between tests/ { print file " unhandled error between tests"; next }
+        /^# Unhandled error between tests/ { print (file ? file : "no file name:") " unhandled error between tests"; next }
         /^\(fail\) / { sub(/^\(fail\) /, ""); sub(/ \[[0-9.]+ms\]$/, ""); print; next }
         /^ +[0-9]+ [a-z ]+/ { failed = / failed$/; next }
         /^ +\[(specs|run-once setup)\] / { if (failed) { sub(/^ +/, ""); sub(/( |─)+$/, ""); print }; next }
         { failed = 0 }
     ' | sort -u) || true
-    [ -n "$found" ] || found=$(tail -n 20 "$2" 2>/dev/null | tr -d '\000') || true
+    case $found in
+        "" | *"no file name:"*)
+            found="${found:+$found
+}$(tail -n 20 "$2" 2>/dev/null | tr -d '\000')" || true
+            ;;
+    esac
     printf '%s\n' "${found:-There is no output}" | while IFS= read -r line; do
         printf 'verify: %s: %s\n' "$1" "$line"
     done

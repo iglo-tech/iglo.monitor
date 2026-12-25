@@ -193,3 +193,30 @@ fi
     },
     30_000
 );
+
+test.each([
+    ["is named", "scripts/build/release.test.ts:", ["scripts/build/release.test.ts: unhandled error between tests"]],
+    [
+        "without its name in the output is explained by the last lines",
+        "no header",
+        [
+            "no file name: unhandled error between tests",
+            "no header",
+            "# Unhandled error between tests",
+            "error: cannot load",
+        ],
+    ],
+])(
+    "a release test that cannot be loaded %s",
+    (_name, header, expected) => {
+        const { exitCode, stdout } = runGate(`
+if [ "$1 $2" = "test ./scripts/build/release.test.ts" ]; then
+    printf '${header}\\n# Unhandled error between tests\\nerror: cannot load\\n'
+    exit 1
+fi
+`);
+        expect(exitCode).toBe(1);
+        expect(lastLines(stdout)).toEqual(expected.map((line) => `verify: release: ${line}`));
+    },
+    30_000
+);
