@@ -109,9 +109,13 @@ export function monitorSocketHandler(
         const monitorID = await runtime.runPromise(
             MonitorRepository.use((repository) => repository.add(model.export(), references, userID))
         );
-        await server.sendUpdateMonitorIntoList({ userID }, monitorID);
-        if (monitor.active ?? true) {
-            await monitors.start(userID, monitorID);
+        try {
+            await server.sendUpdateMonitorIntoList({ userID }, monitorID);
+        } finally {
+            // It is stored as active, so it runs even if the client could not be told.
+            if (monitor.active ?? true) {
+                await monitors.start(userID, monitorID);
+            }
         }
         return monitorID;
     }
