@@ -1426,4 +1426,15 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     ["OneBot", { status: "async", retcode: 1, data: null }],
     ["whapi", { sent: false }],
     ["Bitrix24", { result: false }],
+    ["SevenIO", { success: "500", total_price: 0, messages: [] }],
+    ["SevenIO", "900"],
+    [
+        "Teltonika",
+        ({ url }) =>
+            Response.json(
+                url.endsWith("/login")
+                    ? { success: true, data: { token: "tk-issued-9f3a7c21d5" } }
+                    : { success: false, errors: [{ error: "tk-issued-9f3a7c21d5 expired" }] }
+            ),
+    ],
 ];

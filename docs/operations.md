@@ -71,6 +71,18 @@ Errors from HTTP requests omit credentials, query strings, and fragments from UR
 
 `NO_PROXY` in the environment of the server also applies to a proxy that is set on a monitor: the HTTP requests of the monitor to a host that is listed there go directly. The connection that reads the certificate still goes through the proxy. Leave the host out of `NO_PROXY` to send everything through the proxy of the monitor.
 
+## Server timezone
+
+The server uses one timezone for its background jobs, the times in notifications, and the maintenance windows that are set to **Same as Server Timezone**. It takes the first valid one of these:
+
+1. the environment variable `TZ`, for example `TZ=Europe/Warsaw`;
+2. **Settings → General → Server Timezone**. The first login stores the timezone of the browser there;
+3. the timezone of the host, or else UTC.
+
+While `TZ` sets the timezone, the settings page shows it, and the field cannot be changed or saved. An invalid `TZ` is ignored with a warning in the log.
+
+An offset such as `+05:30` works too, and maintenance windows use it exactly. Only the daily cleanup of old data needs a named timezone: it converts offsets of whole hours, and with any other offset it runs in UTC, and the settings page shows a warning.
+
 ## Maintenance
 
 Open **Maintenance** from the profile menu to create a maintenance window. Choose the affected monitors, schedule, duration, and timezone. Maintenance windows can be paused, edited, or deleted from the same screen.

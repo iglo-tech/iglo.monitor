@@ -44,6 +44,9 @@ const ask = { event: "ask", args };
 const notice = { event: "ask", args, module: "asked" };
 const refuse = () => Effect.fail(new RequestRefused({ message: "No." }));
 
+const marked = () => Object.assign(new Error("goneKey"), { msgi18n: true });
+const flagged = () => Effect.fail(new RequestRefused({ message: "goneKey", msgi18n: true }));
+
 describe("an event with a reply", () => {
     test("answers with the result of its work", async () => {
         const { runtime, socket, request } = start();
@@ -113,6 +116,17 @@ describe("an event with a reply", () => {
             "ask was carried out, but not everything after its reply: TypeError, its text is hidden."
         );
         expect(logs[0]).not.toContain("private");
+    });
+
+    test("marks a message that is a key of the translations", async () => {
+        for (const fail of [flagged, () => legacyRequest(() => Promise.reject(marked()))]) {
+            const { runtime, socket, request } = start();
+            onRequest(runtime, socket, ask, fail);
+            expect(await request("value")).toStrictEqual([[{ ok: false, msg: "goneKey", msgi18n: true }]]);
+        }
+        const { runtime, socket, request } = start();
+        onRequest(runtime, socket, ask, refuse);
+        expect(await request("value")).toStrictEqual([[{ ok: false, msg: "No." }]]);
     });
 
     test("does nothing for a client that is not logged in", async () => {
