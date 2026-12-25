@@ -125,12 +125,12 @@ test("a link that stays keeps its ID, and a repeated one goes", async () => {
 
 test("a notification of another account is refused, and a deleted one only if it was not linked before", async () => {
     expect(await refusal(edit(leaf, { name: "x" }, { notificationIDList: { [foreign]: true } }))).toBe(
-        "notification not found"
+        "notificationNotFound"
     );
     await store.exec("PRAGMA foreign_keys = OFF");
     await store.exec("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (?, ?)", [leaf, deleted]);
     expect(await refusal(edit(top, { name: "x" }, { notificationIDList: { [deleted]: true } }))).toBe(
-        "notification not found"
+        "notificationNotFound"
     );
     await edit(leaf, { name: "kept" }, { notificationIDList: { [deleted]: true } });
     expect(await row(leaf)).toMatchObject({ name: "kept" });

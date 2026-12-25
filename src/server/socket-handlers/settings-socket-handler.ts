@@ -184,13 +184,13 @@ export function settingsSocketHandler(
                 const informed = await server.applyTimezoneChange();
 
                 // If Chrome Executable is changed, need to reset the browser
-                if (previousChromeExecutable !== data.chromeExecutable) {
+                if (data.chromeExecutable !== undefined && previousChromeExecutable !== data.chromeExecutable) {
                     log.info("settings", "Chrome executable is changed. Resetting Chrome...");
                     await server.getLoadedMonitorType("real-browser")?.resetChrome();
                 }
 
                 // Update nscd status
-                if (previousNSCDStatus !== data.nscd) {
+                if (data.nscd !== undefined && previousNSCDStatus !== data.nscd) {
                     if (data.nscd) {
                         await server.startNSCDServices();
                     } else {

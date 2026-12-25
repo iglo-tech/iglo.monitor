@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { DOWN } from "@/constants";
 import type { SentID } from "@/server/monitor-id";
-import { findsRow, IdRow } from "@/server/repositories/stored-table";
+import { FoundRow, IdRow } from "@/server/repositories/stored-table";
 import { logModule } from "@/server/services/logging";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
@@ -212,7 +212,8 @@ export class HeartbeatRepository extends Context.Service<
                 monitorID: SentMonitorID
             ): Effect.fn.Return<void, HeartbeatsNotOwned | SqliteError> {
                 const sql = "SELECT 1 AS found FROM monitor WHERE id = ? AND user_id = ?";
-                if (!(yield* findsRow(sqlite, sql, [monitorID, userID]))) {
+                // Not `findsRow`, which takes the write lock.
+                if ((yield* sqlite.getAll(FoundRow, sql, [monitorID, userID])).length === 0) {
                     return yield* new HeartbeatsNotOwned({ message: "You do not own this monitor." });
                 }
             });

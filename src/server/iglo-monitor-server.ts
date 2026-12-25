@@ -323,22 +323,30 @@ class IgloMonitorServer {
         return clientAddress(clientIP ?? "", headers, Boolean(await this.settings.get("trustProxy")));
     }
 
+    /** Whether the environment sets the timezone. The setting has no effect then. */
+    isTimezoneFromEnvironment(): boolean {
+        if (!this.environmentTimezone) {
+            return false;
+        }
+        try {
+            this.checkTimezone(this.environmentTimezone);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
     /**
-     * Attempt to get the current server timezone
-     * If this fails, fall back to environment variables and then make a
-     * guess.
+     * The timezone from the environment, or else from the settings, or else a guess.
      * @returns {Promise<string>} Current timezone
      */
     async getTimezone() {
-        // From process.env.TZ
-        try {
-            if (this.environmentTimezone) {
-                this.checkTimezone(this.environmentTimezone);
-                this.timezone = this.environmentTimezone;
-                return this.environmentTimezone;
-            }
-        } catch (e) {
-            log.warn("timezone", e.message + " in process.env.TZ");
+        if (this.isTimezoneFromEnvironment()) {
+            this.timezone = this.environmentTimezone;
+            return this.environmentTimezone;
+        }
+        if (this.environmentTimezone) {
+            log.warn("timezone", `Invalid timezone:${this.environmentTimezone} in process.env.TZ`);
         }
 
         let timezone = await this.settings.get("serverTimezone");

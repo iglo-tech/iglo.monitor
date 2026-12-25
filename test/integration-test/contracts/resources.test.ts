@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, te
 import fs from "node:fs";
 import path from "node:path";
 import { ContractServer, credentials, number, projectRoot, record, string, until } from "./harness";
-import type { Client } from "./harness";
+import type { Client, Fields } from "./harness";
 import { monitorPayload } from "./payloads";
 
 setDefaultTimeout(60_000);
@@ -33,6 +33,12 @@ async function withList(
     expect(await secondSession.next(secondMark, name)).toEqual([list]);
     return { reply, list };
 }
+
+/** What the settings have changed outside of the database of a server with a fake `sudo`. */
+const effectsOf = (container: ContractServer) => ({
+    nscd: fs.readFileSync(path.join(container.dataDir, "sudo.log"), "utf8").trim().split("\n"),
+    chromeResets: container.output().split("Resetting Chrome").length - 1,
+});
 
 beforeAll(async () => {
     ({ server, client } = await ContractServer.startWithAdmin({
@@ -71,6 +77,7 @@ describe("settings", () => {
             primaryBaseURL: "https://monitor.test",
             serverTimezone: "Asia/Tokyo",
             serverTimezoneOffset: "+09:00",
+            isServerTimezoneFromEnvironment: false,
             version: expect.stringMatching(/^\d+\.\d+\.\d+/),
             latestVersion: null,
             isContainer: false,
@@ -87,6 +94,35 @@ describe("settings", () => {
                 { type: "general", value: JSON.stringify(value) },
             ]);
         }
+    });
+
+    test("a request changes only what it names, also outside of the database", async () => {
+        const { server: container, client: owner } = await ContractServer.startWithAdmin({
+            env: { IGLO_MONITOR_IS_CONTAINER: "1" },
+            programs: { sudo: 'echo "$*" >> "$HOME/sudo.log"' },
+        });
+        await container.during(async () => {
+            const save = async (data: Fields) => expect(await owner.request("setSettings", data, "")).toEqual(saved);
+            await save({ nscd: true, chromeExecutable: "/usr/bin/chromium", keepDataPeriodDays: 90 });
+            const before = effectsOf(container);
+
+            await save({ primaryBaseURL: "https://monitor.test" });
+            expect(effectsOf(container)).toEqual(before);
+            expect(await owner.request("getSettings")).toMatchObject({
+                data: {
+                    nscd: true,
+                    chromeExecutable: "/usr/bin/chromium",
+                    keepDataPeriodDays: 90,
+                    primaryBaseURL: "https://monitor.test",
+                },
+            });
+
+            await save({ nscd: false, chromeExecutable: "" });
+            expect(effectsOf(container)).toEqual({
+                nscd: [...before.nscd, "service nscd stop"],
+                chromeResets: before.chromeResets + 1,
+            });
+        });
     });
 
     test("never return or overwrite a value of another type", async () => {

@@ -79,6 +79,7 @@ afterEach(async () => {
 const run = <A, E>(effect: Effect.Effect<A, E, Sqlite | Notes>) =>
     Effect.runPromiseExit(Effect.provide(effect, Notes.layer.pipe(Layer.provideMerge(Sqlite.layerFromStore(store)))));
 const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>) => Sqlite.use((sqlite) => sqlite.transaction(effect));
+const read = <A, E, R>(effect: Effect.Effect<A, E, R>) => Sqlite.use((sqlite) => sqlite.readTransaction(effect));
 const add = (id: number) => Notes.use((notes) => notes.add(id));
 const stored = () => store.getCol("SELECT id FROM note ORDER BY id");
 /** An error of the store that the effect expects, not a defect. */
@@ -540,6 +541,32 @@ describe("queue and interruption", () => {
             })
         );
         expect(exit).toMatchObject({ _tag: "Success", value: { _tag: "Failure" } });
+        expect(await stored()).toEqual([1, 2]);
+    });
+});
+
+describe("a read transaction", () => {
+    test.each([
+        ["a statement", read(add(1))],
+        ["a transaction inside", read(transaction(add(1)))],
+        ["a statement, also inside a transaction", transaction(read(add(1)))],
+    ])("refuses %s that writes", async (_name, effect) => {
+        expect(messageOf(await run(effect))).toBe("Error: A read transaction cannot write");
+        expect(await stored()).toEqual([]);
+    });
+
+    test("inside a transaction reads its writes, and does not stop later ones", async () => {
+        const exit = await run(
+            transaction(
+                Effect.gen(function* () {
+                    yield* add(1);
+                    const rows = yield* read(Sqlite.use((sqlite) => sqlite.getAll(Row, "SELECT id FROM note")));
+                    yield* add(2);
+                    return rows;
+                })
+            )
+        );
+        expect(exit).toEqual(Exit.succeed([{ id: 1 }]));
         expect(await stored()).toEqual([1, 2]);
     });
 });
