@@ -40,15 +40,18 @@ describe("the coverage list", () => {
     test("has every event that the frontend sends", () => {
         const sent = eventNames(
             sources("src/**/*.{ts,vue}", (file) => !file.startsWith("src/server/")),
-            /(?:getSocket\(\)|\bsocket)\s*\.emit\(\s*(prefix \+ )?"([^"]+)"/g
+            /(?:(?:getSocket\(\)|\bsocket)\s*\.emit|(?<![.\w])(?:request|socketRequest|socketEmit))\(\s*(prefix \+ )?"([^"]+)"/g
         );
         expect(sent.length).toBeGreaterThan(50);
         expect(sent.filter((event) => !listed.includes(event))).toEqual([]);
     });
 
     test("has every event that the server sends", () => {
-        // `#emitMonitors` sends the event it is given.
-        const sent = eventNames(sources("src/server/**/*.ts"), /\.(?:emit|#emitMonitors)\(\s*(prefix \+ )?"([^"]+)"/g);
+        // `#emitMonitors` and `sendList` send the event they are given.
+        const sent = eventNames(
+            sources("src/server/**/*.ts"),
+            /(?:\.(?:emit|#emitMonitors)\(|\bsendList\(\s*io,\s*userID,)\s*(prefix \+ )?"([^"]+)"/g
+        );
         // `disconnect` stays inside the server.
         expect(sent.filter((event) => event !== "disconnect")).toEqual([...serverEvents]);
     });

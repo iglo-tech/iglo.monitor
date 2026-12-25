@@ -18,5 +18,5 @@ export const pushModels = (store: PushStore, serverOf: () => AlertServer): Legac
     findActive: (monitorID) => store.findOne("monitor", " id = ? AND active = 1 ", [monitorID]),
     isUnderMaintenance: (monitorID) => Monitor.isUnderMaintenance(store, monitorID, serverOf()),
     newBeat: () => store.createModel("heartbeat"),
-    details: (monitor, model) => alertDetails(serverOf(), store, monitor, model),
+    details: (monitor, model) => alertDetails(serverOf(), monitor, model),
 });

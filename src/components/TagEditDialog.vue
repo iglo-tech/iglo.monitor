@@ -158,7 +158,7 @@ import Tag from "@/components/Tag.vue";
 import VueMultiselect from "vue-multiselect";
 import { colorOptions } from "@/util-frontend";
 import { getMonitorRelativeURL } from "@/util/monitor-url";
-import { request } from "@/util/requests";
+import { request } from "@/composables/requests";
 
 export default {
     components: {

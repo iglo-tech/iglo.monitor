@@ -133,9 +133,7 @@ src/pages/Settings.vue	20
 src/pages/Setup.vue	8
 src/router.ts	0	nocheck
 src/server/bun-http-server.ts	0	nocheck
-src/server/bun-response.ts	0	nocheck
 src/server/check-version.ts	0	nocheck
-src/server/client.ts	0	nocheck
 src/server/docker.ts	0	nocheck
 src/server/encoding.ts	0	nocheck
 src/server/hash.ts	2
@@ -153,9 +151,7 @@ src/server/monitor-runtime-registry.ts	6
 src/server/monitor-types/dns.ts	0	nocheck
 src/server/monitor-types/gamedig.ts	0	nocheck
 src/server/monitor-types/globalping.ts	0	nocheck
-src/server/monitor-types/group.ts	0	nocheck
 src/server/monitor-types/grpc.ts	0	nocheck
-src/server/monitor-types/manual.ts	0	nocheck
 src/server/monitor-types/mongodb.ts	0	nocheck
 src/server/monitor-types/monitor-type.ts	0	nocheck
 src/server/monitor-types/mqtt.ts	0	nocheck
@@ -182,7 +178,6 @@ src/server/server-urls.ts	0	nocheck
 src/server/server.ts	0	nocheck
 src/server/shared-helpers.ts	0	nocheck
 src/server/socket-auth.ts	1
-src/server/socket-handlers/cloudflared-socket-handler.ts	0	nocheck
 src/server/time-object.ts	0	nocheck
 src/server/tls-cert.ts	0	nocheck
 src/serviceWorker.ts	0	nocheck
@@ -194,20 +189,17 @@ src/util/favicon-badge.ts	0	nocheck
 src/util/version-compare.ts	0	nocheck
 test/backend-test/cert-hostname-match.test.ts	0	nocheck
 test/backend-test/check-translations.test.ts	1
-test/backend-test/compiled-loader-smoke.ts	2
 test/backend-test/composition-root.test.ts	0	nocheck
 test/backend-test/db-lifecycle-injection.test.ts	0	nocheck
 test/backend-test/domain.test.ts	0	nocheck
 test/backend-test/gamedig-map.test.ts	0	nocheck
 test/backend-test/globalping.test.ts	0	nocheck
-test/backend-test/heartbeat-data-plane.test.ts	0	nocheck
 test/backend-test/http-client.test.ts	0	nocheck
 test/backend-test/maintenance.test.ts	0	nocheck
 test/backend-test/monitor-conditions/evaluator.test.ts	0	nocheck
 test/backend-test/monitor-conditions/expressions.test.ts	0	nocheck
 test/backend-test/monitor-conditions/operators.test.ts	0	nocheck
 test/backend-test/monitor-lifecycle.test.ts	0	nocheck
-test/backend-test/monitor-numeric-validation.test.ts	0	nocheck
 test/backend-test/monitor-provider-timeout.test.ts	0	nocheck
 test/backend-test/monitor-response.test.ts	0	nocheck
 test/backend-test/monitor-runtime-loading.test.ts	0	nocheck

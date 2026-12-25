@@ -2,10 +2,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { alertsLayer, makeAlerts } from "@/../test/alerts";
-import { heartbeatServicesOf } from "@/../test/heartbeats";
+import type { TestHeartbeats } from "@/../test/heartbeats";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
-import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { makeMonitorChecks } from "@/server/monitor-check";
 import type { CheckedMonitor, CheckRun } from "@/server/monitor-check";
 import { pushModels } from "@/server/push-models";
@@ -23,8 +22,7 @@ import type { SQLiteStore } from "@/server/sqlite-store";
 
 interface Parts {
     server: unknown;
-    /** Made by `makeHeartbeatData`. */
-    heartbeatData: HeartbeatDataPlane;
+    heartbeats: TestHeartbeats;
     /** Gets what the pages of an account would get. */
     io?: { to(userID: number): { emit(...event: ReadonlyArray<unknown>): void } };
     alerts?: ReturnType<typeof makeAlerts>;
@@ -45,7 +43,7 @@ const isServer = (server: unknown): server is CheckParts["server"] & ReturnType<
 const hasModels = (store: SQLiteStore): store is SQLiteStore & CheckParts["store"] & Models[0] => store.isOpen();
 
 /** The parts of a check that have no types of their own yet. */
-function legacyOf({ server, heartbeatData: { store } }: Parts) {
+function legacyOf({ server, heartbeats: { store } }: Parts) {
     if (!isServer(server) || !hasModels(store)) {
         throw new TypeError("These are not the server and the store of a check");
     }
@@ -66,13 +64,13 @@ class ForwardingAdapter extends BunRealtimeAdapter {
 const nobody = { to: () => ({ emit: () => {} }) };
 
 /** The services of a server for these checks and pushes. */
-function servicesOf({ heartbeatData, io = nobody, alerts = makeAlerts(heartbeatData.store), gate }: Parts) {
+function servicesOf({ heartbeats, io = nobody, alerts = makeAlerts(heartbeats.store), gate }: Parts) {
     const realtime = Layer.mock(Realtime, { adapter: new ForwardingAdapter(io) });
     return MonitorResults.layer.pipe(
         Layer.provide(Layer.merge(alertsLayer(alerts), Layer.succeed(MonitorStats, { publish: () => Effect.void }))),
         Layer.provide(realtime),
         Layer.provideMerge(gate ? Layer.succeed(DatabaseMaintenance, gate) : DatabaseMaintenance.layer),
-        Layer.provideMerge(heartbeatServicesOf(heartbeatData)),
+        Layer.provideMerge(heartbeats.layer),
         Layer.provideMerge(layerLogging)
     );
 }

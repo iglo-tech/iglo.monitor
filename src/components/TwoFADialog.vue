@@ -126,7 +126,7 @@
 </template>
 
 <script lang="ts">
-import { request } from "@/util/requests";
+import { request } from "@/composables/requests";
 import { createModalPreservingFocus } from "@/util/modal-focus";
 import Confirm from "@/components/Confirm.vue";
 import VueQrcode from "vue-qrcode";

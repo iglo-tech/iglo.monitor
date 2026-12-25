@@ -17,7 +17,7 @@
 </template>
 
 <script>
-import { request } from "@/util/requests";
+import { request } from "@/composables/requests";
 import { i18n } from "@/i18n";
 export default {
     data() {

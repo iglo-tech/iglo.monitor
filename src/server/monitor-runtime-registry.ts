@@ -2,12 +2,16 @@
 
 import type Heartbeat from "@/server/model/heartbeat";
 import type Monitor from "@/server/model/monitor";
-import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import type { SQLiteStore } from "@/server/sqlite-store";
 import type { Settings } from "@/server/settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import type { AppConfigValues } from "@/server/services/app-config";
 import type { DataPaths } from "@/server/services/data-directory";
+import type * as ManagedRuntime from "effect/ManagedRuntime";
+import type { HeartbeatRepository } from "@/server/repositories/heartbeats";
+import type { Sqlite } from "@/server/services/sqlite";
+import { prepareCheck } from "@/server/monitor-types/check";
+import type { PreparedCheck } from "@/server/monitor-types/check";
 import { ConditionVariable } from "@/server/monitor-conditions/variables";
 import { defaultStringOperators } from "@/server/monitor-conditions/operators";
 
@@ -17,21 +21,25 @@ type MonitorRuntimeServer = {
     config: Pick<AppConfigValues, "allowAnyChromeExecutable" | "hasContainerServices" | "searchPath">;
     dataPaths: Pick<DataPaths, "screenshotDir">;
     getUserAgent: () => string;
+    runtime: ManagedRuntime.ManagedRuntime<HeartbeatRepository | Sqlite, unknown>;
 };
 
 type MonitorCheck = (
     monitor: Monitor,
     heartbeat: Heartbeat,
     server: IgloMonitorServer,
-    heartbeatData: HeartbeatDataPlane
+    context: { store: SQLiteStore }
 ) => Promise<void>;
 
-type MonitorContract = {
+type LegacyContract = {
     check: MonitorCheck;
     allowCustomStatus?: boolean;
 };
 
-type RealBrowserMonitor = MonitorContract & {
+/** A type that is rewritten is run, one that is not is called through `fromLegacy`. */
+type MonitorContract = LegacyContract | { run: PreparedCheck };
+
+type RealBrowserMonitor = LegacyContract & {
     resetChrome: () => Promise<void>;
     resetRemoteBrowser: (remoteBrowserID: string | number, userID: string | number) => Promise<void>;
     testChrome: (executablePath: string) => Promise<string>;
@@ -104,7 +112,11 @@ const optionalMonitorDefinitions = {
     },
     group: {
         allowCustomStatus: true,
-        load: async () => new (await import("@/server/monitor-types/group")).GroupMonitorType(),
+        load: async (server) => ({
+            run: prepareCheck(
+                await server.runtime.runPromise((await import("@/server/monitor-types/group")).makeGroupCheck)
+            ),
+        }),
     },
     snmp: {
         load: async () => new (await import("@/server/monitor-types/snmp")).SNMPMonitorType(),
@@ -133,7 +145,7 @@ const optionalMonitorDefinitions = {
     },
     manual: {
         allowCustomStatus: true,
-        load: async () => new (await import("@/server/monitor-types/manual")).ManualMonitorType(),
+        load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/manual")).manualCheck) }),
     },
     globalping: {
         load: async (server) =>
@@ -213,7 +225,9 @@ class MonitorRuntimeRegistry {
                 .then(() => definition.load(this.server))
                 .then((instance) => {
                     if (!isLoadedMonitor(instance)) {
-                        throw new Error(`Invalid monitor type factory for "${name}": expected an object with check()`);
+                        throw new Error(
+                            `Invalid monitor type factory for "${name}": expected an object with check() or run()`
+                        );
                     }
                     this.loaded.set(name, instance);
                     return instance;
@@ -235,7 +249,12 @@ class MonitorRuntimeRegistry {
 }
 
 function isLoadedMonitor(value: unknown): value is MonitorContract {
-    return typeof value === "object" && value !== null && typeof Reflect.get(value, "check") === "function";
+    return (
+        typeof value === "object" &&
+        value !== null &&
+        (typeof Reflect.get(value, "check") === "function" || typeof Reflect.get(value, "run") === "function")
+    );
 }
 
+export type { MonitorContract };
 export { CORE_MONITOR_TYPES, MonitorRuntimeRegistry, OPTIONAL_MONITOR_TYPES, createMonitorTypeList };

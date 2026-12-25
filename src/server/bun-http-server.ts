@@ -2,44 +2,23 @@
 "use strict";
 
 import fs from "fs";
-import path from "path";
 import * as Option from "effect/Option";
 import { Database as SQLiteDatabase } from "bun:sqlite";
 import { isDev } from "@/server/runtime-flags";
 import { log } from "@/server/logger";
 import { Realtime } from "@/server/realtime";
 import { printServerUrls } from "@/server/server-urls";
+import { Heartbeats } from "@/server/services/heartbeats";
 import { KumaDatabase } from "@/server/services/kuma-database";
+import { Maintenances } from "@/server/services/maintenances";
 import { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
 import type { DataPaths } from "@/server/services/data-directory";
 import type { SQLiteStoreContract } from "@/server/sqlite-store";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { handleApiRequest } from "@/server/routers/api-router";
-import { applyCommonHeaders, htmlResponse, jsonResponse, redirectResponse, textResponse } from "@/server/bun-response";
-import { isCompiledBinary } from "@/server/app-paths";
-
-const MIME_TYPES = {
-    ".br": "application/octet-stream",
-    ".css": "text/css; charset=utf-8",
-    ".gif": "image/gif",
-    ".gz": "application/gzip",
-    ".html": "text/html; charset=utf-8",
-    ".ico": "image/x-icon",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".js": "text/javascript; charset=utf-8",
-    ".json": "application/json; charset=utf-8",
-    ".map": "application/json; charset=utf-8",
-    ".png": "image/png",
-    ".svg": "image/svg+xml",
-    ".txt": "text/plain; charset=utf-8",
-    ".wasm": "application/wasm",
-    ".webmanifest": "application/manifest+json",
-    ".webp": "image/webp",
-    ".woff": "font/woff",
-    ".woff2": "font/woff2",
-};
+import { handleFrontendRequest } from "@/server/routers/frontend-router";
+import { jsonResponse, redirectResponse, textResponse } from "@/server/bun-response";
 
 function validateSqliteSnapshot(snapshotPath) {
     const db = new SQLiteDatabase(snapshotPath, { strict: true });
@@ -64,15 +43,13 @@ function validateSqliteSnapshot(snapshotPath) {
     }
 }
 
-async function stopRuntimeForSnapshot(server, monitors, settings, heartbeatData, backgroundJobs) {
+async function stopRuntimeForSnapshot(server, monitors, settings, backgroundJobs, appRuntime) {
     backgroundJobs.stop();
-    for (const maintenance of Object.values(server.maintenanceList)) {
-        maintenance.stop();
-    }
     await monitors.unload();
+    // Only now, because the last checks still ask for the maintenances.
+    await appRuntime.runPromise(Maintenances.use(({ unload }) => unload));
     await server.getLoadedMonitorType("real-browser")?.resetChrome();
-    server.maintenanceList = {};
-    await heartbeatData.reset();
+    await appRuntime.runPromise(Heartbeats.use(({ reset }) => reset));
     await settings.clearCache();
 }
 
@@ -183,14 +160,13 @@ async function restoreSqliteSnapshot(
     databaseMaintenance: DatabaseMaintenanceCoordinator,
     runtime = null,
     settings,
-    heartbeatData,
     backgroundJobs,
     snapshotState = { phase: "idle" },
     appRuntime
 ) {
     const monitors = new MonitorLifecycleClient(appRuntime);
     runtime ||= {
-        stop: () => stopRuntimeForSnapshot(server, monitors, settings, heartbeatData, backgroundJobs),
+        stop: () => stopRuntimeForSnapshot(server, monitors, settings, backgroundJobs, appRuntime),
         reload: () => reloadRuntimeAfterSnapshot(server, monitors, settings, backgroundJobs, appRuntime),
     };
     return databaseMaintenance.maintain(async () => {
@@ -284,130 +260,16 @@ async function restoreSqliteSnapshot(
     });
 }
 
-function resolveRequestPath(root, requestPath) {
-    let decodedPath;
-    try {
-        decodedPath = decodeURIComponent(requestPath);
-    } catch {
-        return null;
+/**
+ * Bun gives a request without a usable host name only its path as URL. HTTP/1.0 allows a request without any host name,
+ * and some health checks send one. Null if there is a host name that cannot be used. Bun knows the address of a client
+ * only by the request that it gave, not by a copy.
+ */
+function withUsableURL(request: Request) {
+    if (URL.canParse(request.url)) {
+        return request;
     }
-
-    if (decodedPath.includes("\0") || path.isAbsolute(decodedPath) || decodedPath.split(/[\\/]+/).includes("..")) {
-        return null;
-    }
-
-    const resolvedRoot = path.resolve(root);
-    const resolvedPath = path.resolve(resolvedRoot, decodedPath);
-    if (resolvedPath !== resolvedRoot && !resolvedPath.startsWith(resolvedRoot + path.sep)) {
-        return null;
-    }
-
-    return resolvedPath;
-}
-
-function acceptsEncoding(request, encoding) {
-    const acceptEncoding = request.headers.get("accept-encoding") || "";
-    return acceptEncoding
-        .split(",")
-        .map((part) => part.trim().toLowerCase())
-        .some((part) => part === encoding || part.startsWith(encoding + ";"));
-}
-
-async function pickFile(filePath, request, precompressed) {
-    if (precompressed && acceptsEncoding(request, "br")) {
-        const brotliFile = Bun.file(filePath + ".br");
-        if (await brotliFile.exists()) {
-            return {
-                file: brotliFile,
-                contentEncoding: "br",
-            };
-        }
-    }
-
-    if (precompressed && acceptsEncoding(request, "gzip")) {
-        const gzipFile = Bun.file(filePath + ".gz");
-        if (await gzipFile.exists()) {
-            return {
-                file: gzipFile,
-                contentEncoding: "gzip",
-            };
-        }
-    }
-
-    const file = Bun.file(filePath);
-    if (await file.exists()) {
-        return { file };
-    }
-
-    return null;
-}
-
-async function pickEmbeddedFile(webPath, request, precompressed) {
-    const { hasEmbeddedAsset, readEmbeddedAsset } = await import("@/server/embedded-assets");
-    if (precompressed && acceptsEncoding(request, "br") && hasEmbeddedAsset(`${webPath}.br`)) {
-        const file = await readEmbeddedAsset(`${webPath}.br`);
-        if (file) {
-            return { file, contentEncoding: "br" };
-        }
-    }
-
-    if (precompressed && acceptsEncoding(request, "gzip") && hasEmbeddedAsset(`${webPath}.gz`)) {
-        const file = await readEmbeddedAsset(`${webPath}.gz`);
-        if (file) {
-            return { file, contentEncoding: "gzip" };
-        }
-    }
-
-    const file = await readEmbeddedAsset(webPath);
-    if (file) {
-        return { file };
-    }
-
-    return null;
-}
-
-async function serveFile(root, urlPathname, request, disableFrameSameOrigin, options = {}) {
-    if (isCompiledBinary() && root === "dist") {
-        const picked = await pickEmbeddedFile(urlPathname, request, !!options.precompressed);
-        if (picked) {
-            const headers = new Headers();
-            const type = MIME_TYPES[path.extname(urlPathname)];
-            if (type) {
-                headers.set("Content-Type", type);
-            }
-            if (picked.contentEncoding) {
-                headers.set("Content-Encoding", picked.contentEncoding);
-                headers.set("Vary", "Accept-Encoding");
-            }
-            applyCommonHeaders(headers, disableFrameSameOrigin);
-            return new Response(request.method === "HEAD" ? null : picked.file, { headers });
-        }
-
-        return null;
-    }
-
-    const filePath = resolveRequestPath(root, urlPathname);
-    if (!filePath) {
-        return null;
-    }
-
-    const picked = await pickFile(filePath, request, !!options.precompressed);
-    if (!picked) {
-        return null;
-    }
-
-    const headers = new Headers();
-    const type = MIME_TYPES[path.extname(filePath)];
-    if (type) {
-        headers.set("Content-Type", type);
-    }
-    if (picked.contentEncoding) {
-        headers.set("Content-Encoding", picked.contentEncoding);
-        headers.set("Vary", "Accept-Encoding");
-    }
-    applyCommonHeaders(headers, disableFrameSameOrigin);
-
-    return new Response(request.method === "HEAD" ? null : picked.file, { headers });
+    return request.headers.has("host") ? null : new Request(`http://localhost${request.url}`, request);
 }
 
 function isSnapshotControlRequest(request) {
@@ -427,7 +289,6 @@ async function handleDevRequest(
     databaseMaintenance: DatabaseMaintenanceCoordinator,
     snapshotRuntime,
     settings,
-    heartbeatData,
     backgroundJobs,
     snapshotState,
     appRuntime,
@@ -466,7 +327,6 @@ async function handleDevRequest(
             databaseMaintenance,
             null,
             settings,
-            heartbeatData,
             backgroundJobs,
             snapshotState,
             appRuntime
@@ -478,20 +338,11 @@ async function handleDevRequest(
     return null;
 }
 
-const appDocumentRoutes = [
-    /^\/(?:index\.html|setup|empty|list|add|add-maintenance)\/?$/i,
-    /^\/dashboard(?:\/[^/]+)?\/?$/i,
-    /^\/(?:clone|edit)\/[^/]+\/?$/i,
-    /^\/settings(?:\/(?:general|appearance|notifications|reverse-proxy|tags|monitor-history|docker-hosts|remote-browsers|security|api-keys|proxies|about))?\/?$/i,
-    /^\/maintenance(?:\/(?:edit|clone)\/[^/]+)?\/?$/i,
-];
-
 function createBunFetchHandler({
     server,
     store,
     dataPaths,
     databaseMaintenance,
-    heartbeatData,
     backgroundJobs,
     appRuntime,
     disableFrameSameOrigin,
@@ -500,15 +351,16 @@ function createBunFetchHandler({
     snapshotRuntime = createSnapshotMonitorRuntime(new MonitorLifecycleClient(appRuntime)),
 }) {
     const snapshotState = { phase: "idle" };
-    const fetch = async function (request, bunServer) {
+    const fetch = async function (request, received, bunServer) {
         const url = new URL(request.url);
 
         if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
-            const peer = bunServer.requestIP(request)?.address ?? "";
+            const peer = bunServer.requestIP(received)?.address ?? "";
             const data = Option.getOrUndefined(
                 await appRuntime.runPromise(Realtime.use((realtime) => realtime.accept(request, peer)))
             );
-            if (data && bunServer.upgrade(request, { data })) {
+            // A WebSocket needs a host name.
+            if (data && request === received && bunServer.upgrade(request, { data })) {
                 return undefined;
             }
             return textResponse("WebSocket upgrade rejected.", {
@@ -521,24 +373,6 @@ function createBunFetchHandler({
             return redirectResponse("/dashboard", { disableFrameSameOrigin });
         }
 
-        const devResponse = await handleDevRequest(
-            request,
-            server,
-            store,
-            dataPaths,
-            databaseMaintenance,
-            snapshotRuntime,
-            settings,
-            heartbeatData,
-            backgroundJobs,
-            snapshotState,
-            disableFrameSameOrigin,
-            development
-        );
-        if (devResponse) {
-            return devResponse;
-        }
-
         const apiResponse = await handleApiRequest(request, {
             runtime: appRuntime,
             disableFrameSameOrigin,
@@ -547,27 +381,19 @@ function createBunFetchHandler({
             return apiResponse;
         }
 
-        if (
-            (request.method === "GET" || request.method === "HEAD") &&
-            appDocumentRoutes.some((route) => route.test(url.pathname))
-        ) {
-            return htmlResponse(server.indexHTML, { disableFrameSameOrigin });
-        }
-
-        if ((request.method === "GET" || request.method === "HEAD") && !url.pathname.endsWith(".html")) {
-            const staticPath = url.pathname.slice(1);
-            const staticResponse = await serveFile("dist", staticPath, request, disableFrameSameOrigin, {
-                precompressed: true,
-            });
-            if (staticResponse) {
-                return staticResponse;
-            }
+        const frontendResponse = await handleFrontendRequest(request, { runtime: appRuntime, disableFrameSameOrigin });
+        if (frontendResponse) {
+            return frontendResponse;
         }
 
         return textResponse("Not found.", { status: 404, disableFrameSameOrigin });
     };
 
-    return async function gatedFetch(request, bunServer) {
+    return async function gatedFetch(received, bunServer) {
+        const request = withUsableURL(received);
+        if (request === null) {
+            return textResponse("The request has no usable host name.", { status: 400, disableFrameSameOrigin });
+        }
         if (development && isSnapshotControlRequest(request)) {
             return handleDevRequest(
                 request,
@@ -577,7 +403,6 @@ function createBunFetchHandler({
                 databaseMaintenance,
                 snapshotRuntime,
                 settings,
-                heartbeatData,
                 backgroundJobs,
                 snapshotState,
                 appRuntime,
@@ -586,7 +411,7 @@ function createBunFetchHandler({
             );
         }
 
-        return databaseMaintenance.run(() => fetch(request, bunServer));
+        return databaseMaintenance.run(() => fetch(request, received, bunServer));
     };
 }
 
@@ -595,7 +420,6 @@ function listenWithBunServe({
     store,
     dataPaths,
     databaseMaintenance,
-    heartbeatData,
     backgroundJobs,
     appRuntime,
     settings,
@@ -613,7 +437,6 @@ function listenWithBunServe({
             store,
             dataPaths,
             databaseMaintenance,
-            heartbeatData,
             backgroundJobs,
             appRuntime,
             settings,
@@ -645,7 +468,6 @@ export {
     createBunFetchHandler,
     isSnapshotControlRequest,
     listenWithBunServe,
-    resolveRequestPath,
     restoreSqliteSnapshot,
     takeSqliteSnapshot,
 };

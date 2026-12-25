@@ -5,7 +5,7 @@ import { useToast } from "vue-toastification";
 import jwtDecode from "@/util/jwt-decode";
 import { createEventEmitter } from "@/util/event-emitter";
 import { getSocket, initSocket, socketEmit } from "@/composables/useSocket";
-import { request } from "@/util/requests";
+import { request } from "@/composables/requests";
 import { updateFaviconBadge } from "@/util/favicon-badge";
 import { getDevBaseURL } from "@/util/dev-base-url";
 import { i18n } from "@/i18n";

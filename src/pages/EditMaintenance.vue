@@ -444,7 +444,7 @@
 </template>
 
 <script>
-import { request } from "@/util/requests";
+import { request } from "@/composables/requests";
 import LockedWhileLoading from "@/components/LockedWhileLoading.vue";
 import NotFoundState from "@/components/NotFoundState.vue";
 import VueMultiselect from "vue-multiselect";

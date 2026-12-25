@@ -1868,7 +1868,7 @@
 </template>
 
 <script>
-import { request } from "@/util/requests";
+import { request } from "@/composables/requests";
 import VueMultiselect from "vue-multiselect";
 import { useToast } from "vue-toastification";
 import ActionSelect from "@/components/ActionSelect.vue";

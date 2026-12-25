@@ -10,7 +10,7 @@ import { ApiKeyRepository } from "@/server/repositories/api-keys";
 import type { ApiKeyNotFound } from "@/server/repositories/api-keys";
 import { logModule } from "@/server/services/logging";
 import type { SqliteError } from "@/server/services/sqlite";
-import { checkSameClient, legacyRequest, NoArguments, onRequest } from "@/server/socket-session";
+import { checkSameClient, NoArguments, onRequest } from "@/server/socket-session";
 
 /** The database refuses values that it cannot store. */
 const SentKey = Schema.Struct({
@@ -28,7 +28,7 @@ export function apiKeySocketHandler(
     runtime: RepositoryRuntime,
     io: Pick<BunRealtimeAdapter, "to">
 ): void {
-    const sendKeys = (userID: number) => legacyRequest(() => sendAPIKeyList(runtime, io, { userID }));
+    const sendKeys = (userID: number) => sendAPIKeyList(io, userID);
 
     onRequest(
         runtime,

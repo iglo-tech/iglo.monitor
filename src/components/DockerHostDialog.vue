@@ -91,8 +91,8 @@
 </template>
 
 <script lang="ts">
-import type { Reply } from "@/util/requests";
-import { request } from "@/util/requests";
+import type { Reply } from "@/composables/requests";
+import { request } from "@/composables/requests";
 import { createModalPreservingFocus } from "@/util/modal-focus";
 import Confirm from "@/components/Confirm.vue";
 

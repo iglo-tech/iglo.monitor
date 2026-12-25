@@ -1,0 +1,23 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`TLS: a certificate that is not trusted 1`] = `"TLS Connection failed: Certificate is invalid"`;
+
+exports[`TLS: a host that is an IP address 1`] = `"TLS Connection failed: Certificate is invalid"`;
+
+exports[`STARTTLS: a server that refuses it, and one that never answers 1`] = `
+"Unexpected response: 454 TLS not available
+"
+`;
+
+exports[`STARTTLS: a server that refuses it, and one that never answers 2`] = `"Connection timed out"`;
+
+exports[`STARTTLS: an offer in the last line of the answer to EHLO 1`] = `
+"Unexpected response: 454 TLS not available
+"
+`;
+
+exports[`an expected TLS alert: a server that answers without TLS, and one that says nothing 1`] = `"Expected TLS alert 'certificate_required' but got unexpected error: error:100000f7:SSL routines:OPENSSL_internal:WRONG_VERSION_NUMBER"`;
+
+exports[`an expected TLS alert: a server that answers without TLS, and one that says nothing 2`] = `"TLS connection timed out"`;
+
+exports[`an expected TLS alert: a host that is an IP address 1`] = `"TLS connection timed out"`;

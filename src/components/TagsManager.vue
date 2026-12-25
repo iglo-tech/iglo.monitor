@@ -181,7 +181,7 @@
 <script>
 import { createModalPreservingFocus } from "@/util/modal-focus";
 import VueMultiselect from "vue-multiselect";
-import { request } from "@/util/requests";
+import { request } from "@/composables/requests";
 import { splitDeletedTags } from "@/util/deleted-tags";
 import { colorOptions } from "@/util-frontend";
 import Tag from "@/components/Tag.vue";
@@ -510,7 +510,7 @@ export default {
         },
         /**
          * Submit the form data. A change is dropped once it is stored, and a refused one does not stop the others.
-         * @this {{ processing: boolean, isRetry: boolean, savedMonitorId: number | null, storedTags: Array<Tag>, sendChanges: (monitorId: number) => Promise<import("@/util/requests").Reply | null>, getExistingTags: () => void, appStore: { toastRes: (res: object) => void } }}
+         * @this {{ processing: boolean, isRetry: boolean, savedMonitorId: number | null, storedTags: Array<Tag>, sendChanges: (monitorId: number) => Promise<import("@/composables/requests").Reply | null>, getExistingTags: () => void, appStore: { toastRes: (res: object) => void } }}
          * @param {number} monitorId ID of monitor this change affects
          * @returns {Promise<boolean>} False if the connection was lost, so that the form still has changes to send
          */
@@ -534,7 +534,7 @@ export default {
         /**
          * @this {{ isRetry: boolean, markStored: (tag: Tag) => void, newTags: Array<Tag>, deleteTags: Array<Tag>, appStore: { monitorList: Record<number, { tags?: Array<Tag> }>, toastRes: (res: object) => void, toastError: (msg?: string) => void } }}
          * @param {number} monitorId ID of monitor this change affects
-         * @returns {Promise<import("@/util/requests").Reply | null>} What to tell the user if the connection was lost
+         * @returns {Promise<import("@/composables/requests").Reply | null>} What to tell the user if the connection was lost
          */
         async sendChanges(monitorId) {
             // The save of the monitor, which comes first, has brought its current tags.

@@ -13,6 +13,7 @@ import { DockerHost } from "@/server/docker";
 import { dockerURL } from "@/util/docker-url";
 import type { StoredNotification } from "@/server/notification-provider-registry";
 import { sendDirectly, testRegistry } from "@/../test/notification-registry";
+import type { HeartbeatDetails } from "@/server/notifications/message";
 
 const headers = {
     Authorization: "Bearer fixture-token",
@@ -572,7 +573,7 @@ test("Docker TCP daemon addresses are converted to HTTP before resolving a relat
 });
 
 const monitor = { id: 1, name: "fixture", type: "http", url: "http://fixture.test" };
-const heartbeat = { status: 0, msg: "fixture", time: "fixture", monitorID: 1 };
+const heartbeat: HeartbeatDetails = { status: 0, msg: "fixture", time: "fixture", monitorID: 1 };
 
 test.each<[string, StoredNotification]>([
     ["AliyunSMS", { phonenumber: "1", templateCode: "1", signName: "1", accessKeyId: "1", secretAccessKey: "1" }],

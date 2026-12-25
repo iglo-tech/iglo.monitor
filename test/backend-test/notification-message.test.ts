@@ -10,7 +10,7 @@ describe("a template of the owner", () => {
         url: "https://shop.test/?a=1",
         tags: [{ name: "prod" }, { name: "eu" }],
     };
-    const heartbeat = { status: 0, time: "2026-02-03 04:05:06.007", duration: 125 };
+    const heartbeat = { status: 0 as const, time: "2026-02-03 04:05:06.007", duration: 125 };
     const render = async (
         template: string,
         details: { monitor: MonitorDetails | null; heartbeat: HeartbeatDetails | null } = { monitor, heartbeat }

@@ -144,7 +144,7 @@
 </template>
 
 <script>
-import { request } from "@/util/requests";
+import { request } from "@/composables/requests";
 import Confirm from "@/components/Confirm.vue";
 import TwoFADialog from "@/components/TwoFADialog.vue";
 

@@ -4,6 +4,7 @@ import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { afterEach, beforeEach, describe, expect, test, setSystemTime } from "bun:test";
 import { Cron } from "croner";
 import dayjs from "dayjs";
+import * as Effect from "effect/Effect";
 import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import fs from "node:fs";
@@ -15,6 +16,8 @@ import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
+import { Maintenances } from "@/server/services/maintenances";
+import { detachedHost } from "@/../test/maintenances";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { maintenanceSocketHandler } from "@/server/socket-handlers/maintenance-socket-handler";
@@ -24,6 +27,10 @@ dayjs.extend(timezone);
 
 const addRow = (repositories, maintenance) =>
     repositories.runPromise(MaintenanceRepository.use(({ add }) => add(maintenance.export(), [])));
+
+const readInput = (sent) => Effect.runSync(readMaintenanceInput(sent));
+const use = (repositories, work) => repositories.runPromise(Maintenances.use(work));
+const host = detachedHost();
 
 describe("maintenance validation and timer lifecycle", () => {
     const originalClearTimeout = global.clearTimeout;
@@ -36,7 +43,7 @@ describe("maintenance validation and timer lifecycle", () => {
     beforeEach(() => {
         runtimeStore = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         runtimeSettings = makeSettings(runtimeStore);
-        repositories = makeRepositories(runtimeStore);
+        repositories = makeRepositories(runtimeStore, () => runtimeServer);
         runtimeServer = new IgloMonitorServer(
             runtimeStore,
             runtimeSettings,
@@ -58,8 +65,8 @@ describe("maintenance validation and timer lifecycle", () => {
         runtimeServer.sendMaintenanceList = originals.sendMaintenanceList;
         runtimeServer.sendMaintenanceListByUserID = originals.sendMaintenanceListByUserID;
         runtimeServer.getTimezone = originals.getTimezone;
-        await runtimeSettings.dispose();
         await repositories.dispose();
+        await runtimeSettings.dispose();
         await runtimeStore.close();
     });
 
@@ -118,7 +125,7 @@ describe("maintenance validation and timer lifecycle", () => {
                 ],
             },
         ]) {
-            expect(() => readMaintenanceInput(invalid)).toThrow();
+            expect(() => readInput(invalid)).toThrow();
         }
     });
 
@@ -172,15 +179,11 @@ describe("maintenance validation and timer lifecycle", () => {
             ]);
 
             let timezoneCalls = 0;
-            const runtimeServer = {
-                getMaintenance(id) {
-                    return id === maintenance.id ? maintenance : null;
-                },
-                async getTimezone() {
-                    timezoneCalls++;
-                    return "UTC";
-                },
+            runtimeServer.getTimezone = async () => {
+                timezoneCalls++;
+                return "UTC";
             };
+            await runtimeServer.loadMaintenanceList();
 
             const { default: Monitor } = await import("@/server/model/monitor");
             expect(await Monitor.isUnderMaintenance(runtimeStore, 1, runtimeServer)).toBe(true);
@@ -206,7 +209,7 @@ describe("maintenance validation and timer lifecycle", () => {
             modelMeta: { job: { stop() {} }, durationTimeout: 99, status: "under-maintenance" },
         });
 
-        await maintenance.run(repositories, runtimeServer, true, false);
+        maintenance.start(host, "UTC");
 
         expect(maintenance.modelMeta.job).toBeUndefined();
         expect(maintenance.modelMeta.durationTimeout).toBeUndefined();
@@ -225,10 +228,7 @@ describe("maintenance validation and timer lifecycle", () => {
             weekdays: "{",
             days_of_month: "not-json",
         });
-        maintenance.getTimezone = async () => "UTC";
-        maintenance.getTimezoneOffset = async () => "+00:00";
-
-        await expect(maintenance.toJSON(runtimeServer)).resolves.toMatchObject({
+        expect(maintenance.toJSON("UTC")).toMatchObject({
             weekdays: [],
             daysOfMonth: [],
             status: "inactive",
@@ -246,12 +246,12 @@ describe("maintenance validation and timer lifecycle", () => {
         ];
 
         for (const [strategy, overrides, expectedCron, expectedDuration] of cases) {
-            const model = readMaintenanceInput(schedule(strategy, overrides));
+            const model = readInput(schedule(strategy, overrides));
             expect(model.cron).toBe(expectedCron);
             expect(model.duration).toBe(expectedDuration);
         }
 
-        const crossMidnight = readMaintenanceInput(
+        const crossMidnight = readInput(
             schedule("recurring-weekday", {
                 weekdays: [1],
                 timeRange: [
@@ -292,52 +292,51 @@ describe("maintenance validation and timer lifecycle", () => {
             timezone: "Europe/Warsaw",
         });
 
-        expect(await maintenance.getTimeslot(runtimeServer, new Date("2026-03-29T00:30:00.000Z"))).toEqual({
+        expect(maintenance.getTimeslot("UTC", new Date("2026-03-29T00:30:00.000Z"))).toEqual({
             startDate: "2026-03-29T00:30:00.000Z",
             endDate: "2026-03-29T01:30:00.000Z",
         });
-        expect(await maintenance.getTimeslot(runtimeServer, new Date("2026-10-24T23:30:00.000Z"))).toEqual({
+        expect(maintenance.getTimeslot("UTC", new Date("2026-10-24T23:30:00.000Z"))).toEqual({
             startDate: "2026-10-24T23:30:00.000Z",
             endDate: "2026-10-25T02:30:00.000Z",
         });
 
         maintenance.end_time = "02:30";
-        expect(await maintenance.getTimeslot(runtimeServer, new Date("2026-03-29T00:30:00.000Z"))).toEqual({
+        expect(maintenance.getTimeslot("UTC", new Date("2026-03-29T00:30:00.000Z"))).toEqual({
             startDate: "2026-03-29T00:30:00.000Z",
             endDate: "2026-03-29T01:00:00.000Z",
         });
-        expect(await maintenance.getTimeslot(runtimeServer, new Date("2026-10-24T23:30:00.000Z"))).toEqual({
+        expect(maintenance.getTimeslot("UTC", new Date("2026-10-24T23:30:00.000Z"))).toEqual({
             startDate: "2026-10-24T23:30:00.000Z",
             endDate: "2026-10-25T00:30:00.000Z",
         });
 
         maintenance.start_time = "23:30";
         maintenance.end_time = "01:15";
-        expect(await maintenance.getTimeslot(runtimeServer, new Date("2028-02-29T22:30:00.000Z"))).toEqual({
+        expect(maintenance.getTimeslot("UTC", new Date("2028-02-29T22:30:00.000Z"))).toEqual({
             startDate: "2028-02-29T22:30:00.000Z",
             endDate: "2028-03-01T00:15:00.000Z",
         });
-        expect(await maintenance.getTimeslot(runtimeServer, new Date("2026-03-28T22:30:00.000Z"))).toEqual({
+        expect(maintenance.getTimeslot("UTC", new Date("2026-03-28T22:30:00.000Z"))).toEqual({
             startDate: "2026-03-28T22:30:00.000Z",
             endDate: "2026-03-29T00:15:00.000Z",
         });
 
         maintenance.start_time = "02:00";
         maintenance.end_time = "03:00";
-        expect(await maintenance.getTimeslot(runtimeServer, new Date("2026-03-29T01:00:00.000Z"))).toEqual({
+        expect(maintenance.getTimeslot("UTC", new Date("2026-03-29T01:00:00.000Z"))).toEqual({
             startDate: "2026-03-29T01:00:00.000Z",
             endDate: "2026-03-29T02:00:00.000Z",
         });
 
         maintenance.start_time = "02:30";
-        expect(await maintenance.getTimeslot(runtimeServer, new Date("2026-03-29T01:30:00.000Z"))).toEqual({
+        expect(maintenance.getTimeslot("UTC", new Date("2026-03-29T01:30:00.000Z"))).toEqual({
             startDate: "2026-03-29T01:30:00.000Z",
             endDate: "2026-03-29T02:00:00.000Z",
         });
     });
 
     test("falls back to the server timezone when serializing a malformed legacy timezone", async () => {
-        runtimeServer.getTimezone = async () => "UTC";
         const maintenance = Object.assign(new Maintenance(), {
             id: 1,
             title: "Legacy timezone",
@@ -347,10 +346,10 @@ describe("maintenance validation and timer lifecycle", () => {
             timezone: "Mars/Olympus",
         });
 
-        await expect(maintenance.toJSON(runtimeServer)).resolves.toMatchObject({
+        expect(maintenance.toJSON("UTC")).toMatchObject({
             id: 1,
             title: "Legacy timezone",
-            timezone: expect.any(String),
+            timezone: "UTC",
             timezoneOption: "Mars/Olympus",
             status: "inactive",
         });
@@ -369,7 +368,7 @@ describe("maintenance validation and timer lifecycle", () => {
             end_date: date(60_000),
         });
 
-        await active.run(repositories, runtimeServer, true, false);
+        active.start(host, "UTC");
         expect(active.modelMeta.job).toBeUndefined();
         expect(active.modelMeta.endJob).toBeDefined();
         const staleEnd = active.modelMeta.endJob.fn;
@@ -387,7 +386,7 @@ describe("maintenance validation and timer lifecycle", () => {
             start_date: date(60_000),
             end_date: date(120_000),
         });
-        await future.run(repositories, runtimeServer, true, false);
+        future.start(host, "UTC");
         expect(future.modelMeta.job).toBeDefined();
         expect(future.modelMeta.endJob).toBeDefined();
         future.stop();
@@ -401,7 +400,7 @@ describe("maintenance validation and timer lifecycle", () => {
             start_date: date(-120_000),
             end_date: date(-60_000),
         });
-        await ended.run(repositories, runtimeServer, true, false);
+        ended.start(host, "UTC");
         expect(ended.modelMeta.job).toBeUndefined();
         expect(ended.modelMeta.endJob).toBeUndefined();
     });
@@ -414,37 +413,31 @@ describe("maintenance validation and timer lifecycle", () => {
             strategy: "cron",
             cron: "0 10 * * *",
             duration: 60,
-            timezone: "UTC",
+            timezone: "SAME_AS_SERVER",
             start_date: "2020-01-01T00:00",
         });
         const previousJobs = [];
 
         for (let index = 0; index < 20; index++) {
-            await maintenance.run(repositories, runtimeServer, true, false);
+            maintenance.start(host, "UTC");
             expect(maintenance.modelMeta.job).toBeDefined();
             expect(previousJobs.every((job) => job.isStopped())).toBe(true);
             previousJobs.push(maintenance.modelMeta.job);
         }
 
-        let releaseTimezone;
-        let timezoneCalls = 0;
-        maintenance.getTimezone = () => {
-            timezoneCalls++;
-            if (timezoneCalls !== 2) {
-                return Promise.resolve("UTC");
-            }
-            return new Promise((resolve) => (releaseTimezone = resolve));
+        const timezone = Promise.withResolvers();
+        const slowHost = {
+            ...host,
+            serverTimezone: Effect.promise(() => timezone.promise),
+            saveOpening: () => Effect.die("stopped callbacks must not persist"),
         };
         setSystemTime(new Date("2027-01-10T09:00:00Z"));
-        await maintenance.run(repositories, runtimeServer, true, false);
+        maintenance.start(slowHost, "UTC");
         setSystemTime(new Date("2027-01-10T10:00:00Z"));
         const pendingCallback = maintenance.modelMeta.job.fn();
         await Bun.sleep(0);
         maintenance.stop();
-        repositories.runPromise = async () => {
-            throw new Error("stopped callbacks must not persist");
-        };
-        releaseTimezone("UTC");
+        timezone.resolve("UTC");
         await expect(pendingCallback).resolves.toBeUndefined();
         expect(maintenance.modelMeta.job).toBeUndefined();
         expect(maintenance.modelMeta.endJob).toBeUndefined();
@@ -453,46 +446,14 @@ describe("maintenance validation and timer lifecycle", () => {
         expect(maintenance.last_start_date).toBeUndefined();
     });
 
-    test("does not recreate an active-window timeout after stop while its end is resolved", async () => {
-        const maintenance = Object.assign(new Maintenance(), {
-            id: 1,
-            user_id: 1,
-            active: 1,
-            strategy: "cron",
-            cron: "0 10 * * *",
-            duration: 60,
-            timezone: "UTC",
-        });
-        setSystemTime(new Date("2027-01-10T09:00:00Z"));
-        await maintenance.run(repositories, runtimeServer, true, false);
-        setSystemTime(new Date("2027-01-10T10:00:00Z"));
-
-        // The job reads the timezone to find its window, and once more to open it.
-        let reads = 0;
-        let releaseTimezone;
-        maintenance.getTimezone = async () =>
-            ++reads === 2 ? new Promise((resolve) => (releaseTimezone = resolve)) : "UTC";
-        const pendingCallback = maintenance.modelMeta.job.fn();
-        await Bun.sleep(0);
-        maintenance.stop();
-        repositories.runPromise = async () => {
-            throw new Error("stopped callbacks must not persist");
-        };
-        expect(reads).toBe(2);
-        releaseTimezone("UTC");
-
-        await expect(pendingCallback).resolves.toBeUndefined();
-        expect(maintenance.modelMeta.job).toBeUndefined();
-        expect(maintenance.modelMeta.durationTimeout).toBeUndefined();
-        expect(maintenance.modelMeta.status).toBeUndefined();
-        expect(maintenance.last_start_date).toBeUndefined();
-    });
-
     test("rehydrates an active window without persistence or publication and keeps one timer set", async () => {
         let stores = 0;
         let publications = 0;
-        repositories.runPromise = async () => stores++;
-        runtimeServer.sendMaintenanceListByUserID = async () => publications++;
+        const countingHost = {
+            ...host,
+            publish: () => Effect.sync(() => publications++),
+            saveOpening: () => Effect.sync(() => stores++),
+        };
         const maintenance = Object.assign(new Maintenance(), {
             id: 1,
             user_id: 1,
@@ -506,7 +467,7 @@ describe("maintenance validation and timer lifecycle", () => {
         const previousJobs = [];
 
         for (let index = 0; index < 20; index++) {
-            await maintenance.run(repositories, runtimeServer, true, true);
+            maintenance.start(countingHost, "UTC");
             expect(maintenance.modelMeta.job).toBeDefined();
             expect(maintenance.modelMeta.durationTimeout).toBeDefined();
             expect(previousJobs.every((job) => job.isStopped())).toBe(true);
@@ -526,7 +487,6 @@ describe("maintenance validation and timer lifecycle", () => {
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-maintenance-isolation-"));
         const sqlitePath = path.join(directory, "kuma.db");
         const server = runtimeServer;
-        const previousMaintenanceList = server.maintenanceList;
 
         try {
             await runtimeStore.connect({
@@ -552,9 +512,9 @@ describe("maintenance validation and timer lifecycle", () => {
                 days_of_month: "[]",
             });
             const maintenanceID = await addRow(repositories, model);
-            model.id = maintenanceID;
-            server.maintenanceList = { [maintenanceID]: model };
-            server.sendMaintenanceList = async () => server.maintenanceList;
+            await server.loadMaintenanceList();
+            const running = await use(repositories, ({ find }) => find(1, maintenanceID));
+            server.sendMaintenanceList = async () => ({});
 
             await runtimeStore.exec(
                 "CREATE TABLE maintenance_commit_guard (parent_id INTEGER REFERENCES maintenance(id) DEFERRABLE INITIALLY DEFERRED)"
@@ -610,8 +570,8 @@ describe("maintenance validation and timer lifecycle", () => {
             expect(editCallbacks).toHaveLength(1);
             expect(editCallbacks[0]).toMatchObject({ ok: false });
             expect(pauseCallbacks).toEqual([{ ok: true, msg: "successPaused", msgi18n: true }]);
-            expect(server.maintenanceList[maintenanceID]).toBe(model);
-            expect(model.active).toBe(false);
+            expect(await use(repositories, ({ find }) => find(1, maintenanceID))).toBe(running);
+            expect(running.active).toBe(false);
             expect(
                 await runtimeStore.getRow("SELECT title, active FROM maintenance WHERE id = ?", [maintenanceID])
             ).toEqual({
@@ -620,7 +580,6 @@ describe("maintenance validation and timer lifecycle", () => {
             });
         } finally {
             server.sendMaintenanceList = originals.sendMaintenanceList;
-            server.maintenanceList = previousMaintenanceList;
             await runtimeStore.close();
             fs.rmSync(directory, { recursive: true, force: true });
         }
@@ -630,25 +589,14 @@ describe("maintenance validation and timer lifecycle", () => {
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-maintenance-stores-"));
         const first = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
         const second = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
-        const [firstRepositories, secondRepositories] = [first, second].map(makeRepositories);
+        const [firstRepositories, secondRepositories] = [first, second].map((store) => makeRepositories(store));
         const socket = (userID, handlers) => ({
             userID,
             on(event, handler) {
                 handlers.set(event, handler);
             },
         });
-        const runtime = () => ({
-            maintenanceList: {},
-            maintenanceOperations: new Map(),
-            getMaintenance(id) {
-                return this.maintenanceList[id] || null;
-            },
-            async getTimezone() {
-                return "UTC";
-            },
-            async sendMaintenanceList() {},
-            async sendMaintenanceListByUserID() {},
-        });
+        const server = { sendMaintenanceList: async () => {} };
         try {
             await Promise.all([
                 first.connect({
@@ -668,10 +616,8 @@ describe("maintenance validation and timer lifecycle", () => {
             ]);
             const firstHandlers = new Map();
             const secondHandlers = new Map();
-            const firstRuntime = runtime();
-            const secondRuntime = runtime();
-            maintenanceSocketHandler(socket(1, firstHandlers), firstRepositories, firstRuntime);
-            maintenanceSocketHandler(socket(2, secondHandlers), secondRepositories, secondRuntime);
+            maintenanceSocketHandler(socket(1, firstHandlers), firstRepositories, server);
+            maintenanceSocketHandler(socket(2, secondHandlers), secondRepositories, server);
 
             const firstResult = [];
             const secondResult = [];
@@ -690,7 +636,7 @@ describe("maintenance validation and timer lifecycle", () => {
             expect(await second.getCell("SELECT title FROM maintenance WHERE id = 1")).toBe("Second");
 
             const foreignHandlers = new Map();
-            maintenanceSocketHandler(socket(3, foreignHandlers), firstRepositories, firstRuntime);
+            maintenanceSocketHandler(socket(3, foreignHandlers), firstRepositories, server);
             const denied = [];
             await foreignHandlers.get("deleteMaintenance")(1, (result) => denied.push(result));
             expect(denied).toEqual([{ ok: false, msg: "Maintenance not found" }]);

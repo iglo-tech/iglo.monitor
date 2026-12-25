@@ -1,3 +1,4 @@
+import * as Redacted from "effect/Redacted";
 import { STATUS_CODES } from "node:http";
 import { HttpClientError, proxyAddresses } from "@/server/http-client";
 import { PrivateText } from "@/server/private-text";
@@ -86,20 +87,25 @@ interface Delivery {
     message: unknown;
     monitor: unknown;
     heartbeat: unknown;
+    /** The proxy for notifications, from the configuration. */
+    proxy: Redacted.Redacted | undefined;
+    /** The proxies of the program that sends the message, if it is not the server. */
+    programProxies?: ReadonlyArray<string>;
 }
 
 /** The logins for the proxies. A proxy can answer instead of the service and repeat them. */
-const proxyLogins = () =>
-    proxyAddresses().map((proxy) => {
+const proxyLogins = ({ proxy: configured, programProxies = [] }: Delivery) =>
+    [...proxyAddresses(configured && Redacted.value(configured)), ...programProxies].map((proxy) => {
         // From the text and not from a URL, because it can have a login without being valid.
         const login = /^(?:[a-z][\w+.-]*:\/\/)?([^]*)@/i.exec(proxy.trim())?.[1] ?? "";
         const [user, password = ""] = login.split(/:([^]*)/);
         return { user, password };
     });
 
-function privateTextOf({ notification, message, monitor, heartbeat }: Delivery) {
+function privateTextOf(delivery: Delivery) {
+    const { notification, message, monitor, heartbeat } = delivery;
     const text = new PrivateText();
-    for (const { user, password } of proxyLogins()) {
+    for (const { user, password } of proxyLogins(delivery)) {
         text.addSetting(user, "", true);
         text.addSetting(password, "", true);
     }
@@ -127,7 +133,7 @@ function privateTextOf({ notification, message, monitor, heartbeat }: Delivery) 
 function describe(error: unknown, delivery: Delivery) {
     const privateText = privateTextOf(delivery);
     const logins = new PrivateText();
-    proxyLogins().forEach(({ user, password }) => logins.addLogin(user, password));
+    proxyLogins(delivery).forEach(({ user, password }) => logins.addLogin(user, password));
     /** A text from outside in one line, or nothing if it is long, a page or has something private. */
     const show = (text: unknown, isOwn = false) => {
         if (typeof text !== "string" || text.length > MAX_MESSAGE_LENGTH) {
