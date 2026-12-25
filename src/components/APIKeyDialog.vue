@@ -70,7 +70,8 @@
                             {{ $t("apiKeyAddedMsg") }}
                         </div>
                         <div class="mb-3">
-                            <CopyableInput v-model="clearKey" disabled="disabled" />
+                            <label for="api-key-added" class="visually-hidden">{{ $t("API Key") }}</label>
+                            <CopyableInput id="api-key-added" v-model="clearKey" disabled="disabled" />
                         </div>
                     </div>
 

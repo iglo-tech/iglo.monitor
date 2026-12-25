@@ -54,6 +54,7 @@
     <div class="mb-3">
         <input
             id="receiver-result-onesender"
+            :aria-label="$t('Result')"
             v-model="computedReceiverResult"
             type="text"
             class="form-control"

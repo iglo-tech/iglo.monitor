@@ -80,7 +80,7 @@ function findProblems(content: Locator, isDialog: boolean) {
                 }
             }
             for (const field of root.querySelectorAll<HTMLInputElement>("input, select, textarea")) {
-                if (field.labels?.length === 0 && !field.ariaLabel && !field.placeholder) {
+                if (field.labels?.length === 0 && !field.ariaLabel && !field.placeholder && !field.ariaHidden) {
                     problems.add(`${state}: the field "${field.id}" has no name`);
                 }
             }
