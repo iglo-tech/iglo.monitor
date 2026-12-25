@@ -937,6 +937,7 @@ describe("heartbeat data plane", () => {
     });
 
     test("publishes concurrent push transitions in commit order and never publishes a failed commit", async () => {
+        setSystemTime(Date.UTC(2026, 7, 7, 12));
         const { alerts, data, server, store } = await createRuntime("push-publication-order");
         await store.exec("UPDATE monitor SET type = 'push', push_token = 'ordered-token', maxretries = 0 WHERE id = 1");
         await data.write(heartbeat(store, { important: 0 }));
@@ -1054,7 +1055,7 @@ describe("heartbeat data plane", () => {
 
         const pushed = await answerPush(
             new Request("http://localhost/api/push/scheduler-token?status=up&msg=fresh-api-beat"),
-            { server, store, heartbeatData: data, alerts }
+            { io, server, store, heartbeatData: data, alerts }
         );
         expect(await pushed.json()).toEqual({ ok: true });
         resumeScheduler.resolve();
@@ -1279,7 +1280,7 @@ describe("heartbeat data plane", () => {
 
         const pendingResponse = await answerPush(
             new Request("http://localhost/api/push/retry-token?status=down&ping=0&msg=retry"),
-            { server, store, heartbeatData: data, alerts }
+            { io, server, store, heartbeatData: data, alerts }
         );
         expect(await pendingResponse.json()).toEqual({ ok: true });
         expect((await data.latest(1)).toJSON()).toMatchObject({
@@ -1292,7 +1293,7 @@ describe("heartbeat data plane", () => {
 
         const flippedResponse = await answerPush(
             new Request("http://localhost/api/push/flip-token?status=down&ping=0"),
-            { server, store, heartbeatData: data, alerts }
+            { io, server, store, heartbeatData: data, alerts }
         );
         expect(await flippedResponse.json()).toEqual({ ok: true });
         expect((await data.latest(2)).toJSON()).toMatchObject({ status: UP, ping: 0, retries: 0 });

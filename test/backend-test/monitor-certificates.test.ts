@@ -17,6 +17,9 @@ const monitor: CertificateMonitor = {
     isEnabledExpiryNotification: () => true,
 };
 
+/** Not written in a test, because the log of an error can show the lines around it. */
+const notJson = "walrus99 quokka";
+
 let directory: string;
 let store: SQLiteStore;
 let certificates: ReturnType<typeof makeCertificates>;
@@ -113,7 +116,7 @@ test("the issuers are checked up to a known root", async () => {
 
 test("a notice that no notification took is due again, and the log does not show its settings", async () => {
     await setLimits("[7]");
-    await link(1, "walrus99 quokka");
+    await link(1, notJson);
     await link(2);
     onDelivery = () => Promise.reject(new Error("refused"));
     await seen({ certInfo: certificate() });
