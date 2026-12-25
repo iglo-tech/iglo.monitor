@@ -48,27 +48,27 @@ exports[`the reply to a test message AlertNow 1`] = `
 exports[`the reply to a test message AliyunSMS 1`] = `
 {
   "accepted": {
-    "msg": "Aliyun reported an error",
+    "msg": "Aliyun's answer has no result code",
     "ok": false,
   },
   "an empty body": {
-    "msg": "Aliyun reported an error",
+    "msg": "Aliyun's answer has no result code",
     "ok": false,
   },
   "an empty list": {
-    "msg": "Aliyun reported an error",
+    "msg": "Aliyun's answer has no result code",
     "ok": false,
   },
   "an empty object": {
-    "msg": "Aliyun reported an error",
+    "msg": "Aliyun's answer has no result code",
     "ok": false,
   },
   "an empty text": {
-    "msg": "Aliyun reported an error",
+    "msg": "Aliyun's answer has no result code",
     "ok": false,
   },
   "created": {
-    "msg": "Aliyun reported an error",
+    "msg": "Aliyun's answer has no result code",
     "ok": false,
   },
   "delivered": {
@@ -80,7 +80,7 @@ exports[`the reply to a test message AliyunSMS 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "Aliyun reported an error",
+    "msg": "Aliyun's answer has no result code",
     "ok": false,
   },
   "refused": {
@@ -93,27 +93,27 @@ exports[`the reply to a test message AliyunSMS 1`] = `
 exports[`the reply to a test message AliyunSMS/minimal 1`] = `
 {
   "accepted": {
-    "msg": "Aliyun reported an error",
+    "msg": "Aliyun's answer has no result code",
     "ok": false,
   },
   "an empty body": {
-    "msg": "Aliyun reported an error",
+    "msg": "Aliyun's answer has no result code",
     "ok": false,
   },
   "an empty list": {
-    "msg": "Aliyun reported an error",
+    "msg": "Aliyun's answer has no result code",
     "ok": false,
   },
   "an empty object": {
-    "msg": "Aliyun reported an error",
+    "msg": "Aliyun's answer has no result code",
     "ok": false,
   },
   "an empty text": {
-    "msg": "Aliyun reported an error",
+    "msg": "Aliyun's answer has no result code",
     "ok": false,
   },
   "created": {
-    "msg": "Aliyun reported an error",
+    "msg": "Aliyun's answer has no result code",
     "ok": false,
   },
   "delivered": {
@@ -125,7 +125,7 @@ exports[`the reply to a test message AliyunSMS/minimal 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "Aliyun reported an error",
+    "msg": "Aliyun's answer has no result code",
     "ok": false,
   },
   "refused": {
@@ -10626,7 +10626,7 @@ exports[`the reply to a test message whapi/minimal 1`] = `
 
 exports[`the reply after a failure that the provider recognizes AliyunSMS 1 1`] = `
 {
-  "msg": "Aliyun reported an error: no credit",
+  "msg": "Aliyun reported an error: isv.OUT_OF_SERVICE no credit",
   "ok": false,
 }
 `;
@@ -10970,6 +10970,27 @@ exports[`the reply after a failure that the provider recognizes SevenIO 49 1`] =
 exports[`the reply after a failure that the provider recognizes Teltonika 50 1`] = `
 {
   "msg": "The router reported an error",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes VKTeams 51 1`] = `
+{
+  "msg": "VKTeams API returned an error: no such chat",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes AliyunSMS 52 1`] = `
+{
+  "msg": "Aliyun reported an error: isv.OUT_OF_SERVICE OK",
+  "ok": false,
+}
+`;
+
+exports[`the reply after a failure that the provider recognizes AliyunSMS 53 1`] = `
+{
+  "msg": "Aliyun's answer has no result code: OK",
   "ok": false,
 }
 `;

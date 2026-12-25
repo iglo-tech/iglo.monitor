@@ -52,6 +52,7 @@
 <script>
 import { useRoute } from "vue-router";
 import { useMobile } from "@/composables/useMobile";
+import { SettingsDraft } from "@/util/settings-draft";
 
 export default {
     setup() {
@@ -60,8 +61,9 @@ export default {
     data() {
         return {
             show: true,
-            /** @type {Record<string, unknown>} */
+            /** @type {import("@/util/settings-draft").Settings} */
             settings: {},
+            draft: new SettingsDraft(),
             settingsLoaded: false,
         };
     },
@@ -150,51 +152,50 @@ export default {
         },
 
         /**
-         * Load settings from server
+         * Load the settings from the server. What the user has edited and not saved yet stays.
          * @returns {void}
          */
         loadSettings() {
+            const load = this.draft.beginLoad();
             this.$root.getSocket().emit("getSettings", (res) => {
-                this.settings = res.data;
+                if (!res.ok) {
+                    return;
+                }
+                const settings = res.data;
 
-                if (this.settings.checkUpdate === undefined) {
-                    this.settings.checkUpdate = true;
+                if (settings.checkUpdate === undefined) {
+                    settings.checkUpdate = true;
                 }
 
-                if (this.settings.nscd === undefined) {
-                    this.settings.nscd = true;
+                if (settings.nscd === undefined) {
+                    settings.nscd = true;
                 }
 
-                if (this.settings.keepDataPeriodDays === undefined) {
-                    this.settings.keepDataPeriodDays = 180;
+                if (settings.keepDataPeriodDays === undefined) {
+                    // The cleanup of the server stores this value if there is none.
+                    settings.keepDataPeriodDays = 365;
                 }
 
-                if (this.settings.tlsExpiryNotifyDays === undefined) {
-                    this.settings.tlsExpiryNotifyDays = [7, 14, 21];
+                if (settings.tlsExpiryNotifyDays === undefined) {
+                    settings.tlsExpiryNotifyDays = [7, 14, 21];
                 }
 
-                if (this.settings.domainExpiryNotifyDays === undefined) {
-                    this.settings.domainExpiryNotifyDays = [7, 14, 21];
+                if (settings.domainExpiryNotifyDays === undefined) {
+                    settings.domainExpiryNotifyDays = [7, 14, 21];
                 }
 
-                if (this.settings.trustProxy === undefined) {
-                    this.settings.trustProxy = false;
+                if (settings.trustProxy === undefined) {
+                    settings.trustProxy = false;
                 }
 
+                this.settings = this.draft.endLoad(load, settings, this.settings);
                 this.settingsLoaded = true;
             });
         },
 
         /**
-         * Callback for saving settings
-         * @callback saveSettingsCB
-         * @param {object} res Result of operation
-         * @returns {void}
-         */
-
-        /**
          * The settings that this page may save. While the environment sets the server timezone, its field is locked.
-         * @returns {Record<string, unknown>} A copy without the locked setting
+         * @returns {import("@/util/settings-draft").Settings} A copy without the locked setting
          */
         savableSettings() {
             const { serverTimezone, ...others } = this.settings;
@@ -202,30 +203,37 @@ export default {
         },
 
         /**
-         * Save Settings
-         * @param {saveSettingsCB} callback Callback for socket response
-         * @param {string} currentPassword Only need for disableAuth to true
+         * Save the settings that were changed. Another tab can have changed the other ones in the meantime.
          * @returns {void}
          */
-        saveSettings(callback, currentPassword) {
+        saveSettings() {
             let valid = this.validateSettings();
             if (valid.success) {
-                this.$root.getSocket().emit("setSettings", this.savableSettings(), currentPassword, (res) => {
-                    this.$root.toastRes(res);
-                    this.loadSettings();
-
-                    if (callback) {
-                        callback();
-                    }
-                });
+                const save = this.draft.beginSave(this.savableSettings());
+                this.sendSettings(save.changed, undefined, (res) => this.draft.endSave(save, res.ok));
             } else {
                 this.$root.toastError(valid.msg);
             }
         },
 
         /**
+         * Save these settings, whether they were changed or not, and load all of them again.
+         * @param {import("@/util/settings-draft").Settings} settings What to save
+         * @param {string | undefined} currentPassword Needed to turn the authentication off
+         * @param {(res: { ok: boolean }) => void} onReply Runs when the server has answered, also if it refused
+         * @returns {void}
+         */
+        sendSettings(settings, currentPassword, onReply) {
+            this.$root.getSocket().emit("setSettings", settings, currentPassword, (res) => {
+                onReply(res);
+                this.$root.toastRes(res);
+                this.loadSettings();
+            });
+        },
+
+        /**
          * Ensure settings are valid
-         * @returns {object} Contains success state and error msg
+         * @returns {{ success: boolean, msg: string }} The message is empty if they are valid
          */
         validateSettings() {
             if (this.settings.keepDataPeriodDays < 0) {
