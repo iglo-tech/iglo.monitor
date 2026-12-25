@@ -30,26 +30,29 @@
                             <div class="col-md-6">
                                 <h2 class="mb-2">{{ $t("General") }}</h2>
 
-                                <i18n-t
-                                    v-if="monitor.type === 'globalping'"
-                                    keypath="GlobalpingMonitorDescription"
-                                    tag="p"
-                                    class="form-text"
-                                >
-                                    <template #accountSettings>
-                                        <router-link to="/settings/general">
-                                            {{ $t("account settings") }}
-                                        </router-link>
-                                    </template>
-                                    <template #docs>
-                                        <a
-                                            href="https://github.com/jsdelivr/globalping?tab=readme-ov-file#uptime-monitoring-use-cases"
-                                            target="_blank"
-                                        >
-                                            {{ $t("documentation") }}
-                                        </a>
-                                    </template>
-                                </i18n-t>
+                                <!-- Always here, so that Vue does not move the type select, which would lose the focus -->
+                                <div>
+                                    <i18n-t
+                                        v-if="monitor.type === 'globalping'"
+                                        keypath="GlobalpingMonitorDescription"
+                                        tag="p"
+                                        class="form-text"
+                                    >
+                                        <template #accountSettings>
+                                            <router-link to="/settings/general">
+                                                {{ $t("account settings") }}
+                                            </router-link>
+                                        </template>
+                                        <template #docs>
+                                            <a
+                                                href="https://github.com/jsdelivr/globalping?tab=readme-ov-file#uptime-monitoring-use-cases"
+                                                target="_blank"
+                                            >
+                                                {{ $t("documentation") }}
+                                            </a>
+                                        </template>
+                                    </i18n-t>
+                                </div>
 
                                 <div class="my-3">
                                     <label for="type" class="form-label">{{ $t("Monitor Type") }}</label>
@@ -2006,6 +2009,23 @@ const monitorDefaults = {
 
 import { useMobile } from "@/composables/useMobile";
 
+/**
+ * If the monitor shows an HTTP URL, put the default one in the place of none or the untouched one of WebSocket Upgrade
+ * @param {{ type?: string, subtype?: string, url?: ?string }} monitor Monitor of the form
+ * @returns {void}
+ */
+function replaceWebsocketUrl(monitor) {
+    const showsHttpUrl =
+        ["http", "keyword", "json-query", "real-browser"].includes(monitor.type) ||
+        (monitor.type === "globalping" && monitor.subtype === "http");
+    if (!showsHttpUrl) {
+        return;
+    }
+    if (!monitor.url || monitor.url === defaultValueList["websocket-upgrade"].url) {
+        monitor.url = defaultValueList.http.url;
+    }
+}
+
 export default {
     setup() {
         return {
@@ -2405,6 +2425,29 @@ message HealthCheckResponse {
             }
         },
 
+        /**
+         * Selects the notifications that become a default while the form of a new monitor is open, such as those of
+         * another account that logged in. One that the user already switched has a value, which stays.
+         * @this {{ isAdd: boolean, isClone: boolean, isLoading: boolean, monitor: { notificationIDList: Record<string, boolean> }, defaultNotificationIDList: () => Record<string, boolean> }}
+         * @param {Array<{ id: number }>} list Notifications now
+         * @param {Array<{ id: number, isDefault?: boolean }>} previous Notifications before
+         * @returns {void}
+         */
+        "$root.notificationList"(list, previous) {
+            if (!(this.isAdd || this.isClone) || this.isLoading) {
+                return;
+            }
+            const wasDefault = new Set(
+                previous.filter(({ isDefault }) => isDefault === true).map(({ id }) => String(id))
+            );
+            const { notificationIDList } = this.monitor;
+            for (const id of Object.keys(this.defaultNotificationIDList())) {
+                if (!wasDefault.has(id) && !(id in notificationIDList)) {
+                    notificationIDList[id] = true;
+                }
+            }
+        },
+
         "$root.proxyList"() {
             if (this.isAdd) {
                 if (this.$root.proxyList && !this.monitor.proxyId) {
@@ -2497,9 +2540,7 @@ message HealthCheckResponse {
             // Change to http (override websocket-upgrade defaults)
             // Because user may see wss:// and default to http code 1000, which is strange for http monitor.
             if (["http", "keyword", "real-browser"].includes(newType)) {
-                if (!this.monitor.url || this.monitor.url === defaultValueList["websocket-upgrade"].url) {
-                    this.monitor.url = defaultValueList.http.url;
-                }
+                replaceWebsocketUrl(this.monitor);
             }
 
             if (this.monitor.type === "push") {
@@ -2688,6 +2729,8 @@ message HealthCheckResponse {
             this.monitor.timeout = defaultTimeouts[type] ?? monitorDefaults.timeout;
             this.monitor.conditions = [];
 
+            replaceWebsocketUrl(this.monitor);
+
             if (wasWebsocket !== isWebsocket) {
                 const before = defaultValueList[wasWebsocket ? "websocket-upgrade" : "http"].accepted_statuscodes;
                 const after = defaultValueList[isWebsocket ? "websocket-upgrade" : "http"].accepted_statuscodes;
@@ -2714,6 +2757,7 @@ message HealthCheckResponse {
                 monitor.port = "53";
             } else if (monitor.subtype === "http") {
                 monitor.protocol = null;
+                replaceWebsocketUrl(monitor);
             }
         },
 

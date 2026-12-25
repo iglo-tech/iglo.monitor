@@ -84,6 +84,18 @@ test("360messenger needs a recipient or a group", async () => {
     });
 });
 
+test("Brevo escapes the text in the email", async () => {
+    const config = { ...httpProviders.get("Brevo")?.config, name: `<b>"A" & 'B'</b>` };
+    server.outbound.respond = () => Response.json({}, { status: 201 });
+    const before = server.outbound.requests.length;
+    expect(await sendTest("Brevo", config)).toMatchObject({ ok: true });
+    const [request] = server.outbound.requests.slice(before);
+    expect(JSON.parse(request.body)).toMatchObject({
+        htmlContent:
+            "<html><head></head><body><p>&lt;b&gt;&quot;A&quot; &amp; &#x27;B&#x27;&lt;/b&gt; Testing</p></body></html>",
+    });
+});
+
 /** The reply to a test message if the service answers this text. */
 function answerWith(name: string, text: string) {
     server.outbound.respond = () => new Response(text);

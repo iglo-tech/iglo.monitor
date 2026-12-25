@@ -195,6 +195,12 @@ function smtpVariantFields(): NotificationFormField[] {
             defaultValue: false,
         },
         {
+            id: "use-html-body-help",
+            key: "_htmlBodyHelp",
+            type: "help-i18n",
+            helpTextKey: "emailHtmlBodyHelp",
+        },
+        {
             id: "additional-headers",
             key: "smtpAdditionalHeaders",
             type: "headers",

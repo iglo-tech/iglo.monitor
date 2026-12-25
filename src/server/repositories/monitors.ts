@@ -19,6 +19,8 @@ import { usesDockerTls } from "@/util/docker-url";
 /** The monitor would use something that is missing or that its account may not use. */
 export class MonitorReferenceRefused extends Schema.TaggedError<MonitorReferenceRefused>()("MonitorReferenceRefused", {
     message: Schema.String,
+    /** The message is a key of the translations. */
+    msgi18n: Schema.optional(Schema.Boolean),
 }) {}
 
 /** What a monitor uses. One that is missing here is not checked. */
@@ -148,7 +150,8 @@ export class MonitorRepository extends Context.Service<
                         !(yield* canUse("notification", notificationID, userID)) &&
                         !(yield* hasDeadLink(monitorID, notificationID))
                     ) {
-                        return yield* refuse("notification not found");
+                        // The same answer for a notification of another account, so it gives nothing away.
+                        return yield* new MonitorReferenceRefused({ message: "notificationNotFound", msgi18n: true });
                     }
                 }
             });
