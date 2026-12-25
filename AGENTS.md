@@ -91,7 +91,7 @@ bun run hooks:install
 ```
 
 - **pre-commit** (seconds): formats staged files with `bun fmt`, then lints them with `oxlint`, the lint suppression and Vue directive checks, and `stylelint` and runs `bun run typecheck`.
-- **pre-push** (up to about 3 minutes): runs `scripts/verify --paths` for the paths the push changes: lint, typecheck and its ratchet, frontend build, backend tests, end-to-end tests when UI paths changed, and compiled-binary tests when build or runtime-loading paths changed. Documentation-only pushes skip the app checks. The tree must be clean, because the checks run against it.
+- **pre-push** (up to about 3 minutes): runs `scripts/verify --paths` for the paths the push changes: lint, typecheck and its ratchet, frontend build, and backend, end-to-end and compiled-binary tests. A path starts the end-to-end and the compiled-binary tests unless an exception list in `scripts/verify` names it: server-only paths skip the first, frontend-only paths the second, and tooling skips both. Documentation-only pushes skip the app checks. The tree must be clean, because the checks run against it.
 - `scripts/verify` (or `bun run verify`) runs every check by hand. The [typecheck ratchet and strict rollout](docs/typecheck.md) explains how to lock a rewritten directory and refresh the baseline with `bun run typecheck:ratchet --update`.
 - Never bypass the hooks (`--no-verify`). If a hook fails, fix the cause. If `main` CI fails after a merge, fixing it comes before any other work.
 
