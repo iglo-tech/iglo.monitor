@@ -44,6 +44,9 @@ const ask = { event: "ask", args };
 const notice = { event: "ask", args, module: "asked" };
 const refuse = () => Effect.fail(new RequestRefused({ message: "No." }));
 
+const marked = () => Object.assign(new Error("goneKey"), { msgi18n: true });
+const flagged = () => Effect.fail(new RequestRefused({ message: "goneKey", msgi18n: true }));
+
 describe("an event with a reply", () => {
     test("answers with the result of its work", async () => {
         const { runtime, socket, request } = start();
@@ -65,6 +68,65 @@ describe("an event with a reply", () => {
             onRequest(runtime, socket, ask, fail);
             expect(await request("value")).toEqual([[{ ok: false, msg: "No." }]]);
         }
+    });
+
+    test("answers a refusal in the words of the event, also before the login", async () => {
+        for (const userID of [null, 1]) {
+            const { runtime, socket, request } = start(userID);
+            onRequest(runtime, socket, { ...ask, refusal: () => ({ ok: false }) }, refuse);
+            expect(await request("value")).toEqual([[{ ok: false }]]);
+        }
+    });
+
+    test("finds the function for the reply if the last argument is left out", async () => {
+        const { runtime, socket, request } = start();
+        const optional = Schema.Tuple([Schema.String, Schema.optionalKey(Schema.Boolean)]);
+        onRequest(runtime, socket, { event: "ask", args: optional, isLastOptional: true }, (_userID, sent) =>
+            Effect.succeed({ sent })
+        );
+        expect(await request("value")).toEqual([[{ ok: true, sent: ["value"] }]]);
+        expect(await request("value", true)).toEqual([[{ ok: true, sent: ["value", true] }]]);
+        expect(await request("value", "yes")).toEqual([[{ ok: false, msg: "Invalid arguments." }]]);
+    });
+
+    test("does the rest after the reply, unless the event is refused or has no reply", async () => {
+        const { runtime, socket, send } = start();
+        const steps: Array<unknown> = [];
+        const afterReply = (userID: number, [value]: readonly [string]) =>
+            Effect.sync(() => steps.push(`after ${value} of ${userID}`));
+        onRequest(runtime, socket, { ...ask, afterReply }, (_userID, [value]) =>
+            value === "refused" ? refuse() : Effect.sync(() => ({ step: steps.push("work") }))
+        );
+        const reply = ({ ok }: { ok: boolean }) => steps.push(ok);
+        await send("value", reply);
+        await send("refused", reply);
+        expect(steps.splice(0)).toEqual(["work", true, "after value of 1", false]);
+        const failure = await send("value").then(() => null, String);
+        expect(failure).toContain("There is no function for the reply to ask");
+        expect(steps).toEqual(["work"]);
+    });
+
+    test("logs what fails after the reply, without the text of the error", async () => {
+        const { runtime, socket, logs, request } = start();
+        const failure = legacyRequest(() => Promise.reject(new TypeError("private")));
+        onRequest(runtime, socket, { ...ask, afterReply: () => failure }, () => Effect.succeed({}));
+        expect(await request("value")).toEqual([[{ ok: true }]]);
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toContain(
+            "ask was carried out, but not everything after its reply: TypeError, its text is hidden."
+        );
+        expect(logs[0]).not.toContain("private");
+    });
+
+    test("marks a message that is a key of the translations", async () => {
+        for (const fail of [flagged, () => legacyRequest(() => Promise.reject(marked()))]) {
+            const { runtime, socket, request } = start();
+            onRequest(runtime, socket, ask, fail);
+            expect(await request("value")).toStrictEqual([[{ ok: false, msg: "goneKey", msgi18n: true }]]);
+        }
+        const { runtime, socket, request } = start();
+        onRequest(runtime, socket, ask, refuse);
+        expect(await request("value")).toStrictEqual([[{ ok: false, msg: "No." }]]);
     });
 
     test("does nothing for a client that is not logged in", async () => {

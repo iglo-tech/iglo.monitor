@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { maintenanceSocketHandler } from "@/server/socket-handlers/maintenance-socket-handler";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
+import { tagSocketHandler } from "@/server/socket-handlers/tag-socket-handler";
 import { SQLiteStore } from "@/server/sqlite-store";
 import {
     accounts,
@@ -79,7 +80,7 @@ function afterReferenceCheck(action: () => Promise<object>) {
 }
 
 /** Runs `action` once, right after a request wrote its change with the given method. */
-function afterWrite(method: "exec" | "getAll", action: () => Promise<object>) {
+function afterWrite(method: "exec" | "transact", action: () => Promise<object>) {
     const { store } = handlers;
     if (method === "exec") {
         return spyOn(store, "exec").mockImplementationOnce(async (sql, params) => {
@@ -87,10 +88,10 @@ function afterWrite(method: "exec" | "getAll", action: () => Promise<object>) {
             await action();
         });
     }
-    return spyOn(store, "getAll").mockImplementationOnce(async (sql, params) => {
-        const rows = await store.getAll(sql, params);
+    return spyOn(store, "transact").mockImplementationOnce(async (body, signal) => {
+        const result = await store.transact(body, signal);
         await action();
-        return rows;
+        return result;
     });
 }
 
@@ -169,6 +170,7 @@ beforeEach(async () => {
             return await monitors.change(userID, monitorID, work);
         },
     });
+    tagSocketHandler(client.socket, handlers.repositories, server);
     maintenanceSocketHandler(client.socket, handlers.repositories, server);
 });
 
@@ -246,15 +248,17 @@ describe.each(interruptions)("after %s", (_name, interrupt) => {
 
     test.each([
         ["addMonitorTag", "exec", ["old", "new"]],
-        ["editMonitorTag", "getAll", ["new"]],
-        ["deleteMonitorTag", "getAll", []],
+        ["editMonitorTag", "transact", ["new"]],
+        ["deleteMonitorTag", "transact", []],
     ] as const)("%s sends the monitor to the account that sent it", async (event, method, tags) => {
         const { store } = handlers;
         await store.exec("INSERT INTO tag (id, name, color) VALUES (1, 'tag', '#000000')");
         await store.exec("INSERT INTO monitor_tag (tag_id, monitor_id, value) VALUES (1, ?, 'old')", [adminMonitor]);
         const written = afterWrite(method, () => interrupt(client));
         const reply = await client.request(event, 1, adminMonitor, event === "deleteMonitorTag" ? "old" : "new");
+        expect(written).toHaveBeenCalled();
         written.mockRestore();
+        expect(client.socket.userID).not.toBe(admin.id);
         expect(reply).toMatchObject({ ok: true });
         expect(await store.getCol("SELECT value FROM monitor_tag ORDER BY id")).toEqual([...tags]);
         expect(updates(adminTab, "updateMonitorIntoList")).toHaveLength(1);
@@ -334,12 +338,12 @@ test("a monitor of another account is not deleted, and the reply says so", async
     expect(updates(otherTab, "deleteMonitorFromList")).toEqual([]);
 });
 
-test("a reference is refused if there is no user ID", async () => {
+test("a monitor is refused if there is no user ID", async () => {
     let reads = 0;
     // The handler reads no user ID, but the login check that follows still sees one.
     Object.defineProperty(client.socket, "userID", { get: () => (reads++ === 0 ? null : admin.id) });
     const reply = await client.request("add", structuredClone(payload));
-    expect(reply).toEqual({ ok: false, msg: "notificationNotFound", msgi18n: true });
+    expect(reply).toEqual({ ok: false, msg: "You are not logged in." });
     expect(await monitors()).toHaveLength(2);
 });
 

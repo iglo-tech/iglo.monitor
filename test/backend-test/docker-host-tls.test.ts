@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
+import { checksOf } from "@/../test/monitor-checks";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import { DOWN, UP } from "@/constants";
 import Monitor from "@/server/model/monitor";
@@ -40,9 +41,7 @@ async function check(address: string, ignoreTls: boolean) {
         [Number(ignoreTls)]
     );
     const monitor = Object.assign(new Monitor(), await store.load("monitor", 1));
-    await monitor.start(server.io, heartbeatData, server);
-    await monitor.activeHeartbeat;
-    await monitor.stop();
+    await checksOf(monitor, { io: server.io, server, heartbeatData })();
     return store.getRow("SELECT status, msg FROM heartbeat");
 }
 

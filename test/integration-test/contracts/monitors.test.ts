@@ -318,7 +318,7 @@ describe("monitor lifecycle", () => {
         const rejected: Array<[string, unknown, string]> = [
             ["add", monitorPayload({ accepted_statuscodes: [200] }), "Accepted status codes are not all strings"],
             ["add", monitorPayload({ interval: 0 }), "Interval must be an integer between 1 and 2073600 seconds"],
-            ["add", monitorPayload({ unknownField: 1 }), "Refusing to store unknown column monitor.unknownField"],
+            ["add", monitorPayload({ unknownField: 1 }), "unknownField is not a field of a monitor"],
             ["editMonitor", monitorPayload({ id: 0 }), "Invalid monitor ID."],
         ];
         for (const [event, payload, msg] of rejected) {
