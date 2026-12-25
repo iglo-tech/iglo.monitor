@@ -74,6 +74,21 @@ test("an account that another program adds meanwhile stays the only one", async 
         generate.mockRestore();
     }
     expect(await usernames()).toEqual(["other"]);
+    expect(await isNeeded()).toBe(false);
+});
+
+test("an account that another program added before ends the setup, and no password is hashed", async () => {
+    expect(await isNeeded()).toBe(true);
+    await store.exec("INSERT INTO user (username) VALUES ('other')");
+    const generate = spyOn(passwordHash, "generate");
+    try {
+        expect(await refusal("first")).toMatchObject(alreadyDone);
+        expect(generate).not.toHaveBeenCalled();
+    } finally {
+        generate.mockRestore();
+    }
+    expect(await usernames()).toEqual(["other"]);
+    expect(await isNeeded()).toBe(false);
 });
 
 test("a failed attempt lets the next one try again", async () => {
@@ -83,6 +98,7 @@ test("a failed attempt lets the next one try again", async () => {
     const hash = hashAfter(async () => {});
     try {
         expect(await refusal("refused")).toMatchObject({ _tag: "SqliteError" });
+        expect(await isNeeded()).toBe(true);
         hash.mockImplementationOnce(async () => "hash");
         await create("first");
     } finally {

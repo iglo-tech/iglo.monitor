@@ -24,7 +24,7 @@ const alreadyDone = () =>
 export class Setup extends Context.Service<
     Setup,
     {
-        /** Whether there was no account when the server started, and nobody has created it since. */
+        /** Whether there was no account when the server started, and `createAccount` has found or created none since. */
         readonly isNeeded: Effect.Effect<boolean>;
         /** Creates the account. Anybody may call it, so only one call at a time gets to hash its password. */
         createAccount(username: unknown, password: unknown): Effect.Effect<void, SetupRefused | SqliteError>;
@@ -44,14 +44,15 @@ export class Setup extends Context.Service<
                 username: string,
                 password: string
             ): Effect.fn.Return<void, SetupRefused | SqliteError> {
-                if (!(yield* accounts.none)) {
-                    return yield* alreadyDone();
-                }
-                const hash = yield* Effect.promise(() => passwordHash.generate(password));
-                if (!(yield* accounts.addFirst(username, hash))) {
-                    return yield* alreadyDone();
-                }
+                const hash = (yield* accounts.none)
+                    ? yield* Effect.promise(() => passwordHash.generate(password))
+                    : undefined;
+                const isAdded = hash !== undefined && (yield* accounts.addFirst(username, hash));
+                // Either way there is an account now. Another program may have added it.
                 isNeeded = false;
+                if (!isAdded) {
+                    return yield* alreadyDone();
+                }
             });
 
             return Setup.of({
