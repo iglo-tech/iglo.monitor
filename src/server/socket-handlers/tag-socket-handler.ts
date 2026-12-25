@@ -73,23 +73,28 @@ export function tagSocketHandler(
         })
     );
 
-    for (const { event, method, msg } of [
-        { event: "editMonitorTag", method: "changeOnMonitor", msg: "successEdited" },
-        { event: "deleteMonitorTag", method: "deleteFromMonitor", msg: "successDeleted" },
-    ] as const) {
-        onRequest(
-            runtime,
-            socket,
-            { event, args: MonitorTagArguments },
-            Effect.fnUntraced(function* (userID, [tagID, monitorID, value]) {
-                yield* checkMonitorOwner(monitorID, userID);
-                yield* TagRepository.use((tags) => tags[method]({ tagID, monitorID, value })).pipe(
-                    // The client still shows the tag.
-                    Effect.tapErrorTag("MonitorTagNotFound", () => sendMonitor(userID, monitorID))
-                );
-                yield* sendMonitor(userID, monitorID);
-                return { msg, msgi18n: true };
-            })
-        );
-    }
+    const changeUse = (method: "changeOnMonitor" | "deleteFromMonitor", msg: string) =>
+        Effect.fnUntraced(function* (userID: number, [tagID, monitorID, value]: typeof MonitorTagArguments.Type) {
+            yield* checkMonitorOwner(monitorID, userID);
+            yield* TagRepository.use((tags) => tags[method]({ tagID, monitorID, value })).pipe(
+                // The client still shows the tag.
+                Effect.tapErrorTag("MonitorTagNotFound", () => sendMonitor(userID, monitorID))
+            );
+            yield* sendMonitor(userID, monitorID);
+            return { msg, msgi18n: true };
+        });
+
+    onRequest(
+        runtime,
+        socket,
+        { event: "editMonitorTag", args: MonitorTagArguments },
+        changeUse("changeOnMonitor", "successEdited")
+    );
+
+    onRequest(
+        runtime,
+        socket,
+        { event: "deleteMonitorTag", args: MonitorTagArguments },
+        changeUse("deleteFromMonitor", "successDeleted")
+    );
 }

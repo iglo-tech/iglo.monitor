@@ -299,24 +299,29 @@ export function monitorSocketHandler(
         )
     );
 
-    for (const { event, method, msg } of [
-        { event: "resumeMonitor", method: "start", msg: "successResumed" },
-        { event: "pauseMonitor", method: "pause", msg: "successPaused" },
-    ] as const) {
-        onRequest(
-            runtime,
-            socket,
-            { event, args: Schema.Tuple([MonitorID]), invalid: "Invalid monitor ID." },
-            Effect.fnUntraced(function* (userID, [monitorID]) {
-                const announce = () => server.sendUpdateMonitorIntoList({ userID }, monitorID);
-                yield* legacyRequest(() => monitors[method](userID, monitorID, announce));
-                yield* legacyRequest(async () =>
-                    refreshMonitors(userID, await Monitor.getAllChildrenIDs(monitorID, store))
-                );
-                return { msg, msgi18n: true };
-            })
-        );
-    }
+    const changeActive = (method: "start" | "pause", msg: string) =>
+        Effect.fnUntraced(function* (userID: number, [monitorID]: readonly [number]) {
+            const announce = () => server.sendUpdateMonitorIntoList({ userID }, monitorID);
+            yield* legacyRequest(() => monitors[method](userID, monitorID, announce));
+            yield* legacyRequest(async () =>
+                refreshMonitors(userID, await Monitor.getAllChildrenIDs(monitorID, store))
+            );
+            return { msg, msgi18n: true };
+        });
+
+    onRequest(
+        runtime,
+        socket,
+        { event: "resumeMonitor", args: Schema.Tuple([MonitorID]), invalid: "Invalid monitor ID." },
+        changeActive("start", "successResumed")
+    );
+
+    onRequest(
+        runtime,
+        socket,
+        { event: "pauseMonitor", args: Schema.Tuple([MonitorID]), invalid: "Invalid monitor ID." },
+        changeActive("pause", "successPaused")
+    );
 
     onRequest(
         runtime,
