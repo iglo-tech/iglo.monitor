@@ -1005,7 +1005,11 @@ describe("heartbeat data plane", () => {
             new Request("http://localhost/api/push/ordered-token?status=down&msg=must-not-publish"),
             context
         );
-        expect(await failed.json()).toMatchObject({ ok: false, msg: "forced ordered push failure" });
+        expect(failed.status).toBe(404);
+        expect(await failed.json()).toEqual({
+            ok: false,
+            msg: "The server could not process the request. See the server log for details.",
+        });
         expect(notificationStatuses).toEqual([]);
         expect(socketStatuses).toEqual([]);
         expect((await data.latest(1)).status).toBe(UP);
