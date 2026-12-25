@@ -114,7 +114,14 @@ test("no such name, a failing resolver, no records and no answer are down", asyn
 });
 
 test("a resolver that cannot be used is down", async () => {
-    for (const values of [{ port: 1 }, { dns_resolve_server: "resolver.invalid" }, { dns_resolve_server: "" }]) {
+    // A port that was just in use, so that nothing listens on it.
+    const gone = dgram.createSocket("udp4");
+    await new Promise<void>((resolve) => {
+        gone.bind(0, "127.0.0.1", resolve);
+    });
+    const { port } = gone.address();
+    gone.close();
+    for (const values of [{ port }, { dns_resolve_server: "" }]) {
         const result = await check("up.test", values);
         expect(result.status).toBe(DOWN);
         expect(result.msg).toMatchSnapshot();

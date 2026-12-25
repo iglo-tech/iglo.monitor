@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ContractServer, credentials, record } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkOnce, DOWN, UP } from "./monitor-checks";
+import { checkBeat, checkOnce, DOWN, UP } from "./monitor-checks";
 
 setDefaultTimeout(60_000);
 
@@ -59,6 +59,7 @@ let server: ContractServer;
 let client: Client;
 
 const file = (name: string) => path.join(server.dataDir, "bin", name);
+// What a program is called with is behaviour, so the tests expect the exact command lines.
 const calls = (program: string) =>
     fs
         .readFileSync(file(`${program}.calls`), "utf8")
@@ -95,7 +96,8 @@ const checkSip = (hostname: string) => checkOnce(client, { type: "sip-options", 
 const checkService = (name: string) => checkOnce(client, { type: "system-service", system_service_name: name });
 
 test("tailscale-ping", async () => {
-    expect(await checkTailscale("up")).toEqual({ status: UP, msg: "OK" });
+    const up = await checkBeat(client, { type: "tailscale-ping", hostname: "up" });
+    expect(up).toEqual({ status: UP, msg: "OK", ping: 12 });
     expect(calls("tailscale")).toEqual(["ping --c 1 up"]);
     for (const hostname of ["late", "unknown", "self", "odd", "broken", "mute"]) {
         const result = await checkTailscale(hostname);
@@ -137,7 +139,7 @@ test("system-service", async () => {
 test("ping", async () => {
     const values = { type: "ping", ping_count: 1, ping_numeric: true, packetSize: 56, ping_per_request_timeout: 1 };
     const check = (hostname: string) => checkOnce(client, { ...values, hostname });
-    expect(await check("up")).toEqual({ status: UP, msg: "" });
+    expect(await checkBeat(client, { ...values, hostname: "up" })).toEqual({ status: UP, msg: "", ping: 12 });
     for (const hostname of ["lost", "unknown", "odd"]) {
         const result = await check(hostname);
         expect(result.status).toBe(DOWN);

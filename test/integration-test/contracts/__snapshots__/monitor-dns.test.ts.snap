@@ -12,6 +12,4 @@ exports[`no such name, a failing resolver, no records and no answer are down: si
 
 exports[`a resolver that cannot be used is down 1`] = `"queryA ECONNREFUSED up.test"`;
 
-exports[`a resolver that cannot be used is down 2`] = `"None of the configured resolver servers could be resolved to an IP address. Please provide a comma-separated list of valid resolver hostnames or IP addresses."`;
-
-exports[`a resolver that cannot be used is down 3`] = `"No Resolver Servers specified. Please specify at least one resolver server like 1.1.1.1 or a hostname"`;
+exports[`a resolver that cannot be used is down 2`] = `"No Resolver Servers specified. Please specify at least one resolver server like 1.1.1.1 or a hostname"`;

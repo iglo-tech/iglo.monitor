@@ -1,3 +1,4 @@
+import type { Socket } from "bun";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import grpc from "@grpc/grpc-js";
 import protoLoader from "@grpc/proto-loader";
@@ -8,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { ContractServer } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkOnce, DOWN, PATIENT, everythingShown, refusedPort, StandIn, UP } from "./monitor-checks";
+import { checkOnce, DOWN, PATIENT, expectNoSecret, refusedPort, StandIn, UP } from "./monitor-checks";
 
 setDefaultTimeout(60_000);
 
@@ -17,8 +18,6 @@ const wrongPassword = "wr0ng-Passw0rd";
 
 let server: ContractServer;
 let client: Client;
-/** Every result of every check, for the search for a password. */
-const shown: Array<unknown> = [];
 
 beforeAll(async () => {
     ({ server, client } = await ContractServer.startWithAdmin());
@@ -28,7 +27,7 @@ afterAll(() => server?.dispose());
 
 async function check(values: Fields) {
     const result = await checkOnce(client, { timeout: PATIENT, ...values });
-    shown.push(result);
+    expectNoSecret(server, result, [password, wrongPassword]);
     return result;
 }
 
@@ -76,8 +75,15 @@ describe.each(brokers)("%s", (type, settings) => {
     });
 
     test("an answer of another protocol is down, and the connection is closed", async () => {
-        using wrong = new StandIn({ data: (socket) => void socket.end("SSH-2.0-OpenSSH_9.6\r\n") });
+        let answered = false;
+        const answer = (socket: Socket<undefined>) => {
+            socket.end("SSH-2.0-OpenSSH_9.6\r\n");
+            answered = true;
+        };
+        // An SMTP server speaks first.
+        using wrong = new StandIn(type === "smtp" ? { open: answer } : { data: answer });
         expect(await down(wrong.port)).toMatchSnapshot();
+        expect(answered).toBe(true);
         expect(await wrong.allClosed()).toBe(true);
     });
 });
@@ -267,11 +273,4 @@ test("grpc-keyword: a keyword in the answer, and a server that cannot be reached
     } finally {
         target.stop();
     }
-});
-
-test("no password is in a heartbeat or in the output of the server", () => {
-    const all = everythingShown(server, shown);
-    expect(all).not.toContain(password);
-    expect(all).not.toContain(wrongPassword);
-    expect(all).not.toContain(btoa(`user:${password}`));
 });

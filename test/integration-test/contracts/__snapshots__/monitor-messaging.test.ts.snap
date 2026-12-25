@@ -16,7 +16,7 @@ exports[`smtp a refused connection is down 1`] = `"SMTP connection doesn't verif
 
 exports[`smtp a server that never answers is down at the timeout, and the connection is closed 1`] = `"SMTP connection doesn't verify: Error: Timeout"`;
 
-exports[`smtp an answer of another protocol is down, and the connection is closed 1`] = `"SMTP connection doesn't verify: Error: Timeout"`;
+exports[`smtp an answer of another protocol is down, and the connection is closed 1`] = `"SMTP connection doesn't verify: Error: Invalid greeting. response=SSH-2.0-OpenSSH_9.6: SSH-2.0-OpenSSH_9.6"`;
 
 exports[`kafka-producer a refused connection is down 1`] = `"Error in producer connection: Connection error: connect ECONNREFUSED 127.0.0.1:<port>"`;
 

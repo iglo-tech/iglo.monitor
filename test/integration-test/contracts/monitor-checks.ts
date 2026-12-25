@@ -1,5 +1,6 @@
 /** What the tests of the monitor types share: one check of a new monitor, and a server that counts its connections. */
 import type { Socket, TCPSocketListener } from "bun";
+import { expect } from "bun:test";
 import { number, record, string } from "./harness";
 import type { Client, ContractServer, Fields } from "./harness";
 import { monitorPayload } from "./payloads";
@@ -12,17 +13,25 @@ export const PENDING = 2;
 export const PATIENT = 20;
 
 /** Adds a monitor, returns what its first check stored, and deletes it. */
-export async function checkOnce(client: Client, values: Fields) {
+export async function checkBeat(client: Client, values: Fields) {
     const mark = client.mark();
     const reply = record(await client.request("add", monitorPayload(values)));
     if (reply.ok !== true) {
         throw new Error(`The monitor was refused: ${string(reply.msg)}`);
     }
     const id = number(reply.monitorID);
-    const [beat] = await client.next(mark, "heartbeat", ([sent]) => record(sent).monitorID === id);
+    const [sent] = await client.next(mark, "heartbeat", ([beat]) => record(beat).monitorID === id);
+    const stored = record(await client.request("getMonitorBeats", id, 24));
     await client.request("deleteMonitor", id, false);
-    const { status, msg } = record(beat);
-    return { status: number(status), msg: string(msg) };
+    const { status, msg, ping } = record(Array.isArray(stored.data) ? stored.data[0] : undefined);
+    // What a client is told is what was stored.
+    expect(record(sent)).toMatchObject({ status, msg });
+    return { status: number(status), msg: string(msg), ping };
+}
+
+export async function checkOnce(client: Client, values: Fields) {
+    const { status, msg } = await checkBeat(client, values);
+    return { status, msg };
 }
 
 /** A check gives a request what is left of its timeout, which changes by a few milliseconds. */
@@ -30,9 +39,13 @@ export function withoutTime(message: string) {
     return message.replaceAll(/\d+ms/g, "<time>ms");
 }
 
-/** Everything that a user or an operator can read after the checks, to prove that a secret is in none of it. */
-export function everythingShown(server: ContractServer, shown: Array<unknown>) {
-    return `${JSON.stringify(shown)}\n${server.output()}`;
+/** Fails if a secret is in the result of a check or in anything that the server has printed. */
+export function expectNoSecret(server: ContractServer, result: unknown, secrets: Array<string>) {
+    const shown = `${JSON.stringify(result)}\n${server.output()}`;
+    for (const secret of secrets) {
+        expect(shown).not.toContain(secret);
+        expect(shown).not.toContain(btoa(`user:${secret}`));
+    }
 }
 
 type Handlers = {
@@ -69,13 +82,13 @@ export class StandIn implements Disposable {
         return this.#listener.port;
     }
 
-    /** Waits until the client has closed every connection that it opened. */
+    /** Waits until the client has closed every connection that it opened. False if it opened none. */
     async allClosed(timeout = 5000) {
         const deadline = Date.now() + timeout;
         while (this.#open.size > 0 && Date.now() < deadline) {
             await Bun.sleep(20);
         }
-        return this.#open.size === 0;
+        return this.accepted > 0 && this.#open.size === 0;
     }
 
     [Symbol.dispose]() {

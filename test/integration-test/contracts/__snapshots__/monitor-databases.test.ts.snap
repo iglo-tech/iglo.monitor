@@ -10,7 +10,7 @@ exports[`mysql a refused connection is down 1`] = `"Database connection/query fa
 
 exports[`mysql a server that never answers is down at the timeout, and the connection is closed 1`] = `"Database connection/query failed: connect ETIMEDOUT"`;
 
-exports[`mysql an answer of another protocol is down, and the connection is closed 1`] = `"Database connection/query failed: connect ETIMEDOUT"`;
+exports[`mysql an answer of another protocol is down, and the connection is closed 1`] = `"Database connection/query failed: Connection lost: The server closed the connection."`;
 
 exports[`sqlserver a refused connection is down 1`] = `"Database connection/query failed: Failed to connect to 127.0.0.1:<port> - Could not connect (sequence)"`;
 

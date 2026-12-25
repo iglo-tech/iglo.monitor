@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import dgram from "node:dgram";
 import { ContractServer, number, record } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkOnce, DOWN, PATIENT, everythingShown, refusedPort, StandIn, UP, withoutTime } from "./monitor-checks";
+import { checkOnce, DOWN, PATIENT, expectNoSecret, refusedPort, StandIn, UP, withoutTime } from "./monitor-checks";
 
 setDefaultTimeout(60_000);
 
@@ -13,8 +13,6 @@ const password = "s3cret-Passw0rd";
 
 let server: ContractServer;
 let client: Client;
-/** Every result of every check, for the search for a secret. */
-const shown: Array<unknown> = [];
 
 beforeAll(async () => {
     ({ server, client } = await ContractServer.startWithAdmin());
@@ -24,7 +22,7 @@ afterAll(() => server?.dispose());
 
 async function check(values: Fields) {
     const result = await checkOnce(client, { timeout: PATIENT, ...values });
-    shown.push(result);
+    expectNoSecret(server, result, [steamKey, globalpingToken, gameToken, password]);
     return result;
 }
 
@@ -171,11 +169,4 @@ test("real-browser: a remote browser that refuses the connection or says nothing
 test("group: a group without children is pending", async () => {
     const result = await check({ type: "group" });
     expect(result).toMatchSnapshot();
-});
-
-test("no secret is in a heartbeat or in the output of the server", () => {
-    const all = everythingShown(server, shown);
-    for (const secret of [steamKey, globalpingToken, gameToken, password]) {
-        expect(all).not.toContain(secret);
-    }
 });

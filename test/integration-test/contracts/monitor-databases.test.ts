@@ -1,7 +1,8 @@
+import type { Socket } from "bun";
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { ContractServer } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkOnce, DOWN, PATIENT, everythingShown, refusedPort, StandIn, UP, withoutTime } from "./monitor-checks";
+import { checkOnce, DOWN, PATIENT, expectNoSecret, refusedPort, StandIn, UP, withoutTime } from "./monitor-checks";
 import { startServer as startMongo, stopStandIns as stopMongo } from "./stand-ins/mongodb";
 import { startServer as startMssql, stopStandIns as stopMssql, serverError } from "./stand-ins/mssql";
 import { error as mysqlError, ok, startServer as startMysql, stopStandIns as stopMysql } from "./stand-ins/mysql";
@@ -15,8 +16,6 @@ const wrongPassword = "wr0ng-Passw0rd";
 
 let server: ContractServer;
 let client: Client;
-/** Every result of every check, for the search for a password. */
-const shown: Array<unknown> = [];
 
 beforeAll(async () => {
     ({ server, client } = await ContractServer.startWithAdmin());
@@ -32,7 +31,7 @@ afterAll(() => server?.dispose());
 
 async function check(values: Fields) {
     const result = await checkOnce(client, { timeout: PATIENT, ...values });
-    shown.push(result);
+    expectNoSecret(server, result, [password, wrongPassword]);
     return result;
 }
 
@@ -85,8 +84,15 @@ describe.each(databases)("%s", (type, settings) => {
     });
 
     test("an answer of another protocol is down, and the connection is closed", async () => {
-        using wrong = new StandIn({ data: (socket) => void socket.end("HTTP/1.1 400 Bad Request\r\n\r\n") });
+        let answered = false;
+        const answer = (socket: Socket<undefined>) => {
+            socket.end("HTTP/1.1 400 Bad Request\r\n\r\n");
+            answered = true;
+        };
+        // A MySQL server speaks first.
+        using wrong = new StandIn(type === "mysql" ? { open: answer } : { data: answer });
         expect(await down(wrong.port)).toMatchSnapshot();
+        expect(answered).toBe(true);
         expect(await wrong.allClosed()).toBe(true);
     });
 });
@@ -158,10 +164,4 @@ test("mongodb: up, and a refused login", async () => {
     });
     expect(refused.status).toBe(DOWN);
     expect(refused.msg).toMatchSnapshot("refused");
-});
-
-test("no password is in a heartbeat or in the output of the server", () => {
-    const all = everythingShown(server, shown);
-    expect(all).not.toContain(password);
-    expect(all).not.toContain(wrongPassword);
 });

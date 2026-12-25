@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import dgram from "node:dgram";
 import { ContractServer, number, record } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkOnce, DOWN, PATIENT, everythingShown, refusedPort, StandIn, UP, withoutTime } from "./monitor-checks";
+import { checkOnce, DOWN, PATIENT, expectNoSecret, refusedPort, StandIn, UP, withoutTime } from "./monitor-checks";
 
 setDefaultTimeout(60_000);
 
@@ -10,8 +10,6 @@ const password = "s3cret-Passw0rd";
 
 let server: ContractServer;
 let client: Client;
-/** Every result of every check, for the search for a password. */
-const shown: Array<unknown> = [];
 
 beforeAll(async () => {
     ({ server, client } = await ContractServer.startWithAdmin());
@@ -21,7 +19,7 @@ afterAll(() => server?.dispose());
 
 async function check(values: Fields) {
     const result = await checkOnce(client, { timeout: PATIENT, ...values });
-    shown.push(result);
+    expectNoSecret(server, result, [password]);
     return result;
 }
 
@@ -190,10 +188,4 @@ test("snmp: a value that passes the query or not, the community and an agent tha
     } finally {
         agent.close();
     }
-});
-
-test("no password is in a heartbeat or in the output of the server", () => {
-    const all = everythingShown(server, shown);
-    expect(all).not.toContain(password);
-    expect(all).not.toContain(btoa(`user:${password}`));
 });
