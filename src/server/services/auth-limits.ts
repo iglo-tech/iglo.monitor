@@ -6,6 +6,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import { limitedAddress } from "@/server/client-address";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { CredentialRateLimiter, KeyedRateLimiter } from "@/server/rate-limiter";
 import { logModule } from "@/server/services/logging";
@@ -97,7 +98,7 @@ export class AuthLimits extends Context.Service<
             );
 
             return AuthLimits.of({
-                tryLogin: (username, address) => attempt((now) => logins.take(username, address, now)),
+                tryLogin: (username, address) => attempt((now) => logins.take(username, limitedAddress(address), now)),
                 forgetLogins: (username) => Effect.sync(() => logins.reset(username)),
                 tryAccount: (userID) => attempt((now) => accounts.take(String(userID), now)),
                 forgetAccount: (userID) => Effect.sync(() => accounts.reset(String(userID))),

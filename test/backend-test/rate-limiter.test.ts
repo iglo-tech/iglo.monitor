@@ -192,6 +192,23 @@ test("an address may try to log in 60 times a minute, 20 of them at once, with a
     expect(allowed).toEqual([20, 10]);
 });
 
+const allowedFrom = (addressOf: (index: number) => string) =>
+    Effect.forEach(range(40), (index) =>
+        AuthLimits.use((limits) => Effect.isSuccess(limits.tryLogin(crypto.randomUUID(), addressOf(index))))
+    ).pipe(Effect.map((results) => results.filter(Boolean).length));
+
+test("the addresses of an IPv6 network share the limit, and IPv4 addresses do not", async () => {
+    const allowed = await Effect.gen(function* () {
+        return [
+            yield* allowedFrom((index) => `2001:db8:1:2::${index}`),
+            yield* allowedFrom((index) => `2001:db8:1:${index + 3}::1`),
+            yield* allowedFrom((index) => `203.0.113.${index}`),
+            yield* allowedFrom((index) => `::ffff:198.51.100.${index}`),
+        ];
+    }).pipe(Effect.provide(Layer.merge(limits, TestClock.layer())), Effect.runPromise);
+    expect(allowed).toEqual([20, 40, 40, 40]);
+});
+
 /** The seconds until the person may log in, if they try every second after others tried their name for an hour. */
 const secondsUntilLogin = (addresses: number) =>
     Effect.gen(function* () {
