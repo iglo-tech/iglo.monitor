@@ -1,0 +1,30 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`steam: found, not found, a refused key and an API that does not answer: untrusted certificate 1`] = `"self signed certificate"`;
+
+exports[`steam: found, not found, a refused key and an API that does not answer: not found 1`] = `"Server not found on Steam"`;
+
+exports[`steam: found, not found, a refused key and an API that does not answer: refused key 1`] = `"Request failed with status code 403"`;
+
+exports[`steam: found, not found, a refused key and an API that does not answer: no answer 1`] = `"timeout of <time>ms exceeded"`;
+
+exports[`globalping: up, a refused token, a rate limit and an API that does not answer: up 1`] = `"Warsaw, PL, EU, Contract (AS64500) : OK"`;
+
+exports[`globalping: up, a refused token, a rate limit and an API that does not answer: refused token 1`] = `"Failed to create measurement: unauthorized unauthorized by the stand-in."`;
+
+exports[`globalping: up, a refused token, a rate limit and an API that does not answer: rate limit 1`] = `"Failed to create measurement: You have run out of credits. Get higher limits by sponsoring us or hosting probes. Learn more at https://dash.globalping.io?view=add-credits."`;
+
+exports[`globalping: up, a refused token, a rate limit and an API that does not answer: no answer 1`] = `"The operation timed out."`;
+
+exports[`gamedig: a game server that does not answer 1`] = `"Failed all 1 attempts"`;
+
+exports[`real-browser: a remote browser that refuses the connection or says nothing: refused 1`] = `"WebSocket error: connect ECONNREFUSED 127.0.0.1:<port>"`;
+
+exports[`real-browser: a remote browser that refuses the connection or says nothing: silent 1`] = `"Timeout <time>ms exceeded."`;
+
+exports[`group: a group without children is pending 1`] = `
+{
+  "msg": "Group empty",
+  "status": 2,
+}
+`;

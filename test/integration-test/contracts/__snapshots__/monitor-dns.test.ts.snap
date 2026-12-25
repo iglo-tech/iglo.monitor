@@ -1,0 +1,15 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`a condition on the records decides 1`] = `"Records: 192.0.2.1 | 192.0.2.2"`;
+
+exports[`no such name, a failing resolver, no records and no answer are down: missing.test 1`] = `"queryA ENOTFOUND missing.test"`;
+
+exports[`no such name, a failing resolver, no records and no answer are down: broken.test 1`] = `"queryA ESERVFAIL broken.test"`;
+
+exports[`no such name, a failing resolver, no records and no answer are down: empty.test 1`] = `"queryA ENODATA empty.test"`;
+
+exports[`no such name, a failing resolver, no records and no answer are down: silent.test 1`] = `"queryA ECANCELLED silent.test"`;
+
+exports[`a resolver that cannot be used is down 1`] = `"queryA ECONNREFUSED up.test"`;
+
+exports[`a resolver that cannot be used is down 2`] = `"No Resolver Servers specified. Please specify at least one resolver server like 1.1.1.1 or a hostname"`;

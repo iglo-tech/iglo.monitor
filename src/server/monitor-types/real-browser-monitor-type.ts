@@ -736,7 +736,7 @@ class RealBrowserMonitorType extends MonitorType {
     /**
      * @inheritdoc
      */
-    async check(monitor, heartbeat, server, _heartbeatData, signal?: AbortSignal) {
+    async check(monitor, heartbeat, server, _context, signal?: AbortSignal) {
         const configuredTimeout = monitor.getEffectiveTimeout?.() ?? Number(monitor.timeout);
         const timeout = (Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 20) * 1000;
         const deadline = Date.now() + timeout;

@@ -30,7 +30,7 @@ function startDaemon(options: Bun.TLSOptions = {}) {
 }
 
 async function check(address: string, ignoreTls: boolean) {
-    const { heartbeatData, server, store } = handlers;
+    const { heartbeats, server, store } = handlers;
     await store.exec(
         "INSERT INTO docker_host (id, user_id, name, docker_type, docker_daemon) VALUES (1, 1, 'd', 'tcp', ?)",
         [address]
@@ -41,7 +41,7 @@ async function check(address: string, ignoreTls: boolean) {
         [Number(ignoreTls)]
     );
     const monitor = Object.assign(new Monitor(), await store.load("monitor", 1));
-    await checksOf(monitor, { io: server.io, server, heartbeatData })();
+    await checksOf(monitor, { io: server.io, server, heartbeats })();
     return store.getRow("SELECT status, msg FROM heartbeat");
 }
 
