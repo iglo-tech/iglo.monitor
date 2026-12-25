@@ -29,6 +29,8 @@ interface Parts {
     gate?: DatabaseMaintenance["Service"];
     /** Whether the monitor was paused or removed meanwhile. */
     isStopped?: () => boolean;
+    /** Ends the check as a stop of the monitor does. */
+    signal?: AbortSignal;
 }
 
 type Models = Parameters<typeof pushModels>;
@@ -88,12 +90,12 @@ const checksWith = (parts: Parts) => makeMonitorChecks(() => legacyOf(parts));
 export function checksOf(model: SQLiteModel | null, parts: Parts) {
     const monitor = requireMonitor(model);
     monitor.normalizeRuntimeConfig();
-    const { signal } = new AbortController();
+    const signal = parts.signal ?? new AbortController().signal;
     let isAsleep = false;
     const run: CheckRun = {
         previousBeat: undefined,
         retries: 0,
-        isStopped: parts.isStopped ?? (() => false),
+        isStopped: parts.isStopped ?? (() => signal.aborted),
         fallAsleep: () => {
             isAsleep = true;
         },

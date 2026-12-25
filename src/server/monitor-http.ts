@@ -156,12 +156,14 @@ async function makeHttpMonitorRequest(
 }
 
 /** The certificate of the page, or null. A tunnel that fails must not lead to a direct connection. */
-async function readCertificate(monitor: HttpMonitor, { hostname, port }: URL, deadline: number) {
+async function readCertificate(monitor: HttpMonitor, { hostname, port }: URL, deadline: number, signal?: AbortSignal) {
     const { inspectRemoteCertificate } = await import("@/server/tls-cert");
     const targetPort = port ? Number(port) : 443;
     const proxy = monitor.proxyInUse;
-    const tunnel = proxy ? await openProxyTunnel(proxy, `${hostname}:${targetPort}`, deadline - Date.now()) : undefined;
-    return inspectRemoteCertificate(hostname, targetPort, Math.max(1, deadline - Date.now()), tunnel);
+    const tunnel = proxy
+        ? await openProxyTunnel(proxy, `${hostname}:${targetPort}`, deadline - Date.now(), signal)
+        : undefined;
+    return inspectRemoteCertificate(hostname, targetPort, Math.max(1, deadline - Date.now()), tunnel, signal);
 }
 
 async function makeOAuthClientCredentialsRequest(
@@ -325,7 +327,7 @@ async function checkHttpMonitor(
             if (target.protocol === "https:") {
                 certificateNote = transport.proxy ? ", but its certificate cannot be read through the proxy" : "";
                 remainingTimeout();
-                const inspected = await readCertificate(monitor, target, deadline);
+                const inspected = await readCertificate(monitor, target, deadline, interruption);
                 if (inspected) {
                     certificateNote = "";
                     await observeUntil(server.certificates, interruption).observe(monitor, inspected);

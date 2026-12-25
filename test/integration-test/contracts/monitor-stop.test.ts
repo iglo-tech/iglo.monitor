@@ -1,5 +1,6 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { ContractServer, number, record, until } from "./harness";
+import { stubCertificate } from "./outbound-stub";
 import type { Client, Fields } from "./harness";
 import { StandIn, within } from "./monitor-checks";
 import { monitorPayload } from "./payloads";
@@ -89,6 +90,51 @@ test.concurrent("a stop of the server does not wait for running checks", async (
         // The stop itself takes a few seconds, and the checks have 30 and more.
         await within(20, () => server.restart());
         expect(server.output()).toContain("Graceful shutdown successful!");
+        expectNoResult(server);
+    });
+});
+
+test.concurrent("a pause does not wait for the second connection of a certificate check", async () => {
+    using target = Bun.serve({ hostname: "127.0.0.1", port: 0, tls: stubCertificate, fetch: () => new Response("ok") });
+    // Passes the first connection on to the site, and says nothing on every later one.
+    let connections = 0;
+    let closed = 0;
+    using gate = Bun.listen<{ site?: Bun.Socket; waiting: Array<Uint8Array> }>({
+        hostname: "127.0.0.1",
+        port: 0,
+        socket: {
+            async open(socket) {
+                socket.data = { waiting: [] };
+                if (++connections > 1) {
+                    return;
+                }
+                socket.data.site = await Bun.connect({
+                    hostname: "127.0.0.1",
+                    port: target.port ?? 0,
+                    socket: { data: (_site, chunk) => void socket.write(chunk) },
+                });
+                for (const chunk of socket.data.waiting) {
+                    socket.data.site.write(chunk);
+                }
+            },
+            data(socket, chunk) {
+                if (socket.data.site) {
+                    socket.data.site.write(chunk);
+                } else {
+                    socket.data.waiting.push(Uint8Array.from(chunk));
+                }
+            },
+            close: () => void closed++,
+        },
+    });
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        const url = `https://127.0.0.1:${gate.port}/`;
+        const { id } = await add(client, { type: "http", url, ignoreTls: true, expiryNotification: true });
+        await until(() => connections > 1, "the certificate check");
+
+        expect(record(await within(5, () => client.request("pauseMonitor", id))).ok).toBe(true);
+        await until(() => closed > 1, "the end of the certificate check");
         expectNoResult(server);
     });
 });

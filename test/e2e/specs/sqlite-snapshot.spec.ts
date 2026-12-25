@@ -19,6 +19,10 @@ async function startHeartbeatBarrier() {
     let arrive;
     let release;
     let blocked = true;
+    let drop;
+    const dropped = new Promise((resolve) => {
+        drop = resolve;
+    });
     const arrived = new Promise((resolve) => {
         arrive = resolve;
     });
@@ -27,6 +31,11 @@ async function startHeartbeatBarrier() {
     });
     const server = http.createServer(async (_request, response) => {
         arrive();
+        response.on("close", () => {
+            if (blocked) {
+                drop();
+            }
+        });
         if (blocked) {
             await released;
         }
@@ -37,6 +46,7 @@ async function startHeartbeatBarrier() {
 
     return {
         arrived,
+        dropped,
         release() {
             blocked = false;
             release();
@@ -44,6 +54,20 @@ async function startHeartbeatBarrier() {
         url: `http://127.0.0.1:${server.address().port}`,
         close: () => new Promise((resolve) => server.close(resolve)),
     };
+}
+
+function storedHeartbeats() {
+    const query = spawnSync(
+        "bun",
+        [
+            "-e",
+            'import { Database } from "bun:sqlite"; const db = new Database(process.argv[1], { readonly: true }); process.stdout.write(String(db.query("SELECT COUNT(*) AS n FROM heartbeat").get().n)); db.close();',
+            path.join(dataDir, "kuma.db"),
+        ],
+        { encoding: "utf8" }
+    );
+    expect(query.status, query.stderr).toBe(0);
+    return Number(query.stdout);
 }
 
 async function snapshotPhase() {
@@ -102,7 +126,10 @@ test.describe("SQLite E2E snapshot isolation", () => {
             const restorations = Array.from({ length: 5 }, () => restoreSqliteSnapshot());
             expect((await Promise.all(restorations)).every((response) => response.ok)).toBe(true);
             expect(await snapshotPhase()).toBe("idle");
+            // The old check has let go of its request, so it has no answer that it could still store.
+            await barrier.dropped;
             barrier.release();
+            expect(storedHeartbeats()).toBe(0);
 
             await page.goto("./dashboard");
             await login(page);

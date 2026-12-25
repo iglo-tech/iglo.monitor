@@ -35,6 +35,8 @@ export interface SeenCertificate {
     readonly address: unknown;
     readonly info: { readonly certInfo?: Certificate | null };
     readonly wantsNotices: boolean;
+    /** Whether the check that saw it was given up on. Its monitor may have been edited since. */
+    readonly isStopped?: () => boolean;
 }
 
 /** The parts that code which is not rewritten yet provides. */
@@ -101,7 +103,7 @@ export class MonitorCertificates extends Context.Service<
                 });
 
                 const announce = Effect.fnUntraced(function* (
-                    { monitorID, monitorName, address }: SeenCertificate,
+                    { monitorID, monitorName, address, info, isStopped = () => false }: SeenCertificate,
                     { subject, certType, daysRemaining }: Certificate,
                     limit: number,
                     notifications: ReadonlyArray<LinkedNotification>
@@ -109,16 +111,24 @@ export class MonitorCertificates extends Context.Service<
                     // Asked before each notice, because a group can be paused while another one is sent.
                     if (
                         !(yield* areGroupsActive(sqlite, monitorID)) ||
-                        (yield* certificates.wasAnnounced(monitorID, limit))
+                        (yield* certificates.wasAnnounced(monitorID, limit)) ||
+                        isStopped()
                     ) {
                         return;
                     }
                     const text = `[${monitorName}][${String(address)}] ${certType} certificate ${String(subject.CN)} will expire in ${daysRemaining} days`;
+                    let isSkipped = false;
                     const taken = yield* Effect.forEach(notifications, (notification) =>
-                        deliverWith(deliver, notification, text)
+                        Effect.suspend(() => {
+                            isSkipped ||= isStopped();
+                            return isSkipped ? Effect.succeed(false) : deliverWith(deliver, notification, text);
+                        })
                     );
-                    if (taken.includes(true)) {
-                        yield* certificates.recordNotice(monitorID, limit);
+                    // The record is for all notifications of the monitor. A notice that one of them has not got because of
+                    // the stop stays due: sent twice is better than never.
+                    if (taken.includes(true) && !isSkipped) {
+                        const fingerprint = String(info.certInfo?.fingerprint256 ?? "");
+                        yield* certificates.recordNotice(monitorID, limit, isStopped() ? fingerprint : undefined);
                     }
                 });
 

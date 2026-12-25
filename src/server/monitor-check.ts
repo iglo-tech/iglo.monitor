@@ -341,6 +341,8 @@ async function checkTarget(monitor: CheckedMonitor, model: Heartbeat, signal: Ab
         if (!monitorType) {
             throw new CheckError("Unknown Monitor Type");
         }
+        // A stop during the load must not start the check: a type only listens for a later one.
+        signal.throwIfAborted();
         await runType(monitorType, monitor, model, signal, context);
 
         model.ping ??= dayjs().valueOf() - startTime;
@@ -365,16 +367,18 @@ function checkUntilStopped(
     context: CheckContext
 ): Promise<void> {
     const check = checkTarget(monitor, model, signal, context);
-    if (endsItself.has(monitor.type)) {
-        return check;
-    }
+    return endsItself.has(monitor.type) ? check : unlessStopped(check, signal);
+}
+
+/** `work`, but a stop of the monitor does not wait for it. It goes on unheard. */
+function unlessStopped<A>(work: Promise<A>, signal: AbortSignal): Promise<A> {
     const stopped = Promise.withResolvers<never>();
     const stop = () => stopped.reject(signal.reason);
     signal.addEventListener("abort", stop, { once: true });
     if (signal.aborted) {
         stop();
     }
-    return Promise.race([check, stopped.promise]).finally(() => signal.removeEventListener("abort", stop));
+    return Promise.race([work, stopped.promise]).finally(() => signal.removeEventListener("abort", stop));
 }
 
 /** Fails if the last push is too old. Returns the milliseconds until the next look if it is not. */
@@ -425,23 +429,33 @@ async function describeFailure(monitor: CheckedMonitor, model: Heartbeat, error:
     }
 }
 
+/** What an expiry alert of the domain needs. */
+async function lookUpDomainExpiry(monitor: CheckedMonitor, { server, store }: CheckContext) {
+    const { default: DomainExpiry } = await import("@/server/domain-expiry");
+    const { domain } = await DomainExpiry.checkSupport(monitor, server.settings);
+    const expiryDate = domain && (await DomainExpiry.checkExpiry(domain, server));
+    if (!(domain && expiryDate && (await Monitor.isParentActive(monitor.id, store)))) {
+        log.debug("monitor", `Failed getting expiration date for domain ${domain}`);
+        return null;
+    }
+    const notifications = await server.runtime.runPromise(
+        NotificationLinkRepository.use((links) => links.list(monitor.id))
+    );
+    return { DomainExpiry, domain, notifications };
+}
+
 /** An alert that cannot be sent does not fail the check. */
-async function checkDomainExpiry(monitor: CheckedMonitor, { server, store }: CheckContext) {
+async function checkDomainExpiry(monitor: CheckedMonitor, signal: AbortSignal, context: CheckContext) {
     try {
-        const { default: DomainExpiry } = await import("@/server/domain-expiry");
-        const { domain } = await DomainExpiry.checkSupport(monitor, server.settings);
-        const expiryDate = domain && (await DomainExpiry.checkExpiry(domain, server));
-        if (domain && expiryDate && (await Monitor.isParentActive(monitor.id, store))) {
-            DomainExpiry.sendNotifications(
-                server,
-                domain,
-                await server.runtime.runPromise(NotificationLinkRepository.use((links) => links.list(monitor.id))),
-                monitor.id
-            ).catch((error: unknown) => {
-                log.error("domain_expiry", `Cannot send the domain alerts of ${monitor.name}:`, error);
-            });
-        } else {
-            log.debug("monitor", `Failed getting expiration date for domain ${domain}`);
+        // The lookup is shared with other monitors, so a stop only leaves it behind.
+        const found = await unlessStopped(lookUpDomainExpiry(monitor, context), signal);
+        if (found && !signal.aborted) {
+            const { DomainExpiry, domain, notifications } = found;
+            DomainExpiry.sendNotifications(context.server, domain, notifications, monitor.id).catch(
+                (error: unknown) => {
+                    log.error("domain_expiry", `Cannot send the domain alerts of ${monitor.name}:`, error);
+                }
+            );
         }
     } catch (error) {
         if (
@@ -524,7 +538,7 @@ async function runCheck(
     model.retries = run.retries;
 
     if (!run.isStopped() && model.status !== MAINTENANCE && Boolean(monitor.domainExpiryNotification)) {
-        await checkDomainExpiry(monitor, context);
+        await checkDomainExpiry(monitor, signal, context);
     }
     return null;
 }

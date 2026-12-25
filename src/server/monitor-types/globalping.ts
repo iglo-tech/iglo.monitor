@@ -54,9 +54,18 @@ class GlobalpingMonitorType extends MonitorType {
                 await this.ping(client, monitor, heartbeat, hasAPIToken, clientOptions, deadline);
                 break;
             case "http":
-                await this.http(client, monitor, heartbeat, hasAPIToken, clientOptions, deadline, {
-                    certificates: server?.certificates && observeUntil(server.certificates, signal),
-                });
+                await this.http(
+                    client,
+                    monitor,
+                    heartbeat,
+                    hasAPIToken,
+                    clientOptions,
+                    deadline,
+                    {
+                        certificates: server?.certificates && observeUntil(server.certificates, signal),
+                    },
+                    signal
+                );
                 break;
             case "dns":
                 await this.dns(client, monitor, heartbeat, hasAPIToken, this.store, clientOptions, deadline, signal);
@@ -143,7 +152,7 @@ class GlobalpingMonitorType extends MonitorType {
      * @param {boolean} hasAPIToken - Whether the monitor has an API token.
      * @returns {Promise<void>} A promise that resolves when the HTTP monitor is handled.
      */
-    async http(client, monitor, heartbeat, hasAPIToken, clientOptions, deadline, server) {
+    async http(client, monitor, heartbeat, hasAPIToken, clientOptions, deadline, server, signal?: AbortSignal) {
         const url = new URL(monitor.url);
 
         let protocol = url.protocol.replace(":", "").toUpperCase();
@@ -155,7 +164,8 @@ class GlobalpingMonitorType extends MonitorType {
         const bearerAuthHeader = this.getBearerAuthHeader(monitor);
         const oauth2AuthHeader = await this.getOauth2AuthHeader(
             monitor,
-            deadline ? this.remaining(deadline) : undefined
+            deadline ? this.remaining(deadline) : undefined,
+            signal
         );
         const headers = {
             ...basicAuthHeader,
@@ -529,7 +539,7 @@ class GlobalpingMonitorType extends MonitorType {
      * @param {object} monitor - The monitor object containing authentication information.
      * @returns {Promise<object>} The OAuth2 authorization header.
      */
-    async getOauth2AuthHeader(monitor, timeout) {
+    async getOauth2AuthHeader(monitor, timeout, signal?: AbortSignal) {
         if (monitor.auth_method !== "oauth2-cc") {
             return {};
         }
@@ -550,6 +560,8 @@ class GlobalpingMonitorType extends MonitorType {
                     `[${monitor.name}] Obtained oauth access-token. Expires at ${new Date(oAuthAccessToken.expires_at * 1000)}`
                 );
 
+                // The monitor may run again by now, with a newer token.
+                signal?.throwIfAborted();
                 monitor.oauthAccessToken = oAuthAccessToken;
             }
             return {

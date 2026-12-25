@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import { makeAlerts } from "@/../test/alerts";
 import { certificate, makeCertificates } from "@/../test/certificates";
@@ -8,6 +8,7 @@ import { DOWN, PENDING, UP } from "@/constants";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import DomainExpiry from "@/server/domain-expiry";
 import Monitor from "@/server/model/monitor";
+import { observeUntil } from "@/server/certificate-observer";
 import { areGroupsActive, readMonitorTree } from "@/server/monitor-tree";
 import { Notification } from "@/server/notification";
 import { Heartbeats } from "@/server/services/heartbeats";
@@ -330,4 +331,123 @@ test("the tree ends at a stored loop", async () => {
     expect(read(11)).toEqual([true, [], []]);
     expect(read(12)).toEqual([false, ["m10"], [13]]);
     expect(read(13)).toEqual([false, ["m10", "m12"], []]);
+});
+
+/** A monitor that is stopped by `stop.abort()`, as a pause, an edit or a delete does. */
+const stopped = () => {
+    const stop = new AbortController();
+    return { stop, check: () => check({ signal: stop.signal }) };
+};
+
+test("a stop while the type of a check is loading does not start the check", async () => {
+    const { stop, check: checkStopped } = stopped();
+    const type = { check: mock(() => Promise.resolve()) };
+    restore.push(
+        spyOn(handlers.server, "getMonitorType").mockImplementation(async () => {
+            stop.abort();
+            return type;
+        })
+    );
+    await checkStopped();
+    expect(type.check).not.toHaveBeenCalled();
+    expect(await beats()).toEqual([]);
+});
+
+test("a stop does not wait for the domain lookup, and no expiry notice follows", async () => {
+    monitor.domainExpiryNotification = 1;
+    const { stop, check: checkStopped } = stopped();
+    const notices = spyOn(DomainExpiry, "sendNotifications").mockResolvedValue();
+    const answer = Promise.withResolvers<string>();
+    restore.push(
+        notices,
+        spyOn(DomainExpiry, "checkSupport").mockResolvedValue({ domain: "example.com", tld: "com" }),
+        spyOn(DomainExpiry, "checkExpiry").mockImplementation(() => {
+            stop.abort();
+            return answer.promise;
+        })
+    );
+    await checkStopped();
+    answer.resolve("2027-01-01 00:00:00");
+    await Bun.sleep(50);
+    expect(notices).not.toHaveBeenCalled();
+});
+
+const seenChild = { id: child, name: "child", getIgnoreTls: () => false, isEnabledExpiryNotification: () => true };
+
+/** What can happen to the monitor after the stop, while the first notice is still on its way. */
+const meanwhile = {
+    paused: { happens: async () => {}, recorded: true },
+    "edited without another certificate": {
+        happens: (saveCertificate: (fingerprint256: string) => Promise<void>) => saveCertificate("AA"),
+        recorded: true,
+    },
+    "edited to another certificate": {
+        happens: (saveCertificate: (fingerprint256: string) => Promise<void>) => saveCertificate("BB"),
+        recorded: false,
+    },
+    deleted: {
+        happens: () => handlers.store.exec("DELETE FROM monitor WHERE id = ?", [child]),
+        recorded: false,
+    },
+};
+
+/**
+ * Sees a certificate that is due for the notices of all three default limits, stops the check while the first delivery
+ * waits for its answer, and returns the recorded limits after that answer.
+ */
+async function stopDuringNotice(happens: (typeof meanwhile)[keyof typeof meanwhile]["happens"]) {
+    const stop = new AbortController();
+    const answer = Promise.withResolvers<void>();
+    const certificates = makeCertificates(handlers.store, async (_settings, text) => {
+        sent.push(text);
+        stop.abort();
+        await answer.promise;
+    });
+    try {
+        await observeUntil(certificates, stop.signal).observe(seenChild, { certInfo: certificate() });
+        // Saves what the next check of the monitor reads, without sending anything.
+        await happens((fingerprint256) =>
+            certificates.observe(
+                { ...seenChild, isEnabledExpiryNotification: () => false },
+                { certInfo: certificate({ fingerprint256 }) }
+            )
+        );
+        answer.resolve();
+        await Bun.sleep(50);
+        return await handlers.store.getCol("SELECT days FROM notification_sent_history");
+    } finally {
+        await certificates.dispose();
+    }
+}
+
+test.each(Object.entries(meanwhile))(
+    "after a stop, an accepted certificate notice of a monitor that is %s is recorded as it should be",
+    async (_name, { happens, recorded }) => {
+        expect(await stopDuringNotice(happens)).toEqual(recorded ? [7] : []);
+        expect(sent).toHaveLength(1);
+    }
+);
+
+test.each(Object.entries(meanwhile))(
+    "a stop during the first of two notices, for a monitor that is %s, leaves the second unsent and the limit due",
+    async (_name, { happens }) => {
+        await handlers.store.exec("INSERT INTO notification (id, name, user_id, config) VALUES (2, 'second', 1, '{}')");
+        await handlers.store.exec("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (?, 2)", [
+            child,
+        ]);
+        expect(await stopDuringNotice(happens)).toEqual([]);
+        expect(sent).toHaveLength(1);
+    }
+);
+
+test("a stop does not wait for a certificate notice that gets no answer", async () => {
+    const stop = new AbortController();
+    const certificates = makeCertificates(handlers.store, () => {
+        stop.abort();
+        return new Promise(() => {});
+    });
+    const seen = { id: child, name: "child", getIgnoreTls: () => false, isEnabledExpiryNotification: () => true };
+    // Not disposed of: that would wait for the delivery.
+    await observeUntil(certificates, stop.signal).observe(seen, { certInfo: certificate({ daysRemaining: 5 }) });
+    expect(await handlers.store.getCol("SELECT days FROM notification_sent_history")).toEqual([]);
 });
