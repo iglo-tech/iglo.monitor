@@ -31,6 +31,11 @@ async function addBrowser(client: Client) {
     return number(record(await client.request("addRemoteBrowser", browser, null)).id);
 }
 
+async function addProxy(client: Client) {
+    const proxy = { protocol: "http", host: "proxy.test", port: 8080, auth: false, active: true };
+    return number(record(await client.request("addProxy", proxy, null)).id);
+}
+
 async function add(client: Client, values: Fields) {
     const reply = record(await client.request("add", values));
     expect(reply).toMatchObject({ ok: true });
@@ -98,6 +103,34 @@ test("a monitor cannot be saved with a remote browser without an owner, which no
         expect(await admin.request("add", values)).toEqual(refused("Remote browser not found"));
         expect(await admin.request("editMonitor", { ...values, id: own })).toEqual(refused("Remote browser not found"));
     }
+    expect(rows()).toEqual(stored);
+});
+
+const noProxy = refused("Assigned proxy is unavailable for this monitor");
+
+test("a monitor cannot be saved with a proxy that is missing or of another account", async () => {
+    const adminProxy = await addProxy(admin);
+    const own = await add(other, push({ proxyId: await addProxy(other) }));
+    const missing = number(server.row("SELECT seq FROM sqlite_sequence WHERE name = 'proxy'")?.seq) + 1;
+    const stored = rows();
+    for (const proxyId of [adminProxy, String(adminProxy), missing]) {
+        for (const values of [push({ proxyId }), monitorPayload({ proxyId })]) {
+            expect(await other.request("add", values)).toEqual(noProxy);
+            expect(await other.request("editMonitor", { ...values, id: own })).toEqual(noProxy);
+        }
+    }
+    expect(rows()).toEqual(stored);
+    expect(await other.request("editMonitor", push({ id: own, proxyId: null }))).toMatchObject({ ok: true });
+});
+
+test("a proxy whose owner is gone can be saved, but not for a monitor that would use it", async () => {
+    const proxyId = await addProxy(admin);
+    write("UPDATE proxy SET user_id = 999 WHERE id = ?", proxyId);
+    const id = await add(admin, push({ proxyId }));
+    expect(server.row("SELECT proxy_id FROM monitor WHERE id = ?", id)).toEqual({ proxy_id: proxyId });
+    const stored = rows();
+    expect(await admin.request("add", monitorPayload({ proxyId }))).toEqual(noProxy);
+    expect(await admin.request("editMonitor", monitorPayload({ id, proxyId }))).toEqual(noProxy);
     expect(rows()).toEqual(stored);
 });
 
@@ -217,9 +250,12 @@ test("a stored monitor uses a Docker host unless the host belongs to another acc
     const onOwnerlessHost = await add(admin, docker(hosts.ownerless));
     const ownerless = await add(admin, docker(hosts.shared));
     const missingOwner = await add(admin, docker(hosts.shared));
+    const monitors = [foreign, own, onOwnerlessHost, ownerless, missingOwner];
     await until(() => contacted("stored-admin").length === 3, "the first checks");
 
     await server.restart(() => {
+        // The server starts the active monitors up to a second apart, also those of the other tests.
+        write("UPDATE monitor SET active = id IN (SELECT value FROM json_each(?))", JSON.stringify(monitors));
         write("UPDATE monitor SET docker_host = ? WHERE id = ?", hosts.shared, foreign);
         write("UPDATE docker_host SET user_id = 999 WHERE id = ?", hosts.ownerless);
         write("UPDATE monitor SET user_id = NULL WHERE id = ?", ownerless);
@@ -228,7 +264,6 @@ test("a stored monitor uses a Docker host unless the host belongs to another acc
         server.outbound.requests.length = 0;
     });
     const healthy = { status: 1, msg: "healthy" };
-    const monitors = [foreign, own, onOwnerlessHost, ownerless, missingOwner];
     await until(() => monitors.every((id) => lastBeat(id)), "a heartbeat of every monitor");
     expect(monitors.map((id) => lastBeat(id))).toEqual([
         { status: 0, msg: "Failed to load docker host config" },

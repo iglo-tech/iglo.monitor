@@ -44,5 +44,6 @@ test.concurrent("a signal while the jobs start keeps the tunnel and the version 
     await server.waitFor("The server stops");
     release("jobs");
     expect(await server.exit()).toBe(0);
+    expect(server.output.text).not.toContain("The version check starts");
     expect(server.output.text).not.toContain("Start cloudflared");
 }, 60_000);

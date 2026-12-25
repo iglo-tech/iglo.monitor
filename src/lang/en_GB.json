@@ -686,7 +686,7 @@
     "Add a Remote Browser": "Add a Remote Browser",
     "remoteBrowserToggle": "By default Chromium runs inside the iglo.monitor container. You can use a remote browser by toggling this switch.",
     "screenshotDelayDescription": "Optionally wait this many milliseconds before taking the screenshot. Maximum: {maxValueMs}ms (0.5 × interval).",
-    "deleteRemoteBrowserMessage": "Are you sure want to delete this Remote Browser for all monitors?",
+    "deleteRemoteBrowserMessage": "Are you sure you want to delete this remote browser?",
     "systemServiceDescriptionLinux": "Checks if Linux systemd service {service_name} is active",
     "systemServiceDescriptionWindows": "Checks if Windows Service Manager {service_name} is running",
     "systemServiceCommandHint": "Command used: {command}",

@@ -77,26 +77,19 @@ Importing `{ Effect } from "effect"` loads every module, which costs memory and 
   response: a status code, a socket `{ ok: false, msg }` reply, or an MCP tool error. A defect becomes a generic error
   for the client and a full log line for the owner, unless a characterized reply (#109) says otherwise.
 
-A socket handler decodes, runs the service, and maps the result to the existing reply:
+A socket handler registers its events with [`socket-session.ts`](../src/server/socket-session.ts). `onRequest` checks the
+login, decodes the arguments, runs the service, and maps the result to the existing reply. `onNotice` is for an event
+without a reply:
 
 ```ts
-socket.on("deleteThing", (input: unknown, callback: (reply: Reply) => void) =>
-    runtime.runPromise(
-        decodeDeleteThing(input).pipe(
-            Effect.flatMap(({ id }) => Things.use((things) => things.delete(id))),
-            Effect.as<Reply>({ ok: true }),
-            Effect.catchTags({
-                SchemaError: () => Effect.succeed<Reply>({ ok: false, msg: "Invalid input" }),
-                ThingNotFound: ({ message }) => Effect.succeed<Reply>({ ok: false, msg: message }),
-            }),
-            Effect.catchCause((cause) =>
-                Effect.as(Effect.logError("deleteThing failed", cause), { ok: false, msg: "Internal error" })
-            ),
-            Effect.andThen((reply) => Effect.sync(() => callback(reply)))
-        )
-    )
+const DeleteThing = Schema.Tuple([Schema.Number]);
+
+onRequest(runtime, socket, { event: "deleteThing", args: DeleteThing }, (userID, [id]) =>
+    Things.use((things) => things.delete(userID, id)).pipe(Effect.as({}))
 );
 ```
+
+The client reads the `message` of an error, so map one that says too much to a `RequestRefused`.
 
 ## Schema at every boundary
 
@@ -361,8 +354,10 @@ The handlers of unexpected errors use `makeRecordError`: it never fails and also
 | A provider                                      | `export default defineProvider(type, Settings, Effect.fnUntraced(function* ...))`     |
 | A request                                       | `OutgoingHttp`: it has the proxy, the timeout, the redirect rule and the interruption |
 | A failure with our own text                     | `yield* failWith(text, reply)`: only a text written in the code; an answer is `reply` |
+| Our own text with a number of the answer        | `yield* failWithNumber(before, value, after, reply)`: both texts written in the code  |
 | A call of a library                             | `tryDelivery((signal) => ...)`                                                        |
-| The address of a monitor, a template, our links | `addressOf`, `renderTemplate` and `linkTo` in `message.ts`                            |
+| Another status than 2xx that is no failure yet  | the option `isAccepted` of `OutgoingHttp`, see `google-chat.ts`                       |
+| The address of a monitor, a template, our links | `addressOf`, `renderTemplate`, `linkTo` and `linkToApp` in `message.ts`               |
 
 Never put a setting or an answer of a service into a text or a log line yourself, and never make a `DeliveryFailed`
 yourself. `failWith`, `failDelivery` and `tryDelivery` clean the text with `notification-error.ts` before they make the
@@ -374,7 +369,8 @@ are known. Lint keeps `DeliveryError` and `DeliveryFailed` out of a provider.
 
 1. Read the old class. Every stored value that it can deliver today must pass the new `Schema`, also values of old
    versions and of imported databases: `null`, numbers as text, missing settings. Use `anySetting` for a value that is
-   only passed on or checked for being set, and `textSetting` for one that is read as text.
+   only passed on or checked for being set, and `textSetting` for one that is read as text. `textOr` reads an
+   optional text with a default.
 2. Write the new provider, delete the old class and change its line in `notification-provider-registry.ts`.
 3. Run `bun scripts/notifications/compare-providers.ts <type>`. It sends messages with the old code (from a fixed
    commit) and the new code and compares the requests, their bytes and headers, and the errors. The result must be
@@ -395,9 +391,11 @@ are known. Lint keeps `DeliveryError` and `DeliveryFailed` out of a provider.
 
 Any other wrong behaviour stays, with an issue of its own. A comment `Bug #...` next to the recording marks it.
 
-A stop waits for the alerts of running checks. The runtime interrupts what is still on its way when it is disposed, and
-the sender learns that the message was not delivered. A wait between attempts, such as the one of Google Chat, uses
-`Effect.sleep`, so that it ends with the interruption.
+A stop waits for the alerts of running checks, but at most 10 seconds from its start (`Notifications.endAtStop`). Then
+every delivery fails with one text, which does not say that the message was lost: the service can have accepted it. A
+delivery that would start later fails without a request. The end is an interruption, so a provider needs nothing for it
+as long as it waits with `Effect.sleep`, sends with `OutgoingHttp` and gives the signal of `tryDelivery` to its library.
+A library without a signal goes on until the process ends, but nobody waits for it.
 
 ## Modules we do not use
 

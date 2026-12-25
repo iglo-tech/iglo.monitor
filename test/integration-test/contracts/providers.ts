@@ -189,7 +189,10 @@ const recorded = {
     Keep: { config: { webhookURL: "https://keep.test/", webhookAPIKey: "key" } },
     "Keep/no-slash": { config: { webhookURL: "https://keep.test", webhookAPIKey: "key" } },
     "Keep/path": { config: { webhookURL: "https://keep.test/base/", webhookAPIKey: "key" } },
-    Kook: { config: { kookBotToken: "token", kookGuildID: "guild" } },
+    Kook: {
+        config: { kookBotToken: "token", kookGuildID: "guild" },
+        answer: json({ code: 0, message: "ok", data: {} }),
+    },
     OneBot: {
         config: { httpAddr: "onebot.test", accessToken: "token", msgType: "group", recieverId: "42" },
     },
@@ -596,6 +599,7 @@ const recorded = {
             vkteamsChatId: "chat",
             vkteamsUseTemplate: false,
             vkteamsTemplate: template,
+            vkteamsTemplateFormat: "HTML",
         },
     },
     WPush: { config: { wpushAPIkey: "key", wpushChannel: "wechat" }, answer: json({ code: 0 }) },
@@ -795,6 +799,14 @@ const recorded = {
             evolutionAuthToken: "token",
             evolutionInstanceName: "instance",
             evolutionRecipient: "100",
+        },
+    },
+    "evolution/no-template": {
+        config: {
+            evolutionAuthToken: "token",
+            evolutionInstanceName: "instance",
+            evolutionRecipient: "100",
+            evolutionUseCustomMessage: true,
         },
     },
     "evolution/template": {
@@ -1401,4 +1413,12 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     // Delivered: an empty list has no failure.
     ["gorush", { success: "ok", counts: 1, logs: [] }],
     ["PushByTechulus", { success: true, responses: [] }],
+    ["Splunk/minimal", { result: "failure", message: "Missing fields: message_type" }],
+    ["Kook", { code: 40_100, message: "no such bot", data: [] }],
+    ["bale", { ok: false, error_code: 403, description: "no such chat" }],
+    ["OneBot", { status: "failed", retcode: 100, data: null }],
+    // Accepted: the result is not known yet.
+    ["OneBot", { status: "async", retcode: 1, data: null }],
+    ["whapi", { sent: false }],
+    ["Bitrix24", { result: false }],
 ];

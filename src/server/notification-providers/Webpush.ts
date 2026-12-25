@@ -25,6 +25,7 @@ class Webpush extends NotificationProvider {
             });
 
             const { proxy } = this.getAxiosConfigWithProxy();
+            this.interruption?.throwIfAborted();
             await webpush.sendNotification(notification.subscription, data, {
                 timeout: defaultTimeout(),
                 ...(proxy && { proxy: this.proxyOptions(proxy) }),

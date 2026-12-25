@@ -666,7 +666,7 @@
     "authUserInactiveOrDeleted": "Användaren är inaktiverad eller borttagen.",
     "authInvalidToken": "Ogiltig token.",
     "authIncorrectCreds": "Felaktigt användarnamn eller lösenord.",
-    "deleteRemoteBrowserMessage": "Är du säker att du vill radera denna fjärrwebbläsare för alla övervakare?",
+    "deleteRemoteBrowserMessage": "Är du säker att du vill radera denna fjärrwebbläsare?",
     "Browser Screenshot": "Webbläsarskärmdump",
     "enableProxyDescription": "Denna proxy påverkar inte övervakarnas förfrågan förräns den är aktiverad. Du kan kontrollera och tillfälligt inaktivera proxyn från alla övervakare genom aktiveringsstatus.",
     "Long-Lived Access Token can be created by clicking on your profile name (bottom left) and scrolling to the bottom then click Create Token. ": "Långtidsaccess-token kan skapas genom att klicka på ditt profilnamn (nedre vänstra hörnet) och skrolla till botten och klicka på Skapa token.",

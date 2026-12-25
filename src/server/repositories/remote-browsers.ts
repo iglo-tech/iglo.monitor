@@ -10,6 +10,10 @@ export class RemoteBrowserNotFound extends Schema.TaggedError<RemoteBrowserNotFo
     message: Schema.String,
 }) {}
 
+export class RemoteBrowserInUse extends Schema.TaggedError<RemoteBrowserInUse>()("RemoteBrowserInUse", {
+    message: Schema.String,
+}) {}
+
 /** As a client sends it. The database refuses what it cannot store. */
 export interface RemoteBrowserInput {
     readonly name?: unknown;
@@ -24,6 +28,27 @@ export interface RemoteBrowserEntry {
 
 const browsers = storedTable("remote_browser", ["url", "name"]);
 
+const MonitorRow = Schema.Struct({ id: Schema.Unknown, name: Schema.Unknown, own: Schema.Literals([0, 1]) });
+
+const NAMED_MONITORS = 5;
+
+/** Names the monitors of the account. Those of another account, as old databases may have, are only counted. */
+function inUse(monitors: ReadonlyArray<typeof MonitorRow.Type>) {
+    const own = monitors.filter((monitor) => monitor.own === 1);
+    const others = monitors.length - own.length;
+    const uses = own.slice(0, NAMED_MONITORS).map(({ id, name }) => String(name ?? `#${id}`));
+    if (own.length > NAMED_MONITORS) {
+        uses.push(`${own.length - NAMED_MONITORS} more`);
+    }
+    if (others > 0) {
+        uses.push(`${others} of another account`);
+    }
+    const list = [uses.slice(0, -1).join(", "), ...uses.slice(-1)].filter(Boolean).join(" and ");
+    return new RemoteBrowserInUse({
+        message: `These monitors still use this remote browser: ${list}. Change them before you delete it.`,
+    });
+}
+
 /** The remote browsers of each account. */
 export class RemoteBrowserRepository extends Context.Service<
     RemoteBrowserRepository,
@@ -35,8 +60,11 @@ export class RemoteBrowserRepository extends Context.Service<
             input: RemoteBrowserInput,
             userID: number | null
         ): Effect.Effect<number, RemoteBrowserNotFound | SqliteError>;
-        /** Its monitors use the local browser afterwards. */
-        delete(id: number, userID: number | null): Effect.Effect<void, RemoteBrowserNotFound | SqliteError>;
+        /** Refused while a browser monitor uses it, also a paused one: it would check from another place afterwards. */
+        delete(
+            id: number,
+            userID: number | null
+        ): Effect.Effect<void, RemoteBrowserInUse | RemoteBrowserNotFound | SqliteError>;
     }
 >()("iglo.monitor/repositories/RemoteBrowserRepository") {
     static readonly layer = Layer.effect(
@@ -81,6 +109,16 @@ export class RemoteBrowserRepository extends Context.Service<
                             if (!(yield* findsRow(sqlite, own, [id, userID]))) {
                                 return yield* new RemoteBrowserNotFound({ message: "Remote Browser not found" });
                             }
+                            const monitors = yield* sqlite.query(
+                                MonitorRow,
+                                `SELECT id, name, user_id IS ? AS own FROM monitor
+                                 WHERE remote_browser = ? AND type = 'real-browser' ORDER BY id`,
+                                [userID, id]
+                            );
+                            if (monitors.length > 0) {
+                                return yield* inUse(monitors);
+                            }
+                            // Monitors that had this type before can still have it, and their form does not show it.
                             yield* sqlite.exec("UPDATE monitor SET remote_browser = NULL WHERE remote_browser = ?", [
                                 id,
                             ]);

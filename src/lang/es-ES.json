@@ -828,7 +828,7 @@
     "self-hosted container": "contenedor autohospedado",
     "remoteBrowserToggle": "Por defecto Chromium se ejecuta dentro del contenedor iglo.monitor. Puedes usar un navegador remoto activando este interruptor.",
     "useRemoteBrowser": "Utilice un navegador remoto",
-    "deleteRemoteBrowserMessage": "¿Está seguro de que desea eliminar este Navegador Remoto para todos los monitores?",
+    "deleteRemoteBrowserMessage": "¿Está seguro de que desea eliminar este Navegador Remoto?",
     "settingUpDatabaseMSG": "Configurando la base de datos. Puede tomar un tiempo, sea paciente, por favor.",
     "Search monitored sites": "Buscar sitios monitoreados",
     "emailTemplateHeartbeatJSON": "objeto que describe el latido",

@@ -1,20 +1,13 @@
 import { defaultTimeout } from "@/server/http-client";
 import { DeliveryError } from "@/server/notification-error";
 
-// How long a delivery may still take once the server stops.
-const STOP_GRACE = 10_000;
 // Of a longer line only the start is kept. It is too long to be shown anyway.
 const MAX_LINE = 2000;
 
-// oxlint-disable-next-line iglo/no-global-state -- A stop of the server ends every running program, until #117 gives deliveries a scope.
-const serverStop = new AbortController();
-// A stop does not wait for every delivery, for example not for a test message.
-process.once("exit", () => serverStop.abort());
-
-/** Ends the programs that still deliver a while after this call, and those that would start later. */
-export function endAppriseAtStop(grace = STOP_GRACE) {
-    setTimeout(() => serverStop.abort(), grace).unref();
-}
+// oxlint-disable-next-line iglo/no-global-state -- The exit of the process, which is the same for every delivery.
+const processExit = new AbortController();
+// An exit without a regular stop interrupts no delivery.
+process.once("exit", () => processExit.abort());
 
 /** Kills the program and everything that it started. */
 function killGroup(pid: number) {
@@ -60,15 +53,18 @@ async function readReport(reader: ReadableStreamDefaultReader<Uint8Array>, repor
     inspect();
 }
 
-/** Runs `apprise` and throws unless it says that the message was delivered. */
-export async function runApprise(args: Array<string>) {
+/**
+ * Runs `apprise` and throws unless it says that the message was delivered. The interruption ends the program and
+ * everything that it started.
+ */
+export async function runApprise(args: Array<string>, interruption?: AbortSignal) {
     // `Bun.spawn` would search the `PATH` of the start.
     const executable = Bun.which("apprise", { PATH: process.env.PATH ?? "" });
     if (!executable) {
         throw new DeliveryError("Apprise is not installed");
     }
     const timeout = AbortSignal.timeout(defaultTimeout());
-    const signal = AbortSignal.any([timeout, serverStop.signal]);
+    const signal = AbortSignal.any([timeout, processExit.signal, ...(interruption ? [interruption] : [])]);
     if (signal.aborted) {
         throw new DeliveryError("The server stops, so Apprise was not started");
     }

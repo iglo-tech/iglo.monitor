@@ -10,6 +10,7 @@ import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { SQLiteStore } from "@/server/sqlite-store";
+import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { UP } from "@/constants";
 
@@ -24,7 +25,8 @@ async function createRuntime(name, timezone, trustProxy) {
         testMode: true,
     });
     const settings = makeSettings(store);
-    const server = new IgloMonitorServer(store, settings, defaultAppConfig, unusedDataPaths);
+    const repositories = makeRepositories(store);
+    const server = new IgloMonitorServer(store, settings, defaultAppConfig, unusedDataPaths, () => {}, repositories);
     const heartbeatData = new HeartbeatDataPlane(store);
     const emissions = [];
     const scheduled = [];
@@ -54,13 +56,14 @@ async function createRuntime(name, timezone, trustProxy) {
     await settings.set("primaryBaseURL", `https://${name}.example`, "general");
     await settings.set("apiKey", `${name}-token`, "general");
 
-    const runtime = { directory, emissions, heartbeatData, name, scheduled, server, settings, store };
+    const runtime = { directory, emissions, heartbeatData, name, scheduled, server, settings, repositories, store };
     runtimes.push(runtime);
     return runtime;
 }
 
 async function disposeRuntime(runtime) {
     await runtime.settings.dispose();
+    await runtime.repositories.dispose();
     if (runtime.store.isOpen()) {
         await runtime.store.close();
     }
@@ -78,7 +81,7 @@ describe("explicit composition root", () => {
         "src/server/sqlite-store.ts",
         "src/server/sqlite-model-mapping.ts",
         "src/server/model/monitor.ts",
-        "src/server/model/domain_expiry.ts",
+        "src/server/domain-expiry.ts",
         "src/server/jobs.ts",
     ].map((modulePath) => pathToFileURL(path.join(process.cwd(), modulePath)).href);
     const orders = [

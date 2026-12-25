@@ -2,15 +2,19 @@ import { spyOn } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import * as Effect from "effect/Effect";
 import { defaultAppConfig } from "@/../test/app-config";
-import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
+import { makeRealtime } from "@/../test/realtime";
+import type { Connection } from "@/server/bun-websocket-server";
 import { createVersionChecker } from "@/server/check-version";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
-import User from "@/server/model/user";
+import { createSession } from "@/server/auth";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import passwordHash from "@/server/password-hash";
 import { KeyedRateLimiter } from "@/server/rate-limiter";
+import { AccountRepository } from "@/server/repositories/accounts";
+import { SessionRepository } from "@/server/repositories/sessions";
 import { dataPathsIn } from "@/server/services/data-directory";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
@@ -18,31 +22,6 @@ import { authSocketHandler, clearTwoFAState } from "@/server/socket-handlers/aut
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
-
-type AuthSocket = Parameters<typeof authSocketHandler>[0];
-type SettingsSocket = Parameters<typeof settingsSocketHandler>[0];
-
-/** The parts of a server socket, which has no types yet, that the tests use. */
-export type ServerSocket = AuthSocket &
-    SettingsSocket & {
-        id: string;
-        dispatch(message: { type: "event"; event: string; args: Array<unknown> }): Promise<void>;
-    };
-
-/** The server side of a WebSocket, without a network. */
-type Connection = {
-    data: { headers: Record<string, string>; remoteAddress: string; socket?: ServerSocket };
-    readyState: number;
-    send(message: string): void;
-    close(): void;
-};
-
-/** The parts of the realtime adapter, which has no types yet, that the tests use. */
-type Adapter = {
-    setConnectionInitializer(initializer: (socket: ServerSocket) => void): void;
-    open(ws: Connection): Promise<void>;
-    close(ws: Connection): void;
-};
 
 type Reply = {
     ok?: boolean;
@@ -107,22 +86,27 @@ export async function createSocketHandlers() {
     const repositories = makeRepositories(store);
     const jwtSecret = "test-secret";
     const dataPaths = dataPathsIn(directory);
-    const server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPaths);
-    const realtime = new BunRealtimeAdapter(server, settings);
-    const io: Adapter = realtime;
-    Object.assign(server, { io, jwtSecret });
+    const connections = await makeRealtime(store);
+    const realtime = connections.adapter;
+    const server = new IgloMonitorServer(
+        store,
+        settings,
+        defaultAppConfig,
+        dataPaths,
+        () => {},
+        repositories,
+        realtime
+    );
+    Object.assign(server, { jwtSecret });
     const versionChecker = createVersionChecker(settings);
     const heartbeatData = new HeartbeatDataPlane(store);
     const limits = { tokensPerInterval: 100, interval: "minute", fireImmediately: true, errorMessage: "Too many" };
     const limiter = new KeyedRateLimiter(limits);
 
-    const sockets = new Map<string, ServerSocket>();
-    io.setConnectionInitializer((socket: ServerSocket) => {
-        sockets.set(socket.id, socket);
+    realtime.initialize = (socket) => {
         clearTwoFAState(socket);
         authSocketHandler(
             socket,
-            store,
             repositories,
             {
                 jwtSecret,
@@ -131,7 +115,7 @@ export async function createSocketHandlers() {
                 sendMonitorList: (client) => server.sendMonitorList(client),
                 sendMaintenanceList: (client) => server.sendMaintenanceList(client),
             },
-            { to: (room) => realtime.to(room), sockets: { sockets } },
+            realtime,
             settings,
             versionChecker,
             heartbeatData,
@@ -141,7 +125,6 @@ export async function createSocketHandlers() {
         );
         settingsSocketHandler(
             socket,
-            store,
             repositories,
             server,
             realtime,
@@ -149,20 +132,20 @@ export async function createSocketHandlers() {
             versionChecker,
             new NotificationProviderRegistry(settings)
         );
-    });
+    };
 
     async function connect() {
         const received: Array<string> = [];
-        const ws: Connection = {
+        const ws: Connection & { readyState: number } = {
             data: { headers: {}, remoteAddress: "127.0.0.1" },
             readyState: WebSocket.OPEN,
-            send: (message) => received.push(message),
+            send: (message) => received.push(String(message)),
             close() {
                 ws.readyState = WebSocket.CLOSED;
-                io.close(ws);
+                realtime.remove(ws);
             },
         };
-        await io.open(ws);
+        await connections.open(ws);
         const { socket } = ws.data;
         if (!socket) {
             throw new Error("The server did not create a socket");
@@ -171,14 +154,19 @@ export async function createSocketHandlers() {
         /** Runs an event with its real handler and resolves to the reply. */
         async function request(event: string, ...args: Array<unknown>) {
             const { promise, resolve } = Promise.withResolvers<Reply>();
-            await socket?.dispatch({ type: "event", event, args: [...args, resolve] });
+            if (socket) {
+                await Effect.runPromise(socket.dispatch(event, [...args, resolve]));
+            }
             return promise;
         }
 
         /** Logs in with a stored session, as a browser does with its token. */
         async function loginAs({ id }: { id: number }) {
-            const user = await store.findOne("user", " id = ? ", [id]);
-            const { token } = await User.createSession(store, user, jwtSecret);
+            const user = await repositories.runPromise(AccountRepository.use((accounts) => accounts.find(id)));
+            if (!user) {
+                throw new Error(`There is no account ${id}`);
+            }
+            const { token } = await createSession(repositories, user, jwtSecret);
             return request("loginByToken", token);
         }
 
@@ -195,6 +183,7 @@ export async function createSocketHandlers() {
         dataPaths,
         connect,
         async dispose() {
+            await connections.dispose();
             await settings.dispose();
             await repositories.dispose();
             await store.close();
@@ -213,6 +202,17 @@ export function duringPasswordCheck(action: () => Promise<Reply>) {
         await action();
         return valid;
     });
+}
+
+/** Runs `action` once, right after a handler has stored a session. */
+export async function afterSessionStart(
+    { repositories }: Pick<Awaited<ReturnType<typeof createSocketHandlers>>, "repositories">,
+    action: () => Promise<Reply>
+) {
+    const sessions = await repositories.runPromise(SessionRepository);
+    return spyOn(sessions, "start").mockImplementationOnce((userID) =>
+        Effect.tap(sessions.start(userID), () => Effect.promise(action))
+    );
 }
 
 /** What can happen to the login of a socket while one of its events waits. */
