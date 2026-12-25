@@ -147,16 +147,13 @@ src/server/monitor-types/dns.ts	0	nocheck
 src/server/monitor-types/gamedig.ts	0	nocheck
 src/server/monitor-types/globalping.ts	0	nocheck
 src/server/monitor-types/grpc.ts	0	nocheck
-src/server/monitor-types/mongodb.ts	0	nocheck
 src/server/monitor-types/monitor-type.ts	0	nocheck
 src/server/monitor-types/mqtt.ts	0	nocheck
 src/server/monitor-types/mssql.ts	0	nocheck
 src/server/monitor-types/mysql.ts	0	nocheck
 src/server/monitor-types/oracledb.ts	0	nocheck
-src/server/monitor-types/postgres.ts	0	nocheck
 src/server/monitor-types/rabbitmq.ts	0	nocheck
 src/server/monitor-types/real-browser-monitor-type.ts	0	nocheck
-src/server/monitor-types/redis.ts	0	nocheck
 src/server/monitor-types/sip-options.ts	0	nocheck
 src/server/monitor-types/smtp.ts	0	nocheck
 src/server/monitor-types/snmp.ts	0	nocheck

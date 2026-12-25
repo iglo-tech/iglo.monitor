@@ -1,78 +1,65 @@
-// @ts-nocheck
-
-import { CheckError } from "@/server/connection-error";
-import { MonitorType } from "@/server/monitor-types/monitor-type";
-import { log } from "@/server/logger";
-import { UP } from "@/constants";
-import dayjs from "dayjs";
-import { parse as postgresConParse } from "pg-connection-string";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import pg from "pg";
+import { parse } from "pg-connection-string";
+import { UP } from "@/constants";
+import { CheckError } from "@/server/connection-error";
+import type { MonitorCheck } from "@/server/monitor-types/check";
+import { attempt, failed, withConnection, withRemaining } from "@/server/monitor-types/connection";
 
-const { Client } = pg;
+const NAME = "PostgreSQL";
 
-class PostgresMonitorType extends MonitorType {
-    name = "postgres";
+const PostgresSettings = Schema.Struct({
+    database_connection_string: Schema.String,
+    database_query: Schema.NullOr(Schema.String),
+    timeout: Schema.Number,
+});
 
-    /**
-     * @inheritdoc
-     */
-    async check(monitor, heartbeat, _server) {
-        let startTime = dayjs().valueOf();
-
-        let query = monitor.databaseQuery;
-        // No query provided by user, use SELECT 1
-        if (!query || (typeof query === "string" && query.trim() === "")) {
-            query = "SELECT 1";
-        }
-        const configuredTimeout = monitor.getEffectiveTimeout?.() ?? Number(monitor.timeout);
-        const timeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 20;
-        await this.postgresQuery(monitor.databaseConnectionString, query, timeout * 1000);
-
-        heartbeat.msg = "";
-        heartbeat.status = UP;
-        heartbeat.ping = dayjs().valueOf() - startTime;
+const open = Effect.fnUntraced(function* (address: string, timeoutMs: number) {
+    const { ssl, ...options } = yield* Effect.try({ try: () => parse(address), catch: failed });
+    if (options.password === "") {
+        // The driver would wait forever: https://github.com/brianc/node-postgres/issues/1927
+        return yield* failed(new CheckError("Password is undefined."));
     }
+    const client = yield* Effect.try({
+        try: () =>
+            new pg.Client({
+                ...options,
+                // The parser leaves "true" and "false" as text.
+                ...(ssl !== undefined && { ssl: typeof ssl === "string" ? ssl === "true" : ssl }),
+                connectionTimeoutMillis: timeoutMs,
+                query_timeout: timeoutMs,
+            }),
+        catch: failed,
+    });
+    // The driver also reports an error here that a call has already failed with.
+    client.on("error", () => {});
+    return client;
+});
 
-    /**
-     * Run a query on Postgres
-     * @param {string} connectionString The database connection string
-     * @param {string} query The query to validate the database with
-     * @param {number} timeout Connection and query timeout in milliseconds
-     * @returns {Promise<(string[] | object[] | object)>} Response from
-     * server
-     */
-    async postgresQuery(connectionString, query, timeout) {
-        const deadline = Date.now() + timeout;
-        const config = postgresConParse(connectionString);
-
-        // Fix #3868, which true/false is not parsed to boolean
-        if (typeof config.ssl === "string") {
-            config.ssl = config.ssl === "true";
-        }
-
-        if (config.password === "") {
-            // See https://github.com/brianc/node-postgres/issues/1927
-            throw new CheckError("Password is undefined.");
-        }
-
-        const client = new Client({
-            ...config,
-            connectionTimeoutMillis: timeout,
-            query_timeout: timeout,
-        });
-        client.on("error", () => log.debug(this.name, "Error caught in the error event handler."));
-
-        try {
-            await client.connect();
-            const remaining = deadline - Date.now();
-            if (remaining <= 0) {
-                throw new CheckError("PostgreSQL monitor timed out");
-            }
-            return await client.query({ text: query, query_timeout: remaining });
-        } finally {
-            await client.end();
-        }
-    }
-}
-
-export { PostgresMonitorType };
+export const postgresCheck: MonitorCheck<typeof PostgresSettings.Type> = {
+    config: PostgresSettings,
+    check: Effect.fnUntraced(function* ({ database_connection_string, database_query, timeout }) {
+        const start = yield* Clock.currentTimeMillis;
+        const timeoutMs = timeout * 1000;
+        const text = database_query === null || database_query.trim() === "" ? "SELECT 1" : database_query;
+        yield* withConnection(
+            {
+                name: NAME,
+                open: open(database_connection_string, timeoutMs),
+                close: (client) => client.end(),
+                cut: (client) => client.connection.stream.destroy(),
+            },
+            timeoutMs,
+            (client) =>
+                Effect.andThen(
+                    attempt(() => client.connect()),
+                    withRemaining(NAME, start + timeoutMs, (remaining) =>
+                        attempt(() => client.query({ text, query_timeout: remaining }))
+                    )
+                )
+        );
+        return { status: UP, msg: "", ping: (yield* Clock.currentTimeMillis) - start };
+    }),
+};

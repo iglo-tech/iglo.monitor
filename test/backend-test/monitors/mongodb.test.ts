@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { asClass } from "@/../test/prepared-checks";
 import path from "node:path";
 import { UP } from "@/constants";
-import { MongodbMonitorType } from "@/server/monitor-types/mongodb";
+import { mongodbCheck } from "@/server/monitor-types/mongodb";
 import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
 import {
     startServer,
@@ -19,7 +20,7 @@ type Settings = { timeout?: number; databaseQuery?: string; jsonPath?: string; e
 
 async function check(connectionString: string, values: Settings = {}) {
     const heartbeat = { status: 0, msg: "" };
-    await new MongodbMonitorType().check(
+    await asClass(mongodbCheck).check(
         { databaseConnectionString: connectionString, timeout: 3, ...values },
         heartbeat,
         {}

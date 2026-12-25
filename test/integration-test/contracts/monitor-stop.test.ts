@@ -60,6 +60,28 @@ for (const [name, act] of [
     });
 }
 
+const databases: Array<[string, (port: number) => string]> = [
+    ["postgres", (port) => `postgres://user:pass@127.0.0.1:${port}/shop`],
+    ["redis", (port) => `redis://127.0.0.1:${port}`],
+    ["redis", (port) => `rediss://127.0.0.1:${port}`],
+    ["mongodb", (port) => `mongodb://127.0.0.1:${port}/shop`],
+];
+
+test.concurrent("a pause ends a running check of a database at once", async () => {
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        for (const [type, address] of databases) {
+            using target = new StandIn();
+            const { id } = await add(client, { type, databaseConnectionString: address(target.port) });
+            await until(() => target.accepted > 0, `the check of ${type}`);
+
+            expect(record(await within(5, () => client.request("pauseMonitor", id))).ok).toBe(true);
+            expect([type, await target.allClosed(2000)]).toEqual([type, true]);
+        }
+        expectNoResult(server);
+    });
+});
+
 // The library that asks a mail server cannot be told to stop.
 const uncancellable = { type: "smtp", hostname: "127.0.0.1", smtpSecurity: "none" };
 

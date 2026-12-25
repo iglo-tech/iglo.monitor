@@ -1,54 +1,62 @@
-// @ts-nocheck
-
-import { MonitorType } from "@/server/monitor-types/monitor-type";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { createClient } from "redis";
 import { UP } from "@/constants";
-import redis from "redis";
+import type { MonitorCheck } from "@/server/monitor-types/check";
+import { attempt, failed, withConnection } from "@/server/monitor-types/connection";
 
-class RedisMonitorType extends MonitorType {
-    name = "redis";
+const RedisSettings = Schema.Struct({
+    /** Without an address, the driver asks the local server. */
+    database_connection_string: Schema.NullOr(Schema.String),
+    ignore_tls: Schema.Boolean,
+    timeout: Schema.Number,
+});
 
-    /**
-     * @inheritdoc
-     */
-    async check(monitor, heartbeat, _server) {
-        heartbeat.msg = await this.redisPingAsync(
-            monitor.databaseConnectionString,
-            !monitor.ignoreTls,
-            (monitor.timeout ?? 20) * 1000
+const open = ({ database_connection_string, ignore_tls, timeout }: typeof RedisSettings.Type) =>
+    Effect.try({
+        try: () => {
+            const timeoutMs = timeout * 1000;
+            const stop = new AbortController();
+            const client = createClient({
+                ...(database_connection_string !== null && { url: database_connection_string }),
+                socket: {
+                    rejectUnauthorized: !ignore_tls,
+                    connectTimeout: timeoutMs,
+                    socketTimeout: timeoutMs,
+                    reconnectStrategy: false,
+                    signal: stop.signal,
+                },
+                commandOptions: { abortSignal: AbortSignal.timeout(timeoutMs) },
+            });
+            // The driver also reports an error here that a call has already failed with.
+            client.on("error", () => {});
+            return { client, stop };
+        },
+        catch: failed,
+    });
+
+export const redisCheck: MonitorCheck<typeof RedisSettings.Type> = {
+    config: RedisSettings,
+    check: Effect.fnUntraced(function* (settings) {
+        const msg = yield* withConnection(
+            {
+                name: "Redis",
+                open: open(settings),
+                cut: ({ client, stop }) => {
+                    if (client.isOpen) {
+                        client.destroy();
+                    }
+                    // `destroy` does not know a socket that is still connecting.
+                    stop.abort();
+                },
+            },
+            settings.timeout * 1000,
+            ({ client }) =>
+                Effect.andThen(
+                    attempt(() => client.connect()),
+                    attempt(() => client.ping())
+                )
         );
-        heartbeat.status = UP;
-    }
-
-    /**
-     * Redis server ping
-     * @param {string} dsn The redis connection string
-     * @param {boolean} rejectUnauthorized If false, allows unverified server certificates.
-     * @param {number} timeout Connection and command timeout in milliseconds
-     * @returns {Promise<any>} Response from redis server
-     */
-    async redisPingAsync(dsn, rejectUnauthorized, timeout) {
-        const client = redis.createClient({
-            url: dsn,
-            socket: {
-                rejectUnauthorized,
-                connectTimeout: timeout,
-                socketTimeout: timeout,
-                reconnectStrategy: false,
-            },
-            commandOptions: {
-                abortSignal: AbortSignal.timeout(timeout),
-            },
-        });
-        client.on("error", () => {});
-        try {
-            await client.connect();
-            return await client.ping();
-        } finally {
-            if (client.isOpen) {
-                client.destroy();
-            }
-        }
-    }
-}
-
-export { RedisMonitorType };
+        return { status: UP, msg: String(msg) };
+    }),
+};
