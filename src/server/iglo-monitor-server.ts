@@ -11,6 +11,7 @@ import { clientAddress } from "@/server/client-address";
 import { runCommandChecked } from "@/server/process-helper";
 import type { BackgroundJobs } from "@/server/jobs";
 import type { RepositoryRuntime } from "@/server/app-runtime";
+import type { CertificateObserver } from "@/server/certificate-observer";
 import { rescheduleMaintenances } from "@/server/maintenance-schedule";
 import { Maintenance } from "@/server/maintenance/maintenance";
 import { MaintenanceRepository } from "@/server/repositories/maintenances";
@@ -67,7 +68,8 @@ class IgloMonitorServer {
         dataPaths: DataPaths,
         recordError: (error: unknown) => void = () => {},
         runtime?: RepositoryRuntime,
-        io = new BunRealtimeAdapter()
+        io = new BunRealtimeAdapter(),
+        certificates?: CertificateObserver
     ) {
         this.recordError = recordError;
         this.store = store;
@@ -75,6 +77,7 @@ class IgloMonitorServer {
         this.config = config;
         this.dataPaths = dataPaths;
         this.runtime = runtime;
+        this.certificates = certificates;
         this.environmentTimezone = config.timezone;
 
         httpClient.setDefaults({

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { certificate, makeCertificates } from "@/../test/certificates";
 import { checksOf } from "@/../test/monitor-checks";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import { DOWN } from "@/constants";
@@ -6,7 +7,6 @@ import DomainExpiry from "@/server/domain-expiry";
 import Monitor from "@/server/model/monitor";
 import { areGroupsActive, readMonitorTree } from "@/server/monitor-tree";
 import { Notification } from "@/server/notification";
-import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 
 const group = 1;
 const child = 2;
@@ -126,25 +126,22 @@ test("a pause during the domain lookup sends no expiry notice", async () => {
 });
 
 test("a certificate notice is sent only while the group runs", async () => {
-    const { settings, store } = handlers;
-    const notifications = await store.getAll("SELECT * FROM notification");
-    const notify = (days: number) =>
-        monitor.sendCertNotificationByTargetDays(
-            "example.com",
-            "server",
-            days,
-            days,
-            notifications,
-            new NotificationProviderRegistry(settings),
-            store
-        );
-    await notify(14);
-    expect(sent).toEqual([expect.stringContaining("certificate example.com will expire in 14 days")]);
-    await pauseGroup();
-    await notify(7);
-    expect(sent).toHaveLength(1);
-    // It was not recorded as sent, so it is still due after the group resumes.
-    expect(await store.getCol("SELECT days FROM notification_sent_history")).toEqual([14]);
+    const { store } = handlers;
+    const certificates = makeCertificates(store, async (_settings, text) => {
+        sent.push(text);
+    });
+    const seen = { id: child, name: "child", getIgnoreTls: () => false, isEnabledExpiryNotification: () => true };
+    try {
+        await certificates.observe(seen, { certInfo: certificate({ daysRemaining: 14 }) });
+        expect(sent).toEqual([expect.stringContaining("certificate shop.test will expire in 14 days")]);
+        await pauseGroup();
+        await certificates.observe(seen, { certInfo: certificate({ daysRemaining: 7 }) });
+        expect(sent).toHaveLength(1);
+        // It was not recorded as sent, so it is still due after the group resumes.
+        expect(await store.getCol("SELECT days FROM notification_sent_history")).toEqual([14]);
+    } finally {
+        await certificates.dispose();
+    }
 });
 
 test.each([

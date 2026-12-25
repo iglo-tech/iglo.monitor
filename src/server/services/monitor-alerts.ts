@@ -5,10 +5,10 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { DOWN, UP } from "@/constants";
 import { parseJsonSetting } from "@/server/json-setting";
-import { lineage, MonitorTree } from "@/server/monitor-tree";
 import type { HeartbeatDetails, MonitorDetails } from "@/server/notifications/message";
 import { NotificationLinkRepository } from "@/server/repositories/notification-links";
 import type { LinkedNotification } from "@/server/repositories/notification-links";
+import { areGroupsActive } from "@/server/services/active-groups";
 import { errorMessage } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
 import { Sqlite } from "@/server/services/sqlite";
@@ -49,8 +49,6 @@ export interface StatusAlert {
     /** Read only if somebody gets the alert. */
     readonly details: () => Promise<{ monitor: () => MonitorDetails; heartbeat: HeartbeatDetails }>;
 }
-
-const AnyRow = Schema.Record(Schema.String, Schema.Unknown);
 
 const Config = Schema.fromJsonString(
     Schema.Struct({ resendInterval: Schema.optional(Schema.Unknown), resend_interval: Schema.optional(Schema.Unknown) })
@@ -124,14 +122,6 @@ export class MonitorAlerts extends Context.Service<
                 const sqlite = yield* Sqlite;
                 const links = yield* NotificationLinkRepository;
 
-                const areGroupsActive = (monitorID: number) =>
-                    Effect.map(
-                        sqlite.getAll(AnyRow, `SELECT id, parent, active FROM monitor WHERE id IN ${lineage("?")}`, [
-                            monitorID,
-                        ]),
-                        (rows) => new MonitorTree(rows).isRunnable(monitorID)
-                    );
-
                 /** Returns whether the attempt is stored. */
                 const record = ({ linkID }: LinkedNotification, attemptedAt: string, deliveredAt: string | null) =>
                     links.recordAttempt(linkID, attemptedAt, deliveredAt).pipe(
@@ -196,7 +186,7 @@ export class MonitorAlerts extends Context.Service<
                     send: Effect.fn("MonitorAlerts.send")(
                         function* (alert: StatusAlert) {
                             if (
-                                !(yield* areGroupsActive(alert.monitorID)) ||
+                                !(yield* areGroupsActive(sqlite, alert.monitorID)) ||
                                 (alert.isFirst && alert.status !== DOWN)
                             ) {
                                 return;

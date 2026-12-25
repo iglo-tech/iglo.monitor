@@ -20,7 +20,6 @@ import { Sqlite } from "@/server/services/sqlite";
 import { DataRetention } from "@/server/jobs/clear-old-data";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { log } from "@/server/logger";
 import Monitor from "@/server/model/monitor";
 import { Notification } from "@/server/notification";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
@@ -1006,27 +1005,6 @@ describe("heartbeat data plane", () => {
         expect(notificationStatuses).toEqual([]);
         expect(socketStatuses).toEqual([]);
         expect((await data.latest(1)).status).toBe(UP);
-    });
-
-    test("a notification config that is not JSON does not reach the log", async () => {
-        const { store } = await createRuntime("notification-config");
-        await store.exec("UPDATE monitor SET kafka_producer_brokers = '[]', rabbitmq_nodes = '[]' WHERE id = 1");
-        const monitor = await store.findOne("monitor", "id = ?", [1]);
-        await store.exec(
-            "INSERT INTO notification (id, name, user_id, config) VALUES (1, 'First', 1, 'walrus99 quokka')"
-        );
-        await store.exec("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (1, 1)");
-        const list = await Monitor.getNotificationList(monitor, store);
-        const logged = spyOn(log, "error").mockImplementation(() => {});
-        try {
-            await monitor.sendCertNotificationByTargetDays("shop.test", "server", 5, 7, list, {}, store);
-            const text = Bun.inspect(logged.mock.calls);
-            expect(text).toContain("Cannot send cert notification to First");
-            expect(text).toContain("JSON Parse error");
-            expect(text).not.toMatch(/walrus99|quokka/);
-        } finally {
-            logged.mockRestore();
-        }
     });
 
     test("revalidates a push scheduler timeout behind a concurrent API heartbeat", async () => {

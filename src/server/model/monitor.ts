@@ -33,7 +33,6 @@ import {
     RESPONSE_BODY_LENGTH_MAX,
 } from "@/constants";
 import { SQLiteModel } from "@/server/sqlite-model";
-import { Notification } from "@/server/notification";
 import { SENSITIVE_SETTINGS } from "@/server/connection-error";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
@@ -41,8 +40,6 @@ import { promisify } from "node:util";
 export const PUSH_RESEND_TOLERANCE_MS = 5_000;
 
 const brotliCompress = promisify(zlib.brotliCompress);
-// oxlint-disable-next-line iglo/no-global-state -- Legacy cache, until #115 rewrites the models.
-let rootCertificates;
 
 dayjs.extend(utc);
 
@@ -76,16 +73,6 @@ function runtimeNumber(value, fallback, { integer = false, safeInteger = false, 
         number <= max
         ? number
         : fallback;
-}
-
-/** A notification of a monitor, and when it was last sent for it. */
-interface MonitorNotification {
-    id: number;
-    name: string;
-    config: string;
-    monitor_notification_id: number;
-    last_notification_at: string | null;
-    last_notification_attempt_at: string | null;
 }
 
 /**
@@ -494,49 +481,6 @@ class Monitor extends SQLiteModel {
     }
 
     /**
-     * Store TLS info to database
-     * @param {object} checkCertificateResult Certificate to update
-     * @returns {Promise<object>} Updated certificate
-     */
-    async updateTlsInfo(checkCertificateResult, store) {
-        let tlsInfoModel = await store.findOne("monitor_tls_info", "monitor_id = ?", [this.id]);
-
-        if (tlsInfoModel == null) {
-            tlsInfoModel = store.createModel("monitor_tls_info");
-            tlsInfoModel.monitor_id = this.id;
-        } else {
-            // Clear sent history if the cert changed.
-            try {
-                let oldCertInfo = JSON.parse(tlsInfoModel.info_json);
-
-                let isValidObjects =
-                    oldCertInfo && oldCertInfo.certInfo && checkCertificateResult && checkCertificateResult.certInfo;
-
-                if (isValidObjects) {
-                    if (oldCertInfo.certInfo.fingerprint256 !== checkCertificateResult.certInfo.fingerprint256) {
-                        log.debug("monitor", "Resetting sent_history");
-                        await store.exec(
-                            "DELETE FROM notification_sent_history WHERE type = 'certificate' AND monitor_id = ?",
-                            [this.id]
-                        );
-                    } else {
-                        log.debug("monitor", "No need to reset sent_history");
-                        log.debug("monitor", oldCertInfo.certInfo.fingerprint256);
-                        log.debug("monitor", checkCertificateResult.certInfo.fingerprint256);
-                    }
-                } else {
-                    log.debug("monitor", "Not valid object");
-                }
-            } catch (e) {}
-        }
-
-        tlsInfoModel.info_json = JSON.stringify(checkCertificateResult);
-        await store.saveModel(tlsInfoModel);
-
-        return checkCertificateResult;
-    }
-
-    /**
      * Has status of monitor changed since last beat?
      * @param {boolean} isFirstBeat Is this the first beat of this monitor?
      * @param {const} previousBeatStatus Status of the previous beat
@@ -601,91 +545,6 @@ class Monitor extends SQLiteModel {
             (previousBeatStatus === DOWN && currentBeatStatus === UP) ||
             (previousBeatStatus === PENDING && currentBeatStatus === DOWN)
         );
-    }
-
-    /**
-     * Get list of notification providers for a given monitor
-     * @param {Monitor} monitor Monitor to get notification providers for
-     * @returns {Promise<LooseObject<any>[]>} List of notifications
-     */
-    static async getNotificationList(monitor, store): Promise<Array<MonitorNotification>> {
-        let notificationList = await store.getAll(
-            `SELECT notification.*, monitor_notification.id AS monitor_notification_id,
-                    monitor_notification.last_notification_at,
-                    monitor_notification.last_notification_attempt_at
-             FROM (
-                 SELECT MIN(id) AS id, notification_id
-                 FROM monitor_notification
-                 WHERE monitor_id = ?
-                 GROUP BY notification_id
-             ) AS links
-             JOIN monitor_notification ON monitor_notification.id = links.id
-             JOIN notification ON notification.id = links.notification_id
-             ORDER BY links.id`,
-            [monitor.id]
-        );
-        return notificationList;
-    }
-
-    /**
-     * Send a certificate notification when certificate expires in less
-     * than target days
-     * @param {string} certCN  Common Name attribute from the certificate subject
-     * @param {string} certType  certificate type
-     * @param {number} daysRemaining Number of days remaining on certificate
-     * @param {number} targetDays Number of days to alert after
-     * @param {LooseObject<any>[]} notificationList List of notification providers
-     * @returns {Promise<void>}
-     */
-    async sendCertNotificationByTargetDays(
-        certCN,
-        certType,
-        daysRemaining,
-        targetDays,
-        notificationList,
-        providerRegistry,
-        store
-    ) {
-        if (!(await Monitor.isParentActive(this.id, store))) {
-            return;
-        }
-
-        let row = await store.getRow(
-            "SELECT * FROM notification_sent_history WHERE type = ? AND monitor_id = ? AND days <= ?",
-            ["certificate", this.id, targetDays]
-        );
-
-        // Sent already, no need to send again
-        if (row) {
-            log.debug("monitor", "Sent already, no need to send again");
-            return;
-        }
-
-        let sent = false;
-        log.debug("monitor", "Send certificate notification");
-
-        for (let notification of notificationList) {
-            try {
-                log.debug("monitor", "Sending to " + notification.name);
-                await Notification.send(
-                    providerRegistry,
-                    parseJsonSetting(notification.config),
-                    `[${this.name}][${this.url}] ${certType} certificate ${certCN} will expire in ${daysRemaining} days`
-                );
-                sent = true;
-            } catch (e) {
-                log.error("monitor", "Cannot send cert notification to " + notification.name);
-                log.error("monitor", e);
-            }
-        }
-
-        if (sent) {
-            await store.exec("INSERT INTO notification_sent_history (type, monitor_id, days) VALUES(?, ?, ?)", [
-                "certificate",
-                this.id,
-                targetDays,
-            ]);
-        }
     }
 
     /**
@@ -1042,26 +901,6 @@ class Monitor extends SQLiteModel {
      */
     static async isParentActive(monitorID, store) {
         return areGroupsActive(store, monitorID);
-    }
-
-    /**
-     * Store TLS certificate information and check for expiry
-     * @param {object} tlsInfo Information about the TLS connection
-     * @returns {Promise<void>}
-     */
-    async handleTlsInfo(tlsInfo, providerRegistry, settings, store) {
-        if (!rootCertificates) {
-            const { rootCertificatesFingerprints } = await import("@/server/tls-cert");
-            rootCertificates ??= rootCertificatesFingerprints();
-        }
-        this.rootCertificates = rootCertificates;
-        await this.updateTlsInfo(tlsInfo, store);
-
-        if (!this.getIgnoreTls() && this.isEnabledExpiryNotification()) {
-            log.debug("monitor", `[${this.name}] call checkCertExpiryNotifications`);
-            const { checkCertExpiryNotifications } = await import("@/server/tls-cert");
-            await checkCertExpiryNotifications(store, settings, this, tlsInfo, providerRegistry);
-        }
     }
 }
 

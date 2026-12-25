@@ -8,6 +8,7 @@ import { sendNotification } from "@/server/notification-provider-registry";
 import TranslatableError from "@/server/translatable-error";
 import type { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import { DomainRepository } from "@/server/repositories/domains";
+import type { LinkedNotification } from "@/server/repositories/notification-links";
 import dayjs from "dayjs";
 import { domainToASCII, domainToUnicode } from "node:url";
 import type { StoredValue } from "@/server/services/settings-store";
@@ -22,11 +23,7 @@ interface DomainSettings {
     rdapDnsCache?: { data: RdapDnsData | null; nextChecking: number; running: boolean };
 }
 
-interface DomainNotification {
-    id: number;
-    name: string;
-    config: string;
-}
+type DomainNotification = Pick<LinkedNotification, "id" | "name" | "config">;
 
 /** As this server stores a date, or the milliseconds that another program stored. */
 type StoredDate = string | number;
@@ -311,7 +308,7 @@ class DomainExpiry {
     static async sendNotifications(
         server: DomainExpiryServer,
         domainName: string,
-        notificationList: Array<DomainNotification>,
+        notificationList: ReadonlyArray<DomainNotification>,
         monitorID: number
     ) {
         const { settings, runtime } = server;
@@ -371,7 +368,7 @@ class DomainExpiry {
         try {
             const alert = { domain, notificationID: notification.id, days: targetDays };
             if (!(await runtime.runPromise(DomainRepository.use((domains) => domains.wasAlerted(alert))))) {
-                const stored = parseJsonSetting(notification.config);
+                const stored = parseJsonSetting(String(notification.config));
                 const settings = typeof stored === "object" ? { ...stored } : {};
                 await sendNotification(notificationProviderRegistry, settings, message);
                 // The domain can be renewed during a slow delivery, and then the alert is due again.

@@ -6,6 +6,7 @@ import { checkStatusCode, encodeBase64 } from "@/server/http-utils";
 import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credentials";
 import { describeProxyFailure, openProxyTunnel } from "@/server/proxy-tunnel";
 import { buildProxyFetchOption, resolveCoreHttpProxy } from "@/server/proxy-validation";
+import type { CertificateObserver } from "@/server/certificate-observer";
 import type { AppConfigValues } from "@/server/services/app-config";
 import { log } from "@/server/logger";
 import { UP } from "@/constants";
@@ -35,8 +36,7 @@ type HttpHeartbeat = {
 };
 
 type HttpServer = {
-    notificationProviderRegistry: unknown;
-    settings: unknown;
+    certificates: CertificateObserver;
     config: Pick<AppConfigValues, "logResponseBodyMonitorID">;
 };
 
@@ -79,7 +79,6 @@ type HttpMonitor = {
     getSaveResponse(): boolean;
     getSaveErrorResponse(): boolean;
     saveResponseData(model: HttpHeartbeat, data: unknown): Promise<void>;
-    handleTlsInfo(tlsInfo: unknown, providerRegistry: unknown, settings: unknown, store: unknown): Promise<void>;
 };
 
 async function assertFetchHttpTransportSupported(monitor: HttpMonitor, options: HttpRequestOptions, store: ProxyStore) {
@@ -319,7 +318,7 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
                 const inspected = await readCertificate(monitor, target, deadline);
                 if (inspected) {
                     certificateNote = "";
-                    await monitor.handleTlsInfo(inspected, server.notificationProviderRegistry, server.settings, store);
+                    await server.certificates.observe(monitor, inspected);
                 }
             }
         } catch (error) {

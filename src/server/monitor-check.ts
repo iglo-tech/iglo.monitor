@@ -13,6 +13,8 @@ import { log } from "@/server/logger";
 import Monitor, { PUSH_RESEND_TOLERANCE_MS } from "@/server/model/monitor";
 import type { checkHttpMonitor } from "@/server/monitor-http";
 import { findSettingsError } from "@/server/monitor-json-settings";
+import { NotificationLinkRepository } from "@/server/repositories/notification-links";
+import type { CertificateObserver } from "@/server/certificate-observer";
 import type { LinkedNotification } from "@/server/repositories/notification-links";
 import type { AppConfigValues } from "@/server/services/app-config";
 import type { DataPaths } from "@/server/services/data-directory";
@@ -103,6 +105,7 @@ interface MonitorType {
 }
 
 interface CheckServer extends DomainServer, AlertServer {
+    readonly certificates: CertificateObserver;
     readonly config: Pick<AppConfigValues, "demoMode" | "logResponseBodyMonitorID">;
     readonly dataPaths: Pick<DataPaths, "dockerTlsDir">;
     readonly monitorTypeList: Record<string, { readonly supportsConditions: boolean } | undefined>;
@@ -383,7 +386,7 @@ async function checkDomainExpiry(monitor: CheckedMonitor, { heartbeatData, serve
             DomainExpiry.sendNotifications(
                 server,
                 domain,
-                await Monitor.getNotificationList(monitor, store),
+                await server.runtime.runPromise(NotificationLinkRepository.use((links) => links.list(monitor.id))),
                 monitor.id
             ).catch((error: unknown) => {
                 log.error("domain_expiry", `Cannot send the domain alerts of ${monitor.name}:`, error);

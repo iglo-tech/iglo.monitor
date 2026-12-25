@@ -33,6 +33,7 @@ import { loginRateLimiter, twoFaRateLimiter } from "@/server/rate-limiter";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { checkMonitor } from "@/server/monitor-check";
 import { makeAlertSender } from "@/server/alert-sender";
+import { makeCertificateObserver } from "@/server/certificate-observer";
 import { findDomainExpiry, makeStatsPublisher } from "@/server/stats-publisher";
 import { Notification } from "@/server/notification";
 import { areGroupsActive } from "@/server/monitor-tree";
@@ -92,6 +93,10 @@ const appRuntime = makeAppRuntime(args, {
             checkMonitor(monitor, run, signal, { io, server, heartbeatData, alerts, stats, runHeartbeatWrite }),
     },
     alerts: { deliver: (...message) => Notification.send(server.notificationProviderRegistry, ...message) },
+    certificates: {
+        deliver: (...message) => Notification.send(server.notificationProviderRegistry, ...message),
+        rootFingerprints: async () => (await import("@/server/tls-cert")).rootCertificatesFingerprints(),
+    },
     stats: {
         stats: (monitorID) => heartbeatData.stats(monitorID),
         domainExpiry: (target) => findDomainExpiry(target, settings, appRuntime),
@@ -133,7 +138,16 @@ log.info("server", "Loading modules");
 log.debug("server", "Importing 2FA Modules");
 
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const server = new IgloMonitorServer(store, settings, config, dataPaths, recordError, appRuntime, io);
+const server = new IgloMonitorServer(
+    store,
+    settings,
+    config,
+    dataPaths,
+    recordError,
+    appRuntime,
+    io,
+    makeCertificateObserver(appRuntime)
+);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const databaseMaintenance = new DatabaseMaintenanceCoordinator(appRuntime);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.

@@ -1,3 +1,4 @@
+import { noCertificates } from "@/../test/certificates";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import net from "node:net";
 import { parse } from "@tediousjs/connection-string";
@@ -563,7 +564,6 @@ const httpMonitor = {
     getSaveResponse: () => false,
     getSaveErrorResponse: () => false,
     saveResponseData: () => Promise.resolve(),
-    handleTlsInfo: () => Promise.resolve(),
 };
 const proxyStore = {
     getRow: () =>
@@ -584,8 +584,7 @@ const checkHttp = async (
     return await outcomeOf(
         () =>
             checkHttpMonitor(monitor, {}, proxyStore, {
-                notificationProviderRegistry: {},
-                settings: {},
+                certificates: noCertificates,
                 config: defaultAppConfig,
             }),
         monitor

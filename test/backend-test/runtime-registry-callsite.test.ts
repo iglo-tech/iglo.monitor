@@ -21,7 +21,8 @@ import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { handleApiRequest } from "@/server/routers/api-router";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { makeSettings } from "@/../test/settings";
-import { checkCertExpiryNotifications } from "@/server/tls-cert";
+import { Notification } from "@/server/notification";
+import { certificate, makeCertificates } from "@/../test/certificates";
 import { UP } from "@/constants";
 
 const resources = [];
@@ -215,22 +216,14 @@ describe("runtime registry production call sites", () => {
             JSON.stringify({ type: "cert" }),
         ]);
         await store.exec("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (1, 2)");
-        const monitor = await store.load("monitor", 1);
-        monitor.rootCertificates = new Set();
-        await checkCertExpiryNotifications(
-            store,
-            { get: async () => [7], set: async () => {} },
-            monitor,
-            {
-                certInfo: {
-                    subject: { CN: "example.com" },
-                    fingerprint256: "leaf",
-                    certType: "server",
-                    daysRemaining: 1,
-                },
-            },
-            runtimeServer.notificationProviderRegistry
+        const certificates = makeCertificates(store, (stored, text) =>
+            Notification.send(runtimeServer.notificationProviderRegistry, stored, text)
         );
+        try {
+            await certificates.observe(await store.load("monitor", 1), { certInfo: certificate({ daysRemaining: 1 }) });
+        } finally {
+            await certificates.dispose();
+        }
 
         expect(runtimeServer.notificationProviderRegistry.getLoadedProviders().sort()).toEqual(["cert", "normal"]);
         expect(sends.map(({ name }) => name)).toEqual(["normal", "normal", "cert"]);

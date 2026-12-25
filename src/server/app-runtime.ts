@@ -9,6 +9,7 @@ import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { Realtime } from "@/server/realtime";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { ApiKeyRepository } from "@/server/repositories/api-keys";
+import { CertificateRepository } from "@/server/repositories/certificates";
 import { DockerHostRepository } from "@/server/repositories/docker-hosts";
 import { DomainRepository } from "@/server/repositories/domains";
 import { HeartbeatRepository } from "@/server/repositories/heartbeats";
@@ -28,6 +29,7 @@ import { Heartbeats } from "@/server/services/heartbeats";
 import { KumaDatabase } from "@/server/services/kuma-database";
 import { layerLogging } from "@/server/services/logging";
 import { MonitorAlerts } from "@/server/services/monitor-alerts";
+import { MonitorCertificates } from "@/server/services/monitor-certificates";
 import { MonitorLifecycle } from "@/server/services/monitor-lifecycle";
 import { MonitorRunner } from "@/server/services/monitor-runner";
 import { MonitorStats } from "@/server/services/monitor-stats";
@@ -39,6 +41,7 @@ interface LegacyInstances {
     store: Parameters<typeof KumaDatabase.layerFromStore>[0];
     monitors: Parameters<typeof MonitorRunner.layerFromModels>[0];
     alerts: Parameters<typeof MonitorAlerts.layerFromLegacy>[0];
+    certificates: Parameters<typeof MonitorCertificates.layerFromLegacy>[0];
     stats: Parameters<typeof MonitorStats.layerFromLegacy>[0];
 }
 
@@ -46,6 +49,7 @@ interface LegacyInstances {
 export const repositories = Layer.mergeAll(
     AccountRepository.layer,
     ApiKeyRepository.layer,
+    CertificateRepository.layer,
     DockerHostRepository.layer,
     DomainRepository.layer,
     HeartbeatRepository.layer,
@@ -64,7 +68,7 @@ export const repositories = Layer.mergeAll(
  * process and the instances that are not rewritten yet; a rewrite replaces its `layerFrom...` line with a
  * real layer.
  */
-export function makeAppRuntime(args: Arguments, { store, monitors, alerts, stats }: LegacyInstances) {
+export function makeAppRuntime(args: Arguments, { store, monitors, alerts, certificates, stats }: LegacyInstances) {
     const foundation = Layer.mergeAll(ErrorLog.layer, DatabaseMaintenance.layer, DatabaseTemplate.layer).pipe(
         Layer.provideMerge(DataDirectory.layer),
         Layer.provideMerge(AppConfig.layerFromArgs(args)),
@@ -80,6 +84,7 @@ export function makeAppRuntime(args: Arguments, { store, monitors, alerts, stats
         Layer.mergeAll(
             DataRetention.layer,
             MonitorAlerts.layerFromLegacy(alerts),
+            MonitorCertificates.layerFromLegacy(certificates),
             MonitorLifecycle.layer,
             Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer)),
             MonitorStats.layerFromLegacy(stats).pipe(Layer.provideMerge(Realtime.layer))

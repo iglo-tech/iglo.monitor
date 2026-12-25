@@ -1,5 +1,6 @@
 // @ts-nocheck
 
+import { noCertificates } from "@/../test/certificates";
 import { describe, test, expect } from "bun:test";
 import { TCPMonitorType } from "@/server/monitor-types/tcp";
 import { UP, PENDING } from "@/constants";
@@ -77,7 +78,7 @@ describe("TCP Monitor", () => {
                 status: PENDING,
             };
 
-            await tcpMonitor.check(monitor, heartbeat, {});
+            await tcpMonitor.check(monitor, heartbeat, { certificates: noCertificates });
 
             expect(heartbeat.status).toBe(UP);
         } finally {
@@ -99,7 +100,9 @@ describe("TCP Monitor", () => {
             status: PENDING,
         };
 
-        await expect(tcpMonitor.check(monitor, heartbeat, {})).rejects.toEqual(new Error("Connection failed"));
+        await expect(tcpMonitor.check(monitor, heartbeat, { certificates: noCertificates })).rejects.toEqual(
+            new Error("Connection failed")
+        );
     });
 
     // Opt-in until Chat 4 replaces these public endpoints with local TLS fixtures.
@@ -111,9 +114,6 @@ describe("TCP Monitor", () => {
             port: 443,
             smtpSecurity: "secure",
             isEnabledExpiryNotification: () => true,
-            handleTlsInfo: async (tlsInfo) => {
-                return tlsInfo;
-            },
         };
 
         const heartbeat = {
@@ -124,7 +124,7 @@ describe("TCP Monitor", () => {
         // Regex: contains with "TLS Connection failed:" or "Certificate is invalid"
         const regex = /TLS Connection failed:|Certificate is invalid/;
 
-        await expect(tcpMonitor.check(monitor, heartbeat, {})).rejects.toThrow(regex);
+        await expect(tcpMonitor.check(monitor, heartbeat, { certificates: noCertificates })).rejects.toThrow(regex);
     });
 
     publicNetworkTest("check() sets status to UP when TLS certificate is valid (SSL)", async () => {
@@ -135,9 +135,6 @@ describe("TCP Monitor", () => {
             port: 465,
             smtpSecurity: "secure",
             isEnabledExpiryNotification: () => true,
-            handleTlsInfo: async (tlsInfo) => {
-                return tlsInfo;
-            },
         };
 
         const heartbeat = {
@@ -146,7 +143,7 @@ describe("TCP Monitor", () => {
         };
 
         await retryExternalService(async () => {
-            await tcpMonitor.check(monitor, heartbeat, {});
+            await tcpMonitor.check(monitor, heartbeat, { certificates: noCertificates });
         }, heartbeat);
         expect(heartbeat.status).toBe(UP);
     });
@@ -159,9 +156,6 @@ describe("TCP Monitor", () => {
             port: 587,
             smtpSecurity: "starttls",
             isEnabledExpiryNotification: () => true,
-            handleTlsInfo: async (tlsInfo) => {
-                return tlsInfo;
-            },
         };
 
         const heartbeat = {
@@ -170,7 +164,7 @@ describe("TCP Monitor", () => {
         };
 
         await retryExternalService(async () => {
-            await tcpMonitor.check(monitor, heartbeat, {});
+            await tcpMonitor.check(monitor, heartbeat, { certificates: noCertificates });
         }, heartbeat);
         expect(heartbeat.status).toBe(UP);
     });
@@ -183,9 +177,6 @@ describe("TCP Monitor", () => {
             port: 587,
             smtpSecurity: "starttls",
             isEnabledExpiryNotification: () => true,
-            handleTlsInfo: async (tlsInfo) => {
-                return tlsInfo;
-            },
         };
 
         const heartbeat = {
@@ -195,7 +186,7 @@ describe("TCP Monitor", () => {
 
         const regex = /does not match certificate/;
 
-        await expect(tcpMonitor.check(monitor, heartbeat, {})).rejects.toThrow(regex);
+        await expect(tcpMonitor.check(monitor, heartbeat, { certificates: noCertificates })).rejects.toThrow(regex);
     });
     publicNetworkTest("check() sets status to UP for XMPP server with valid certificate (STARTTLS)", async () => {
         const tcpMonitor = new TCPMonitorType();
@@ -205,9 +196,6 @@ describe("TCP Monitor", () => {
             port: 5222,
             smtpSecurity: "starttls",
             isEnabledExpiryNotification: () => true,
-            handleTlsInfo: async (tlsInfo) => {
-                return tlsInfo;
-            },
         };
 
         const heartbeat = {
@@ -216,7 +204,7 @@ describe("TCP Monitor", () => {
         };
 
         await retryExternalService(async () => {
-            await tcpMonitor.check(monitor, heartbeat, {});
+            await tcpMonitor.check(monitor, heartbeat, { certificates: noCertificates });
         }, heartbeat);
         expect(heartbeat.status).toBe(UP);
     });
@@ -241,7 +229,7 @@ describe("TCP Monitor", () => {
 
         // Retry with backoff for external service reliability, expecting rejection
         await retryExternalService(async () => {
-            await expect(tcpMonitor.check(monitor, heartbeat, {})).rejects.toThrow(
+            await expect(tcpMonitor.check(monitor, heartbeat, { certificates: noCertificates })).rejects.toThrow(
                 /Expected TLS alert 'certificate_required' but connection succeeded/
             );
         }, heartbeat);

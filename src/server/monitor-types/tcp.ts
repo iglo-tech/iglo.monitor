@@ -104,17 +104,17 @@ class TCPMonitorType extends MonitorType {
     /**
      * @inheritdoc
      */
-    async check(monitor, heartbeat, server, heartbeatData) {
+    async check(monitor, heartbeat, server) {
         const expectedTlsAlert = monitor.expected_tls_alert;
 
         // If expecting a TLS alert, use TLS connection with alert detection
         if (expectedTlsAlert && expectedTlsAlert !== "none") {
-            await this.checkTlsAlert(monitor, heartbeat, expectedTlsAlert, server, heartbeatData);
+            await this.checkTlsAlert(monitor, heartbeat, expectedTlsAlert, server);
             return;
         }
 
         // Standard TCP check
-        await this.checkTcp(monitor, heartbeat, server, heartbeatData);
+        await this.checkTcp(monitor, heartbeat, server);
     }
 
     /**
@@ -123,7 +123,7 @@ class TCPMonitorType extends MonitorType {
      * @param {object} heartbeat Heartbeat object
      * @returns {Promise<void>}
      */
-    async checkTcp(monitor, heartbeat, server, heartbeatData) {
+    async checkTcp(monitor, heartbeat, server) {
         try {
             const resp = await tcping(monitor.hostname, monitor.port, monitor.timeout ?? TIMEOUT);
             heartbeat.ping = resp;
@@ -139,7 +139,7 @@ class TCPMonitorType extends MonitorType {
         if (["secure", "starttls"].includes(monitor.smtpSecurity) && monitor.isEnabledExpiryNotification()) {
             const reuseSocket = monitor.smtpSecurity === "starttls" ? await this.performStartTls(monitor) : {};
             socket_ = reuseSocket.socket;
-            await this.checkTlsCertificate(monitor, reuseSocket, server, heartbeatData);
+            await this.checkTlsCertificate(monitor, reuseSocket, server);
         }
 
         if (socket_ && !socket_.destroyed) {
@@ -241,7 +241,7 @@ class TCPMonitorType extends MonitorType {
      * @param {object} reuseSocket Socket to reuse for STARTTLS
      * @returns {Promise<void>}
      */
-    async checkTlsCertificate(monitor, reuseSocket, server, heartbeatData) {
+    async checkTlsCertificate(monitor, reuseSocket, server) {
         let socket = null;
         try {
             const options = reuseSocket?.socket
@@ -277,12 +277,7 @@ class TCPMonitorType extends MonitorType {
                 });
             });
 
-            await monitor.handleTlsInfo(
-                tlsInfoObject,
-                server.notificationProviderRegistry,
-                server.settings,
-                heartbeatData.store
-            );
+            await server.certificates.observe(monitor, tlsInfoObject);
             if (!tlsInfoObject.valid) {
                 throw new CheckError("Certificate is invalid");
             }
@@ -303,7 +298,7 @@ class TCPMonitorType extends MonitorType {
      * @param {string} expectedTlsAlert Expected TLS alert name
      * @returns {Promise<void>}
      */
-    async checkTlsAlert(monitor, heartbeat, expectedTlsAlert, server, heartbeatData) {
+    async checkTlsAlert(monitor, heartbeat, expectedTlsAlert, server) {
         const timeout = monitor.timeout * 1000 || 30000;
         const startTime = Date.now();
 
@@ -330,12 +325,7 @@ class TCPMonitorType extends MonitorType {
 
         // Handle TLS info for certificate expiry monitoring
         if (result.tlsInfo && monitor.isEnabledExpiryNotification()) {
-            await monitor.handleTlsInfo(
-                result.tlsInfo,
-                server.notificationProviderRegistry,
-                server.settings,
-                heartbeatData.store
-            );
+            await server.certificates.observe(monitor, result.tlsInfo);
         }
 
         // Check if we got the expected alert
