@@ -129,7 +129,7 @@ src/pages/Details.vue	79
 src/pages/EditMaintenance.vue	77
 src/pages/EditMonitor.vue	544
 src/pages/ManageMaintenance.vue	18
-src/pages/Settings.vue	33
+src/pages/Settings.vue	22
 src/pages/Setup.vue	8
 src/router.ts	0	nocheck
 src/server/bun-http-server.ts	0	nocheck
