@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { DataRetention } from "@/server/jobs/clear-old-data";
-import { HeartbeatCache } from "@/server/services/heartbeat-cache";
+import { Heartbeats } from "@/server/services/heartbeats";
 import { SettingsStore } from "@/server/services/settings-store";
 import { Sqlite } from "@/server/services/sqlite";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
@@ -99,7 +99,7 @@ const runJob = (options: { keepPeriod: KeepPeriod; important?: boolean; oldRows?
         const services = Layer.mergeAll(
             sqlite,
             SettingsStore.layer.pipe(Layer.provide(sqlite)),
-            HeartbeatCache.layerFromDataPlane({ reset: () => resets++ })
+            Layer.mock(Heartbeats, { reset: Effect.sync(() => void resets++) })
         );
 
         if (options.keepPeriod !== undefined) {

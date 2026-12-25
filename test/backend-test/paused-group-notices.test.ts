@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { checksOf } from "@/../test/monitor-checks";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import { DOWN } from "@/constants";
-import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import DomainExpiry from "@/server/domain-expiry";
 import Monitor from "@/server/model/monitor";
 import { areGroupsActive, readMonitorTree } from "@/server/monitor-tree";
@@ -20,10 +19,20 @@ let restore: Array<{ mockRestore: () => void }>;
 const pauseGroup = () => handlers.store.exec("UPDATE monitor SET active = 0 WHERE id = ?", [group]);
 const beats = () => handlers.store.getCol("SELECT status FROM heartbeat WHERE monitor_id = ?", [child]);
 
-/** Runs one check that ends as down. */
-async function check() {
+type Heartbeats = typeof handlers.heartbeatData;
+
+/** Runs one check that ends as down, with a change of the group at one of its steps. */
+async function check(changed: Partial<Pick<Heartbeats, "commitWrite" | "runOperation">> = {}) {
     const { heartbeatData, server } = handlers;
-    await checksOf(monitor, { io: server.io, server, heartbeatData })();
+    const steps: Pick<Heartbeats, "commitWrite" | "latest" | "runOperation" | "stats" | "store"> = {
+        store: heartbeatData.store,
+        latest: (id) => heartbeatData.latest(id),
+        stats: (id) => heartbeatData.stats(id),
+        runOperation: (id, operation) => heartbeatData.runOperation(id, operation),
+        commitWrite: (model) => heartbeatData.commitWrite(model),
+        ...changed,
+    };
+    await checksOf(monitor, { io: server.io, server, heartbeatData: steps })();
 }
 
 beforeEach(async () => {
@@ -62,30 +71,24 @@ test("a check below a running group stores its result and alerts", async () => {
 
 test("a pause just before the result is stored drops it", async () => {
     const { heartbeatData } = handlers;
-    const { runOperation } = HeartbeatDataPlane.prototype;
-    restore.push(
-        spyOn(heartbeatData, "runOperation").mockImplementation(async (id, operation) => {
+    await check({
+        runOperation: async (id, operation) => {
             await pauseGroup();
-            const result: unknown = await runOperation.call(heartbeatData, id, operation);
-            return result;
-        })
-    );
-    await check();
+            return heartbeatData.runOperation(id, operation);
+        },
+    });
     expect(await beats()).toEqual([]);
     expect(sent).toEqual([]);
 });
 
 test("a pause between storing the result and alerting sends no alert", async () => {
     const { heartbeatData } = handlers;
-    const { commitWrite } = HeartbeatDataPlane.prototype;
-    restore.push(
-        spyOn(heartbeatData, "commitWrite").mockImplementation(async (model) => {
-            const calculator: unknown = await commitWrite.call(heartbeatData, model);
+    await check({
+        commitWrite: async (model) => {
+            await heartbeatData.commitWrite(model);
             await pauseGroup();
-            return calculator;
-        })
-    );
-    await check();
+        },
+    });
     expect(await beats()).toEqual([DOWN]);
     expect(sent).toEqual([]);
 });

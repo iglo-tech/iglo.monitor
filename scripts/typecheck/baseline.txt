@@ -129,7 +129,7 @@ src/pages/Details.vue	79
 src/pages/EditMaintenance.vue	77
 src/pages/EditMonitor.vue	544
 src/pages/ManageMaintenance.vue	18
-src/pages/Settings.vue	22
+src/pages/Settings.vue	20
 src/pages/Setup.vue	8
 src/router.ts	0	nocheck
 src/server/bun-http-server.ts	0	nocheck
@@ -139,7 +139,6 @@ src/server/client.ts	0	nocheck
 src/server/docker.ts	0	nocheck
 src/server/encoding.ts	0	nocheck
 src/server/hash.ts	2
-src/server/heartbeat-data-plane.ts	0	nocheck
 src/server/http-utils.ts	0	nocheck
 src/server/iglo-monitor-server.ts	0	nocheck
 src/server/jobs/incremental-vacuum.ts	0	nocheck
@@ -176,8 +175,6 @@ src/server/monitor-types/system-service.ts	0	nocheck
 src/server/monitor-types/tailscale-ping.ts	0	nocheck
 src/server/monitor-types/tcp.ts	0	nocheck
 src/server/monitor-types/websocket-upgrade.ts	0	nocheck
-src/server/notification-provider-registry.ts	2
-src/server/notification-providers/Webpush.ts	0	nocheck
 src/server/notification-providers/notification-provider.ts	0	nocheck
 src/server/oauth-client-credentials.ts	11
 src/server/password-hash.ts	0	nocheck
@@ -194,9 +191,6 @@ src/server/socket-handlers/cloudflared-socket-handler.ts	0	nocheck
 src/server/time-object.ts	0	nocheck
 src/server/tls-cert.ts	0	nocheck
 src/server/totp.ts	0	nocheck
-src/server/uptime-calculator.ts	0	nocheck
-src/server/utils/array-with-key.ts	0	nocheck
-src/server/utils/limit-queue.ts	0	nocheck
 src/serviceWorker.ts	0	nocheck
 src/stores/app.ts	0	nocheck
 src/util-frontend.ts	0	nocheck
@@ -246,7 +240,6 @@ test/backend-test/schema.test.ts	0	nocheck
 test/backend-test/startup-memory-harness.test.ts	0	nocheck
 test/backend-test/system-service.test.ts	0	nocheck
 test/backend-test/upgrade.test.ts	0	nocheck
-test/backend-test/uptime-calculator.test.ts	0	nocheck
 test/backend-test/util.test.ts	0	nocheck
 test/e2e/specs/auth-security.spec.ts	0	nocheck
 test/e2e/specs/domain-expiry-notification.spec.ts	0	nocheck

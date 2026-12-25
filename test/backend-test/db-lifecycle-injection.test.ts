@@ -102,14 +102,14 @@ function connectionTo(store, dataPaths) {
 }
 
 /** The runtime of the server with these monitors, all of them started. */
-async function runtimeWithMonitors(connection, store, monitors, io) {
+async function runtimeWithMonitors(connection, monitors, io) {
+    const store = { ...createFakeStore(), getAll: async () => monitors.map(({ id }) => ({ id })) };
     const runtime = ManagedRuntime.make(
         MonitorLifecycle.layer.pipe(
             Layer.provide(Sqlite.layerFromStore(store)),
             Layer.provide(
                 fakeRunnerLayer({
-                    load: async () => null,
-                    loadActive: async () => monitors,
+                    load: async (monitorID) => monitors.find(({ id }) => id === monitorID),
                     start: (monitor) => monitor.start(io),
                     stop: (monitor) => monitor.stop(),
                 })
@@ -602,7 +602,6 @@ describe("database maintenance coordination", () => {
             };
             const appRuntime = await runtimeWithMonitors(
                 connectionTo(store, dataPaths),
-                store,
                 [runningMonitor, pausedMonitor],
                 io
             );
@@ -655,7 +654,7 @@ describe("database maintenance coordination", () => {
                 this.isStop = false;
             },
         };
-        const appRuntime = await runtimeWithMonitors(connectionTo(store, dataPaths), store, [monitor], io);
+        const appRuntime = await runtimeWithMonitors(connectionTo(store, dataPaths), [monitor], io);
         runtimeCalls.length = 0;
         const fetchHandler = createBunFetchHandler({
             server: { io },
