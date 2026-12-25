@@ -829,7 +829,7 @@
     "self-hosted container": "kendi kendine barındırılan konteyner",
     "remoteBrowserToggle": "Varsayılan olarak Chromium, iglo.monitor kapsayıcısının içinde çalışır. Bu anahtarı değiştirerek uzak bir tarayıcıyı kullanabilirsiniz.",
     "useRemoteBrowser": "Uzak Tarayıcı Kullanın",
-    "deleteRemoteBrowserMessage": "Bu Uzak Tarayıcıyı tüm monitörler için silmek istediğinizden emin misiniz?",
+    "deleteRemoteBrowserMessage": "Bu Uzak Tarayıcıyı silmek istediğinizden emin misiniz?",
     "openModalTo": "modeli {0}'a aç",
     "Search monitored sites": "İzlenen siteleri arayın",
     "ntfyPriorityHelptextAllEvents": "Tüm olaylar maksimum öncelik ile gönderilir",

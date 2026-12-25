@@ -5,7 +5,7 @@ import { BackgroundJobs } from "@/server/jobs";
 import Monitor from "@/server/model/monitor";
 import { Settings } from "@/server/settings";
 
-type Owner = BackgroundJobs | IgloMonitorServer | Monitor | Settings;
+type Owner = BackgroundJobs | IgloMonitorServer | Settings;
 type Method = (this: Owner, ...args: Array<unknown>) => Promise<void>;
 
 const read: (prototype: Owner, name: string) => Method = Reflect.get;
@@ -24,7 +24,6 @@ function hold(prototype: Owner, name: string, text: string, held: string) {
     Reflect.set(prototype, name, replacement);
 }
 
-hold(Monitor.prototype, "start", "A monitor starts", "monitor");
 hold(BackgroundJobs.prototype, "start", "The jobs start", "jobs");
 hold(IgloMonitorServer.prototype, "stop", "The server stops", "stop");
 
@@ -37,3 +36,11 @@ const announceVersionCheck: Method = function announceVersionCheck(...args) {
     return call(getSetting, this, args);
 };
 Reflect.set(Settings.prototype, "get", announceVersionCheck);
+
+// The runner calls it at each start.
+const readNormalize: (prototype: Monitor, name: "normalizeRuntimeConfig") => (this: Monitor) => void = Reflect.get;
+const normalizeRuntimeConfig = readNormalize(Monitor.prototype, "normalizeRuntimeConfig");
+Monitor.prototype.normalizeRuntimeConfig = function announceStart() {
+    console.log("A monitor starts");
+    normalizeRuntimeConfig.call(this);
+};

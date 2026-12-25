@@ -1727,6 +1727,7 @@
                                 />
 
                                 <EditMonitorGlobalpingHttpOptions
+                                    v-model:response-check="responseCheck"
                                     :monitor="monitor"
                                     :headers-placeholder="headersPlaceholder"
                                 />
@@ -1857,7 +1858,6 @@ import NotFoundState from "@/components/NotFoundState.vue";
 import { withoutDeletedNotifications, withoutHiddenFields } from "@/util/monitor-payload";
 import { MAX_INTERVAL_SECOND, MIN_INTERVAL_SECOND, TYPES_WITH_DOMAIN_EXPIRY_SUPPORT_VIA_FIELD } from "@/constants";
 import { genSecret } from "@/util/random";
-import { formatDuration } from "@/util-frontend";
 import {
     describeSettings,
     emptySetting,
@@ -1959,7 +1959,6 @@ const monitorDefaults = {
     ipFamily: null,
     interval: 60,
     timeout: 48,
-    humanReadableInterval: formatDuration(60),
     retryInterval: 60,
     maxretries: 0,
     retryOnlyOnStatusCodeFailure: false,
@@ -2072,6 +2071,8 @@ export default {
                 mongodb: "mongodb://username:password@host:port/database",
             },
             draftGroupName: null,
+            /** What a Globalping HTTP monitor looks for in the response, or undefined for every other monitor. */
+            responseCheck: /** @type {"keyword" | "json-query" | null | undefined} */ (undefined),
             // Names of settings that the server could not read, until the user replaces them.
             unreadableSettings: [],
             remoteBrowsersEnabled: false,
@@ -2437,8 +2438,6 @@ message HealthCheckResponse {
             if (this.monitor.retryInterval === oldValue) {
                 this.monitor.retryInterval = value;
             }
-            // Converting monitor.interval to human readable format.
-            this.monitor.humanReadableInterval = formatDuration(value);
         },
 
         "monitor.timeout"(value, oldValue) {
@@ -2593,16 +2592,16 @@ message HealthCheckResponse {
 
             if (newSubtype === "http") {
                 if (this.monitor.keyword) {
-                    this.monitor.responsecheck = "keyword";
+                    this.responseCheck = "keyword";
                 } else if (this.monitor.expectedValue) {
-                    this.monitor.responsecheck = "json-query";
+                    this.responseCheck = "json-query";
                 } else {
-                    this.monitor.responsecheck = null;
+                    this.responseCheck = null;
                 }
             }
         },
 
-        "monitor.responsecheck"(newSubtype) {
+        responseCheck(newSubtype) {
             // No choice sets undefined: a saved monitor without a response check has replaced the form.
             if (newSubtype === undefined) {
                 return;
@@ -2730,6 +2729,7 @@ message HealthCheckResponse {
             this.loadError = null;
             this.unreadableSettings = [];
             if (this.isAdd) {
+                this.responseCheck = undefined;
                 this.monitor = {
                     ...structuredClone(monitorDefaults),
                     ping_count: 3,
@@ -2767,21 +2767,17 @@ message HealthCheckResponse {
                         }
                         this.unreadableSettings = unreadableSettings;
                         this.monitor = monitor;
+                        this.responseCheck = undefined;
 
                         if (this.isClone) {
-                            /*
-                             * Cloning a monitor will include properties that can not be posted to backend
-                             * as they are not valid columns in the SQLite table.
-                             */
-                            this.monitor.id = undefined; // Remove id when cloning as we want a new id
+                            // These belong to the monitor that is cloned, not to the new one.
+                            this.monitor.id = undefined;
                             this.monitor.includeSensitiveData = undefined;
                             this.monitor.maintenance = undefined;
-                            // group monitor fields
                             this.monitor.childrenIDs = undefined;
                             this.monitor.forceInactive = undefined;
                             this.monitor.path = undefined;
                             this.monitor.pathName = undefined;
-                            this.monitor.screenshot = undefined;
 
                             this.monitor.name = this.$t("cloneOf", [this.monitor.name]);
                             this.$refs.tagsManager.newTags = this.monitor.tags.map((monitorTag) => {
@@ -2798,11 +2794,11 @@ message HealthCheckResponse {
 
                         if (this.monitor.type === "globalping" && this.monitor.subtype === "http") {
                             if (this.monitor.keyword) {
-                                this.monitor.responsecheck = "keyword";
+                                this.responseCheck = "keyword";
                             } else if (this.monitor.expectedValue) {
-                                this.monitor.responsecheck = "json-query";
+                                this.responseCheck = "json-query";
                             } else {
-                                this.monitor.responsecheck = null;
+                                this.responseCheck = null;
                             }
                         }
 

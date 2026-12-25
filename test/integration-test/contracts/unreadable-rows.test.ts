@@ -122,7 +122,10 @@ test.concurrent("a setting that nobody could read is refused under every name", 
         ] as const) {
             const { [name]: _, ...others } = monitorPayload();
             for (const text of ['"text"', "not json"]) {
-                expect(await client.request("add", { ...others, [column]: text })).toEqual(refused(name));
+                expect(await client.request("add", { ...others, [column]: text })).toEqual({
+                    ok: false,
+                    msg: `${column} is not accepted, send ${name} instead`,
+                });
             }
         }
         expect(server.query("SELECT * FROM monitor")).toEqual(stored);

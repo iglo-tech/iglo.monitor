@@ -8,7 +8,7 @@ import { LISTENER_FAILED } from "./payloads";
 
 setDefaultTimeout(60_000);
 
-const listenerFailed = { type: "error", message: expect.stringContaining(LISTENER_FAILED) };
+const listenerFailed = { type: "error", message: LISTENER_FAILED };
 
 const refused = (msg: unknown) => ({ ok: false, msg });
 
@@ -92,10 +92,7 @@ test("null or no arguments change nothing", async () => {
             const reply = await client.request(event, ...args.map(() => null));
             expect<unknown>([event, reply]).toEqual([event, answer]);
         }
-        // This one has no reply, because its error comes while it handles another error.
-        const failed = client.track("add", null);
-        await until(() => failed.length > 0, "an error for add");
-        expect<unknown>(failed.map(({ envelope }) => envelope)).toEqual([{ type: "error", message: engineError }]);
+        expect<unknown>(await client.request("add", null)).toEqual(refused("The form must be an object"));
         expect(server.dump()).toEqual(stored);
 
         // Without arguments an event has no reply. Issue #114 defines two of the events later.

@@ -6,11 +6,13 @@ import { DataRetention } from "@/server/jobs/clear-old-data";
 import { ListenerTls } from "@/server/listener-tls";
 import { Notifications } from "@/server/notifications/notifications";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
+import { Realtime } from "@/server/realtime";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { ApiKeyRepository } from "@/server/repositories/api-keys";
 import { DockerHostRepository } from "@/server/repositories/docker-hosts";
 import { DomainRepository } from "@/server/repositories/domains";
 import { MaintenanceRepository } from "@/server/repositories/maintenances";
+import { MonitorRepository } from "@/server/repositories/monitors";
 import { NotificationRepository } from "@/server/repositories/notifications";
 import { ProxyRepository } from "@/server/repositories/proxies";
 import { RemoteBrowserRepository } from "@/server/repositories/remote-browsers";
@@ -26,6 +28,7 @@ import { layerLogging } from "@/server/services/logging";
 import { MonitorLifecycle } from "@/server/services/monitor-lifecycle";
 import { MonitorRunner } from "@/server/services/monitor-runner";
 import { SettingsStore } from "@/server/services/settings-store";
+import type { Sqlite } from "@/server/services/sqlite";
 import { recordStartFailure } from "@/server/start-failure";
 
 interface LegacyInstances {
@@ -41,6 +44,7 @@ export const repositories = Layer.mergeAll(
     DockerHostRepository.layer,
     DomainRepository.layer,
     MaintenanceRepository.layer,
+    MonitorRepository.layer,
     NotificationRepository.layer,
     ProxyRepository.layer,
     RemoteBrowserRepository.layer,
@@ -73,7 +77,8 @@ export function makeAppRuntime(args: Arguments, { store, heartbeatData, monitors
         Layer.mergeAll(
             DataRetention.layer,
             MonitorLifecycle.layer,
-            Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer))
+            Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer)),
+            Realtime.layer
         ).pipe(
             Layer.provide(interop),
             Layer.provideMerge(SettingsStore.layer),
@@ -84,8 +89,8 @@ export function makeAppRuntime(args: Arguments, { store, heartbeatData, monitors
     );
 }
 
-/** What a socket handler needs to call a repository. */
-export type RepositoryRuntime = ManagedRuntime.ManagedRuntime<Layer.Success<typeof repositories>, unknown>;
+/** What a socket handler needs to call a repository, or several of them in one transaction. */
+export type RepositoryRuntime = ManagedRuntime.ManagedRuntime<Layer.Success<typeof repositories> | Sqlite, unknown>;
 
 /** What Promise-based code needs to call a service: `runtime.runPromise(DataRetention.use(...))`. */
 export type AppRuntime = ReturnType<typeof makeAppRuntime>;

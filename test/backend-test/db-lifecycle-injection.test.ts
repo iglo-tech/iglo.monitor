@@ -6,13 +6,12 @@ import { Database as BunDatabase } from "bun:sqlite";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { createBunFetchHandler, restoreSqliteSnapshot, takeSqliteSnapshot } from "@/server/bun-http-server";
 import * as Effect from "effect/Effect";
 import { KumaDatabase } from "@/server/services/kuma-database";
 import { makeDatabaseConnection } from "@/server/services/database-connection";
 import { MonitorLifecycle, MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
-import { MonitorRunner } from "@/server/services/monitor-runner";
+import { fakeRunnerLayer } from "@/../test/monitor-checks";
 import { Sqlite } from "@/server/services/sqlite";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
@@ -108,10 +107,11 @@ async function runtimeWithMonitors(connection, store, monitors, io) {
         MonitorLifecycle.layer.pipe(
             Layer.provide(Sqlite.layerFromStore(store)),
             Layer.provide(
-                MonitorRunner.layerFromModels({
+                fakeRunnerLayer({
                     load: async () => null,
                     loadActive: async () => monitors,
                     start: (monitor) => monitor.start(io),
+                    stop: (monitor) => monitor.stop(),
                 })
             )
         )
@@ -221,7 +221,7 @@ describe("database lifecycle wiring", () => {
         expect(sql).toEqual(["VACUUM"]);
     });
 
-    test("wires HTTP and WebSocket dispatch through the coordinator", async () => {
+    test("wires HTTP dispatch through the coordinator", async () => {
         const calls = [];
         const coordinator = {
             run: async (operation) => {
@@ -242,27 +242,8 @@ describe("database lifecycle wiring", () => {
         });
         const response = await fetchHandler(new Request("http://localhost/"), {});
 
-        const adapter = new BunRealtimeAdapter({}, { get: async () => false });
-        adapter.setDatabaseMaintenanceCoordinator(coordinator);
-        adapter.setMaintenanceEvents(["clear"]);
-        const store = { exec: async () => calls.push("socket-store") };
-        const ws = {
-            data: { headers: {}, remoteAddress: "" },
-            readyState: WebSocket.OPEN,
-            send: () => {},
-            close: () => {},
-        };
-        adapter.setConnectionInitializer(async (socket) => {
-            await store.exec("SELECT setting");
-            socket.on("write", () => store.exec("UPDATE setting"));
-            socket.on("clear", () => store.exec("DELETE setting"));
-        });
-        await adapter.open(ws);
-        await adapter.message(ws, JSON.stringify({ type: "event", event: "write", args: [] }));
-        await adapter.message(ws, JSON.stringify({ type: "event", event: "clear", args: [] }));
-
         expect(response.status).toBe(302);
-        expect(calls).toEqual(["run", "run", "socket-store", "run", "socket-store", "maintain", "socket-store"]);
+        expect(calls).toEqual(["run"]);
     });
 
     test("closes through the injected store after checkpointing WAL", async () => {
@@ -291,69 +272,6 @@ describe("database lifecycle wiring", () => {
 });
 
 describe("database maintenance coordination", () => {
-    test("WebSocket open initialization drains before maintenance and new opens wait", async () => {
-        const coordinator = makeMaintenanceGate();
-        const adapter = new BunRealtimeAdapter({}, { get: async () => false });
-        adapter.setDatabaseMaintenanceCoordinator(coordinator);
-        const firstStarted = deferred();
-        const releaseFirst = deferred();
-        const maintenanceStarted = deferred();
-        const releaseMaintenance = deferred();
-        const secondStarted = deferred();
-        const events = [];
-        let initialization = 0;
-        const store = {
-            exec: async () => events.push(`db-${initialization}`),
-        };
-        adapter.setConnectionInitializer(async () => {
-            initialization++;
-            const current = initialization;
-            events.push(`init-${current}-start`);
-            if (current === 1) {
-                firstStarted.resolve();
-                await releaseFirst.promise;
-            } else {
-                secondStarted.resolve();
-            }
-            await store.exec("SELECT value FROM setting");
-            events.push(`init-${current}-end`);
-        });
-        const websocket = () => ({
-            data: { headers: {}, remoteAddress: "" },
-            readyState: WebSocket.OPEN,
-            send: () => {},
-            close: () => {},
-        });
-
-        const firstOpen = adapter.open(websocket());
-        await firstStarted.promise;
-        const maintenance = coordinator.maintain(async () => {
-            events.push("maintenance");
-            maintenanceStarted.resolve();
-            await releaseMaintenance.promise;
-        });
-
-        await Bun.sleep(0);
-        expect(events).toEqual(["init-1-start"]);
-        releaseFirst.resolve();
-        await maintenanceStarted.promise;
-        const secondOpen = adapter.open(websocket());
-        await Bun.sleep(0);
-        expect(events).toEqual(["init-1-start", "db-1", "init-1-end", "maintenance"]);
-
-        releaseMaintenance.resolve();
-        await Promise.all([firstOpen, maintenance, secondOpen, secondStarted.promise]);
-        expect(events).toEqual([
-            "init-1-start",
-            "db-1",
-            "init-1-end",
-            "maintenance",
-            "init-2-start",
-            "db-2",
-            "init-2-end",
-        ]);
-    });
-
     test("snapshot waits for an active job and gates a new HTTP request until copy completes", async () => {
         const dataPaths = useTemporaryDatabase();
         const databasePath = dataPaths.sqlitePath;
