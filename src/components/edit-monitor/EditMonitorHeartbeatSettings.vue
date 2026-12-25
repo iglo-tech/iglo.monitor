@@ -137,7 +137,9 @@ export default {
 
     computed: {
         humanReadableInterval() {
-            return formatDuration(this.monitor.interval);
+            // There is no interval while the saved monitor loads, and a fraction while the user types cannot be formatted.
+            const interval = Number(this.monitor.interval);
+            return Number.isSafeInteger(interval) ? formatDuration(interval) : "";
         },
 
         minInterval() {
