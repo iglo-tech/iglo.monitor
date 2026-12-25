@@ -712,6 +712,8 @@ describe("the sensitive settings of a monitor", () => {
             radius_password: values.password,
             database_connection_string: values.address,
             grpc_body: values.named,
+            grpc_url: values.address,
+            rabbitmq_nodes: JSON.stringify([values.address]),
         };
         for (const [column, value] of Object.entries(columns)) {
             expect(secretsOfMonitor({ [column]: value }).isIn(`a ${SECRET} b`)).toBe(true);

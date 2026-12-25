@@ -82,7 +82,7 @@ type AccessRequest = {
     port: number;
     timeout: number;
     retries: number;
-    secret: string;
+    secret: string | undefined;
     attributes: Array<[string, string | null | undefined]>;
     /** Gives up the request and closes its socket. */
     signal?: AbortSignal | undefined;
@@ -90,6 +90,11 @@ type AccessRequest = {
 
 /** Send a RADIUS Access-Request and wait for the code of a verified reply to it. */
 async function radiusAccessRequest({ host, port, timeout, retries, secret, attributes, signal }: AccessRequest) {
+    // In the words of the library, which would refuse it too.
+    if (secret === undefined) {
+        throw new Error("encode: must provide RADIUS shared secret");
+    }
+
     const packet = {
         code: "Access-Request",
         secret,
@@ -244,7 +249,7 @@ export function radius(
     password: string | null | undefined,
     calledStationId: string | null | undefined,
     callingStationId: string | null | undefined,
-    secret: string,
+    secret: string | undefined,
     port = 1812,
     timeout = 2500,
     signal?: AbortSignal

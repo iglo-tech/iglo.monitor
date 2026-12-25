@@ -44,8 +44,10 @@ export const radiusCheck: MonitorCheck<RadiusSettings> = {
                 textOf(settings.radius_password),
                 textOf(settings.radius_called_station_id),
                 textOf(settings.radius_calling_station_id),
-                // Without a secret, the library refuses and sends nothing.
-                String(settings.radius_secret ?? ""),
+                // Without a secret, nothing is sent. An empty one is.
+                settings.radius_secret === null || settings.radius_secret === undefined
+                    ? undefined
+                    : String(settings.radius_secret),
                 port,
                 // Two tries share the time.
                 timeoutMs / 2,

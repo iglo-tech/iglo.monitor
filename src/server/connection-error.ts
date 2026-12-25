@@ -163,7 +163,7 @@ export const SENSITIVE_SETTINGS = {
 } satisfies Record<string, Reading>;
 
 /** Everyone may read these, but they can have a login in them. */
-const ADDRESSES = ["hostname", "url", "grpcUrl"];
+const ADDRESSES = ["hostname", "url", "grpcUrl", "grpc_url"];
 
 // oxlint-disable-next-line quality/no-unknown-returns -- A setting of any shape is read by its run-time type.
 const field = (value: unknown, name: string): unknown =>
@@ -418,7 +418,9 @@ const READERS: Record<Reading, (secrets: PrivateText, value: unknown) => void> =
 
 /** What an error of a monitor must not show. */
 export function secretsOfMonitor(monitor: unknown, memory?: unknown) {
-    const nodes: Array<unknown> = Object.values(parse(field(monitor, "rabbitmqNodes")));
+    const nodes = ["rabbitmqNodes", "rabbitmq_nodes"].flatMap((name): Array<unknown> =>
+        Object.values(parse(field(monitor, name)))
+    );
     const secrets = secretsOfConnections(...ADDRESSES.map((name) => field(monitor, name)), ...nodes);
     for (const [name, reading] of Object.entries(SENSITIVE_SETTINGS)) {
         READERS[reading](secrets, field(monitor, name));
