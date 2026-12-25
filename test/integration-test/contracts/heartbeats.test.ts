@@ -242,6 +242,15 @@ describe("history", () => {
             });
         }
         expect(await client.request("getMonitorChartData", id, null)).toEqual({ ok: false, msg: "Invalid period." });
+        for (const period of [3, 6, 168, "168", "8760"]) {
+            expect(await client.request("getMonitorChartData", id, period)).toMatchObject({ ok: true });
+        }
+        for (const period of [0, -1, 8761, "8761", "", "day"]) {
+            expect(await client.request("getMonitorChartData", id, period)).toEqual({
+                ok: false,
+                msg: "The period must be more than 0 and at most 8760 hours.",
+            });
+        }
         expect(await client.request("getMonitorChartData", 999_999, 24)).toEqual({
             ok: false,
             msg: "You do not own this monitor.",

@@ -23,6 +23,9 @@ const MonitorRow = Schema.Struct({ id: Schema.Number });
 const NumberOrText = Schema.NullOr(Schema.Union([Schema.Number, Schema.String]));
 const ChartArguments = Schema.Tuple([NumberOrText, NumberOrText]);
 
+/** The server keeps daily statistics for 365 days. */
+const MAX_PERIOD = 365 * 24;
+
 /** How many points of which length cover this number of hours. */
 function resolution(hours: number) {
     if (hours <= 24) {
@@ -46,6 +49,12 @@ export function chartSocketHandler(
                 if (period === null) {
                     return yield* new RequestRefused({ message: "Invalid period." });
                 }
+                const hours = Number(period);
+                if (!(hours > 0 && hours <= MAX_PERIOD)) {
+                    return yield* new RequestRefused({
+                        message: `The period must be more than 0 and at most ${MAX_PERIOD} hours.`,
+                    });
+                }
                 const sqlite = yield* Sqlite;
                 const [monitor] = yield* sqlite.getAll(
                     MonitorRow,
@@ -56,7 +65,7 @@ export function chartSocketHandler(
                     return yield* new RequestRefused({ message: "You do not own this monitor." });
                 }
                 const calculator = yield* legacyRequest(() => heartbeatData.uptime.get(monitor.id));
-                const [count, unit] = resolution(Number(period));
+                const [count, unit] = resolution(hours);
                 return { data: yield* legacyRequest(() => calculator.getDataArray(count, unit)) };
             },
             Effect.annotateLogs(logModule("monitor"))
