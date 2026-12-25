@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import dgram from "node:dgram";
 import { ContractServer, number, record } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkOnce, DOWN, everythingShown, refusedPort, StandIn, UP } from "./monitor-checks";
+import { checkOnce, DOWN, PATIENT, everythingShown, refusedPort, StandIn, UP, withoutTime } from "./monitor-checks";
 
 setDefaultTimeout(60_000);
 
@@ -23,14 +23,9 @@ beforeAll(async () => {
 afterAll(() => server?.dispose());
 
 async function check(values: Fields) {
-    const result = await checkOnce(client, { timeout: 2, ...values });
+    const result = await checkOnce(client, { timeout: PATIENT, ...values });
     shown.push(result);
     return result;
-}
-
-/** A check gives a request what is left of its timeout, which changes by a few milliseconds. */
-function withoutTime(message: string) {
-    return message.replaceAll(/\d+ms/g, "<time>ms");
 }
 
 /** Never answers. */
@@ -64,7 +59,7 @@ test("steam: found, not found, a refused key and an API that does not answer", a
         ["no answer", silence],
     ] as const) {
         server.outbound.respond = respond;
-        const result = await steam();
+        const result = await steam({ ignoreTls: true, ...(name === "no answer" && { timeout: 2 }) });
         expect(result.status).toBe(DOWN);
         expect(withoutTime(result.msg)).toMatchSnapshot(name);
     }
@@ -93,13 +88,14 @@ function globalpingApi(request: { method: string }) {
         : Response.json(measurement);
 }
 
-function ping() {
+function ping(values: Fields = {}) {
     return check({
         type: "globalping",
         subtype: "ping",
         hostname: "monitor.test",
         location: "world",
         protocol: "ICMP",
+        ...values,
     });
 }
 
@@ -122,7 +118,7 @@ test("globalping: up, a refused token, a rate limit and an API that does not ans
         ["no answer", silence],
     ] as const) {
         server.outbound.respond = respond;
-        const result = await ping();
+        const result = await ping(name === "no answer" ? { timeout: 2 } : {});
         expect(result.status).toBe(DOWN);
         expect(withoutTime(result.msg)).toMatchSnapshot(name);
     }
@@ -162,6 +158,7 @@ test("real-browser: a remote browser that refuses the connection or says nothing
             type: "real-browser",
             url: "http://127.0.0.1:1/",
             remote_browser: number(remote_browser),
+            ...(name === "silent" && { timeout: 2 }),
         });
         expect(result.status).toBe(DOWN);
         expect(withoutTime(result.msg).replaceAll(String(port), "<port>")).toMatchSnapshot(name);

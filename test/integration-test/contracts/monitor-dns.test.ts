@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import dgram from "node:dgram";
 import { ContractServer } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkOnce, DOWN, UP } from "./monitor-checks";
+import { checkOnce, DOWN, PATIENT, UP } from "./monitor-checks";
 
 setDefaultTimeout(60_000);
 
@@ -81,7 +81,7 @@ const check = (hostname: string, values: Fields = {}) =>
         port: resolver.address().port,
         dns_resolve_server: "127.0.0.1",
         dns_resolve_type: "A",
-        timeout: 2,
+        timeout: hostname === "silent.test" ? 2 : PATIENT,
         ...values,
     });
 

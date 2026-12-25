@@ -2,7 +2,7 @@
 
 exports[`http: refused, silent, not HTTP and a refused login: refused 1`] = `"ECONNREFUSED: Unable to connect. Is the computer able to access the url?"`;
 
-exports[`http: refused, silent, not HTTP and a refused login: silent 1`] = `"timeout of 2000ms exceeded"`;
+exports[`http: refused, silent, not HTTP and a refused login: silent 1`] = `"timeout of <time>ms exceeded"`;
 
 exports[`http: refused, silent, not HTTP and a refused login: not HTTP 1`] = `"Malformed_HTTP_Response fetching "http://127.0.0.1:<port>/". For more information, pass \`verbose: true\` in the second argument to fetch()"`;
 
@@ -76,7 +76,7 @@ exports[`docker: the states of a container, and a daemon that cannot be reached 
 
 exports[`docker: the states of a container, and a daemon that cannot be reached or says nothing: refused 1`] = `"ECONNREFUSED: Unable to connect. Is the computer able to access the url?"`;
 
-exports[`docker: the states of a container, and a daemon that cannot be reached or says nothing: silent 1`] = `"timeout of 2000ms exceeded"`;
+exports[`docker: the states of a container, and a daemon that cannot be reached or says nothing: silent 1`] = `"timeout of <time>ms exceeded"`;
 
 exports[`snmp: a value that passes the query or not, the community and an agent that says nothing: up 1`] = `"JSON query passes (comparing 7 == 7)"`;
 

@@ -8,6 +8,9 @@ export const DOWN = 0;
 export const UP = 1;
 export const PENDING = 2;
 
+/** For a check that does not wait for its timeout: long enough on a busy machine. */
+export const PATIENT = 20;
+
 /** Adds a monitor, returns what its first check stored, and deletes it. */
 export async function checkOnce(client: Client, values: Fields) {
     const mark = client.mark();
@@ -20,6 +23,11 @@ export async function checkOnce(client: Client, values: Fields) {
     await client.request("deleteMonitor", id, false);
     const { status, msg } = record(beat);
     return { status: number(status), msg: string(msg) };
+}
+
+/** A check gives a request what is left of its timeout, which changes by a few milliseconds. */
+export function withoutTime(message: string) {
+    return message.replaceAll(/\d+ms/g, "<time>ms");
 }
 
 /** Everything that a user or an operator can read after the checks, to prove that a secret is in none of it. */

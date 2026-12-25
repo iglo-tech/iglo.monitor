@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { ContractServer } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkOnce, DOWN, everythingShown, refusedPort, StandIn, UP } from "./monitor-checks";
+import { checkOnce, DOWN, PATIENT, everythingShown, refusedPort, StandIn, UP, withoutTime } from "./monitor-checks";
 import { startServer as startMongo, stopStandIns as stopMongo } from "./stand-ins/mongodb";
 import { startServer as startMssql, stopStandIns as stopMssql, serverError } from "./stand-ins/mssql";
 import { error as mysqlError, ok, startServer as startMysql, stopStandIns as stopMysql } from "./stand-ins/mysql";
@@ -31,7 +31,7 @@ afterEach(() => {
 afterAll(() => server?.dispose());
 
 async function check(values: Fields) {
-    const result = await checkOnce(client, { timeout: 1, ...values });
+    const result = await checkOnce(client, { timeout: PATIENT, ...values });
     shown.push(result);
     return result;
 }
@@ -65,10 +65,13 @@ const databases: Array<[string, (port: number, secret: string) => Fields]> = [
 ];
 
 describe.each(databases)("%s", (type, settings) => {
-    const down = async (port: number, secret = password) => {
-        const result = await check({ type, ...settings(port, secret) });
+    const down = async (port: number, values: Fields = {}) => {
+        // MySQL and MongoDB only give up at the timeout, so it cannot be a long one.
+        const result = await check({ type, ...settings(port, password), timeout: 5, ...values });
         expect(result.status).toBe(DOWN);
-        return result.msg.replaceAll(String(port), "<port>").replaceAll(/CONNECTION_ID=[^)]+/g, "CONNECTION_ID=<id>");
+        return withoutTime(result.msg)
+            .replaceAll(String(port), "<port>")
+            .replaceAll(/CONNECTION_ID=[^)]+/g, "CONNECTION_ID=<id>");
     };
 
     test("a refused connection is down", async () => {
@@ -77,7 +80,7 @@ describe.each(databases)("%s", (type, settings) => {
 
     test("a server that never answers is down at the timeout, and the connection is closed", async () => {
         using silent = new StandIn();
-        expect(await down(silent.port)).toMatchSnapshot();
+        expect(await down(silent.port, { timeout: 1 })).toMatchSnapshot();
         expect(await silent.allClosed()).toBe(true);
     });
 

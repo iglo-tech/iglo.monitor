@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import dgram from "node:dgram";
 import { ContractServer, number, record } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkOnce, DOWN, everythingShown, refusedPort, StandIn, UP } from "./monitor-checks";
+import { checkOnce, DOWN, PATIENT, everythingShown, refusedPort, StandIn, UP, withoutTime } from "./monitor-checks";
 
 setDefaultTimeout(60_000);
 
@@ -20,7 +20,7 @@ beforeAll(async () => {
 afterAll(() => server?.dispose());
 
 async function check(values: Fields) {
-    const result = await checkOnce(client, { timeout: 2, ...values });
+    const result = await checkOnce(client, { timeout: PATIENT, ...values });
     shown.push(result);
     return result;
 }
@@ -52,7 +52,7 @@ test("http: refused, silent, not HTTP and a refused login", async () => {
     using guarded = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("no", { status: 401 }) });
     const refused = refusedPort();
     expect(await down(refused, httpAt(refused))).toMatchSnapshot("refused");
-    expect(await down(silent.port, httpAt(silent.port))).toMatchSnapshot("silent");
+    expect(withoutTime(await down(silent.port, { ...httpAt(silent.port), timeout: 2 }))).toMatchSnapshot("silent");
     expect(await down(wrong.port, httpAt(wrong.port))).toMatchSnapshot("not HTTP");
     const port = guarded.port ?? 0;
     for (const [name, login] of [
@@ -82,7 +82,9 @@ test("websocket-upgrade: up, refused, silent, not a WebSocket and a refused logi
     expect(await check(webSocketAt(`ws://127.0.0.1:${port}/open`))).toEqual({ status: UP, msg: "1000 - OK" });
     const refused = refusedPort();
     expect(await down(refused, webSocketAt(`ws://127.0.0.1:${refused}/`))).toMatchSnapshot("refused");
-    expect(await down(silent.port, webSocketAt(`ws://127.0.0.1:${silent.port}/`))).toMatchSnapshot("silent");
+    expect(await down(silent.port, { ...webSocketAt(`ws://127.0.0.1:${silent.port}/`), timeout: 2 })).toMatchSnapshot(
+        "silent"
+    );
     expect(await down(port, webSocketAt(`ws://127.0.0.1:${port}/plain`))).toMatchSnapshot("not a WebSocket");
     const login = { authMethod: "basic", basic_auth_user: "user", basic_auth_pass: password };
     expect(await down(port, { ...webSocketAt(`ws://127.0.0.1:${port}/guarded`), ...login })).toMatchSnapshot("login");
@@ -119,7 +121,8 @@ test("docker: the states of a container, and a daemon that cannot be reached or 
         ["silent", silent.port],
     ] as const) {
         const values = { type: "docker", docker_container: "healthy", docker_host: await dockerHostAt(port) };
-        expect(await down(port, values)).toMatchSnapshot(name);
+        const msg = await down(port, { ...values, ...(name === "silent" && { timeout: 2 }) });
+        expect(withoutTime(msg)).toMatchSnapshot(name);
     }
     expect(await silent.allClosed()).toBe(true);
 });
@@ -177,7 +180,7 @@ test("snmp: a value that passes the query or not, the community and an agent tha
         expect(up.msg).toMatchSnapshot("up");
         for (const [name, values] of [
             ["another value", { expectedValue: "8" }],
-            ["another community", { radiusPassword: "public" }],
+            ["another community", { radiusPassword: "public", timeout: 2 }],
             ["SNMPv3 without a username", { snmpVersion: "3" }],
         ] as const) {
             const result = await snmp(values);

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { ContractServer } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkOnce, DOWN, refusedPort, StandIn, UP } from "./monitor-checks";
+import { checkOnce, DOWN, PATIENT, refusedPort, StandIn, UP } from "./monitor-checks";
 import { stubCertificate } from "./outbound-stub";
 
 setDefaultTimeout(60_000);
@@ -16,7 +16,7 @@ beforeAll(async () => {
 afterAll(() => server?.dispose());
 
 const check = (port: number, values: Fields = {}) =>
-    checkOnce(client, { type: "port", hostname: "127.0.0.1", port, timeout: 2, ...values });
+    checkOnce(client, { type: "port", hostname: "127.0.0.1", port, timeout: PATIENT, ...values });
 
 /** Speaks SMTP up to the answer to STARTTLS. */
 const mailServer = (answer: string, capability = "250-STARTTLS\r\n250 HELP") =>
@@ -52,7 +52,7 @@ test("TLS: an answer that is not TLS, and no answer", async () => {
     const values = { ...byName, smtpSecurity: "secure" };
     const answered = await check(wrong.port, values);
     expect(answered).toEqual({ status: UP, msg: expect.stringMatching(/^TLS Connection failed: /) });
-    expect(await check(silent.port, values)).toEqual({
+    expect(await check(silent.port, { ...values, timeout: 2 })).toEqual({
         status: UP,
         msg: "TLS Connection failed: Connection timed out",
     });
@@ -80,7 +80,7 @@ test("STARTTLS: a server that refuses it, and one that never answers", async () 
     using silent = new StandIn();
     const values = { ...byName, smtpSecurity: "starttls" };
     for (const target of [refusing, silent]) {
-        const result = await check(target.port, values);
+        const result = await check(target.port, { ...values, ...(target === silent && { timeout: 2 }) });
         expect(result.status).toBe(UP);
         expect(result.msg).toMatchSnapshot();
         expect(await target.allClosed()).toBe(true);
@@ -100,7 +100,7 @@ test("an expected TLS alert: a server that answers without TLS, and one that say
     using silent = new StandIn();
     const values = { hostname: "localhost", expectedTlsAlert: "certificate_required" };
     for (const target of [wrong, silent]) {
-        const result = await check(target.port, values);
+        const result = await check(target.port, { ...values, ...(target === silent && { timeout: 2 }) });
         expect(result.status).toBe(DOWN);
         expect(result.msg).toMatchSnapshot();
         expect(await target.allClosed()).toBe(true);

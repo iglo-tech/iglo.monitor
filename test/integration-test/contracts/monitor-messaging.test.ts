@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { ContractServer } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkOnce, DOWN, everythingShown, refusedPort, StandIn, UP } from "./monitor-checks";
+import { checkOnce, DOWN, PATIENT, everythingShown, refusedPort, StandIn, UP } from "./monitor-checks";
 
 setDefaultTimeout(60_000);
 
@@ -27,7 +27,7 @@ beforeAll(async () => {
 afterAll(() => server?.dispose());
 
 async function check(values: Fields) {
-    const result = await checkOnce(client, { timeout: 2, ...values });
+    const result = await checkOnce(client, { timeout: PATIENT, ...values });
     shown.push(result);
     return result;
 }
@@ -58,8 +58,9 @@ const brokers: Array<[string, (port: number) => Fields]> = [
 ];
 
 describe.each(brokers)("%s", (type, settings) => {
+    // Some of these brokers only notice another protocol at the timeout.
     const down = async (port: number) => {
-        const result = await check({ type, ...settings(port) });
+        const result = await check({ type, ...settings(port), timeout: 5 });
         expect(result.status).toBe(DOWN);
         return result.msg.replaceAll(String(port), "<port>");
     };
@@ -136,7 +137,7 @@ test("mqtt: the message of a topic decides, and a wrong password is refused", as
         expect(await mqtt({})).toEqual({ status: UP, msg: "Topic: shop; Message: open today" });
         for (const [name, values] of [
             ["other text", { mqttSuccessMessage: "closed" }],
-            ["no message", { mqttTopic: "other" }],
+            ["no message", { mqttTopic: "other", timeout: 2 }],
             ["wrong password", { mqttPassword: wrongPassword }],
         ] as const) {
             const result = await mqtt(values);
@@ -260,7 +261,7 @@ test("grpc-keyword: a keyword in the answer, and a server that cannot be reached
         expect(await grpcDown(target.port, { grpcMethod: "missing" })).toStartWith("service[method] is not a function");
         expect(await grpcDown(refusedPort())).toMatchSnapshot("refused");
         // The rest of the text has times that change.
-        expect(await grpcDown(silent.port)).toStartWith("4 DEADLINE_EXCEEDED: Deadline exceeded");
+        expect(await grpcDown(silent.port, { timeout: 2 })).toStartWith("4 DEADLINE_EXCEEDED: Deadline exceeded");
         // Bug #562: the connection to the silent server stays open after the check.
         expect(await silent.allClosed(2000)).toBe(false);
     } finally {
