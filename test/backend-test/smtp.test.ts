@@ -172,6 +172,19 @@ describe("Email notification", () => {
         expect(messages[0]).not.toContain("DKIM-Signature");
     });
 
+    test("escapes a value in an HTML body only if the template says so", async () => {
+        const { port, messages } = await startServer();
+        const text = "<b>&</b> Testing";
+        const customBody = "{{ msg }} {{ msg | escape }}";
+        await send(port, { customBody, htmlBody: true }, text);
+        await send(port, { customBody }, text);
+        const body = `${text} &lt;b&gt;&amp;&lt;/b&gt; Testing`;
+        for (const [index, type] of ["text/html", "text/plain"].entries()) {
+            expect(messages[index]).toContain(`Content-Type: ${type}; charset=utf-8`);
+            expect(messages[index]).toContain(`\r\n\r\n${body}`);
+        }
+    });
+
     test("sends a login that is a number", async () => {
         const { port, commands } = await startServer({ auth: "PLAIN" });
         await send(port, { smtpUsername: 5, smtpPassword: 123 });
