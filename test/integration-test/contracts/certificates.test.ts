@@ -31,13 +31,16 @@ let server: ContractServer;
 let client: Client;
 const hook = "http://hook.test/";
 const secondHook = "http://second-hook.test/";
-const hookStatus = { [hook]: 200, [secondHook]: 200 };
+const hookStatus = new Map([
+    [hook, 200],
+    [secondHook, 200],
+]);
 const notices: Array<string> = [];
 
 beforeAll(async () => {
     ({ server, client } = await ContractServer.startWithAdmin());
     server.outbound.respond = ({ url, body }) => {
-        const status = hookStatus[url];
+        const status = hookStatus.get(url);
         if (status === undefined) {
             return new Response("", { status: 503 });
         }
@@ -136,10 +139,10 @@ test("a notice that no provider delivered is sent again by the next check", asyn
     await setLimits(notReached);
     const id = await add();
     await setLimits(reached(1));
-    hookStatus[hook] = 500;
+    hookStatus.set(hook, 500);
     expect(await check(id)).toEqual([notice(addressOf(site))]);
     expect(history(id)).toEqual([]);
-    hookStatus[hook] = 200;
+    hookStatus.set(hook, 200);
     expect(await check(id)).toEqual([notice(addressOf(site))]);
     expect(history(id)).toEqual(sentAt(reached(1)));
 });
@@ -153,9 +156,9 @@ test("every notification of the monitor gets the notice, and one delivery is eno
     expect((await check(id)).sort()).toEqual(both);
 
     await setLimits(reached(1));
-    hookStatus[hook] = 500;
+    hookStatus.set(hook, 500);
     expect((await check(id)).sort()).toEqual(both);
-    hookStatus[hook] = 200;
+    hookStatus.set(hook, 200);
     expect(await check(id)).toEqual([]);
     expect(history(id)).toEqual(sentAt(reached(2), reached(1)));
 });
