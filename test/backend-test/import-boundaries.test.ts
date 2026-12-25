@@ -99,7 +99,7 @@ describe("compiled import boundaries", () => {
     });
 
     test("loads optional monitor features through dynamic bundle edges", async () => {
-        const { eagerInputs, dynamicInputs } = await bundleInputs("src/server/model/monitor.ts");
+        const { eagerInputs, dynamicInputs } = await bundleInputs("src/server/monitor-check.ts");
 
         for (const input of lazyMonitorInputs) {
             expect(eagerInputs).not.toContain(input);
@@ -108,7 +108,7 @@ describe("compiled import boundaries", () => {
     });
 
     test("keeps core HTTP monitor behavior behind its runtime boundary", async () => {
-        const { eagerInputs, dynamicInputs } = await bundleInputs("src/server/model/monitor.ts");
+        const { eagerInputs, dynamicInputs } = await bundleInputs("src/server/monitor-check.ts");
 
         for (const input of lazyCoreHttpMonitorInputs) {
             expect(eagerInputs).not.toContain(input);

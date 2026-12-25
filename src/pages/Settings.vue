@@ -68,6 +68,7 @@ export default {
     data() {
         return {
             show: true,
+            /** @type {Record<string, unknown>} */
             settings: {},
             /**
              * The settings as they were loaded, each as JSON, to find out what was changed since.

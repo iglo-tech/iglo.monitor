@@ -1,22 +1,13 @@
-// @ts-nocheck
-/**
- * Error whose message is a translation key.
- * @augments Error
- */
+/** An error whose message is a translation key of `src/lang/en.json`. */
 class TranslatableError extends Error {
-    /**
-     * Indicates that the error message is a translation key.
-     */
-    msgi18n = true;
+    readonly msgi18n = true;
 
-    /**
-     * Create a TranslatableError.
-     * @param {string} key - Translation key present in src/lang/en.json
-     * @param {object} meta Arbitrary metadata
-     */
-    constructor(key, meta = {}) {
+    constructor(
+        key: string,
+        /** The values of the placeholders. */
+        readonly meta: { readonly domain?: string; readonly publicSuffix?: string | null } = {}
+    ) {
         super(key);
-        this.meta = meta;
         Error.captureStackTrace(this, this.constructor);
     }
 }

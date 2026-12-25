@@ -78,14 +78,16 @@ export class MonitorLifecycle extends Context.Service<
         refresh(monitorIDs: ReadonlyArray<number>): Effect.Effect<void, SqliteError>;
         /** Starts the active monitors one after the other. A client may change them meanwhile. */
         readonly startAll: Effect.Effect<void, MonitorRunError>;
+        /** Stops a monitor outside its turn. Only for clearing, until that takes its turn too (#112). */
+        stopNow(monitor: LoadedMonitor): Effect.Effect<void>;
         /** From now on no monitor and no check starts. */
         readonly beginShutdown: Effect.Effect<void>;
         /** Stops the monitors one after the other, by ID, also after one of them could not be stopped. */
-        readonly stopAll: Effect.Effect<void, MonitorRunError>;
+        readonly stopAll: Effect.Effect<void>;
         /** Stops the monitors that run, and returns the effect that starts the same ones again. */
-        readonly suspend: Effect.Effect<Effect.Effect<void, MonitorRunError>, MonitorRunError>;
+        readonly suspend: Effect.Effect<Effect.Effect<void>>;
         /** Stops and forgets every monitor, because the database is about to be replaced. */
-        readonly unload: Effect.Effect<void, MonitorRunError>;
+        readonly unload: Effect.Effect<void>;
         /** Loads the active monitors of the new database and starts them at once. */
         readonly reload: Effect.Effect<void, MonitorRunError>;
     }
@@ -289,7 +291,7 @@ export class MonitorLifecycle extends Context.Service<
                 );
 
             /** Runs `work` in the turn of each monitor that is loaded by then. A change that waits may load another one. */
-            const forEachLoaded = (work: (monitor: LoadedMonitor) => Effect.Effect<void, MonitorRunError>) =>
+            const forEachLoaded = (work: (monitor: LoadedMonitor) => Effect.Effect<void>) =>
                 Effect.suspend(() =>
                     Effect.forEach(
                         new Set([...monitors.keys(), ...lastChanges.keys()]),
@@ -347,6 +349,7 @@ export class MonitorLifecycle extends Context.Service<
                         { discard: true }
                     )
                 ),
+                stopNow: (monitor) => runner.stop(monitor),
                 beginShutdown: Effect.sync(() => {
                     isShuttingDown = true;
                 }),
@@ -439,6 +442,10 @@ export class MonitorLifecycleClient {
 
     startAll() {
         return this.#run(({ startAll }) => startAll);
+    }
+
+    stopNow(monitor: LoadedMonitor) {
+        return this.#run((lifecycle) => lifecycle.stopNow(monitor));
     }
 
     beginShutdown() {
