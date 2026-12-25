@@ -1,0 +1,56 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`tailscale-ping: late 1`] = `"Error checking Tailscale ping: Error: Ping timed out: "ping "late" timed out""`;
+
+exports[`tailscale-ping: unknown 1`] = `"Error checking Tailscale ping: Error: Nonexistant or inaccessible due to ACLs: "no matching peer""`;
+
+exports[`tailscale-ping: self 1`] = `"Error checking Tailscale ping: Error: Tailscale only works if used on other machines: "100.64.0.2 is local Tailscale IP""`;
+
+exports[`tailscale-ping: odd 1`] = `"Error checking Tailscale ping: Error: Unexpected output: "something new""`;
+
+exports[`tailscale-ping: broken 1`] = `
+"Error checking Tailscale ping: Error: Error in output: tailscaled is not running
+"
+`;
+
+exports[`tailscale-ping: mute 1`] = `"Error checking Tailscale ping: Error: No output from Tailscale ping"`;
+
+exports[`tailscale-ping: hang 1`] = `"Error checking Tailscale ping: Error: No output from Tailscale ping"`;
+
+exports[`sip-options: absent 1`] = `"The monitor implementation is incorrect, non-UP error must throw error inside check()"`;
+
+exports[`sip-options: refused 1`] = `
+"Error in output: connection refused
+"
+`;
+
+exports[`sip-options: mute 1`] = `"No output from sipsak"`;
+
+exports[`sip-options: hang 1`] = `"No output from sipsak"`;
+
+exports[`system-service: stopped 1`] = `"inactive"`;
+
+exports[`system-service: mute 1`] = `"Service 'mute' is not running."`;
+
+exports[`system-service: chatty 1`] = `"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000..."`;
+
+exports[`system-service: two words 1`] = `"Invalid service name. Please use the internal Service Name (no spaces)."`;
+
+exports[`system-service: hang 1`] = `"Service 'hang' is not running."`;
+
+exports[`ping: lost 1`] = `
+"1 packets transmitted, 0 received, 100% packet loss
+"
+`;
+
+exports[`ping: unknown 1`] = `
+"ping: unknown: Name or service not known
+"
+`;
+
+exports[`ping: odd 1`] = `
+"nothing to read here
+"
+`;
+
+exports[`ping: hang 1`] = `"ping hang failed with exit code 137"`;

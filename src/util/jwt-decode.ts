@@ -1,25 +1,11 @@
-// @ts-nocheck
-
-/**
- * Decode a JWT payload without verifying the signature.
- * @param {string} token JWT to decode.
- * @returns {object} Decoded payload.
- */
-function jwtDecode(token) {
-    const parts = token.split(".");
-    if (parts.length < 2) {
+/** Reads the payload of a JWT from the server, without a check of the signature. */
+export default function jwtDecode(token: string): { username?: string } {
+    const [, payload] = token.split(".");
+    if (payload === undefined) {
         throw new Error("Invalid token");
     }
-
-    let payload = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    while (payload.length % 4 !== 0) {
-        payload += "=";
-    }
-
-    const json = atob(payload);
-    return JSON.parse(json);
+    // `atob` returns one character per byte, and other letters than ASCII have several bytes.
+    const binary = atob(payload.replaceAll("-", "+").replaceAll("_", "/"));
+    const bytes = Uint8Array.from(binary, (byte) => byte.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
 }
-
-export { jwtDecode };
-
-export default jwtDecode;

@@ -105,9 +105,6 @@ export default {
         storage() {
             return this.appStore.storage();
         },
-        getJWTPayload() {
-            return this.appStore.getJWTPayload();
-        },
         getSocket() {
             return this.appStore.getSocket();
         },

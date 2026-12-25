@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import type { Arguments } from "@/server/args";
+import { logModule } from "@/server/services/logging";
 
 const DEFAULT_PORT = 3001;
 
@@ -24,7 +25,7 @@ export interface AppConfigValues {
     readonly demoMode: boolean;
     readonly testMode: boolean;
     readonly disableFrameSameOrigin: boolean;
-    readonly cloudflaredToken: Redacted.Redacted<string | true> | undefined;
+    readonly cloudflaredToken: Redacted.Redacted<string> | undefined;
     readonly bypassWebSocketOriginCheck: boolean;
     readonly allowAnyChromeExecutable: boolean;
     /** `PATH`, where the server looks for a browser. */
@@ -88,7 +89,14 @@ export class AppConfig extends Context.Service<AppConfig, AppConfigValues>()("ig
                 const systemHost = process.platform === "freebsd" ? undefined : env.HOST;
                 const hostname = args.host || env.IGLO_MONITOR_HOST || systemHost;
                 const notificationProxy = env.notification_proxy ?? env.NOTIFICATION_PROXY;
-                const cloudflaredToken = args["cloudflared-token"] || env.IGLO_MONITOR_CLOUDFLARED_TOKEN;
+                const sentToken = args["cloudflared-token"];
+                if (sentToken === true) {
+                    yield* Effect.logWarning("--cloudflared-token has no value, so it is ignored.").pipe(
+                        Effect.annotateLogs(logModule("cloudflare"))
+                    );
+                }
+                const cloudflaredToken =
+                    typeof sentToken === "string" && sentToken !== "" ? sentToken : env.IGLO_MONITOR_CLOUDFLARED_TOKEN;
 
                 return {
                     hostname: hostname === undefined ? undefined : String(hostname),

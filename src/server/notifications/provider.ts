@@ -5,7 +5,7 @@ import type { HttpClientResponse } from "@/server/http-client";
 import { CurrentDelivery, failWith } from "@/server/notifications/delivery-failed";
 import type { DeliveryFailed } from "@/server/notifications/delivery-failed";
 import type { Message } from "@/server/notifications/message";
-import type { OutgoingHttp } from "@/server/notifications/outgoing-http";
+import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import type { SettingsStore } from "@/server/services/settings-store";
 
 export type ProviderServices = OutgoingHttp | SettingsStore;
@@ -61,7 +61,15 @@ export function defineProvider<A, I>(
                 return yield* send(decoded, message);
             },
             (delivery, notification, { text, monitor, heartbeat }) =>
-                Effect.provideService(delivery, CurrentDelivery, { notification, message: text, monitor, heartbeat })
+                OutgoingHttp.use(({ proxy }) =>
+                    Effect.provideService(delivery, CurrentDelivery, {
+                        notification,
+                        message: text,
+                        monitor,
+                        heartbeat,
+                        proxy,
+                    })
+                )
         ),
     };
 }

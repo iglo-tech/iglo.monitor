@@ -2,6 +2,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import type { SentID } from "@/server/monitor-id";
 import type { ProxyDefinition } from "@/server/proxy-validation";
 import { findsRow, IdRow, storedTable } from "@/server/repositories/stored-table";
 import { Sqlite } from "@/server/services/sqlite";
@@ -68,13 +69,13 @@ export class ProxyRepository extends Context.Service<
             userID: number | null
         ): Effect.Effect<number, ProxyNotFound | SqliteError>;
         change(
-            id: number,
+            id: typeof SentID.Type,
             proxy: ProxyDefinition,
             applyExisting: boolean,
             userID: number | null
         ): Effect.Effect<number, ProxyNotFound | SqliteError>;
         /** Its monitors run without a proxy afterwards. */
-        delete(id: number, userID: number | null): Effect.Effect<void, ProxyNotFound | SqliteError>;
+        delete(id: typeof SentID.Type, userID: number | null): Effect.Effect<void, ProxyNotFound | SqliteError>;
         /** The proxy that each monitor of every account uses. */
         readonly ofMonitors: Effect.Effect<ReadonlyArray<MonitorProxy>, SqliteError>;
     }
@@ -127,7 +128,7 @@ export class ProxyRepository extends Context.Service<
                         )
                 ),
                 change: Effect.fn("ProxyRepository.change")(
-                    (id: number, proxy: ProxyDefinition, applyExisting: boolean, userID: number | null) =>
+                    (id: typeof SentID.Type, proxy: ProxyDefinition, applyExisting: boolean, userID: number | null) =>
                         save(
                             `UPDATE proxy SET protocol = ?, host = ?, port = ?, auth = ?, username = ?, password = ?,
                              active = ?, "default" = ? WHERE id = ? AND user_id = ? RETURNING id`,
@@ -137,7 +138,7 @@ export class ProxyRepository extends Context.Service<
                             userID
                         )
                 ),
-                delete: Effect.fn("ProxyRepository.delete")((id: number, userID: number | null) =>
+                delete: Effect.fn("ProxyRepository.delete")((id: typeof SentID.Type, userID: number | null) =>
                     sqlite.transaction(
                         Effect.gen(function* () {
                             const own = "SELECT 1 AS found FROM proxy WHERE id = ? AND user_id = ?";

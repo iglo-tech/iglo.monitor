@@ -91,7 +91,7 @@ test.concurrent("a stop ends a queue of alerts, and starts none of those that wa
     expect({ reached, waiting }).toEqual({ reached: 1, waiting: 0 });
 });
 
-test.concurrent("a stop ends a request of a provider that is not rewritten yet", () =>
+test.concurrent("a stop ends a request", () =>
     stopDuring("Pumble", (server) => ({
         notifications: [{ type: "pumble", webhookURL: "http://pumble.test/" }],
         isReached: () => requestsTo(server, "pumble.test") === 1,
@@ -137,6 +137,8 @@ test.concurrent("a stop does not wait longer for a push service that does not an
     const service = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,
+        // Otherwise Bun closes the connection after 10 s, which is the limit that this checks.
+        idleTimeout: 0,
         tls: stubCertificate,
         fetch: () => {
             requests++;
