@@ -11,6 +11,7 @@ import { HttpClientError, request, setDefaults } from "@/server/http-client";
 import { sendNotification } from "@/server/notification-provider-registry";
 import { testRegistry } from "@/../test/notification-registry";
 import { DeliveryError, describeDeliveryError } from "@/server/notification-error";
+import type { HeartbeatDetails } from "@/server/notifications/message";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -31,7 +32,7 @@ const monitor = {
     pathName: "Shop",
     tags: [],
 };
-const heartbeat = {
+const heartbeat: HeartbeatDetails = {
     monitorID: 1,
     status: 0,
     msg: `${BODY} is broken`,

@@ -94,7 +94,6 @@ function downAlert(server, store, monitor) {
         status: model.status,
         message: model.msg,
         time: model.time,
-        isFirst: false,
         details: alertDetails(server, store, monitor, model),
     };
 }

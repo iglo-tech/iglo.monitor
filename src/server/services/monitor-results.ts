@@ -11,7 +11,7 @@ import { MonitorAlerts } from "@/server/services/monitor-alerts";
 import type { AlertNotPrepared, StatusAlert } from "@/server/services/monitor-alerts";
 import { MonitorStats } from "@/server/services/monitor-stats";
 import type { SqliteError } from "@/server/services/sqlite";
-import { statusChange } from "@/server/status-change";
+import { isAlertStatus, statusChange } from "@/server/status-change";
 
 /** The heartbeat model that a check fills in, until #115 replaces it. */
 export interface BeatModel extends Omit<NewBeat, "down_count"> {
@@ -104,14 +104,13 @@ export class MonitorResults extends Context.Service<
                         model.end_time = stored.end_time;
                         // The stored status hides the change from the next check, so a stop must not drop its alert. A
                         // repeat stays due.
-                        if (needsAlert || (repeat.length > 0 && !isStopped())) {
+                        if (isAlertStatus(status) && (needsAlert || (repeat.length > 0 && !isStopped()))) {
                             const alert = {
                                 monitorID: monitor.id,
                                 monitorName: monitor.name,
                                 status,
                                 message: msg,
                                 time,
-                                isFirst: previous === undefined,
                                 details,
                             };
                             yield* alerts.send(needsAlert ? alert : { ...alert, repeat });

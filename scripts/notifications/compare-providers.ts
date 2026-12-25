@@ -35,6 +35,7 @@ import { OutgoingHttp } from "@/server/notifications/outgoing-http";
 import { AppConfig } from "@/server/services/app-config";
 import { SettingsStore } from "@/server/services/settings-store";
 import type { StoredValue } from "@/server/services/settings-store";
+import type { AlertStatus } from "@/server/status-change";
 import { defaultAppConfig } from "@/../test/app-config";
 import type { OutboundRequest } from "@/../test/integration-test/contracts/outbound-stub";
 import type { EventTemplate, NostrEvent } from "nostr-tools";
@@ -172,7 +173,7 @@ const monitor = {
 };
 const heartbeat = {
     monitorID: 7,
-    status: 0,
+    status: 0 as AlertStatus,
     time: "2026-01-02 03:04:05.678",
     msg: 'broken: 100% "it\'s" 🔴',
     ping: null,
@@ -182,7 +183,7 @@ const heartbeat = {
     timezoneOffset: "+09:00",
     localDateTime: "2026-01-02 12:04:05",
 };
-const up = { ...heartbeat, status: 1, msg: "fixed", ping: 12, lastDownTime: "2026-01-02 01:02:03.000" };
+const up = { ...heartbeat, status: 1 as AlertStatus, msg: "fixed", ping: 12, lastDownTime: "2026-01-02 01:02:03.000" };
 const port = { ...monitor, type: "port", url: "https://", hostname: "shop.test", port: 53 };
 const messages: Array<Message> = [
     { text: "Contract Testing", monitor: null, heartbeat: null },

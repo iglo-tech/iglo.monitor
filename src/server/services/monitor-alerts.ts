@@ -3,7 +3,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { DOWN, UP } from "@/constants";
+import { UP } from "@/constants";
 import { parseJsonSetting } from "@/server/json-setting";
 import type { HeartbeatDetails, MonitorDetails } from "@/server/notifications/message";
 import { HeartbeatRepository } from "@/server/repositories/heartbeats";
@@ -14,6 +14,7 @@ import { errorMessage } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
+import type { AlertStatus } from "@/server/status-change";
 import { parseTime, storedTime } from "@/server/stored-time";
 
 export class AlertNotPrepared extends Schema.TaggedError<AlertNotPrepared>()("AlertNotPrepared", {
@@ -40,16 +41,14 @@ interface LegacyAlerts {
 export interface StatusAlert {
     readonly monitorID: number;
     readonly monitorName: string;
-    readonly status: number;
+    readonly status: AlertStatus;
     readonly message: string | undefined;
     /** When the check ran, as it is stored. */
     readonly time: string;
-    /** The first result of a monitor only alerts if it is down. */
-    readonly isFirst: boolean;
     /** What `due` has returned, for an alert that repeats an earlier one. */
     readonly repeat?: ReadonlyArray<LinkedNotification>;
     /** Read only if somebody gets the alert. */
-    readonly details: () => Promise<{ monitor: () => MonitorDetails; heartbeat: HeartbeatDetails }>;
+    readonly details: () => Promise<{ monitor: () => MonitorDetails; heartbeat: Omit<HeartbeatDetails, "status"> }>;
 }
 
 const Config = Schema.fromJsonString(
@@ -149,6 +148,7 @@ export class MonitorAlerts extends Context.Service<
                     // Some services refuse a message without a text.
                     const details = {
                         ...heartbeat,
+                        status: alert.status,
                         msg: heartbeat.msg || "N/A",
                         // An imported database can hold any value as the time.
                         lastDownTime: typeof downTime === "string" ? downTime : undefined,
@@ -179,10 +179,7 @@ export class MonitorAlerts extends Context.Service<
                     }),
                     send: Effect.fn("MonitorAlerts.send")(
                         function* (alert: StatusAlert) {
-                            if (
-                                !(yield* areGroupsActive(sqlite, alert.monitorID)) ||
-                                (alert.isFirst && alert.status !== DOWN)
-                            ) {
+                            if (!(yield* areGroupsActive(sqlite, alert.monitorID))) {
                                 return;
                             }
                             const notifications = alert.repeat ?? (yield* links.list(alert.monitorID));

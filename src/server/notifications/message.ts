@@ -4,6 +4,7 @@ import { Liquid } from "liquidjs";
 import { DOWN, UP } from "@/constants";
 import { failDelivery, tryDelivery } from "@/server/notifications/delivery-failed";
 import { SettingsStore } from "@/server/services/settings-store";
+import type { AlertStatus } from "@/server/status-change";
 import { getMonitorRelativeURL } from "@/util/monitor-url";
 
 /** What `Monitor.toJSON` returns, with the fields that providers read. Templates and webhooks get all of them. */
@@ -23,7 +24,7 @@ export interface MonitorDetails {
 /** What `Heartbeat.toJSON` returns, with the time in the time zone of the server. */
 export interface HeartbeatDetails {
     readonly monitorID?: number | string;
-    readonly status: number;
+    readonly status: AlertStatus;
     readonly msg?: string | null;
     readonly ping?: number | null;
     readonly time?: string;
