@@ -59,13 +59,15 @@ interface Refusal {
     readonly cause?: unknown;
 }
 
-interface SessionRequest<Args extends Arguments, R> extends SessionEvent<Args> {
+interface SessionRequest<Args extends Arguments, A, R> extends SessionEvent<Args> {
     /** A client may leave out the last argument. The function for the reply then comes in its place. */
     readonly isLastOptional?: boolean;
+    /** The reply to an event that was carried out, if it is not the result with `ok`. Undefined is no reply. */
+    readonly answer?: (result: A) => Reply | boolean | undefined;
     /** The reply to a refused event, for an event whose clients expect more or less than the message. */
-    readonly refusal?: (refusal: Refusal) => Reply;
+    readonly refusal?: (refusal: Refusal) => Reply | false;
     /** What the clients hear only after the reply, if the event was carried out. A failure is only logged. */
-    readonly afterReply?: (userID: number, args: Args["Type"]) => Effect.Effect<unknown, Refusal, R>;
+    readonly afterReply?: (userID: number, args: Args["Type"], result: A) => Effect.Effect<unknown, Refusal, R>;
 }
 
 type Handle<Args extends Arguments, A, R> = (userID: number, args: Args["Type"]) => Effect.Effect<A, Refusal, R>;
@@ -142,22 +144,28 @@ const respond = Effect.fnUntraced(function* (
 export function onRequest<Args extends Arguments, A extends object, R>(
     runtime: SessionRuntime<R>,
     socket: SessionSocket,
-    definition: SessionRequest<Args, R>,
+    definition: SessionRequest<Args, A, R>,
     handle: Handle<Args, A, R>
 ) {
     const { event, args, isLastOptional = false, refusal = messageOnly, afterReply } = definition;
+    const answerTo = definition.answer ?? ((result: A) => ({ ok: true, ...result }));
     socket.on(event, (...sent) => {
         const last = args.elements.length - 1;
         const count = isLastOptional && isReplyFunction(sent[last]) ? last : last + 1;
         return runtime.runPromise(
             handleEvent(socket, definition, sent.slice(0, count), (userID, decoded) =>
                 Effect.map(handle(userID, decoded), (result) => ({
-                    answer: { ok: true, ...result },
-                    after: Effect.catchCause(afterReply?.(userID, decoded) ?? Effect.void, logLateFailure(event)),
+                    answer: answerTo(result),
+                    after: Effect.catchCause(
+                        afterReply?.(userID, decoded, result) ?? Effect.void,
+                        logLateFailure(event)
+                    ),
                 }))
             ).pipe(
                 Effect.catch((error) => Effect.succeed({ answer: refusal(error), after: Effect.void })),
-                Effect.flatMap(({ answer, after }) => Effect.andThen(respond(event, sent[count], answer), after)),
+                Effect.flatMap(({ answer, after }) =>
+                    Effect.andThen(answer === undefined ? Effect.void : respond(event, sent[count], answer), after)
+                ),
                 Effect.asVoid
             )
         );

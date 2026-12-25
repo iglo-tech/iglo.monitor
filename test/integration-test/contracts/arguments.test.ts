@@ -12,9 +12,6 @@ const listenerFailed = { type: "error", message: LISTENER_FAILED };
 
 const refused = (msg: unknown) => ({ ok: false, msg });
 
-/** Text that the engine or SQLite made. Only that a request is refused is settled, not these words. */
-const engineError: unknown = expect.stringMatching(/is not an object|Cannot destructure|datatype mismatch/);
-
 const notLoaded = { ok: false, msg: "maintenanceNotFound", msgi18n: true };
 const noMonitor = refused("You do not own this monitor.");
 const noMonitorID = refused("Invalid monitor ID.");
@@ -34,7 +31,7 @@ interface Answer {
 
 /** The answer to an event if each of its arguments is `null`. */
 const answersToNull = {
-    addAPIKey: refused(engineError),
+    addAPIKey: invalidArguments,
     addDockerHost: noForm,
     addMaintenance: refused("Invalid maintenance"),
     addMonitorMaintenance: noMaintenance,
@@ -45,7 +42,7 @@ const answersToNull = {
     ),
     addRemoteBrowser: noForm,
     addTag: invalidArguments,
-    changePassword: { ...refused(engineError), msgi18n: false },
+    changePassword: { ...invalidArguments, msgi18n: false },
     checkDomain: { ...invalidArguments, msgi18n: false, meta: {} },
     clearEvents: noMonitor,
     clearHeartbeats: noMonitorID,
@@ -80,7 +77,9 @@ const answersToNull = {
     resumeMaintenance: noMaintenance,
     resumeMonitor: noMonitorID,
     save2FA: wrongType,
-    setSettings: refused(engineError),
+    setSettings: noForm,
+    testDockerHost: noForm,
+    testRemoteBrowser: noForm,
     verifyToken: wrongType,
 } satisfies Partial<Record<keyof typeof sessionEvents, Answer>>;
 

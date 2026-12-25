@@ -6,7 +6,8 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { RequestDetails } from "web-push";
-import { defaultTimeout, HttpClientError, parseProxy } from "@/server/http-client";
+import { HttpClientError, parseProxy } from "@/server/http-client";
+import { DeliveryTimeout } from "@/server/notifications/delivery-timeout";
 import { openProxyTunnel } from "@/server/proxy-tunnel";
 
 interface Answer {
@@ -106,7 +107,7 @@ export const sendWebPush = Effect.fn("sendWebPush")(function* (
     { endpoint, method, headers, body }: RequestDetails,
     proxy: string | undefined
 ) {
-    const limit = defaultTimeout();
+    const limit = yield* DeliveryTimeout;
     const started = yield* Clock.currentTimeMillis;
     const target = yield* Effect.try({ try: () => new URL(endpoint), catch: failed });
     const host = hostOf(target);

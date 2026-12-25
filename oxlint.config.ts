@@ -75,6 +75,15 @@ export default defineConfig({
                   },
               ]
             : []),
+        // The Promise edge of the notifications: callers that are not rewritten yet await these and catch what they throw.
+        {
+            files: [
+                "src/server/http-client.ts",
+                "src/server/notification.ts",
+                "src/server/notification-provider-registry.ts",
+            ],
+            rules: { "iglo/no-raw-async": "off", "iglo/no-throw": "off" },
+        },
         // The one reader of NODE_ENV, which must stay a literal for the build, and the defaults that child processes
         // inherit. Everything else is in the config service.
         { files: ["src/server/runtime-flags.ts"], rules: { "iglo/no-process-env": "off" } },
