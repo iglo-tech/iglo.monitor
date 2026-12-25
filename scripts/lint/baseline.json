@@ -556,7 +556,6 @@
             "test/backend-test/maintenance.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
-            "test/backend-test/monitor-response.test.ts",
             "test/backend-test/monitor-runtime-loading.test.ts",
             "test/backend-test/monitors/grpc.test.ts",
             "test/backend-test/monitors/steam.test.ts",

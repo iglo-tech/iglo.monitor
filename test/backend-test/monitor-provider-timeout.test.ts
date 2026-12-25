@@ -1,6 +1,7 @@
 // @ts-nocheck
 
 import { afterEach, beforeAll, describe, expect, jest, test } from "bun:test";
+import { newMonitor } from "@/../test/monitors";
 import grpc from "@grpc/grpc-js";
 import protoLoader from "@grpc/proto-loader";
 import dgram from "node:dgram";
@@ -20,11 +21,8 @@ import { SMTPMonitorType } from "@/server/monitor-types/smtp";
 import { SNMPMonitorType } from "@/server/monitor-types/snmp";
 import { runCommand } from "@/server/process-helper";
 
-let Monitor;
-
 beforeAll(async () => {
     await import("@/server/sqlite-store");
-    Monitor = (await import("@/server/model/monitor")).default;
 });
 
 const testProto = `
@@ -297,8 +295,7 @@ describe("monitor provider timeout cleanup", () => {
                 let settlements = 0;
                 let capture;
                 try {
-                    const monitor = new Monitor();
-                    Object.assign(monitor, snmpMonitor({ port: fixture.port, maxretries: 1000 }));
+                    const monitor = newMonitor(snmpMonitor({ port: fixture.port, maxretries: 1000 }));
                     const check = new SNMPMonitorType().check(monitor, {});
                     const result = check.then(
                         () => {
@@ -440,8 +437,7 @@ describe("monitor provider timeout cleanup", () => {
 
     test("gRPC stop enforces monitor timeout and cancels the active call", async () => {
         const fixture = await createHangingGrpcServer();
-        const monitor = new Monitor();
-        Object.assign(monitor, {
+        const monitor = newMonitor({
             timeout: 0.1,
             grpcUrl: `127.0.0.1:${fixture.port}`,
             grpcProtobuf: testProto,
@@ -472,8 +468,7 @@ describe("monitor provider timeout cleanup", () => {
 
     test("PostgreSQL stop enforces monitor timeout and destroys the active socket", async () => {
         const fixture = await createHangingTcpServer();
-        const monitor = new Monitor();
-        Object.assign(monitor, {
+        const monitor = newMonitor({
             timeout: 0.1,
             databaseConnectionString: `postgresql://user:pass@127.0.0.1:${fixture.port}/db`,
             databaseQuery: "SELECT 1",
@@ -487,8 +482,7 @@ describe("monitor provider timeout cleanup", () => {
 
     test("PostgreSQL legacy malformed timeout falls back and lets stop close the socket", async () => {
         const fixture = await createHangingTcpServer();
-        const monitor = new Monitor();
-        Object.assign(monitor, {
+        const monitor = newMonitor({
             interval: 1,
             timeout: "bogus",
             databaseConnectionString: `postgresql://user:pass@127.0.0.1:${fixture.port}/db`,
@@ -521,8 +515,7 @@ describe("monitor provider timeout cleanup", () => {
 
     test("MongoDB stop enforces monitor timeout and closes the active socket", async () => {
         const fixture = await createHangingTcpServer();
-        const monitor = new Monitor();
-        Object.assign(monitor, {
+        const monitor = newMonitor({
             timeout: 0.1,
             databaseConnectionString: `mongodb://127.0.0.1:${fixture.port}/db?directConnection=true`,
         });
@@ -535,8 +528,7 @@ describe("monitor provider timeout cleanup", () => {
 
     test("MySQL stop enforces monitor timeout and destroys the active socket", async () => {
         const fixture = await createHangingTcpServer();
-        const monitor = new Monitor();
-        Object.assign(monitor, {
+        const monitor = newMonitor({
             timeout: 0.1,
             databaseConnectionString: `mysql://user:pass@127.0.0.1:${fixture.port}/db`,
             databaseQuery: "SELECT 1",
@@ -550,8 +542,7 @@ describe("monitor provider timeout cleanup", () => {
 
     test("Redis stop enforces monitor timeout and destroys the active socket", async () => {
         const fixture = await createHangingTcpServer();
-        const monitor = new Monitor();
-        Object.assign(monitor, {
+        const monitor = newMonitor({
             timeout: 0.1,
             databaseConnectionString: `redis://127.0.0.1:${fixture.port}`,
             ignoreTls: false,
@@ -565,8 +556,7 @@ describe("monitor provider timeout cleanup", () => {
 
     test("SMTP stop enforces monitor timeout and closes the active socket", async () => {
         const fixture = await createHangingTcpServer();
-        const monitor = new Monitor();
-        Object.assign(monitor, {
+        const monitor = newMonitor({
             timeout: 0.1,
             hostname: "127.0.0.1",
             port: fixture.port,
@@ -581,8 +571,7 @@ describe("monitor provider timeout cleanup", () => {
 
     test("MQTT stop enforces monitor timeout and forcibly closes the active socket", async () => {
         const fixture = await createHangingTcpServer();
-        const monitor = new Monitor();
-        Object.assign(monitor, {
+        const monitor = newMonitor({
             timeout: 0.1,
             hostname: "127.0.0.1",
             port: fixture.port,

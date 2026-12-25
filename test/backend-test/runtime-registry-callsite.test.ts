@@ -22,6 +22,7 @@ import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { Notification } from "@/server/notification";
 import { certificate, makeCertificates } from "@/../test/certificates";
+import { loadMonitor } from "@/../test/monitors";
 import { UP } from "@/constants";
 
 const resources = [];
@@ -126,8 +127,8 @@ describe("runtime registry production call sites", () => {
             })
         );
 
-        const firstMonitor = await firstRuntime.store.load("monitor", 1);
-        const secondMonitor = await secondRuntime.store.load("monitor", 1);
+        const firstMonitor = await loadMonitor(firstRuntime.store, 1);
+        const secondMonitor = await loadMonitor(secondRuntime.store, 1);
         await Promise.all([
             checksOf(firstMonitor, { io: first.io, server: first, heartbeats: firstRuntime.heartbeats })(),
             checksOf(secondMonitor, { io: second.io, server: second, heartbeats: secondRuntime.heartbeats })(),
@@ -159,7 +160,7 @@ describe("runtime registry production call sites", () => {
         const onUnhandled = (error) => unhandled.push(error);
         process.on("unhandledRejection", onUnhandled);
         try {
-            const monitor = await store.load("monitor", 1);
+            const monitor = await loadMonitor(store, 1);
             await checksOf(monitor, { io: server.io, server, heartbeats })();
             await Bun.sleep(0);
         } finally {
@@ -211,7 +212,7 @@ describe("runtime registry production call sites", () => {
             Notification.send(runtimeServer.notificationProviderRegistry, stored, text)
         );
         try {
-            await certificates.observe(await store.load("monitor", 1), { certInfo: certificate({ daysRemaining: 1 }) });
+            await certificates.observe(await loadMonitor(store, 1), { certInfo: certificate({ daysRemaining: 1 }) });
         } finally {
             await certificates.dispose();
         }

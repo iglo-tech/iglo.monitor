@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:
 import os from "node:os";
 import * as Effect from "effect/Effect";
 import { MaintenanceRepository } from "@/server/repositories/maintenances";
+import { MonitorRepository } from "@/server/repositories/monitors";
 import { maintenanceSocketHandler } from "@/server/socket-handlers/maintenance-socket-handler";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
 import { tagSocketHandler } from "@/server/socket-handlers/tag-socket-handler";
@@ -72,18 +73,20 @@ const updatedTags = (tab: Client) =>
         return Object.entries(args[0]).map(([id, { tags }]) => [Number(id), tags.map(({ name }) => name)]);
     });
 
-/** Runs `action` once, right after the owner of a referenced row was checked. */
-function afterReferenceCheck(action: () => Promise<object>) {
-    const { store } = handlers;
-    let done = false;
-    return spyOn(store, "getCell").mockImplementation(async (sql, params) => {
-        const result: unknown = await SQLiteStore.prototype.getCell.call(store, sql, params);
-        if (!done && sql.includes("AS target")) {
-            done = true;
-            await action();
-        }
-        return result;
-    });
+/** Runs `action` once, right after a request has asked the repository of the monitors this. */
+async function afterMonitorRead(method: "check" | "findType", action: () => Promise<object>) {
+    const monitorRepository = await handlers.repositories.runPromise(MonitorRepository);
+    const interrupted = Effect.promise(action);
+    if (method === "check") {
+        const { check } = monitorRepository;
+        return spyOn(monitorRepository, method).mockImplementationOnce((...args) =>
+            Effect.tap(check(...args), () => interrupted)
+        );
+    }
+    const { findType } = monitorRepository;
+    return spyOn(monitorRepository, method).mockImplementationOnce((...args) =>
+        Effect.tap(findType(...args), () => interrupted)
+    );
 }
 
 /** Runs `action` once, right after a request wrote its change with the given method. */
@@ -99,16 +102,6 @@ function afterWrite(method: "exec" | "transact", action: () => Promise<object>) 
         const result = await store.transact(body, signal);
         await action();
         return result;
-    });
-}
-
-/** Runs `action` once, right after the monitor of a request was read. */
-function afterMonitorRead(action: () => Promise<object>) {
-    const { store } = handlers;
-    return spyOn(store, "findOne").mockImplementationOnce(async (...args) => {
-        const row = await store.findOne(...args);
-        await action();
-        return row;
     });
 }
 
@@ -185,9 +178,11 @@ afterEach(() => handlers.dispose());
 
 describe.each(interruptions)("after %s", (_name, interrupt) => {
     test("a new monitor belongs to the account that added it", async () => {
-        const read = afterReferenceCheck(() => interrupt(client));
+        const read = await afterMonitorRead("check", () => interrupt(client));
         const reply = await client.request("add", structuredClone(payload));
+        expect(read).toHaveBeenCalled();
         read.mockRestore();
+        expect(client.socket.userID).not.toBe(admin.id);
         expect(reply).toMatchObject({ ok: true });
         expect(await monitors()).toContainEqual({ id: 3, name: "changed", user_id: admin.id });
         expect(started).toEqual([[admin.id, 3]]);
@@ -208,9 +203,11 @@ describe.each(interruptions)("after %s", (_name, interrupt) => {
     });
 
     test("a deletion finishes for the account that sent it", async () => {
-        const read = afterMonitorRead(() => interrupt(client));
+        const read = await afterMonitorRead("findType", () => interrupt(client));
         const reply = await client.request("deleteMonitor", adminMonitor, false);
+        expect(read).toHaveBeenCalled();
         read.mockRestore();
+        expect(client.socket.userID).not.toBe(admin.id);
         expect(reply).toMatchObject({ ok: true });
         expect(await monitors()).toEqual([{ id: otherMonitor, name: other.username, user_id: other.id }]);
         expect(updates(adminTab, "deleteMonitorFromList")).toHaveLength(1);

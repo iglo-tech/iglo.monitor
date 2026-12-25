@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { checksOf } from "@/../test/monitor-checks";
+import { loadMonitor } from "@/../test/monitors";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
 import { Notification } from "@/server/notification";
@@ -50,7 +51,7 @@ test("no result that is pending or a maintenance sends anything", async () => {
             await store.exec("UPDATE monitor SET manual_status = ?", [after]);
             await store.exec("UPDATE monitor_notification SET last_notification_attempt_at = NULL");
             send.mockClear();
-            await checksOf(await store.load("monitor", 1), { server, heartbeats })();
+            await checksOf(await loadMonitor(store, 1), { server, heartbeats })();
             expect(await store.getCell("SELECT status FROM heartbeat ORDER BY id DESC LIMIT 1")).toBe(after);
             if (send.mock.calls.length > 0) {
                 alerted.push(`${from} to ${to}`);

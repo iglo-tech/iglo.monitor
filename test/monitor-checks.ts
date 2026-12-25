@@ -3,10 +3,12 @@ import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { alertsLayer, makeAlerts } from "@/../test/alerts";
 import type { TestHeartbeats } from "@/../test/heartbeats";
+import { loadMonitor } from "@/../test/monitors";
+import type { TestMonitor } from "@/../test/monitors";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { makeMonitorChecks } from "@/server/monitor-check";
-import type { CheckedMonitor, CheckRun } from "@/server/monitor-check";
+import type { CheckRun } from "@/server/monitor-check";
 import { pushModels } from "@/server/push-models";
 import { Realtime } from "@/server/realtime";
 import { handleApiRequest } from "@/server/routers/api-router";
@@ -17,7 +19,6 @@ import { MonitorRunError, MonitorRunner } from "@/server/services/monitor-runner
 import type { LoadedMonitor, MonitorModel, StartOptions } from "@/server/services/monitor-runner";
 import { MonitorStats } from "@/server/services/monitor-stats";
 import { Pushes } from "@/server/services/pushes";
-import type { SQLiteModel } from "@/server/sqlite-model";
 import type { SQLiteStore } from "@/server/sqlite-store";
 
 interface Parts {
@@ -33,9 +34,6 @@ interface Parts {
 
 type Models = Parameters<typeof pushModels>;
 type CheckParts = ReturnType<Parameters<typeof makeMonitorChecks>[0]>;
-
-const isMonitor = (model: unknown): model is CheckedMonitor & MonitorModel =>
-    typeof model === "object" && model !== null && "normalizeRuntimeConfig" in model;
 
 const isServer = (server: unknown): server is CheckParts["server"] & ReturnType<Models[1]> =>
     typeof server === "object" && server !== null && "getMonitorType" in server;
@@ -75,18 +73,10 @@ function servicesOf({ heartbeats, io = nobody, alerts = makeAlerts(heartbeats.st
     );
 }
 
-function requireMonitor(model: unknown) {
-    if (!isMonitor(model)) {
-        throw new TypeError("This monitor was not loaded from the store");
-    }
-    return model;
-}
-
 const checksWith = (parts: Parts) => makeMonitorChecks(() => legacyOf(parts));
 
 /** The checks of a monitor without the loop around them. Each one returns the milliseconds until the next. */
-export function checksOf(model: SQLiteModel | null, parts: Parts) {
-    const monitor = requireMonitor(model);
+export function checksOf(monitor: TestMonitor, parts: Parts) {
     monitor.normalizeRuntimeConfig();
     const { signal } = new AbortController();
     let isAsleep = false;
@@ -156,7 +146,7 @@ export function makeRunner(parts: Parts) {
     const { store } = legacyOf(parts);
     const runtime = ManagedRuntime.make(
         MonitorRunner.layerFromModels({
-            load: async (id) => requireMonitor(await store.load("monitor", id)),
+            load: (id) => loadMonitor(store, id),
             makeChecks: checksWith(parts),
         }).pipe(Layer.provide(errorLog()), Layer.provide(servicesOf(parts)))
     );

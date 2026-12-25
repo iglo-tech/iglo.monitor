@@ -3,8 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { checksOf } from "@/../test/monitor-checks";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
+import { loadMonitor } from "@/../test/monitors";
 import { DOWN, UP } from "@/constants";
-import Monitor from "@/server/model/monitor";
 import { usesDockerTls } from "@/util/docker-url";
 
 const fixtures = path.join(import.meta.dirname, "../integration-test/contracts/fixtures");
@@ -40,7 +40,7 @@ async function check(address: string, ignoreTls: boolean) {
          VALUES (1, 'container', 1, 'docker', 1, 'web', 5, ?)`,
         [Number(ignoreTls)]
     );
-    const monitor = Object.assign(new Monitor(), await store.load("monitor", 1));
+    const monitor = await loadMonitor(store, 1);
     await checksOf(monitor, { io: server.io, server, heartbeats })();
     return store.getRow("SELECT status, msg FROM heartbeat");
 }
