@@ -31,8 +31,10 @@ import { SessionRepository } from "@/server/repositories/sessions";
 import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { BackgroundJobs, scheduleBackgroundJobs } from "@/server/jobs";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
-import { checkMonitor } from "@/server/monitor-check";
-import { areGroupsActive } from "@/server/monitor-tree";
+import { makeCertificateObserver } from "@/server/certificate-observer";
+import { findDomainExpiry, makeStatsPublisher } from "@/server/stats-publisher";
+import { Notification } from "@/server/notification";
+import { pushModels } from "@/server/push-models";
 import { databaseSocketHandler } from "@/server/socket-handlers/database-socket-handler";
 import { remoteBrowserSocketHandler } from "@/server/socket-handlers/remote-browser-socket-handler";
 import { createCloudflaredRuntime } from "@/server/socket-handlers/cloudflared-socket-handler";
@@ -86,11 +88,19 @@ const appRuntime = makeAppRuntime(args, {
     store,
     monitors: {
         load: (monitorID) => store.findOne("monitor", " id = ? ", [monitorID]),
-        areGroupsActive: (monitorID) => areGroupsActive(store, monitorID),
-        check: (monitor, run, signal) =>
-            checkMonitor(monitor, run, signal, { io, server, heartbeatData, runHeartbeatWrite }),
+        context: () => ({ server, store }),
+    },
+    pushes: pushModels(store, () => server),
+    alerts: { deliver: (...message) => Notification.send(server.notificationProviderRegistry, ...message) },
+    certificates: {
+        deliver: (...message) => Notification.send(server.notificationProviderRegistry, ...message),
+        rootFingerprints: async () => (await import("@/server/tls-cert")).rootCertificatesFingerprints(),
+    },
+    stats: {
+        domainExpiry: (target) => findDomainExpiry(target, settings, appRuntime),
     },
 });
+const stats = makeStatsPublisher(appRuntime);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const heartbeatData = new HeartbeatDataPlane(store, appRuntime);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
@@ -125,7 +135,16 @@ log.info("server", "Loading modules");
 log.debug("server", "Importing 2FA Modules");
 
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const server = new IgloMonitorServer(store, settings, config, dataPaths, recordError, appRuntime, io);
+const server = new IgloMonitorServer(
+    store,
+    settings,
+    config,
+    dataPaths,
+    recordError,
+    appRuntime,
+    io,
+    makeCertificateObserver(appRuntime)
+);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const databaseMaintenance = new DatabaseMaintenanceCoordinator(appRuntime);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
@@ -137,7 +156,6 @@ const backgroundJobs = new BackgroundJobs(
     (timezone) => scheduleBackgroundJobs(store, databaseMaintenance, timezone, appRuntime)
 );
 server.backgroundJobs = backgroundJobs;
-const runHeartbeatWrite = (signal, operation) => databaseMaintenance.runUnlessAborted(signal, operation);
 const cloudflared = createCloudflaredRuntime(io, settings);
 
 log.debug("server", "Importing Monitor");
@@ -182,7 +200,8 @@ async function startServer() {
             io,
             settings,
             versionChecker,
-            heartbeatData
+            heartbeatData,
+            stats
         );
 
         // ***************************
