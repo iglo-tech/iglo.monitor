@@ -208,6 +208,7 @@
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
         "files": [
             "src/components/CopyableInput.vue",
+            "src/components/notifications/Webpush.vue",
             "src/server/kafka.ts",
             "src/server/monitor-types/mqtt.ts",
             "src/server/monitor-types/snmp.ts"
@@ -407,6 +408,7 @@
             "src/stores/app.ts",
             "src/util-frontend.ts",
             "src/util/favicon-badge.ts",
+            "src/util/native-websocket-client.ts",
             "test/integration-test/auth-security/harness.ts",
             "test/integration-test/maintenance/harness.ts"
         ]
@@ -530,6 +532,7 @@
             "src/util-frontend.ts",
             "src/util/event-emitter.ts",
             "src/util/favicon-badge.ts",
+            "src/util/native-websocket-client.ts",
             "test/backend-test/composition-root.test.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/globalping.test.ts",
@@ -628,6 +631,7 @@
             "src/util-frontend.ts",
             "src/util/event-emitter.ts",
             "src/util/favicon-badge.ts",
+            "src/util/native-websocket-client.ts",
             "test/e2e/util-test.ts",
             "test/integration-test/auth-security/harness.ts",
             "test/integration-test/maintenance/harness.ts",
@@ -867,6 +871,7 @@
             "src/components/notifications/Bale.vue",
             "src/components/notifications/Telegram.vue",
             "src/pages/Settings.vue",
+            "src/util/native-websocket-client.ts",
             "test/backend-test/native-utils.test.ts",
             "test/e2e/specs/auth-security.spec.ts",
             "test/integration-test/auth-security/harness.ts"

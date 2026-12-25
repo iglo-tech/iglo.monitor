@@ -132,7 +132,6 @@ src/pages/ManageMaintenance.vue	18
 src/pages/Settings.vue	20
 src/pages/Setup.vue	8
 src/router.ts	0	nocheck
-src/server/bun-http-server.ts	0	nocheck
 src/server/check-version.ts	0	nocheck
 src/server/docker.ts	0	nocheck
 src/server/encoding.ts	0	nocheck
@@ -174,7 +173,6 @@ src/server/oauth-client-credentials.ts	11
 src/server/ping.ts	0	nocheck
 src/server/process-helper.ts	0	nocheck
 src/server/runtime.ts	0	nocheck
-src/server/server-urls.ts	0	nocheck
 src/server/server.ts	0	nocheck
 src/server/shared-helpers.ts	0	nocheck
 src/server/socket-auth.ts	1

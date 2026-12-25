@@ -194,6 +194,13 @@ async function measureHttp(pid: number, origin: string): Promise<Metrics> {
     return { ...metrics, ...memoryKiB(pid, "loaded") };
 }
 
+function measure(pid: number, port: number, arrivals: Map<string, Array<number>>) {
+    if (mode === "http") {
+        return measureHttp(pid, `http://127.0.0.1:${port}`);
+    }
+    return mode === "startup" ? measureStartup(pid) : measureScheduler(pid, arrivals);
+}
+
 async function run(binary: string): Promise<Metrics> {
     const arrivals = new Map<string, Array<number>>();
     const target = Bun.serve({
@@ -220,12 +227,7 @@ async function run(binary: string): Promise<Metrics> {
     try {
         await waitUntilReady(`http://127.0.0.1:${port}/`, child);
         const readyMs = performance.now() - start;
-        const measure = {
-            startup: () => measureStartup(child.pid),
-            scheduler: () => measureScheduler(child.pid, arrivals),
-            http: () => measureHttp(child.pid, `http://127.0.0.1:${port}`),
-        }[mode];
-        const metrics = await measure();
+        const metrics = await measure(child.pid, port, arrivals);
         return { bytes: statSync(binary).size, readyMs, ...metrics };
     } finally {
         child.kill("SIGKILL");
