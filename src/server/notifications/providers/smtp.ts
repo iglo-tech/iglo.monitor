@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import nodemailer from "nodemailer";
 import type { SendMailOptions, SMTPTransportOptions } from "nodemailer";
-import { tryDelivery } from "@/server/notifications/delivery-failed";
+import { failDelivery, failWith } from "@/server/notifications/delivery-failed";
 import { renderTemplate } from "@/server/notifications/message";
 import { anySetting, defineProvider, parseHeaders, templateSetting } from "@/server/notifications/provider";
 import { logModule } from "@/server/services/logging";
@@ -31,6 +31,9 @@ const Settings = Schema.Struct({
     htmlBody: anySetting,
 });
 
+/** The mail server wants a login, and the library has no user name or no password for it. It then sends nothing. */
+const isLoginIncomplete = Schema.is(Schema.Struct({ code: Schema.Literal("EAUTH"), command: Schema.Literal("API") }));
+
 export default defineProvider(
     "smtp",
     Settings,
@@ -52,7 +55,7 @@ export default defineProvider(
         const plainBody = heartbeat ? `${text}\nTime (${heartbeat.timezone}): ${heartbeat.localDateTime}` : text;
         const body = customBody ? yield* renderTemplate(customBody, message) : plainBody;
 
-        yield* tryDelivery((signal) =>
+        yield* Effect.tryPromise((signal) =>
             nodemailer
                 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The library has a default for some values of a wrong type, and makes text or a number of others.
                 .createTransport({
@@ -89,6 +92,12 @@ export default defineProvider(
                     signal,
                     [customBody && settings.htmlBody ? "html" : "text"]: body,
                 })
+        ).pipe(
+            Effect.catch(({ cause }) =>
+                isLoginIncomplete(cause)
+                    ? failWith("The login to the mail server needs both a user name and a password")
+                    : failDelivery(cause)
+            )
         );
         return "Sent Successfully.";
     })

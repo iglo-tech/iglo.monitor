@@ -47,7 +47,7 @@ exports[`the requests for a certificate and a domain that expire AliyunSMS: cert
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST http://dysmsapi.aliyuncs.com/",
+    "request": "POST https://dysmsapi.aliyuncs.com/",
   },
 ]
 `;
@@ -61,7 +61,7 @@ exports[`the requests for a certificate and a domain that expire AliyunSMS: doma
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST http://dysmsapi.aliyuncs.com/",
+    "request": "POST https://dysmsapi.aliyuncs.com/",
   },
 ]
 `;
@@ -75,7 +75,7 @@ exports[`the requests for a certificate and a domain that expire AliyunSMS/minim
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST http://dysmsapi.aliyuncs.com/",
+    "request": "POST https://dysmsapi.aliyuncs.com/",
   },
 ]
 `;
@@ -89,7 +89,7 @@ exports[`the requests for a certificate and a domain that expire AliyunSMS/minim
       "content-type": "application/x-www-form-urlencoded",
       "user-agent": "iglo.monitor/<version>",
     },
-    "request": "POST http://dysmsapi.aliyuncs.com/",
+    "request": "POST https://dysmsapi.aliyuncs.com/",
   },
 ]
 `;
