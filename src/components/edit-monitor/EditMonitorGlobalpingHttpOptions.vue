@@ -25,8 +25,8 @@
         <h4 class="mt-5 mb-2">{{ $t("Authentication") }}</h4>
         <!-- Method -->
         <div class="my-3">
-            <label for="method" class="form-label">{{ $t("Method") }}</label>
-            <select id="method" v-model="monitor.authMethod" class="form-select">
+            <label for="auth-method" class="form-label">{{ $t("Method") }}</label>
+            <select id="auth-method" v-model="monitor.authMethod" class="form-select">
                 <option :value="null">
                     {{ $t("None") }}
                 </option>
