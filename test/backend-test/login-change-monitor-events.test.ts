@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import os from "node:os";
 import * as Effect from "effect/Effect";
 import { MaintenanceRepository } from "@/server/repositories/maintenances";
@@ -358,6 +358,70 @@ test("a changed or deleted tag reaches the lists of all accounts whose monitors 
     for (const [tab, monitor] of tabs) {
         expect(updatedTags(tab).slice(1)).toEqual([[[monitor, []]]]);
     }
+});
+
+describe("a stored change of a tag succeeds although a list cannot be sent", () => {
+    const secret = "text of the error";
+    let logged: Array<string>;
+
+    beforeEach(async () => {
+        const { store, server } = handlers;
+        await store.exec("INSERT INTO tag (id, name, color) VALUES (1, 'old', '#000000'), (2, 'other', '#000000')");
+        await store.exec("INSERT INTO monitor_tag (tag_id, monitor_id, value) VALUES (1, ?, 'one'), (1, ?, 'one')", [
+            adminMonitor,
+            otherMonitor,
+        ]);
+        spyOn(server, "getMonitorJSONList").mockImplementationOnce(async () => {
+            throw new Error(secret);
+        });
+        logged = [];
+        for (const method of ["log", "info", "warn", "error"] as const) {
+            spyOn(console, method).mockImplementation((...parts: Array<unknown>) => {
+                logged.push(Bun.inspect(parts));
+            });
+        }
+    });
+
+    afterEach(() => {
+        mock.restore();
+    });
+
+    function expectOneFailureLogged() {
+        const failures = logged.filter((line) => line.includes("Could not send monitors after a change of their tags"));
+        expect(failures).toHaveLength(1);
+        expect(logged.join("\n")).not.toContain(secret);
+    }
+
+    test.each([
+        { event: "editTag", arg: { id: 1, name: "new", color: "#ffffff" }, tags: ["new"] },
+        { event: "deleteTag", arg: 1, tags: [] },
+    ])("$event, and the other account still gets its list", async ({ event, arg, tags }) => {
+        expect(await client.request(event, arg)).toMatchObject({ ok: true });
+        expect(updatedTags(adminTab)).toEqual([]);
+        expect(updatedTags(otherTab)).toEqual([[[otherMonitor, Array.from(tags)]]]);
+        expectOneFailureLogged();
+    });
+
+    const uses = [
+        ["addMonitorTag", [2, adminMonitor, "two"], ["1 one", "2 two"]],
+        ["editMonitorTag", [1, adminMonitor, "two"], ["1 two"]],
+        ["deleteMonitorTag", [1, adminMonitor, "one"], []],
+    ] as const;
+    test.each(uses)("%s", async (event, args, stored) => {
+        expect(await client.request(event, ...args)).toMatchObject({ ok: true });
+        const rows = await handlers.store.getAll(
+            "SELECT tag_id || ' ' || value AS tag FROM monitor_tag WHERE monitor_id = ? ORDER BY id",
+            [adminMonitor]
+        );
+        expect(rows).toEqual(stored.map((tag) => ({ tag })));
+        expectOneFailureLogged();
+    });
+
+    test("a refused change keeps its own message", async () => {
+        const reply = await client.request("deleteMonitorTag", 2, adminMonitor, "two");
+        expect(reply).toEqual({ ok: false, msg: "The monitor does not have this tag." });
+        expectOneFailureLogged();
+    });
 });
 
 test("deleteTag refuses a tag that does not exist", async () => {
