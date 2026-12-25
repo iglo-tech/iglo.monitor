@@ -1,12 +1,18 @@
-import { expect, onTestFinished, test } from "bun:test";
+import { describe, expect, onTestFinished, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 const projectRoot = path.resolve(import.meta.dirname, "../..");
 
-/** Runs the gate with a script in place of Bun. The gate gets its output read by `reader`. */
-function runGate(bunStub: string, reader = "cat", shards = "1", files: Record<string, string> = {}) {
+/** Runs the gate with a script in place of Bun, for `paths` only if there are any. Its output is read by `reader`. */
+function runGate(
+    bunStub: string,
+    reader = "cat",
+    shards = "1",
+    files: Record<string, string> = {},
+    paths: Array<string> = []
+) {
     const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "verify-summary-")));
     onTestFinished(() => fs.rmSync(repo, { recursive: true, force: true }));
     // Playwright refuses to run where bun test --parallel has set the worker ID of Jest.
@@ -30,7 +36,9 @@ function runGate(bunStub: string, reader = "cat", shards = "1", files: Record<st
     fs.symlinkSync(path.join(projectRoot, "node_modules"), path.join(repo, "node_modules"));
     fs.writeFileSync(env.BUN_BIN, `#!/bin/sh\n${bunStub}`, { mode: 0o755 });
     expect(Bun.spawnSync(["git", "init", "-q"], { cwd: repo, env }).exitCode).toBe(0);
-    const command = `{ sh scripts/verify; echo "$?" > exit-code; } | { ${reader}; }`;
+    fs.writeFileSync(path.join(repo, "paths"), paths.join("\n"));
+    const mode = paths.length > 0 ? "--paths paths" : "";
+    const command = `{ sh scripts/verify ${mode}; echo "$?" > exit-code; } | { ${reader}; }`;
     const { stdout, stderr } = Bun.spawnSync(["sh", "-c", command], { cwd: repo, env });
     const exitCode = Number(fs.readFileSync(path.join(repo, "exit-code"), "utf8"));
     return { repo, exitCode, stdout: stdout.toString(), stderr: stderr.toString() };
@@ -362,3 +370,111 @@ fi
     },
     30_000
 );
+
+/** The first two parts of a path, or the ending of a document. */
+const area = (file: string) => {
+    if (file.endsWith(".md")) {
+        return "*.md";
+    }
+    const [first = "", second] = file.split("/");
+    const isSplit = ["scripts", "src", "test"].includes(first);
+    return second === undefined ? first : `${first}/${isSplit ? second : ""}`;
+};
+
+describe("the paths of a push choose the tests:", () => {
+    const git = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: projectRoot });
+    const tracked = git.stdout.toString().split("\0").filter(Boolean);
+    const lists = Bun.spawnSync([
+        "sh",
+        "-c",
+        `eval "$(grep '^no_.*_tests=' "$1")"; printf '%s\\n' "$no_e2e_tests" "$no_binary_tests"`,
+        "sh",
+        path.join(projectRoot, "scripts/verify"),
+    ]);
+    const [noBrowser = "", noBinary = ""] = lists.stdout.toString().trim().split("\n");
+    const skipsBrowser = (file: string) => new RegExp(noBrowser).test(file);
+    const skipsBinary = (file: string) => new RegExp(noBinary).test(file);
+
+    test("only these start neither the browser tests nor those of the binary", () => {
+        expect(noBrowser).toStartWith("^(docs/|");
+        expect(noBinary).toStartWith("^(docs/|");
+        const areas = new Set(tracked.filter((file) => skipsBrowser(file) && skipsBinary(file)).map(area));
+        expect([...areas].sort()).toEqual([
+            "*.md",
+            ".editorconfig",
+            ".github/",
+            ".gitignore",
+            ".oxfmtrc.json",
+            ".stylelintrc",
+            "LICENSE",
+            "docs/",
+            "ecosystem.config.ts",
+            "oxlint.config.ts",
+            "renovate.json",
+            "scripts/admin",
+            "scripts/benchmark",
+            "scripts/dev",
+            "scripts/install-git-hooks.sh",
+            "scripts/lint",
+            "scripts/notifications",
+            "scripts/typecheck",
+            "skills/",
+            "src/types",
+            "test/backend-test",
+            "test/manual-test-grpc",
+            "test/manual-test-radius",
+            "test/manual-test-radius-tls",
+            "test/test-radius.dockerfile",
+        ]);
+    });
+
+    /** What a file imports at run time from `src/`. */
+    function importedSources(file: string) {
+        const text = fs.readFileSync(path.join(projectRoot, file), "utf8");
+        const code = file.endsWith(".vue") ? (/<script[^>]*>(.*)<\/script>/s.exec(text)?.[1] ?? "") : text;
+        return new Bun.Transpiler({ loader: "ts" })
+            .scanImports(code)
+            .filter((entry) => entry.path.startsWith("@/"))
+            .map((entry) => Bun.resolveSync(entry.path, projectRoot))
+            .map((resolved) => path.relative(projectRoot, resolved));
+    }
+
+    test.each([
+        ["browser tests", skipsBrowser],
+        ["tests of the binary", skipsBinary],
+    ])("what a file that starts the %s imports starts them too", (_name, skips) => {
+        const sources = tracked.filter((file) => /^src\/.*(?<!\.d)\.(ts|vue)$/.test(file) && !skips(file));
+        expect(sources.length).toBeGreaterThan(100);
+        const missed = sources.flatMap((file) =>
+            importedSources(file)
+                .filter(skips)
+                .map((imported) => `${file} imports ${imported}`)
+        );
+        expect(missed).toEqual([]);
+    });
+
+    test.each([
+        ["src/server/notifications/providers/webhook.ts", false, true],
+        ["src/server/monitor-types/tcp.ts", false, true],
+        ["src/modules/dayjs/plugin/timezone/index.ts", true, true],
+        ["tsconfig.json", true, true],
+        ["bunfig.toml", true, true],
+        ["config/vite.config.ts", true, true],
+        ["public/icon.svg", true, true],
+        ["src/index.html", true, true],
+        ["src/pages/Settings.vue", true, false],
+        ["renovate.json", false, false],
+    ])(
+        "%s (browser: %p, binary: %p)",
+        (file, startsBrowser, startsBinary) => {
+            expect(tracked).toContain(file);
+            const { exitCode, stdout } = runGate("", "cat", "1", {}, [file]);
+            expect(exitCode).toBe(0);
+            expect({
+                browser: stdout.includes("---- e2e: ok in "),
+                binary: stdout.includes("---- binary: ok in "),
+            }).toEqual({ browser: startsBrowser, binary: startsBinary });
+        },
+        30_000
+    );
+});

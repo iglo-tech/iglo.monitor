@@ -30,6 +30,8 @@ export const useAppStore = defineStore("app", {
         remember: localStorage.remember !== "0",
         allowLoginDialog: false,
         loggedIn: false,
+        /** Counts the logins that the server has accepted at the start of a connection. */
+        connectionLogins: 0,
         monitorList: {},
         /** A monitor that is missing from `monitorList` is unknown until then. */
         monitorListReceived: false,
@@ -277,6 +279,8 @@ export const useAppStore = defineStore("app", {
                 } else {
                     this.loggedIn = true;
                     this.username = this.getJWTPayload()?.username;
+                    this.socket.token = token;
+                    this.connectionLogins++;
                 }
             });
         },
