@@ -20,8 +20,13 @@
 
     <div class="mb-3">
         <div class="form-check form-switch">
-            <input v-model="$parent.notification.teamsEnableTags" class="form-check-input" type="checkbox" />
-            <label class="form-check-label">{{ $t("teamsEnableTags") }}</label>
+            <input
+                id="teams-enable-tags"
+                v-model="$parent.notification.teamsEnableTags"
+                class="form-check-input"
+                type="checkbox"
+            />
+            <label for="teams-enable-tags" class="form-check-label">{{ $t("teamsEnableTags") }}</label>
         </div>
 
         <div class="form-text">

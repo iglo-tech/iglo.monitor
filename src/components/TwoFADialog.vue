@@ -39,11 +39,11 @@
                             <p v-if="showURI && twoFAStatus == false" class="text-break mt-2">{{ uri }}</p>
 
                             <div v-if="!(uri && twoFAStatus == false)" class="mb-3">
-                                <label for="current-password" class="form-label">
+                                <label for="twofa-current-password" class="form-label">
                                     {{ $t("Current Password") }}
                                 </label>
                                 <input
-                                    id="current-password"
+                                    id="twofa-current-password"
                                     v-model="currentPassword"
                                     type="password"
                                     class="form-control"
@@ -72,9 +72,10 @@
                             </button>
 
                             <div v-if="uri && twoFAStatus == false" class="mt-3">
-                                <label for="basic-url" class="form-label">{{ $t("twoFAVerifyLabel") }}</label>
+                                <label for="twofa-token" class="form-label">{{ $t("twoFAVerifyLabel") }}</label>
                                 <div class="input-group">
                                     <input
+                                        id="twofa-token"
                                         v-model="token"
                                         type="text"
                                         maxlength="6"

@@ -34,7 +34,7 @@
         />
         <label for="mattermost-channel" class="form-label">{{ $t("Channel Name") }}</label>
         <input
-            id="mattermost-channel-name"
+            id="mattermost-channel"
             v-model="$parent.notification.mattermostchannel"
             type="text"
             class="form-control"

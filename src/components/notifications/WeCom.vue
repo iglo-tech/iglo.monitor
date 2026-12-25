@@ -1,11 +1,11 @@
 <template>
     <div class="mb-3">
-        <label for="WeCom Bot Key" class="form-label">
+        <label for="wecom-bot-key" class="form-label">
             {{ $t("WeCom Bot Key") }}
             <span style="color: red"><sup>*</sup></span>
         </label>
         <input
-            id="WeCom Bot Key"
+            id="wecom-bot-key"
             v-model="$parent.notification.weComBotKey"
             type="text"
             class="form-control"

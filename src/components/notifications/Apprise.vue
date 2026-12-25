@@ -11,8 +11,8 @@
             </i18n-t>
         </div>
 
-        <label for="title" class="form-label">{{ $t("Title") }}</label>
-        <input id="title" v-model="$parent.notification.title" type="text" class="form-control" />
+        <label for="apprise-title" class="form-label">{{ $t("Title") }}</label>
+        <input id="apprise-title" v-model="$parent.notification.title" type="text" class="form-control" />
     </div>
     <div class="mb-3">
         <i18n-t tag="p" keypath="Status:">

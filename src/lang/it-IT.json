@@ -1416,7 +1416,6 @@
     "RegexMatch": "Inserisci una regex per verificare la corrispondenza con il valore del record",
     "domain_expiry_unsupported_monitor_type": "Il monitoraggio della scadenza del dominio non è supportato per questo tipo di monitor",
     "screenshot of the website": "Screenshot del sito web",
-    "Basic checkbox toggle button group": "Gruppo di pulsanti a selezione multipla di base",
     "mtls-auth-server-key-label": "Chiave",
     "mtls-auth-server-key-placeholder": "Contenuto della chiave",
     "mtls-auth-server-ca-label": "Autorità del Certificato",

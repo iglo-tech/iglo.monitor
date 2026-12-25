@@ -1246,7 +1246,6 @@
     "message": "消息",
     "json_value": "JSON 值",
     "screenshot of the website": "网站截图",
-    "Basic checkbox toggle button group": "基本复选框切换按钮组",
     "Basic radio toggle button group": "基本单选框切换按钮组",
     "resendLeaveBlankForDefaultSubject": "留空以使用默认标题",
     "mtls-auth-server-cert-label": "证书",
