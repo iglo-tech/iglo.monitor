@@ -47,8 +47,11 @@ describe("the coverage list", () => {
     });
 
     test("has every event that the server sends", () => {
-        // `#emitMonitors` sends the event it is given.
-        const sent = eventNames(sources("src/server/**/*.ts"), /\.(?:emit|#emitMonitors)\(\s*(prefix \+ )?"([^"]+)"/g);
+        // `#emitMonitors` and `sendList` send the event they are given.
+        const sent = eventNames(
+            sources("src/server/**/*.ts"),
+            /(?:\.(?:emit|#emitMonitors)\(|\bsendList\(\s*io,\s*userID,)\s*(prefix \+ )?"([^"]+)"/g
+        );
         // `disconnect` stays inside the server.
         expect(sent.filter((event) => event !== "disconnect")).toEqual([...serverEvents]);
     });

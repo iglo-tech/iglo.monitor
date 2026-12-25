@@ -7,7 +7,7 @@ import { AccountRepository } from "@/server/repositories/accounts";
 import type { Account } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { AuthLimits } from "@/server/services/auth-limits";
-import type { ServerBusy } from "@/server/services/auth-limits";
+import type { ClientLogin, ServerBusy, TooManyAttempts } from "@/server/services/auth-limits";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
 import { RequestRefused } from "@/server/socket-session";
@@ -94,6 +94,33 @@ export const checkPassword = Effect.fn("checkPassword")(function* (
         return yield* new RequestRefused({ message: "Incorrect current password" });
     }
     return user;
+});
+
+/** Like `checkPassword`, but a wrong password counts as an attempt of the client. A correct one ends the penalty. */
+export const confirmPassword = Effect.fn("confirmPassword")(function* (
+    login: ClientLogin,
+    password: unknown
+): Effect.fn.Return<Account, RequestRefused | TooManyAttempts | SqliteError, AccountRepository | AuthLimits> {
+    const limits = yield* AuthLimits;
+    yield* limits.tryClient(login);
+    const account = yield* checkPassword(login.userID, password);
+    yield* limits.forgetClient(login);
+    return account;
+});
+
+/**
+ * Refuses to continue if the client logged out or changed its account since the event began, also in another tab. A
+ * client that only lost its connection goes on.
+ */
+export const checkSameLogin = Effect.fn("checkSameLogin")(function* (
+    socket: { readonly userID?: number | null },
+    { userID, sessionID }: ClientLogin
+): Effect.fn.Return<void, RequestRefused | SqliteError, SessionRepository> {
+    const isEnded =
+        sessionID !== null && !(yield* SessionRepository.use((sessions) => sessions.has(sessionID, userID)));
+    if (isEnded || socket.userID !== userID) {
+        return yield* new RequestRefused({ message: "You are not logged in." });
+    }
 });
 
 /** The client that changes its password. */

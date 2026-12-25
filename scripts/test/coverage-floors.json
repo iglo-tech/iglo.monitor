@@ -1,6 +1,8 @@
 {
     "src/db/schema": { "lines": 97, "functions": 97 },
+    "src/server/maintenance": { "lines": 97, "functions": 96 },
     "src/server/notifications": { "lines": 90, "functions": 90 },
     "src/server/repositories": { "lines": 97, "functions": 97 },
+    "src/server/routers": { "lines": 95, "functions": 95 },
     "src/server/services": { "lines": 85, "functions": 95 }
 }

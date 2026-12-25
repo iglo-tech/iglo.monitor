@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import * as Effect from "effect/Effect";
 import { readMaintenanceInput } from "@/server/maintenance/input";
 
+const read = (sent: unknown) => Effect.runSync(readMaintenanceInput(sent));
 const time = (hours: unknown, minutes: unknown) => ({ hours, minutes });
 const input = {
     title: "Window",
@@ -32,15 +34,15 @@ describe("a schedule is refused", () => {
         ["Invalid days of month", { strategy: "recurring-day-of-month", daysOfMonth: ["lastDay2"] }],
         ["Invalid duration", { strategy: "cron", durationMinutes: 1441 }],
     ])("with %p for %j", (message, values) => {
-        expect(() => readMaintenanceInput({ ...input, ...values })).toThrow(message);
+        expect(() => read({ ...input, ...values })).toThrow(message);
     });
 });
 
 test("the limits themselves are accepted", () => {
     const longest = { ...input, strategy: "recurring-interval", intervalDay: 3650 };
-    expect(readMaintenanceInput(longest)).toMatchObject({ interval_day: 3650, cron: "0 10  * * *", duration: 3600 });
+    expect(read(longest)).toMatchObject({ interval_day: 3650, cron: "0 10  * * *", duration: 3600 });
     const lastDays = { ...input, strategy: "recurring-day-of-month", daysOfMonth: [31, 1, "lastDay1"] };
-    expect(readMaintenanceInput(lastDays)).toMatchObject({ cron: "0 10 1,31,L * *" });
+    expect(read(lastDays)).toMatchObject({ cron: "0 10 1,31,L * *" });
     const night = { ...input, weekdays: [6, 0], timeRange: [time(23, 59), time(0, 0)] };
-    expect(readMaintenanceInput(night)).toMatchObject({ cron: "59 23 * * 0,6", duration: 60 });
+    expect(read(night)).toMatchObject({ cron: "59 23 * * 0,6", duration: 60 });
 });

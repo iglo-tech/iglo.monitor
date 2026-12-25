@@ -1,8 +1,9 @@
+import * as Redacted from "effect/Redacted";
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import net from "node:net";
 import util from "node:util";
 import dayjs from "dayjs";
-import timezone from "dayjs/plugin/timezone";
+import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import type { Fields, Json } from "@/../test/integration-test/contracts/harness";
 import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
@@ -11,6 +12,7 @@ import { HttpClientError, request } from "@/server/http-client";
 import { sendNotification } from "@/server/notification-provider-registry";
 import { testRegistry } from "@/../test/notification-registry";
 import { DeliveryError, describeDeliveryError } from "@/server/notification-error";
+import type { HeartbeatDetails } from "@/server/notifications/message";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -32,7 +34,7 @@ const monitor = {
     pathName: "Shop",
     tags: [],
 };
-const heartbeat = {
+const heartbeat: HeartbeatDetails = {
     monitorID: 1,
     status: 0,
     msg: `${BODY} is broken`,
@@ -218,10 +220,6 @@ describe("a proxy that repeats the login", () => {
         });
     });
 
-    afterEach(() => {
-        delete process.env.notification_proxy;
-    });
-
     afterAll(() => {
         proxy.close();
     });
@@ -234,7 +232,6 @@ describe("a proxy that repeats the login", () => {
 
     async function refusalOf(notification: Fields, scheme = "http://") {
         const address = `${scheme}${USER}:${encodeURIComponent(PASSWORD)}@127.0.0.1:${portOf(proxy)}`;
-        process.env.notification_proxy = address;
         const error = await failureOf(
             notification,
             testRegistry({ primaryBaseURL, notificationProxy: address, timeout: 1000 })
@@ -296,7 +293,6 @@ test.each([
     "operator:12#word@host.invalid:3128",
     "http://operator@:3128",
 ])("a proxy address that is not valid: %s", async (address) => {
-    process.env.notification_proxy = address;
     const providers = testRegistry({ primaryBaseURL, notificationProxy: address, timeout: 1000 });
     for (const type of ["PagerTree", "webhook"]) {
         const settings = { pagertreeIntegrationUrl: "http://service.test/", webhookURL: "http://service.test/" };
@@ -304,14 +300,13 @@ test.each([
         expect(error).not.toContain("operator");
         expect(error).not.toContain("word");
     }
-    delete process.env.notification_proxy;
 });
 
-const replyOf = (text: Json) => describeError(new DeliveryError("Refused", { message: text }));
+const replyOf = (text: Json, proxy?: string) =>
+    describeError(new DeliveryError("Refused", { message: text }), {}, proxy);
 
 describe("a short login for the proxy", () => {
     afterEach(() => {
-        delete process.env.notification_proxy;
         delete process.env.HTTPS_PROXY;
     });
 
@@ -329,11 +324,8 @@ describe("a short login for the proxy", () => {
         ["me:%2B%2B%2B", "denied: %2B%2B%2B"],
         ["me:+%20+", "denied: + +"],
     ])("%s hides the answer %s", (login, text) => {
-        process.env.notification_proxy = `http://${login}@proxy.test:3128`;
-        expect(replyOf(text)).toBe("Refused");
-        process.env.notification_proxy = `${login}@proxy.test:3128`;
-        expect(replyOf(text)).toBe("Refused");
-        delete process.env.notification_proxy;
+        expect(replyOf(text, `http://${login}@proxy.test:3128`)).toBe("Refused");
+        expect(replyOf(text, `${login}@proxy.test:3128`)).toBe("Refused");
         expect(replyOf(text)).toBe(`Refused: ${text}`);
         process.env.HTTPS_PROXY = `http://${login}@proxy.test:3128`;
         expect(replyOf(text)).toBe("Refused");
@@ -362,24 +354,29 @@ describe("a short login for the proxy", () => {
             "The delivery failed (SMTP 535)",
         ],
     ])("is hidden in %s", (_name, thrown, expected) => {
-        process.env.notification_proxy = "http://me:abc@proxy.test:3128";
-        expect(describeError(thrown)).toBe(expected);
-        const nothing = { notification: {}, message: "", monitor: null, heartbeat: null };
+        const proxy = "http://me:abc@proxy.test:3128";
+        expect(describeError(thrown, {}, proxy)).toBe(expected);
+        const nothing = {
+            notification: {},
+            message: "",
+            monitor: null,
+            heartbeat: null,
+            proxy: Redacted.make(proxy),
+        };
         expect(describeDeliveryError(thrown, nothing).stack).not.toContain("abc");
     });
 
     test("does not hide our own text", () => {
-        process.env.notification_proxy = "http://request:e@proxy.test:3128";
         const error = new HttpClientError("Invalid redirect URL", null, "ERR_INVALID_REDIRECT");
-        expect(describeError(error)).toBe("Invalid redirect URL (code=ERR_INVALID_REDIRECT)");
+        expect(describeError(error, {}, "http://request:e@proxy.test:3128")).toBe(
+            "Invalid redirect URL (code=ERR_INVALID_REDIRECT)"
+        );
     });
 
     test("does not hide another answer", () => {
-        process.env.notification_proxy = "http://me:abc@proxy.test:3128";
-        expect(replyOf("no such channel")).toBe("Refused: no such channel");
-        process.env.notification_proxy = "http://proxy.test:3128";
+        expect(replyOf("no such channel", "http://me:abc@proxy.test:3128")).toBe("Refused: no such channel");
         process.env.HTTPS_PROXY = "http://me:abc@proxy.test:3128";
-        expect(replyOf("denied: abc")).toBe("Refused: denied: abc");
+        expect(replyOf("denied: abc", "http://proxy.test:3128")).toBe("Refused: denied: abc");
     });
 });
 
@@ -456,8 +453,14 @@ test("a sender key that cannot be decoded", async () => {
     expect(String(error)).toContain("private key of the sender");
 });
 
-const describeError = (error: unknown, notification: Fields = {}) =>
-    describeDeliveryError(error, { notification, message: "Shop is down", monitor: null, heartbeat: null }).message;
+const describeError = (error: unknown, notification: Fields = {}, proxy?: string) =>
+    describeDeliveryError(error, {
+        notification,
+        message: "Shop is down",
+        monitor: null,
+        heartbeat: null,
+        proxy: proxy === undefined ? undefined : Redacted.make(proxy),
+    }).message;
 const answer = (data: unknown, status = 400) =>
     Object.assign(new DeliveryError("Request failed"), { response: { status, url: "https://api.test/x", data } });
 
@@ -466,7 +469,13 @@ test("the reported error has only a message and a stack", () => {
         config: { url: `https://x.test/${SECRET}` },
         response: { status: 500, url: `https://x.test/${SECRET}`, data: { reason: "quota", nested: [SECRET] } },
     });
-    const delivery = { notification: { apiKey: SECRET }, message: "", monitor: null, heartbeat: null };
+    const delivery = {
+        notification: { apiKey: SECRET },
+        message: "",
+        monitor: null,
+        heartbeat: null,
+        proxy: undefined,
+    };
     const error = describeDeliveryError(original, delivery);
 
     expectNothingPrivate(error);
@@ -479,7 +488,13 @@ test("the stack has only frames", () => {
     original.message = "one";
 
     expect(
-        describeDeliveryError(original, { notification: {}, message: "", monitor: null, heartbeat: null }).stack
+        describeDeliveryError(original, {
+            notification: {},
+            message: "",
+            monitor: null,
+            heartbeat: null,
+            proxy: undefined,
+        }).stack
     ).toMatch(/^Error: one(\n\s+at .*)+$/);
 });
 

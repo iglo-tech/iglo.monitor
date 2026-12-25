@@ -25,7 +25,7 @@ export function remoteBrowserSocketHandler(
         getMonitorType(type: "real-browser"): Promise<BrowserMonitors>;
     }
 ): void {
-    const sendBrowsers = (userID: number) => legacyRequest(() => sendRemoteBrowserList(runtime, io, { userID }));
+    const sendBrowsers = (userID: number) => sendRemoteBrowserList(io, userID);
 
     /** Ends the open connections to a browser that was changed or deleted. */
     const reset = (browserID: typeof SentID.Type, userID: number) =>

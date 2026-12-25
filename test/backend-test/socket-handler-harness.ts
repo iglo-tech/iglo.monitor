@@ -1,4 +1,3 @@
-import { noStats } from "@/../test/stats";
 import { spyOn } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -9,7 +8,7 @@ import { makeRealtime } from "@/../test/realtime";
 import type { Connection } from "@/server/bun-websocket-server";
 import { createVersionChecker } from "@/server/check-version";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
-import { makeHeartbeatData } from "@/../test/heartbeats";
+import { makeHeartbeats } from "@/../test/heartbeats";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { createSession } from "@/server/auth";
 import passwordHash from "@/server/password-hash";
@@ -19,6 +18,7 @@ import { dataPathsIn } from "@/server/services/data-directory";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { authSocketHandler } from "@/server/socket-handlers/auth-socket-handler";
+import { notificationSocketHandler } from "@/server/socket-handlers/notification-socket-handler";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
 import { twoFactorSocketHandler } from "@/server/socket-handlers/two-factor-socket-handler";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
@@ -86,7 +86,7 @@ export async function createSocketHandlers() {
     }
 
     const settings = makeSettings(store);
-    const repositories = makeRepositories(store);
+    const repositories = makeRepositories(store, () => server);
     const jwtSecret = "test-secret";
     const dataPaths = dataPathsIn(directory);
     const connections = await makeRealtime(store);
@@ -102,14 +102,19 @@ export async function createSocketHandlers() {
     );
     Object.assign(server, { jwtSecret });
     const versionChecker = createVersionChecker(settings);
-    const heartbeatData = makeHeartbeatData(store);
+    const heartbeats = makeHeartbeats(store);
 
+    const automaticLogins = new WeakMap<object, ReturnType<typeof authSocketHandler>["logInAutomatically"]>();
     realtime.initialize = (socket) => {
-        authSocketHandler(
+        const { logInAutomatically } = authSocketHandler(
             socket,
             repositories,
             {
                 jwtSecret,
+                config: defaultAppConfig,
+                getTimezone: () => server.getTimezone(),
+                getTimezoneOffset: () => server.getTimezoneOffset(),
+                isTimezoneFromEnvironment: () => server.isTimezoneFromEnvironment(),
                 monitorTypeList: {},
                 getClientIP: (client) => server.getClientIP(client),
                 sendMonitorList: (client) => server.sendMonitorList(client),
@@ -117,11 +122,12 @@ export async function createSocketHandlers() {
             },
             realtime,
             settings,
-            versionChecker,
-            noStats
+            versionChecker
         );
+        automaticLogins.set(socket, logInAutomatically);
         twoFactorSocketHandler(socket, repositories, server);
-        settingsSocketHandler(socket, repositories, server, realtime, settings, versionChecker, testRegistry());
+        settingsSocketHandler(socket, repositories, server, settings, versionChecker);
+        notificationSocketHandler(socket, repositories, realtime, server, testRegistry());
     };
 
     async function connect() {
@@ -161,7 +167,10 @@ export async function createSocketHandlers() {
             return request("loginByToken", token);
         }
 
-        return { socket, received, request, loginAs, close: () => ws.close() };
+        /** Logs in as the server does while authentication is turned off. */
+        const logInAutomatically = (user: { id: number }) => automaticLogins.get(socket)?.(user);
+
+        return { socket, received, request, loginAs, logInAutomatically, close: () => ws.close() };
     }
 
     return {
@@ -170,7 +179,7 @@ export async function createSocketHandlers() {
         repositories,
         server,
         realtime,
-        heartbeatData,
+        heartbeats,
         dataPaths,
         connect,
         async dispose() {

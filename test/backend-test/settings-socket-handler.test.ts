@@ -5,6 +5,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { makeRealtime } from "@/../test/realtime";
 import type { BunRealtimeSocket, ConnectionData } from "@/server/bun-websocket-server";
@@ -15,7 +16,6 @@ import { makeSettings } from "@/../test/settings";
 import { settingsSocketHandler } from "@/server/socket-handlers/settings-socket-handler";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { testRegistry } from "@/../test/notification-registry";
 
 const cleanups: Array<() => void | Promise<void>> = [];
 
@@ -54,25 +54,19 @@ async function save(
     cleanups.push(() => settings.dispose());
     const repositories = makeRepositories(store);
     cleanups.push(() => repositories.dispose());
+    // The services read the database when they start. The tests count only what the handler reads.
+    await repositories.runPromise(Effect.void);
     await store.exec("INSERT INTO setting (key, value, type) VALUES ('disableAuth', ?, 'general')", [String(before)]);
 
     const connections = await makeRealtime(store);
     cleanups.push(() => connections.dispose());
     const realtime = connections.adapter;
     const paths = dataPathsIn(directory);
-    const server = new IgloMonitorServer(store, settings, defaultAppConfig, paths, () => {}, undefined, realtime);
+    const server = new IgloMonitorServer(store, settings, defaultAppConfig, paths, () => {}, repositories, realtime);
     const sockets: Array<BunRealtimeSocket> = [];
     realtime.initialize = (socket) => {
         sockets.push(socket);
-        settingsSocketHandler(
-            socket,
-            repositories,
-            server,
-            realtime,
-            settings,
-            createVersionChecker(settings),
-            testRegistry()
-        );
+        settingsSocketHandler(socket, repositories, server, settings, createVersionChecker(settings));
         socket.emit("ready");
     };
     const http = Bun.serve<ConnectionData>({
@@ -129,20 +123,20 @@ function changeBeforeSave(store: SQLiteStore, disableAuth: boolean) {
 const accepted = { type: "reply", args: [{ ok: true }] };
 const nobody = { self: 0, sameAccount: 0, otherAccount: 0, loggedOut: 0 };
 
-test("turning authentication on disconnects the account's other clients, even if the socket logs out meanwhile", async () => {
-    const reads: Array<string> = [];
+test("turning authentication on disconnects the account's other clients, even if the socket logs out while it is stored", async () => {
+    let logouts = 0;
     const outcome = await turnAuthenticationOn(({ store, self }) => {
-        // Do the work of a logout while the handler waits for the stored setting, so that the order is always the same.
-        const read = spyOn(store, "getAll").mockImplementationOnce((sql, params) => {
-            reads.push(sql);
+        // Do the work of a logout while the change is stored, so that the order is always the same.
+        const change = spyOn(store, "transact").mockImplementationOnce((body, signal) => {
+            logouts++;
             self.userID = null;
-            read.mockRestore();
-            return store.getAll(sql, params);
+            change.mockRestore();
+            return store.transact(body, signal);
         });
-        cleanups.push(() => read.mockRestore());
+        cleanups.push(() => change.mockRestore());
     });
 
-    expect(reads).toEqual([expect.stringContaining("FROM setting")]);
+    expect(logouts).toBe(1);
     expect(outcome).toMatchObject({ reply: accepted, disconnected: { ...nobody, sameAccount: 1 }, stored: "false" });
 });
 

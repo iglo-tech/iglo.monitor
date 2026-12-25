@@ -71,6 +71,22 @@ Errors from HTTP requests omit credentials, query strings, and fragments from UR
 
 `NO_PROXY` in the environment of the server also applies to a proxy that is set on a monitor: the HTTP requests of the monitor to a host that is listed there go directly. The connection that reads the certificate still goes through the proxy. Leave the host out of `NO_PROXY` to send everything through the proxy of the monitor.
 
+## Push URLs
+
+A push monitor waits for requests to `/api/push/<token>`. The token in the path is the only login, so treat the URL like a password. These values can be added to the URL:
+
+| Value    | Without it | Meaning                                                                                          |
+| -------- | ---------- | ------------------------------------------------------------------------------------------------ |
+| `status` | `up`       | Only `up` in lower case means up. Every other text means down, also `UP` and `1`.                |
+| `msg`    | `OK`       | The message of the heartbeat.                                                                    |
+| `ping`   | none       | Milliseconds from 0 to 100000000000. The number at the start of the text counts, so `5abc` is 5. |
+
+- With **Upside Down Mode**, up counts as down and down as up. During a maintenance, the heartbeat gets the status of the maintenance and the message `Monitor under maintenance` instead.
+- An empty value counts as missing. If a value is there twice, the first one counts.
+- Every usual method counts as a push, also `HEAD` and `OPTIONS`. A link preview or a check that opens the URL therefore counts as `up`, unless the URL has another `status`.
+- The body of the request is ignored. Send the values in the URL. A body that is too large gets status 413, and the push does not count.
+- The answer is `{"ok":true}` with status 200, and for `HEAD` only the status. An unknown token, a paused monitor, an invalid ping and an error of the server get status 404 and `{"ok":false,"msg":"..."}` with the reason. For an error of the server, the server log says more.
+
 ## Server timezone
 
 The server uses one timezone for its background jobs, the times in notifications, and the maintenance windows that are set to **Same as Server Timezone**. It takes the first valid one of these:

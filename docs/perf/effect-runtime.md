@@ -170,6 +170,48 @@ the two values: it rules out a jump, but not a difference below about 1.5 MiB. T
 was sent during the measurement, so it does not cover the cost of a delivery. Raw data:
 [startup](notification-core-startup.ndjson), [scheduler](notification-core-scheduler.ndjson).
 
+## The check of a monitor (#112)
+
+Compiled binaries, 50 monitors with a 1 s interval, 16 rounds. Before is `acf907b7`. "R1" is `30b168d2`, the first part of
+#115, which the check needs. After is `3a28751b`: R1 and the check, the pushes and the alerts in Effect, before the last
+merges. The control is "before" a second time.
+
+| Metric (median)    | Before    | After     | Paired difference (95% interval) | R1 alone                    | Control difference         |
+| ------------------ | --------- | --------- | -------------------------------- | --------------------------- | -------------------------- |
+| Executable         | 218.42 MB | 218.26 MB | −160 KiB                         | −128 KiB                    | 0                          |
+| CPU for 30 s       | 1,295 ms  | 1,290 ms  | 0 ms (−40 to +20)                | +5 ms (−20 to +20)          | −5 ms (−20 to 0)           |
+| Anonymous memory   | 19.2 MiB  | 20.9 MiB  | +778 KiB (+206 to +3,944)        | +914 KiB (−188 to +1,950)   | −8 KiB (−1,235 to +3,820)  |
+| RSS                | 71.7 MiB  | 73.3 MiB  | +618 KiB (+276 to +3,840)        | +1,126 KiB (−212 to +1,992) | +62 KiB (−1,382 to +3,964) |
+| Scheduler lag, p95 | 1.20 ms   | 1.25 ms   | +0.05 ms (+0.02 to +0.20)        | +0.02 ms (−0.03 to +0.08)   | +0.02 ms (−0.02 to +0.05)  |
+
+- **CPU did not change measurably:** about 0.89 ms for each check, before and after.
+- **Other jobs ran at the same time in the second half**, with a load average of up to 28. In the first 8 rounds, which
+  were almost undisturbed, the check and R1 together took 0.5% more CPU.
+- **Memory is less certain.** It was higher in 12 of 16 rounds, but the control varies as much as the whole interval.
+- **The time until the server is ready is left out**, because the control differs by more than a second.
+
+Raw data: [scheduler](monitor-check-scheduler.ndjson).
+
+## The running maintenances (#112)
+
+Compiled binaries, 12 alternating rounds on a quiet host (load below 1.5 in the median), without monitors. Before is
+`cad35792`, after is `4d972192`, which has the maintenances in a service. The control is "before" a second time.
+
+| Metric (median)                          | Before    | After     | Paired difference (95% interval) | Control difference     |
+| ---------------------------------------- | --------- | --------- | -------------------------------- | ---------------------- |
+| Executable                               | 218.57 MB | 218.67 MB | +96 KiB                          | 0                      |
+| Ready, no maintenance                    | 48.4 ms   | 48.5 ms   | +0.2 ms (−1.7 to +0.4)           | +0.2 ms (−0.2 to +2.4) |
+| Ready, 200 active maintenances           | 95.6 ms   | 101 ms    | +5.2 ms (+4.1 to +6.1)           | −0.7 ms (−2.0 to +0.7) |
+| Idle, anonymous memory, no maintenance   | 10.1 MiB  | 10.1 MiB  | +34 KiB (+10 to +62)             | +10 KiB (−14 to +34)   |
+| Idle, anonymous memory, 200 maintenances | 31.2 MiB  | 31.3 MiB  | +84 KiB (−74 to +250)            | +56 KiB (−210 to +142) |
+| Idle RSS, no maintenance                 | 62.0 MiB  | 62.6 MiB  | +648 KiB (+506 to +742)          | −46 KiB (−84 to +32)   |
+| Idle RSS, 200 maintenances               | 83.9 MiB  | 84.6 MiB  | +754 KiB (+494 to +876)          | −46 KiB (−168 to +116) |
+
+- **The start costs about 26 µs more for each active maintenance.** 100 of the 200 had an open window.
+- **The higher RSS is almost only mapped pages of the executable.** Anonymous memory hardly changes.
+
+Raw data: [no maintenance](maintenances-startup.ndjson), [200 maintenances](maintenances-startup-200.ndjson).
+
 ## All notification providers (#117)
 
 Compiled binaries, after the last provider and the removal of the old code. Before is `ec26cf5a`, as in the section

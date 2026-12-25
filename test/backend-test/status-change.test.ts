@@ -29,9 +29,12 @@ test("the changes that need an alert, and those that only the list of events sho
     expect(events).toEqual(["down to maintenance", "up to maintenance", "maintenance to up"]);
 });
 
-test.each(statuses)("the first result is always important ($name)", ({ status }) => {
-    expect(statusChange(undefined, status)).toEqual({ isImportant: true, needsAlert: true });
-});
+test.each(statuses)(
+    "the first result is always important, and needs an alert only if it is down ($name)",
+    ({ status }) => {
+        expect(statusChange(undefined, status)).toEqual({ isImportant: true, needsAlert: status === DOWN });
+    }
+);
 
 test.each<[string, number, { status: number; retries: number } | undefined, number, number, number]>([
     ["up", UP, undefined, 2, UP, 0],

@@ -61,10 +61,9 @@ describe.each(["UTC", "Europe/Warsaw", "America/New_York"])("in a browser in %s"
         expect([start, end, offset]).toEqual(expected);
     });
 
-    test("a single window stored with a Z is listed at the times at which the server opens and closes it", async () => {
+    test("a single window stored with a Z is listed at the times at which the server opens and closes it", () => {
         setHost(host);
         const zone = "Europe/Warsaw";
-        const server = { getTimezone: async () => "UTC" };
         const maintenance = Object.assign(new Maintenance(), {
             id: 1,
             active: 1,
@@ -73,7 +72,7 @@ describe.each(["UTC", "Europe/Warsaw", "America/New_York"])("in a browser in %s"
             start_date: "2027-01-01T10:00:00Z",
             end_date: "2027-01-01T10:30:00Z",
         });
-        const [{ startDate, endDate }] = (await maintenance.toJSON(server)).timeslotList;
+        const [{ startDate, endDate }] = maintenance.toJSON("UTC").timeslotList;
         const { start, end } = describeTimeslot(
             { startDate: String(startDate), endDate: String(endDate) },
             zone,
@@ -83,11 +82,11 @@ describe.each(["UTC", "Europe/Warsaw", "America/New_York"])("in a browser in %s"
 
         const statusAt = (time: string, seconds: number) => {
             jest.useFakeTimers({ now: dayjs.tz(time, zone).add(seconds, "second").toDate() });
-            return maintenance.getStatus(server);
+            return maintenance.getStatus("UTC");
         };
-        expect(await statusAt(start, -1)).toBe("scheduled");
-        expect(await statusAt(start, 1)).toBe("under-maintenance");
-        expect(await statusAt(end, -1)).toBe("under-maintenance");
-        expect(await statusAt(end, 1)).toBe("ended");
+        expect(statusAt(start, -1)).toBe("scheduled");
+        expect(statusAt(start, 1)).toBe("under-maintenance");
+        expect(statusAt(end, -1)).toBe("under-maintenance");
+        expect(statusAt(end, 1)).toBe("ended");
     });
 });

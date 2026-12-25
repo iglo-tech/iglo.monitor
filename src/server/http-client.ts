@@ -412,12 +412,18 @@ async function send(options: HttpClientOptions, isNotification: boolean): Promis
 const variable = (name: string) => process.env[name] || process.env[name.toUpperCase()];
 
 /** The proxies that the request of a notification can go through. */
-function proxyAddresses() {
-    const proxy = variable("notification_proxy");
-    return (proxy ? [proxy] : [variable("http_proxy"), variable("https_proxy")]).filter(
+function proxyAddresses(notificationProxy: string | undefined) {
+    return (notificationProxy ? [notificationProxy] : [variable("http_proxy"), variable("https_proxy")]).filter(
         (address) => address !== undefined
     );
 }
+
+/** The proxies that a program started by the server finds in its environment, such as `https_proxy` or `ALL_PROXY`. */
+const programProxies = () =>
+    // oxlint-disable-next-line iglo/no-process-env -- The program gets the whole environment, not only the known names.
+    Object.entries(process.env).flatMap(([name, address]) =>
+        address && /^(?!no_)\w+_proxy$/i.test(name) ? [address] : []
+    );
 
 const request = (options: HttpClientOptions) => send(options, false);
 
@@ -439,5 +445,5 @@ function isCancel(error: unknown) {
     return ("name" in error && error.name === "AbortError") || ("code" in error && error.code === "ECONNABORTED");
 }
 
-export { HttpClientError, parseProxy, proxyAddresses, request, get, post, put, isCancel };
+export { HttpClientError, parseProxy, programProxies, proxyAddresses, request, get, post, put, isCancel };
 export default { request, get, post, put, isCancel, HttpClientError };

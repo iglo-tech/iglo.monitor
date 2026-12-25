@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
-import type { Maintenance } from "@/server/maintenance/maintenance";
 import { accounts, createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
 
@@ -37,10 +36,6 @@ beforeEach(async () => {
 
 afterEach(async () => {
     setSystemTime();
-    const started: Array<Maintenance> = Object.values(handlers.server.maintenanceList);
-    for (const maintenance of started) {
-        maintenance.stop();
-    }
     await handlers.dispose();
 });
 

@@ -1,0 +1,50 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`postgres a refused connection is down 1`] = `"connect ECONNREFUSED 127.0.0.1:<port>"`;
+
+exports[`postgres a server that never answers is down at the timeout, and the connection is closed 1`] = `"timeout expired"`;
+
+exports[`postgres an answer of another protocol is down, and the connection is closed 1`] = `"Connection terminated unexpectedly"`;
+
+exports[`mysql a refused connection is down 1`] = `"Database connection/query failed: connect ECONNREFUSED 127.0.0.1:<port>"`;
+
+exports[`mysql a server that never answers is down at the timeout, and the connection is closed 1`] = `"Database connection/query failed: connect ETIMEDOUT"`;
+
+exports[`mysql an answer of another protocol is down, and the connection is closed 1`] = `"Database connection/query failed: Connection lost: The server closed the connection."`;
+
+exports[`sqlserver a refused connection is down 1`] = `"Database connection/query failed: Failed to connect to 127.0.0.1:<port> - Could not connect (sequence)"`;
+
+exports[`sqlserver a server that never answers is down at the timeout, and the connection is closed 1`] = `"Database connection/query failed: Failed to connect to 127.0.0.1:<port> in <time>ms"`;
+
+exports[`sqlserver an answer of another protocol is down, and the connection is closed 1`] = `"Database connection/query failed: Connection lost - socket hang up"`;
+
+exports[`mongodb a refused connection is down 1`] = `"connect ECONNREFUSED 127.0.0.1:<port>"`;
+
+exports[`mongodb a server that never answers is down at the timeout, and the connection is closed 1`] = `"Server selection timed out after 1000 ms"`;
+
+exports[`mongodb an answer of another protocol is down, and the connection is closed 1`] = `"connection <monitor> to 127.0.0.1:<port> closed"`;
+
+exports[`redis a refused connection is down 1`] = `"connect ECONNREFUSED 127.0.0.1:<port>"`;
+
+exports[`redis a server that never answers is down at the timeout, and the connection is closed 1`] = `"Socket timeout timeout. Expecting data, but didn't receive any in <time>ms."`;
+
+exports[`redis an answer of another protocol is down, and the connection is closed 1`] = `"Socket closed unexpectedly"`;
+
+exports[`oracledb a refused connection is down 1`] = `
+"Database connection/query failed: NJS-503: connection to host 127.0.0.1 port <port> could not be established. (CONNECTION_ID=<id>)
+connect ECONNREFUSED 127.0.0.1:<port>"
+`;
+
+exports[`oracledb a server that never answers is down at the timeout, and the connection is closed 1`] = `"Database connection/query failed: NJS-510: connection to host 127.0.0.1 port <port> timed out. Request exceeded "connectTimeout" of 1 seconds. (CONNECTION_ID=<id>)"`;
+
+exports[`postgres: up, and a wrong password 1`] = `"password authentication failed for user "user""`;
+
+exports[`redis: up, and a wrong password 1`] = `"WRONGPASS invalid username-password pair or user is disabled."`;
+
+exports[`mysql: up, and a refused login 1`] = `"Database connection/query failed: Connection failed (ER_ACCESS_DENIED_ERROR)"`;
+
+exports[`sqlserver: up, and a refused login 1`] = `"Database connection/query failed: Login failed for user 'user'."`;
+
+exports[`mongodb: up, and a refused login: up 1`] = `"Command executed successfully"`;
+
+exports[`mongodb: up, and a refused login: refused 1`] = `"Authentication failed."`;
