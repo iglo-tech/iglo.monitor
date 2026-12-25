@@ -323,7 +323,7 @@ async function initDatabase() {
     }
 }
 
-/** The steps of the shutdown. The database is closed afterwards, with the other services. */
+/** The steps of the shutdown. The other services end afterwards, such as the tunnel and the database. */
 const stopSteps = [
     async () => {
         log.info("server", "Shutdown requested");
@@ -358,7 +358,6 @@ const stopSteps = [
     async () => {
         void server.bunHttpServer?.stop(true);
     },
-    () => appRuntime.runPromise(Tunnel.use(({ stop }) => stop)),
 ];
 
 // Catch unexpected errors here

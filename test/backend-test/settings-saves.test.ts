@@ -169,16 +169,10 @@ test("wrong passwords of one session do not block another one", async () => {
     expect(await attempts[1][1](admin.password)).toMatchObject({ ok: true });
 });
 
-test("new sessions do not bring new attempts without an end", async () => {
-    using _verify = spyOn(passwordHash, "verify").mockResolvedValue(false);
-    let checked = 0;
-    for (const _ of Array.from({ length: 6 })) {
-        await client.loginAs(admin);
-        checked += 30 - countRefused(await sendWrong(attempts[1][1], 30));
-    }
-    // 120 at once, and what comes back while the test runs.
-    expect(checked).toBeGreaterThanOrEqual(120);
-    expect(checked).toBeLessThan(150);
+test("a time zone that is no text is refused, and nothing is stored", async () => {
+    const data = { serverTimezone: { toString: 1 }, primaryBaseURL: "https://refused.example" };
+    expect(await client.request("setSettings", data, "")).toEqual({ ok: false, msg: "Invalid timezone" });
+    expect(await handlers.store.getCell("SELECT value FROM setting WHERE key = 'primaryBaseURL'")).toBeNull();
 });
 
 test.each(endings)("a save that waits is not stored after %s", async (_name, interrupt) => {

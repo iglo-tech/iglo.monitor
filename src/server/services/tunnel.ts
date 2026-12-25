@@ -101,6 +101,7 @@ export class Tunnel extends Context.Service<
             /** The process that was started last. Only its end is news for the clients. */
             let latest: Child | undefined;
             let isRunning: boolean | null = null;
+            let isEnding = false;
 
             const clients = () => adapter.to(TUNNEL_ROOM);
             const announce = (message: string) =>
@@ -188,6 +189,9 @@ export class Tunnel extends Context.Service<
             );
 
             const startWith = Effect.fnUntraced(function* (token: string | null) {
+                if (isEnding) {
+                    return;
+                }
                 if (current !== undefined) {
                     return yield* announceError("Already started");
                 }
@@ -205,7 +209,10 @@ export class Tunnel extends Context.Service<
             });
 
             yield* Effect.addFinalizer(() =>
-                Effect.forEach(children, endProcess, { concurrency: "unbounded", discard: true })
+                Effect.suspend(() => {
+                    isEnding = true;
+                    return Effect.forEach(children, endProcess, { concurrency: "unbounded", discard: true });
+                })
             );
 
             const storedToken = settings.read(TOKEN_SETTING);

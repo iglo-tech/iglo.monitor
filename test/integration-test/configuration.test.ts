@@ -400,6 +400,28 @@ describe("environment", () => {
     );
 
     test.concurrent(
+        "a stop of the server ends the tunnel, also one that ignores it",
+        async () => {
+            const { directory } = createDataDirectory();
+            const file = path.join(directory, "cloudflared-process");
+            const PATH = withPrograms(directory, {
+                cloudflared: `trap '' INT TERM; echo $$ > "${file}.tmp" && mv "${file}.tmp" "${file}"; while :; do sleep 0.1; done`,
+            });
+            await using server = startServer(directory, {
+                args: ["--cloudflared-token=token"],
+                env: { ...unset, PATH },
+            });
+            const pid = Number(await waitForFile(file));
+            expect(() => process.kill(pid, 0)).not.toThrow();
+            server.child.kill("SIGTERM");
+
+            expect(await server.exit()).toBe(0);
+            expect(() => process.kill(pid, 0)).toThrow("ESRCH");
+        },
+        timeout
+    );
+
+    test.concurrent(
         "a token option without a value is ignored, and the stored token stays",
         async () => {
             const { directory, databasePath } = createDataDirectory();
