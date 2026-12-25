@@ -32,6 +32,12 @@ export const textOr = (value: unknown, fallback: string) => {
     return typeof text === "string" ? Effect.succeed(text) : failWrongType();
 };
 
+/** The addresses of a list with commas, or nothing if it is empty. */
+export const mailAddresses = (list: unknown) =>
+    Effect.map(textOr(list, ""), (text) =>
+        text ? text.split(",").map((address) => ({ email: address.trim() })) : undefined
+    );
+
 /** A template of the owner, without the whitespace around it. It is empty if there is none. */
 export const templateSetting = (value: unknown) => {
     if (typeof value === "string") {

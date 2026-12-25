@@ -16,6 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Redacted from "effect/Redacted";
+import { getPublicKey, nip19, Relay } from "nostr-tools";
 import SMTPTransport from "nodemailer/lib/smtp-transport";
 import nodemailer from "nodemailer";
 import type { SMTPTransportOptions } from "nodemailer";
@@ -30,10 +31,17 @@ import { SettingsStore } from "@/server/services/settings-store";
 import type { StoredValue } from "@/server/services/settings-store";
 import { defaultAppConfig } from "@/../test/app-config";
 import type { OutboundRequest } from "@/../test/integration-test/contracts/outbound-stub";
+import type { EventTemplate, NostrEvent } from "nostr-tools";
 import { httpProviders } from "@/../test/integration-test/contracts/providers";
 
-/** The last commit with the old code of a provider. The later one has the proxy fix of #412. */
-const oldCommitOf = (type: string) => (["webhook", "smtp", "pushover"].includes(type) ? "d9f6c59e" : "a161db2a");
+/** The last commit with the old code of a provider. The later ones have the proxy fix of #412 and the stop limit of #418. */
+function oldCommitOf(type: string) {
+    if (["webhook", "smtp", "pushover"].includes(type)) {
+        return "d9f6c59e";
+    }
+    return ["nostr", "apprise"].includes(type) ? "dbe9159b" : "a161db2a";
+}
+
 /** The old code crashed on these answers. The new code fails too, with a text of ours, after the same requests. */
 const OLD_CRASHES =
     /(?:In|evaluating) '(?:resp\.data\.filter\(|resp\.data\.response|resp\.data\.data|"error_code" in response\.data)/;
@@ -56,6 +64,12 @@ const smtp = {
     smtpSecure: false,
     smtpFrom: "from@mail.test",
     smtpTo: "to@mail.test",
+};
+const nostrKey = (byte: number) => new Uint8Array(32).fill(byte);
+const nostr = {
+    sender: nip19.nsecEncode(nostrKey(1)),
+    recipients: [2, 3].map((byte) => nip19.npubEncode(getPublicKey(nostrKey(byte)))).join("\n"),
+    relays: "wss://relay.test\nwss://relay2.test",
 };
 /** Configurations of the providers that do not use the shared HTTP client. */
 const otherConfigurations: Array<[string, Settings]> = [
@@ -84,6 +98,14 @@ const otherConfigurations: Array<[string, Settings]> = [
             htmlBody: true,
         },
     ],
+    ["nostr", nostr],
+    ["nostr/refused", { ...nostr, relays: "wss://refused.test" }],
+    ["nostr/one-refused", { ...nostr, relays: "wss://relay.test\nwss://refused.test" }],
+    ["nostr/login", { ...nostr, relays: "wss://login.test" }],
+    ["nostr/closed", { ...nostr, relays: "wss://closed.test\nwss://relay.test" }],
+    ["nostr/keys", { ...nostr, recipients: nostr.sender }],
+    ["apprise", { appriseURL: "json://target.test", title: "Title; $(id)" }],
+    ["apprise/minimal", { appriseURL: "json://target.test" }],
 ];
 
 const monitor = {
@@ -172,6 +194,7 @@ globalThis.Date = new Proxy(Date, {
     },
 });
 Math.random = () => 0.123456789;
+Object.assign(globalThis.crypto, { getRandomValues: (bytes: Uint8Array) => bytes.fill(7) });
 Object.assign(crypto, { randomBytes: (size: number) => Buffer.alloc(size, 7), randomUUID: () => "random-uuid" });
 syncBuiltinESMExports();
 const wait = globalThis.setTimeout;
@@ -258,6 +281,41 @@ Object.assign(nodemailer, {
             },
         });
         return transporter;
+    },
+});
+
+/** A relay that does what its name says, without a connection. */
+Object.assign(Relay.prototype, {
+    connect(this: Relay) {
+        sent.push({ connect: this.url });
+        return this.url.includes("closed") ? Promise.reject(new Error("connection failed")) : Promise.resolve();
+    },
+    publish(this: Relay, event: NostrEvent) {
+        sent.push({ publish: this.url, event });
+        const needsLogin = this.url.includes("login") && !Object.hasOwn(this, "hasLogin");
+        if (needsLogin) {
+            Object.assign(this, { challenge: "challenge" });
+        }
+        return needsLogin || this.url.includes("refused") ? Promise.reject(new Error("refused")) : Promise.resolve("");
+    },
+    async auth(this: Relay, sign: (event: EventTemplate) => Promise<NostrEvent>) {
+        const event = { kind: 22_242, created_at: 1, tags: [["challenge", "challenge"]], content: "" };
+        sent.push({ auth: this.url, event: await sign(event) });
+        Object.assign(this, { hasLogin: true });
+        return "";
+    },
+    close(this: Relay) {
+        sent.push({ close: this.url });
+    },
+});
+
+/** Runs a program in place of Apprise, which fails for one address. */
+const { spawn } = Bun;
+Object.assign(Bun, {
+    which: (name: string) => name,
+    spawn([name, ...args]: Array<string>, options: Bun.SpawnOptions.OptionsObject<"ignore", "pipe", "pipe">) {
+        sent.push({ program: name, args, isDetached: options.detached });
+        return spawn(["sh", "-c", args.includes("text") ? "echo ERROR: refused; exit 1" : "echo Sent"], options);
     },
 });
 

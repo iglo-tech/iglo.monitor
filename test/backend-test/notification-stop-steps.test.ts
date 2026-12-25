@@ -1,5 +1,6 @@
 import { createECDH, randomBytes } from "node:crypto";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
@@ -56,6 +57,7 @@ function makeNotifications(whenReadable: Promise<unknown> = Promise.resolve(), o
     return {
         send: (type: string, config: StoredNotification) =>
             sendNotification(registry, { type, ...config }, "Contract Testing").then(String, String),
+        pass: (time: Duration.Input) => runtime.runPromise(TestClock.adjust(time)),
         /** Lets the whole time limit of a stop pass. */
         async reachLimit() {
             await runtime.runPromise(Notifications.use(({ endAtStop }) => endAtStop));
@@ -251,6 +253,7 @@ function makeRelay({ whenOpen = Promise.resolve(), asksForLogin = true } = {}) {
                 const [kind, event]: [string, { id: string }] = JSON.parse(String(text));
                 messages.push(kind);
                 answers.push((isAccepted) => {
+                    socket.send(JSON.stringify(["NOTICE", "a notice"]));
                     socket.send(JSON.stringify(["OK", event.id, isAccepted, isAccepted ? "" : "auth-required: no"]));
                 });
             },
@@ -334,7 +337,28 @@ describe("Nostr", () => {
         expect(second.connections()).toBe(0);
     });
 
-    test("uses every relay when nothing stops it", async () => {
+    test("gives up a relay that does not let it in", async () => {
+        const relay = makeRelay({ whenOpen: Promise.withResolvers<void>().promise });
+        const { send, pass } = makeNotifications();
+        const failure = send("nostr", configOf([relay]));
+        await relay.reached;
+        await pass("30 seconds");
+        expect(await failure).toBe("Error: A relay did not answer in time");
+        await relay.givenUp;
+    });
+
+    test.each(["wss://", "wss://relay test", ""])("refuses the relay address %p", async (address) => {
+        const { send } = makeNotifications();
+        expect(await send("nostr", configOf([{ address }]))).toBe("Error: The address of a relay is not valid");
+    });
+
+    test("uses every relay when nothing stops it, and writes no notice to the console", async () => {
+        const consoles = (["debug", "log", "info", "warn", "error"] as const).map((method) => spyOn(console, method));
+        cleanups.push(() => {
+            for (const spy of consoles) {
+                spy.mockRestore();
+            }
+        });
         const relays = [makeRelay(), makeRelay()];
         const { send } = makeNotifications();
         const result = send("nostr", configOf(relays));
@@ -346,5 +370,6 @@ describe("Nostr", () => {
             await relay.closed;
         }
         expect(await result).toBe("2/2 relays connected.");
+        expect(consoles.flatMap(({ mock }) => mock.calls)).toEqual([]);
     });
 });

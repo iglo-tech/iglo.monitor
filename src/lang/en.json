@@ -564,6 +564,7 @@
     "Ignore STARTTLS": "Ignore STARTTLS",
     "Use STARTTLS": "Use STARTTLS",
     "Use HTML for custom E-mail body": "Use HTML for custom E-mail body",
+    "emailHtmlBodyHelp": "In an HTML body, write a value as {'{{ msg | escape }}'}. Otherwise, characters such as < and & in it are read as HTML.",
     "secureOptionNone": "None / STARTTLS (25, 587)",
     "secureOptionTLS": "TLS (465)",
     "Ignore TLS Error": "Ignore TLS Error",
