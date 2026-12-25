@@ -75,3 +75,84 @@ for (const form of ["Add", "Edit", "Clone"]) {
         await expect(page.getByTestId("monitor-list").getByText("new tag")).toBeVisible();
     });
 }
+
+interface TagCheck {
+    next?: "lost" | "held";
+    release?: () => void;
+    /** The names of the monitors that were sent. */
+    added: Array<string>;
+}
+
+/** Loses the answer to the next tag check together with the connection, or holds it back. */
+async function interceptTagCheck(page: Page) {
+    const state: TagCheck = { added: [] };
+    await page.routeWebSocket(/./, (socket) => {
+        const server = socket.connectToServer();
+        let heldID: string | undefined = undefined;
+        socket.onMessage((data) => {
+            const { event, id, args } = JSON.parse(String(data));
+            if (event === "add") {
+                state.added.push(args[0].name);
+            }
+            if (event === "getTags" && state.next === "lost") {
+                state.next = undefined;
+                void socket.close();
+                void server.close();
+                return;
+            }
+            if (event === "getTags" && state.next === "held") {
+                state.next = undefined;
+                heldID = id;
+            }
+            server.send(data);
+        });
+        server.onMessage((data) => {
+            const { type, id } = JSON.parse(String(data));
+            if (type === "reply" && heldID !== undefined && id === heldID) {
+                state.release = () => socket.send(data);
+            } else {
+                socket.send(data);
+            }
+        });
+    });
+    await page.goto("./add");
+    await page.getByTestId("monitor-type-select").selectOption("manual");
+    await page.getByTestId("friendly-name-input").fill("checked");
+    await chooseTag(page, "old tag");
+    return state;
+}
+
+test("a save can be repeated if the connection is lost during the tag check", async ({ page }) => {
+    const state = await interceptTagCheck(page);
+    state.next = "lost";
+    await page.getByTestId("save-button").click();
+    await expect(
+        page.locator(".Vue-Toastification__toast", { hasText: "Lost connection to the socket server." })
+    ).toBeVisible();
+    await expect(page.getByTestId("save-button")).toBeEnabled();
+
+    await expect(page.locator(".lost-connection")).toBeVisible();
+    await expect(page.locator(".lost-connection")).toHaveCount(0);
+    await expect(page.getByTestId("monitor-list").getByText("source")).toBeVisible();
+    // A save that was only delayed would arrive now.
+    await page.waitForTimeout(2000);
+    expect(state.added).toEqual([]);
+    await expect(page.getByTestId("friendly-name-input")).toHaveValue("checked");
+    await expect(formTags(page)).toHaveText(["old tag"]);
+
+    await page.getByTestId("save-button").click();
+    await page.waitForURL("**/dashboard/*");
+    expect(state.added).toEqual(["checked"]);
+    await expect(page.getByTestId("monitor-list").getByText("old tag")).toHaveCount(2);
+});
+
+test("a change during the tag check is not saved unchecked", async ({ page }) => {
+    const state = await interceptTagCheck(page);
+    state.next = "held";
+    await page.getByTestId("save-button").click();
+    await expect.poll(() => state.release !== undefined).toBe(true);
+    await page.getByTestId("friendly-name-input").fill("unchecked");
+    state.release!();
+    await page.waitForURL("**/dashboard/*");
+    expect(state.added).toEqual(["checked"]);
+});

@@ -197,6 +197,10 @@ import { useTheme } from "@/composables/useTheme";
  * @property {boolean | undefined} new Should a new tag be created?
  */
 
+/**
+ * @typedef {{ ok: boolean, msg?: string, tags: Array<Tag & { id: number }> }} TagList
+ */
+
 export default {
     components: {
         Tag,
@@ -510,26 +514,43 @@ export default {
         },
         /**
          * Drops the chosen tags that were deleted meanwhile and names them in the form.
-         * @this {{ appStore: { getSocket: () => { emit: (event: string, reply: (res: { ok: boolean, tags: Array<Tag & { id: number }> }) => void) => void } }, newTags: Array<Tag>, existingTags: Array<Tag>, goneTags: Array<string> }}
-         * @returns {Promise<Array<string>>} Their names
+         * @this {{ appStore: { connectionErrorMsg: string, socket: { connected: boolean }, getSocket: () => { emit: (event: string, reply: (res: TagList) => void) => void } }, $watch: (source: () => boolean, onChange: () => void) => () => void, newTags: Array<Tag>, existingTags: Array<Tag>, goneTags: Array<string> }}
+         * @returns {Promise<{ ok: boolean, msg?: string, goneNames: Array<string> }>} Their names, or why the tags could not be checked
          */
         async dropDeletedTags() {
             this.goneTags = [];
             if (this.newTags.every(({ id }) => id == null)) {
-                return [];
+                return { ok: true, goneNames: [] };
             }
-            /** @type {{ ok: boolean, tags: Array<Tag & { id: number }> }} */
+            const { appStore } = this;
+            /** @type {TagList} */
             const res = await new Promise((resolve) => {
-                this.appStore.getSocket().emit("getTags", resolve);
+                const lost = () => resolve({ ok: false, msg: appStore.connectionErrorMsg, tags: [] });
+                if (!appStore.socket.connected) {
+                    lost();
+                    return;
+                }
+                // The reply is lost with the connection.
+                const unwatch = this.$watch(
+                    () => appStore.socket.connected,
+                    () => {
+                        unwatch();
+                        lost();
+                    }
+                );
+                appStore.getSocket().emit("getTags", (reply) => {
+                    unwatch();
+                    resolve(reply);
+                });
             });
-            // Without the list, the server still checks each tag.
-            if (res.ok) {
-                const { kept, goneNames } = splitDeletedTags(this.newTags, res.tags);
-                this.existingTags = res.tags;
-                this.newTags = kept;
-                this.goneTags = goneNames;
+            if (!res.ok) {
+                return { ...res, goneNames: [] };
             }
-            return this.goneTags;
+            const { kept, goneNames } = splitDeletedTags(this.newTags, res.tags);
+            this.existingTags = res.tags;
+            this.newTags = kept;
+            this.goneTags = goneNames;
+            return { ok: true, goneNames };
         },
         /**
          * Submit the form data. A change is dropped once it is stored, and a failed one does not stop the others.
