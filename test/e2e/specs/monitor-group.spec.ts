@@ -312,6 +312,54 @@ test.describe("Group created from the monitor form", () => {
         expect(activeByName()).toEqual({ [groupName]: 1, child: 1 });
     });
 
+    test("saves what was checked if the form changes while the group is stored", async ({ page }) => {
+        let heldID: string | undefined = undefined;
+        let release: (() => void) | undefined = undefined;
+        const sent: Array<unknown> = [];
+        await interceptSocket(
+            page,
+            (frame, data, forward) => {
+                if (frame.event === "add") {
+                    if (frame.args[0]?.type === "group") {
+                        heldID = frame.id;
+                    } else {
+                        sent.push(frame.args[0]);
+                    }
+                }
+                forward(data);
+            },
+            (frame, data, forward) => {
+                if (frame.type === "reply" && heldID !== undefined && frame.id === heldID) {
+                    release = () => forward(data);
+                } else {
+                    forward(data);
+                }
+            }
+        );
+        await open(page);
+
+        await page.goto("./add");
+        await page.getByTestId("monitor-type-select").selectOption("real-browser");
+        await page.getByTestId("friendly-name-input").fill("child");
+        await page.getByTestId("url-input").fill("http://127.0.0.1:9/");
+        await chooseNewGroup(page);
+        await page.getByTestId("save-button").click();
+        await expect.poll(() => release !== undefined).toBe(true);
+
+        await page.getByLabel("Use a Remote Browser").check();
+        await page.getByTestId("url-input").fill("not a URL");
+        await page.getByTestId("friendly-name-input").fill("unchecked");
+        release!();
+        await page.waitForURL("**/dashboard/*");
+
+        expect(sent).toHaveLength(1);
+        expect(sent[0]).toMatchObject({ name: "child", url: "http://127.0.0.1:9/", remote_browser: null });
+        expect(storedMonitors().map((monitor) => [monitor.name, monitor.parent])).toEqual([
+            [groupName, null],
+            ["child", groupName],
+        ]);
+    });
+
     for (const [reply, heldType, stored] of [
         ["group", "group", [groupName]],
         ["monitor", "manual", [groupName, "child"]],

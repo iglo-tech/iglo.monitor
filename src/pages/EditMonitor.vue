@@ -3241,20 +3241,25 @@ message HealthCheckResponse {
                 }
             }
 
-            if (this.draftGroupName && this.monitor.parent === -1) {
-                // Create Monitor with name of draft group
+            // The form can change while the server answers. What is saved is what was checked.
+            const { monitor, draftGroupName, appStore } = this;
+            const checkedMonitor = JSON.stringify(withoutHiddenFields(monitor));
+            let { parent } = monitor;
+            const draftGroup =
+                draftGroupName && parent === -1
+                    ? {
+                          ...monitorDefaults,
+                          type: "group",
+                          name: draftGroupName,
+                          interval: monitor.interval,
+                          timeout: this.clampTimeout(48),
+                          notificationIDList: this.defaultNotificationIDList(),
+                      }
+                    : null;
+
+            if (draftGroup) {
                 const res = await new Promise((resolve) => {
-                    this.$root.add(
-                        {
-                            ...monitorDefaults,
-                            type: "group",
-                            name: this.draftGroupName,
-                            interval: this.monitor.interval,
-                            timeout: this.clampTimeout(48),
-                            notificationIDList: this.defaultNotificationIDList(),
-                        },
-                        resolve
-                    );
+                    this.$root.add(draftGroup, resolve);
                 });
 
                 if (generation !== this.requestGeneration) {
@@ -3265,6 +3270,7 @@ message HealthCheckResponse {
                     // A retry after a failed save must use this group instead of creating another
                     this.draftGroupName = null;
                     this.monitor.parent = res.monitorID;
+                    parent = res.monitorID;
                 } else {
                     this.$root.toastError(res.msg);
                     this.processing = false;
@@ -3272,8 +3278,7 @@ message HealthCheckResponse {
                 }
             }
 
-            const { appStore } = this;
-            const monitorToSave = withoutDeletedNotifications(withoutHiddenFields(this.monitor), appStore);
+            const monitorToSave = withoutDeletedNotifications({ ...JSON.parse(checkedMonitor), parent }, appStore);
 
             if (this.isAdd || this.isClone) {
                 this.$root.add(monitorToSave, async (res) => {
