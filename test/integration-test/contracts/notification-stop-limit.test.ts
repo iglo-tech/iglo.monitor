@@ -137,6 +137,8 @@ test.concurrent("a stop does not wait longer for a push service that does not an
     const service = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,
+        // Otherwise Bun closes the connection after 10 s, which is the limit that this checks.
+        idleTimeout: 0,
         tls: stubCertificate,
         fetch: () => {
             requests++;
