@@ -1,8 +1,10 @@
-const HTTP_URL = /https?:\/\/[^\s"<>]+/gi;
-const URL_PARTS = /^(https?:\/\/)([^/?#\\]+)([^?#]*)/i;
+const HTTP_URL = /(?:https?|wss?):\/\/[^\s"<>]+/gi;
+const URL_PARTS = /^((?:https?|wss?):\/\/)([^/?#\\]+)([^?#]*)/i;
 const HOST_AND_PORT = /^(?:\[[\da-f:.]+\]|[^:[\]]+)(?::\d+)?$/i;
 const TRAILING_PUNCTUATION = "),.:;!'`\\";
 const MALFORMED_URL = "[malformed URL]";
+const HIDDEN = "[hidden]";
+const WEB_SCHEME = /(?:https?|wss?):\/\//i;
 
 function redactHttpUrls(text: string, keepPath: boolean): string {
     return text.replaceAll(HTTP_URL, (candidate) => {
@@ -10,7 +12,7 @@ function redactHttpUrls(text: string, keepPath: boolean): string {
         while (end > 0 && TRAILING_PUNCTUATION.includes(candidate[end - 1])) {
             end--;
         }
-        if (/^https?:\/\/$/i.test(candidate)) {
+        if (/^(?:https?|wss?):\/\/$/i.test(candidate)) {
             return candidate;
         }
         const parts = URL_PARTS.exec(candidate.slice(0, end));
@@ -18,11 +20,15 @@ function redactHttpUrls(text: string, keepPath: boolean): string {
             return MALFORMED_URL;
         }
         const [, scheme, authority, path] = parts;
+        if (authority === HIDDEN) {
+            return scheme + HIDDEN;
+        }
         const hostAndPort = authority.slice(authority.lastIndexOf("@") + 1);
         if (!HOST_AND_PORT.test(hostAndPort)) {
             return MALFORMED_URL;
         }
-        return scheme + hostAndPort + (keepPath ? path : "") + candidate.slice(end);
+        const marker = authority === `${HIDDEN}@${hostAndPort}` ? `${HIDDEN}@` : "";
+        return scheme + marker + hostAndPort + (keepPath ? path : "") + candidate.slice(end);
     });
 }
 
@@ -96,3 +102,24 @@ export function redactHttpErrorUrls(error: Error, keepPath: boolean): Error {
         return genericCopy(error, keepPath);
     }
 }
+
+/** Every address in a word loses what is before the last "@" of the word, because a login can have any character in it. */
+const withoutLogins = (text: string) =>
+    text.replaceAll(/\S+/g, (word) => {
+        const start = word.indexOf("://") + 3;
+        const end = word.lastIndexOf("@");
+        if (start === 2 || end < start) {
+            return word;
+        }
+        const login = word.slice(start, end);
+        // In a web address, what is before the "@" can be a login or a query, so nothing of it can stay.
+        if (/[?#]/.test(login) && WEB_SCHEME.test(word.slice(0, end))) {
+            return word.slice(0, start) + HIDDEN;
+        }
+        // The marker shows that the host can be missing too.
+        const isMarked = login === HIDDEN || /[/?#]/.test(login);
+        return word.slice(0, start) + (isMarked ? `${HIDDEN}@` : "") + word.slice(end + 1);
+    });
+
+/** A text for the log: no address in it has a login, and no HTTP or WebSocket address has a query or a fragment. */
+export const redactAddresses = (text: string): string => redactHttpUrls(withoutLogins(text), true);
