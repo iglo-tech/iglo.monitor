@@ -52,6 +52,8 @@ export class Maintenances extends Context.Service<
         find(userID: number, id: number): Effect.Effect<Maintenance, MaintenanceNotFound>;
         /** Whether a window of this maintenance is open now. */
         isOpen(id: number): Effect.Effect<boolean, MaintenanceServerError>;
+        /** Whether a window is open for a monitor or for a group above it. */
+        covers(monitorID: number): Effect.Effect<boolean, MaintenanceServerError | SqliteError>;
         /**
          * Starts and stores what a client sent, and returns the new ID. One that cannot start is refused before anything
          * is stored. `relations` names the monitors, and `null` stands for none.
@@ -259,6 +261,14 @@ export class Maintenances extends Context.Service<
                     yield* release(id, draft);
                 });
 
+                const isOpen = Effect.fnUntraced(function* (id: number) {
+                    const maintenance = running.get(id);
+                    const status =
+                        maintenance?.getUndatedStatus() ??
+                        maintenance?.getStatus(yield* maintenance.readTimezone(serverTimezone));
+                    return status === "under-maintenance";
+                });
+
                 const stopAll = Effect.sync(() => {
                     for (const maintenance of running.values()) {
                         maintenance.stop();
@@ -301,12 +311,14 @@ export class Maintenances extends Context.Service<
                         return maintenance.toJSON(yield* maintenance.readTimezone(serverTimezone));
                     }),
                     find,
-                    isOpen: Effect.fnUntraced(function* (id: number) {
-                        const maintenance = running.get(id);
-                        const status =
-                            maintenance?.getUndatedStatus() ??
-                            maintenance?.getStatus(yield* maintenance.readTimezone(serverTimezone));
-                        return status === "under-maintenance";
+                    isOpen,
+                    covers: Effect.fnUntraced(function* (monitorID: number) {
+                        for (const id of yield* repository.covering(monitorID)) {
+                            if (yield* isOpen(id)) {
+                                return true;
+                            }
+                        }
+                        return false;
                     }),
                     add: Effect.fn("Maintenances.add")(function* (userID: number, input: unknown, relations: unknown) {
                         const monitorIDs = yield* readRelations(userID, relations);

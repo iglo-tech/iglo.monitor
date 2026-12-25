@@ -3,13 +3,17 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { MAX_INTERVAL_SECOND, MIN_INTERVAL_SECOND } from "@/constants";
 import { writeAlways } from "@/server/logger";
-import type { CheckedMonitor, CheckRun } from "@/server/monitor-check";
+import type { CheckMemory, CheckRun } from "@/server/monitor-check";
+import { plainMonitor } from "@/server/monitor-config";
+import type { PlainMonitor } from "@/server/monitor-record";
+import { MonitorRepository } from "@/server/repositories/monitors";
 import { ErrorLog } from "@/server/services/error-log";
-import { errorMessage } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
+import type { SqliteError } from "@/server/services/sqlite";
 import { countFailure, isDatabaseLocked } from "@/server/services/repeated-failures";
 import type { Attempts } from "@/server/services/repeated-failures";
 
@@ -18,29 +22,25 @@ export class MonitorRunError extends Schema.TaggedError<MonitorRunError>()("Moni
     cause: Schema.Defect(),
 }) {}
 
-/** The parts of the `Monitor` model that the loop and the lifecycle need. A check reads the rest. */
-export interface MonitorModel extends Pick<CheckedMonitor, "id" | "interval" | "type"> {
-    readonly user_id: number | null;
-    readonly active: number;
-    proxy_id?: unknown;
-    /** Puts the stored numbers in range. */
-    normalizeRuntimeConfig(): void;
-}
+/** It was deleted after somebody asked for it. */
+export class MonitorMissing extends Schema.TaggedError<MonitorMissing>()("MonitorMissing", {
+    message: Schema.String,
+}) {}
 
 /** A monitor as it was stored when it was loaded, and how it runs. */
 export class LoadedMonitor {
     readonly id: number;
     readonly user_id: number | null;
-    active: number;
     /** Not set before the first start. */
     isStop?: boolean;
     /** A group above it is paused, so it waits without checking. */
     isAsleep = false;
+    readonly memory: CheckMemory = {};
 
-    constructor(readonly model: MonitorModel) {
-        this.id = model.id;
-        this.user_id = model.user_id;
-        this.active = model.active;
+    /** `settings` can be replaced while it runs. The next check uses them. */
+    constructor(public settings: PlainMonitor) {
+        this.id = settings.id;
+        this.user_id = settings.user_id;
     }
 }
 
@@ -55,20 +55,8 @@ interface Checks {
     /** Whether no group above it is paused. */
     areGroupsActive(monitorID: number): Effect.Effect<boolean, MonitorRunError>;
     /** Checks once. Returns the milliseconds until the next check, or null if the signal aborted meanwhile. */
-    check(model: MonitorModel, run: CheckRun, signal: AbortSignal): Effect.Effect<number | null, MonitorRunError>;
+    check(monitor: PlainMonitor, run: CheckRun, signal: AbortSignal): Effect.Effect<number | null, MonitorRunError>;
 }
-
-interface LegacyMonitors<R> {
-    load: (monitorID: number) => Promise<MonitorModel>;
-    /** Runs once, so that a check does not look up its services. */
-    readonly makeChecks: Effect.Effect<Checks, never, R>;
-}
-
-const attempt = <A>(evaluate: () => Promise<A>) =>
-    Effect.tryPromise({
-        try: evaluate,
-        catch: (cause) => new MonitorRunError({ message: errorMessage(cause), cause }),
-    });
 
 /** A clock that was set back makes a delay too long for a timer, which would then end at once. */
 const inRange = (delay: number) =>
@@ -84,19 +72,20 @@ const survive = <A>(work: Effect.Effect<A>, fallback: A) =>
 export class MonitorRunner extends Context.Service<
     MonitorRunner,
     {
-        load(monitorID: number): Effect.Effect<LoadedMonitor, MonitorRunError>;
+        load(monitorID: number): Effect.Effect<LoadedMonitor, MonitorMissing | SqliteError>;
         /** Does not wait for the first check. */
         start(monitor: LoadedMonitor, options: StartOptions): Effect.Effect<void>;
         /** Ends the wait for the next check. A check that runs goes on to its end, and this waits for it. */
         stop(monitor: LoadedMonitor): Effect.Effect<void>;
     }
 >()("iglo.monitor/services/MonitorRunner") {
-    /** What a check does stays in the `Monitor` model and its modules until they are rewritten (#112, #115). */
-    static readonly layerFromModels = <R>({ load, makeChecks }: LegacyMonitors<R>) =>
+    /** `makeChecks` runs once, so that a check does not look up its services. */
+    static readonly layerFromChecks = <R>(makeChecks: Effect.Effect<Checks, never, R>) =>
         Layer.effect(
             MonitorRunner,
             Effect.gen(function* () {
                 const errorLog = yield* ErrorLog;
+                const monitors = yield* MonitorRepository;
                 const scope = yield* Effect.scope;
                 const checks = yield* makeChecks;
                 /** By ID, so that a monitor never has two loops, also after it was loaded again. */
@@ -114,11 +103,11 @@ export class MonitorRunner extends Context.Service<
 
                 const loop = Effect.fnUntraced(
                     function* (monitor: LoadedMonitor, signal: AbortSignal, options: StartOptions) {
-                        const { model } = monitor;
-                        const interval = model.interval * 1000;
+                        const interval = monitor.settings.interval * 1000;
                         const run: CheckRun = {
                             previousBeat: undefined,
                             retries: 0,
+                            memory: monitor.memory,
                             isStopped: () => signal.aborted,
                             fallAsleep: () => {
                                 monitor.isAsleep = true;
@@ -161,7 +150,7 @@ export class MonitorRunner extends Context.Service<
                         };
 
                         let delay: number | null = options.firstDelay;
-                        if (model.type === "push") {
+                        if (monitor.settings.type === "push") {
                             delay = interval;
                             // Marked before its first check, so that a group that resumes earlier gives it a full
                             // interval too.
@@ -171,14 +160,14 @@ export class MonitorRunner extends Context.Service<
                             }
                         }
                         while (delay !== null && !signal.aborted) {
-                            if (delay !== 0) {
-                                yield* Effect.interruptible(Effect.sleep(inRange(delay)));
-                            }
+                            // A change that waited for the last check, such as a delete, comes before the next one.
+                            const wait = delay === 0 ? Effect.yieldNow : Effect.sleep(inRange(delay));
+                            yield* Effect.interruptible(wait);
                             // The shutdown stops the monitors one after the other, so a later one can still wake up.
                             if (yield* survive(Effect.sync(options.isShuttingDown), false)) {
                                 return;
                             }
-                            const check = checks.check(model, run, signal);
+                            const check = checks.check(monitor.settings, run, signal);
                             delay = yield* orReport<number | null>(
                                 Effect.tap(check, () => reportRecovery),
                                 interval
@@ -210,14 +199,14 @@ export class MonitorRunner extends Context.Service<
                     });
 
                 return MonitorRunner.of({
-                    load: (monitorID) =>
-                        Effect.map(
-                            attempt(() => load(monitorID)),
-                            (model) => new LoadedMonitor(model)
-                        ),
+                    load: Effect.fnUntraced(function* (monitorID: number) {
+                        const stored = yield* monitors.load(monitorID);
+                        return Option.isSome(stored)
+                            ? new LoadedMonitor(plainMonitor(stored.value))
+                            : yield* new MonitorMissing({ message: `Monitor ${monitorID} does not exist.` });
+                    }),
                     start: Effect.fnUntraced(function* (monitor, options) {
                         yield* stop(monitor);
-                        monitor.model.normalizeRuntimeConfig();
                         monitor.isStop = false;
                         const controller = new AbortController();
                         // Only its waits can be interrupted, never a check.

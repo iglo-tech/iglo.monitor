@@ -2,6 +2,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import { checksOf } from "@/../test/monitor-checks";
+import { loadMonitor } from "@/../test/monitors";
 import { DOWN, UP } from "@/constants";
 import httpClient from "@/server/http-client";
 import { DockerHostRepository } from "@/server/repositories/docker-hosts";
@@ -63,7 +64,7 @@ describe.each(["socket", "tcp"])("a Docker monitor over %s", (dockerType) => {
              VALUES (1, 'container', 1, 60, 'docker', ?, ?, 5, 0)`,
             [hostID, container]
         );
-        await checksOf(await store.load("monitor", 1), { server, heartbeats })();
+        await checksOf(await loadMonitor(store, 1), { server, heartbeats })();
         return {
             beat: await heartbeats.latest(1),
             requests,

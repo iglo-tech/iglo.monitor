@@ -6,8 +6,11 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 import { runnerLayer } from "@/../test/monitor-checks";
+import { monitorOf, storedMonitor } from "@/../test/monitors";
+import { MonitorRepository } from "@/server/repositories/monitors";
 import { MAX_INTERVAL_SECOND } from "@/constants";
 import type { CheckRun } from "@/server/monitor-check";
 import { layerLoggingWith } from "@/server/services/logging";
@@ -37,22 +40,20 @@ beforeEach(() => {
 
 afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
 
-const model = (type = "http") => ({
-    id: 1,
-    user_id: 1,
-    active: 1,
-    interval,
-    type,
-    normalizeRuntimeConfig: () => {},
+const model = (type = "http") => monitorOf({ interval, type });
+
+/** After a start, the loop lets waiting work go first. This waits until it has come to its first check. */
+const settled = (runner: MonitorRunner["Service"]): MonitorRunner["Service"] => ({
+    ...runner,
+    start: (monitor, start) => Effect.andThen(runner.start(monitor, start), Effect.yieldNow),
 });
 
-const run = <A, E>(use: (runner: MonitorRunner["Service"]) => Effect.Effect<A, E>) =>
+const run = <A, E>(use: (runner: MonitorRunner["Service"]) => Effect.Effect<A, E>, prepare = settled) =>
     Effect.runPromise(
-        MonitorRunner.use(use).pipe(
+        MonitorRunner.use((runner) => use(prepare(runner))).pipe(
             Effect.provide(
                 runnerLayer(
                     {
-                        load: async () => model(),
                         areGroupsActive: () => areGroupsActive(),
                         check: (_model, state, signal) => {
                             checks.push({ run: state, signal });
@@ -61,6 +62,14 @@ const run = <A, E>(use: (runner: MonitorRunner["Service"]) => Effect.Effect<A, E
                     },
                     (error) => record(error)
                 ).pipe(
+                    Layer.provide(
+                        Layer.mock(MonitorRepository, {
+                            load: (id) =>
+                                Effect.succeed(
+                                    id === 1 ? Option.some({ ...storedMonitor, user_id: 7, interval }) : Option.none()
+                                ),
+                        })
+                    ),
                     Layer.provideMerge(layerLoggingWith((...parts) => logged.push(parts.join(" ")))),
                     Layer.provideMerge(TestClock.layer())
                 )
@@ -234,6 +243,14 @@ test("a second start replaces the first one, with a state of its own", async () 
     );
 });
 
+test("a stop that was already waiting when the monitor started comes before the first check", async () => {
+    const monitor = new LoadedMonitor(model());
+    const startAndStop = (runner: MonitorRunner["Service"]) =>
+        Effect.andThen(runner.start(monitor, options), runner.stop(monitor));
+    await run(startAndStop, (runner) => runner);
+    expect(checks).toEqual([]);
+});
+
 test("no check starts during the shutdown", async () => {
     let isShuttingDown = false;
     await run((runner) =>
@@ -399,12 +416,20 @@ test("the end of the application waits for a running check", async () => {
     await ending;
 });
 
-test("a loaded monitor takes its ID, account and state from the store", () =>
+test("a loaded monitor takes its ID, account and settings from the database", () =>
     run((runner) =>
         Effect.gen(function* () {
             const monitor = yield* runner.load(1);
-            expect(monitor).toMatchObject({ id: 1, user_id: 1, active: 1, isAsleep: false });
+            expect(monitor).toMatchObject({ id: 1, user_id: 7, settings: { interval }, isAsleep: false });
             expect(monitor.isStop).toBeUndefined();
+        })
+    ));
+
+test("a monitor that was deleted meanwhile cannot be loaded", () =>
+    run((runner) =>
+        Effect.gen(function* () {
+            const error = yield* Effect.flip(runner.load(2));
+            expect(error).toMatchObject({ _tag: "MonitorMissing", message: "Monitor 2 does not exist." });
         })
     ));
 

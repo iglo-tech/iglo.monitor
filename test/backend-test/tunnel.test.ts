@@ -72,13 +72,15 @@ function makeTunnel(script: string | null, token?: string) {
 }
 
 const reportToken = 'echo "$* | $TUNNEL_TOKEN" >> "$(dirname "$0")/runs"; exec sleep 30';
+/** What the script has written to `runs`, once it ends with a whole line. The shell creates the file before it writes. */
 const runs = async () => {
     const file = path.join(directory, "runs");
+    const read = () => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
     const deadline = performance.now() + 5000;
-    while (!fs.existsSync(file) && performance.now() < deadline) {
+    while (!read().endsWith("\n") && performance.now() < deadline) {
         await Bun.sleep(5);
     }
-    return fs.readFileSync(file, "utf8");
+    return read();
 };
 
 const readRuns = () =>

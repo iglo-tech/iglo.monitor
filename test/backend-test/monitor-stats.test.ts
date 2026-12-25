@@ -3,7 +3,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import * as Effect from "effect/Effect";
 import { makeStats } from "@/../test/stats";
+import { DomainUnsupported } from "@/server/services/domain-expiry";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
@@ -51,10 +53,11 @@ test("the pages of the account get the uptime, the ping, the certificate and the
     const targets: Array<unknown> = [];
     const publisher = makeStats(store, {
         stats,
-        domainExpiry: async (target) => {
-            targets.push(target);
-            return { daysRemaining: 30, expiry };
-        },
+        findDomain: (target) =>
+            Effect.sync(() => {
+                targets.push(target);
+                return { daysRemaining: 30, expiry };
+            }),
     });
 
     await publisher.publish(1, 1);
@@ -100,7 +103,7 @@ test("a ping that is not known stays null, and a ping of zero stays zero", async
 test("a domain that is not supported leaves only its event out", async () => {
     const publisher = makeStats(store, {
         stats,
-        domainExpiry: () => Promise.reject(new Error("domain_expiry_unsupported")),
+        findDomain: () => Effect.fail(new DomainUnsupported({ message: "domain_expiry_unsupported", meta: {} })),
     });
 
     await publisher.publish(1, 1);
@@ -119,7 +122,7 @@ test("the events carry the ID as the caller wrote it", async () => {
 test("a monitor that is gone gets no domain", async () => {
     const publisher = makeStats(store, {
         stats,
-        domainExpiry: async () => ({ daysRemaining: 1, expiry: new Date(0) }),
+        findDomain: () => Effect.succeed({ daysRemaining: 1, expiry: new Date(0) }),
     });
 
     await publisher.publish(1, 7);

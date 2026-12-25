@@ -1,7 +1,6 @@
 "use strict";
 
-import type Heartbeat from "@/server/model/heartbeat";
-import type Monitor from "@/server/model/monitor";
+import type { CheckedBeat, CheckedMonitor } from "@/server/monitor-check";
 import type { SQLiteStore } from "@/server/sqlite-store";
 import type { Settings } from "@/server/settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
@@ -25,8 +24,8 @@ type MonitorRuntimeServer = {
 };
 
 type MonitorCheck = (
-    monitor: Monitor,
-    heartbeat: Heartbeat,
+    monitor: CheckedMonitor,
+    heartbeat: CheckedBeat,
     server: IgloMonitorServer,
     context: { store: SQLiteStore }
 ) => Promise<void>;
