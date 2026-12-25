@@ -74,10 +74,10 @@
                         </div>
 
                         <div class="mb-3">
-                            <div class="form-label">
+                            <div id="tag-monitors-heading" class="form-label">
                                 {{ $t("Monitors", selectedMonitors.length) }}
                             </div>
-                            <div class="tag-monitors-list">
+                            <div class="tag-monitors-list" role="group" aria-labelledby="tag-monitors-heading">
                                 <router-link
                                     v-for="monitor in selectedMonitors"
                                     :key="monitor.id"
@@ -158,6 +158,7 @@ import Tag from "@/components/Tag.vue";
 import VueMultiselect from "vue-multiselect";
 import { colorOptions } from "@/util-frontend";
 import { getMonitorRelativeURL } from "@/util/monitor-url";
+import { request } from "@/composables/requests";
 
 export default {
     components: {
@@ -179,6 +180,8 @@ export default {
         return {
             modal: null,
             processing: false,
+            /** Counts how often the dialog was opened, so that a late reply leaves the entry after it alone. */
+            opening: 0,
             selectedColor: {
                 name: null,
                 color: null,
@@ -190,7 +193,9 @@ export default {
                 // Do not set default value here, please scroll to show()
             },
             monitors: [],
+            /** @type {number[]} */
             removingMonitor: [],
+            /** @type {number[]} */
             addingMonitor: [],
             selectedAddMonitor: null,
             nameInvalid: false,
@@ -308,6 +313,8 @@ export default {
          * @returns {void}
          */
         show(tag) {
+            this.opening++;
+            this.processing = false;
             if (tag) {
                 this.selectedColor = this.colorOptions.find((x) => x.color === tag.color) ?? {
                     name: this.$t("Custom"),
@@ -330,62 +337,94 @@ export default {
          * @returns {Promise<void>}
          */
         async submit() {
-            this.processing = true;
-            let editResult = true;
-
             if (!this.validate()) {
-                this.processing = false;
                 return;
             }
-
-            if (this.tag.id == null) {
-                await this.addTagAsync(this.tag).then((res) => {
-                    if (!res.ok) {
-                        this.appStore.toastRes(res.msg);
-                        editResult = false;
-                    } else {
-                        this.tag.id = res.tag.id;
-                        this.updated();
-                    }
-                });
+            const { opening } = this;
+            this.processing = true;
+            const isStored = await this.sendChanges(opening);
+            if (isStored) {
+                this.updated();
             }
+            this.finish(opening, isStored);
+        },
 
-            if (!editResult) {
+        /**
+         * Unlocks the form after a reply. Does nothing if the dialog was opened again since.
+         * @param {number} opening The opening that sent the request
+         * @param {boolean} isStored Whether the dialog can close
+         * @returns {void}
+         */
+        finish(opening, isStored) {
+            if (opening !== this.opening) {
                 return;
             }
+            this.processing = false;
+            if (isStored) {
+                this.modal.hide();
+            }
+        },
 
-            for (let addId of this.addingMonitor) {
-                await this.addMonitorTagAsync(this.tag.id, addId, "").then((res) => {
-                    if (!res.ok) {
-                        this.appStore.toastError(res.msg);
-                        editResult = false;
-                    }
-                });
+        /**
+         * Stops at a lost connection. Other refusals do not stop the rest.
+         * @param {number} opening The opening whose changes are sent, also if the dialog shows another tag meanwhile
+         * @returns {Promise<boolean>} Whether everything is stored
+         */
+        async sendChanges(opening) {
+            const addingMonitor = [...this.addingMonitor];
+            const removingMonitor = [...this.removingMonitor];
+            /** @type {{ id: number | null, name: string, color: string }} */
+            const tag = { ...this.tag };
+            if (tag.id == null) {
+                const res = await request("addTag", [tag], "add");
+                if (!res.ok) {
+                    this.appStore.toastRes(res);
+                    return false;
+                }
+                tag.id = res.tag.id;
+                if (opening === this.opening) {
+                    this.tag.id = tag.id;
+                }
+                this.updated();
             }
 
-            for (let removeId of this.removingMonitor) {
-                // The current list, because the tag may be gone since the dialog opened.
-                const tags = this.appStore.monitorList[removeId]?.tags ?? [];
+            // After a lost connection the list can be older than an earlier try.
+            if (!this.appStore.monitorListReceived && addingMonitor.length + removingMonitor.length > 0) {
+                const res = await request("getMonitorList", [], "repeat");
+                if (!res.ok) {
+                    this.appStore.toastRes(res);
+                    return false;
+                }
+            }
+
+            // The current lists, because they may have changed since the dialog opened.
+            const usesOf = (monitorId) =>
+                (this.appStore.monitorList[monitorId]?.tags ?? []).filter((use) => use.tag_id === tag.id);
+            // A monitor can have the tag already if only the reply to an earlier try was lost.
+            const adding = addingMonitor.filter((id) => usesOf(id).length === 0);
+            const changes = adding.map((id) => ["addMonitorTag", [tag.id, id, ""]]);
+            for (const id of removingMonitor) {
                 // One request removes every copy of the tag with the same value.
-                const values = new Set(tags.filter((tag) => tag.tag_id === this.tag.id).map((tag) => tag.value));
-                for (const value of values) {
-                    const res = await this.deleteMonitorTagAsync(this.tag.id, removeId, value);
-                    if (!res.ok) {
-                        this.appStore.toastError(res.msg);
-                        editResult = false;
-                    }
+                for (const value of new Set(usesOf(id).map((use) => use.value))) {
+                    changes.push(["deleteMonitorTag", [tag.id, id, value]]);
                 }
             }
 
-            this.appStore.getSocket().emit("editTag", this.tag, (res) => {
-                this.appStore.toastRes(res);
-                this.processing = false;
-
-                if (res.ok && editResult) {
-                    this.updated();
-                    this.modal.hide();
+            let isStored = true;
+            for (const [event, args] of changes) {
+                const res = await request(event, args, "repeat");
+                if (!res.ok) {
+                    this.appStore.toastError(res.msg);
+                    isStored = false;
                 }
-            });
+                if (res.lost) {
+                    return false;
+                }
+            }
+
+            const res = await request("editTag", [tag], "repeat");
+            this.appStore.toastRes(res);
+            return res.ok && isStored;
         },
 
         /**
@@ -393,17 +432,15 @@ export default {
          * @returns {Promise<void>}
          */
         async deleteTag() {
+            const { opening } = this;
             this.processing = true;
-            await this.deleteTagAsync(this.tag.id).then((res) => {
-                this.appStore.toastRes(res);
-                this.processing = false;
-                // Also after a refusal, because the tag may be gone.
+            const res = await request("deleteTag", [this.tag.id], "repeat");
+            this.appStore.toastRes(res);
+            // Also after a refusal, because the tag may be gone.
+            if (!res.lost) {
                 this.updated();
-
-                if (res.ok) {
-                    this.modal.hide();
-                }
-            });
+            }
+            this.finish(opening, res.ok);
         },
 
         /**
@@ -437,53 +474,6 @@ export default {
          */
         monitorURL(id) {
             return getMonitorRelativeURL(id);
-        },
-
-        /**
-         * Add a tag asynchronously
-         * @param {object} newTag Object representing new tag to add
-         * @returns {Promise<void>}
-         */
-        addTagAsync(newTag) {
-            return new Promise((resolve) => {
-                this.appStore.getSocket().emit("addTag", newTag, resolve);
-            });
-        },
-
-        /**
-         * Delete a tag asynchronously
-         * @param {number} tagId ID of tag to delete
-         * @returns {Promise<void>}
-         */
-        deleteTagAsync(tagId) {
-            return new Promise((resolve) => {
-                this.appStore.getSocket().emit("deleteTag", tagId, resolve);
-            });
-        },
-
-        /**
-         * Add a tag to a monitor asynchronously
-         * @param {number} tagId ID of tag to add
-         * @param {number} monitorId ID of monitor to add tag to
-         * @param {string} value Value of tag
-         * @returns {Promise<void>}
-         */
-        addMonitorTagAsync(tagId, monitorId, value) {
-            return new Promise((resolve) => {
-                this.appStore.getSocket().emit("addMonitorTag", tagId, monitorId, value, resolve);
-            });
-        },
-        /**
-         * Delete a tag from a monitor asynchronously
-         * @param {number} tagId ID of tag to remove
-         * @param {number} monitorId ID of monitor to remove tag from
-         * @param {string} value Value of tag
-         * @returns {Promise<void>}
-         */
-        deleteMonitorTagAsync(tagId, monitorId, value) {
-            return new Promise((resolve) => {
-                this.appStore.getSocket().emit("deleteMonitorTag", tagId, monitorId, value, resolve);
-            });
         },
     },
 };

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { BackgroundJobs } from "@/server/jobs";
-import Monitor from "@/server/model/monitor";
+import { MonitorRunner } from "@/server/services/monitor-runner";
 import { Settings } from "@/server/settings";
 
 type Owner = BackgroundJobs | IgloMonitorServer | Settings;
@@ -37,10 +37,13 @@ const announceVersionCheck: Method = function announceVersionCheck(...args) {
 };
 Reflect.set(Settings.prototype, "get", announceVersionCheck);
 
-// The runner calls it at each start.
-const readNormalize: (prototype: Monitor, name: "normalizeRuntimeConfig") => (this: Monitor) => void = Reflect.get;
-const normalizeRuntimeConfig = readNormalize(Monitor.prototype, "normalizeRuntimeConfig");
-Monitor.prototype.normalizeRuntimeConfig = function announceStart() {
-    console.log("A monitor starts");
-    normalizeRuntimeConfig.call(this);
-};
+const makeRunner = MonitorRunner.of;
+const announceStart: typeof makeRunner = (runner) =>
+    makeRunner({
+        ...runner,
+        start: (monitor, options) => {
+            console.log("A monitor starts");
+            return runner.start(monitor, options);
+        },
+    });
+Reflect.set(MonitorRunner, "of", announceStart);

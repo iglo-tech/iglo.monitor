@@ -1,42 +1,39 @@
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
 import { version } from "@/package-meta";
 import { belongsToOtherAccount } from "@/server/account-ownership";
-import { alertDetails } from "@/server/alert-details";
-import type { AlertHeartbeat, AlertMonitor, AlertServer } from "@/server/alert-details";
 import type { CertificateObserver } from "@/server/certificate-observer";
 import { CheckError, checkError, describeConnectionError, hostOf, secretsOfMonitor } from "@/server/connection-error";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { DockerHost } from "@/server/docker";
-import type DomainExpiry from "@/server/domain-expiry";
 import httpClient, { HttpClientError } from "@/server/http-client";
 import { parseJsonSetting } from "@/server/json-setting";
 import { log } from "@/server/logger";
-import Monitor from "@/server/model/monitor";
+import { legacyMonitor } from "@/server/legacy-monitor";
 import type { checkHttpMonitor } from "@/server/monitor-http";
-import type { CheckFindings } from "@/server/monitor-record";
+import type { CheckFindings, PlainBeat, PlainMonitor, StoredValue } from "@/server/monitor-record";
 import { findSettingsError } from "@/server/monitor-json-settings";
 import type { CheckFailed, PreparedCheck } from "@/server/monitor-types/check";
 import { fromLegacy } from "@/server/monitor-types/from-legacy";
-import { NotificationLinkRepository } from "@/server/repositories/notification-links";
+import type { RepositoryRuntime } from "@/server/app-runtime";
 import type { AppConfigValues } from "@/server/services/app-config";
 import { areGroupsActive } from "@/server/services/active-groups";
 import type { DataPaths } from "@/server/services/data-directory";
+import { DomainExpiry } from "@/server/services/domain-expiry";
 import { errorMessage } from "@/server/services/error-message";
 import { Heartbeats } from "@/server/services/heartbeats";
 import type { BeatsInTurn } from "@/server/services/heartbeats";
+import { Maintenances } from "@/server/services/maintenances";
 import { MonitorResults } from "@/server/services/monitor-results";
-import type { BeatModel } from "@/server/services/monitor-results";
 import { MonitorRunError } from "@/server/services/monitor-runner";
-import type { MonitorModel } from "@/server/services/monitor-runner";
 import { PUSH_RESEND_TOLERANCE_MS } from "@/server/services/pushes";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SQLiteStore } from "@/server/sqlite-store";
-import { parseTime } from "@/server/stored-time";
-import TranslatableError from "@/server/translatable-error";
+import { parseTime, storedTime } from "@/server/stored-time";
 import { dockerURL } from "@/util/docker-url";
 import { flipStatus } from "@/util/status";
 
@@ -48,15 +45,15 @@ const PUSH_BUFFER_MS = 1000;
 dayjs.extend(utc);
 
 type HttpMonitor = Parameters<typeof checkHttpMonitor>[0];
-type DomainServer = Parameters<typeof DomainExpiry.checkExpiry>[1];
 
-/** What a check reads from a monitor. `normalizeRuntimeConfig` has put its numbers in range. */
-export interface CheckedMonitor extends Omit<HttpMonitor, "id">, Pick<AlertMonitor, "columns"> {
+/** What the types read from a monitor, until #113 has rewritten all of them. Its numbers are in range. */
+export interface CheckedMonitor extends Omit<HttpMonitor, "id"> {
     readonly id: number;
     interval: number;
     retryInterval: number;
     maxretries: number;
     subtype?: unknown;
+    mqttCheckType?: StoredValue;
     hostname: string;
     port?: number | null;
     grpcUrl?: unknown;
@@ -83,12 +80,21 @@ export interface CheckedMonitor extends Omit<HttpMonitor, "id">, Pick<AlertMonit
     isUpsideDown(): boolean;
 }
 
-type Heartbeat = BeatModel & AlertHeartbeat;
+/** The beat that a check fills in. */
+export interface CheckedBeat extends PlainBeat {
+    msg?: string;
+}
 
 /** What the next check needs from the last result. */
 interface PreviousBeat {
     readonly status: unknown;
     readonly time: unknown;
+}
+
+/** What the types have added to a loaded monitor. It outlives a suspension, but not a new load. */
+export interface CheckMemory {
+    /** The monitor as its type last read it. */
+    checked?: { readonly from: PlainMonitor; readonly monitor: CheckedMonitor };
 }
 
 /** The checks of a monitor from one start to its stop. */
@@ -97,6 +103,7 @@ export interface CheckRun {
     retries: number;
     /** Nothing is stored or announced any more. */
     readonly isStopped: () => boolean;
+    readonly memory: CheckMemory;
     /** A group above it is paused, so it waits without checking. */
     fallAsleep(): void;
     /** Whether it was asleep until now. */
@@ -109,25 +116,24 @@ interface LegacyType {
     /** The signal aborts when the monitor is stopped. */
     check(
         monitor: CheckedMonitor,
-        model: Heartbeat,
+        model: CheckedBeat,
         server: CheckServer,
         heartbeats: { readonly store: CheckStore },
         signal: AbortSignal
     ): Promise<void>;
 }
 
-interface CheckServer extends DomainServer, AlertServer {
+interface CheckServer {
     readonly certificates: CertificateObserver;
     readonly config: Pick<AppConfigValues, "demoMode" | "logResponseBodyMonitorID">;
     readonly dataPaths: Pick<DataPaths, "dockerTlsDir">;
     readonly monitorTypeList: Record<string, { readonly supportsConditions: boolean } | undefined>;
+    readonly runtime: Pick<RepositoryRuntime, "runPromise">;
     getMonitorType(type: string): Promise<LegacyType | { readonly run: PreparedCheck } | null | undefined>;
     sendMaintenanceListByUserID(userID: number): Promise<void>;
 }
 
-interface CheckStore extends Pick<SQLiteStore, "getAll" | "getCell" | "getRow" | "isoDateTimeMillis"> {
-    createModel(table: "heartbeat"): Heartbeat;
-}
+type CheckStore = Pick<SQLiteStore, "getAll" | "getCell" | "getRow">;
 
 /** The parts of the server that are not services yet. */
 export interface CheckContext {
@@ -135,16 +141,36 @@ export interface CheckContext {
     readonly store: CheckStore;
 }
 
-function newHeartbeat(store: CheckStore, monitor: CheckedMonitor) {
-    const model = store.createModel("heartbeat");
-    model.monitor_id = monitor.id;
-    model.time = store.isoDateTimeMillis(dayjs.utc());
-    model.status = monitor.isUpsideDown() ? flipStatus(DOWN) : DOWN;
-    return model;
+const newBeat = (monitor: PlainMonitor) =>
+    Effect.map(DateTime.now, (now): CheckedBeat => ({
+        monitor_id: monitor.id,
+        time: storedTime(now),
+        status: monitor.upside_down ? flipStatus(DOWN) : DOWN,
+        important: false,
+    }));
+
+/** Goes on with what the check before has added, also if a proxy was replaced in the settings since. */
+function checkedMonitor(monitor: PlainMonitor, { memory }: CheckRun) {
+    if (memory.checked?.from !== monitor) {
+        const checked = legacyMonitor(monitor);
+        if (memory.checked) {
+            const { mqttCheckType } = memory.checked.monitor;
+            const oauthAccessToken: unknown = memory.checked.monitor.oauthAccessToken;
+            Object.assign(checked, { oauthAccessToken, mqttCheckType });
+        }
+        memory.checked = { from: monitor, monitor: checked };
+    }
+    return memory.checked.monitor;
+}
+
+/** The monitor as an alert shows it. The MQTT type chooses how to check a message once it has got one (#113). */
+function alertedMonitor(monitor: PlainMonitor, { memory }: CheckRun): PlainMonitor {
+    const used = memory.checked?.monitor.mqttCheckType;
+    return used === undefined || used === monitor.mqtt_check_type ? monitor : { ...monitor, mqtt_check_type: used };
 }
 
 /** Counts a failed check. It stays pending while it has retries left. */
-function countFailure(monitor: CheckedMonitor, run: CheckRun, model: Heartbeat) {
+function countFailure(monitor: PlainMonitor, run: CheckRun, model: CheckedBeat) {
     if (monitor.maxretries > 0 && run.retries < monitor.maxretries) {
         model.status = PENDING;
     }
@@ -163,7 +189,7 @@ interface ContainerState {
 const hasState = (data: unknown): data is { State: ContainerState } =>
     typeof data === "object" && data !== null && "State" in data && Boolean(data.State);
 
-async function checkDocker(monitor: CheckedMonitor, model: Heartbeat, { server, store }: CheckContext) {
+async function checkDocker(monitor: CheckedMonitor, model: CheckedBeat, { server, store }: CheckContext) {
     log.debug("monitor", `[${monitor.name}] Prepare Options for Axios`);
 
     // Docker reports container names with a leading slash.
@@ -246,7 +272,7 @@ async function checkDocker(monitor: CheckedMonitor, model: Heartbeat, { server, 
     }
 }
 
-async function checkRadius(monitor: CheckedMonitor, model: Heartbeat) {
+async function checkRadius(monitor: CheckedMonitor, model: CheckedBeat) {
     const startTime = dayjs().valueOf();
     const { radius } = await import("@/server/radius");
     const resp = await radius(
@@ -266,7 +292,7 @@ async function checkRadius(monitor: CheckedMonitor, model: Heartbeat) {
     model.ping = dayjs().valueOf() - startTime;
 }
 
-async function checkKafkaProducer(monitor: CheckedMonitor, model: Heartbeat) {
+async function checkKafkaProducer(monitor: CheckedMonitor, model: CheckedBeat) {
     const startTime = dayjs().valueOf();
     const { kafkaProducerAsync } = await import("@/server/kafka");
     model.msg = await kafkaProducerAsync(
@@ -290,8 +316,8 @@ async function checkKafkaProducer(monitor: CheckedMonitor, model: Heartbeat) {
 /** Runs a registry type and puts what it found into the beat. Throws if it failed. */
 async function runType(
     type: LegacyType | { readonly run: PreparedCheck },
-    monitor: CheckedMonitor,
-    model: Heartbeat,
+    { monitor, checked }: Target,
+    model: CheckedBeat,
     signal: AbortSignal,
     { server, store }: CheckContext
 ) {
@@ -300,10 +326,11 @@ async function runType(
         check = type.run(monitor);
     } else {
         // An old class writes into a beat of its own, which starts as this one did.
-        const beat = newHeartbeat(store, monitor);
-        check = fromLegacy(type, beat, [monitor, beat, server, { store }, signal]);
+        const beat = { ...model };
+        check = fromLegacy(type, beat, [checked, beat, server, { store }, signal]);
     }
-    const outcome = await server.runtime.runPromise(Effect.result(check));
+    // An old class ends by itself after a stop, so that the stop waits for what it still has to close.
+    const outcome = await server.runtime.runPromise(Effect.result(check), "run" in type ? { signal } : {});
     if (Result.isFailure(outcome)) {
         Object.assign(model, outcome.failure.findings);
         throw outcome.failure.cause;
@@ -311,8 +338,15 @@ async function runType(
     Object.assign(model, outcome.success);
 }
 
+/** A monitor, also as the types that are not rewritten read it. */
+interface Target {
+    readonly monitor: PlainMonitor;
+    readonly checked: CheckedMonitor;
+}
+
 /** Asks the target. Throws if it is down. */
-async function checkTarget(monitor: CheckedMonitor, model: Heartbeat, signal: AbortSignal, context: CheckContext) {
+async function checkTarget(target: Target, model: CheckedBeat, signal: AbortSignal, context: CheckContext) {
+    const { checked: monitor } = target;
     const { server, store } = context;
     if (monitor.type === "http" || monitor.type === "keyword" || monitor.type === "json-query") {
         const { checkHttpMonitor } = await import("@/server/monitor-http");
@@ -340,7 +374,7 @@ async function checkTarget(monitor: CheckedMonitor, model: Heartbeat, signal: Ab
         if (!monitorType) {
             throw new CheckError("Unknown Monitor Type");
         }
-        await runType(monitorType, monitor, model, signal, context);
+        await runType(monitorType, target, model, signal, context);
 
         model.ping ??= dayjs().valueOf() - startTime;
     } else if (monitor.type === "kafka-producer") {
@@ -352,8 +386,8 @@ async function checkTarget(monitor: CheckedMonitor, model: Heartbeat, signal: Ab
 
 /** Fails if the last push is too old. Returns the milliseconds until the next look if it is not. */
 function checkPush(
-    monitor: CheckedMonitor,
-    model: Heartbeat,
+    monitor: PlainMonitor,
+    model: CheckedBeat,
     previousBeat: PreviousBeat | undefined,
     interval: number
 ) {
@@ -367,7 +401,7 @@ function checkPush(
 
     // If the previous beat was down or pending we use the regular interval or retry interval.
     if (
-        previousBeat.status !== (monitor.isUpsideDown() ? DOWN : UP) ||
+        previousBeat.status !== (monitor.upside_down ? DOWN : UP) ||
         msSinceLastBeat > interval * 1000 + PUSH_BUFFER_MS
     ) {
         model.duration = Math.round(msSinceLastBeat / 1000);
@@ -383,7 +417,7 @@ const responseDataOf = (error: unknown) => (error instanceof HttpClientError ? e
 const isTimeout = (error: unknown) => error instanceof Error && error.name === "CanceledError";
 
 /** Puts a failed check into the heartbeat. */
-async function describeFailure(monitor: CheckedMonitor, model: Heartbeat, error: unknown) {
+async function describeFailure(monitor: CheckedMonitor, model: CheckedBeat, error: unknown) {
     model.msg = isTimeout(error)
         ? `timeout by AbortSignal (${monitor.timeout}s)`
         : describeConnectionError(
@@ -398,54 +432,30 @@ async function describeFailure(monitor: CheckedMonitor, model: Heartbeat, error:
     }
 }
 
-/** An alert that cannot be sent does not fail the check. */
-async function checkDomainExpiry(monitor: CheckedMonitor, { server, store }: CheckContext) {
-    try {
-        const { default: DomainExpiry } = await import("@/server/domain-expiry");
-        const { domain } = await DomainExpiry.checkSupport(monitor, server.settings);
-        const expiryDate = domain && (await DomainExpiry.checkExpiry(domain, server));
-        if (domain && expiryDate && (await Monitor.isParentActive(monitor.id, store))) {
-            DomainExpiry.sendNotifications(
-                server,
-                domain,
-                await server.runtime.runPromise(NotificationLinkRepository.use((links) => links.list(monitor.id))),
-                monitor.id
-            ).catch((error: unknown) => {
-                log.error("domain_expiry", `Cannot send the domain alerts of ${monitor.name}:`, error);
-            });
-        } else {
-            log.debug("monitor", `Failed getting expiration date for domain ${domain}`);
-        }
-    } catch (error) {
-        if (
-            error instanceof TranslatableError &&
-            error.message === "domain_expiry_unsupported_unsupported_tld_no_rdap_endpoint"
-        ) {
-            log.warn(
-                "domain_expiry",
-                `Domain expiry unsupported for '.${error.meta.publicSuffix}' because its RDAP endpoint is not listed in the IANA database.`
-            );
-        }
-    }
-}
+/** Whether a maintenance covers the monitor. A check that cannot find out has failed. */
+type Coverage = Result.Result<boolean, { readonly cause: unknown }>;
 
 /**
  * Asks the target and puts the answer into the heartbeat. Returns the milliseconds until the next look if there is
  * nothing to store.
  */
 async function runCheck(
-    monitor: CheckedMonitor,
+    monitor: PlainMonitor,
     run: CheckRun,
-    model: Heartbeat,
+    model: CheckedBeat,
     interval: number,
     signal: AbortSignal,
-    context: CheckContext
+    { context, coverage }: { context: CheckContext; coverage: Coverage }
 ) {
-    const { server, store } = context;
+    const { server } = context;
+    const checked = checkedMonitor(monitor, run);
     const settingsError = findSettingsError(monitor, Boolean(server.monitorTypeList[monitor.type]?.supportsConditions));
 
     try {
-        if (await Monitor.isUnderMaintenance(store, monitor.id, server)) {
+        if (Result.isFailure(coverage)) {
+            throw coverage.failure.cause;
+        }
+        if (coverage.success) {
             model.msg = "Monitor under maintenance";
             model.status = MAINTENANCE;
         } else if (settingsError) {
@@ -462,10 +472,10 @@ async function runCheck(
             if (run.isStopped()) {
                 return null;
             }
-            await checkTarget(monitor, model, signal, context);
+            await checkTarget({ monitor, checked }, model, signal, context);
         }
 
-        if (monitor.isUpsideDown()) {
+        if (monitor.upside_down) {
             model.status = flipStatus(model.status);
 
             if (model.status === DOWN) {
@@ -475,14 +485,14 @@ async function runCheck(
 
         run.retries = 0;
     } catch (error) {
-        await describeFailure(monitor, model, error);
+        await describeFailure(checked, model, error);
         const isJsonQueryError =
             monitor.type === "json-query" &&
-            Boolean(monitor.retry_only_on_status_code_failure) &&
+            monitor.retry_only_on_status_code_failure &&
             error instanceof Error &&
             error.message.includes("JSON query does not pass");
 
-        if ((monitor.isUpsideDown() && model.status === UP) || isJsonQueryError) {
+        if ((monitor.upside_down && model.status === UP) || isJsonQueryError) {
             // Up although the check failed is upside down mode. A result that the query does not accept is not retried.
             run.retries = 0;
         } else {
@@ -491,10 +501,6 @@ async function runCheck(
     }
 
     model.retries = run.retries;
-
-    if (!run.isStopped() && model.status !== MAINTENANCE && Boolean(monitor.domainExpiryNotification)) {
-        await checkDomainExpiry(monitor, context);
-    }
     return null;
 }
 
@@ -504,26 +510,23 @@ const attempt = <A>(evaluate: () => Promise<A>) =>
         catch: (cause) => new MonitorRunError({ message: errorMessage(cause), cause }),
     });
 
-/** The runner knows only the parts of the model that it needs itself. */
-const isChecked = (monitor: MonitorModel): monitor is CheckedMonitor & MonitorModel => "isUpsideDown" in monitor;
-
 const toRunError = (error: Error) =>
     error instanceof MonitorRunError ? error : new MonitorRunError({ message: error.message, cause: error });
 
 /** Decides again whether a push is missing, because one may have come while the check waited to be stored. */
 const recheckPush = Effect.fnUntraced(function* (
     beats: BeatsInTurn,
-    monitor: CheckedMonitor,
+    monitor: PlainMonitor,
     run: CheckRun,
     interval: number,
-    { server, store }: CheckContext
+    maintenances: Pick<Maintenances["Service"], "covers">
 ) {
     const latest = yield* beats.latest;
     run.previousBeat = latest;
     run.retries = Number(latest?.retries ?? 0);
-    const model = newHeartbeat(store, monitor);
+    const model = yield* newBeat(monitor);
 
-    if (yield* attempt(() => Monitor.isUnderMaintenance(store, monitor.id, server))) {
+    if (yield* maintenances.covers(monitor.id)) {
         model.msg = "Monitor under maintenance";
         model.status = MAINTENANCE;
         run.retries = 0;
@@ -531,7 +534,7 @@ const recheckPush = Effect.fnUntraced(function* (
         if (latest) {
             const msSinceLastBeat = dayjs.utc().valueOf() - parseTime(latest.time);
             if (
-                latest.status === (monitor.isUpsideDown() ? DOWN : UP) &&
+                latest.status === (monitor.upside_down ? DOWN : UP) &&
                 msSinceLastBeat <= interval * 1000 + PUSH_BUFFER_MS
             ) {
                 run.retries = 0;
@@ -542,7 +545,7 @@ const recheckPush = Effect.fnUntraced(function* (
             model.duration = interval;
         }
         model.msg = "No heartbeat in the time window";
-        if (monitor.isUpsideDown() && model.status === UP) {
+        if (monitor.upside_down && model.status === UP) {
             run.retries = 0;
         } else {
             countFailure(monitor, run, model);
@@ -552,7 +555,7 @@ const recheckPush = Effect.fnUntraced(function* (
     return model;
 });
 
-function logResult(monitor: CheckedMonitor, model: Heartbeat, retries: number, interval: number) {
+function logResult(monitor: PlainMonitor, model: CheckedBeat, retries: number, interval: number) {
     const name = `Monitor #${monitor.id} '${monitor.name}'`;
     if (model.status === UP) {
         log.debug(
@@ -578,10 +581,12 @@ export const makeMonitorChecks = (contextOf: () => CheckContext) =>
         const heartbeats = yield* Heartbeats;
         const results = yield* MonitorResults;
         const gate = yield* DatabaseMaintenance;
+        const domains = yield* DomainExpiry;
+        const maintenances = yield* Maintenances;
 
-        const check = Effect.fnUntraced(function* (monitor: CheckedMonitor, run: CheckRun, signal: AbortSignal) {
+        const check = Effect.fnUntraced(function* (monitor: PlainMonitor, run: CheckRun, signal: AbortSignal) {
             const context = contextOf();
-            const { server, store } = context;
+            const { server } = context;
             // Below a paused group a monitor checks nothing. It only looks again after its interval, so it cannot stay
             // asleep if nobody wakes it.
             const asleepDelay = monitor.interval * 1000;
@@ -620,10 +625,16 @@ export const makeMonitorChecks = (contextOf: () => CheckContext) =>
                 }
             }
 
-            let model = newHeartbeat(store, monitor);
-            const nextLook = yield* attempt(() => runCheck(monitor, run, model, interval, signal, context));
+            let model = yield* newBeat(monitor);
+            const coverage = yield* Effect.result(maintenances.covers(monitor.id));
+            const nextLook = yield* attempt(() =>
+                runCheck(monitor, run, model, interval, signal, { context, coverage })
+            );
             if (nextLook !== null) {
                 return nextLook;
+            }
+            if (!run.isStopped() && model.status !== MAINTENANCE && monitor.domain_expiry_notification) {
+                yield* domains.observe({ ...monitor, grpcUrl: monitor.grpc_url });
             }
             if (run.isStopped()) {
                 return null;
@@ -634,24 +645,23 @@ export const makeMonitorChecks = (contextOf: () => CheckContext) =>
                     return null;
                 }
                 if (monitor.type === "push") {
-                    const missing = yield* recheckPush(beats, monitor, run, interval, context);
+                    const missing = yield* recheckPush(beats, monitor, run, interval, maintenances);
                     if (typeof missing === "number") {
                         return missing;
                     }
                     model = missing;
                 }
-                if (model.status === PENDING && monitor.retryInterval > 0) {
-                    interval = monitor.retryInterval;
+                if (model.status === PENDING && monitor.retry_interval > 0) {
+                    interval = monitor.retry_interval;
                 }
 
-                const isDone = yield* results.store(
+                const recorded = yield* results.store(
                     beats,
                     {
-                        monitor,
-                        model,
+                        monitor: alertedMonitor(monitor, run),
+                        beat: model,
                         previous: run.previousBeat,
                         tolerance: monitor.type === "push" ? PUSH_RESEND_TOLERANCE_MS : RESEND_SCHEDULER_TOLERANCE_MS,
-                        details: alertDetails(server, monitor, model),
                     },
                     {
                         mayStore: Effect.suspend(() => {
@@ -661,13 +671,14 @@ export const makeMonitorChecks = (contextOf: () => CheckContext) =>
                         isStopped: run.isStopped,
                     }
                 );
-                if (!isDone) {
+                if (!recorded) {
                     return run.isStopped() ? null : asleepDelay;
                 }
-                if (model.important) {
-                    yield* attempt(() => server.sendMaintenanceListByUserID(monitor.user_id));
+                const { user_id: owner } = monitor;
+                if (recorded.important && owner !== null) {
+                    yield* attempt(() => server.sendMaintenanceListByUserID(owner));
                 }
-                yield* results.publish(monitor, model);
+                yield* results.publish(monitor, recorded);
 
                 run.previousBeat = { status: model.status, time: model.time };
                 if (run.isStopped()) {
@@ -687,9 +698,7 @@ export const makeMonitorChecks = (contextOf: () => CheckContext) =>
         return {
             areGroupsActive: (monitorID: number) => Effect.mapError(areGroupsActive(sqlite, monitorID), toRunError),
             /** Returns the milliseconds until the next check, or null if the monitor was stopped meanwhile. */
-            check: (monitor: MonitorModel, run: CheckRun, signal: AbortSignal) =>
-                isChecked(monitor)
-                    ? Effect.mapError(check(monitor, run, signal), toRunError)
-                    : Effect.die(new TypeError("This monitor was not loaded from the database")),
+            check: (monitor: PlainMonitor, run: CheckRun, signal: AbortSignal) =>
+                Effect.mapError(check(monitor, run, signal), toRunError),
         };
     });

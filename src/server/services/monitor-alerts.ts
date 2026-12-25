@@ -7,6 +7,7 @@ import { UP } from "@/constants";
 import { parseJsonSetting } from "@/server/json-setting";
 import type { HeartbeatDetails, MonitorDetails } from "@/server/notifications/message";
 import { HeartbeatRepository } from "@/server/repositories/heartbeats";
+import type { NewBeat } from "@/server/repositories/heartbeats";
 import { NotificationLinkRepository } from "@/server/repositories/notification-links";
 import type { LinkedNotification } from "@/server/repositories/notification-links";
 import { areGroupsActive } from "@/server/services/active-groups";
@@ -40,15 +41,18 @@ interface LegacyAlerts {
 
 export interface StatusAlert {
     readonly monitorID: number;
-    readonly monitorName: string;
+    readonly monitorName: string | null;
     readonly status: AlertStatus;
-    readonly message: string | undefined;
+    readonly message: NewBeat["msg"];
     /** When the check ran, as it is stored. */
     readonly time: string;
     /** What `due` has returned, for an alert that repeats an earlier one. */
     readonly repeat?: ReadonlyArray<LinkedNotification>;
     /** Read only if somebody gets the alert. */
-    readonly details: () => Promise<{ monitor: () => MonitorDetails; heartbeat: Omit<HeartbeatDetails, "status"> }>;
+    readonly details: Effect.Effect<
+        { monitor: () => MonitorDetails; heartbeat: Omit<HeartbeatDetails, "status"> },
+        AlertNotPrepared
+    >;
 }
 
 const Config = Schema.fromJsonString(
@@ -140,10 +144,7 @@ export class MonitorAlerts extends Context.Service<
                     alert: StatusAlert,
                     notifications: ReadonlyArray<LinkedNotification>
                 ) {
-                    const { monitor, heartbeat } = yield* Effect.tryPromise({
-                        try: alert.details,
-                        catch: (cause) => new AlertNotPrepared({ message: errorMessage(cause), cause }),
-                    });
+                    const { monitor, heartbeat } = yield* alert.details;
                     const downTime = alert.status === UP ? yield* lastDownTime(alert) : undefined;
                     // Some services refuse a message without a text.
                     const details = {

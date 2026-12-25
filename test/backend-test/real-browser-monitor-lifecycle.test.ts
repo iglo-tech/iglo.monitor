@@ -1,6 +1,7 @@
 // @ts-nocheck
 
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
+import { newMonitor } from "@/../test/monitors";
 import { afterEach, beforeAll, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { RemoteBrowser } from "@/server/remote-browser";
@@ -19,7 +20,6 @@ let configuredExecutable = "#playwright_chromium";
 
 mock.module("playwright-core", () => ({ chromium }));
 
-let Monitor;
 let StoreClass;
 let store;
 let RealBrowserMonitorType;
@@ -28,7 +28,6 @@ let browserRuntime;
 
 beforeAll(async () => {
     ({ SQLiteStore: StoreClass } = await import("@/server/sqlite-store"));
-    Monitor = (await import("@/server/model/monitor")).default;
     ({ MonitorRuntimeRegistry } = await import("@/server/monitor-runtime-registry"));
     ({ RealBrowserMonitorType } = await import("@/server/monitor-types/real-browser-monitor-type"));
 });
@@ -105,15 +104,13 @@ function descendantWasReparented(pid: number, originalParent: number) {
 }
 
 function monitor(timeout = 30) {
-    const monitor = new Monitor();
-    Object.assign(monitor, {
+    return newMonitor({
         id: 1,
         interval: 1,
         timeout,
         url: "https://example.test",
         screenshot_delay: 0,
     });
-    return monitor;
 }
 
 /** As the loop of a monitor stops it: it tells the check, and waits for its end. */

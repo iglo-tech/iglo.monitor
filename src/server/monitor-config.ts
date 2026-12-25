@@ -20,8 +20,9 @@ import {
     RESPONSE_BODY_LENGTH_DEFAULT,
     RESPONSE_BODY_LENGTH_MAX,
 } from "@/constants";
+import { normalizeBoolean } from "@/db/schema/column-metadata";
 import { parseJsonSetting } from "@/server/json-setting";
-import type { MonitorColumn, MonitorValues, SavedValue } from "@/server/monitor-record";
+import type { MonitorColumn, MonitorValues, PlainMonitor, SavedValue, StoredMonitor } from "@/server/monitor-record";
 import { errorMessage } from "@/server/services/error-message";
 import { RequestRefused } from "@/server/socket-session";
 
@@ -210,3 +211,28 @@ export function usableSettings(monitor: MonitorValues) {
         ...own,
     };
 }
+
+/** Reads a stored monitor for its checks. */
+export const plainMonitor = (stored: StoredMonitor): PlainMonitor => ({
+    ...stored,
+    ...usableSettings(stored),
+    name: stored.name === null ? null : String(stored.name),
+    type: String(stored.type),
+    user_id: typeof stored.user_id === "number" ? stored.user_id : null,
+    active: stored.active === 1,
+    cache_bust: normalizeBoolean(stored.cache_bust),
+    domain_expiry_notification: normalizeBoolean(stored.domain_expiry_notification),
+    expiry_notification: normalizeBoolean(stored.expiry_notification),
+    gamedig_given_port_only: normalizeBoolean(stored.gamedig_given_port_only),
+    grpc_enable_tls: normalizeBoolean(stored.grpc_enable_tls),
+    ignore_tls: normalizeBoolean(stored.ignore_tls),
+    invert_keyword: normalizeBoolean(stored.invert_keyword),
+    kafka_producer_allow_auto_topic_creation: normalizeBoolean(stored.kafka_producer_allow_auto_topic_creation),
+    kafka_producer_ssl: normalizeBoolean(stored.kafka_producer_ssl),
+    ping_numeric: normalizeBoolean(stored.ping_numeric),
+    retry_only_on_status_code_failure: normalizeBoolean(stored.retry_only_on_status_code_failure),
+    save_error_response: normalizeBoolean(stored.save_error_response),
+    save_response: normalizeBoolean(stored.save_response),
+    upside_down: normalizeBoolean(stored.upside_down),
+    ws_ignore_sec_websocket_accept_header: normalizeBoolean(stored.ws_ignore_sec_websocket_accept_header),
+});

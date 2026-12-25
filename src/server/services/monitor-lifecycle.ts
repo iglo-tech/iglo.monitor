@@ -8,7 +8,7 @@ import * as Schema from "effect/Schema";
 import { lineage, MONITOR_TREE_SQL, MonitorTree } from "@/server/monitor-tree";
 import { logModule } from "@/server/services/logging";
 import { MonitorRunner } from "@/server/services/monitor-runner";
-import type { LoadedMonitor, MonitorRunError } from "@/server/services/monitor-runner";
+import type { LoadedMonitor, MonitorMissing } from "@/server/services/monitor-runner";
 import { countFailure } from "@/server/services/repeated-failures";
 import type { Attempts } from "@/server/services/repeated-failures";
 import { Sqlite } from "@/server/services/sqlite";
@@ -21,7 +21,7 @@ export class MonitorNotOwned extends Schema.TaggedError<MonitorNotOwned>()("Moni
 }) {}
 
 type UserID = number | null;
-type RunFailure = MonitorRunError | SqliteError;
+type RunFailure = MonitorMissing | SqliteError;
 
 const IdRow = Schema.Struct({ id: Schema.Int });
 const IntervalRow = Schema.Struct({ interval: Schema.Finite });
@@ -198,7 +198,7 @@ export class MonitorLifecycle extends Context.Service<
                         `Monitor ${monitorID} did not start.`,
                         cause
                     );
-                    const known = isLoaded(before) ? before.model.interval : before?.interval;
+                    const known = isLoaded(before) ? before.settings.interval : before?.interval;
                     const interval = known ?? (yield* storedInterval(monitorID));
                     const waiting: Waiting = { ...attempts, interval };
                     states.set(monitorID, waiting);
@@ -261,7 +261,6 @@ export class MonitorLifecycle extends Context.Service<
                     const monitor = loadedMonitor(monitorID);
                     if (monitor) {
                         yield* runner.stop(monitor);
-                        monitor.active = 0;
                     } else {
                         states.delete(monitorID);
                     }

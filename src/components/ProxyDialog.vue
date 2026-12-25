@@ -1,6 +1,12 @@
 <template>
     <form @submit.prevent="submit">
-        <div ref="modal" class="modal fade" tabindex="-1" data-bs-backdrop="static">
+        <div
+            ref="modal"
+            class="modal fade"
+            tabindex="-1"
+            data-bs-backdrop="static"
+            v-on="{ 'hide.bs.modal': () => opening++ }"
+        >
             <div class="modal-dialog">
                 <div class="modal-content">
                     <div class="modal-header">
@@ -150,6 +156,8 @@
 </template>
 
 <script lang="ts">
+import type { Reply } from "@/composables/requests";
+import { request } from "@/composables/requests";
 import { createModalPreservingFocus } from "@/util/modal-focus";
 
 import Confirm from "@/components/Confirm.vue";
@@ -165,6 +173,8 @@ export default {
             model: null,
             modalShowing: false,
             processing: false,
+            /** Changes when the dialog opens or closes, so that a late reply leaves alone what the user did after it. */
+            opening: 0,
             id: null,
             proxy: {
                 protocol: null,
@@ -189,6 +199,23 @@ export default {
     },
     methods: {
         /**
+         * Unlocks the form after a reply, and closes it if the request succeeded.
+         * Does nothing if the dialog was closed or opened again since.
+         * @param {number} opening The opening that sent the request
+         * @param {Reply} res Reply to the request
+         * @returns {void}
+         */
+        finish(opening: number, res: Reply) {
+            if (opening !== this.opening) {
+                return;
+            }
+            this.processing = false;
+            if (res.ok) {
+                this.hideModal();
+            }
+        },
+
+        /**
          * Show dialog to confirm deletion
          * @returns {void}
          */
@@ -203,6 +230,8 @@ export default {
          * @returns {void}
          */
         show(proxyID) {
+            this.opening++;
+            this.processing = false;
             if (proxyID) {
                 this.id = proxyID;
 
@@ -236,6 +265,8 @@ export default {
          * @returns {void}
          */
         showClone(proxyID) {
+            this.opening++;
+            this.processing = false;
             if (proxyID) {
                 for (let proxy of this.appStore.proxyList) {
                     if (proxy.id === proxyID) {
@@ -267,19 +298,15 @@ export default {
          * @returns {void}
          */
         submit() {
+            const { id, opening } = this;
             this.processing = true;
-            this.appStore.getSocket().emit("addProxy", this.proxy, this.id, (res) => {
+            request("addProxy", [this.proxy, id], id ? "repeat" : "add").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
-
-                if (res.ok) {
-                    this.hideModal();
-
-                    // Emit added event, doesn't emit edit.
-                    if (!this.id) {
-                        this.$emit("added", res.id);
-                    }
+                // Emit added event, doesn't emit edit. The form selects the entry, unless the user has moved on.
+                if (res.ok && !id && opening === this.opening) {
+                    this.$emit("added", res.id);
                 }
+                this.finish(opening, res);
             });
         },
 
@@ -288,14 +315,11 @@ export default {
          * @returns {void}
          */
         deleteProxy() {
+            const { id, opening } = this;
             this.processing = true;
-            this.appStore.getSocket().emit("deleteProxy", this.id, (res) => {
+            request("deleteProxy", [id], "repeat").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
-
-                if (res.ok) {
-                    this.hideModal();
-                }
+                this.finish(opening, res);
             });
         },
 

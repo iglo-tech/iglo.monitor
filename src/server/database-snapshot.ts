@@ -112,66 +112,67 @@ export function makeDatabaseSnapshot<E, R>({ sqlitePath, connection, copy = fs.c
             })
         );
 
-    const restore = <E1, R1, E2, R2>({ stop, start }: DatabaseUsers<E1, R1, E2, R2>) => {
-        const suffix = crypto.randomUUID();
-        const restorePath = `${sqlitePath}.e2e-restore-${suffix}`;
-        /** It exists from the moment the current file is moved away until the snapshot is in use, or it is back. */
-        const backupPath = `${sqlitePath}.e2e-backup-${suffix}`;
+    const restore = <E1, R1, E2, R2>({ stop, start }: DatabaseUsers<E1, R1, E2, R2>) =>
+        Effect.suspend(() => {
+            const suffix = crypto.randomUUID();
+            const restorePath = `${sqlitePath}.e2e-restore-${suffix}`;
+            /** It exists from the moment the current file is moved away until the snapshot is in use, or it is back. */
+            const backupPath = `${sqlitePath}.e2e-backup-${suffix}`;
 
-        const replace = Effect.gen(function* () {
-            yield* stop;
-            yield* enter("restoring");
-            yield* connection.close;
-            yield* attempt(() => {
-                fs.renameSync(sqlitePath, backupPath);
-                fs.renameSync(restorePath, sqlitePath);
-            });
-            yield* connection.open;
-            yield* enter("rehydrating");
-            yield* start;
-            yield* attempt(() => fs.rmSync(backupPath, { force: true }));
-        });
-
-        const goBack = Effect.gen(function* () {
-            const failures = [...(yield* failureOf(stop))];
-            const mustClose = fs.existsSync(backupPath) && connection.isOpen();
-            const closing = mustClose ? yield* failureOf(connection.close) : [];
-            failures.push(...closing);
-            if (fs.existsSync(backupPath) && closing.length === 0) {
-                const putBack = attempt(() => {
-                    fs.rmSync(sqlitePath, { force: true });
-                    fs.renameSync(backupPath, sqlitePath);
+            const replace = Effect.gen(function* () {
+                yield* stop;
+                yield* enter("restoring");
+                yield* connection.close;
+                yield* attempt(() => {
+                    fs.renameSync(sqlitePath, backupPath);
+                    fs.renameSync(restorePath, sqlitePath);
                 });
-                failures.push(...(yield* failureOf(putBack)));
-            }
-            const reopening = yield* failureOf(openAgain);
-            return [...failures, ...reopening, ...(yield* failureOf(startIfOpen(start)))];
+                yield* connection.open;
+                yield* enter("rehydrating");
+                yield* start;
+                yield* attempt(() => fs.rmSync(backupPath, { force: true }));
+            });
+
+            const goBack = Effect.gen(function* () {
+                const failures = [...(yield* failureOf(stop))];
+                const mustClose = fs.existsSync(backupPath) && connection.isOpen();
+                const closing = mustClose ? yield* failureOf(connection.close) : [];
+                failures.push(...closing);
+                if (fs.existsSync(backupPath) && closing.length === 0) {
+                    const putBack = attempt(() => {
+                        fs.rmSync(sqlitePath, { force: true });
+                        fs.renameSync(backupPath, sqlitePath);
+                    });
+                    failures.push(...(yield* failureOf(putBack)));
+                }
+                const reopening = yield* failureOf(openAgain);
+                return [...failures, ...reopening, ...(yield* failureOf(startIfOpen(start)))];
+            });
+
+            return alone(
+                Effect.gen(function* () {
+                    if (!fs.existsSync(snapshotPath)) {
+                        return yield* new SnapshotError({ message: "Snapshot doesn't exist." });
+                    }
+                    yield* enter("validating");
+                    yield* attempt(() => fs.copyFileSync(snapshotPath, restorePath));
+                    yield* validate(restorePath);
+
+                    yield* enter("quiescing");
+                    const replaced = yield* Effect.exit(replace);
+                    if (Exit.isSuccess(replaced)) {
+                        return;
+                    }
+                    const failures = yield* goBack;
+                    if (failures.length > 0) {
+                        const message = "Snapshot restore and recovery failed";
+                        const all = [Cause.squash(replaced.cause), ...failures];
+                        return yield* new SnapshotError({ message, cause: new AggregateError(all, message) });
+                    }
+                    return yield* replaced;
+                }).pipe(Effect.ensuring(Effect.sync(() => fs.rmSync(restorePath, { force: true }))))
+            );
         });
-
-        return alone(
-            Effect.gen(function* () {
-                if (!fs.existsSync(snapshotPath)) {
-                    return yield* new SnapshotError({ message: "Snapshot doesn't exist." });
-                }
-                yield* enter("validating");
-                yield* attempt(() => fs.copyFileSync(snapshotPath, restorePath));
-                yield* validate(restorePath);
-
-                yield* enter("quiescing");
-                const replaced = yield* Effect.exit(replace);
-                if (Exit.isSuccess(replaced)) {
-                    return;
-                }
-                const failures = yield* goBack;
-                if (failures.length > 0) {
-                    const message = "Snapshot restore and recovery failed";
-                    const all = [Cause.squash(replaced.cause), ...failures];
-                    return yield* new SnapshotError({ message, cause: new AggregateError(all, message) });
-                }
-                return yield* replaced;
-            }).pipe(Effect.ensuring(Effect.sync(() => fs.rmSync(restorePath, { force: true }))))
-        );
-    };
 
     return { phase: () => phase, take, restore };
 }
