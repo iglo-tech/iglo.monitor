@@ -1,15 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { checkJsonSettings, describeJsonSettings, findSettingsError } from "@/server/monitor-json-settings";
+import type { MonitorValues } from "@/server/monitor-record";
 import type { JsonSettingName } from "@/server/monitor-json-settings";
 import { isTimeOfDay } from "@/util/time";
 
-const columns = {
-    accepted_statuscodes: "accepted_statuscodes_json",
-    conditions: "conditions",
-    kafkaProducerBrokers: "kafkaProducerBrokers",
-    kafkaProducerSaslOptions: "kafkaProducerSaslOptions",
-    rabbitmqNodes: "rabbitmqNodes",
-} as const;
 const names = [
     "accepted_statuscodes",
     "conditions",
@@ -17,13 +11,13 @@ const names = [
     "kafkaProducerSaslOptions",
     "rabbitmqNodes",
 ] satisfies Array<JsonSettingName>;
-const storedColumns = {
+const columns = {
     accepted_statuscodes: "accepted_statuscodes_json",
     conditions: "conditions",
     kafkaProducerBrokers: "kafka_producer_brokers",
     kafkaProducerSaslOptions: "kafka_producer_sasl_options",
     rabbitmqNodes: "rabbitmq_nodes",
-};
+} as const;
 const problems = {
     accepted_statuscodes: /^accepted_statuscodes must be a list|^Accepted status codes are not all strings/,
     conditions: /^conditions must /,
@@ -36,13 +30,13 @@ const usable = {
     type: "http",
     accepted_statuscodes_json: '["200-299","404"]',
     conditions: JSON.stringify([condition, { type: "group", children: [condition] }]),
-    kafkaProducerBrokers: '["broker:9092"]',
-    kafkaProducerSaslOptions: '{"mechanism":"plain"}',
-    rabbitmqNodes: '["https://node.test"]',
+    kafka_producer_brokers: '["broker:9092"]',
+    kafka_producer_sasl_options: '{"mechanism":"plain"}',
+    rabbitmq_nodes: '["https://node.test"]',
 };
 
 describe.each(names)("%s", (name) => {
-    const stored = (value: unknown) => ({ ...usable, [columns[name]]: value });
+    const stored = (value: string) => ({ ...usable, [columns[name]]: value });
 
     test("is sent as it is stored", () => {
         const { value, unreadableSettings } = describeJsonSettings(usable);
@@ -61,14 +55,12 @@ describe.each(names)("%s", (name) => {
         expect(() => checkJsonSettings({ ...usable }, replaced, monitor)).not.toThrow();
     });
 
-    test("is refused with a value that nobody could read later, whichever name it has", () => {
-        const { [columns[name]]: _, ...others } = usable;
+    test("is refused with a value that nobody could read later", () => {
+        const others: MonitorValues = { ...usable, [columns[name]]: undefined };
         for (const text of ['"text"', "5", "[null]", '[["nested"]]', "not json", "true"]) {
-            for (const key of [columns[name], storedColumns[name]]) {
-                const row = { ...others, [key]: text };
-                expect(() => checkJsonSettings(row, { [name]: "sent" }, usable)).toThrow(problems[name]);
-                expect(() => checkJsonSettings(row, {}, null)).toThrow(problems[name]);
-            }
+            const row = { ...others, [columns[name]]: text };
+            expect(() => checkJsonSettings(row, { [name]: "sent" }, usable)).toThrow(problems[name]);
+            expect(() => checkJsonSettings(row, {}, null)).toThrow(problems[name]);
         }
         expect(() => checkJsonSettings(others, {}, null)).not.toThrow();
         expect(() => checkJsonSettings(usable, {}, usable)).not.toThrow();

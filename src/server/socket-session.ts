@@ -114,14 +114,18 @@ const messageOnly = (refusal: Refusal): Reply & { readonly msg: string } => ({
     ...(isTranslated(refusal) && { msgi18n: true }),
 });
 
+/** What the log may say about why part of an event failed. */
+export const describeCause = (cause: Cause.Cause<Refusal>) =>
+    describeFailure(
+        Option.match(Cause.findErrorOption(cause), {
+            onNone: () => Cause.squash(cause),
+            onSome: (refusal) => refusal.cause ?? refusal,
+        })
+    );
+
 /** The client already has its reply, so a failure must not reach the transport, which would send a second one. */
-const logLateFailure = (event: string) => (cause: Cause.Cause<Refusal>) => {
-    const thrown = Option.match(Cause.findErrorOption(cause), {
-        onNone: () => Cause.squash(cause),
-        onSome: (refusal) => refusal.cause ?? refusal,
-    });
-    return Effect.logError(`${event} was carried out, but not everything after its reply: ${describeFailure(thrown)}`);
-};
+const logLateFailure = (event: string) => (cause: Cause.Cause<Refusal>) =>
+    Effect.logError(`${event} was carried out, but not everything after its reply: ${describeCause(cause)}`);
 
 export const isReplyFunction = (value: unknown): value is (reply?: unknown) => void => typeof value === "function";
 

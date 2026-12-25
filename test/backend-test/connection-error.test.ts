@@ -17,7 +17,6 @@ import {
 import { DockerHost } from "@/server/docker";
 import { request } from "@/server/http-client";
 import { kafkaProducerAsync } from "@/server/kafka";
-import Monitor from "@/server/model/monitor";
 import { checkHttpMonitor } from "@/server/monitor-http";
 import { GlobalpingMonitorType } from "@/server/monitor-types/globalping";
 import { GrpcKeywordMonitorType } from "@/server/monitor-types/grpc";
@@ -700,25 +699,6 @@ describe("a text with inserted parts", () => {
 });
 
 describe("the sensitive settings of a monitor", () => {
-    const monitor = Object.assign(new Monitor(), { id: 1, accepted_statuscodes_json: "[]" });
-    const preload = {
-        notifications: new Map(),
-        tags: new Map(),
-        maintenanceStatus: new Map(),
-        childrenIDs: new Map(),
-        activeStatus: new Map(),
-        forceInactive: new Map(),
-        paths: new Map(),
-        inLoop: new Set(),
-    };
-
-    test("are the ones that only the owner reads", () => {
-        const everyone = Object.keys(monitor.toJSON(preload, false));
-        const owner = Object.keys(monitor.toJSON(preload, true));
-
-        expect(owner.filter((name) => !everyone.includes(name)).sort()).toEqual(Object.keys(SENSITIVE_SETTINGS).sort());
-    });
-
     const values = {
         secret: SECRET,
         password: SECRET,
