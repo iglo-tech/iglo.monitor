@@ -483,7 +483,9 @@ describe("environment", () => {
         const executable = fs.readFileSync(path.resolve(projectRoot, process.env.IGLO_MONITOR_BINARY ?? ""));
         // A text that every build has, so that a changed format of the executable fails here.
         expect(executable.includes("WebSocket upgrade rejected.")).toBe(true);
-        expect(executable.includes("restore-sqlite-snapshot")).toBe(false);
+        for (const text of ["restore-sqlite-snapshot", "Snapshot restore and recovery failed"]) {
+            expect([text, executable.includes(text)]).toEqual([text, false]);
+        }
     });
 
     test.concurrent.skipIf(!isBinary)(

@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { createBunFetchHandler } from "@/server/bun-http-server";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
-import { makeDatabaseSnapshot } from "@/server/database-snapshot";
+import { makeDatabaseSnapshot, SnapshotError } from "@/server/database-snapshot";
 import { makeSnapshotRoutes } from "@/server/snapshot-routes";
 import * as Effect from "effect/Effect";
 import { KumaDatabase } from "@/server/services/kuma-database";
@@ -522,6 +522,67 @@ describe("database maintenance coordination", () => {
         expect(store.isOpen()).toBe(true);
         expect(store.calls.filter(([name]) => name === "connect")).toHaveLength(2);
         expect(runtimeCalls).toEqual(["stop", "stop", "reload"]);
+        expect(await coordinator.run(() => "resumed")).toBe("resumed");
+    });
+
+    test("take reports a database that cannot be opened again, and leaves the runtime stopped", async () => {
+        const dataPaths = useTemporaryDatabase();
+        fs.writeFileSync(dataPaths.sqlitePath, "database");
+        const store = createFakeStore({ failConnectCalls: [1] });
+        const coordinator = makeMaintenanceGate();
+        const runtimeCalls = [];
+
+        const error = await takeSqliteSnapshot(
+            connectionTo(store, dataPaths),
+            dataPaths,
+            coordinator,
+            {
+                stop: async () => runtimeCalls.push("stop"),
+                reload: async () => runtimeCalls.push("reload"),
+            },
+            () => {
+                throw new Error("copy failed");
+            }
+        ).catch((caught) => caught);
+
+        expect(error.message).toBe("Snapshot copy and recovery failed");
+        expect(error.cause.errors.map(({ message }) => message)).toEqual([
+            "Unable to copy SQLite DB.",
+            expect.stringContaining("connect failed 1"),
+        ]);
+        expect(runtimeCalls).toEqual(["stop"]);
+        expect(await coordinator.run(() => "resumed")).toBe("resumed");
+    });
+
+    test("restore reports every failure of its recovery, and the old database is back", async () => {
+        const dataPaths = useTemporaryDatabase();
+        const { sqlitePath } = dataPaths;
+        createSnapshotDatabase(sqlitePath, "current");
+        createSnapshotDatabase(`${sqlitePath}.e2e-snapshot`, "snapshot");
+        const store = createFakeStore();
+        const coordinator = makeMaintenanceGate();
+        const { snapshotConnection } = connectionTo(store, dataPaths);
+        const snapshot = makeDatabaseSnapshot({ sqlitePath, connection: snapshotConnection });
+        let starts = 0;
+
+        const error = await coordinator.runtime
+            .runPromise(
+                snapshot.restore({
+                    stop: Effect.void,
+                    start: Effect.suspend(() => {
+                        starts += 1;
+                        return Effect.fail(new SnapshotError({ message: `start failed ${starts}` }));
+                    }),
+                })
+            )
+            .catch((caught: unknown) => caught);
+
+        expect(error.message).toBe("Snapshot restore and recovery failed");
+        expect(error.cause.errors.map(({ message }) => message)).toEqual(["start failed 1", "start failed 2"]);
+        expect(readMarker(sqlitePath)).toBe("current");
+        expect(store.isOpen()).toBe(true);
+        expect(fs.readdirSync(path.dirname(sqlitePath)).filter((name) => /restore|backup/.test(name))).toEqual([]);
+        expect(snapshot.phase()).toBe("idle");
         expect(await coordinator.run(() => "resumed")).toBe("resumed");
     });
 
