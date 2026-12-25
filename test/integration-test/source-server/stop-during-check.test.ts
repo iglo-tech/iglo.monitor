@@ -4,15 +4,16 @@ import fs from "node:fs";
 import { createDataDirectory, startServer } from "@/../test/integration-test/server-process";
 import { FakeClock } from "@/../test/integration-test/source-server/fake-clock";
 
-test("a check that is still running when the server stops ends before the database is closed", async () => {
-    const asked = Promise.withResolvers<void>();
-    const answer = Promise.withResolvers<Response>();
+test("a stop of the server ends a running check, and stores nothing of it", async () => {
+    const asked = Promise.withResolvers<Request>();
+    const givenUp = Promise.withResolvers<void>();
     using target = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,
-        fetch() {
-            asked.resolve();
-            return answer.promise;
+        fetch(request) {
+            request.signal.addEventListener("abort", () => givenUp.resolve());
+            asked.resolve(request);
+            return new Promise<Response>(() => {});
         },
     });
     const { directory, databasePath } = createDataDirectory(1);
@@ -30,24 +31,20 @@ test("a check that is still running when the server stops ends before the databa
 
     server.child.kill("SIGTERM");
     await server.waitFor("Stopping all monitors");
-    // Ends the pause between the other steps, and gives them all the turns of the event loop that they need.
-    for (let second = 0; second < 20; second++) {
-        await clock.advance(1);
-    }
-    // Bug #503: the server waits for the answer instead of ending the check.
-    // SQLite deletes this file when the database is closed.
-    expect(fs.existsSync(`${databasePath}-wal`)).toBe(true);
-    answer.resolve(new Response("ok"));
+    await givenUp.promise;
 
     let hasExited = false;
     const exitCode = server.exit().finally(() => {
         hasExited = true;
     });
-    while (!hasExited) {
+    // Ends the pause between the other steps of the shutdown, not the timeout of the check.
+    for (let second = 0; second < 40 && !hasExited; second++) {
         // The clock goes away together with the server.
         await clock.advance(1).catch(() => Bun.sleep(10));
     }
     expect(await exitCode).toBe(0);
+    // SQLite deletes this file when the database is closed.
+    expect(fs.existsSync(`${databasePath}-wal`)).toBe(false);
     using db = new Database(databasePath);
     expect(db.query("SELECT * FROM heartbeat").all()).toEqual([]);
 }, 60_000);

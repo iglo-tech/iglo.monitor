@@ -303,7 +303,7 @@ async function runType(
         const beat = newHeartbeat(store, monitor);
         check = fromLegacy(type, beat, [monitor, beat, server, { store }, signal]);
     }
-    const outcome = await server.runtime.runPromise(Effect.result(check));
+    const outcome = await server.runtime.runPromise(Effect.result(check), { signal });
     if (Result.isFailure(outcome)) {
         Object.assign(model, outcome.failure.findings);
         throw outcome.failure.cause;
@@ -316,7 +316,7 @@ async function checkTarget(monitor: CheckedMonitor, model: Heartbeat, signal: Ab
     const { server, store } = context;
     if (monitor.type === "http" || monitor.type === "keyword" || monitor.type === "json-query") {
         const { checkHttpMonitor } = await import("@/server/monitor-http");
-        await checkHttpMonitor(monitor, model, store, server);
+        await checkHttpMonitor(monitor, model, store, server, signal);
     } else if (monitor.type === "ping") {
         const { ping } = await import("@/server/ping");
         model.ping = await ping(
@@ -348,6 +348,32 @@ async function checkTarget(monitor: CheckedMonitor, model: Heartbeat, signal: Ab
     } else {
         throw new CheckError("Unknown Monitor Type");
     }
+}
+
+/** These end their own requests when the monitor is stopped, and then what they still write. */
+const endsItself = new Set(["http", "keyword", "json-query", "real-browser"]);
+
+/**
+ * `checkTarget`, but a stop of the monitor does not wait for a check that cannot be ended. That one goes on unheard until
+ * a limit of its own ends it, and closes what it has opened then.
+ */
+function checkUntilStopped(
+    monitor: CheckedMonitor,
+    model: Heartbeat,
+    signal: AbortSignal,
+    context: CheckContext
+): Promise<void> {
+    const check = checkTarget(monitor, model, signal, context);
+    if (endsItself.has(monitor.type)) {
+        return check;
+    }
+    const stopped = Promise.withResolvers<never>();
+    const stop = () => stopped.reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) {
+        stop();
+    }
+    return Promise.race([check, stopped.promise]).finally(() => signal.removeEventListener("abort", stop));
 }
 
 /** Fails if the last push is too old. Returns the milliseconds until the next look if it is not. */
@@ -462,7 +488,7 @@ async function runCheck(
             if (run.isStopped()) {
                 return null;
             }
-            await checkTarget(monitor, model, signal, context);
+            await checkUntilStopped(monitor, model, signal, context);
         }
 
         if (monitor.isUpsideDown()) {
@@ -475,6 +501,10 @@ async function runCheck(
 
         run.retries = 0;
     } catch (error) {
+        // A check that the stop has ended says nothing about the target.
+        if (run.isStopped()) {
+            return null;
+        }
         await describeFailure(monitor, model, error);
         const isJsonQueryError =
             monitor.type === "json-query" &&

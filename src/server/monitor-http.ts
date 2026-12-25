@@ -6,6 +6,7 @@ import { checkStatusCode, encodeBase64 } from "@/server/http-utils";
 import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credentials";
 import { describeProxyFailure, openProxyTunnel } from "@/server/proxy-tunnel";
 import { buildProxyFetchOption, resolveCoreHttpProxy } from "@/server/proxy-validation";
+import { observeUntil } from "@/server/certificate-observer";
 import type { CertificateObserver } from "@/server/certificate-observer";
 import type { AppConfigValues } from "@/server/services/app-config";
 import { log } from "@/server/logger";
@@ -27,6 +28,7 @@ type HttpRequestOptions = {
     params?: Record<string, string>;
     proxy?: ReturnType<typeof buildProxyFetchOption>;
     rejectUnauthorized?: boolean;
+    interruption?: AbortSignal;
 };
 
 type HttpHeartbeat = {
@@ -135,7 +137,7 @@ async function makeHttpMonitorRequest(
             if (remaining <= 0) {
                 throw new CheckError("HTTP monitor timed out while refreshing OAuth credentials");
             }
-            monitor.oauthAccessToken = await makeOAuthClientCredentialsRequest(monitor, remaining, options.proxy);
+            monitor.oauthAccessToken = await makeOAuthClientCredentialsRequest(monitor, remaining, options);
             let oauth2AuthHeader = {
                 Authorization: monitor.oauthAccessToken.token_type + " " + monitor.oauthAccessToken.access_token,
             };
@@ -165,7 +167,7 @@ async function readCertificate(monitor: HttpMonitor, { hostname, port }: URL, de
 async function makeOAuthClientCredentialsRequest(
     monitor: HttpMonitor,
     timeout = monitor.timeout * 1000,
-    proxy?: HttpRequestOptions["proxy"]
+    { proxy, interruption }: Pick<HttpRequestOptions, "proxy" | "interruption"> = {}
 ) {
     log.debug("monitor", `[${monitor.name}] The oauth access-token undefined or expired. Requesting a new token`);
     const oAuthAccessToken = await getOAuthClientCredentialsToken(
@@ -176,7 +178,8 @@ async function makeOAuthClientCredentialsRequest(
         monitor.oauth_audience,
         monitor.oauth_auth_method,
         timeout,
-        proxy
+        proxy,
+        interruption
     );
     if (monitor.oauthAccessToken?.expires_at) {
         log.debug(
@@ -190,7 +193,14 @@ async function makeOAuthClientCredentialsRequest(
     return oAuthAccessToken;
 }
 
-async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, store: ProxyStore, server: HttpServer) {
+/** `interruption` ends the requests. A certificate that has been read by then is not looked at. */
+async function checkHttpMonitor(
+    monitor: HttpMonitor,
+    model: HttpHeartbeat,
+    store: ProxyStore,
+    server: HttpServer,
+    interruption?: AbortSignal
+) {
     // Do not do any queries/high loading things before the "model.ping"
     let startTime = dayjs().valueOf();
     const deadline = startTime + monitor.timeout * 1000;
@@ -203,7 +213,7 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
     };
 
     // Before the token request, which takes the same proxy.
-    const transport: HttpRequestOptions = {};
+    const transport: HttpRequestOptions = { interruption };
     await assertFetchHttpTransportSupported(monitor, transport, store);
 
     // HTTP basic auth
@@ -234,7 +244,7 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
                 monitor.oauthAccessToken = await makeOAuthClientCredentialsRequest(
                     monitor,
                     remainingTimeout(),
-                    transport.proxy
+                    transport
                 );
             }
             oauth2AuthHeader = {
@@ -318,7 +328,7 @@ async function checkHttpMonitor(monitor: HttpMonitor, model: HttpHeartbeat, stor
                 const inspected = await readCertificate(monitor, target, deadline);
                 if (inspected) {
                     certificateNote = "";
-                    await server.certificates.observe(monitor, inspected);
+                    await observeUntil(server.certificates, interruption).observe(monitor, inspected);
                 }
             }
         } catch (error) {

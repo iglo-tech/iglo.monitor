@@ -8,6 +8,7 @@
  *
  * API documentation: https://globalping.io/docs/api.globalping.io
  */
+import { observeUntil } from "@/server/certificate-observer";
 import { checkedText, CheckError, checkError, Excerpt } from "@/server/connection-error";
 import { parseJsonSetting } from "@/server/json-setting";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
@@ -37,7 +38,7 @@ class GlobalpingMonitorType extends MonitorType {
     /**
      * @inheritdoc
      */
-    async check(monitor, heartbeat, server) {
+    async check(monitor, heartbeat, server, _heartbeatData?, signal?: AbortSignal) {
         const apiKey = await this.settings.get("globalpingApiToken");
         const timeout = (monitor.timeout ?? 20) * 1000;
         const deadline = Date.now() + timeout;
@@ -53,7 +54,9 @@ class GlobalpingMonitorType extends MonitorType {
                 await this.ping(client, monitor, heartbeat, hasAPIToken, clientOptions, deadline);
                 break;
             case "http":
-                await this.http(client, monitor, heartbeat, hasAPIToken, clientOptions, deadline, server);
+                await this.http(client, monitor, heartbeat, hasAPIToken, clientOptions, deadline, {
+                    certificates: server?.certificates && observeUntil(server.certificates, signal),
+                });
                 break;
             case "dns":
                 await this.dns(client, monitor, heartbeat, hasAPIToken, this.store, clientOptions, deadline);

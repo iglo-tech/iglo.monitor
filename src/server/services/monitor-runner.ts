@@ -87,7 +87,7 @@ export class MonitorRunner extends Context.Service<
         load(monitorID: number): Effect.Effect<LoadedMonitor, MonitorRunError>;
         /** Does not wait for the first check. */
         start(monitor: LoadedMonitor, options: StartOptions): Effect.Effect<void>;
-        /** Ends the wait for the next check. A check that runs goes on to its end, and this waits for it. */
+        /** Ends the wait for the next check, and a check that runs. Waits for a result that is being stored. */
         stop(monitor: LoadedMonitor): Effect.Effect<void>;
     }
 >()("iglo.monitor/services/MonitorRunner") {
@@ -220,7 +220,7 @@ export class MonitorRunner extends Context.Service<
                         monitor.model.normalizeRuntimeConfig();
                         monitor.isStop = false;
                         const controller = new AbortController();
-                        // Only its waits can be interrupted, never a check.
+                        // Only its waits can be interrupted. A check ends itself on the signal.
                         const fiber = yield* Effect.forkIn(loop(monitor, controller.signal, options), scope, {
                             startImmediately: true,
                             uninterruptible: true,

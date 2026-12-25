@@ -33,3 +33,8 @@ export const makeCertificateObserver = (runtime: Runtime): CertificateObserver =
             )
         ),
 });
+
+/** Once the signal has aborted, what a check still reads is neither stored nor announced. */
+export const observeUntil = (certificates: CertificateObserver, signal?: AbortSignal): CertificateObserver => ({
+    observe: (monitor, info) => (signal?.aborted ? Promise.resolve() : certificates.observe(monitor, info)),
+});
