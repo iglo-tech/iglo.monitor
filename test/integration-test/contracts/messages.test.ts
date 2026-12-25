@@ -8,7 +8,7 @@ import { LISTENER_FAILED, manualMaintenance, monitorPayload } from "./payloads";
 
 setDefaultTimeout(60_000);
 
-const listenerFailed = { type: "error", message: expect.stringContaining(LISTENER_FAILED) };
+const listenerFailed = { type: "error", message: LISTENER_FAILED };
 
 const done = (msg: string) => ({ ok: true, msg, msgi18n: true });
 const saved = (id: number) => ({ ...done("Saved."), id });

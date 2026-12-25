@@ -1521,8 +1521,11 @@ describe("heartbeat data plane", () => {
         const originalDomain = Monitor.sendDomainInfo;
         Monitor.sendCertInfo = async () => {};
         Monitor.sendDomainInfo = async () => {};
-        io.rooms.set(1, new Set(["client"]));
+        const stats = spyOn(data, "stats");
         try {
+            await Monitor.sendStats(data, io, 1, 1, settings);
+            expect(stats).not.toHaveBeenCalled();
+            io.rooms.set(1, new Set(["client"]));
             await Monitor.sendStats(data, io, 1, 1, settings);
             await Monitor.sendStats(data, io, 2, 1, settings);
         } finally {

@@ -6,6 +6,7 @@ import { DataRetention } from "@/server/jobs/clear-old-data";
 import { ListenerTls } from "@/server/listener-tls";
 import { Notifications } from "@/server/notifications/notifications";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
+import { Realtime } from "@/server/realtime";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { ApiKeyRepository } from "@/server/repositories/api-keys";
 import { DockerHostRepository } from "@/server/repositories/docker-hosts";
@@ -74,7 +75,8 @@ export function makeAppRuntime(args: Arguments, { store, heartbeatData, monitors
         Layer.mergeAll(
             DataRetention.layer,
             MonitorLifecycle.layer,
-            Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer))
+            Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer)),
+            Realtime.layer
         ).pipe(
             Layer.provide(interop),
             Layer.provideMerge(SettingsStore.layer),
