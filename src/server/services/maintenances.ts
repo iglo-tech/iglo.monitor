@@ -127,12 +127,12 @@ export class Maintenances extends Context.Service<
                     });
 
                 /**
-                 * Starts a maintenance that is not stored yet, and stores it with the start of an open window. If one of
-                 * both fails, nothing of it goes on.
+                 * Starts a maintenance that is not stored yet, and stores it. `store` gets the start of a window that is
+                 * already open. If one of both fails, nothing of it goes on.
                  */
                 const startAndStore = <A>(
                     draft: Maintenance,
-                    store: (values: MaintenanceValues) => Effect.Effect<A, Failure>
+                    store: (opened: MaintenanceValues) => Effect.Effect<A, Failure>
                 ) =>
                     Effect.gen(function* () {
                         const hasNewStart = yield* start(draft, yield* serverTimezone);
@@ -140,8 +140,7 @@ export class Maintenances extends Context.Service<
                         if (startError !== undefined) {
                             return yield* new MaintenanceRefused({ message: startError });
                         }
-                        const { last_start_date, ...values } = draft.export();
-                        return yield* store(hasNewStart ? { ...values, last_start_date } : values);
+                        return yield* store(hasNewStart ? { last_start_date: draft.last_start_date } : {});
                     }).pipe(Effect.onError(() => Effect.sync(() => draft.stop())));
 
                 /** Starts a stored maintenance again, and stores the start of a window that is already open. */
@@ -237,7 +236,10 @@ export class Maintenances extends Context.Service<
                     const draft = new Maintenance().import(current.export()).import(Object.fromEntries(stored));
                     draft.hold();
                     yield* apply(draft);
-                    yield* startAndStore(draft, (values) => repository.change(id, values, monitorIDs));
+                    yield* startAndStore(draft, (opened) => {
+                        const { last_start_date: _, ...values } = draft.export();
+                        return repository.change(id, { ...values, ...opened }, monitorIDs);
+                    });
                     draft.last_start_date = newerStart(draft.last_start_date, current.last_start_date);
                     current.stop();
                     running.set(id, draft);
@@ -286,8 +288,10 @@ export class Maintenances extends Context.Service<
                         // no longer to this request.
                         maintenance.hold();
                         maintenance.importInput({ ...(yield* readMaintenanceInput(input)), user_id: userID });
-                        const id = yield* startAndStore(maintenance, (values) =>
-                            repository.add(values, monitorIDs ?? [])
+                        // The row gets what the client sent, without what the start fills in.
+                        const values = maintenance.export();
+                        const id = yield* startAndStore(maintenance, (opened) =>
+                            repository.add({ ...values, ...opened }, monitorIDs ?? [])
                         );
                         maintenance.id = id;
                         running.set(id, maintenance);

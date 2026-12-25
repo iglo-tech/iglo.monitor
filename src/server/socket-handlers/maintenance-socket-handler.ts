@@ -85,15 +85,29 @@ export function maintenanceSocketHandler(
         })
     );
 
-    const onChange = (event: string, method: "remove" | "pause" | "resume", msg: string) => {
-        onRequest(runtime, socket, { event, args: OneMaintenance, afterReply: sendList }, (userID, [id]) =>
+    const change =
+        (method: "remove" | "pause" | "resume", msg: string) =>
+        (userID: number, [id]: typeof OneMaintenance.Type) =>
             Effect.as(
                 Maintenances.use((maintenances) => maintenances[method](userID, idOf(id))),
                 done(msg)
-            )
-        );
-    };
-    onChange("deleteMaintenance", "remove", "successDeleted");
-    onChange("pauseMaintenance", "pause", "successPaused");
-    onChange("resumeMaintenance", "resume", "successResumed");
+            );
+    onRequest(
+        runtime,
+        socket,
+        { event: "deleteMaintenance", args: OneMaintenance, afterReply: sendList },
+        change("remove", "successDeleted")
+    );
+    onRequest(
+        runtime,
+        socket,
+        { event: "pauseMaintenance", args: OneMaintenance, afterReply: sendList },
+        change("pause", "successPaused")
+    );
+    onRequest(
+        runtime,
+        socket,
+        { event: "resumeMaintenance", args: OneMaintenance, afterReply: sendList },
+        change("resume", "successResumed")
+    );
 }
