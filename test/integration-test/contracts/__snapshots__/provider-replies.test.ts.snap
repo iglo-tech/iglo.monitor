@@ -543,27 +543,27 @@ exports[`the reply to a test message CallMeBot 1`] = `
 exports[`the reply to a test message Cellsynt 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "Cellsynt did not confirm the message",
     "ok": false,
   },
   "an empty body": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "Cellsynt did not confirm the message",
+    "ok": false,
   },
   "an empty list": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "Cellsynt did not confirm the message",
+    "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "Cellsynt did not confirm the message",
     "ok": false,
   },
   "an empty text": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "Cellsynt did not confirm the message",
+    "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "Cellsynt did not confirm the message",
     "ok": false,
   },
   "delivered": {
@@ -575,8 +575,8 @@ exports[`the reply to a test message Cellsynt 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "Cellsynt did not confirm the message",
+    "ok": false,
   },
   "refused": {
     "msg": "Request failed with status code 403 (HTTP 403 Forbidden from se-1.cellsynt.net): refused by the service",
@@ -588,27 +588,27 @@ exports[`the reply to a test message Cellsynt 1`] = `
 exports[`the reply to a test message Cellsynt/minimal 1`] = `
 {
   "accepted": {
-    "msg": "<unclear error of the engine>",
+    "msg": "Cellsynt did not confirm the message",
     "ok": false,
   },
   "an empty body": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "Cellsynt did not confirm the message",
+    "ok": false,
   },
   "an empty list": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "Cellsynt did not confirm the message",
+    "ok": false,
   },
   "an empty object": {
-    "msg": "<unclear error of the engine>",
+    "msg": "Cellsynt did not confirm the message",
     "ok": false,
   },
   "an empty text": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "Cellsynt did not confirm the message",
+    "ok": false,
   },
   "created": {
-    "msg": "<unclear error of the engine>",
+    "msg": "Cellsynt did not confirm the message",
     "ok": false,
   },
   "delivered": {
@@ -620,8 +620,8 @@ exports[`the reply to a test message Cellsynt/minimal 1`] = `
     "ok": false,
   },
   "no content": {
-    "msg": "Sent Successfully.",
-    "ok": true,
+    "msg": "Cellsynt did not confirm the message",
+    "ok": false,
   },
   "refused": {
     "msg": "Request failed with status code 403 (HTTP 403 Forbidden from se-1.cellsynt.net): refused by the service",

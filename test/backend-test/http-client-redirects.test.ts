@@ -626,6 +626,7 @@ test.each(["localhost:PORT", "LocalHost:PORT/x?a=1", " localhost:PORT/x", "127.0
 test.each([
     ["myhost:80/x", "http://myhost/x"],
     ["my-host.lan:8088/x", "http://my-host.lan:8088/x"],
+    ["myhost:443/x", "http://myhost:443/x"],
     ["my_host:8088", "http://my_host:8088/"],
     ["database:80/x", "http://database/x"],
 ])("sends %s to %s", async (address, expected) => {

@@ -64,7 +64,7 @@ function createClient(connectionString: string, options: MongoClientOptions): Mo
     } catch (error) {
         const reason =
             describeRefusal(connectionString, String(error?.message)) ??
-            "It must have the form mongodb://user:password@host:port/database, " +
+            "It must have the form mongodb://host:port/database, with user:password@ before the host for a login, " +
                 "or mongodb+srv:// without a port, with supported options only. " +
                 "Special characters in the user name and password must be percent-encoded.";
         throw new CheckError(`The connection string is not valid. ${reason}`);
