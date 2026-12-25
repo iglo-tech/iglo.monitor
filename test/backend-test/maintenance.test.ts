@@ -20,7 +20,6 @@ import { Maintenances } from "@/server/services/maintenances";
 import { detachedHost } from "@/../test/maintenances";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
-import { isUnderMaintenance } from "@/../test/monitors";
 import { maintenanceSocketHandler } from "@/server/socket-handlers/maintenance-socket-handler";
 
 dayjs.extend(utc);
@@ -186,8 +185,8 @@ describe("maintenance validation and timer lifecycle", () => {
             };
             await runtimeServer.loadMaintenanceList();
 
-            expect(await isUnderMaintenance(runtimeStore, 1, runtimeServer)).toBe(true);
-            expect(await isUnderMaintenance(runtimeStore, 2, runtimeServer)).toBe(true);
+            expect(await use(repositories, ({ covers }) => covers(1))).toBe(true);
+            expect(await use(repositories, ({ covers }) => covers(2))).toBe(true);
             expect(timezoneCalls).toBeGreaterThan(0);
         } finally {
             await runtimeStore.close();

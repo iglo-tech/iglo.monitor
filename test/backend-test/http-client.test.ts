@@ -1,7 +1,9 @@
 // @ts-nocheck
 
 import { describe, test, expect, beforeAll, afterAll, spyOn } from "bun:test";
-import { decodeResponse, monitorFromRow } from "@/../test/monitors";
+import { checkedMonitorOf } from "@/../test/monitors";
+import { assertFetchHttpTransportSupported, makeHttpMonitorRequest } from "@/server/monitor-http";
+import { unpackResponse } from "@/server/stored-response";
 import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
@@ -396,10 +398,10 @@ describe("fetch HTTP client", () => {
     });
 
     test("monitor keyword path can read response text through fetch wrapper", async () => {
-        const monitor = monitorFromRow();
+        const monitor = checkedMonitorOf();
         monitor.auth_method = null;
 
-        const res = await monitor.makeHttpMonitorRequest({
+        const res = await makeHttpMonitorRequest(monitor, {
             url: `${baseUrl}/keyword`,
             timeout: 1000,
             validateStatus: (status) => status === 200,
@@ -409,15 +411,15 @@ describe("fetch HTTP client", () => {
     });
 
     test("monitor rejects unsupported fetch transport settings explicitly", async () => {
-        const monitor = monitorFromRow();
+        const monitor = checkedMonitorOf();
         monitor.auth_method = "mtls";
 
-        await expect(monitor.assertFetchHttpTransportSupported({}, store)).rejects.toThrow(
+        await expect(assertFetchHttpTransportSupported(monitor, {}, store)).rejects.toThrow(
             /mTLS monitor authentication is not supported/
         );
 
         monitor.auth_method = "ntlm";
-        await expect(monitor.assertFetchHttpTransportSupported({}, store)).rejects.toThrow(
+        await expect(assertFetchHttpTransportSupported(monitor, {}, store)).rejects.toThrow(
             /NTLM monitor authentication is not supported/
         );
     });
@@ -430,7 +432,7 @@ describe("fetch HTTP client", () => {
     });
 
     test("monitor maps an active persisted proxy to Bun fetch options", async () => {
-        const monitor = monitorFromRow({
+        const monitor = checkedMonitorOf({
             type: "http",
             user_id: 1,
             auth_method: null,
@@ -449,16 +451,16 @@ describe("fetch HTTP client", () => {
 
         try {
             const options = { url: `${baseUrl}/ok` };
-            await monitor.assertFetchHttpTransportSupported(options, store);
+            await assertFetchHttpTransportSupported(monitor, options, store);
             expect(options.proxy).toBe(`${proxyUrl}/`);
-            expect((await monitor.makeHttpMonitorRequest(options)).data).toEqual({ ok: true });
+            expect((await makeHttpMonitorRequest(monitor, options)).data).toEqual({ ok: true });
         } finally {
             store.getRow = originalGetRow;
         }
     });
 
     test("monitor scopes exact Basic proxy auth to a compliant proxy across targets and redirects", async () => {
-        const monitor = monitorFromRow({
+        const monitor = checkedMonitorOf({
             type: "http",
             user_id: 1,
             auth_method: null,
@@ -485,8 +487,8 @@ describe("fetch HTTP client", () => {
             const redirectHeaderStart = redirectTargetProxyAuthorizationHeaders.length;
             const tlsHeaderStart = tlsTargetProxyAuthorizationHeaders.length;
             const options = { url: `${baseUrl}/ok` };
-            await monitor.assertFetchHttpTransportSupported(options, store);
-            const response = await monitor.makeHttpMonitorRequest(options);
+            await assertFetchHttpTransportSupported(monitor, options, store);
+            const response = await makeHttpMonitorRequest(monitor, options);
 
             expect(response.data).toEqual({ ok: true });
             expect(proxyAuthorizationHeaders.at(-1)).toBe(expectedProxyAuthorization);
@@ -494,13 +496,13 @@ describe("fetch HTTP client", () => {
             expect(JSON.stringify(options.proxy)).not.toContain(proxyPassword);
 
             const redirectOptions = { url: `${baseUrl}/cross-origin-redirect`, maxRedirects: 1 };
-            await monitor.assertFetchHttpTransportSupported(redirectOptions, store);
-            expect((await monitor.makeHttpMonitorRequest(redirectOptions)).data).toBe("redirect-target-ok");
+            await assertFetchHttpTransportSupported(monitor, redirectOptions, store);
+            expect((await makeHttpMonitorRequest(monitor, redirectOptions)).data).toBe("redirect-target-ok");
 
             const tlsOptions = { url: tlsUrl };
-            await monitor.assertFetchHttpTransportSupported(tlsOptions, store);
+            await assertFetchHttpTransportSupported(monitor, tlsOptions, store);
             tlsOptions.rejectUnauthorized = false;
-            expect((await monitor.makeHttpMonitorRequest(tlsOptions)).data).toBe("self-signed-ok");
+            expect((await makeHttpMonitorRequest(monitor, tlsOptions)).data).toBe("self-signed-ok");
 
             expect(
                 proxyAuthorizationHeaders.slice(proxyHeaderStart).every((value) => value === expectedProxyAuthorization)
@@ -515,8 +517,8 @@ describe("fetch HTTP client", () => {
 
             loadedPassword = `${proxyPassword}-rejected`;
             const rejectedOptions = { url: `${baseUrl}/ok` };
-            await monitor.assertFetchHttpTransportSupported(rejectedOptions, store);
-            const rejection = await monitor.makeHttpMonitorRequest(rejectedOptions).catch((error: unknown) => error);
+            await assertFetchHttpTransportSupported(monitor, rejectedOptions, store);
+            const rejection = await makeHttpMonitorRequest(monitor, rejectedOptions).catch((error: unknown) => error);
             const rejectedAuthorization = `Basic ${Buffer.from(`${proxyUsername}:${loadedPassword}`).toString("base64")}`;
             const serializedError = `${rejection.stack}\n${JSON.stringify(rejection)}`;
             expect(rejection).toBeInstanceOf(Error);
@@ -529,7 +531,7 @@ describe("fetch HTTP client", () => {
     });
 
     test("persisted SOCKS proxy is rejected before fetch without exposing credentials", async () => {
-        const monitor = monitorFromRow({
+        const monitor = checkedMonitorOf({
             type: "http",
             user_id: 1,
             auth_method: null,
@@ -550,9 +552,9 @@ describe("fetch HTTP client", () => {
         });
 
         try {
-            const error = await monitor
-                .assertFetchHttpTransportSupported({ url: `${baseUrl}/ok` }, store)
-                .catch((e: unknown) => e);
+            const error = await assertFetchHttpTransportSupported(monitor, { url: `${baseUrl}/ok` }, store).catch(
+                (e: unknown) => e
+            );
             expect(error).toBeInstanceOf(Error);
             expect(error.message).toMatch(/SOCKS proxy.*not supported.*Bun fetch/i);
             expect(error.message).not.toContain("socks-user");
@@ -564,7 +566,7 @@ describe("fetch HTTP client", () => {
     });
 
     test("monitor brackets a raw IPv6 proxy host", async () => {
-        const monitor = monitorFromRow({
+        const monitor = checkedMonitorOf({
             type: "http",
             user_id: 1,
             auth_method: null,
@@ -583,9 +585,9 @@ describe("fetch HTTP client", () => {
 
         try {
             const options = { url: `${baseUrl}/ok` };
-            await monitor.assertFetchHttpTransportSupported(options, store);
+            await assertFetchHttpTransportSupported(monitor, options, store);
             expect(options.proxy).toBe(`http://[::1]:${ipv6ProxyServer.port}/`);
-            expect((await monitor.makeHttpMonitorRequest(options)).data).toEqual({ ok: true });
+            expect((await makeHttpMonitorRequest(monitor, options)).data).toEqual({ ok: true });
         } finally {
             store.getRow = originalGetRow;
         }
@@ -601,7 +603,7 @@ describe("fetch HTTP client", () => {
     });
 
     test("monitor rejects ignoreTls with an HTTPS proxy instead of weakening proxy validation", async () => {
-        const monitor = monitorFromRow({
+        const monitor = checkedMonitorOf({
             type: "http",
             user_id: 1,
             auth_method: null,
@@ -619,7 +621,7 @@ describe("fetch HTTP client", () => {
         });
 
         try {
-            await expect(monitor.assertFetchHttpTransportSupported({ url: `${baseUrl}/ok` }, store)).rejects.toThrow(
+            await expect(assertFetchHttpTransportSupported(monitor, { url: `${baseUrl}/ok` }, store)).rejects.toThrow(
                 /ignore TLS.*HTTPS proxy.*not supported/i
             );
         } finally {
@@ -628,7 +630,7 @@ describe("fetch HTTP client", () => {
     });
 
     test("monitor keeps ignoreTls working for a self-signed target through an HTTP proxy", async () => {
-        const monitor = monitorFromRow({
+        const monitor = checkedMonitorOf({
             type: "http",
             user_id: 1,
             auth_method: null,
@@ -647,15 +649,15 @@ describe("fetch HTTP client", () => {
 
         try {
             const options = { url: tlsUrl };
-            await monitor.assertFetchHttpTransportSupported(options, store);
-            expect((await monitor.makeHttpMonitorRequest(options)).data).toBe("self-signed-ok");
+            await assertFetchHttpTransportSupported(monitor, options, store);
+            expect((await makeHttpMonitorRequest(monitor, options)).data).toBe("self-signed-ok");
         } finally {
             store.getRow = originalGetRow;
         }
     });
 
     test("monitor honors ignoreTls against a deterministic self-signed TLS fixture", async () => {
-        const monitor = monitorFromRow();
+        const monitor = checkedMonitorOf();
         monitor.auth_method = null;
         monitor.proxy_id = null;
         monitor.ignoreTls = true;
@@ -663,30 +665,30 @@ describe("fetch HTTP client", () => {
         const options = { url: tlsUrl };
 
         await expect(httpClient.get(tlsUrl)).rejects.toThrow();
-        await monitor.assertFetchHttpTransportSupported(options, store);
-        const response = await monitor.makeHttpMonitorRequest(options);
+        await assertFetchHttpTransportSupported(monitor, options, store);
+        const response = await makeHttpMonitorRequest(monitor, options);
 
         expect(response.data).toBe("self-signed-ok");
     });
 
     test("persisted forced HTTP IP family remains explicitly rejected", async () => {
-        const monitor = monitorFromRow();
+        const monitor = checkedMonitorOf();
         monitor.auth_method = null;
         monitor.proxy_id = null;
         monitor.ignoreTls = false;
         monitor.ipFamily = "ipv4";
 
-        await expect(monitor.assertFetchHttpTransportSupported({}, store)).rejects.toThrow(/Forced IP family/);
+        await expect(assertFetchHttpTransportSupported(monitor, {}, store)).rejects.toThrow(/Forced IP family/);
     });
 
     test("saved response size behavior remains truncation after the response is read", async () => {
-        const monitor = monitorFromRow();
+        const monitor = checkedMonitorOf();
         monitor.response_max_length = 5;
         const model = {};
 
         await monitor.saveResponseData(model, "abcdef");
 
-        expect(await decodeResponse(model.response)).toBe("abcde... (truncated)");
+        expect(await unpackResponse(model.response)).toBe("abcde... (truncated)");
     });
 });
 

@@ -1,49 +1,38 @@
-import type { spyOn as spy } from "bun:test";
-import Heartbeat from "@/server/model/heartbeat";
-import Monitor from "@/server/model/monitor";
-import type { CheckedMonitor } from "@/server/monitor-check";
-import type { MonitorValues } from "@/server/monitor-record";
-import type { MonitorModel } from "@/server/services/monitor-runner";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
-import { SQLiteStore } from "@/server/sqlite-store";
+import { expectedMonitorColumns } from "@/db/schema/expected-schema";
+import { legacyMonitor, legacyMonitorWith } from "@/server/legacy-monitor";
+import { plainMonitor } from "@/server/monitor-config";
+import type { MonitorValues, PlainMonitor, StoredMonitor } from "@/server/monitor-record";
+import type { SQLiteStore } from "@/server/sqlite-store";
 
-/** The monitors that a check gets, for all tests in one place, because the models behind them go (#115). */
-export type TestMonitor = Monitor & CheckedMonitor & MonitorModel;
+/** The monitors that a check gets, for all tests in one place. A test may change one before its check. */
+export type TestMonitor = { -readonly [Name in keyof PlainMonitor]: PlainMonitor[Name] };
 
-const models = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+const empty = Object.fromEntries(expectedMonitorColumns.map((column) => [column, null]));
 
-const isMonitor = (model: unknown): model is TestMonitor =>
-    typeof model === "object" && model !== null && "normalizeRuntimeConfig" in model;
+type Row = Awaited<ReturnType<SQLiteStore["getRow"]>>;
 
-function requireMonitor(model: unknown) {
-    if (!isMonitor(model)) {
-        throw new TypeError("This monitor was not loaded from a store with models");
+const isStored = (row: Row): row is StoredMonitor => row !== null && "id" in row && typeof row.id === "number";
+
+function requireMonitor(row: Row) {
+    if (!isStored(row)) {
+        throw new TypeError("There is no such monitor");
     }
-    return model;
+    return row;
 }
 
 /** A stored monitor. */
-export const loadMonitor = async (store: Pick<SQLiteStore, "load">, monitorID: number) =>
-    requireMonitor(await store.load("monitor", monitorID));
+export const loadMonitor = async (store: Pick<SQLiteStore, "getRow">, monitorID: number): Promise<TestMonitor> =>
+    plainMonitor(requireMonitor(await store.getRow("SELECT * FROM monitor WHERE id = ?", [monitorID])));
 
-/** A monitor from the columns of a row, without a database. */
-export const monitorFromRow = (row: MonitorValues = {}) => requireMonitor(models.hydrateModel("monitor", row));
+/** A row with nothing in the other columns. */
+export const storedMonitor = requireMonitor({ ...empty, id: 1, name: "monitor", type: "http", user_id: 1, active: 1 });
 
-/** A monitor with these properties. */
-export const newMonitor = <Values extends object>(values: Values) => Object.assign(new Monitor(), values);
+/** A monitor with these columns. */
+export const monitorOf = (row: MonitorValues = {}): TestMonitor =>
+    plainMonitor(requireMonitor({ ...storedMonitor, ...row }));
 
-/** Whether a monitor is in maintenance, as a check asks it. */
-export const isUnderMaintenance = (...args: Parameters<typeof Monitor.isUnderMaintenance>) =>
-    Monitor.isUnderMaintenance(...args);
+/** The same, as a type that is not rewritten reads it. */
+export const checkedMonitorOf = (row?: MonitorValues) => legacyMonitor(monitorOf(row));
 
-/** Replaces the answer to that question. The caller passes `spyOn`, so that this file needs no test runner. */
-export const spyOnMaintenance = (spyOn: typeof spy) => spyOn(Monitor, "isUnderMaintenance");
-
-/** The text of a stored response. Fails if it is not a string. */
-export async function decodeResponse(response: unknown) {
-    const text: unknown = await Heartbeat.decodeResponseValue(response);
-    if (typeof text !== "string") {
-        throw new TypeError("The stored response was not decoded to a string");
-    }
-    return text;
-}
+/** A monitor with these properties, for such a type. */
+export const newMonitor = <Values extends object>(values: Values) => Object.assign(legacyMonitorWith(values), values);

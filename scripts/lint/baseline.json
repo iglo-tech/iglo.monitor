@@ -187,7 +187,6 @@
             "src/server/tls-cert.ts",
             "src/serviceWorker.ts",
             "src/util-frontend.ts",
-            "test/backend-test/domain.test.ts",
             "test/backend-test/sqlite-store.test.ts",
             "test/backend-test/startup-memory-harness.test.ts",
             "test/integration-test/auth-security/harness.ts",
@@ -283,7 +282,6 @@
             "src/server/monitor-runtime-registry.ts",
             "test/backend-test/docker/monitors/rabbitmq.test.ts",
             "test/backend-test/import-boundaries.test.ts",
-            "test/backend-test/notification-list.test.ts",
             "test/backend-test/ping.test.ts",
             "test/backend-test/public-feature-removal.test.ts",
             "test/backend-test/typecheck-ratchet.test.ts",
@@ -453,9 +451,7 @@
             "src/server/monitor-http.ts",
             "src/server/monitor-types/dns.ts",
             "src/server/monitor-types/globalping.ts",
-            "src/server/monitor-types/group.ts",
             "src/server/monitor-types/grpc.ts",
-            "src/server/monitor-types/manual.ts",
             "src/server/monitor-types/mongodb.ts",
             "src/server/monitor-types/mqtt.ts",
             "src/server/monitor-types/mssql.ts",
@@ -527,7 +523,6 @@
             "src/server/monitor-types/postgres.ts",
             "src/server/monitor-types/rabbitmq.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/monitor-types/sip-options.ts",
             "src/server/monitor-types/snmp.ts",
             "src/server/monitor-types/steam.ts",
             "src/server/monitor-types/system-service.ts",
@@ -550,7 +545,6 @@
             "src/util/native-websocket-client.ts",
             "test/backend-test/composition-root.test.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
-            "test/backend-test/domain.test.ts",
             "test/backend-test/globalping.test.ts",
             "test/backend-test/http-client.test.ts",
             "test/backend-test/maintenance.test.ts",
@@ -617,9 +611,7 @@
             "src/server/monitor-types/dns.ts",
             "src/server/monitor-types/gamedig.ts",
             "src/server/monitor-types/globalping.ts",
-            "src/server/monitor-types/group.ts",
             "src/server/monitor-types/grpc.ts",
-            "src/server/monitor-types/manual.ts",
             "src/server/monitor-types/mongodb.ts",
             "src/server/monitor-types/mqtt.ts",
             "src/server/monitor-types/mssql.ts",
@@ -974,11 +966,7 @@
     },
     "unicorn/prefer-single-call": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
-        "files": [
-            "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/tls-cert.ts",
-            "test/backend-test/runtime-registry-callsite.test.ts"
-        ]
+        "files": ["src/server/monitor-types/real-browser-monitor-type.ts", "src/server/tls-cert.ts"]
     },
     "unicorn/prefer-string-raw": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",

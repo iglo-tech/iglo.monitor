@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import { loadMonitor } from "@/../test/monitors";
 import { expectedMonitorColumns } from "@/db/schema/expected-schema";
+import { packResponse } from "@/server/stored-response";
 import { alertDetails } from "@/server/alert-details";
 import { SENSITIVE_SETTINGS } from "@/server/connection-error";
 
@@ -117,15 +118,36 @@ async function list() {
     return sent;
 }
 
+const time = "2026-08-07 12:00:00.000";
+
 /** What the alerts of a monitor say about it. */
 async function describeForAlert(monitorID: number): Promise<Json> {
-    const { server, store } = handlers;
-    const beat = { toJSONAsync: async () => ({ status: 0, time: "2026-08-07 12:00:00.000" }) };
+    const { repositories, server, store } = handlers;
+    const beat = { id: 1, monitor_id: monitorID, status: 0, time, end_time: time, important: true };
     const monitor = await loadMonitor(store, monitorID);
-    const details = await alertDetails(server, monitor, beat)();
+    const details = await repositories.runPromise(alertDetails(server, monitor, beat));
     const text = JSON.stringify(details.monitor());
     const sent: Json = JSON.parse(text);
     return sent;
+}
+
+const asJson = (value: unknown) => (typeof value === "number" ? value : String(value));
+
+/** The list sends the stored numbers as they are, and an alert those that the check used, which are in range. */
+async function usedNumbers(monitorID: number): Promise<Json> {
+    const used = await loadMonitor(handlers.store, monitorID);
+    return {
+        interval: used.interval,
+        maxredirects: used.maxredirects,
+        maxretries: used.maxretries,
+        packetSize: asJson(used.packet_size),
+        ping_count: asJson(used.ping_count),
+        ping_per_request_timeout: asJson(used.ping_per_request_timeout),
+        port: used.port,
+        responseMaxLength: used.response_max_length,
+        retryInterval: used.retry_interval,
+        timeout: used.timeout,
+    };
 }
 
 const without = (json: Json, names: ReadonlyArray<string>) =>
@@ -150,7 +172,11 @@ test("every type has the same fields, and an alert leaves out the secret ones", 
     for (const [index, id] of ids.entries()) {
         const expected = { ...sent[first], id, type: TYPES[index] ?? "" };
         expect(sent[id]).toEqual(expected);
-        expect(await describeForAlert(id)).toEqual({ ...without(expected, secret), includeSensitiveData: false });
+        expect(await describeForAlert(id)).toEqual({
+            ...without(expected, secret),
+            ...(await usedNumbers(id)),
+            includeSensitiveData: false,
+        });
     }
 });
 
@@ -193,7 +219,11 @@ test("an alert treats odd values like the list, and never has a secret", async (
         }
         const forOwner = (await list())[id] ?? {};
         const forAlert = await describeForAlert(id);
-        expect(forAlert).toEqual({ ...without(forOwner, missing(forOwner, forAlert)), includeSensitiveData: false });
+        expect(forAlert).toEqual({
+            ...without(forOwner, missing(forOwner, forAlert)),
+            ...(await usedNumbers(id)),
+            includeSensitiveData: false,
+        });
         expect(secretsOf(forAlert)).toEqual([]);
         expect(missing(forOwner, forAlert)).toMatchSnapshot(`fields that only the owner gets with ${odd}`);
     }
@@ -222,13 +252,13 @@ test("a monitor has its groups, monitors, tags, notifications and maintenance", 
         child,
     ]);
     await store.exec(
-        "INSERT INTO maintenance (id, title, description, user_id) VALUES (1, 'open', '', 1), (2, 'closed', '', 1)"
+        "INSERT INTO maintenance (id, title, description, user_id, strategy, active) VALUES (1, 'open', '', 1, 'manual', 1), (2, 'closed', '', 1, 'manual', 0)"
     );
     await store.exec("INSERT INTO monitor_maintenance (monitor_id, maintenance_id) VALUES (?, 1), (?, 2)", [
         group,
         loop,
     ]);
-    Object.assign(server, { isMaintenanceOpen: async (id: number) => id === 1 });
+    await server.loadMaintenanceList();
 
     const names = ["path", "pathName", "parent", "childrenIDs", "active", "forceInactive"];
     const related = (json: Json) =>
@@ -239,4 +269,24 @@ test("a monitor has its groups, monitors, tags, notifications and maintenance", 
         expect(related(sent[id] ?? {})).toMatchSnapshot(name);
         expect(related(await describeForAlert(id))).toEqual(related(sent[id] ?? {}));
     }
+});
+
+test("an alert has every field of the result, with its answer as text and its time in the timezone of the server", async () => {
+    const { repositories, server, store } = handlers;
+    await server.setTimezone("Asia/Tokyo");
+    const monitor = await loadMonitor(store, await addMonitor("monitor", "http"));
+    const response = await packResponse("the answer", 1024);
+    const beat = { id: 1, monitor_id: monitor.id, status: 0, time, end_time: time, important: true, response };
+    const details = await repositories.runPromise(alertDetails(server, monitor, beat));
+    const heartbeat: object = details.heartbeat;
+    expect(heartbeat).toEqual({
+        monitorID: monitor.id,
+        status: 0,
+        time,
+        important: true,
+        response: "the answer",
+        timezone: "Asia/Tokyo",
+        timezoneOffset: "+09:00",
+        localDateTime: "2026-08-07 21:00:00",
+    });
 });

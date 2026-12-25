@@ -91,7 +91,7 @@ let runs: Array<number>;
 
 beforeEach(async () => {
     handlers = await createSocketHandlers();
-    const { store, repositories, server, settings } = handlers;
+    const { store, repositories, server } = handlers;
     await store.exec("PRAGMA synchronous = OFF");
     client = await handlers.connect();
     await client.loginAs(accounts.admin);
@@ -99,7 +99,7 @@ beforeEach(async () => {
     const monitors = fakeMonitorLifecycle(store, async (_userID, monitorID) => {
         runs.push(monitorID);
     });
-    monitorSocketHandler(client.socket, store, repositories, server, settings, os.tmpdir(), monitors);
+    monitorSocketHandler(client.socket, store, repositories, server, os.tmpdir(), monitors);
 });
 
 afterEach(() => handlers.dispose());
@@ -190,10 +190,10 @@ test.each(TYPES)("a check of the type %s gets numbers in range from any stored v
             } catch {
                 continue;
             }
-            const monitor = await loadMonitor(handlers.store, id);
-            const before = monitor.export();
-            monitor.normalizeRuntimeConfig();
-            results[`${column} = ${show(value)}`] = difference(monitor.export(), before);
+            const stored = await readRow(id);
+            const numbers = Object.fromEntries(Object.keys(usualRow).map((name) => [name, stored[name]]));
+            const used = Object.fromEntries(Object.entries(await loadMonitor(handlers.store, id)));
+            results[`${column} = ${show(value)}`] = difference(used, numbers);
         }
     }
     expect(results).toMatchSnapshot();

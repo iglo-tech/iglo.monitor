@@ -1,50 +1,46 @@
-// @ts-nocheck
-import { CertificateRepository } from "@/server/repositories/certificates";
-import { describe, test, expect, beforeAll, afterAll, afterEach, beforeEach, setSystemTime, spyOn } from "bun:test";
-import DomainExpiry from "@/server/domain-expiry";
-import { log } from "@/server/logger";
-import startMockWebhook from "./notification-providers/mock-webhook";
+/* oxlint-disable typescript/await-thenable -- Bun's types do not say that a `rejects` matcher returns a promise. */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { makeDomains } from "@/../test/domains";
+import TestDB from "@/../test/mock-testdb";
 import { testRegistry } from "@/../test/notification-registry";
-import TestDB from "../mock-testdb";
+import startMockWebhook from "@/../test/backend-test/notification-providers/mock-webhook";
 import { makeRepositories } from "@/../test/repositories";
-import { makeSettings } from "@/../test/settings";
-import dayjs from "dayjs";
-import dayjsPlugin_10 from "dayjs/plugin/utc";
 import rdapDnsFixture from "@/server/assets/rdap-dns.json" with { type: "json" };
+import { sendNotification } from "@/server/notification-provider-registry";
+import { CertificateRepository } from "@/server/repositories/certificates";
+import type { LinkedNotification } from "@/server/repositories/notification-links";
 
-process.env.IGLO_MONITOR_HIDE_LOG = ["info_db", "info_server"].join(",");
-
-dayjs.extend(dayjsPlugin_10);
-
+const DAY_MS = 86_400_000;
 const testDb = new TestDB();
-const settings = makeSettings(testDb.store);
-const domainExpiryRuns = { lookups: new Map(), nextAttempts: new Map() };
-const providerRegistry = testRegistry();
 const runtime = makeRepositories(testDb.store);
-const server = { runtime, settings, notificationProviderRegistry: providerRegistry, domainExpiryRuns };
+const registry = testRegistry();
 
 const certificates = (use: Parameters<typeof CertificateRepository.use<unknown, unknown, never>>[0]) =>
     runtime.runPromise(CertificateRepository.use(use));
 
-/** A restarted server keeps the database, but not the state of its runs. */
-function forgetRuns() {
-    domainExpiryRuns.lookups.clear();
-    domainExpiryRuns.nextAttempts.clear();
-}
-
-/** The expiration dates that the stubbed RDAP servers know. Any other domain answers with status 429. */
-const registrations = new Map();
-const lookups = [];
+/** The expiration dates that the stubbed RDAP servers know, or their whole answer. Any other domain gets status 429. */
+const registrations = new Map<string, string | object | null>();
+const lookups: Array<string> = [];
 const realFetch = globalThis.fetch;
-let fetchSpy;
+let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
 
-const inDays = (days) => Date.now() + (days + 0.5) * 86_400_000;
-const daysAhead = (days) => new Date(inDays(days)).toISOString();
-const stored = (date) => testDb.store.isoDateTimeMillis(date);
+const inDays = (days: number) => Date.now() + (days + 0.5) * DAY_MS;
+const daysAhead = (days: number) => new Date(inDays(days)).toISOString();
+const stored = (date: string | number = Date.now()) => testDb.store.isoDateTimeMillis(date);
 const history = () => testDb.store.getAll("SELECT type, monitor_id, days FROM notification_sent_history ORDER BY id");
+const rowOf = (domain: string) => testDb.store.getRow("SELECT * FROM domain_expiry WHERE domain = ?", [domain]);
+const link = (id: number, name: string, config: string): LinkedNotification => ({
+    id,
+    name,
+    config,
+    linkID: id,
+    lastAttemptAt: null,
+});
 
 /** Waits until the history has `count` alerts, and returns their types. */
-const recordedTypes = async (count) => {
+const recordedTypes = async (count: number) => {
     const end = performance.now() + 2000;
     while ((await history()).length < count && performance.now() < end) {
         await Bun.sleep(5);
@@ -52,7 +48,7 @@ const recordedTypes = async (count) => {
     return (await history()).map(({ type }) => type);
 };
 
-async function answerFromRecords(input, init) {
+const answerFromRecords = async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.hostname === "127.0.0.1") {
         return realFetch(input, init);
@@ -65,221 +61,130 @@ async function answerFromRecords(input, init) {
         throw new Error(`Unexpected request to ${url.href}`);
     }
     lookups.push(domain);
-    const eventDate = registrations.get(domain);
-    if (typeof eventDate === "object") {
-        return Response.json(eventDate);
+    const answer = registrations.get(domain);
+    if (typeof answer === "object") {
+        return Response.json(answer);
     }
-    return eventDate
+    return answer
         ? Response.json({
               events: [
                   { eventAction: "registration", eventDate: "2015-05-26T15:29:31Z" },
-                  { eventAction: "expiration", eventDate },
+                  { eventAction: "expiration", eventDate: answer },
               ],
           })
         : new Response("", { status: 429 });
-}
+};
 
 describe("Domain Expiry", () => {
-    const monHttpCom = {
-        type: "http",
-        url: "https://www.google.com",
-        domainExpiryNotification: true,
-    };
+    let notifications: Array<LinkedNotification>;
+    let domains: ReturnType<typeof makeDomains>;
 
     beforeAll(async () => {
-        fetchSpy = spyOn(globalThis, "fetch").mockImplementation(answerFromRecords);
+        fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+            Object.assign(answerFromRecords, { preconnect: realFetch.preconnect })
+        );
         await testDb.create();
+        domains = makeDomains(testDb.store, {
+            deliver: async (config, text) => {
+                await sendNotification(
+                    registry,
+                    Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(config),
+                    text
+                );
+            },
+            linked: () => notifications,
+        });
     });
 
     beforeEach(() => {
+        notifications = [];
         lookups.length = 0;
         registrations.clear();
         registrations.set("google.com", "2028-09-14T04:00:00Z");
     });
 
     afterAll(async () => {
-        await settings.dispose();
+        await domains.dispose();
+        await runtime.dispose();
         await testDb.destroy();
         fetchSpy.mockRestore();
     });
 
-    test("imports directly in a fresh process without an import cycle", async () => {
-        const child = Bun.spawn(
-            [process.execPath, "-e", 'await import("@/server/domain-expiry"); process.stdout.write("ok")'],
-            { cwd: process.cwd(), stdout: "pipe", stderr: "pipe" }
-        );
-        const [stdout, stderr, exitCode] = await Promise.all([
-            new Response(child.stdout).text(),
-            new Response(child.stderr).text(),
-            child.exited,
-        ]);
-
-        expect(exitCode, stderr).toBe(0);
-        expect(stdout).toBe("ok");
-    });
-
-    test("checkExpiry() returns the date of a .wiki domain with no A record", async () => {
+    test("the date of a .wiki domain with no A record is stored", async () => {
         registrations.set("google.wiki", "2027-11-26T23:59:59Z");
-        expect(await DomainExpiry.checkExpiry("google.wiki", server)).toBe("2027-11-26 23:59:59.000");
+        await domains.check({ id: 1, name: "Wiki", type: "ping", hostname: "google.wiki" });
+        expect(await rowOf("google.wiki")).toMatchObject({ expiry: "2027-11-26 23:59:59.000" });
         expect(lookups).toEqual(["google.wiki"]);
     });
 
-    describe("checkSupport()", () => {
-        test("allows and correctly parses http monitor with valid domain", async () => {
-            const supportInfo = await DomainExpiry.checkSupport(monHttpCom, settings);
-            let expected = {
-                domain: "google.com",
-                tld: "com",
-            };
-            expect(supportInfo).toEqual(expected);
+    describe("support()", () => {
+        test.each([
+            ["a domain", "https://www.google.com", "google.com", "com"],
+            ["a subdomain", "https://api.staging.example.com/v1/users", "example.com", "com"],
+            ["a public suffix of several levels", "https://record.com.br", "record.com.br", "br"],
+            ["a complex subdomain", "https://mail.subdomain.example.org", "example.org", "org"],
+            ["a port", "https://example.com:8080/api", "example.com", "com"],
+            ["query parameters", "https://example.com/search?q=test&page=1", "example.com", "com"],
+        ])("names the domain of an address with %s", async (_name, url, domain, tld) => {
+            expect(await domains.support({ type: "http", url })).toEqual({ domain, tld });
         });
 
-        describe("Target Validation", () => {
-            test("throws error for empty string target", async () => {
-                const monitor = {
-                    type: "http",
-                    url: "",
-                    domainExpiryNotification: true,
-                };
-                try {
-                    await DomainExpiry.checkSupport(monitor, settings);
-                    expect.unreachable();
-                } catch (error) {
-                    expect(error.constructor.name).toBe("TranslatableError");
-                    expect(error.message).toBe("domain_expiry_unsupported_missing_target");
-                }
-            });
-
-            test("throws error for undefined target", async () => {
-                const monitor = {
-                    type: "http",
-                    domainExpiryNotification: true,
-                };
-                try {
-                    await DomainExpiry.checkSupport(monitor, settings);
-                    expect.unreachable();
-                } catch (error) {
-                    expect(error.constructor.name).toBe("TranslatableError");
-                    expect(error.message).toBe("domain_expiry_unsupported_missing_target");
-                }
-            });
-
-            test("throws error for null target", async () => {
-                const monitor = {
-                    type: "http",
-                    url: null,
-                    domainExpiryNotification: true,
-                };
-                try {
-                    await DomainExpiry.checkSupport(monitor, settings);
-                    expect.unreachable();
-                } catch (error) {
-                    expect(error.constructor.name).toBe("TranslatableError");
-                    expect(error.message).toBe("domain_expiry_unsupported_missing_target");
-                }
+        test.each([
+            ["an empty target", { type: "http", url: "" }, "missing_target", {}],
+            ["no target", { type: "http" }, "missing_target", {}],
+            ["a target that is null", { type: "http", url: null }, "missing_target", {}],
+            ["a type without a domain", { type: "manual", url: "https://example.com" }, "monitor_type", {}],
+            ["no type", { url: "https://example.com" }, "monitor_type", {}],
+            [
+                "a name that ICANN does not manage",
+                { type: "http", url: "https://example.local" },
+                "is_icann",
+                { domain: "example.local", publicSuffix: "local" },
+            ],
+        ])("refuses %s", async (_name, target, reason, meta) => {
+            await expect(domains.support(target)).rejects.toMatchObject({
+                message: `domain_expiry_unsupported_${reason}`,
+                meta,
             });
         });
 
-        describe("Domain Parsing", () => {
-            test("throws error for non-ICANN TLD (e.g. .local)", async () => {
-                const monitor = {
-                    type: "http",
-                    url: "https://example.local",
-                    domainExpiryNotification: true,
-                };
-                try {
-                    await DomainExpiry.checkSupport(monitor, settings);
-                    expect.unreachable();
-                } catch (error) {
-                    expect(error.constructor.name).toBe("TranslatableError");
-                    expect(error.message).toBe("domain_expiry_unsupported_is_icann");
-                }
+        test("refuses a top-level domain without an RDAP server, and the check says so in the log", async () => {
+            const target = { type: "ping", hostname: "example.gr" };
+            await expect(domains.support(target)).rejects.toMatchObject({
+                message: "domain_expiry_unsupported_unsupported_tld_no_rdap_endpoint",
+                meta: { publicSuffix: "gr" },
             });
-        });
-
-        describe("Edge Cases & RDAP Support", () => {
-            test("handles subdomain correctly", async () => {
-                const monitor = {
-                    type: "http",
-                    url: "https://api.staging.example.com/v1/users",
-                    domainExpiryNotification: true,
-                };
-                const supportInfo = await DomainExpiry.checkSupport(monitor, settings);
-                expect(supportInfo.domain).toBe("example.com");
-                expect(supportInfo.tld).toBe("com");
-            });
-
-            test("supports multi-level public suffix via RDAP fallback (e.g. com.br)", async () => {
-                const monitor = {
-                    type: "http",
-                    url: "https://record.com.br",
-                    domainExpiryNotification: true,
-                };
-                const supportInfo = await DomainExpiry.checkSupport(monitor, settings);
-                expect(supportInfo.domain).toBe("record.com.br");
-                expect(supportInfo.tld).toBe("br");
-            });
-
-            test("handles complex subdomain correctly", async () => {
-                const monitor = {
-                    type: "http",
-                    url: "https://mail.subdomain.example.org",
-                    domainExpiryNotification: true,
-                };
-                const supportInfo = await DomainExpiry.checkSupport(monitor, settings);
-                expect(supportInfo.domain).toBe("example.org");
-                expect(supportInfo.tld).toBe("org");
-            });
-
-            test("handles URL with port correctly", async () => {
-                const monitor = {
-                    type: "http",
-                    url: "https://example.com:8080/api",
-                    domainExpiryNotification: true,
-                };
-                const supportInfo = await DomainExpiry.checkSupport(monitor, settings);
-                expect(supportInfo.domain).toBe("example.com");
-                expect(supportInfo.tld).toBe("com");
-            });
-
-            test("handles URL with query parameters correctly", async () => {
-                const monitor = {
-                    type: "http",
-                    url: "https://example.com/search?q=test&page=1",
-                    domainExpiryNotification: true,
-                };
-                const supportInfo = await DomainExpiry.checkSupport(monitor, settings);
-                expect(supportInfo.domain).toBe("example.com");
-                expect(supportInfo.tld).toBe("com");
-            });
+            domains.logged.length = 0;
+            await domains.check({ id: 1, name: "Greek", ...target });
+            expect(domains.logged).toEqual([
+                {
+                    module: "domain_expiry",
+                    level: "warn",
+                    parts: [
+                        "Domain expiry unsupported for '.gr' because its RDAP endpoint is not listed in the IANA database.",
+                    ],
+                },
+            ]);
         });
     });
 
-    test("checkExpiry() caches expiration date in database", async () => {
+    const google = { id: 1, name: "Google", type: "http", url: "https://www.google.com" };
+
+    test("the date and the time of the lookup are stored", async () => {
         const before = Date.now();
-        await DomainExpiry.checkExpiry("google.com", server);
-        const row = await testDb.store.getRow("SELECT * FROM domain_expiry WHERE domain = ?", ["google.com"]);
-        expect(row.expiry).toBe("2028-09-14 04:00:00.000");
-        expect(dayjs.utc(row.last_check).valueOf()).toBeGreaterThanOrEqual(before);
+        await domains.check(google);
+        const row = await rowOf("google.com");
+        expect(row?.expiry).toBe("2028-09-14 04:00:00.000");
+        expect(Date.parse(`${String(row?.last_check)}Z`)).toBeGreaterThanOrEqual(before);
     });
 
-    test("sendNotifications() triggers notification for expiring domain", async () => {
-        const manyDays = 3650;
-        await settings.set("domainExpiryNotifyDays", [manyDays], "general");
+    test("the owner of a domain that expires gets a message", async () => {
+        await domains.setLimits([3650]);
         const hook = startMockWebhook();
+        const config = { type: "webhook", httpMethod: "post", webhookContentType: "json", webhookURL: hook.url };
+        notifications = [link(9, "Testhook", JSON.stringify(config))];
         try {
-            const notif = testDb.store.hydrateModel("notification", {
-                config: JSON.stringify({
-                    type: "webhook",
-                    httpMethod: "post",
-                    webhookContentType: "json",
-                    webhookURL: hook.url,
-                }),
-                active: 1,
-                user_id: 1,
-                name: "Testhook",
-            });
-            await DomainExpiry.sendNotifications(server, "google.com", [notif], 1);
+            await domains.check(google);
             expect(hook.requests).toEqual([
                 {
                     method: "POST",
@@ -298,21 +203,19 @@ describe("Domain Expiry", () => {
         ["a text that is not a date", "Invalid Date"],
         ["the number 0", 0],
         ["a number that is too large for a date", 9e15],
-    ])("sendNotifications() sends nothing for a domain with %s", async (_name, expiry) => {
+    ])("nothing is sent for a domain with %s", async (_name, expiry) => {
+        const target = { type: "ping", hostname: "unknown.com" };
         if (expiry !== undefined) {
             await testDb.store.exec("INSERT INTO domain_expiry (domain, expiry) VALUES ('unknown.com', ?)", [expiry]);
         }
         const hook = startMockWebhook();
+        const config = { type: "webhook", httpMethod: "post", webhookContentType: "json", webhookURL: hook.url };
+        notifications = [link(9, "Testhook", JSON.stringify(config))];
         try {
-            const config = JSON.stringify({
-                type: "webhook",
-                httpMethod: "post",
-                webhookContentType: "json",
-                webhookURL: hook.url,
-            });
-            await DomainExpiry.sendNotifications(server, "unknown.com", [{ id: 1, name: "Hook", config }], 1);
+            expect(await domains.find(target)).toBeNull();
+            await domains.check({ id: 1, name: "Unknown", ...target });
             expect(hook.requests).toEqual([]);
-            expect(await DomainExpiry.findExpiry("unknown.com", runtime)).toBeNull();
+            expect(await domains.find(target)).toBeNull();
         } finally {
             await hook.stop();
             await testDb.store.exec("DELETE FROM domain_expiry WHERE domain = 'unknown.com'");
@@ -321,42 +224,55 @@ describe("Domain Expiry", () => {
 
     describe("over several checks", () => {
         const domain = "several-checks.com";
-        const row = () => testDb.store.getRow("SELECT * FROM domain_expiry WHERE domain = ?", [domain]);
-        const first = { id: 1, name: "First", config: '{"to":"first"}' };
-        const second = { id: 2, name: "Second", config: '{"to":"second"}' };
-        const notifications = [first];
-        let recipients;
-        let alerts;
-        let send;
-        const registry = {
-            get: async () => ({
-                send: async ({ to }, msg) => {
+        const target = { type: "ping", hostname: domain };
+        const row = () => rowOf(domain);
+        const first = link(1, "First", '{"to":"first"}');
+        const second = link(2, "Second", '{"to":"second"}');
+        const Recipient = Schema.Struct({ to: Schema.String });
+        const linked = new Map<number, ReadonlyArray<LinkedNotification>>();
+        let recipients: Array<string>;
+        let messages: Array<string>;
+        let send: (to: string) => Promise<void>;
+        let service: ReturnType<typeof makeDomains>;
+
+        /** The days that the messages name. */
+        const alerts = () => messages.map((message) => Number(/expire in (-?\d+) days/.exec(message)?.[1]));
+        const errors = () => service.logged.filter(({ level }) => level === "error");
+
+        const start = () =>
+            makeDomains(testDb.store, {
+                deliver: async (config, text) => {
+                    const { to } = Schema.decodeUnknownSync(Recipient)(config);
                     recipients.push(to);
-                    alerts.push(Number(msg.match(/expire in (-?\d+) days/)[1]));
+                    messages.push(text);
                     await send(to);
                 },
-            }),
-        };
+                linked: (monitorID) => linked.get(monitorID) ?? [],
+            });
 
-        /** What every heartbeat of a monitor does. */
-        async function check(list = notifications, monitorID = 1) {
-            if (await DomainExpiry.checkExpiry(domain, server)) {
-                await DomainExpiry.sendNotifications(
-                    { ...server, notificationProviderRegistry: registry },
-                    domain,
-                    list,
-                    monitorID
-                );
-            }
+        /** A restarted server keeps the database, but not what it had in memory. */
+        async function restart() {
+            await service.dispose();
+            service = start();
         }
 
-        const record = (days) =>
+        /** What every heartbeat of a monitor does, until its alerts are sent. */
+        async function check(
+            list: ReadonlyArray<LinkedNotification> = [first],
+            monitorID = 1,
+            watched: Parameters<typeof service.support>[0] = target
+        ) {
+            linked.set(monitorID, list);
+            await service.check({ id: monitorID, name: "Several", ...watched });
+        }
+
+        const record = (days: number) =>
             testDb.store.exec(
                 "INSERT INTO notification_sent_history (type, monitor_id, days) VALUES (?, 1, ?), ('domain:another.com:1', 1, ?)",
                 [`domain:${domain}:1`, days, days]
             );
 
-        async function store({ expiry, last_check = stored() }) {
+        async function store({ expiry, last_check = stored() }: { expiry: unknown; last_check?: unknown }) {
             await testDb.store.exec("DELETE FROM domain_expiry WHERE domain = ?", [domain]);
             await testDb.store.exec("INSERT INTO domain_expiry (domain, expiry, last_check) VALUES (?, ?, ?)", [
                 domain,
@@ -365,20 +281,6 @@ describe("Domain Expiry", () => {
             ]);
         }
 
-        test("a config that is not JSON does not reach the log", async () => {
-            await store({ expiry: stored(Date.now() + 5 * 86_400_000) });
-            const logged = spyOn(log, "error").mockImplementation(() => {});
-            try {
-                await check([{ id: 1, name: "First", config: "walrus99 quokka" }]);
-                expect(logged).toHaveBeenCalledTimes(1);
-                expect(Bun.inspect(logged.mock.calls)).toContain("First");
-                expect(Bun.inspect(logged.mock.calls)).not.toMatch(/walrus99|quokka/);
-            } finally {
-                logged.mockRestore();
-            }
-            expect(recipients).toEqual([]);
-        });
-
         const dayPasses = () =>
             testDb.store.exec("UPDATE domain_expiry SET last_check = ? WHERE domain = ?", [
                 stored(Date.now() - 25 * 3_600_000),
@@ -386,16 +288,54 @@ describe("Domain Expiry", () => {
             ]);
 
         beforeEach(async () => {
-            alerts = [];
+            linked.clear();
+            messages = [];
             recipients = [];
-            domainExpiryRuns.nextAttempts.clear();
-            await testDb.store.exec("DELETE FROM notification_sent_history");
             send = async () => {};
-            await settings.set("domainExpiryNotifyDays", [7, 14, 21], "general");
+            service = start();
+            await testDb.store.exec("DELETE FROM notification_sent_history");
             await testDb.store.exec("DELETE FROM domain_expiry WHERE domain = ?", [domain]);
+            await service.setLimits([7, 14, 21]);
         });
 
-        afterEach(() => setSystemTime());
+        afterEach(async () => {
+            setSystemTime();
+            await service.dispose();
+        });
+
+        test("a config that is not JSON does not reach the log", async () => {
+            await store({ expiry: stored(inDays(5)) });
+            await check([link(1, "First", "walrus99 quokka")]);
+            expect(errors()).toHaveLength(1);
+            expect(Bun.inspect(errors())).toContain("First");
+            expect(Bun.inspect(errors())).not.toMatch(/walrus99|quokka/);
+            expect(recipients).toEqual([]);
+        });
+
+        test("alerts that cannot be prepared are logged and do not fail the check", async () => {
+            registrations.set(domain, daysAhead(5));
+            await testDb.store.exec("DELETE FROM setting WHERE key = 'domainExpiryNotifyDays'");
+            await restart();
+            await testDb.store.exec(
+                "CREATE TRIGGER refuse_days BEFORE INSERT ON setting WHEN NEW.key = 'domainExpiryNotifyDays' BEGIN SELECT RAISE(ABORT, 'refused'); END"
+            );
+            try {
+                await check();
+            } finally {
+                await testDb.store.exec("DROP TRIGGER refuse_days");
+            }
+            expect(errors()).toEqual([
+                {
+                    module: "domain_expiry",
+                    level: "error",
+                    parts: [
+                        "Cannot send the domain alerts of Several:",
+                        expect.objectContaining({ message: "refused" }),
+                    ],
+                },
+            ]);
+            expect(messages).toEqual([]);
+        });
 
         test("looks the domain up once a day", async () => {
             registrations.set(domain, daysAhead(100));
@@ -406,7 +346,7 @@ describe("Domain Expiry", () => {
             await check();
             await check();
             expect(lookups).toEqual([domain, domain]);
-            expect(alerts).toEqual([]);
+            expect(alerts()).toEqual([]);
         });
 
         test("alerts once per threshold, and again after a renewal", async () => {
@@ -416,28 +356,28 @@ describe("Domain Expiry", () => {
                 await check();
                 await check();
             }
-            expect(alerts).toEqual([21, 14, 7, 21]);
+            expect(alerts()).toEqual([21, 14, 7, 21]);
         });
 
         test("alerts at the only threshold again after a renewal to a date just before it", async () => {
-            await settings.set("domainExpiryNotifyDays", [7], "general");
+            await service.setLimits([7]);
             for (const days of [6, 10, 7]) {
                 registrations.set(domain, daysAhead(days));
                 await dayPasses();
                 await check();
                 await check();
             }
-            expect(alerts).toEqual([6, 7]);
+            expect(alerts()).toEqual([6, 7]);
         });
 
         test("does not repeat an alert when the date is corrected by up to a day", async () => {
-            const start = Date.now() + 7.5 * 86_400_000;
+            const start = Date.now() + 7.5 * DAY_MS;
             for (const correction of [0, 1000, 14 * 3_600_000, 24 * 3_600_000, 1000]) {
                 registrations.set(domain, new Date(start + correction).toISOString());
                 await dayPasses();
                 await check();
             }
-            expect(alerts).toEqual([7]);
+            expect(alerts()).toEqual([7]);
         });
 
         test("alerts for a renewed domain that was not checked until close to its new date", async () => {
@@ -446,38 +386,90 @@ describe("Domain Expiry", () => {
             await record(7);
             await check();
             await check();
-            expect(alerts).toEqual([5]);
+            expect(alerts()).toEqual([5]);
             expect((await history()).map(({ type }) => type)).toEqual(["domain:another.com:1", `domain:${domain}:1`]);
         });
 
         test("alerts once when monitors of one domain are checked at the same time", async () => {
             registrations.set(domain, daysAhead(5));
-            const errors = spyOn(log, "error");
-            try {
-                await Promise.all([check([first], 1), check([first], 2), check([first], 3)]);
-                await check([first], 2);
-                expect(errors).not.toHaveBeenCalled();
-            } finally {
-                errors.mockRestore();
-            }
-            expect([lookups, alerts]).toEqual([[domain], [5]]);
+            await Promise.all([check([first], 1), check([first], 2), check([first], 3)]);
+            await check([first], 2);
+            expect(errors()).toEqual([]);
+            expect([lookups, alerts()]).toEqual([[domain], [5]]);
             expect(await history()).toHaveLength(1);
+        });
+
+        test("asks once for a domain that several monitors need while it is looked up", async () => {
+            const answer = Promise.withResolvers<null>();
+            const asked: Array<string> = [];
+            const sharing = makeDomains(testDb.store, {
+                rdap: {
+                    serverOf: () => Effect.succeed("https://rdap.test/"),
+                    expiryOf: (_server, name) =>
+                        Effect.promise(() => {
+                            asked.push(name);
+                            return answer.promise;
+                        }),
+                },
+            });
+            const checks = [1, 2, 3].map((id) =>
+                sharing.check({ id, name: "Site", type: "ping", hostname: "shared.com" })
+            );
+            await Bun.sleep(50);
+            answer.resolve(null);
+            await Promise.all(checks);
+            await sharing.dispose();
+            expect(asked).toEqual(["shared.com"]);
+        });
+
+        test("sends to the notifications of a monitor at the same time", async () => {
+            registrations.set(domain, daysAhead(5));
+            const secondIsSent = Promise.withResolvers<string>();
+            const answers: Array<string> = [];
+            send = async (to) => {
+                if (to === "second") {
+                    secondIsSent.resolve("sent meanwhile");
+                } else {
+                    answers.push(await Promise.race([secondIsSent.promise, Bun.sleep(1000).then(() => "waited")]));
+                }
+            };
+            await check([first, second]);
+            expect(answers).toEqual(["sent meanwhile"]);
         });
 
         test("keeps an alert recorded that is sent during a lookup", async () => {
             const expiry = daysAhead(5);
             registrations.set(domain, expiry);
-            await store({ expiry: stored(expiry), last_check: null });
-            const lookup = DomainExpiry.checkExpiry(domain, server);
-            await DomainExpiry.sendNotifications(
-                { ...server, notificationProviderRegistry: registry },
-                domain,
-                notifications,
-                1
+            const delivery = Promise.withResolvers<void>();
+            const started = Promise.withResolvers<void>();
+            send = async () => {
+                started.resolve();
+                await delivery.promise;
+            };
+            const slow = check();
+            await started.promise;
+            await dayPasses();
+            const lookup = Promise.withResolvers<void>();
+            const asked = Promise.withResolvers<void>();
+            fetchSpy.mockImplementationOnce(
+                Object.assign(
+                    async (...request: Parameters<typeof answerFromRecords>) => {
+                        asked.resolve();
+                        await lookup.promise;
+                        return answerFromRecords(...request);
+                    },
+                    { preconnect: realFetch.preconnect }
+                )
             );
-            await lookup;
+            const later = check([first], 2);
+            await asked.promise;
+            delivery.resolve();
+            await slow;
+            lookup.resolve();
+            await later;
             await check();
-            expect(alerts).toEqual([5]);
+            expect(alerts()).toEqual([5]);
+            expect(await history()).toHaveLength(1);
         });
 
         test("keeps the stored date when a lookup fails, still alerts, and waits a day to retry", async () => {
@@ -485,14 +477,14 @@ describe("Domain Expiry", () => {
             await store({ expiry, last_check: null });
             await check();
             await check();
-            expect([lookups, alerts]).toEqual([[domain], [5]]);
+            expect([lookups, alerts()]).toEqual([[domain], [5]]);
             expect(await row()).toMatchObject({ expiry });
         });
 
         test("sends nothing for a month and day that do not exist", async () => {
             await store({ expiry: "2000-13-40 00:00:00.000" });
             await check();
-            expect(alerts).toEqual([]);
+            expect(alerts()).toEqual([]);
             expect(await history()).toEqual([]);
         });
 
@@ -500,12 +492,11 @@ describe("Domain Expiry", () => {
             test("looks the domain up once a day and alerts", async () => {
                 const expiry = inDays(5);
                 await store({ expiry, last_check: Date.now() - 3_600_000 });
-                expect(await DomainExpiry.checkExpiry(domain, server)).toBe(expiry);
                 await check();
                 await check();
-                expect([lookups, alerts]).toEqual([[], [5]]);
+                expect([lookups, alerts()]).toEqual([[], [5]]);
                 expect(await history()).toHaveLength(1);
-                expect(await DomainExpiry.findExpiry(domain, runtime)).toEqual({ expiry, daysRemaining: 5 });
+                expect(await service.find(target)).toEqual({ expiry: new Date(expiry), daysRemaining: 5 });
                 await store({ expiry, last_check: Date.now() - 25 * 3_600_000 });
                 await check();
                 expect(lookups).toEqual([domain]);
@@ -516,7 +507,7 @@ describe("Domain Expiry", () => {
                 await store({ expiry, last_check: null });
                 await check();
                 await check();
-                expect([lookups, alerts]).toEqual([[domain], [5]]);
+                expect([lookups, alerts()]).toEqual([[domain], [5]]);
                 expect(await row()).toMatchObject({ expiry });
             });
 
@@ -526,13 +517,13 @@ describe("Domain Expiry", () => {
                 await store({ expiry, last_check: null });
                 await record(7);
                 await check();
-                expect([lookups, alerts]).toEqual([[domain], []]);
+                expect([lookups, alerts()]).toEqual([[domain], []]);
                 expect(await history()).toHaveLength(2);
                 expect(await row()).toMatchObject({ expiry: stored(expiry) });
 
                 await store({ expiry: inDays(-360), last_check: null });
                 await check();
-                expect(alerts).toEqual([5]);
+                expect(alerts()).toEqual([5]);
             });
         });
 
@@ -544,7 +535,7 @@ describe("Domain Expiry", () => {
             registrations.set(domain, daysAhead(5));
             await dayPasses();
             await check();
-            expect(alerts).toEqual([5]);
+            expect(alerts()).toEqual([5]);
         });
 
         test.each([
@@ -552,7 +543,7 @@ describe("Domain Expiry", () => {
             ["no date", { events: [null, { eventAction: "expiration" }] }],
             ["events that are no list", { events: {} }],
             ["no object", null],
-        ])("waits a day to retry when the RDAP server answers with %s", async (_, answer) => {
+        ])("waits a day to retry when the RDAP server answers with %s", async (_name, answer) => {
             registrations.set(domain, answer);
             await check();
             await check();
@@ -576,15 +567,15 @@ describe("Domain Expiry", () => {
         test("alerts different notifications when their monitors are checked at the same time", async () => {
             registrations.set(domain, daysAhead(5));
             await Promise.all([check([first], 1), check([second], 2), check([first, second], 3)]);
-            expect(recipients.toSorted()).toEqual(["first", "second"]);
+            expect([...recipients].sort()).toEqual(["first", "second"]);
         });
 
         test("does not let a notification that hangs delay the others or block its own next attempt", async () => {
             registrations.set(domain, daysAhead(5));
-            const answers = [];
+            const answers: Array<{ promise: Promise<void>; resolve: () => void }> = [];
             send = async (to) => {
                 if (to === "first") {
-                    const answer = Promise.withResolvers();
+                    const answer = Promise.withResolvers<void>();
                     answers.push(answer);
                     await answer.promise;
                 }
@@ -593,10 +584,10 @@ describe("Domain Expiry", () => {
             await check([second], 2);
             expect(await recordedTypes(1)).toEqual([`domain:${domain}:2`]);
             await check([first, second]);
-            expect(recipients).toEqual(["first", "second"]);
+            // Two monitors that share a lookup may alert in any order.
+            expect([...recipients].sort()).toEqual(["first", "second"]);
 
             const clock = spyOn(Date, "now").mockReturnValue(Date.now() + 61 * 60_000);
-            const errors = spyOn(log, "error");
             try {
                 checks.push(check([first, second]));
                 while (answers.length < 2) {
@@ -606,21 +597,20 @@ describe("Domain Expiry", () => {
                     resolve();
                 }
                 await Promise.all(checks);
-                expect(errors).not.toHaveBeenCalled();
+                expect(errors()).toEqual([]);
             } finally {
                 clock.mockRestore();
-                errors.mockRestore();
             }
-            expect(recipients).toEqual(["first", "second", "first"]);
+            expect([...recipients].sort()).toEqual(["first", "first", "second"]);
             expect(await recordedTypes(2)).toEqual([`domain:${domain}:2`, `domain:${domain}:1`]);
         });
 
         /** Starts an alert at 3 days, changes the date while it is being delivered, and ends the delivery. */
-        async function changeDateDuringDelivery(newDate) {
+        async function changeDateDuringDelivery(newDate: (start: string) => string) {
             const start = daysAhead(3);
             registrations.set(domain, start);
-            const delivery = Promise.withResolvers();
-            const started = Promise.withResolvers();
+            const delivery = Promise.withResolvers<void>();
+            const started = Promise.withResolvers<void>();
             send = async () => {
                 started.resolve();
                 await delivery.promise;
@@ -630,7 +620,7 @@ describe("Domain Expiry", () => {
             registrations.set(domain, newDate(start));
             await dayPasses();
             await check();
-            expect(alerts).toEqual([3]);
+            expect(alerts()).toEqual([3]);
             delivery.resolve();
             await slow;
             send = async () => {};
@@ -642,47 +632,47 @@ describe("Domain Expiry", () => {
             await check();
             await dayPasses();
             await check();
-            expect(alerts).toEqual([3, 6]);
+            expect(alerts()).toEqual([3, 6]);
             expect(await history()).toEqual([{ type: `domain:${domain}:1`, monitor_id: 1, days: 7 }]);
         });
 
         test("does not start a third delivery when the first ends during the second, after a renewal", async () => {
             const start = Date.now();
             registrations.set(domain, daysAhead(3));
-            const deliveries = [];
+            const deliveries: Array<{ promise: Promise<void>; resolve: () => void }> = [];
             send = async () => {
-                const delivery = Promise.withResolvers();
+                const delivery = Promise.withResolvers<void>();
                 deliveries.push(delivery);
                 await delivery.promise;
             };
-            const started = async (count) => {
+            const started = async (count: number) => {
                 while (deliveries.length < count) {
                     await Bun.sleep(1);
                 }
             };
-            const first = check();
+            const slow = check();
             await started(1);
             registrations.set(domain, daysAhead(6));
             await dayPasses();
             setSystemTime(start + 61 * 60_000);
-            const second = check();
+            const next = check();
             await started(2);
-            deliveries[0].resolve();
-            await first;
+            deliveries[0]?.resolve();
+            await slow;
             const third = check();
             await Bun.sleep(20);
             for (const { resolve } of deliveries) {
                 resolve();
             }
-            await Promise.all([second, third]);
-            expect(alerts).toEqual([3, 6]);
+            await Promise.all([next, third]);
+            expect(alerts()).toEqual([3, 6]);
         });
 
         test("records a slow delivery when the date is only corrected", async () => {
             await changeDateDuringDelivery((date) => new Date(Date.parse(date) + 3_600_000).toISOString());
             expect(await history()).toEqual([{ type: `domain:${domain}:1`, monitor_id: 1, days: 7 }]);
             await check();
-            expect(alerts).toEqual([3]);
+            expect(alerts()).toEqual([3]);
         });
 
         test("forgets alerts and stores the new date together", async () => {
@@ -694,20 +684,17 @@ describe("Domain Expiry", () => {
                 "CREATE TRIGGER refuse_date BEFORE UPDATE OF expiry ON domain_expiry BEGIN SELECT RAISE(ABORT, 'refused'); END"
             );
             try {
-                const failure = await DomainExpiry.checkExpiry(domain, server).catch(String);
-                expect(failure).toContain("refused");
+                await check();
             } finally {
                 await testDb.store.exec("DROP TRIGGER refuse_date");
             }
             expect(await history()).toHaveLength(1);
             await check();
-            expect(alerts).toEqual([3, 6]);
+            expect(alerts()).toEqual([3, 6]);
         });
 
         test("treats every spelling of a domain as one", async () => {
             registrations.set("xn--mnchen-3ya.com", daysAhead(5));
-            const messages = [];
-            const collecting = { get: async () => ({ send: async (_, msg) => messages.push(msg) }) };
             const hosts = [
                 "münchen.com",
                 "www.MÜNCHEN.com",
@@ -716,22 +703,16 @@ describe("Domain Expiry", () => {
                 "mu\u0308nchen.com",
             ];
             for (const [index, hostname] of hosts.entries()) {
-                const supported = await DomainExpiry.checkSupport({ type: "ping", hostname }, settings);
-                expect(supported).toEqual({ domain: "xn--mnchen-3ya.com", tld: "com" });
-                await DomainExpiry.checkExpiry(supported.domain, server);
-                await DomainExpiry.sendNotifications(
-                    { ...server, notificationProviderRegistry: collecting },
-                    supported.domain,
-                    [first],
-                    index
-                );
+                const watched = { type: "ping", hostname };
+                expect(await service.support(watched)).toEqual({ domain: "xn--mnchen-3ya.com", tld: "com" });
+                await check([first], index, watched);
             }
             expect(lookups).toEqual(["xn--mnchen-3ya.com"]);
             expect(messages).toEqual(["Domain name münchen.com will expire in 5 days"]);
         });
 
         test("shares the history with certificate alerts without touching them", async () => {
-            const see = (fingerprint256) =>
+            const see = (fingerprint256: string) =>
                 certificates(({ save }) => save(1, JSON.stringify({ certInfo: { fingerprint256 } })));
             const domainRow = { type: `domain:${domain}:1`, monitor_id: 1, days: 7 };
             const certificateRow = { type: "certificate", monitor_id: 1, days: 7 };
@@ -790,24 +771,24 @@ describe("Domain Expiry", () => {
 
             test("sends one alert when none was recorded", async () => {
                 registrations.set(domain, daysAhead(5));
-                await store({ expiry: stored(registrations.get(domain)), last_check });
+                await store({ expiry: stored(String(registrations.get(domain))), last_check });
                 await check();
                 await check();
-                expect([lookups, alerts]).toEqual([[domain], [5]]);
+                expect([lookups, alerts()]).toEqual([[domain], [5]]);
             });
 
             test("forgets an alert for clearly fewer days than remain", async () => {
                 registrations.set(domain, daysAhead(20));
-                await store({ expiry: stored(registrations.get(domain)), last_check });
+                await store({ expiry: stored(String(registrations.get(domain))), last_check });
                 await record(7);
                 await check();
                 await check();
-                expect(alerts).toEqual([20]);
+                expect(alerts()).toEqual([20]);
                 registrations.set(domain, daysAhead(7));
                 await dayPasses();
                 await check();
                 await check();
-                expect(alerts).toEqual([20, 7]);
+                expect(alerts()).toEqual([20, 7]);
             });
 
             test("sends the alert again when an invalid date may hide a renewal", async () => {
@@ -816,23 +797,23 @@ describe("Domain Expiry", () => {
                 await record(7);
                 await check();
                 await check();
-                expect(alerts).toEqual([5]);
+                expect(alerts()).toEqual([5]);
             });
 
             test("recovers from an invalid date and an old check, and alerts from then on", async () => {
-                await settings.set("domainExpiryNotifyDays", [21, 14, 7], "general");
+                await service.setLimits([21, 14, 7]);
                 const start = Date.now();
                 registrations.set(domain, daysAhead(22));
                 await store({ expiry: "Invalid Date", last_check });
                 await check();
-                expect(await row()).toMatchObject({ expiry: stored(registrations.get(domain)) });
-                expect([lookups, alerts]).toEqual([[domain], []]);
+                expect(await row()).toMatchObject({ expiry: stored(String(registrations.get(domain))) });
+                expect([lookups, alerts()]).toEqual([[domain], []]);
                 for (const day of [1, 8, 15]) {
-                    setSystemTime(start + day * 86_400_000 + 60_000);
+                    setSystemTime(start + day * DAY_MS + 60_000);
                     await check();
                     await check();
                 }
-                expect(alerts).toEqual([21, 14, 7]);
+                expect(alerts()).toEqual([21, 14, 7]);
             });
 
             test("drops an invalid date when the lookup fails, and retries after a day", async () => {
@@ -846,43 +827,43 @@ describe("Domain Expiry", () => {
                 setSystemTime(start + 23 * 3_600_000);
                 await check();
                 expect(lookups).toEqual([domain]);
-                registrations.set(domain, new Date(start + 6.5 * 86_400_000).toISOString());
+                registrations.set(domain, new Date(start + 6.5 * DAY_MS).toISOString());
                 setSystemTime(start + 25 * 3_600_000);
                 await check();
                 await check();
-                expect([lookups, alerts]).toEqual([[domain, domain], [5]]);
+                expect([lookups, alerts()]).toEqual([[domain, domain], [5]]);
             });
 
             test("looks up once at the first check and then once a day when the last check never moved", async () => {
                 const start = Date.now();
                 registrations.set(domain, daysAhead(200));
-                await store({ expiry: stored(registrations.get(domain)), last_check });
-                const counts = [];
+                await store({ expiry: stored(String(registrations.get(domain))), last_check });
+                const counts: Array<number> = [];
                 for (const hours of [0, 1, 23, 25, 26, 48, 50, 51]) {
                     setSystemTime(start + hours * 3_600_000);
-                    forgetRuns();
+                    await restart();
                     await check();
                     counts.push(lookups.length);
                 }
                 expect(counts).toEqual([1, 1, 1, 2, 2, 2, 3, 3]);
-                expect(alerts).toEqual([]);
+                expect(alerts()).toEqual([]);
             });
 
             test("sends one alert per threshold for two monitors that share a notification, across restarts", async () => {
-                await settings.set("domainExpiryNotifyDays", [21, 14, 7], "general");
+                await service.setLimits([21, 14, 7]);
                 const start = Date.now();
                 registrations.set(domain, daysAhead(23));
-                await store({ expiry: stored(registrations.get(domain)), last_check });
+                await store({ expiry: stored(String(registrations.get(domain))), last_check });
                 for (let day = 0; day <= 24; day++) {
                     for (const minute of [0, 1, 2]) {
-                        setSystemTime(start + day * 86_400_000 + minute * 60_000);
+                        setSystemTime(start + day * DAY_MS + minute * 60_000);
                         await Promise.all([check([first], 1), check([first], 2)]);
                     }
-                    forgetRuns();
+                    await restart();
                     await check([first], 2);
                     await check([first], 1);
                 }
-                expect(alerts).toEqual([21, 14, 7]);
+                expect(alerts()).toEqual([21, 14, 7]);
                 expect(await history()).toHaveLength(3);
             });
 
@@ -891,7 +872,7 @@ describe("Domain Expiry", () => {
                 await store({ expiry: "Invalid Date" });
                 await check();
                 await check();
-                expect([lookups, alerts]).toEqual([[domain], [5]]);
+                expect([lookups, alerts()]).toEqual([[domain], [5]]);
             });
         });
     });

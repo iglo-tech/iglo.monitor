@@ -85,10 +85,14 @@ const alert = (values: Partial<StatusAlert> = {}): StatusAlert => ({
     status: DOWN,
     message: "No answer",
     time,
-    details: async () => {
-        const heartbeat: HeartbeatDetails = { status: values.status ?? DOWN, msg: values.message ?? "No answer", time };
+    details: Effect.sync(() => {
+        const heartbeat: HeartbeatDetails = {
+            status: values.status ?? DOWN,
+            msg: String(values.message ?? "No answer"),
+            time,
+        };
         return { monitor: () => ({ id: 1, name: "Shop" }), heartbeat };
-    },
+    }),
     ...values,
 });
 
@@ -165,10 +169,10 @@ test.each([
 
 test("the details are not read if nobody gets the alert", async () => {
     let isRead = false;
-    const details = async () => {
+    const details = Effect.suspend(() => {
         isRead = true;
-        return alert().details();
-    };
+        return alert().details;
+    });
     await run((alerts) => alerts.send(alert({ details })));
     expect(isRead).toBe(false);
 });
