@@ -260,9 +260,9 @@ test("a failed check is reported, and the next one runs after the interval", asy
 });
 
 test.each([
-    ["whose message is a number", { message: 5 }],
-    ["without a prototype", Object.create(null)],
-])("a check that rejects with an object %s is logged, and the loop goes on", async (_name, value: unknown) => {
+    ["with an error whose message is a number", Object.assign(new Error(), { message: 5 })],
+    ["with an object without a prototype", Object.create(null)],
+])("a check that rejects %s is logged, and the loop goes on", async (_name, value: unknown) => {
     check = () => (checks.length === 1 ? Promise.reject(value) : Promise.resolve(null));
     await run((runner) =>
         Effect.gen(function* () {
