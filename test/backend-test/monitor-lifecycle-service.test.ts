@@ -873,6 +873,21 @@ test("a replaced database brings its own monitors", () =>
         })
     ));
 
+test("a replaced database starts the other monitors after one that fails, and tries that one again", () =>
+    run(
+        Effect.fnUntraced(function* (lifecycle) {
+            for (const id of [1, 2, 3]) {
+                yield* add(id);
+            }
+            failingLoads.add(1);
+            yield* lifecycle.reload;
+            expect(calls).toEqual(["start 2", "start 3"]);
+            failingLoads.clear();
+            yield* pass(1);
+            expect(calls).toEqual(["start 2", "start 3", "start 1"]);
+        })
+    ));
+
 test("a monitor that wakes up while the database is replaced or suspended is stopped as well", async () => {
     for (const method of ["unload", "suspend"] as const) {
         await run(
