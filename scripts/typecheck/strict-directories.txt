@@ -35,3 +35,4 @@ src/server/socket-session.ts
 src/server/socket-handlers/chart-socket-handler.ts
 src/server/socket-handlers/database-socket-handler.ts
 src/server/socket-handlers/general-socket-handler.ts
+src/server/monitor-fields.ts
