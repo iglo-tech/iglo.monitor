@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
+import { loadMonitor } from "@/../test/monitors";
 import { expectedMonitorColumns } from "@/db/schema/expected-schema";
 import { alertDetails } from "@/server/alert-details";
 import { SENSITIVE_SETTINGS } from "@/server/connection-error";
-import Monitor from "@/server/model/monitor";
 
 /** What clients and alerts get for a monitor, whatever the database holds. */
 
@@ -121,7 +121,7 @@ async function list() {
 async function describeForAlert(monitorID: number): Promise<Json> {
     const { server, store } = handlers;
     const beat = { toJSONAsync: async () => ({ status: 0, time: "2026-08-07 12:00:00.000" }) };
-    const monitor = Object.assign(new Monitor(), { name: "" }, await store.load("monitor", monitorID));
+    const monitor = await loadMonitor(store, monitorID);
     const details = await alertDetails(server, monitor, beat)();
     const text = JSON.stringify(details.monitor());
     const sent: Json = JSON.parse(text);

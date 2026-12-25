@@ -3,6 +3,7 @@ import { makeAlerts } from "@/../test/alerts";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import { checksOf } from "@/../test/monitor-checks";
 import { makeStats } from "@/../test/stats";
+import { loadMonitor } from "@/../test/monitors";
 import { DOWN, MAINTENANCE } from "@/constants";
 import { Notification } from "@/server/notification";
 
@@ -53,7 +54,7 @@ test("an alert describes the monitor from the store of its server", async () => 
         return "sent";
     });
     for (const { heartbeats, server, store } of servers) {
-        await checksOf(await store.load("monitor", 1), { heartbeats, server, alerts: makeAlerts(store) })();
+        await checksOf(await loadMonitor(store, 1), { heartbeats, server, alerts: makeAlerts(store) })();
     }
     expect(monitors).toHaveLength(servers.length);
     for (const [index, monitor] of monitors.entries()) {
@@ -75,7 +76,7 @@ test("an open maintenance counts only for the server that has it", async () => {
         await store.exec("INSERT INTO monitor_maintenance (monitor_id, maintenance_id) VALUES (1, 1)");
     }
     for (const { heartbeats, server, store } of [first, second]) {
-        await checksOf(await store.load("monitor", 1), { heartbeats, server, alerts: makeAlerts(store) })();
+        await checksOf(await loadMonitor(store, 1), { heartbeats, server, alerts: makeAlerts(store) })();
     }
     expect((await first.heartbeats.latest(1))?.status).toBe(MAINTENANCE);
     expect((await second.heartbeats.latest(1))?.status).toBe(DOWN);

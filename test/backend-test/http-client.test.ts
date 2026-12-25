@@ -1,6 +1,7 @@
 // @ts-nocheck
 
 import { describe, test, expect, beforeAll, afterAll, spyOn } from "bun:test";
+import { decodeResponse, monitorFromRow } from "@/../test/monitors";
 import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
@@ -404,7 +405,7 @@ describe("fetch HTTP client", () => {
     });
 
     test("monitor keyword path can read response text through fetch wrapper", async () => {
-        const monitor = store.hydrateModel("monitor");
+        const monitor = monitorFromRow();
         monitor.auth_method = null;
 
         const res = await monitor.makeHttpMonitorRequest({
@@ -417,7 +418,7 @@ describe("fetch HTTP client", () => {
     });
 
     test("monitor rejects unsupported fetch transport settings explicitly", async () => {
-        const monitor = store.hydrateModel("monitor");
+        const monitor = monitorFromRow();
         monitor.auth_method = "mtls";
 
         await expect(monitor.assertFetchHttpTransportSupported({}, store)).rejects.toThrow(
@@ -438,7 +439,7 @@ describe("fetch HTTP client", () => {
     });
 
     test("monitor maps an active persisted proxy to Bun fetch options", async () => {
-        const monitor = store.hydrateModel("monitor", {
+        const monitor = monitorFromRow({
             type: "http",
             user_id: 1,
             auth_method: null,
@@ -466,7 +467,7 @@ describe("fetch HTTP client", () => {
     });
 
     test("monitor scopes exact Basic proxy auth to a compliant proxy across targets and redirects", async () => {
-        const monitor = store.hydrateModel("monitor", {
+        const monitor = monitorFromRow({
             type: "http",
             user_id: 1,
             auth_method: null,
@@ -524,7 +525,7 @@ describe("fetch HTTP client", () => {
             loadedPassword = `${proxyPassword}-rejected`;
             const rejectedOptions = { url: `${baseUrl}/ok` };
             await monitor.assertFetchHttpTransportSupported(rejectedOptions, store);
-            const rejection = await monitor.makeHttpMonitorRequest(rejectedOptions).catch((error) => error);
+            const rejection = await monitor.makeHttpMonitorRequest(rejectedOptions).catch((error: unknown) => error);
             const rejectedAuthorization = `Basic ${Buffer.from(`${proxyUsername}:${loadedPassword}`).toString("base64")}`;
             const serializedError = `${rejection.stack}\n${JSON.stringify(rejection)}`;
             expect(rejection).toBeInstanceOf(Error);
@@ -537,7 +538,7 @@ describe("fetch HTTP client", () => {
     });
 
     test("persisted SOCKS proxy is rejected before fetch without exposing credentials", async () => {
-        const monitor = store.hydrateModel("monitor", {
+        const monitor = monitorFromRow({
             type: "http",
             user_id: 1,
             auth_method: null,
@@ -560,7 +561,7 @@ describe("fetch HTTP client", () => {
         try {
             const error = await monitor
                 .assertFetchHttpTransportSupported({ url: `${baseUrl}/ok` }, store)
-                .catch((e) => e);
+                .catch((e: unknown) => e);
             expect(error).toBeInstanceOf(Error);
             expect(error.message).toMatch(/SOCKS proxy.*not supported.*Bun fetch/i);
             expect(error.message).not.toContain("socks-user");
@@ -572,7 +573,7 @@ describe("fetch HTTP client", () => {
     });
 
     test("monitor brackets a raw IPv6 proxy host", async () => {
-        const monitor = store.hydrateModel("monitor", {
+        const monitor = monitorFromRow({
             type: "http",
             user_id: 1,
             auth_method: null,
@@ -609,7 +610,7 @@ describe("fetch HTTP client", () => {
     });
 
     test("monitor rejects ignoreTls with an HTTPS proxy instead of weakening proxy validation", async () => {
-        const monitor = store.hydrateModel("monitor", {
+        const monitor = monitorFromRow({
             type: "http",
             user_id: 1,
             auth_method: null,
@@ -636,7 +637,7 @@ describe("fetch HTTP client", () => {
     });
 
     test("monitor keeps ignoreTls working for a self-signed target through an HTTP proxy", async () => {
-        const monitor = store.hydrateModel("monitor", {
+        const monitor = monitorFromRow({
             type: "http",
             user_id: 1,
             auth_method: null,
@@ -663,7 +664,7 @@ describe("fetch HTTP client", () => {
     });
 
     test("monitor honors ignoreTls against a deterministic self-signed TLS fixture", async () => {
-        const monitor = store.hydrateModel("monitor");
+        const monitor = monitorFromRow();
         monitor.auth_method = null;
         monitor.proxy_id = null;
         monitor.ignoreTls = true;
@@ -678,7 +679,7 @@ describe("fetch HTTP client", () => {
     });
 
     test("persisted forced HTTP IP family remains explicitly rejected", async () => {
-        const monitor = store.hydrateModel("monitor");
+        const monitor = monitorFromRow();
         monitor.auth_method = null;
         monitor.proxy_id = null;
         monitor.ignoreTls = false;
@@ -688,15 +689,13 @@ describe("fetch HTTP client", () => {
     });
 
     test("saved response size behavior remains truncation after the response is read", async () => {
-        const monitor = store.hydrateModel("monitor");
+        const monitor = monitorFromRow();
         monitor.response_max_length = 5;
         const model = {};
 
         await monitor.saveResponseData(model, "abcdef");
 
-        expect(await store.createModel("heartbeat").constructor.decodeResponseValue(model.response)).toBe(
-            "abcde... (truncated)"
-        );
+        expect(await decodeResponse(model.response)).toBe("abcde... (truncated)");
     });
 });
 

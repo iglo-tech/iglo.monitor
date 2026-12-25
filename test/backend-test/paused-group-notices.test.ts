@@ -4,10 +4,10 @@ import { makeAlerts } from "@/../test/alerts";
 import { certificate, makeCertificates } from "@/../test/certificates";
 import { checksOf } from "@/../test/monitor-checks";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
+import { loadMonitor, spyOnMaintenance } from "@/../test/monitors";
 import { DOWN, UP } from "@/constants";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import DomainExpiry from "@/server/domain-expiry";
-import Monitor from "@/server/model/monitor";
 import { areGroupsActive, readMonitorTree } from "@/server/monitor-tree";
 import { Notification } from "@/server/notification";
 
@@ -15,7 +15,7 @@ const group = 1;
 const child = 2;
 
 let handlers: Awaited<ReturnType<typeof createSocketHandlers>>;
-let monitor: Monitor;
+let monitor: Awaited<ReturnType<typeof loadMonitor>>;
 let sent: Array<string>;
 let restore: Array<{ mockRestore: () => void }>;
 
@@ -39,7 +39,7 @@ beforeEach(async () => {
     );
     await store.exec("INSERT INTO notification (id, name, user_id, config) VALUES (1, 'hook', 1, '{}')");
     await store.exec("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (?, 1)", [child]);
-    monitor = Object.assign(new Monitor(), await store.load("monitor", child));
+    monitor = await loadMonitor(store, child);
     sent = [];
     restore = [
         spyOn(Notification, "send").mockImplementation(async (_registry: unknown, _config: unknown, msg: string) => {
@@ -147,7 +147,7 @@ test("a push monitor gets a full interval for its next push when its group runs 
 test("a monitor that is stopped while its check begins does not ask its target", async () => {
     let isStopped = false;
     const asking = spyOn(handlers.server, "getMonitorType");
-    const reading = spyOn(Monitor, "isUnderMaintenance").mockImplementation(async () => {
+    const reading = spyOnMaintenance(spyOn).mockImplementation(async () => {
         isStopped = true;
         return false;
     });

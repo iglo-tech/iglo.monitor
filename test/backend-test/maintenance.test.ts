@@ -17,6 +17,7 @@ import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
+import { isUnderMaintenance } from "@/../test/monitors";
 import { maintenanceSocketHandler } from "@/server/socket-handlers/maintenance-socket-handler";
 
 dayjs.extend(utc);
@@ -182,9 +183,8 @@ describe("maintenance validation and timer lifecycle", () => {
                 },
             };
 
-            const { default: Monitor } = await import("@/server/model/monitor");
-            expect(await Monitor.isUnderMaintenance(runtimeStore, 1, runtimeServer)).toBe(true);
-            expect(await Monitor.isUnderMaintenance(runtimeStore, 2, runtimeServer)).toBe(true);
+            expect(await isUnderMaintenance(runtimeStore, 1, runtimeServer)).toBe(true);
+            expect(await isUnderMaintenance(runtimeStore, 2, runtimeServer)).toBe(true);
             expect(timezoneCalls).toBeGreaterThan(0);
         } finally {
             await runtimeStore.close();
