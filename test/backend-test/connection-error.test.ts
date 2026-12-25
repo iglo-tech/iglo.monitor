@@ -707,6 +707,17 @@ describe("the sensitive settings of a monitor", () => {
         expect(secretsOfMonitor({ [name]: values[reading] }).isIn(`a ${SECRET} b`)).toBe(reading !== "public");
     });
 
+    test("a setting is read by the name of its column too", () => {
+        const columns = {
+            radius_password: values.password,
+            database_connection_string: values.address,
+            grpc_body: values.named,
+        };
+        for (const [column, value] of Object.entries(columns)) {
+            expect(secretsOfMonitor({ [column]: value }).isIn(`a ${SECRET} b`)).toBe(true);
+        }
+    });
+
     test("the token that a type keeps in its memory is hidden in an error", () => {
         const memory = { oauthAccessToken: { access_token: SECRET } };
         const error = new Error(`the server repeats ${SECRET}`);

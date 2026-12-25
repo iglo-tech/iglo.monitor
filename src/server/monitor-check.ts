@@ -369,7 +369,7 @@ async function checkTarget(target: Target, model: CheckedBeat, signal: AbortSign
 }
 
 /** These end what they do when the monitor is stopped, and then what they still write. */
-const endsItself = new Set(["http", "keyword", "json-query", "ping", "real-browser"]);
+const endsItself = new Set(["http", "keyword", "json-query", "ping", "radius", "real-browser"]);
 
 /**
  * `checkTarget`, but a stop of the monitor does not wait for a check that cannot be ended. That one goes on unheard until

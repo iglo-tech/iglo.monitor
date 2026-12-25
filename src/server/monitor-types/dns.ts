@@ -257,17 +257,17 @@ export const makeDnsCheck = Effect.gen(function* () {
         );
         const ping = (yield* Clock.currentTimeMillis) - startTime;
 
-        if (settings.dns_last_result !== message && message !== undefined) {
-            yield* sqlite
-                .exec("UPDATE `monitor` SET dns_last_result = ? WHERE id = ?", [message, settings.id])
-                .pipe(Effect.mapError(checkFailed));
-        }
-
         const failed = (cause: unknown) =>
             new CheckFailed({ message: checkFailed(cause).message, cause, findings: { ping } });
         const isMet = yield* Effect.fromResult(meetsConditions(settings.conditions, records)).pipe(
             Effect.mapError(failed)
         );
+        // Only once the conditions could be asked, whatever they said.
+        if (settings.dns_last_result !== message && message !== undefined) {
+            yield* sqlite
+                .exec("UPDATE `monitor` SET dns_last_result = ? WHERE id = ?", [message, settings.id])
+                .pipe(Effect.mapError(failed));
+        }
         if (!isMet) {
             return yield* failed(new Error(message));
         }

@@ -163,6 +163,11 @@ async function radiusAccessRequest({ host, port, timeout, retries, secret, attri
                     return reject(new Error(`Failed to send RADIUS request: ${err.message}`));
                 }
 
+                // The request can be given up before the datagram is sent: no timer must outlive it.
+                if (responseReceived || socketClosed) {
+                    return;
+                }
+
                 timeoutHandle = setTimeout(() => {
                     if (responseReceived || socketClosed) {
                         return;

@@ -17,13 +17,16 @@ const RadiusSettings = Schema.Struct({
     hostname: Schema.Unknown,
     port: Schema.NullOr(Schema.Number),
     timeout: Schema.Number,
-    radius_username: Schema.NullOr(Schema.String),
-    radius_password: Schema.NullOr(Schema.String),
+    radius_username: Schema.Unknown,
+    radius_password: Schema.Unknown,
     radius_secret: Schema.Unknown,
-    radius_called_station_id: Schema.NullOr(Schema.String),
-    radius_calling_station_id: Schema.NullOr(Schema.String),
+    radius_called_station_id: Schema.Unknown,
+    radius_calling_station_id: Schema.Unknown,
 });
 type RadiusSettings = typeof RadiusSettings.Type;
+
+/** A request leaves out what is not text. */
+const textOf = (value: unknown) => (typeof value === "string" ? value : undefined);
 
 /** Asks a RADIUS server whether it accepts the user. */
 export const radiusCheck: MonitorCheck<RadiusSettings> = {
@@ -37,11 +40,12 @@ export const radiusCheck: MonitorCheck<RadiusSettings> = {
         const { code } = yield* attempt((signal) =>
             radius(
                 host,
-                settings.radius_username,
-                settings.radius_password,
-                settings.radius_called_station_id,
-                settings.radius_calling_station_id,
-                String(settings.radius_secret),
+                textOf(settings.radius_username),
+                textOf(settings.radius_password),
+                textOf(settings.radius_called_station_id),
+                textOf(settings.radius_calling_station_id),
+                // Without a secret, the library refuses and sends nothing.
+                String(settings.radius_secret ?? ""),
                 port,
                 // Two tries share the time.
                 timeoutMs / 2,

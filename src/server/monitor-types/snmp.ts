@@ -71,10 +71,30 @@ function openSession(settings: SnmpSettings) {
                   options
               );
     const { outcome, succeed, fail } = pending<ReadonlyArray<Varbind>>();
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    /** One limit for all of the tries. A timer of its own cancels the request at that very moment. */
+    const send = (oid: string) => {
+        deadline = setTimeout(() => {
+            const error = checkError`SNMP request timed out after ${timeoutMs / 1000} seconds`;
+            session.cancelRequests(error);
+            fail(error);
+        }, timeoutMs);
+        session.get([oid], (error, found) => {
+            if (error) {
+                fail(error);
+            } else {
+                succeed(found);
+            }
+        });
+    };
+    const close = () => {
+        clearTimeout(deadline);
+        session.close();
+    };
     session.on("error", (error) => {
         fail(checkError`Error creating SNMP session: ${error}`);
     });
-    return { session, outcome, succeed, fail, timeoutMs };
+    return { outcome, send, close };
 }
 
 /** Reads one value of an agent, and asks the JSON query about it. */
@@ -91,32 +111,10 @@ export const snmpCheck: MonitorCheck<SnmpSettings> = {
                 name: "SNMP",
                 open: Effect.try({ try: () => openSession(settings), catch: checkFailed }),
                 // Closing also ends the requests that are waiting.
-                cut: ({ session }) => session.close(),
+                cut: ({ close }) => close(),
             },
             timeoutMs,
-            ({ session, outcome, succeed, fail }) =>
-                Effect.try({
-                    try: () =>
-                        session.get([oid], (error, found) => {
-                            if (error) {
-                                fail(error);
-                            } else {
-                                succeed(found);
-                            }
-                        }),
-                    catch: failed,
-                }).pipe(
-                    Effect.andThen(outcome),
-                    Effect.timeoutOrElse({
-                        duration: timeoutMs,
-                        orElse: () =>
-                            Effect.suspend(() => {
-                                const error = checkError`SNMP request timed out after ${timeoutMs / 1000} seconds`;
-                                session.cancelRequests(error);
-                                return Effect.fail(failed(error));
-                            }),
-                    })
-                )
+            ({ outcome, send }) => Effect.try({ try: () => send(oid), catch: failed }).pipe(Effect.andThen(outcome))
         );
 
         const [first] = varbinds;
@@ -133,7 +131,7 @@ export const snmpCheck: MonitorCheck<SnmpSettings> = {
         if (expectedValue === null || expectedValue === undefined) {
             return yield* checkFailed(new CheckError("The monitor has no expected value"));
         }
-        const operator = String(settings.json_path_operator);
+        const operator = String(settings.json_path_operator ?? undefined);
         // One OID per monitor, so the first value is the one that was asked for.
         const { status, response } = yield* attempt(() =>
             evaluateJsonQuery(

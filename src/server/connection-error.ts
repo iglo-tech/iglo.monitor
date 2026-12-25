@@ -1,5 +1,6 @@
 import { inspect } from "node:util";
 import { parse as parseOptions } from "@tediousjs/connection-string";
+import { monitorPropertyColumns } from "@/db/schema/column-metadata";
 import { HttpClientError } from "@/server/http-client";
 import { PrivateText } from "@/server/private-text";
 
@@ -421,6 +422,11 @@ export function secretsOfMonitor(monitor: unknown, memory?: unknown) {
     const secrets = secretsOfConnections(...ADDRESSES.map((name) => field(monitor, name)), ...nodes);
     for (const [name, reading] of Object.entries(SENSITIVE_SETTINGS)) {
         READERS[reading](secrets, field(monitor, name));
+        // A rewritten type reads the monitor by the names of its columns.
+        const column = monitorPropertyColumns[name];
+        if (column !== undefined) {
+            READERS[reading](secrets, field(monitor, column));
+        }
     }
     // A check adds these two while it runs.
     addCredential(secrets, field(field(monitor, "oauthAccessToken"), "access_token"));

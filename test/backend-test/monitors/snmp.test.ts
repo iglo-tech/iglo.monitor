@@ -106,4 +106,28 @@ describe("SNMP monitor", () => {
         const failure = await check({ snmpVersion: "3", snmp_v3_username: user }).catch((error: unknown) => error);
         expect(String(failure)).toContain(message);
     });
+
+    test("hides the community in the message of an up check", async () => {
+        // The query gives the community, as an agent can repeat what it was sent.
+        const community = "public-community-42";
+        agent.getAuthorizer().addCommunity(community);
+        const heartbeat: Heartbeat = {};
+        await snmpType().check(
+            {
+                hostname: "127.0.0.1",
+                port,
+                timeout: 2,
+                maxretries: 0,
+                snmpVersion: "2c",
+                radiusPassword: community,
+                snmpOid: `${oid}.0`,
+                jsonPath: `"${community}"`,
+                jsonPathOperator: "==",
+                expectedValue: community,
+            },
+            heartbeat
+        );
+        expect(heartbeat.status).toBe(UP);
+        expect(heartbeat.msg).not.toContain(community);
+    });
 });
