@@ -1,8 +1,7 @@
 // @ts-nocheck
 
 import { makeAlerts } from "@/../test/alerts";
-import { noStats } from "@/../test/stats";
-import { checksOf } from "@/../test/monitor-checks";
+import { answerPush, checksOf } from "@/../test/monitor-checks";
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import dayjs from "dayjs";
@@ -18,8 +17,8 @@ import { log } from "@/server/logger";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { NotificationProviderRegistry } from "@/server/notification-provider-registry";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
-import { handleApiRequest } from "@/server/routers/api-router";
 import { SQLiteStore } from "@/server/sqlite-store";
+import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { Notification } from "@/server/notification";
 import { certificate, makeCertificates } from "@/../test/certificates";
@@ -82,6 +81,7 @@ function createServer(owner, store, settings, monitorInstances = [], sends = [])
         normal: provider("normal"),
         cert: provider("cert"),
     });
+    server.runtime = makeRepositories(store);
     server.io = {
         rooms: new Map(),
         to: () => ({ emit() {} }),
@@ -198,17 +198,12 @@ describe("runtime registry production call sites", () => {
         });
         await heartbeatData.write(previous);
 
-        const response = await handleApiRequest(
-            new Request("http://localhost/api/push/owner-token?status=down&msg=down"),
-            {
-                server: runtimeServer,
-                store,
-                heartbeatData,
-                alerts: makeAlerts(store, runtimeServer.notificationProviderRegistry),
-                stats: noStats,
-                disableFrameSameOrigin: false,
-            }
-        );
+        const response = await answerPush(new Request("http://localhost/api/push/owner-token?status=down&msg=down"), {
+            server: runtimeServer,
+            store,
+            heartbeatData,
+            alerts: makeAlerts(store, runtimeServer.notificationProviderRegistry),
+        });
         expect(await response.json()).toEqual({ ok: true });
         expect(runtimeServer.notificationProviderRegistry.getLoadedProviders()).toEqual(["normal"]);
 

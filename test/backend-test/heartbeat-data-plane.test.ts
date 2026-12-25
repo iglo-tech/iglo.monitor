@@ -25,7 +25,6 @@ import { Notification } from "@/server/notification";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
-import { handleApiRequest } from "@/server/routers/api-router";
 import { chartSocketHandler } from "@/server/socket-handlers/chart-socket-handler";
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
@@ -33,9 +32,10 @@ import { tagSocketHandler } from "@/server/socket-handlers/tag-socket-handler";
 import { DockerHostRepository } from "@/server/repositories/docker-hosts";
 import httpClient from "@/server/http-client";
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
+import { alertDetails } from "@/server/alert-details";
 import { makeAlerts } from "@/../test/alerts";
-import { makeStats, noStats } from "@/../test/stats";
-import { checksOf } from "@/../test/monitor-checks";
+import { makeStats } from "@/../test/stats";
+import { answerPush, checksOf } from "@/../test/monitor-checks";
 import { fakeMonitorLifecycle } from "@/../test/backend-test/socket-handler-harness";
 
 const resources = [];
@@ -84,6 +84,19 @@ function heartbeat(store, values = {}) {
         time: store.isoDateTimeMillis(dayjs.utc("2026-08-07T12:00:00Z")),
         ...values,
     });
+}
+
+function downAlert(server, store, monitor) {
+    const model = heartbeat(store, { status: DOWN });
+    return {
+        monitorID: monitor.id,
+        monitorName: monitor.name,
+        status: model.status,
+        message: model.msg,
+        time: model.time,
+        isFirst: false,
+        details: alertDetails(server, store, monitor, model),
+    };
 }
 
 afterEach(async () => {
@@ -231,13 +244,11 @@ describe("heartbeat data plane", () => {
 
         async function push(at) {
             setSystemTime(at);
-            const response = await handleApiRequest(new Request("http://localhost/api/push/jitter?status=down"), {
+            const response = await answerPush(new Request("http://localhost/api/push/jitter?status=down"), {
                 server,
                 store,
                 heartbeatData: data,
                 alerts,
-                stats: noStats,
-                disableFrameSameOrigin: false,
             });
             expect(await response.json()).toEqual({ ok: true });
         }
@@ -321,9 +332,9 @@ describe("heartbeat data plane", () => {
         };
         async function push(minutes, status = "down") {
             setSystemTime(Date.UTC(2026, 7, 7, 12, minutes));
-            const response = await handleApiRequest(
+            const response = await answerPush(
                 new Request(`http://localhost/api/push/timestamp-failure?status=${status}`),
-                { server, store, heartbeatData: data, alerts, stats: noStats, disableFrameSameOrigin: false }
+                { server, store, heartbeatData: data, alerts }
             );
             expect(await response.json()).toEqual({ ok: true });
             return deliveries.splice(0);
@@ -363,13 +374,11 @@ describe("heartbeat data plane", () => {
             }
         };
 
-        const response = await handleApiRequest(new Request("http://localhost/api/push/unlink?status=down"), {
+        const response = await answerPush(new Request("http://localhost/api/push/unlink?status=down"), {
             server,
             store,
             heartbeatData: data,
             alerts,
-            stats: noStats,
-            disableFrameSameOrigin: false,
         });
         expect(await response.json()).toEqual({ ok: true });
         expect(deliveries).toEqual(["one"]);
@@ -747,15 +756,11 @@ describe("heartbeat data plane", () => {
         };
         Notification.send = async () => {};
         const io = { rooms: new Map(), to: () => ({ emit: () => {} }) };
-        server.io = io;
-        const context = { server, store, heartbeatData: data, alerts, stats: noStats, disableFrameSameOrigin: false };
+        const context = { io, server, store, heartbeatData: data, alerts };
 
         const responses = await Promise.all(
             [1, 2].map((request) =>
-                handleApiRequest(
-                    new Request(`http://localhost/api/push/race-token?status=down&msg=down-${request}`),
-                    context
-                )
+                answerPush(new Request(`http://localhost/api/push/race-token?status=down&msg=down-${request}`), context)
             )
         );
         expect(await Promise.all(responses.map((response) => response.json()))).toEqual([{ ok: true }, { ok: true }]);
@@ -777,7 +782,7 @@ describe("heartbeat data plane", () => {
         await data.write(heartbeat(store, { important: 0 }));
         const retryResponses = await Promise.all(
             Array.from({ length: 5 }, (_, request) =>
-                handleApiRequest(
+                answerPush(
                     new Request(`http://localhost/api/push/race-token?status=down&msg=retry-${request}`),
                     context
                 )
@@ -797,7 +802,7 @@ describe("heartbeat data plane", () => {
         await store.exec(
             "UPDATE monitor_notification SET last_notification_at = datetime('now', '-11 minutes'), last_notification_attempt_at = datetime('now', '-11 minutes') WHERE monitor_id = 1 AND notification_id = 1"
         );
-        await handleApiRequest(
+        await answerPush(
             new Request("http://localhost/api/push/race-token?status=down&msg=retry-after-interval"),
             context
         );
@@ -818,9 +823,9 @@ describe("heartbeat data plane", () => {
 
         Notification.send = async () => "sent";
         server.io = { rooms: new Map(), to: () => ({ emit: () => {} }) };
-        const context = { server, store, heartbeatData: data, alerts, stats: noStats, disableFrameSameOrigin: false };
+        const context = { server, store, heartbeatData: data, alerts };
 
-        const response = await handleApiRequest(
+        const response = await answerPush(
             new Request("http://localhost/api/push/state-token?status=down&msg=state-check"),
             context
         );
@@ -847,7 +852,7 @@ describe("heartbeat data plane", () => {
             "INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (1, 1), (1, 2), (2, 1)"
         );
         server.io = { rooms: new Map(), to: () => ({ emit: () => {} }) };
-        const context = { server, store, heartbeatData: data, alerts, stats: noStats, disableFrameSameOrigin: false };
+        const context = { server, store, heartbeatData: data, alerts };
         const deliveries = [];
         let failFast = true;
         Notification.send = async (_, config, _message, monitor, beat) => {
@@ -860,7 +865,7 @@ describe("heartbeat data plane", () => {
             setSystemTime(Date.UTC(2026, 7, 7, 12, 0) + minutes * 60_000);
         }
         async function push(token, status = "down", accepted = true) {
-            const response = await handleApiRequest(
+            const response = await answerPush(
                 new Request(`http://localhost/api/push/${token}?status=${status}`),
                 context
             );
@@ -940,7 +945,7 @@ describe("heartbeat data plane", () => {
         const releaseDownNotification = deferred();
         const notificationStatuses = [];
         const socketStatuses = [];
-        alerts.send = async (_server, _store, { heartbeat: model }) => {
+        alerts.send = async (model) => {
             if (model.status === DOWN) {
                 downNotificationStarted.resolve();
                 await releaseDownNotification.promise;
@@ -957,19 +962,15 @@ describe("heartbeat data plane", () => {
                 },
             }),
         };
-        server.io = io;
-        const context = { server, store, heartbeatData: data, alerts, stats: noStats, disableFrameSameOrigin: false };
+        const context = { io, server, store, heartbeatData: data, alerts };
         const coordinator = makeMaintenanceGate();
 
         const down = coordinator.run(() =>
-            handleApiRequest(
-                new Request("http://localhost/api/push/ordered-token?status=down&msg=ordered-down"),
-                context
-            )
+            answerPush(new Request("http://localhost/api/push/ordered-token?status=down&msg=ordered-down"), context)
         );
         await downNotificationStarted.promise;
         const up = coordinator.run(() =>
-            handleApiRequest(new Request("http://localhost/api/push/ordered-token?status=up&msg=ordered-up"), context)
+            answerPush(new Request("http://localhost/api/push/ordered-token?status=up&msg=ordered-up"), context)
         );
         await Bun.sleep(20);
 
@@ -997,7 +998,7 @@ describe("heartbeat data plane", () => {
                           BEGIN SELECT RAISE(ABORT, 'forced ordered push failure'); END`);
         notificationStatuses.length = 0;
         socketStatuses.length = 0;
-        const failed = await handleApiRequest(
+        const failed = await answerPush(
             new Request("http://localhost/api/push/ordered-token?status=down&msg=must-not-publish"),
             context
         );
@@ -1032,7 +1033,7 @@ describe("heartbeat data plane", () => {
         };
         const notifications = [];
         const socketStatuses = [];
-        alerts.send = async (_server, _store, { heartbeat: model }) => {
+        alerts.send = async (model) => {
             notifications.push(model.status);
         };
         const io = {
@@ -1051,9 +1052,9 @@ describe("heartbeat data plane", () => {
         const checking = checksOf(monitor, { io, server, heartbeatData: data, alerts })();
         await schedulerPaused.promise;
 
-        const pushed = await handleApiRequest(
+        const pushed = await answerPush(
             new Request("http://localhost/api/push/scheduler-token?status=up&msg=fresh-api-beat"),
-            { server, store, heartbeatData: data, alerts, stats: noStats, disableFrameSameOrigin: false }
+            { server, store, heartbeatData: data, alerts }
         );
         expect(await pushed.json()).toEqual({ ok: true });
         resumeScheduler.resolve();
@@ -1077,7 +1078,7 @@ describe("heartbeat data plane", () => {
 
         const notifications = [];
         const socketStatuses = [];
-        alerts.send = async (_server, _store, { heartbeat: model }) => {
+        alerts.send = async (model) => {
             notifications.push(model.status);
         };
         const io = {
@@ -1111,7 +1112,7 @@ describe("heartbeat data plane", () => {
 
         const notifications = [];
         const socketStatuses = [];
-        alerts.send = async (_server, _store, { heartbeat: model }) => {
+        alerts.send = async (model) => {
             notifications.push(model.status);
         };
         const io = {
@@ -1217,16 +1218,8 @@ describe("heartbeat data plane", () => {
 
             const firstMonitor = await first.store.findOne("monitor", "id = ?", [1]);
             const secondMonitor = await second.store.findOne("monitor", "id = ?", [1]);
-            await first.alerts.send(firstServer, first.store, {
-                monitor: firstMonitor,
-                heartbeat: heartbeat(first.store, { status: DOWN }),
-                isFirst: false,
-            });
-            await second.alerts.send(secondServer, second.store, {
-                monitor: secondMonitor,
-                heartbeat: heartbeat(second.store, { status: DOWN }),
-                isFirst: false,
-            });
+            await first.alerts.send(downAlert(firstServer, first.store, firstMonitor));
+            await second.alerts.send(downAlert(secondServer, second.store, secondMonitor));
             expect(sent.map((monitor) => [monitor.tags[0].name, monitor.maintenance])).toEqual([
                 ["first-tag", true],
                 ["second-tag", false],
@@ -1284,9 +1277,9 @@ describe("heartbeat data plane", () => {
         };
         server.io = io;
 
-        const pendingResponse = await handleApiRequest(
+        const pendingResponse = await answerPush(
             new Request("http://localhost/api/push/retry-token?status=down&ping=0&msg=retry"),
-            { server, store, heartbeatData: data, alerts, stats: noStats, disableFrameSameOrigin: false }
+            { server, store, heartbeatData: data, alerts }
         );
         expect(await pendingResponse.json()).toEqual({ ok: true });
         expect((await data.latest(1)).toJSON()).toMatchObject({
@@ -1297,9 +1290,9 @@ describe("heartbeat data plane", () => {
             retries: 1,
         });
 
-        const flippedResponse = await handleApiRequest(
+        const flippedResponse = await answerPush(
             new Request("http://localhost/api/push/flip-token?status=down&ping=0"),
-            { server, store, heartbeatData: data, alerts, stats: noStats, disableFrameSameOrigin: false }
+            { server, store, heartbeatData: data, alerts }
         );
         expect(await flippedResponse.json()).toEqual({ ok: true });
         expect((await data.latest(2)).toJSON()).toMatchObject({ status: UP, ping: 0, retries: 0 });

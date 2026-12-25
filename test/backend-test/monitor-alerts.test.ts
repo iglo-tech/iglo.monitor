@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { DOWN, UP } from "@/constants";
 import type { HeartbeatDetails, MonitorDetails } from "@/server/notifications/message";
+import { HeartbeatRepository } from "@/server/repositories/heartbeats";
 import { NotificationLinkRepository } from "@/server/repositories/notification-links";
 import { layerLoggingWith } from "@/server/services/logging";
 import { MonitorAlerts } from "@/server/services/monitor-alerts";
@@ -66,7 +67,7 @@ const run = <A, E>(use: (alerts: MonitorAlerts["Service"]) => Effect.Effect<A, E
                         sent.push({ to, text, monitor, heartbeat });
                     },
                 }).pipe(
-                    Layer.provide(NotificationLinkRepository.layer),
+                    Layer.provide(Layer.merge(HeartbeatRepository.layer, NotificationLinkRepository.layer)),
                     Layer.provide(Sqlite.layerFromStore(store)),
                     Layer.provideMerge(layerLoggingWith((...parts) => logged.push(parts.join(" "))))
                 )

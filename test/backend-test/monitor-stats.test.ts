@@ -9,6 +9,7 @@ import { SQLiteStore } from "@/server/sqlite-store";
 
 const periods = {
     day: { uptime: 0.5, avgPing: 12.3456 },
+    week: { uptime: 0.6, avgPing: 2 },
     month: { uptime: 0.75, avgPing: 1 },
     year: { uptime: 1, avgPing: null },
 };

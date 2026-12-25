@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import * as Effect from "effect/Effect";
+import { makeAlerts } from "@/../test/alerts";
 import { certificate, makeCertificates } from "@/../test/certificates";
 import { checksOf } from "@/../test/monitor-checks";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import { DOWN } from "@/constants";
+import { DatabaseMaintenance } from "@/server/database-maintenance";
 import DomainExpiry from "@/server/domain-expiry";
 import Monitor from "@/server/model/monitor";
 import { areGroupsActive, readMonitorTree } from "@/server/monitor-tree";
@@ -19,20 +22,10 @@ let restore: Array<{ mockRestore: () => void }>;
 const pauseGroup = () => handlers.store.exec("UPDATE monitor SET active = 0 WHERE id = ?", [group]);
 const beats = () => handlers.store.getCol("SELECT status FROM heartbeat WHERE monitor_id = ?", [child]);
 
-type Heartbeats = typeof handlers.heartbeatData;
-
 /** Runs one check that ends as down, with a change of the group at one of its steps. */
-async function check(changed: Partial<Pick<Heartbeats, "commitWrite" | "runOperation">> = {}) {
+async function check(changed: Partial<Parameters<typeof checksOf>[1]> = {}) {
     const { heartbeatData, server } = handlers;
-    const steps: Pick<Heartbeats, "commitWrite" | "latest" | "runOperation" | "stats" | "store"> = {
-        store: heartbeatData.store,
-        latest: (id) => heartbeatData.latest(id),
-        stats: (id) => heartbeatData.stats(id),
-        runOperation: (id, operation) => heartbeatData.runOperation(id, operation),
-        commitWrite: (model) => heartbeatData.commitWrite(model),
-        ...changed,
-    };
-    await checksOf(monitor, { io: server.io, server, heartbeatData: steps })();
+    await checksOf(monitor, { server, heartbeatData, ...changed })();
 }
 
 beforeEach(async () => {
@@ -70,23 +63,21 @@ test("a check below a running group stores its result and alerts", async () => {
 });
 
 test("a pause just before the result is stored drops it", async () => {
-    const { heartbeatData } = handlers;
-    await check({
-        runOperation: async (id, operation) => {
-            await pauseGroup();
-            return heartbeatData.runOperation(id, operation);
-        },
-    });
+    const open = await Effect.runPromise(Effect.provide(DatabaseMaintenance, DatabaseMaintenance.layer));
+    await check({ gate: { ...open, run: (work) => Effect.andThen(Effect.promise(pauseGroup), open.run(work)) } });
     expect(await beats()).toEqual([]);
     expect(sent).toEqual([]);
 });
 
 test("a pause between storing the result and alerting sends no alert", async () => {
-    const { heartbeatData } = handlers;
+    const alerts = makeAlerts(handlers.store);
     await check({
-        commitWrite: async (model) => {
-            await heartbeatData.commitWrite(model);
-            await pauseGroup();
+        alerts: {
+            ...alerts,
+            send: async (alert) => {
+                await pauseGroup();
+                await alerts.send(alert);
+            },
         },
     });
     expect(await beats()).toEqual([DOWN]);

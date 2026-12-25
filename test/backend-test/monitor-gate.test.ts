@@ -2,14 +2,16 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import dayjs from "dayjs";
 import timezone from "dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
-import { getEventListeners } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { makeAlerts } from "@/../test/alerts";
 import { defaultAppConfig } from "@/../test/app-config";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
+import { DatabaseMaintenance } from "@/server/database-maintenance";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import type { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { makeHeartbeatData } from "@/../test/heartbeats";
@@ -37,6 +39,7 @@ let server: IgloMonitorServer;
 let data: HeartbeatDataPlane;
 let gate: DatabaseMaintenanceCoordinator;
 let runner: ReturnType<typeof makeRunner>;
+let alerts: ReturnType<typeof makeAlerts>;
 let monitors: Array<LoadedMonitor>;
 /** One for each started monitor whose first check has not asked yet to store its result. */
 let waiting: Array<() => void>;
@@ -53,17 +56,23 @@ beforeEach(async () => {
     settings = makeSettings(store);
     server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory));
     data = makeHeartbeatData(store);
-    gate = makeMaintenanceGate();
+    const gateRuntime = ManagedRuntime.make(DatabaseMaintenance.layer);
+    gate = makeMaintenanceGate(gateRuntime);
+    const service = await gateRuntime.runPromise(DatabaseMaintenance);
     monitors = [];
     waiting = [];
-    runner = makeRunner(store, {
-        io: server.io,
+    alerts = makeAlerts(store);
+    runner = makeRunner({
         server,
         heartbeatData: data,
-        runHeartbeatWrite: (signal, operation) => {
-            const result = gate.runUnlessAborted(signal, operation);
-            waiting.shift()?.();
-            return result;
+        alerts,
+        gate: {
+            ...service,
+            run: (work) =>
+                Effect.suspend(() => {
+                    waiting.shift()?.();
+                    return service.run(work);
+                }),
         },
     });
 });
@@ -198,43 +207,28 @@ test(
     TIME_LIMIT
 );
 
-test("an aborted operation does not run, whether the gate is open or closed", async () => {
-    const ran: Array<string> = [];
-    expect(await gate.runUnlessAborted(AbortSignal.abort(), () => ran.push("open"))).toBeNull();
-    const release = Promise.withResolvers<void>();
-    const cleanup = gate.maintain(() => release.promise);
-    const controller = new AbortController();
-    const waiting = gate.runUnlessAborted(controller.signal, () => ran.push("closed"));
-    controller.abort();
-    expect(await waiting).toBeNull();
-    release.resolve();
-    await cleanup;
-    expect(ran).toEqual([]);
-});
-
 test(
-    "an operation whose signal has already aborted does not wait for a closed gate",
+    "a stop waits for a check that is storing its result",
     async () => {
+        await addMonitor(1, 1);
+        await store.exec("UPDATE monitor SET manual_status = 0 WHERE id = 1");
+        const alerting = Promise.withResolvers<void>();
         const release = Promise.withResolvers<void>();
-        const cleanup = gate.maintain(() => release.promise);
-        const ran: Array<string> = [];
-        // The gate opens only afterwards, so waiting for it would never end.
-        expect(await gate.runUnlessAborted(AbortSignal.abort(), () => ran.push("closed"))).toBeNull();
+        alerts.send = async () => {
+            alerting.resolve();
+            await release.promise;
+        };
+        const monitor = await startUntilGate(1);
+        await alerting.promise;
+        let hasStopped = false;
+        const stopping = runner.stop(monitor).then(() => {
+            hasStopped = true;
+        });
+        await Bun.sleep(20);
+        expect([await heartbeats(), hasStopped]).toEqual([[1], false]);
         release.resolve();
-        await cleanup;
-        expect(ran).toEqual([]);
+        await stopping;
+        expect(await heartbeats()).toEqual([1]);
     },
     TIME_LIMIT
 );
-
-test("an operation that ran leaves no listener on its signal", async () => {
-    const { signal } = new AbortController();
-    const release = Promise.withResolvers<void>();
-    const cleanup = gate.maintain(() => release.promise);
-    const waiting = gate.runUnlessAborted(signal, () => "ran");
-    expect(getEventListeners(signal, "abort")).toHaveLength(1);
-    release.resolve();
-    await cleanup;
-    expect(await waiting).toBe("ran");
-    expect(getEventListeners(signal, "abort")).toEqual([]);
-});

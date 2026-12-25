@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import { DOWN, UP } from "@/constants";
 import { parseJsonSetting } from "@/server/json-setting";
 import type { HeartbeatDetails, MonitorDetails } from "@/server/notifications/message";
+import { HeartbeatRepository } from "@/server/repositories/heartbeats";
 import { NotificationLinkRepository } from "@/server/repositories/notification-links";
 import type { LinkedNotification } from "@/server/repositories/notification-links";
 import { areGroupsActive } from "@/server/services/active-groups";
@@ -13,6 +14,7 @@ import { errorMessage } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
+import { parseTime, storedTime } from "@/server/stored-time";
 
 export class AlertNotPrepared extends Schema.TaggedError<AlertNotPrepared>()("AlertNotPrepared", {
     message: Schema.String,
@@ -53,15 +55,6 @@ export interface StatusAlert {
 const Config = Schema.fromJsonString(
     Schema.Struct({ resendInterval: Schema.optional(Schema.Unknown), resend_interval: Schema.optional(Schema.Unknown) })
 );
-
-/** `YYYY-MM-DD HH:mm:ss.SSS` in UTC, as the database stores a time. */
-const storedTime = (time: DateTime.Utc) => DateTime.formatIso(time).slice(0, -1).replace("T", " ");
-
-/** The milliseconds of a stored time, which is in UTC also without saying so. */
-const parseTime = (stored: unknown) => {
-    const text = String(stored);
-    return Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(text) ? text : `${text.replace(" ", "T")}Z`);
-};
 
 const isDue = ({ config, lastAttemptAt }: LinkedNotification, now: number, tolerance: number) =>
     Effect.match(Schema.decodeUnknownEffect(Config)(config), {
@@ -121,6 +114,7 @@ export class MonitorAlerts extends Context.Service<
             Effect.gen(function* () {
                 const sqlite = yield* Sqlite;
                 const links = yield* NotificationLinkRepository;
+                const beats = yield* HeartbeatRepository;
 
                 /** Returns whether the attempt is stored. */
                 const record = ({ linkID }: LinkedNotification, attemptedAt: string, deliveredAt: string | null) =>
@@ -135,7 +129,7 @@ export class MonitorAlerts extends Context.Service<
                     );
 
                 const lastDownTime = ({ monitorID, monitorName }: StatusAlert) =>
-                    links
+                    beats
                         .lastDownTime(monitorID)
                         .pipe(
                             Effect.catchTag("SqliteError", (error) =>
@@ -177,7 +171,7 @@ export class MonitorAlerts extends Context.Service<
                 });
 
                 return MonitorAlerts.of({
-                    due: Effect.fn("MonitorAlerts.due")(function* (monitorID: number, time: string, tolerance: number) {
+                    due: Effect.fnUntraced(function* (monitorID: number, time: string, tolerance: number) {
                         const now = parseTime(time);
                         return yield* Effect.filter(yield* links.list(monitorID), (link) =>
                             isDue(link, now, tolerance)

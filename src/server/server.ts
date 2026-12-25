@@ -31,12 +31,10 @@ import { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { BackgroundJobs, scheduleBackgroundJobs } from "@/server/jobs";
 import { loginRateLimiter, twoFaRateLimiter } from "@/server/rate-limiter";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
-import { checkMonitor } from "@/server/monitor-check";
-import { makeAlertSender } from "@/server/alert-sender";
 import { makeCertificateObserver } from "@/server/certificate-observer";
 import { findDomainExpiry, makeStatsPublisher } from "@/server/stats-publisher";
 import { Notification } from "@/server/notification";
-import { areGroupsActive } from "@/server/monitor-tree";
+import { pushModels } from "@/server/push-models";
 import { databaseSocketHandler } from "@/server/socket-handlers/database-socket-handler";
 import { remoteBrowserSocketHandler } from "@/server/socket-handlers/remote-browser-socket-handler";
 import { createCloudflaredRuntime } from "@/server/socket-handlers/cloudflared-socket-handler";
@@ -88,21 +86,18 @@ const appRuntime = makeAppRuntime(args, {
     store,
     monitors: {
         load: (monitorID) => store.findOne("monitor", " id = ? ", [monitorID]),
-        areGroupsActive: (monitorID) => areGroupsActive(store, monitorID),
-        check: (monitor, run, signal) =>
-            checkMonitor(monitor, run, signal, { io, server, heartbeatData, alerts, stats, runHeartbeatWrite }),
+        context: () => ({ server, store }),
     },
+    pushes: pushModels(store, () => server),
     alerts: { deliver: (...message) => Notification.send(server.notificationProviderRegistry, ...message) },
     certificates: {
         deliver: (...message) => Notification.send(server.notificationProviderRegistry, ...message),
         rootFingerprints: async () => (await import("@/server/tls-cert")).rootCertificatesFingerprints(),
     },
     stats: {
-        stats: (monitorID) => heartbeatData.stats(monitorID),
         domainExpiry: (target) => findDomainExpiry(target, settings, appRuntime),
     },
 });
-const alerts = makeAlertSender(appRuntime);
 const stats = makeStatsPublisher(appRuntime);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const heartbeatData = new HeartbeatDataPlane(store, appRuntime);
@@ -159,7 +154,6 @@ const backgroundJobs = new BackgroundJobs(
     (timezone) => scheduleBackgroundJobs(store, databaseMaintenance, timezone, appRuntime)
 );
 server.backgroundJobs = backgroundJobs;
-const runHeartbeatWrite = (signal, operation) => databaseMaintenance.runUnlessAborted(signal, operation);
 const cloudflared = createCloudflaredRuntime(io, settings);
 
 log.debug("server", "Importing Monitor");
@@ -292,8 +286,6 @@ async function startServer() {
         store: store,
         databaseMaintenance,
         heartbeatData,
-        alerts,
-        stats,
         backgroundJobs,
         appRuntime,
         settings,

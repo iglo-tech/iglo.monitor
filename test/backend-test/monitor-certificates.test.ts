@@ -1,10 +1,9 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { certificate, makeCertificates } from "@/../test/certificates";
 import type { CertificateMonitor } from "@/server/certificate-observer";
-import { log } from "@/server/logger";
 import { GlobalpingMonitorType } from "@/server/monitor-types/globalping";
 import type { SeenCertificate } from "@/server/services/monitor-certificates";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
@@ -22,6 +21,7 @@ let directory: string;
 let store: SQLiteStore;
 let certificates: ReturnType<typeof makeCertificates>;
 let sent: Array<string>;
+let logged: Array<string>;
 /** Runs before a notice is taken. */
 let onDelivery: (to: unknown) => Promise<void>;
 
@@ -51,6 +51,7 @@ beforeEach(async () => {
     await store.exec("INSERT INTO user (id, username, active) VALUES (1, 'owner', 1)");
     await store.exec("INSERT INTO monitor (id, name, type, user_id) VALUES (1, 'Shop', 'http', 1)");
     sent = [];
+    logged = [];
     onDelivery = async () => {};
     certificates = makeCertificates(
         store,
@@ -58,7 +59,8 @@ beforeEach(async () => {
             await onDelivery(settings);
             sent.push(text);
         },
-        ["ROOT"]
+        ["ROOT"],
+        (...parts) => logged.push(Bun.inspect(parts))
     );
 });
 
@@ -114,22 +116,17 @@ test("a notice that no notification took is due again, and the log does not show
     await link(1, "walrus99 quokka");
     await link(2);
     onDelivery = () => Promise.reject(new Error("refused"));
-    const logged = spyOn(log, "error").mockImplementation(() => {});
-    try {
-        await seen({ certInfo: certificate() });
-        const text = Bun.inspect(logged.mock.calls);
-        expect(text).toContain("Cannot send cert notification to n1");
-        expect(text).toContain("Cannot send cert notification to n2");
-        expect(text).not.toMatch(/walrus99|quokka/);
-        expect(await announced()).toEqual([]);
+    await seen({ certInfo: certificate() });
+    const text = logged.join("\n");
+    expect(text).toContain("Cannot send cert notification to n1");
+    expect(text).toContain("Cannot send cert notification to n2");
+    expect(text).not.toMatch(/walrus99|quokka/);
+    expect(await announced()).toEqual([]);
 
-        onDelivery = async () => {};
-        await seen({ certInfo: certificate() });
-        expect(sent).toHaveLength(1);
-        expect(await announced()).toEqual([7]);
-    } finally {
-        logged.mockRestore();
-    }
+    onDelivery = async () => {};
+    await seen({ certInfo: certificate() });
+    expect(sent).toHaveLength(1);
+    expect(await announced()).toEqual([7]);
 });
 
 test("a group that is paused during a notice stops the next one", async () => {
@@ -162,10 +159,10 @@ test("only another certificate forgets the notices, and only those about certifi
         "INSERT INTO notification_sent_history (type, monitor_id, days) VALUES ('domain:shop.test:1', 1, 3)"
     );
     await seen({ certInfo: certificate() });
-    // A connection without a certificate says nothing about the last one.
-    await seen({});
     await seen({ certInfo: certificate({ daysRemaining: 4 }) });
     expect(sent).toHaveLength(1);
+    // Only the last check counts, so after one without a certificate the next certificate is no other one.
+    await seen({});
     await seen({ certInfo: certificate({ fingerprint256: "BB" }) });
     expect(sent).toHaveLength(1);
     await seen({ certInfo: certificate({ fingerprint256: "CC" }) });

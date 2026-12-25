@@ -492,8 +492,6 @@ function createBunFetchHandler({
     dataPaths,
     databaseMaintenance,
     heartbeatData,
-    alerts,
-    stats,
     backgroundJobs,
     appRuntime,
     disableFrameSameOrigin,
@@ -542,11 +540,7 @@ function createBunFetchHandler({
         }
 
         const apiResponse = await handleApiRequest(request, {
-            server,
-            store,
-            heartbeatData,
-            alerts,
-            stats,
+            runtime: appRuntime,
             disableFrameSameOrigin,
         });
         if (apiResponse) {
@@ -602,8 +596,6 @@ function listenWithBunServe({
     dataPaths,
     databaseMaintenance,
     heartbeatData,
-    alerts,
-    stats,
     backgroundJobs,
     appRuntime,
     settings,
@@ -622,8 +614,6 @@ function listenWithBunServe({
             dataPaths,
             databaseMaintenance,
             heartbeatData,
-            alerts,
-            stats,
             backgroundJobs,
             appRuntime,
             settings,

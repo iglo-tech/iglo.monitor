@@ -31,7 +31,7 @@ type HttpRequestOptions = {
 
 type HttpHeartbeat = {
     msg?: string;
-    ping?: number;
+    ping?: number | null;
     status?: number;
 };
 

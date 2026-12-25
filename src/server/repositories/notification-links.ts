@@ -2,7 +2,6 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { DOWN } from "@/constants";
 import { findsRow } from "@/server/repositories/stored-table";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
@@ -19,8 +18,6 @@ const LinkedRow = Schema.Struct({
 /** A notification that a monitor uses. */
 export type LinkedNotification = typeof LinkedRow.Type;
 
-const TimeRow = Schema.Struct({ time: Schema.Unknown });
-
 /** Which notifications a monitor uses, and when each was last tried for it. */
 export class NotificationLinkRepository extends Context.Service<
     NotificationLinkRepository,
@@ -33,8 +30,6 @@ export class NotificationLinkRepository extends Context.Service<
             attemptedAt: string,
             deliveredAt: string | null
         ): Effect.Effect<boolean, SqliteError>;
-        /** When the monitor last went down, not its last failed check. */
-        lastDownTime(monitorID: number): Effect.Effect<unknown, SqliteError>;
     }
 >()("iglo.monitor/repositories/NotificationLinkRepository") {
     static readonly layer = Layer.effect(
@@ -71,16 +66,6 @@ export class NotificationLinkRepository extends Context.Service<
                              RETURNING 1 AS found`,
                             [attemptedAt, deliveredAt, linkID]
                         )
-                ),
-                lastDownTime: Effect.fn("NotificationLinkRepository.lastDownTime")((monitorID: number) =>
-                    Effect.map(
-                        sqlite.getAll(
-                            TimeRow,
-                            "SELECT time FROM heartbeat WHERE monitor_id = ? AND status = ? AND important = 1 ORDER BY time DESC LIMIT 1",
-                            [monitorID, DOWN]
-                        ),
-                        (rows) => rows.at(0)?.time
-                    )
                 ),
             });
         })

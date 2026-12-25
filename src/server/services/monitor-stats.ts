@@ -3,15 +3,10 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { Realtime } from "@/server/realtime";
-import { errorMessage } from "@/server/services/error-message";
+import { Heartbeats } from "@/server/services/heartbeats";
 import { logModule } from "@/server/services/logging";
 import { Sqlite } from "@/server/services/sqlite";
 import type { SqliteError } from "@/server/services/sqlite";
-
-export class StatsNotRead extends Schema.TaggedError<StatsNotRead>()("StatsNotRead", {
-    message: Schema.String,
-    cause: Schema.Defect(),
-}) {}
 
 const CertificateRow = Schema.Struct({ info: Schema.Unknown });
 /** An imported database can hold anything in these fields. */
@@ -22,11 +17,6 @@ const TargetRow = Schema.Struct({
     grpcUrl: Schema.Unknown,
 });
 
-interface Period {
-    readonly uptime: number;
-    readonly avgPing: number | null;
-}
-
 interface Domain {
     readonly daysRemaining: number;
     readonly expiry: Date;
@@ -34,8 +24,6 @@ interface Domain {
 
 /** The parts that code which is not rewritten yet provides. */
 export interface LegacyStats {
-    /** Until `Heartbeats` has them (#115). */
-    stats(monitorID: number): Promise<Record<"day" | "month" | "year", Period>>;
     /** Fails if the domain of this target is not supported. */
     domainExpiry(target: typeof TargetRow.Type): Promise<Domain | null>;
 }
@@ -51,7 +39,7 @@ export class MonitorStats extends Context.Service<
     MonitorStats,
     {
         /** Does nothing while the account has no page open. The events carry the ID as it is given here. */
-        publish(userID: number, monitorID: number | string): Effect.Effect<void, StatsNotRead | SqliteError>;
+        publish(userID: number, monitorID: number | string): Effect.Effect<void, SqliteError>;
     }
 >()("iglo.monitor/services/MonitorStats") {
     static readonly layerFromLegacy = (legacy: LegacyStats) =>
@@ -60,19 +48,17 @@ export class MonitorStats extends Context.Service<
             Effect.gen(function* () {
                 const { adapter } = yield* Realtime;
                 const sqlite = yield* Sqlite;
+                const heartbeats = yield* Heartbeats;
 
                 return MonitorStats.of({
-                    publish: Effect.fn("MonitorStats.publish")(
+                    publish: Effect.fnUntraced(
                         function* (userID: number, monitorID: number | string) {
                             if (!adapter.rooms.has(userID)) {
                                 yield* Effect.logDebug("No clients in the room, no need to send stats");
                                 return;
                             }
                             const pages = adapter.to(userID);
-                            const { day, month, year } = yield* Effect.tryPromise({
-                                try: () => legacy.stats(Number(monitorID)),
-                                catch: (cause) => new StatsNotRead({ message: errorMessage(cause), cause }),
-                            });
+                            const { day, month, year } = yield* heartbeats.stats(Number(monitorID));
                             const ping = day.avgPing === null ? null : Number(day.avgPing.toFixed(2));
                             pages.emit("avgPing", monitorID, ping);
                             pages.emit("uptime", monitorID, 24, day.uptime);

@@ -3,10 +3,12 @@ import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import { Realtime } from "@/server/realtime";
+import { Heartbeats } from "@/server/services/heartbeats";
 import { layerLogging } from "@/server/services/logging";
 import { MonitorStats } from "@/server/services/monitor-stats";
 import type { LegacyStats } from "@/server/services/monitor-stats";
 import { Sqlite } from "@/server/services/sqlite";
+import type { UptimeStats } from "@/server/uptime";
 import type { SQLiteStore } from "@/server/sqlite-store";
 import { makeStatsPublisher } from "@/server/stats-publisher";
 
@@ -29,15 +31,20 @@ class RecordingAdapter extends BunRealtimeAdapter {
     }
 }
 
+interface Parts extends Partial<LegacyStats> {
+    stats: (monitorID: number) => Promise<UptimeStats>;
+}
+
 /** The statistics of a server without its connections and without the lookups of domains. */
 export function makeStats(
     store: SQLiteStore,
-    { stats, domainExpiry = async () => null }: Pick<LegacyStats, "stats"> & Partial<LegacyStats>,
+    { stats, domainExpiry = async () => null }: Parts,
     accounts: ReadonlyArray<number> = [1]
 ) {
     const adapter = new RecordingAdapter(accounts);
     const runtime = ManagedRuntime.make(
-        MonitorStats.layerFromLegacy({ stats, domainExpiry }).pipe(
+        MonitorStats.layerFromLegacy({ domainExpiry }).pipe(
+            Layer.provide(Layer.mock(Heartbeats, { stats: (monitorID) => Effect.promise(() => stats(monitorID)) })),
             Layer.provide(
                 Layer.succeed(Realtime, {
                     adapter,

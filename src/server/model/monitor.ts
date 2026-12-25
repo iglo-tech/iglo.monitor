@@ -37,8 +37,6 @@ import { SENSITIVE_SETTINGS } from "@/server/connection-error";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
 
-export const PUSH_RESEND_TOLERANCE_MS = 5_000;
-
 const brotliCompress = promisify(zlib.brotliCompress);
 
 dayjs.extend(utc);
@@ -481,73 +479,6 @@ class Monitor extends SQLiteModel {
     }
 
     /**
-     * Has status of monitor changed since last beat?
-     * @param {boolean} isFirstBeat Is this the first beat of this monitor?
-     * @param {const} previousBeatStatus Status of the previous beat
-     * @param {const} currentBeatStatus Status of the current beat
-     * @returns {boolean} True if is an important beat else false
-     */
-    static isImportantBeat(isFirstBeat, previousBeatStatus, currentBeatStatus): boolean {
-        // * ? -> ANY STATUS = important [isFirstBeat]
-        // UP -> PENDING = not important
-        // * UP -> DOWN = important
-        // UP -> UP = not important
-        // PENDING -> PENDING = not important
-        // * PENDING -> DOWN = important
-        // PENDING -> UP = not important
-        // DOWN -> PENDING = this case not exists
-        // DOWN -> DOWN = not important
-        // * DOWN -> UP = important
-        // MAINTENANCE -> MAINTENANCE = not important
-        // * MAINTENANCE -> UP = important
-        // * MAINTENANCE -> DOWN = important
-        // * DOWN -> MAINTENANCE = important
-        // * UP -> MAINTENANCE = important
-        return (
-            isFirstBeat ||
-            (previousBeatStatus === DOWN && currentBeatStatus === MAINTENANCE) ||
-            (previousBeatStatus === UP && currentBeatStatus === MAINTENANCE) ||
-            (previousBeatStatus === MAINTENANCE && currentBeatStatus === DOWN) ||
-            (previousBeatStatus === MAINTENANCE && currentBeatStatus === UP) ||
-            (previousBeatStatus === UP && currentBeatStatus === DOWN) ||
-            (previousBeatStatus === DOWN && currentBeatStatus === UP) ||
-            (previousBeatStatus === PENDING && currentBeatStatus === DOWN)
-        );
-    }
-
-    /**
-     * Is this beat important for notifications?
-     * @param {boolean} isFirstBeat Is this the first beat of this monitor?
-     * @param {const} previousBeatStatus Status of the previous beat
-     * @param {const} currentBeatStatus Status of the current beat
-     * @returns {boolean} True if is an important beat else false
-     */
-    static isImportantForNotification(isFirstBeat, previousBeatStatus, currentBeatStatus): boolean {
-        // * ? -> ANY STATUS = important [isFirstBeat]
-        // UP -> PENDING = not important
-        // * UP -> DOWN = important
-        // UP -> UP = not important
-        // PENDING -> PENDING = not important
-        // * PENDING -> DOWN = important
-        // PENDING -> UP = not important
-        // DOWN -> PENDING = this case not exists
-        // DOWN -> DOWN = not important
-        // * DOWN -> UP = important
-        // MAINTENANCE -> MAINTENANCE = not important
-        // MAINTENANCE -> UP = not important
-        // * MAINTENANCE -> DOWN = important
-        // DOWN -> MAINTENANCE = not important
-        // UP -> MAINTENANCE = not important
-        return (
-            isFirstBeat ||
-            (previousBeatStatus === MAINTENANCE && currentBeatStatus === DOWN) ||
-            (previousBeatStatus === UP && currentBeatStatus === DOWN) ||
-            (previousBeatStatus === DOWN && currentBeatStatus === UP) ||
-            (previousBeatStatus === PENDING && currentBeatStatus === DOWN)
-        );
-    }
-
-    /**
      * Get the status of the previous heartbeat
      * @param {number} monitorID ID of monitor to check
      * @returns {Promise<LooseObject<any>>} Previous heartbeat
@@ -563,7 +494,7 @@ class Monitor extends SQLiteModel {
      * @param {number} monitorID ID of monitor to check
      * @returns {Promise<boolean>} Is the monitor under maintenance
      */
-    static async isUnderMaintenance(store, monitorID, server) {
+    static async isUnderMaintenance(store, monitorID, server): Promise<boolean> {
         const maintenanceIDList = await store.getCol(
             `
             SELECT maintenance_id FROM monitor_maintenance

@@ -48,12 +48,17 @@ export interface StartOptions {
     readonly isShuttingDown: () => boolean;
 }
 
-interface PromiseMonitors {
-    load(monitorID: number): Promise<MonitorModel>;
+interface Checks {
     /** Whether no group above it is paused. */
-    areGroupsActive(monitorID: number): Promise<boolean>;
+    areGroupsActive(monitorID: number): Effect.Effect<boolean, MonitorRunError>;
     /** Checks once. Returns the milliseconds until the next check, or null if the signal aborted meanwhile. */
-    check(model: MonitorModel, run: CheckRun, signal: AbortSignal): Promise<number | null>;
+    check(model: MonitorModel, run: CheckRun, signal: AbortSignal): Effect.Effect<number | null, MonitorRunError>;
+}
+
+interface LegacyMonitors<R> {
+    load: (monitorID: number) => Promise<MonitorModel>;
+    /** Runs once, so that a check does not look up its services. */
+    readonly makeChecks: Effect.Effect<Checks, never, R>;
 }
 
 const attempt = <A>(evaluate: () => Promise<A>) =>
@@ -84,12 +89,13 @@ export class MonitorRunner extends Context.Service<
     }
 >()("iglo.monitor/services/MonitorRunner") {
     /** What a check does stays in the `Monitor` model and its modules until they are rewritten (#112, #115). */
-    static readonly layerFromModels = (monitors: PromiseMonitors) =>
+    static readonly layerFromModels = <R>({ load, makeChecks }: LegacyMonitors<R>) =>
         Layer.effect(
             MonitorRunner,
             Effect.gen(function* () {
                 const errorLog = yield* ErrorLog;
                 const scope = yield* Effect.scope;
+                const checks = yield* makeChecks;
                 /** By ID, so that a monitor never has two loops, also after it was loaded again. */
                 const runs = new Map<
                     number,
@@ -108,7 +114,7 @@ export class MonitorRunner extends Context.Service<
                         const { model } = monitor;
                         const interval = model.interval * 1000;
                         const run: CheckRun = {
-                            previousBeat: null,
+                            previousBeat: undefined,
                             retries: 0,
                             isStopped: () => signal.aborted,
                             fallAsleep: () => {
@@ -134,10 +140,7 @@ export class MonitorRunner extends Context.Service<
                             delay = interval;
                             // Marked before its first check, so that a group that resumes earlier gives it a full
                             // interval too.
-                            const isActive = yield* orReport(
-                                attempt(() => monitors.areGroupsActive(monitor.id)),
-                                true
-                            );
+                            const isActive = yield* orReport(checks.areGroupsActive(monitor.id), true);
                             if (!isActive && !signal.aborted) {
                                 monitor.isAsleep = true;
                             }
@@ -150,10 +153,7 @@ export class MonitorRunner extends Context.Service<
                             if (yield* survive(Effect.sync(options.isShuttingDown), false)) {
                                 return;
                             }
-                            delay = yield* orReport<number | null>(
-                                attempt(() => monitors.check(model, run, signal)),
-                                interval
-                            );
+                            delay = yield* orReport<number | null>(checks.check(model, run, signal), interval);
                         }
                     },
                     Effect.annotateLogs(logModule("monitor"))
@@ -183,7 +183,7 @@ export class MonitorRunner extends Context.Service<
                 return MonitorRunner.of({
                     load: (monitorID) =>
                         Effect.map(
-                            attempt(() => monitors.load(monitorID)),
+                            attempt(() => load(monitorID)),
                             (model) => new LoadedMonitor(model)
                         ),
                     start: Effect.fnUntraced(function* (monitor, options) {
