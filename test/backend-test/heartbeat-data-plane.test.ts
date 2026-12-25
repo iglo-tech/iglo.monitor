@@ -635,11 +635,13 @@ describe("heartbeat data plane", () => {
         expect(await data.list(1)).toEqual([]);
 
         trace.length = 0;
+        // The clearing is done, and the lifecycle tries the start again.
         restartFailure = new Error("restart failed");
         await handlers.clearStatistics(ack("clearStatistics"));
-        expect(trace.at(-1)).toBe('ack:clearStatistics:{"ok":false,"msg":"restart failed"}');
+        expect(trace.at(-1)).toBe('ack:clearStatistics:{"ok":true}');
+        await handlers.clearHeartbeats(1, ack("clearHeartbeats"));
+        expect(trace.slice(-3)).toEqual(["restart:1", "emit:heartbeatList", 'ack:clearHeartbeats:{"ok":true}']);
 
-        // The client hears of the first failure.
         trace.length = 0;
         data.clearAll = () => Promise.reject(new Error("clear failed"));
         await handlers.clearStatistics(ack("clearStatistics"));
