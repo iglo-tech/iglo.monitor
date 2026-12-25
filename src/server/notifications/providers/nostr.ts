@@ -1,3 +1,4 @@
+import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Function from "effect/Function";
@@ -57,7 +58,7 @@ const connectTo = (address: string) =>
         )
     );
 
-/** Whether the relay took all events. */
+/** Fails if the relay does not take all events. */
 const publishAll = Effect.fnUntraced(function* (address: string, events: Array<NostrEvent>, key: Uint8Array) {
     const relay = yield* connectTo(address);
     const publish = (event: NostrEvent) => Effect.tryPromise(() => relay.publish(event));
@@ -69,7 +70,9 @@ const publishAll = Effect.fnUntraced(function* (address: string, events: Array<N
             Effect.catch(({ cause }) => failDelivery(cause))
         );
     }
-    return yield* Effect.isSuccess(Effect.forEach(isFirstPublished ? others : events, publish, { discard: true }));
+    yield* Effect.forEach(isFirstPublished ? others : events, publish, { discard: true }).pipe(
+        Effect.catch(() => failWith("Failed to connect to any relays."))
+    );
 }, Effect.scoped);
 
 export default defineProvider(
@@ -93,16 +96,17 @@ export default defineProvider(
         const relays = settings.relays.split("\n");
         const results = yield* Effect.forEach(relays, (address) =>
             publishAll(address, events, key).pipe(
-                Effect.tap((isPublished) =>
-                    isPublished
-                        ? Effect.void
-                        : Effect.logError(`Failed to publish event to ${URL.parse(address)?.host ?? "a relay"}`)
-                )
+                Effect.tapError(({ message }) =>
+                    Effect.logError(`Failed to publish event to ${URL.parse(address)?.host ?? "a relay"}: ${message}`)
+                ),
+                // The other relays can still take the message.
+                Effect.result
             )
         ).pipe(Effect.annotateLogs(logModule("nostr")));
-        const successful = results.filter(Boolean).length;
-        return successful === 0
-            ? yield* failWith("Failed to connect to any relays.")
-            : `${successful}/${relays.length} relays connected.`;
+        const [successful, failures] = Arr.separate(results);
+        if (successful.length === 0) {
+            return yield* Effect.fail(failures[0]);
+        }
+        return `${successful.length}/${relays.length} relays connected.`;
     })
 );

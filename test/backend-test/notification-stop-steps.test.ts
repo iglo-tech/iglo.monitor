@@ -304,6 +304,17 @@ describe("Nostr", () => {
         expect(await send("nostr", configOf([{ address }]))).toBe("Error: The address of a relay is not valid");
     });
 
+    test("uses the other relays if one is not reached or has no valid address", async () => {
+        const relay = makeRelay();
+        const { send } = makeNotifications();
+        const result = send("nostr", configOf([{ address: "ws://127.0.0.1:1" }, { address: "wss://" }, relay]));
+        for (const index of [0, 1]) {
+            await untilMessages(relay, index + 1);
+            relay.answers[index](true);
+        }
+        expect(await result).toBe("1/3 relays connected.");
+    });
+
     test("uses every relay when nothing stops it, and writes no notice to the console", async () => {
         const consoles = (["debug", "log", "info", "warn", "error"] as const).map((method) => spyOn(console, method));
         cleanups.push(() => {
