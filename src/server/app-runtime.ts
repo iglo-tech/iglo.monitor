@@ -6,6 +6,7 @@ import { DataRetention } from "@/server/jobs/clear-old-data";
 import { ListenerTls } from "@/server/listener-tls";
 import { Notifications } from "@/server/notifications/notifications";
 import { OutgoingHttp } from "@/server/notifications/outgoing-http";
+import { VapidKeys } from "@/server/notifications/vapid-keys";
 import { Realtime } from "@/server/realtime";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { ApiKeyRepository } from "@/server/repositories/api-keys";
@@ -79,7 +80,8 @@ export function makeAppRuntime(args: Arguments, { store, monitors }: LegacyInsta
             MonitorLifecycle.layer,
             Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer)),
             Realtime.layer,
-            Setup.layer
+            Setup.layer,
+            VapidKeys.layer
         ).pipe(
             Layer.provide(MonitorRunner.layerFromModels(monitors)),
             Layer.provideMerge(Layer.merge(Heartbeats.layer, SettingsStore.layer)),
