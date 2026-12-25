@@ -1,13 +1,25 @@
 <template>
     <form @submit.prevent="submit">
-        <div ref="keyaddmodal" class="modal fade" tabindex="-1" data-bs-backdrop="static">
+        <div
+            ref="keyaddmodal"
+            class="modal fade"
+            tabindex="-1"
+            data-bs-backdrop="static"
+            @keydown.esc.capture="stayWhileProcessing"
+        >
             <div class="modal-dialog">
                 <div class="modal-content">
                     <div class="modal-header">
                         <h5 class="modal-title">
                             {{ $t("Add API Key") }}
                         </h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" :aria-label="$t('Close')" />
+                        <button
+                            :disabled="processing"
+                            type="button"
+                            class="btn-close"
+                            data-bs-dismiss="modal"
+                            :aria-label="$t('Close')"
+                        />
                     </div>
                     <div class="modal-body">
                         <!-- Name -->
@@ -155,6 +167,17 @@ export default {
             };
 
             this.keyaddmodal.show();
+        },
+
+        /**
+         * Keeps the dialog open until the reply, which is the only one with the key.
+         * @param {KeyboardEvent} event The Escape key, which would close the dialog
+         * @returns {void}
+         */
+        stayWhileProcessing(event: KeyboardEvent) {
+            if (this.processing) {
+                event.stopImmediatePropagation();
+            }
         },
 
         /**
