@@ -245,9 +245,11 @@ describe("stored statistics", () => {
 
     test("of a full year lose the oldest day in memory when a new one starts", async () => {
         const today = Date.UTC(2030, 0, 1) / 1000;
-        for (let day = 364; day >= 0; day--) {
-            await addRow("stat_daily", 1, today - day * DAY);
-        }
+        await store.exec(
+            `WITH RECURSIVE past (day) AS (SELECT 364 UNION ALL SELECT day - 1 FROM past WHERE day > 0)
+             INSERT INTO stat_daily (monitor_id, timestamp, ping, up, down) SELECT 1, ? - day * ?, 1, 1, 0 FROM past`,
+            [today, DAY]
+        );
         const days = Heartbeats.use((heartbeats) => heartbeats.chart(1, "day", 366));
         setSystemTime(NOW);
         expect(await run(days)).toHaveLength(365);
