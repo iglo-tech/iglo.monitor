@@ -1,7 +1,8 @@
-// @ts-nocheck
-
 import { test, expect } from "bun:test";
 import { ConditionExpressionGroup, ConditionExpression } from "@/server/monitor-conditions/expression";
+
+const contains = (value: string) => new ConditionExpression("record", "contains", value);
+const equals = (andOr: "and" | "or") => new ConditionExpression("record", "equals", "a", andOr);
 
 test("Test ConditionExpressionGroup.fromMonitor", () => {
     const monitor = {
@@ -41,16 +42,35 @@ test("Test ConditionExpressionGroup.fromMonitor", () => {
             },
         ]),
     };
-    const root = ConditionExpressionGroup.fromMonitor(monitor);
-    expect(root.children).toHaveLength(2);
-    expect(root.children[0]).toBeInstanceOf(ConditionExpression);
-    expect(root.children[0].value).toBe("foo");
-    expect(root.children[1]).toBeInstanceOf(ConditionExpressionGroup);
-    expect(root.children[1].children).toHaveLength(2);
-    expect(root.children[1].children[0]).toBeInstanceOf(ConditionExpression);
-    expect(root.children[1].children[0].value).toBe("bar");
-    expect(root.children[1].children[1]).toBeInstanceOf(ConditionExpressionGroup);
-    expect(root.children[1].children[1].children).toHaveLength(1);
-    expect(root.children[1].children[1].children[0]).toBeInstanceOf(ConditionExpression);
-    expect(root.children[1].children[1].children[0].value).toBe("car");
+    expect(ConditionExpressionGroup.fromMonitor(monitor)).toStrictEqual(
+        new ConditionExpressionGroup([
+            contains("foo"),
+            new ConditionExpressionGroup([contains("bar"), new ConditionExpressionGroup([contains("car")])]),
+        ])
+    );
 });
+
+test.each([undefined, null, "", "null", "[]"])("a monitor with the conditions %p has none", (conditions) => {
+    expect(ConditionExpressionGroup.fromMonitor({ conditions })).toBeNull();
+});
+
+test("only 'or' is not 'and', and entries of an unknown type are ignored", () => {
+    const entry = { type: "expression", variable: "record", operator: "equals", value: "a" };
+    const conditions = JSON.stringify([
+        { ...entry, andOr: "or" },
+        { ...entry, andOr: "xor" },
+        entry,
+        { ...entry, type: "comment" },
+        {},
+    ]);
+    expect(ConditionExpressionGroup.fromMonitor({ conditions })).toStrictEqual(
+        new ConditionExpressionGroup([equals("or"), equals("and"), equals("and")])
+    );
+});
+
+test.each(["{", "{}", "5", "[null]", '[{"type":"group"}]', '[{"type":"group","children":{}}]'])(
+    "the conditions %p are refused instead of ignored",
+    (conditions) => {
+        expect(() => ConditionExpressionGroup.fromMonitor({ conditions })).toThrow();
+    }
+);
