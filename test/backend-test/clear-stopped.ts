@@ -1,7 +1,6 @@
 import * as Effect from "effect/Effect";
 import { clearWithStoppedMonitors } from "@/server/monitor-clear";
-
-const step = (run: () => Promise<void>) => Effect.tryPromise({ try: run, catch: (error) => error });
+import { legacyRequest } from "@/server/socket-session";
 
 /** Clears with steps that are promises. It fails with the same value as the step. */
 export function clearStopped<Monitor extends { active: unknown }>(
@@ -12,9 +11,9 @@ export function clearStopped<Monitor extends { active: unknown }>(
 ) {
     return Effect.runPromise(
         clearWithStoppedMonitors(monitors, {
-            stop: (monitor) => step(() => stop(monitor)),
-            clear: step(clear),
-            restart: (monitor) => step(() => restart(monitor)),
-        })
+            stop: (monitor) => legacyRequest(() => stop(monitor)),
+            clear: legacyRequest(clear),
+            restart: (monitor) => legacyRequest(() => restart(monitor)),
+        }).pipe(Effect.catch(({ cause }) => Effect.die(cause)))
     );
 }

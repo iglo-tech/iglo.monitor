@@ -5,6 +5,7 @@ import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { SentID } from "@/server/monitor-id";
 import { MonitorRepository } from "@/server/repositories/monitors";
 import { TagRepository } from "@/server/repositories/tags";
+import type { SqliteError } from "@/server/services/sqlite";
 import { legacyRequest, NoArguments, onRequest, RequestRefused } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
 
@@ -18,7 +19,10 @@ const MonitorTagArguments = Schema.Tuple([SentID, SentID, Schema.Unknown]);
 
 const tagNotFound = Effect.succeed({ ok: false, msg: "tagNotFound", msgi18n: true });
 
-const checkMonitorOwner = Effect.fnUntraced(function* (monitorID: typeof SentID.Type, userID: number) {
+const checkMonitorOwner = Effect.fnUntraced(function* (
+    monitorID: typeof SentID.Type,
+    userID: number
+): Effect.fn.Return<void, RequestRefused | SqliteError, MonitorRepository> {
     if (Option.isNone(yield* MonitorRepository.use((monitors) => monitors.findType(monitorID, userID)))) {
         return yield* new RequestRefused({ message: "You do not own this monitor." });
     }
