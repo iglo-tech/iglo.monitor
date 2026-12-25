@@ -60,7 +60,7 @@ test.describe("SQLite E2E snapshot isolation", () => {
         expect(response.ok).toBe(true);
     });
 
-    test("waits for an active heartbeat and reloads runtime state before responding", async ({ page }) => {
+    test("ends an active heartbeat check and reloads runtime state before responding", async ({ page }) => {
         const barrier = await startHeartbeatBarrier();
         const pageErrors = [];
         const consoleErrors = [];
@@ -98,19 +98,11 @@ test.describe("SQLite E2E snapshot isolation", () => {
             await page.waitForURL("/dashboard/*");
             await barrier.arrived;
 
-            let restored = 0;
-            const restorations = Array.from({ length: 5 }, () =>
-                restoreSqliteSnapshot().then((response) => {
-                    restored++;
-                    return response;
-                })
-            );
-            await expect.poll(snapshotPhase).toBe("quiescing");
-            expect(restored).toBe(0);
-
-            barrier.release();
+            // The target stays silent: a stop of the monitor ends its check instead of waiting for it.
+            const restorations = Array.from({ length: 5 }, () => restoreSqliteSnapshot());
             expect((await Promise.all(restorations)).every((response) => response.ok)).toBe(true);
-            await expect.poll(snapshotPhase).toBe("idle");
+            expect(await snapshotPhase()).toBe("idle");
+            barrier.release();
 
             await page.goto("./dashboard");
             await login(page);
