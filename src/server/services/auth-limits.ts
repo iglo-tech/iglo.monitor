@@ -32,7 +32,7 @@ export class AuthLimits extends Context.Service<
 
         const attempt = Effect.fnUntraced(
             function* (take: (now: number) => number): Effect.fn.Return<void, TooManyAttempts> {
-                const left = take(yield* Clock.currentTimeMillis);
+                const left = take(Number(yield* Clock.monotonicTimeNanos) / 1_000_000);
                 yield* Effect.logInfo(`remaining requests: ${left}`);
                 if (left < 0) {
                     return yield* new TooManyAttempts({ message: "Too frequently, try again later." });

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
@@ -183,4 +183,68 @@ test("an address may try to log in 60 times a minute, with any names", async () 
         return [atOnce, yield* countAllowed(tryAddress, 80)];
     }).pipe(Effect.provide(Layer.merge(AuthLimits.layer, TestClock.layer())), Effect.runPromise);
     expect(allowed).toEqual([60, 10]);
+});
+
+/** The seconds until the person may log in, if they try every second after others tried their name for an hour. */
+const secondsUntilLogin = (addresses: number) =>
+    Effect.gen(function* () {
+        const limits = yield* AuthLimits;
+        const attempt = (address: string) => Effect.isSuccess(limits.tryLogin("admin", address));
+        let allowed = 0;
+        for (const _ of range(3600)) {
+            for (const address of range(addresses)) {
+                allowed += (yield* attempt(`other-${address}`)) ? 1 : 0;
+            }
+            yield* TestClock.adjust("1 second");
+        }
+        let seconds = 0;
+        while (!(yield* attempt("home"))) {
+            seconds += 1;
+            yield* TestClock.adjust("1 second");
+        }
+        return { allowed, seconds };
+    }).pipe(Effect.provide(Layer.merge(AuthLimits.layer, TestClock.layer())), Effect.runPromise);
+
+test.each([1, 5])(
+    "a name may be tried again seconds after %p other addresses stop, and only 20 times a minute",
+    async (addresses) => {
+        const { allowed, seconds } = await secondsUntilLogin(addresses);
+        expect(allowed).toBeLessThanOrEqual(20 + 60 * 20);
+        expect(seconds).toBeLessThanOrEqual(3);
+    }
+);
+
+test("a refused attempt takes nothing from the name, its shared bucket or the address", () => {
+    const limiter = new CredentialRateLimiter({
+        tokensPerInterval: 2,
+        sourceTokensPerInterval: 4,
+        intervalMs: 1000,
+        maxBuckets: 1,
+    });
+    const attempts = (count: number, identity: string, source: string, now = start) =>
+        range(count).filter(() => limiter.take(identity, source, now) >= 0).length;
+    expect(attempts(100, "own", "origin-a")).toBe(2);
+    // The only bucket of its own belongs to the first name, so these have a shared one.
+    expect(attempts(100, "late", "origin-a")).toBe(2);
+    expect(attempts(100, "late", "origin-b")).toBe(0);
+    expect(attempts(100, "other", "origin-a")).toBe(0);
+    expect(attempts(100, "own", "origin-c", start + 500)).toBe(1);
+    expect(attempts(100, "late", "origin-c", start + 500)).toBe(1);
+});
+
+test("a jump of the system time neither gives nor takes attempts", async () => {
+    const now = spyOn(Date, "now");
+    try {
+        const allowed = await Effect.gen(function* () {
+            const results = [yield* countAllowed(tryLogin, 40)];
+            for (const jump of [86_400_000, -86_400_000]) {
+                now.mockReturnValue(new Date().getTime() + jump);
+                results.push(yield* countAllowed(tryLogin, 40));
+            }
+            return results;
+        }).pipe(Effect.provide(AuthLimits.layer), Effect.runPromise);
+        expect(allowed).toEqual([20, 0, 0]);
+    } finally {
+        now.mockRestore();
+    }
 });

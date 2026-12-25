@@ -36,10 +36,9 @@ export class TokenBucket {
         return this.#tokens;
     }
 
-    /** Takes one token, but only if there is one, so that refused requests do not extend the penalty. */
-    takeIfAny(now: number) {
+    available(now: number) {
         this.#refill(now);
-        return this.#tokens < 1 ? this.#tokens - 1 : this.take(1, now);
+        return this.#tokens;
     }
 
     isFull(now: number) {
@@ -97,7 +96,8 @@ export class KeyedRateLimiter {
         return this.has(key) || this.size < this.#maxBuckets || this.#findFull(now) !== undefined;
     }
 
-    #bucketOf(key: string, now: number) {
+    /** The bucket of this key. Making one can replace a full one. */
+    bucketOf(key: string, now: number) {
         this.#removeExpired(now);
         const existing = this.#buckets.get(key);
         if (existing === undefined && this.size >= this.#maxBuckets) {
@@ -116,7 +116,7 @@ export class KeyedRateLimiter {
 
     /** Returns how many tokens are left. Fewer than none refuses the request. */
     take(key: string, now: number, count = 1) {
-        return this.#bucketOf(key, now).take(count, now);
+        return this.bucketOf(key, now).take(count, now);
     }
 
     reset(key: string) {
@@ -144,19 +144,11 @@ class SharedRateLimiter {
         return (hash >>> 0) % this.#buckets.length;
     }
 
-    #bucketOf(key: string, now: number) {
+    bucketOf(key: string, now: number) {
         const index = this.#indexOf(key);
         const bucket = this.#buckets[index] ?? new TokenBucket(this.#limit, now);
         this.#buckets[index] = bucket;
         return bucket;
-    }
-
-    take(key: string, now: number) {
-        return this.#bucketOf(key, now).take(1, now);
-    }
-
-    takeIfAny(key: string, now: number) {
-        return this.#bucketOf(key, now).takeIfAny(now);
     }
 }
 
@@ -167,7 +159,8 @@ interface CredentialLimit extends KeyedLimit {
 
 /**
  * Limits the attempts for each address of a client, and for each identity. While the buckets of the identities are all
- * in use, an identity without one is also limited by a bucket that it may share with others.
+ * in use, an identity without one is also limited by a bucket that it may share with others. A refused attempt takes
+ * nothing, so that a client can continue soon after somebody else stops.
  */
 export class CredentialRateLimiter {
     readonly #identities: KeyedRateLimiter;
@@ -186,17 +179,20 @@ export class CredentialRateLimiter {
 
     /** Returns how many tokens are left. Fewer than none refuses the request. */
     take(identity: string, source: string, now: number) {
-        const sourceLeft = source === "" ? 0 : this.#sources.takeIfAny(source, now);
-        if (sourceLeft < 0) {
-            return sourceLeft;
+        const address = source === "" ? undefined : this.#sources.bucketOf(source, now);
+        const shared = this.#identities.canPersist(identity, now) ? undefined : this.#shared.bucketOf(identity, now);
+        const left = Math.min(...[address, shared].map((bucket) => bucket?.available(now) ?? 1)) - 1;
+        if (left < 0) {
+            return left;
         }
-        if (!this.#identities.canPersist(identity, now)) {
-            const sharedLeft = this.#shared.take(identity, now);
-            if (sharedLeft < 0) {
-                return sharedLeft;
+        const own = this.#identities.bucketOf(identity, now);
+        const ownLeft = own.available(now) - 1;
+        if (ownLeft >= 0) {
+            for (const bucket of [address, shared, own]) {
+                bucket?.take(1, now);
             }
         }
-        return this.#identities.take(identity, now);
+        return ownLeft;
     }
 
     reset(identity: string) {
