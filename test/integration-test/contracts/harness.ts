@@ -370,6 +370,12 @@ export class ContractServer {
         this.#port = await server.listening(60_000);
     }
 
+    /** The memory that the server uses now, in KiB. */
+    memory() {
+        const { stdout } = Bun.spawnSync(["ps", "-o", "rss=", "-p", String(this.#process?.pid)]);
+        return Number(stdout.toString());
+    }
+
     /** Everything that the server has printed, also before a restart. */
     output() {
         return this.#outputs.map(({ text }) => text).join("");

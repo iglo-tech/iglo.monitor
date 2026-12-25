@@ -198,14 +198,18 @@ const allowedFrom = (addressOf: (index: number) => string) =>
     ).pipe(Effect.map((results) => results.filter(Boolean).length));
 
 test("the addresses of an IPv6 network share the limit, and IPv4 addresses do not", async () => {
-    const allowed = await Effect.gen(function* () {
-        return [
-            yield* allowedFrom((index) => `2001:db8:1:2::${index}`),
-            yield* allowedFrom((index) => `2001:db8:1:${index + 3}::1`),
-            yield* allowedFrom((index) => `203.0.113.${index}`),
-            yield* allowedFrom((index) => `::ffff:198.51.100.${index}`),
-        ];
-    }).pipe(Effect.provide(Layer.merge(limits, TestClock.layer())), Effect.runPromise);
+    const groups: Array<(index: number) => string> = [
+        (index) => `2001:db8:1:2::${index}`,
+        (index) => `2001:db8:1:${index + 3}::1`,
+        (index) => `203.0.113.${index}`,
+        (index) => `::ffff:198.51.100.${index}`,
+    ];
+    // Each group has its own limiter, because an address of one group can share its bucket with one of another.
+    const allowed = await Promise.all(
+        groups.map((addressOf) =>
+            allowedFrom(addressOf).pipe(Effect.provide(Layer.merge(limits, TestClock.layer())), Effect.runPromise)
+        )
+    );
     expect(allowed).toEqual([20, 40, 40, 40]);
 });
 
