@@ -197,6 +197,29 @@ describe("login", () => {
         expect(await first.request("loginByToken", token)).toEqual(invalidToken);
     });
 
+    test.each(["login", "loginByToken"])(
+        "%s ends the size limit for messages, and a logout starts it",
+        async (event) => {
+            const token = await (await server.connect()).login();
+            const client = await server.connect();
+            const long = "x".repeat(256 * 1024);
+            async function expectRefused() {
+                const replies = client.track("getMonitor", long);
+                await client.settle();
+                expect(replies).toEqual([]);
+                expect(client.errors.splice(0)).toEqual([
+                    { type: "error", message: "Invalid WebSocket message envelope" },
+                ]);
+            }
+
+            await expectRefused();
+            expect(await client.request(event, event === "login" ? credentials : token)).toMatchObject({ ok: true });
+            expect(await client.request("getMonitor", long)).toMatchObject({ ok: false, msg: "monitorNotFound" });
+            await client.request("logout");
+            await expectRefused();
+        }
+    );
+
     test("refuses malformed, forged and inactive tokens", async () => {
         const client = await server.connect();
         const token = await client.login();

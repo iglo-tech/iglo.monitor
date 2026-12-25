@@ -26,6 +26,12 @@ export const textSetting = Schema.optional(Schema.NullOr(Schema.String));
 /** Fails because of a stored value that can never work. The text does not repeat the value. */
 export const failWrongType = () => failWith("A setting of the notification has the wrong type");
 
+/** A setting that has to be text, with a default if it is not set. */
+export const textOr = (value: unknown, fallback: string) => {
+    const text = value || fallback;
+    return typeof text === "string" ? Effect.succeed(text) : failWrongType();
+};
+
 /** A template of the owner, without the whitespace around it. It is empty if there is none. */
 export const templateSetting = (value: unknown) => {
     if (typeof value === "string") {

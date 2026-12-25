@@ -1305,7 +1305,7 @@
     "Add a Remote Browser": "Legg til fjernleser",
     "Remote Browser not found!": "Fjernleser ikke funnet!",
     "self-hosted container": "selvhostet container",
-    "deleteRemoteBrowserMessage": "Er du sikker på at du vil slette denne fjernleseren for alle monitorer?",
+    "deleteRemoteBrowserMessage": "Er du sikker på at du vil slette denne fjernleseren?",
     "OAuth Token URL": "OAuth-token-URL",
     "conditionAddGroup": "Legg til gruppe",
     "conditionDeleteGroup": "Slett gruppe",

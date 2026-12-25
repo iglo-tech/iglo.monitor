@@ -162,7 +162,7 @@ describe("the WebSocket endpoint", () => {
         const failed = other.track("getSettings", "no callback");
         await until(() => failed.length > 0, "an error for a listener that fails");
         expect(failed.map(({ envelope }) => envelope)).toEqual([
-            { type: "error", message: expect.stringContaining("not a function") },
+            { type: "error", message: "The server could not process the request. See the server log for details." },
         ]);
         const unknown = other.track("noSuchEvent");
         expect(await other.request("needSetup")).toBe(false);

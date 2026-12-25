@@ -616,7 +616,7 @@
     "needSignalAPI": "Du brauchst an Signal-Client mit ana REST-API.",
     "wayToGetTeamsURL": "Du koanst unter {0} nachschaugn, wia ma a Webhook-URL o’legt.",
     "wayToGetZohoCliqURL": "Unter {0} konnst di schlau macha, wia ma a Webhook-URL richtig o’legt.",
-    "deleteRemoteBrowserMessage": "Bist da ganz sicher, dass’d den Remote Browser für alle Monitoren löschen wuist?",
+    "deleteRemoteBrowserMessage": "Bist da ganz sicher, dass’d den Remote Browser löschen wuist?",
     "From Phone Number / Transmission Path Originating Address (TPOA)": "Absender-Telefonnummer / TPOA (Transmission Path Originating Address)",
     "pingGlobalTimeoutDescription": "De ganze Zeit in Sekundn, bevor ’s Ping-Aufhern durt – ganz wurscht, wia vui Packtl scho gschickt wordn san",
     "smsplanetApiDocs": "Gnauere Infos dazua, wia’st an d’API-Tokens kimmst, findst in {the_smsplanet_documentation}.",

@@ -7,6 +7,7 @@ import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import httpClient from "@/server/http-client";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
+import { clientAddress } from "@/server/client-address";
 import { runCommandChecked } from "@/server/process-helper";
 import type { BackgroundJobs } from "@/server/jobs";
 import type { RepositoryRuntime } from "@/server/app-runtime";
@@ -65,7 +66,8 @@ class IgloMonitorServer {
         config: AppConfigValues,
         dataPaths: DataPaths,
         recordError: (error: unknown) => void = () => {},
-        runtime?: RepositoryRuntime
+        runtime?: RepositoryRuntime,
+        io = new BunRealtimeAdapter()
     ) {
         this.recordError = recordError;
         this.store = store;
@@ -84,7 +86,7 @@ class IgloMonitorServer {
 
         log.info("server", "Creating Bun realtime instance");
         log.info("server", "Server Type: Bun.serve HTTP");
-        this.io = new BunRealtimeAdapter(this, settings);
+        this.io = io;
 
         this.monitorRuntimeRegistry = new MonitorRuntimeRegistry(this);
         this.notificationProviderRegistry = new NotificationProviderRegistry(settings, undefined, runtime);
@@ -315,21 +317,7 @@ class IgloMonitorServer {
      * @returns {Promise<string>} Client IP with proxy (if trusted)
      */
     async getClientIPwithProxy(clientIP, headers) {
-        if (clientIP === undefined) {
-            clientIP = "";
-        }
-
-        if (await this.settings.get("trustProxy")) {
-            const forwardedFor = headers["x-forwarded-for"];
-
-            return (
-                (typeof forwardedFor === "string" ? forwardedFor.split(",")[0].trim() : null) ||
-                headers["x-real-ip"] ||
-                clientIP.replace(/^::ffff:/, "")
-            );
-        } else {
-            return clientIP.replace(/^::ffff:/, "");
-        }
+        return clientAddress(clientIP ?? "", headers, Boolean(await this.settings.get("trustProxy")));
     }
 
     /** Whether the environment sets the timezone. The setting has no effect then. */

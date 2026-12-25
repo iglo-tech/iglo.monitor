@@ -8,7 +8,15 @@ import { tryDelivery } from "@/server/notifications/delivery-failed";
 import type { CurrentDelivery, DeliveryFailed } from "@/server/notifications/delivery-failed";
 import { AppConfig } from "@/server/services/app-config";
 
-type Options = Partial<Pick<HttpClientOptions, "headers" | "params" | "tls">>;
+type Options = Partial<Pick<HttpClientOptions, "headers" | "params" | "tls">> & {
+    /** A status other than 2xx that the provider handles itself. */
+    readonly isAccepted?: (status: number) => boolean;
+};
+
+const optionsOf = ({ isAccepted, ...options }: Options = {}): HttpClientOptions => ({
+    ...options,
+    ...(isAccepted && { validateStatus: (status) => (status >= 200 && status < 300) || isAccepted(status) }),
+});
 type Request = Effect.Effect<HttpClientResponse, DeliveryFailed, CurrentDelivery>;
 
 /**
@@ -32,9 +40,10 @@ export class OutgoingHttp extends Context.Service<
             const request = (run: (transport: HttpClientOptions) => Promise<HttpClientResponse>) =>
                 tryDelivery((interruption) => run({ ...proxy, interruption }));
             return {
-                get: (url, options) => request((transport) => httpClient.get(url, { ...options, ...transport })),
+                get: (url, options) =>
+                    request((transport) => httpClient.get(url, { ...optionsOf(options), ...transport })),
                 post: (url, body, options) =>
-                    request((transport) => httpClient.post(url, body, { ...options, ...transport })),
+                    request((transport) => httpClient.post(url, body, { ...optionsOf(options), ...transport })),
             };
         })
     );
