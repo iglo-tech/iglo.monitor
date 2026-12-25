@@ -382,6 +382,52 @@ async function replaceTagOfNewMonitor(page: Page) {
     await addTag(page, "addme");
 }
 
+test("dragging a monitor into a group after filtering by status sends and changes only the group", async ({ page }) => {
+    const edits: Array<unknown> = [];
+    page.on("websocket", (socket) => {
+        socket.on("framesent", ({ payload }) => {
+            const { event, args }: Frame = JSON.parse(String(payload));
+            if (event === "editMonitor") {
+                edits.push(args);
+            }
+        });
+    });
+    await restoreSqliteSnapshot();
+    await page.goto("./add");
+    await login(page);
+    await fillMonitor(page, "dragged");
+    await page.getByTestId("save-button").click();
+    await page.waitForURL("**/dashboard/*");
+    const id = Number(new URL(page.url()).pathname.split("/").pop());
+    await page.goto("./add");
+    await page.getByTestId("monitor-type-select").selectOption("group");
+    await page.getByTestId("friendly-name-input").fill(groupName);
+    await page.getByTestId("save-button").click();
+    await page.waitForURL("**/dashboard/*");
+    const groupID = Number(new URL(page.url()).pathname.split("/").pop());
+    const before = storedMonitors();
+
+    await page.goto("./dashboard");
+    const list = page.getByTestId("monitor-list");
+    const status = page.locator(".dropdown", { has: page.getByRole("button", { name: "Status" }) });
+    await status.getByRole("button").click();
+    const filters = page.locator(".filter-dropdown-menu.open .dropdown-item");
+    await filters.filter({ hasText: "Down" }).click();
+    await expect(list.getByText("dragged")).toBeHidden();
+    await filters.filter({ hasText: "Down" }).click();
+    await filters.filter({ hasText: "Pending" }).click();
+    await expect(list.getByText("dragged")).toBeVisible();
+    await filters.filter({ hasText: "Pending" }).click();
+    await expect(list.getByText(groupName)).toBeVisible();
+
+    await list.getByText("dragged").dragTo(list.getByText(groupName));
+    await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+    expect(edits).toEqual([[{ id, parent: groupID }]]);
+    expect(storedMonitors()).toEqual(
+        before.map((monitor) => (monitor.name === "dragged" ? { ...monitor, parent: groupName } : monitor))
+    );
+});
+
 test.describe("Tags of a saved monitor", () => {
     test.beforeEach(async () => {
         await restoreSqliteSnapshot();

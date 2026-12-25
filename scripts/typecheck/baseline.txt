@@ -20,7 +20,7 @@ src/components/EditMonitorConditions.vue	9
 src/components/HeartbeatBar.vue	52
 src/components/HiddenInput.vue	2
 src/components/Login.vue	6
-src/components/MonitorList.vue	61
+src/components/MonitorList.vue	55
 src/components/MonitorListFilter.vue	20
 src/components/MonitorListFilterDropdown.vue	1
 src/components/MonitorListItem.vue	13
