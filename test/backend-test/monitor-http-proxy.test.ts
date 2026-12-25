@@ -98,18 +98,18 @@ async function check(values: Partial<Monitor>, proxy: Partial<typeof proxyRow> |
         getSaveResponse: () => false,
         getSaveErrorResponse: () => false,
         saveResponseData: () => Promise.resolve(),
-        handleTlsInfo: (info) => {
-            certificates.push(info);
-            return Promise.resolve();
-        },
         ...values,
     };
     const findProxy = () => Promise.resolve(proxy && { ...proxyRow, ...proxy });
     const store = { findOne: findProxy, getRow: findProxy };
     const message = await checkHttpMonitor(monitor, heartbeat, store, {
         config: defaultAppConfig,
-        notificationProviderRegistry: undefined,
-        settings: undefined,
+        certificates: {
+            observe: (_monitor, info) => {
+                certificates.push(info);
+                return Promise.resolve();
+            },
+        },
     }).then(
         () => heartbeat.msg,
         (error: unknown) => describeConnectionError(error, secretsOfMonitor(monitor))

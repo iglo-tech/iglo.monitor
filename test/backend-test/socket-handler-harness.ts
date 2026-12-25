@@ -1,3 +1,4 @@
+import { noStats } from "@/../test/stats";
 import { spyOn } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -117,7 +118,8 @@ export async function createSocketHandlers() {
             realtime,
             settings,
             versionChecker,
-            heartbeatData
+            heartbeatData,
+            noStats
         );
         twoFactorSocketHandler(socket, repositories, server);
         settingsSocketHandler(

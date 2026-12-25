@@ -985,6 +985,85 @@ exports[`the requests for a test message, a down alert and an up alert DingDing/
 ]
 `;
 
+exports[`the requests for a test message, a down alert and an up alert DingDing/no-users: test 1`] = `
+[
+  {
+    "body": {
+      "at": {
+        "atMobiles": [],
+        "isAtAll": false,
+      },
+      "msgtype": "text",
+      "text": {
+        "content": "Contract Testing",
+      },
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://dingding.test/send?access_token=token&timestamp=<milliseconds>&sign=<signature>",
+  },
+]
+`;
+
+exports[`the requests for a test message, a down alert and an up alert DingDing/no-users: down 1`] = `
+[
+  {
+    "body": {
+      "at": {
+        "atMobiles": [],
+        "isAtAll": false,
+      },
+      "markdown": {
+        "text": 
+"## [DOWN] Contract 
+> broken
+> Time (Asia/Tokyo): <Tokyo time>"
+,
+        "title": "[DOWN] Contract",
+      },
+      "msgtype": "markdown",
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://dingding.test/send?access_token=token&timestamp=<milliseconds>&sign=<signature>",
+  },
+]
+`;
+
+exports[`the requests for a test message, a down alert and an up alert DingDing/no-users: up 1`] = `
+[
+  {
+    "body": {
+      "at": {
+        "atMobiles": [],
+        "isAtAll": false,
+      },
+      "markdown": {
+        "text": 
+"## [UP] Contract 
+> fixed
+> Time (Asia/Tokyo): <Tokyo time>"
+,
+        "title": "[UP] Contract",
+      },
+      "msgtype": "markdown",
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://dingding.test/send?access_token=token&timestamp=<milliseconds>&sign=<signature>",
+  },
+]
+`;
+
 exports[`the requests for a test message, a down alert and an up alert Elks: test 1`] = `
 [
   {
@@ -16969,6 +17048,72 @@ exports[`the requests for a test message, a down alert and an up alert telegram/
       },
       "protect_content": false,
       "text": "Contract (Heartbeat) is ✅ Up: [Contract] [✅ Up] fixed [push 1]",
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://api.telegram.org/bottoken/sendMessage",
+  },
+]
+`;
+
+exports[`the requests for a test message, a down alert and an up alert telegram/template-off: test 1`] = `
+[
+  {
+    "body": {
+      "chat_id": "chat",
+      "disable_notification": false,
+      "link_preview_options": {
+        "is_disabled": true,
+      },
+      "protect_content": false,
+      "text": "Contract Testing",
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://api.telegram.org/bottoken/sendMessage",
+  },
+]
+`;
+
+exports[`the requests for a test message, a down alert and an up alert telegram/template-off: down 1`] = `
+[
+  {
+    "body": {
+      "chat_id": "chat",
+      "disable_notification": false,
+      "link_preview_options": {
+        "is_disabled": true,
+      },
+      "protect_content": false,
+      "text": "[Contract] [🔴 Down] broken",
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "iglo.monitor/<version>",
+    },
+    "request": "POST https://api.telegram.org/bottoken/sendMessage",
+  },
+]
+`;
+
+exports[`the requests for a test message, a down alert and an up alert telegram/template-off: up 1`] = `
+[
+  {
+    "body": {
+      "chat_id": "chat",
+      "disable_notification": false,
+      "link_preview_options": {
+        "is_disabled": true,
+      },
+      "protect_content": false,
+      "text": "[Contract] [✅ Up] fixed",
     },
     "headers": {
       "accept": "*/*",

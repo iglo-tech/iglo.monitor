@@ -1359,7 +1359,6 @@
     "halopsa_field_message": "Volledige meldtekst met status en details",
     "halopsa_field_timestamp": "Event tijdstempel in ISO 8601 formaat",
     "Umami": "Umami",
-    "Basic checkbox toggle button group": "Basis selectievakje schakelen knopgroep",
     "Webhook Payload Fields": "Webhook payload velden",
     "discordMessageFormatNormal": "Normaal (rijke insluitingen)",
     "mtls-auth-server-cert-label": "Certificaat",

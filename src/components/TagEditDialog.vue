@@ -4,7 +4,7 @@
             <div class="modal-dialog">
                 <div class="modal-content">
                     <div class="modal-header">
-                        <h5 id="exampleModalLabel" class="modal-title">
+                        <h5 class="modal-title">
                             {{ $t("Edit Tag") }}
                         </h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" :aria-label="$t('Close')" />
@@ -30,6 +30,7 @@
                             <div class="d-flex">
                                 <div class="col-8 pe-1">
                                     <vue-multiselect
+                                        id="tag-color"
                                         v-model="selectedColor"
                                         :options="colorOptions"
                                         :multiple="false"
@@ -61,15 +62,21 @@
                                     </vue-multiselect>
                                 </div>
                                 <div class="col-4 ps-1">
-                                    <input id="tag-color-hex" v-model="tag.color" type="text" class="form-control" />
+                                    <input
+                                        id="tag-color-hex"
+                                        :aria-label="`${$t('color')} (hex)`"
+                                        v-model="tag.color"
+                                        type="text"
+                                        class="form-control"
+                                    />
                                 </div>
                             </div>
                         </div>
 
                         <div class="mb-3">
-                            <label for="tag-monitors" class="form-label">
+                            <div class="form-label">
                                 {{ $t("Monitors", selectedMonitors.length) }}
-                            </label>
+                            </div>
                             <div class="tag-monitors-list">
                                 <router-link
                                     v-for="monitor in selectedMonitors"
@@ -89,8 +96,9 @@
                                 </router-link>
                             </div>
                             <div v-if="allMonitorList.length > 0" class="pt-3">
-                                <label class="form-label">{{ $t("Add a monitor") }}:</label>
+                                <label for="tag-add-monitor" class="form-label">{{ $t("Add a monitor") }}:</label>
                                 <VueMultiselect
+                                    id="tag-add-monitor"
                                     v-model="selectedAddMonitor"
                                     :options="allMonitorList"
                                     :multiple="false"

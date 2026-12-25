@@ -540,10 +540,7 @@ function createBunFetchHandler({
         }
 
         const apiResponse = await handleApiRequest(request, {
-            server,
-            store,
-            heartbeatData,
-            settings,
+            runtime: appRuntime,
             disableFrameSameOrigin,
         });
         if (apiResponse) {

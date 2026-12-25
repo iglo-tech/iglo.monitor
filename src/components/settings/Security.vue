@@ -213,11 +213,17 @@ export default {
          * @returns {void}
          */
         disableAuth() {
-            this.sendSettings({ disableAuth: true }, this.password.currentPassword, () => {
-                this.password.currentPassword = "";
-                this.appStore.username = null;
-                this.appStore.socket.token = "autoLogin";
-            });
+            this.sendSettings(
+                { disableAuth: true },
+                this.password.currentPassword,
+                (/** @type {{ ok: boolean }} */ res) => {
+                    this.password.currentPassword = "";
+                    if (res.ok) {
+                        this.appStore.username = null;
+                        this.appStore.socket.token = "autoLogin";
+                    }
+                }
+            );
         },
 
         /**
@@ -225,9 +231,12 @@ export default {
          * @returns {void}
          */
         enableAuth() {
-            this.sendSettings({ disableAuth: false }, undefined, () => {});
-            this.appStore.storage().removeItem("token");
-            location.reload();
+            this.sendSettings({ disableAuth: false }, undefined, (/** @type {{ ok: boolean }} */ res) => {
+                if (res.ok) {
+                    this.appStore.storage().removeItem("token");
+                    location.reload();
+                }
+            });
         },
 
         /**

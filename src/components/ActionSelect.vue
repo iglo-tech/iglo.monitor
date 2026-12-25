@@ -89,6 +89,13 @@ export default {
             type: Boolean,
             default: false,
         },
+        /**
+         * Why the form cannot be saved with this field. The browser shows it at the field and focuses that.
+         */
+        error: {
+            type: String,
+            default: "",
+        },
     },
     emits: ["update:modelValue"],
     computed: {
@@ -102,6 +109,25 @@ export default {
             set(value) {
                 this.$emit("update:modelValue", value);
             },
+        },
+    },
+    watch: {
+        error: "showError",
+    },
+    /**
+     * @this {{ showError: () => void }}
+     * @returns {void}
+     */
+    mounted() {
+        this.showError();
+    },
+    methods: {
+        /**
+         * @this {{ $refs: { select: HTMLSelectElement }, error: string }}
+         * @returns {void}
+         */
+        showError() {
+            this.$refs.select.setCustomValidity(this.error);
         },
     },
 };

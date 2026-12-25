@@ -16,7 +16,7 @@ import { log } from "@/server/logger";
 import { UP } from "@/constants";
 import { evaluateJsonQuery } from "@/server/json-query";
 import { checkStatusCode, encodeBase64 } from "@/server/http-utils";
-import { getDaysRemaining, checkCertExpiryNotifications } from "@/server/tls-cert";
+import { getDaysRemaining } from "@/server/tls-cert";
 import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credentials";
 
 class GlobalpingMonitorType extends MonitorType {
@@ -250,7 +250,7 @@ class GlobalpingMonitorType extends MonitorType {
             return;
         }
 
-        await this.handleTLSInfo(monitor, protocol, probe, result.tls, server?.notificationProviderRegistry);
+        await this.handleTLSInfo(monitor, protocol, probe, result.tls, server?.certificates);
 
         heartbeat.msg = this.formatResponse(probe, "OK");
         heartbeat.status = UP;
@@ -494,9 +494,10 @@ class GlobalpingMonitorType extends MonitorType {
      * @param {string} protocol - The protocol used for the monitor.
      * @param {object} probe - The probe object containing location information.
      * @param {object} tlsInfo - The TLS information object.
+     * @param {CertificateObserver} certificates - Stores the certificate and sends its notices.
      * @returns {Promise<void>}
      */
-    async handleTLSInfo(monitor, protocol, probe, tlsInfo, providerRegistry) {
+    async handleTLSInfo(monitor, protocol, probe, tlsInfo, certificates) {
         if (!tlsInfo) {
             return;
         }
@@ -505,31 +506,8 @@ class GlobalpingMonitorType extends MonitorType {
             throw checkError`${this.formatProbeLocation(probe)} : TLS certificate is not authorized: ${tlsInfo.error}`;
         }
 
-        let tlsInfoModel = await this.store.findOne("monitor_tls_info", "monitor_id = ?", [monitor.id]);
-
-        if (tlsInfoModel == null) {
-            tlsInfoModel = this.store.createModel("monitor_tls_info");
-            tlsInfoModel.monitor_id = monitor.id;
-        } else {
-            try {
-                let oldCertInfo = JSON.parse(tlsInfoModel.info_json);
-
-                if (
-                    oldCertInfo &&
-                    oldCertInfo.certInfo &&
-                    oldCertInfo.certInfo.fingerprint256 !== tlsInfo.fingerprint256
-                ) {
-                    log.debug("monitor", "Resetting sent_history");
-                    await this.store.exec(
-                        "DELETE FROM notification_sent_history WHERE type = 'certificate' AND monitor_id = ?",
-                        [monitor.id]
-                    );
-                }
-            } catch (e) {}
-        }
-
         const validTo = new Date(tlsInfo.expiresAt);
-        const certResult = {
+        await certificates.observe(monitor, {
             valid: tlsInfo.authorized,
             certInfo: {
                 subject: tlsInfo.subject,
@@ -540,14 +518,7 @@ class GlobalpingMonitorType extends MonitorType {
                 fingerprint256: tlsInfo.fingerprint256,
                 certType: "",
             },
-        };
-
-        tlsInfoModel.info_json = JSON.stringify(certResult);
-        await this.store.saveModel(tlsInfoModel);
-
-        if (!monitor.ignoreTls && monitor.expiryNotification) {
-            await checkCertExpiryNotifications(this.store, this.settings, monitor, certResult, providerRegistry);
-        }
+        });
     }
 
     /**

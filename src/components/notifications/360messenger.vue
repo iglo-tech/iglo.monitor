@@ -69,11 +69,14 @@
     <div class="mb-3">
         <div class="form-check form-switch">
             <input
+                id="360messenger-use-template"
                 v-model="$parent.notification.Whatsapp360messengerUseTemplate"
                 class="form-check-input"
                 type="checkbox"
             />
-            <label class="form-check-label">{{ $t("360messengerCustomMessageTemplate") }}</label>
+            <label for="360messenger-use-template" class="form-check-label">
+                {{ $t("360messengerCustomMessageTemplate") }}
+            </label>
         </div>
 
         <div class="form-text">

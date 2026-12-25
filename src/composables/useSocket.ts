@@ -75,9 +75,11 @@ function registerSocketHandlers(store) {
 
     socket.on("autoLogin", () => {
         store.loggedIn = true;
+        store.username = null;
         store.storage().token = "autoLogin";
         store.socket.token = "autoLogin";
         store.allowLoginDialog = false;
+        store.connectionLogins++;
     });
 
     socket.on("loginRequired", () => {
@@ -85,7 +87,11 @@ function registerSocketHandlers(store) {
         if (token && token !== "autoLogin") {
             store.loginByToken(token);
         } else {
+            // Authentication can have been enabled while this page had no connection.
             store.storage().removeItem("token");
+            store.socket.token = null;
+            store.loggedIn = false;
+            store.username = null;
             store.allowLoginDialog = true;
         }
     });

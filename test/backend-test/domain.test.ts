@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { CertificateRepository } from "@/server/repositories/certificates";
 import { describe, test, expect, beforeAll, afterAll, afterEach, beforeEach, setSystemTime, spyOn } from "bun:test";
 import DomainExpiry from "@/server/domain-expiry";
 import { log } from "@/server/logger";
@@ -21,6 +22,9 @@ const domainExpiryRuns = { lookups: new Map(), nextAttempts: new Map() };
 const providerRegistry = testRegistry();
 const runtime = makeRepositories(testDb.store);
 const server = { runtime, settings, notificationProviderRegistry: providerRegistry, domainExpiryRuns };
+
+const certificates = (use: Parameters<typeof CertificateRepository.use<unknown, unknown, never>>[0]) =>
+    runtime.runPromise(CertificateRepository.use(use));
 
 /** A restarted server keeps the database, but not the state of its runs. */
 function forgetRuns() {
@@ -727,28 +731,16 @@ describe("Domain Expiry", () => {
         });
 
         test("shares the history with certificate alerts without touching them", async () => {
-            const monitor = testDb.store.hydrateModel("monitor", { id: 1, name: "Site", url: "https://site.test" });
-            const certificateAlert = async () => {
-                await monitor.sendCertNotificationByTargetDays(
-                    "site.test",
-                    "server",
-                    5,
-                    7,
-                    [first],
-                    certificates,
-                    testDb.store
-                );
-            };
-            let certificateAlerts = 0;
-            const certificates = { get: async () => ({ send: async () => certificateAlerts++ }) };
+            const see = (fingerprint256) =>
+                certificates(({ save }) => save(1, JSON.stringify({ certInfo: { fingerprint256 } })));
             const domainRow = { type: `domain:${domain}:1`, monitor_id: 1, days: 7 };
             const certificateRow = { type: "certificate", monitor_id: 1, days: 7 };
 
             registrations.set(domain, daysAhead(5));
             await check([first], 1);
-            await certificateAlert();
-            await certificateAlert();
-            expect(certificateAlerts).toBe(1);
+            expect(await certificates(({ wasAnnounced }) => wasAnnounced(1, 7))).toBe(false);
+            await certificates(({ recordNotice }) => recordNotice(1, 7));
+            expect(await certificates(({ wasAnnounced }) => wasAnnounced(1, 7))).toBe(true);
             expect(await history()).toEqual([domainRow, certificateRow]);
 
             registrations.set(domain, daysAhead(300));
@@ -761,8 +753,8 @@ describe("Domain Expiry", () => {
             await check([first], 1);
             await testDb.store.exec("PRAGMA foreign_keys = OFF");
             try {
-                await monitor.updateTlsInfo({ certInfo: { fingerprint256: "old" } }, testDb.store);
-                await monitor.updateTlsInfo({ certInfo: { fingerprint256: "new" } }, testDb.store);
+                await see("old");
+                await see("new");
             } finally {
                 await testDb.store.exec("PRAGMA foreign_keys = ON");
             }

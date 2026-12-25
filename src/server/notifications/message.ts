@@ -17,6 +17,8 @@ export interface MonitorDetails {
     readonly port?: number | string | null;
     /** The names of its groups, from the outermost one, and its own name at the end. */
     readonly path?: ReadonlyArray<string>;
+    /** The same names, joined for the owner to read. */
+    readonly pathName?: string;
     readonly tags?: ReadonlyArray<{ readonly name: string; readonly value?: string | null }>;
 }
 
@@ -28,6 +30,7 @@ export interface HeartbeatDetails {
     readonly ping?: number | null;
     readonly time?: string;
     readonly timezone?: string;
+    readonly timezoneOffset?: string;
     readonly localDateTime?: string;
     /** With an up alert, if the server knows when the monitor went down. */
     readonly lastDownTime?: string;

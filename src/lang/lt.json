@@ -1290,7 +1290,6 @@
     "Only retry if status code check fails": "Kartoti tik jei būsenos kodo patikra nepavyksta",
     "retryOnlyOnStatusCodeFailureDescription": "Jei įjungta, pakartotiniai bandymai bus vykdomi tik tada, kai HTTP būsenos kodo patikra nepavyksta (pvz., serveris neveikia). Jei būsenos kodo patikra sėkminga, bet JSON užklausa nepavyksta, monitorius bus pažymėtas kaip neveikiantis iš karto, be pakartotinių bandymų.",
     "slackUseTemplate": "Naudoti pasirinktinį žinutės šabloną",
-    "Basic checkbox toggle button group": "Paprasta žymimųjų langelių perjungimo mygtukų grupė",
     "Sort by status": "Rikiuoti pagal būseną",
     "Sort by uptime": "Rikiuoti pagal veikimo laiką",
     "Message Format": "Žinutės formatas",

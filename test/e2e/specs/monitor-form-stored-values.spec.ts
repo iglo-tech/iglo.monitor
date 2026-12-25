@@ -229,6 +229,10 @@ test.describe("Stored values of an edited monitor", () => {
                 await openForm(page, monitor);
                 await typeSelect(page).selectOption(monitor.type === "manual" ? "group" : "manual");
                 await typeSelect(page).selectOption(String(monitor.type));
+                if (monitor.type === "gamedig") {
+                    // The game is a required field, and it stays empty until the server has sent the list of games.
+                    await expect(page.locator("#game")).toHaveValue(String(monitor.game));
+                }
                 await save(page);
             });
         }
