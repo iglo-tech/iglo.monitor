@@ -290,7 +290,7 @@ describe("SMTP", () => {
         expect(await send("smtp", config)).toEqual({ ok: true, msg: "Sent Successfully." });
     });
 
-    test("logs in with only a user name or only a password", async () => {
+    test("does not log in with only a user name or only a password", async () => {
         const config = { ...server(), ...addresses };
         commands.length = 0;
         const results = {
@@ -302,15 +302,39 @@ describe("SMTP", () => {
           {
             "logins": [],
             "only a password": {
-              "msg": "Missing credentials for "PLAIN" (code=EAUTH)",
+              "msg": "The login to the mail server needs both a user name and a password",
               "ok": false,
             },
             "only a user name": {
-              "msg": "Missing credentials for "PLAIN" (code=EAUTH)",
+              "msg": "The login to the mail server needs both a user name and a password",
               "ok": false,
             },
           }
         `);
+    });
+
+    test("needs no complete login for a server that does not ask for one", async () => {
+        const config = { ...server(), ...addresses, smtpUsername: "user" };
+        const offer = replies.get("EHLO") ?? "";
+        replies.set("EHLO", "250 contract");
+        const reply = await send("smtp", config);
+        replies.set("EHLO", offer);
+        expect(reply).toEqual({ ok: true, msg: "Sent Successfully." });
+    });
+
+    test("shows the answer to a refused login without the password", async () => {
+        const config = { ...server(), ...addresses, smtpUsername: "user", smtpPassword: "synthetic-secret" };
+        replies.set("AUTH", "535 synthetic-secret is wrong");
+        const { ok, msg } = record(await send("smtp", config));
+        replies.set("AUTH", "235 welcome");
+        expect({ ok, msg }).toMatchInlineSnapshot(`
+          {
+            "msg": "The delivery failed (code=EAUTH) (SMTP 535)",
+            "ok": false,
+          }
+        `);
+        expect(string(msg)).not.toContain("synthetic-secret");
+        expect(string(msg)).not.toContain(Buffer.from("\0user\0synthetic-secret").toString("base64"));
     });
 
     test("signs a mail only with a domain", async () => {
@@ -432,6 +456,7 @@ test("Nostr publishes an encrypted direct message for each recipient", async () 
         refused: await send("nostr", config),
         "a private key as the recipient": await send("nostr", { ...config, recipients: config.sender }),
         "no key as the sender": await send("nostr", { ...config, sender: "sender" }),
+        "another key as the sender": await send("nostr", { ...config, sender: config.recipients.split("\n")[0] }),
     };
     await relay.stop(true);
     expect(replies).toMatchInlineSnapshot(`
@@ -440,12 +465,16 @@ test("Nostr publishes an encrypted direct message for each recipient", async () 
           "msg": "Recipient 1 is not an npub",
           "ok": false,
         },
+        "another key as the sender": {
+          "msg": "The sender key must be a private key (nsec)",
+          "ok": false,
+        },
         "no key as the sender": {
           "msg": "Failed to decode the private key of the sender",
           "ok": false,
         },
         "refused": {
-          "msg": "Failed to connect to any relays.",
+          "msg": "A relay did not take the message",
           "ok": false,
         },
       }

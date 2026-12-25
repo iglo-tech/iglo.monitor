@@ -2,15 +2,18 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import dayjs from "dayjs";
 import timezone from "dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
 import { getEventListeners } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { defaultAppConfig } from "@/../test/app-config";
+import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 import { HeartbeatDataPlane } from "@/server/heartbeat-data-plane";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
-import { clearStopped } from "@/../test/backend-test/clear-stopped";
+import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
 import type { LoadedMonitor } from "@/server/services/monitor-runner";
 import { dataPathsIn } from "@/server/services/data-directory";
 import { makeRunner } from "@/../test/monitor-checks";
@@ -82,6 +85,26 @@ async function startUntilGate(id: number) {
     return monitor;
 }
 
+/** Sends the event of the first user, whose monitors stop and start in the runner. */
+async function clearStatistics() {
+    const events = new Map<string, (...args: Array<unknown>) => Promise<void>>();
+    const socket = { userID: 1, on: events.set.bind(events) };
+    const runtime = ManagedRuntime.make(Layer.empty);
+    clearSocketHandler(socket, runtime, data, new BunRealtimeAdapter(), {
+        suspend: async (isSelected = () => true) => {
+            const selected = monitors.filter(isSelected);
+            await Promise.all(selected.map((monitor) => runner.stop(monitor)));
+            return async () => {
+                await Promise.all(selected.map(({ id }) => startUntilGate(id)));
+            };
+        },
+    });
+    const { promise: replied, resolve } = Promise.withResolvers<unknown>();
+    await events.get("clearStatistics")?.(resolve);
+    await runtime.dispose();
+    return replied;
+}
+
 const addMonitor = (id: number, userID: number) =>
     store.exec(
         "INSERT INTO monitor (id, name, user_id, active, interval, type, manual_status) VALUES (?, 'Monitor', ?, 1, 3600, 'manual', 1)",
@@ -96,32 +119,24 @@ async function untilStored(expected: Array<number>) {
 }
 
 test.each([
-    ["succeeds", null],
-    ["fails", new Error("clear failed")],
+    ["succeeds", { ok: true }],
+    ["fails", { ok: false, msg: "clear failed" }],
 ])(
     "a clear that %s ends although finished checks wait, and every monitor goes on",
-    async (_name, failure) => {
+    async (_name, expected) => {
+        if (!expected.ok) {
+            data.clearAll = () => Promise.reject(new Error("clear failed"));
+        }
         await addMonitor(1, 1);
         await addMonitor(2, 1);
         await addMonitor(3, 2);
         const closed = Promise.withResolvers<void>();
         const cleared = gate.maintain(async () => {
             await closed.promise;
-            await clearStopped(
-                monitors.filter(({ user_id: userID }) => userID === 1),
-                (monitor) => runner.stop(monitor),
-                async () => {
-                    if (failure) {
-                        throw failure;
-                    }
-                    await data.clearAll(1);
-                },
-                async ({ id }) => {
-                    await startUntilGate(Number(id));
-                }
-            );
+            const reply = await clearStatistics();
             // Nothing was stored while the gate was closed, neither by a stopped check nor by another one.
             expect(await heartbeats()).toEqual([]);
+            return reply;
         });
         for (const id of [1, 2, 3]) {
             await startUntilGate(id);
@@ -129,12 +144,7 @@ test.each([
         const stopped = monitors.slice(0, 2);
         closed.resolve();
 
-        expect(
-            await cleared.then(
-                () => null,
-                (error: unknown) => error
-            )
-        ).toBe(failure);
+        expect(await cleared).toEqual(expected);
         // One heartbeat each: from the new check of a stopped monitor, and from the first check of the other one.
         await untilStored([1, 2, 3]);
         expect(stopped.map(({ isStop }) => isStop)).toEqual([true, true]);

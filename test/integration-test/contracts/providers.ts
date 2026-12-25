@@ -39,7 +39,7 @@ const recorded = {
             templateCode: "SMS_1",
             optionalParameters: true,
         },
-        answer: json({ Message: "OK" }),
+        answer: json({ Code: "OK", Message: "OK" }),
     },
     "AliyunSMS/minimal": {
         config: {
@@ -49,7 +49,7 @@ const recorded = {
             signName: "sign",
             templateCode: "SMS_1",
         },
-        answer: json({ Message: "OK" }),
+        answer: json({ Code: "OK", Message: "OK" }),
     },
     Bark: {
         config: { apiVersion: "v2", barkEndpoint: "https://bark.test/key", barkGroup: "group", barkSound: "bell" },
@@ -793,6 +793,7 @@ const recorded = {
             egosmsSender: "sender",
             egosmsPhoneNumber: "100",
         },
+        answer: () => new Response("OK"),
     },
     "egosms/minimal": {
         config: { egosmsUsername: "user", egosmsPassword: "pass", egosmsPhoneNumber: "100" },
@@ -1396,7 +1397,9 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     ["promosms", { response: { status: 103 } }],
     ["serwersms", { error: { code: 1001, type: "Login", message: "no such user" } }],
     ["serwersms", { success: false }],
+    ["SMSManager", () => new Response("OK|1|100\nERROR|102")],
     ["smsc", { error: "no credit", error_code: 3 }],
+    ["smsc", { error: "cannot be delivered", error_code: 8, id: 2 }],
     ["smsir", { status: 10, message: "no such key" }],
     ["threema", () => new Response("", { status: 402 })],
     ["telegram", { ok: false, description: "no such chat" }],
@@ -1426,4 +1429,19 @@ export const failureAnswers: Array<[name: string, body: Json | ((request: Outbou
     ["OneBot", { status: "async", retcode: 1, data: null }],
     ["whapi", { sent: false }],
     ["Bitrix24", { result: false }],
+    ["SevenIO", { success: "500", total_price: 0, messages: [] }],
+    ["SevenIO", "900"],
+    [
+        "Teltonika",
+        ({ url }) =>
+            Response.json(
+                url.endsWith("/login")
+                    ? { success: true, data: { token: "tk-issued-9f3a7c21d5" } }
+                    : { success: false, errors: [{ error: "tk-issued-9f3a7c21d5 expired" }] }
+            ),
+    ],
+    // JSON with the content type of a text.
+    ["VKTeams", '{"ok":false,"description":"no such chat"}'],
+    ["AliyunSMS", { Code: "isv.OUT_OF_SERVICE", Message: "OK" }],
+    ["AliyunSMS", { Message: "OK" }],
 ];

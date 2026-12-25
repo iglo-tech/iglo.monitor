@@ -38,11 +38,11 @@ function groupsOf(groups: unknown) {
 function render(template: string, { text, monitor }: Message) {
     const withMonitor = monitor
         ? template
-              .replaceAll("{{ monitorJSON['name'] }}", monitor.name || "")
-              .replaceAll("{{ monitorJSON['url'] }}", monitor.url || "")
+              .replaceAll("{{ monitorJSON['name'] }}", () => monitor.name || "")
+              .replaceAll("{{ monitorJSON['url'] }}", () => monitor.url || "")
         : template;
     return withMonitor
-        .replaceAll("{{ msg }}", text)
+        .replaceAll("{{ msg }}", () => text)
         .replaceAll(/{% if monitorJSON %}([\s\S]*?){% endif %}/g, monitor ? "$1" : "");
 }
 
@@ -60,27 +60,26 @@ export default defineProvider(
             "Content-Type": "application/json",
             Authorization: `Bearer ${String(settings.Whatsapp360messengerAuthToken)}`,
         };
-        const sendAll = Effect.fnUntraced(function* (path: string, bodies: ReadonlyArray<object>) {
-            // One that fails must not interrupt the others.
-            const results = yield* Effect.forEach(
+        // One that fails must not interrupt the others.
+        const sendAll = (path: string, bodies: ReadonlyArray<object>) =>
+            Effect.forEach(
                 bodies,
                 (body) => Effect.exit(http.post(`https://api.360messenger.com/v2/${path}`, body, { headers })),
                 { concurrency: "unbounded" }
             );
-            yield* Effect.all(results, { discard: true });
-        });
 
         if (recipients.length + groups.length === 0) {
             return yield* failWith("No recipient or group specified");
         }
-        yield* sendAll(
+        const toRecipients = yield* sendAll(
             "sendMessage",
             recipients.map((phonenumber) => ({ phonenumber, text }))
         );
-        yield* sendAll(
+        const toGroups = yield* sendAll(
             "sendGroup",
             groups.map((groupId) => ({ groupId, text }))
         );
+        yield* Effect.all([...toRecipients, ...toGroups], { discard: true });
         const receivers = [
             recipients.length > 0 && `${recipients.length} recipient(s)`,
             groups.length > 0 && `${groups.length} group(s)`,

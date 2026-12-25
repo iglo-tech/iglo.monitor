@@ -616,3 +616,11 @@ describe.each(answers)("the error after an answer in %s has nothing private of",
         expectNothingPrivate(error);
     });
 });
+
+test.each([
+    "Unknown header vapid t=abc123, k=BPublicKey",
+    "Unknown field token_eyJ0eXAiOiJKV1QifQ.eyJhdWQiOiJ4In0.c2lnbmF0dXJl",
+    "Unknown token eyJ0eXAiOiJKV1QifQ.eyJhdWQiOiJ4In0.c2lnbmF0dXJl",
+])("a reply that repeats a signed token is left out: %s", (message) => {
+    expect(describeError(answer({ message }))).toBe("Request failed (HTTP 400 Bad Request from api.test)");
+});

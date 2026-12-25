@@ -1,4 +1,8 @@
-import { beforeEach, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -19,6 +23,7 @@ let areGroupsActive: () => Promise<boolean>;
 let recorded: Array<unknown>;
 let record: (error: unknown) => void;
 let logged: Array<string>;
+let directory: string;
 
 beforeEach(() => {
     checks = [];
@@ -27,7 +32,10 @@ beforeEach(() => {
     recorded = [];
     record = (error) => recorded.push(error);
     logged = [];
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-runner-"));
 });
+
+afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
 
 const model = (type = "http") => ({
     id: 1,
@@ -45,7 +53,6 @@ const run = <A, E>(use: (runner: MonitorRunner["Service"]) => Effect.Effect<A, E
                 runnerLayer(
                     {
                         load: async () => model(),
-                        loadActive: async () => [model()],
                         areGroupsActive: () => areGroupsActive(),
                         check: (_model, state, signal) => {
                             checks.push({ run: state, signal });
@@ -259,6 +266,42 @@ test("a failed check is reported, and the next one runs after the interval", asy
     ]);
 });
 
+test("a locked database takes one line a minute without a stack, and one when the checks work again", async () => {
+    const { promise: lockedError, resolve } = Promise.withResolvers<unknown>();
+    const file = path.join(directory, "locked.db");
+    using holder = new Database(file);
+    using other = new Database(file);
+    holder.run("BEGIN IMMEDIATE");
+    try {
+        other.run("BEGIN IMMEDIATE");
+    } catch (error) {
+        resolve(new Error("Another program is using the database. Try again.", { cause: error }));
+    }
+    const failure = await lockedError;
+    check = async () => {
+        if (checks.length <= 10) {
+            throw failure;
+        }
+        return 10_000;
+    };
+    await run((runner) =>
+        Effect.gen(function* () {
+            yield* runner.start(new LoadedMonitor({ ...model(), interval: 10 }), options);
+            for (let checked = 1; checked <= 12; checked++) {
+                expect(checks).toHaveLength(checked);
+                yield* advance(10_000);
+            }
+        })
+    );
+    expect(recorded).toEqual([]);
+    const line = "The check of monitor 1 failed. Another program is using the database. It is tried again.";
+    expect(logged).toEqual([
+        `monitor error ${line}`,
+        `monitor error ${line}`,
+        "monitor info Monitor 1 is checked again after 10 failed checks",
+    ]);
+});
+
 test.each([
     ["with an error whose message is a number", Object.assign(new Error(), { message: 5 })],
     ["with an object without a prototype", Object.create(null)],
@@ -359,10 +402,24 @@ test("the end of the application waits for a running check", async () => {
 test("a loaded monitor takes its ID, account and state from the store", () =>
     run((runner) =>
         Effect.gen(function* () {
-            const [active] = yield* runner.loadActive;
-            for (const monitor of [active, yield* runner.load(1)]) {
-                expect(monitor).toMatchObject({ id: 1, user_id: 1, active: 1, isAsleep: false });
-                expect(monitor.isStop).toBeUndefined();
-            }
+            const monitor = yield* runner.load(1);
+            expect(monitor).toMatchObject({ id: 1, user_id: 1, active: 1, isAsleep: false });
+            expect(monitor.isStop).toBeUndefined();
+        })
+    ));
+
+test("a monitor that was loaded again replaces its own loop, and stops with either object", () =>
+    run((runner) =>
+        Effect.gen(function* () {
+            const [first, second] = [new LoadedMonitor(model()), new LoadedMonitor(model())];
+            yield* runner.start(first, options);
+            yield* runner.start(second, options);
+            expect([first.isStop, second.isStop, checks.length]).toEqual([true, false, 2]);
+            yield* advance(interval * 1000);
+            expect(checks).toHaveLength(3);
+            yield* runner.stop(first);
+            expect(second.isStop).toBe(true);
+            yield* advance(interval * 1000);
+            expect(checks).toHaveLength(3);
         })
     ));
