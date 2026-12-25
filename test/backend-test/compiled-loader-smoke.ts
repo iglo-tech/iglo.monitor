@@ -17,6 +17,7 @@ const server = {
     config: defaultAppConfig,
     dataPaths: unusedDataPaths,
     getUserAgent: () => "iglo.monitor compiled loader smoke",
+    runtime: makeRepositories(store),
 };
 const monitorRegistry = new MonitorRuntimeRegistry(server);
 const notificationRegistry = new NotificationProviderRegistry(settings);

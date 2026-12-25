@@ -46,3 +46,7 @@ src/server/auth.ts
 src/server/rate-limiter.ts
 src/server/totp.ts
 src/server/socket-handlers/two-factor-socket-handler.ts
+src/server/monitor-types/check.ts
+src/server/monitor-types/from-legacy.ts
+src/server/monitor-types/manual.ts
+src/server/monitor-types/group.ts
