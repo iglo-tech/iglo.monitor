@@ -52,14 +52,7 @@
 <script>
 import { useRoute } from "vue-router";
 import { useMobile } from "@/composables/useMobile";
-
-/**
- * @param {Record<string, unknown>} settings
- * @returns {Record<string, string>} Each value as JSON, to compare lists too
- */
-function settingsAsJSON(settings) {
-    return Object.fromEntries(Object.entries(settings).map(([key, value]) => [key, JSON.stringify(value)]));
-}
+import { SettingsDraft } from "@/util/settings-draft";
 
 export default {
     setup() {
@@ -68,26 +61,9 @@ export default {
     data() {
         return {
             show: true,
-            /** @type {Record<string, unknown>} */
+            /** @type {import("@/util/settings-draft").Settings} */
             settings: {},
-            /**
-             * The settings as they were last loaded or saved, each as JSON, to find out what was changed since.
-             * @type {Record<string, string>}
-             */
-            storedSettings: {},
-            /**
-             * The settings as the last save or load left them, each as JSON, to keep what was edited since.
-             * @type {Record<string, string>}
-             */
-            untouchedSettings: {},
-            /**
-             * The number of the last save that sent a setting, until the server has answered that save. What the server
-             * has stored is not known until then.
-             * @type {Record<string, number>}
-             */
-            unconfirmed: {},
-            saves: 0,
-            loads: 0,
+            draft: new SettingsDraft(["disableAuth"]),
             settingsLoaded: false,
         };
     },
@@ -176,13 +152,13 @@ export default {
         },
 
         /**
-         * Load the settings from the server. What was edited since the last save, or is still being saved, stays.
+         * Load the settings from the server. What the user has edited and not saved yet stays.
          * @returns {void}
          */
         loadSettings() {
-            const load = ++this.loads;
+            const load = this.draft.beginLoad();
             this.$root.getSocket().emit("getSettings", (res) => {
-                if (load !== this.loads) {
+                if (!res.ok) {
                     return;
                 }
                 const settings = res.data;
@@ -212,15 +188,7 @@ export default {
                     settings.trustProxy = false;
                 }
 
-                const kept = Object.entries(this.settings).filter(
-                    ([key, value]) => key in this.unconfirmed || JSON.stringify(value) !== this.untouchedSettings[key]
-                );
-                this.storedSettings = settingsAsJSON(settings);
-                this.untouchedSettings = {
-                    ...settingsAsJSON(settings),
-                    ...Object.fromEntries(kept.map(([key]) => [key, this.untouchedSettings[key]])),
-                };
-                this.settings = { ...settings, ...Object.fromEntries(kept) };
+                this.settings = this.draft.endLoad(load, settings, this.settings);
                 this.settingsLoaded = true;
             });
         },
@@ -234,7 +202,7 @@ export default {
 
         /**
          * The settings that this page may save. While the environment sets the server timezone, its field is locked.
-         * @returns {Record<string, unknown>} A copy without the locked setting
+         * @returns {import("@/util/settings-draft").Settings} A copy without the locked setting
          */
         savableSettings() {
             const { serverTimezone, ...others } = this.settings;
@@ -250,26 +218,9 @@ export default {
         saveSettings(callback, currentPassword) {
             let valid = this.validateSettings();
             if (valid.success) {
-                this.untouchedSettings = settingsAsJSON(this.settings);
-                const changed = Object.fromEntries(
-                    Object.entries(this.savableSettings()).filter(
-                        ([key]) => key in this.unconfirmed || this.untouchedSettings[key] !== this.storedSettings[key]
-                    )
-                );
-                const sent = settingsAsJSON(changed);
-                const save = ++this.saves;
-                for (const key of Object.keys(sent)) {
-                    this.unconfirmed[key] = save;
-                }
-                this.$root.getSocket().emit("setSettings", changed, currentPassword, (res) => {
-                    if (res.ok) {
-                        Object.assign(this.storedSettings, sent);
-                    }
-                    for (const key of Object.keys(sent)) {
-                        if (this.unconfirmed[key] === save) {
-                            delete this.unconfirmed[key];
-                        }
-                    }
+                const save = this.draft.beginSave(this.savableSettings());
+                this.$root.getSocket().emit("setSettings", save.changed, currentPassword, (res) => {
+                    this.draft.endSave(save, res.ok);
                     this.$root.toastRes(res);
                     this.loadSettings();
 
@@ -284,7 +235,7 @@ export default {
 
         /**
          * Ensure settings are valid
-         * @returns {object} Contains success state and error msg
+         * @returns {{ success: boolean, msg: string }} The message is empty if they are valid
          */
         validateSettings() {
             if (this.settings.keepDataPeriodDays < 0) {
