@@ -96,6 +96,41 @@ test("Brevo escapes the text in the email", async () => {
     });
 });
 
+test("360messenger sends the characters of the message as they are", async () => {
+    const config = {
+        ...httpProviders.get("Whatsapp360messenger")?.config,
+        name: "$$ $& $` $'",
+        Whatsapp360messengerUseTemplate: true,
+        Whatsapp360messengerTemplate: "a {{ msg }} b",
+    };
+    server.outbound.respond = () => Response.json({});
+    const before = server.outbound.requests.length;
+    expect(await sendTest("Whatsapp360messenger", config)).toMatchObject({ ok: true });
+    expect(JSON.parse(server.outbound.requests[before].body)).toMatchObject({ text: "a $$ $& $` $' Testing b" });
+});
+
+/** The recipient or the group of a request to 360messenger. */
+function receiverOf(body: string) {
+    const { phonenumber, groupId } = record(JSON.parse(body));
+    return phonenumber ?? groupId;
+}
+
+test("360messenger sends to every recipient and group if one of them fails", async () => {
+    const config = {
+        ...httpProviders.get("Whatsapp360messenger")?.config,
+        Whatsapp360messengerRecipient: "1,2",
+        Whatsapp360messengerGroupIds: ["a", "b"],
+    };
+    for (const failing of ["1", "a"]) {
+        server.outbound.respond = ({ body }) => Response.json({}, { status: receiverOf(body) === failing ? 500 : 200 });
+        const before = server.outbound.requests.length;
+        expect(await sendTest("Whatsapp360messenger", config)).toMatchObject({ ok: false });
+        const receivers = server.outbound.requests.slice(before).map(({ body }) => receiverOf(body));
+        expect(receivers).toHaveLength(4);
+        expect(new Set(receivers)).toEqual(new Set(["1", "2", "a", "b"]));
+    }
+});
+
 /** The reply to a test message if the service answers this text. */
 function answerWith(name: string, text: string) {
     server.outbound.respond = () => new Response(text);

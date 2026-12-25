@@ -474,7 +474,7 @@ test("Nostr publishes an encrypted direct message for each recipient", async () 
           "ok": false,
         },
         "refused": {
-          "msg": "Failed to connect to any relays.",
+          "msg": "A relay did not take the message",
           "ok": false,
         },
       }
