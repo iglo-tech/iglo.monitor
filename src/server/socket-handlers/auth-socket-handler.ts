@@ -36,6 +36,7 @@ import type { SessionRuntime } from "@/server/socket-session";
 
 type AuthSocket = TwoFactorSocket & {
     readonly id: string;
+    readonly connected: boolean;
     readonly rooms: ReadonlySet<number | string | null>;
     userID: number | null;
     sessionID: string | null;
@@ -163,7 +164,7 @@ export function authSocketHandler(
             .tryLogin(limitedName, address)
             .pipe(Effect.tapError(() => Effect.logInfo(`Too many failed requests for user ${name}. IP=${address}`)));
 
-        const user = yield* login(username, password);
+        const user = yield* login(username, password, socket);
         if (user === undefined) {
             yield* Effect.logWarning(`Incorrect username or password for user ${name}. IP=${address}`);
             return incorrectCredentials;
@@ -199,7 +200,10 @@ export function authSocketHandler(
                     address
                 );
             }).pipe(
-                Effect.catchTag("TooManyAttempts", ({ message }) => Effect.succeed({ ok: false, msg: message })),
+                Effect.catchTags({
+                    TooManyAttempts: ({ message }) => Effect.succeed({ ok: false, msg: message }),
+                    ClientLeft: () => Effect.as(Effect.logInfo("A client left before its login"), incorrectCredentials),
+                }),
                 Effect.annotateLogs(logModule("auth"))
             )
         );

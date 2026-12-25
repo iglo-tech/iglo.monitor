@@ -4,6 +4,9 @@ import { checkLogin } from "@/server/socket-auth";
 import { checkPassword } from "@/server/auth";
 import { log } from "@/server/logger";
 import type { RepositoryRuntime } from "@/server/app-runtime";
+import type { AccountRepository } from "@/server/repositories/accounts";
+import type { AuthLimits } from "@/server/services/auth-limits";
+import type { SessionRuntime } from "@/server/socket-session";
 
 const prefix = "cloudflared_";
 
@@ -31,7 +34,7 @@ export function createCloudflaredRuntime(io, settings, loadCloudflared = () => i
         return loading;
     };
 
-    const socketHandler = (socket, runtime: RepositoryRuntime) => {
+    const socketHandler = (socket, runtime: RepositoryRuntime & SessionRuntime<AccountRepository | AuthLimits>) => {
         socket.on(prefix + "join", async () => {
             try {
                 checkLogin(socket);

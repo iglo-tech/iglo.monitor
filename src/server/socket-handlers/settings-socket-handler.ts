@@ -5,10 +5,13 @@ import { Notification, toNotificationInput } from "@/server/notification";
 import { NotificationRepository } from "@/server/repositories/notifications";
 import { passwordStrength } from "@/server/password-strength";
 import { changePassword, checkPassword } from "@/server/auth";
+import type { AccountRepository } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
+import type { AuthLimits } from "@/server/services/auth-limits";
 import { errorMessage } from "@/server/services/error-message";
 import type { StoredValue } from "@/server/services/settings-store";
 import { checkLogin, checkSameLogin } from "@/server/socket-auth";
+import type { SessionRuntime } from "@/server/socket-session";
 import { getWebpushVapidPublicKey } from "@/server/webpush-vapid";
 import TranslatableError from "@/server/translatable-error";
 
@@ -33,7 +36,7 @@ type SettingsAck = (result: Record<string, unknown>) => void;
 
 export function settingsSocketHandler(
     socket: SettingsSocket,
-    runtime: RepositoryRuntime,
+    runtime: RepositoryRuntime & SessionRuntime<AccountRepository | AuthLimits>,
     server: IgloMonitorServer,
     io: BunRealtimeAdapter,
     settings: Settings,

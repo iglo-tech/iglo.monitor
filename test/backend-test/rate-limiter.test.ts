@@ -92,12 +92,29 @@ function createLimiter(limits: { tokensPerInterval: number; sourceTokensPerInter
     const limiter = new CredentialRateLimiter({ ...limits, maxBuckets, sharedBuckets: 7 });
     for (const index of range(maxBuckets)) {
         for (const _ of range(limits.tokensPerInterval)) {
-            limiter.take(`blocked-${index}`, "origin-of-others", start);
+            limiter.take(`blocked-${index}`, "", start);
         }
     }
     expect(limiter.size).toBe(maxBuckets);
     return limiter;
 }
+
+test("a limiter for credentials always limits an address, and refused attempts do not extend that", () => {
+    const limiter = new CredentialRateLimiter({ tokensPerInterval: 3, sourceTokensPerInterval: 2, intervalMs: 1000 });
+    const attempt = (identity: string, source: string, now = start) => limiter.take(identity, source, now) >= 0;
+    expect([attempt("one", "origin-a"), attempt("two", "origin-a"), attempt("three", "origin-a")]).toEqual([
+        true,
+        true,
+        false,
+    ]);
+    for (const _ of range(1000)) {
+        expect(attempt("admin", "origin-a")).toBe(false);
+    }
+    // The refused attempts took nothing from the name, and another address is free.
+    expect(range(4).map((index) => attempt("admin", `other-${index}`))).toEqual([true, true, true, false]);
+    expect(attempt("one", "origin-a", start + 499)).toBe(false);
+    expect(attempt("one", "origin-a", start + 500)).toBe(true);
+});
 
 describe("a limiter for credentials whose own buckets are all in use", () => {
     test("limits a late identity, and a success of another one does not help it", () => {
@@ -137,7 +154,8 @@ const countAllowed = (attempt: (limits: AuthLimits["Service"]) => Effect.Effect<
         Effect.map((results) => results.filter(Boolean).length)
     );
 
-const tryLogin = (limits: AuthLimits["Service"]) => limits.tryLogin("admin", "origin");
+const tryLogin = (limits: AuthLimits["Service"]) => limits.tryLogin("admin", "");
+const tryAddress = (limits: AuthLimits["Service"]) => limits.tryLogin(crypto.randomUUID(), "origin");
 const tryAccount = (limits: AuthLimits["Service"]) => limits.tryAccount(1);
 
 test("a name may be tried 20 times a minute and an account 30 times, and a success ends the penalty", async () => {
@@ -156,4 +174,13 @@ test("a name may be tried 20 times a minute and an account 30 times, and a succe
         [20, 30],
         [20, 30],
     ]);
+});
+
+test("an address may try to log in 60 times a minute, with any names", async () => {
+    const allowed = await Effect.gen(function* () {
+        const atOnce = yield* countAllowed(tryAddress, 80);
+        yield* TestClock.adjust("10 seconds");
+        return [atOnce, yield* countAllowed(tryAddress, 80)];
+    }).pipe(Effect.provide(Layer.merge(AuthLimits.layer, TestClock.layer())), Effect.runPromise);
+    expect(allowed).toEqual([60, 10]);
 });

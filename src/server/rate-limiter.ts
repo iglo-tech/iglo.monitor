@@ -36,6 +36,12 @@ export class TokenBucket {
         return this.#tokens;
     }
 
+    /** Takes one token, but only if there is one, so that refused requests do not extend the penalty. */
+    takeIfAny(now: number) {
+        this.#refill(now);
+        return this.#tokens < 1 ? this.#tokens - 1 : this.take(1, now);
+    }
+
     isFull(now: number) {
         this.#refill(now);
         return this.#tokens >= this.#capacity;
@@ -138,11 +144,19 @@ class SharedRateLimiter {
         return (hash >>> 0) % this.#buckets.length;
     }
 
-    take(key: string, now: number) {
+    #bucketOf(key: string, now: number) {
         const index = this.#indexOf(key);
         const bucket = this.#buckets[index] ?? new TokenBucket(this.#limit, now);
         this.#buckets[index] = bucket;
-        return bucket.take(1, now);
+        return bucket;
+    }
+
+    take(key: string, now: number) {
+        return this.#bucketOf(key, now).take(1, now);
+    }
+
+    takeIfAny(key: string, now: number) {
+        return this.#bucketOf(key, now).takeIfAny(now);
     }
 }
 
@@ -152,8 +166,8 @@ interface CredentialLimit extends KeyedLimit {
 }
 
 /**
- * Limits the attempts for each identity. While its buckets are all in use, an identity without one is also limited by
- * the address of its client, and by a bucket that it may share with other identities.
+ * Limits the attempts for each address of a client, and for each identity. While the buckets of the identities are all
+ * in use, an identity without one is also limited by a bucket that it may share with others.
  */
 export class CredentialRateLimiter {
     readonly #identities: KeyedRateLimiter;
@@ -172,9 +186,12 @@ export class CredentialRateLimiter {
 
     /** Returns how many tokens are left. Fewer than none refuses the request. */
     take(identity: string, source: string, now: number) {
+        const sourceLeft = source === "" ? 0 : this.#sources.takeIfAny(source, now);
+        if (sourceLeft < 0) {
+            return sourceLeft;
+        }
         if (!this.#identities.canPersist(identity, now)) {
-            const left = source === "" ? 0 : this.#sources.take(source, now);
-            const sharedLeft = left < 0 ? left : this.#shared.take(identity, now);
+            const sharedLeft = this.#shared.take(identity, now);
             if (sharedLeft < 0) {
                 return sharedLeft;
             }

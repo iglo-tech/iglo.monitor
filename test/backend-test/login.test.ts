@@ -60,3 +60,31 @@ test("a correct password logs in after one check", async () => {
     expect(await login(admin.username, admin.password)).toMatchObject({ ok: true });
     expect(verify).toHaveBeenCalledTimes(1);
 });
+
+test("at most two passwords are checked at once, and a client that leaves meanwhile gets no check", async () => {
+    const checks: Array<{ password: string; end: (isMatch: boolean) => void }> = [];
+    verify.mockImplementation((password) => {
+        const { promise, resolve } = Promise.withResolvers<boolean>();
+        checks.push({ password, end: resolve });
+        return promise;
+    });
+    const checked = () => checks.map(({ password }) => password);
+    const leaving = await handlers.connect();
+    const first = login("nobody", "1");
+    const second = login(admin.username, "2");
+    const third = leaving.request("login", { username: "nobody", password: "3" });
+    const fourth = login("somebody", "4");
+    await Bun.sleep(50);
+    expect(checked()).toEqual(["1", "2"]);
+
+    leaving.close();
+    checks[0]?.end(false);
+    expect(await first).toEqual(refused);
+    await Bun.sleep(50);
+    expect(checked()).toEqual(["1", "2", "4"]);
+
+    checks[1]?.end(false);
+    checks[2]?.end(false);
+    expect(await Promise.all([second, third, fourth])).toEqual([refused, refused, refused]);
+    expect(checks).toHaveLength(3);
+});
