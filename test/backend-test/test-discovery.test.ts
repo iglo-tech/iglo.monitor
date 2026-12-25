@@ -103,3 +103,36 @@ test("rejects a symbolic link to a test and a test outside the test directories"
     expect(stderr).toContain("test/backend-test/link.test.ts: replace the symbolic link");
     expect(stderr).toContain("src/lost.test.ts: move it.");
 }, 30_000);
+
+/** The head of a test file with a server that prints 250 lines with its name. */
+const start = (name: string) => `
+    import { afterAll, beforeAll, expect, test } from "bun:test";
+    import { launchServer } from "../integration-test/server-process";
+    const runServer = () =>
+        launchServer({ dataDirectory: "", command: [process.execPath, "server.ts"], env: { NAME: "${name}" } }).exit();
+`;
+
+test("shows how the output of a server ended, only for a test file that failed", () => {
+    const serverProcess = "test/integration-test/server-process.ts";
+    write(serverProcess, fs.readFileSync(path.resolve(scripts, "../..", serverProcess), "utf8"));
+    write("server.ts", "for (let line = 1; line <= 250; line++) console.log(`${process.env.NAME} ${line}.`);\n");
+    write("test/backend-test/passing.test.ts", `${start("passing")} test("a", async () => void (await runServer()));`);
+    write(
+        "test/backend-test/failing.test.ts",
+        `${start("failing")} beforeAll(runServer); test("a", () => expect(1).toBe(2));`
+    );
+    write(
+        "test/backend-test/setup.test.ts",
+        `${start("setup")} beforeAll(async () => { await runServer(); throw new Error(); }); test("a", () => {});`
+    );
+
+    const { exitCode, stderr } = runBackend();
+
+    expect(exitCode).toBe(1);
+    for (const name of ["failing", "setup"]) {
+        expect(stderr).toContain(`Server of test/backend-test/${name}.test.ts, 200 of 250 lines:\n${name} 51.\n`);
+        expect(stderr).toContain(`\n${name} 250.\n`);
+        expect(stderr).not.toContain(`${name} 50.`);
+    }
+    expect(stderr).not.toContain("passing 250.");
+}, 30_000);
