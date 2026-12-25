@@ -11,7 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
-import { makeHeartbeatData } from "@/../test/heartbeats";
+import { makeHeartbeats } from "@/../test/heartbeats";
 import DomainExpiry from "@/server/domain-expiry";
 import { log } from "@/server/logger";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
@@ -43,10 +43,10 @@ async function createRuntime(name, type = "owned") {
         `${name}-monitor`,
         type,
     ]);
-    const heartbeatData = makeHeartbeatData(store);
+    const heartbeats = makeHeartbeats(store);
     const settings = makeSettings(store);
     resources.push({ directory, settings, store });
-    return { heartbeatData, settings, store };
+    return { heartbeats, settings, store };
 }
 
 function createServer(owner, store, settings, monitorInstances = [], sends = []) {
@@ -130,8 +130,8 @@ describe("runtime registry production call sites", () => {
         const firstMonitor = await firstRuntime.store.load("monitor", 1);
         const secondMonitor = await secondRuntime.store.load("monitor", 1);
         await Promise.all([
-            checksOf(firstMonitor, { io: first.io, server: first, heartbeatData: firstRuntime.heartbeatData })(),
-            checksOf(secondMonitor, { io: second.io, server: second, heartbeatData: secondRuntime.heartbeatData })(),
+            checksOf(firstMonitor, { io: first.io, server: first, heartbeats: firstRuntime.heartbeats })(),
+            checksOf(secondMonitor, { io: second.io, server: second, heartbeats: secondRuntime.heartbeats })(),
         ]);
         await Promise.all(domainLoads);
 
@@ -145,7 +145,7 @@ describe("runtime registry production call sites", () => {
     });
 
     test("a domain alert that cannot be sent is logged, and the check is stored", async () => {
-        const { heartbeatData, settings, store } = await createRuntime("alert");
+        const { heartbeats, settings, store } = await createRuntime("alert");
         const server = createServer("alert", store, settings);
         await store.exec("UPDATE monitor SET domain_expiry_notification = 1 WHERE id = 1");
         const failure = new Error("the setting cannot be stored");
@@ -161,7 +161,7 @@ describe("runtime registry production call sites", () => {
         process.on("unhandledRejection", onUnhandled);
         try {
             const monitor = await store.load("monitor", 1);
-            await checksOf(monitor, { io: server.io, server, heartbeatData })();
+            await checksOf(monitor, { io: server.io, server, heartbeats })();
             await Bun.sleep(0);
         } finally {
             process.off("unhandledRejection", onUnhandled);
@@ -176,7 +176,7 @@ describe("runtime registry production call sites", () => {
 
     test("API push and certificate notifications resolve providers from the passed runtime", async () => {
         const sends = [];
-        const { heartbeatData, settings, store } = await createRuntime("notifications", "push");
+        const { heartbeats, settings, store } = await createRuntime("notifications", "push");
         const runtimeServer = createServer("runtime", store, settings, [], sends);
         await store.exec(
             "UPDATE monitor SET push_token = 'owner-token', maxretries = 0, kafka_producer_brokers = '[]', rabbitmq_nodes = '[]', conditions = '[]' WHERE id = 1"
@@ -185,9 +185,7 @@ describe("runtime registry production call sites", () => {
             JSON.stringify({ type: "normal" }),
         ]);
         await store.exec("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (1, 1)");
-        const previous = store.createModel("heartbeat");
-        Object.assign(previous, {
-            monitor_id: 1,
+        await heartbeats.record(1, {
             status: UP,
             msg: "up",
             ping: 1,
@@ -196,12 +194,11 @@ describe("runtime registry production call sites", () => {
             retries: 0,
             time: store.isoDateTimeMillis(dayjs.utc().subtract(1, "minute")),
         });
-        await heartbeatData.write(previous);
 
         const response = await answerPush(new Request("http://localhost/api/push/owner-token?status=down&msg=down"), {
             server: runtimeServer,
             store,
-            heartbeatData,
+            heartbeats,
             alerts: makeAlerts(store, runtimeServer.notificationProviderRegistry),
         });
         expect(await response.json()).toEqual({ ok: true });

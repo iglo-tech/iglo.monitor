@@ -1,6 +1,5 @@
 import * as Effect from "effect/Effect";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { heartbeatRuntimeOf } from "@/../test/heartbeats";
 import { unusedDataPaths } from "@/../test/app-config";
 import { RealBrowserMonitorType } from "@/server/monitor-types/real-browser-monitor-type";
 import passwordHash from "@/server/password-hash";
@@ -38,7 +37,7 @@ describe("clearing the history", () => {
     let onRestart: () => Promise<void>;
 
     beforeEach(async () => {
-        const { store, realtime, heartbeatData } = handlers;
+        const { store, realtime, heartbeats } = handlers;
         running = new Set([adminMonitor, otherMonitor]);
         onStop = async () => {};
         onRestart = async () => {};
@@ -69,7 +68,7 @@ describe("clearing the history", () => {
             );
         }
 
-        clearSocketHandler(client.socket, heartbeatRuntimeOf(heartbeatData), realtime, {
+        clearSocketHandler(client.socket, heartbeats.runtime, realtime, {
             suspend: async (isSelected = () => true) => {
                 const ids = loaded.flatMap((monitor) => (isSelected(monitor) ? [monitor.id] : []));
                 for (const id of ids) {
