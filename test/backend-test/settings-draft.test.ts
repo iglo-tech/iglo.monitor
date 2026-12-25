@@ -172,7 +172,8 @@ class Simulation {
             ...waiting,
             () => {
                 this.#isLoggedIn = true;
-                return () => {};
+                // The page loads the settings after each login.
+                return () => this.#load();
             },
         ];
     }
