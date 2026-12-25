@@ -2,7 +2,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import type { ManagedRuntime } from "effect/ManagedRuntime";
 import { HeartbeatRepository } from "@/server/repositories/heartbeats";
-import type { StoredBeat } from "@/server/repositories/heartbeats";
+import type { SentMonitorID, SentNumber, StoredBeat } from "@/server/repositories/heartbeats";
 import { Heartbeats } from "@/server/services/heartbeats";
 import type { BeatsInTurn } from "@/server/services/heartbeats";
 import type { SQLiteStore } from "@/server/sqlite-store";
@@ -85,7 +85,7 @@ export class HeartbeatDataPlane {
         );
     }
 
-    recentForOwner(userID: number | null, monitorID: number, period: number) {
+    recentForOwner(userID: number | null, monitorID: SentMonitorID, period: SentNumber) {
         return this.#runtime.runPromise(
             Effect.flatMap(Clock.currentTimeMillis, (now) =>
                 HeartbeatRepository.use((beats) => beats.recentForOwner(userID, monitorID, period, now))
@@ -97,13 +97,18 @@ export class HeartbeatDataPlane {
         return this.#runtime.runPromise(Heartbeats.use((heartbeats) => heartbeats.stats(monitorID)));
     }
 
-    importantCount(userID: number | null, monitorID?: number | null) {
+    importantCount(userID: number | null, monitorID?: SentMonitorID) {
         return this.#runtime.runPromise(
             HeartbeatRepository.use((beats) => beats.importantCount(userID, monitorID ?? null))
         );
     }
 
-    async importantPage(userID: number | null, monitorID: number | null | undefined, offset: number, count: number) {
+    async importantPage(
+        userID: number | null,
+        monitorID: SentMonitorID | undefined,
+        offset: SentNumber,
+        count: SentNumber
+    ) {
         return this.#models(
             await this.#runtime.runPromise(
                 HeartbeatRepository.use((beats) => beats.importantPage(userID, monitorID ?? null, offset, count))
@@ -111,7 +116,7 @@ export class HeartbeatDataPlane {
         );
     }
 
-    clearEvents(userID: number | null, monitorID: number) {
+    clearEvents(userID: number | null, monitorID: SentMonitorID) {
         return this.#runtime.runPromise(HeartbeatRepository.use((beats) => beats.clearEvents(userID, monitorID)));
     }
 

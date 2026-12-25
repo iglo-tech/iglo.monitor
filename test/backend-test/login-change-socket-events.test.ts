@@ -68,7 +68,7 @@ describe("clearing the history", () => {
             );
         }
 
-        clearSocketHandler(client.socket, heartbeatData, realtime, {
+        clearSocketHandler(client.socket, handlers.repositories, heartbeatData, realtime, {
             loaded: async () => loaded,
             stopNow: async ({ id }) => {
                 running.delete(id);

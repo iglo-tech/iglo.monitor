@@ -1,26 +1,24 @@
-// @ts-nocheck
+import * as Effect from "effect/Effect";
 
-async function clearWithStoppedMonitors(monitors, stop, clear, restart) {
-    const running = monitors.filter((monitor) => Number(monitor.active) === 1);
-    let operationError;
-
-    try {
-        for (const monitor of running) {
-            await stop(monitor);
-        }
-        await clear();
-    } catch (error) {
-        operationError = error;
-    }
-
-    const restartResults = await Promise.allSettled(running.map((monitor) => restart(monitor)));
-    if (operationError) {
-        throw operationError;
-    }
-    const failedRestart = restartResults.find((result) => result.status === "rejected");
-    if (failedRestart) {
-        throw failedRestart.reason;
-    }
+interface Steps<Monitor, E, R> {
+    readonly stop: (monitor: Monitor) => Effect.Effect<unknown, E, R>;
+    readonly clear: Effect.Effect<unknown, E, R>;
+    readonly restart: (monitor: Monitor) => Effect.Effect<unknown, E, R>;
 }
 
-export { clearWithStoppedMonitors };
+/**
+ * Clears while the active monitors are stopped, and starts all of them again, also after a step has failed. The failure
+ * of the clearing counts before that of a restart.
+ */
+export const clearWithStoppedMonitors = Effect.fnUntraced(function* <Monitor extends { active: unknown }, E, R>(
+    monitors: ReadonlyArray<Monitor>,
+    { stop, clear, restart }: Steps<Monitor, E, R>
+) {
+    const running = monitors.filter(({ active }) => Number(active) === 1);
+    const cleared = yield* Effect.exit(Effect.andThen(Effect.forEach(running, stop, { discard: true }), clear));
+    const restarts = yield* Effect.forEach(running, (monitor) => Effect.exit(restart(monitor)), {
+        concurrency: "unbounded",
+    });
+    yield* cleared;
+    yield* Effect.forEach(restarts, (restarted) => restarted, { discard: true });
+});

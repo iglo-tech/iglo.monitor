@@ -18,6 +18,7 @@ const engineError: unknown = expect.stringMatching(/is not an object|Cannot dest
 const notLoaded = { ok: false, msg: "maintenanceNotFound", msgi18n: true };
 const noMonitor = refused("You do not own this monitor.");
 const noMonitorID = refused("Invalid monitor ID.");
+const invalidArguments = refused("Invalid arguments.");
 const noForm = refused("The form must be an object");
 const noMaintenance = refused("Maintenance not found");
 const noKey = refused("You do not own this API key.");
@@ -43,9 +44,9 @@ const answersToNull = {
         'Unsupported proxy protocol "undefined". Supported protocols are http, https, socks, socks5, socks5h, socks4.'
     ),
     addRemoteBrowser: noForm,
-    addTag: refused(engineError),
+    addTag: invalidArguments,
     changePassword: { ...refused(engineError), msgi18n: false },
-    checkDomain: { ...refused(engineError), msgi18n: false, meta: {} },
+    checkDomain: { ...invalidArguments, msgi18n: false, meta: {} },
     clearEvents: noMonitor,
     clearHeartbeats: noMonitorID,
     deleteAPIKey: noKey,
@@ -62,7 +63,7 @@ const answersToNull = {
     editMaintenance: noMaintenance,
     editMonitor: noMonitorID,
     editMonitorTag: noMonitor,
-    editTag: refused(engineError),
+    editTag: invalidArguments,
     enableAPIKey: noKey,
     getMaintenance: notLoaded,
     getMonitor: { ok: false, msg: "monitorNotFound", msgi18n: true },
@@ -72,7 +73,7 @@ const answersToNull = {
     getMonitorScreenshot: { ok: false },
     getPushExample: refused("Unknown push example."),
     monitorImportantHeartbeatListCount: { ok: true, count: 0 },
-    monitorImportantHeartbeatListPaged: refused(engineError),
+    monitorImportantHeartbeatListPaged: invalidArguments,
     pauseMaintenance: noMaintenance,
     pauseMonitor: noMonitorID,
     prepare2FA: wrongType,

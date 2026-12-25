@@ -4,10 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
 import { makeRealtime } from "@/../test/realtime";
 import { ListenerError } from "@/server/bun-websocket-server";
 import type { Connection } from "@/server/bun-websocket-server";
+import { layerLoggingWith } from "@/server/services/logging";
+import { NoArguments, onRequest, RequestRefused } from "@/server/socket-session";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
@@ -229,6 +232,21 @@ describe("a message", () => {
             expect.stringMatching(/^socket error The event throw failed: Error, its text is hidden\.\n {4}at src\//),
             expect.stringMatching(/^socket error The event reject failed: Error, its text is hidden\./),
         ]);
+    });
+
+    test("gets one reply, also if telling the clients fails after it", async () => {
+        const realtime = await start();
+        const quiet = ManagedRuntime.make(layerLoggingWith(() => {}));
+        disposals.push(() => quiet.dispose());
+        const failures = [Effect.fail(new RequestRefused({ message: "closed" })), Effect.die(new Error("closed"))];
+        const { sent, socket, receive } = await connect(realtime);
+        socket.userID = 1;
+        for (const [index, failure] of failures.entries()) {
+            const definition = { event: `ask${index}`, args: NoArguments, afterReply: () => failure };
+            onRequest(quiet, socket, definition, () => Effect.succeed({ msg: "done" }));
+            await receive({ type: "event", event: `ask${index}`, args: [], id: `${index}` });
+        }
+        expect(sent).toEqual(["0", "1"].map((id) => ({ type: "reply", id, args: [{ ok: true, msg: "done" }] })));
     });
 });
 

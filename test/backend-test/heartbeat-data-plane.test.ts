@@ -11,7 +11,7 @@ import path from "node:path";
 import { makeMaintenanceGate } from "../maintenance-gate";
 import { sendHeartbeatList } from "@/server/client";
 import { heartbeatLayer, makeHeartbeatData } from "@/../test/heartbeats";
-import { clearWithStoppedMonitors } from "@/server/monitor-clear";
+import { clearStopped } from "@/../test/backend-test/clear-stopped";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
@@ -31,6 +31,7 @@ import { handleApiRequest } from "@/server/routers/api-router";
 import { chartSocketHandler } from "@/server/socket-handlers/chart-socket-handler";
 import { clearSocketHandler } from "@/server/socket-handlers/clear-socket-handler";
 import { monitorSocketHandler } from "@/server/socket-handlers/monitor-socket-handler";
+import { tagSocketHandler } from "@/server/socket-handlers/tag-socket-handler";
 import { DockerHostRepository } from "@/server/repositories/docker-hosts";
 import httpClient from "@/server/http-client";
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
@@ -635,7 +636,7 @@ describe("heartbeat data plane", () => {
                 },
             }),
         };
-        clearSocketHandler(socket, data, io, {
+        clearSocketHandler(socket, makeRepositories(store), data, io, {
             loaded: async () => [monitor],
             stopNow: (loaded) => loaded.stop(),
             start: async (userID, monitorID) => {
@@ -689,6 +690,7 @@ describe("heartbeat data plane", () => {
             directory,
             fakeMonitorLifecycle(store, async () => {})
         );
+        tagSocketHandler(socket, makeRepositories(store), server);
 
         await data.write(heartbeat(store, { msg: "important-event", time: store.isoDateTimeMillis(dayjs.utc()) }));
         let response;
@@ -1345,7 +1347,7 @@ describe("heartbeat data plane", () => {
         const inactive = { id: 3, active: 0, stop: async () => Promise.reject(new Error("unexpected stop")) };
 
         await expect(
-            clearWithStoppedMonitors(
+            clearStopped(
                 [first, second, inactive],
                 (monitor) => monitor.stop(),
                 async () => {},
@@ -1357,7 +1359,7 @@ describe("heartbeat data plane", () => {
         restarted.length = 0;
         second.stop = async () => {};
         await expect(
-            clearWithStoppedMonitors(
+            clearStopped(
                 [first, second, inactive],
                 (monitor) => monitor.stop(),
                 async () => Promise.reject(new Error("clear failed")),
@@ -1393,7 +1395,7 @@ describe("heartbeat data plane", () => {
         const firstWrite = coordinator.run(() => data.write(heartbeat(store, { msg: "before-clear" })));
         await started.promise;
         const clear = coordinator.maintain(() =>
-            clearWithStoppedMonitors(
+            clearStopped(
                 [running],
                 (monitor) => monitor.stop(),
                 async () => {

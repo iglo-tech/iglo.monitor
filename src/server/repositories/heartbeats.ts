@@ -4,6 +4,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { DOWN } from "@/constants";
+import type { SentID } from "@/server/monitor-id";
 import { findsRow, IdRow } from "@/server/repositories/stored-table";
 import { logModule } from "@/server/services/logging";
 import { Sqlite } from "@/server/services/sqlite";
@@ -16,6 +17,10 @@ export class HeartbeatsNotOwned extends Schema.TaggedError<HeartbeatsNotOwned>()
 }) {}
 
 type UserID = number | null;
+/** SQLite compares it with the column, for which "5" is the same as 5. */
+export type SentMonitorID = typeof SentID.Type;
+/** A number that a client may have sent as text. */
+export type SentNumber = number | string;
 
 /** The result of one check. A column without a value gets the default of the table. */
 export interface NewBeat {
@@ -108,7 +113,7 @@ const readStats = Effect.fnUntraced(function* (rows: ReadonlyArray<typeof StatRo
     return stats;
 });
 
-const ofMonitor = (monitorID: number | null) =>
+const ofMonitor = (monitorID: SentMonitorID) =>
     monitorID === null ? { condition: "", params: [] } : { condition: " AND monitor_id = ?", params: [monitorID] };
 
 /** The beats of the monitors, and their statistics per minute, hour and day. */
@@ -126,31 +131,34 @@ export class HeartbeatRepository extends Context.Service<
         /** The beats of the last hours before `now`, in milliseconds, the oldest first. */
         recentForOwner(
             userID: UserID,
-            monitorID: number,
-            hours: number,
+            monitorID: SentMonitorID,
+            hours: SentNumber,
             now: number
         ): Effect.Effect<ReadonlyArray<StoredBeat>, SqliteError>;
         /** The number of changes of one monitor, or with `null` of all monitors of the account. */
-        importantCount(userID: UserID, monitorID: number | null): Effect.Effect<number, SqliteError>;
+        importantCount(userID: UserID, monitorID: SentMonitorID): Effect.Effect<number, SqliteError>;
         /** Those changes, the latest first. */
         importantPage(
             userID: UserID,
-            monitorID: number | null,
-            offset: number,
-            count: number
+            monitorID: SentMonitorID,
+            offset: SentNumber,
+            count: SentNumber
         ): Effect.Effect<ReadonlyArray<StoredBeat>, SqliteError>;
         /** The statistics that count at the time `now`, in milliseconds. */
         loadStats(
             monitorID: number,
             now: number
         ): Effect.Effect<Record<UptimeUnit, ReadonlyArray<UptimeRow>>, SqliteError>;
-        /** Stores a beat with its statistics, and deletes statistics that are too old. Returns the ID of the beat. */
+        /**
+         * Stores a beat with its statistics, and deletes statistics that are too old. Returns the ID of the beat. Call it
+         * inside a transaction. It opens none of its own, because it runs for every check.
+         */
         add(monitorID: number, beat: NewBeat, endTime: string, stats: UptimeChange): Effect.Effect<number, SqliteError>;
         /** Makes the changes of a monitor ordinary beats without a message. */
-        clearEvents(userID: UserID, monitorID: number): Effect.Effect<void, HeartbeatsNotOwned | SqliteError>;
+        clearEvents(userID: UserID, monitorID: SentMonitorID): Effect.Effect<void, HeartbeatsNotOwned | SqliteError>;
         clearMonitor(userID: UserID, monitorID: number): Effect.Effect<void, HeartbeatsNotOwned | SqliteError>;
         clearAll(userID: UserID): Effect.Effect<void, SqliteError>;
-        requireOwner(userID: UserID, monitorID: number): Effect.Effect<void, HeartbeatsNotOwned | SqliteError>;
+        requireOwner(userID: UserID, monitorID: SentMonitorID): Effect.Effect<void, HeartbeatsNotOwned | SqliteError>;
         /** The IDs of the monitors of an account, in their order. */
         monitorsOf(userID: UserID): Effect.Effect<ReadonlyArray<number>, SqliteError>;
     }
@@ -201,7 +209,7 @@ export class HeartbeatRepository extends Context.Service<
 
             const requireOwner = Effect.fn("HeartbeatRepository.requireOwner")(function* (
                 userID: UserID,
-                monitorID: number
+                monitorID: SentMonitorID
             ): Effect.fn.Return<void, HeartbeatsNotOwned | SqliteError> {
                 const sql = "SELECT 1 AS found FROM monitor WHERE id = ? AND user_id = ?";
                 if (!(yield* findsRow(sqlite, sql, [monitorID, userID]))) {
@@ -224,13 +232,14 @@ export class HeartbeatRepository extends Context.Service<
                     retries,
                     response,
                 }).filter(([, value]) => value !== undefined);
-                const [{ id }] = yield* sqlite.query(
+                // `query` would open a savepoint. A missing ID stops the transaction of the caller as well.
+                const [row] = yield* sqlite.getAll(
                     IdRow,
                     `INSERT INTO heartbeat (${values.map(([column]) => column).join(", ")})
                      VALUES (${values.map(() => "?").join(", ")}) RETURNING id`,
                     values.map(([, value]) => value)
                 );
-                return id;
+                return row ? row.id : yield* Effect.die(new Error("A stored heartbeat has no ID"));
             });
 
             return HeartbeatRepository.of({
@@ -257,18 +266,18 @@ export class HeartbeatRepository extends Context.Service<
                     )
                 ),
                 recentForOwner: Effect.fn("HeartbeatRepository.recentForOwner")(
-                    (userID: UserID, monitorID: number, hours: number, now: number) =>
+                    (userID: UserID, monitorID: SentMonitorID, hours: SentNumber, now: number) =>
                         sqlite.getAll(
                             BeatRow,
                             `SELECT ${COLUMNS} ${OF_OWNER}
                              WHERE monitor_id = ? AND user_id = ? AND time > DATETIME(?, 'unixepoch', ? || ' hours')
                              ORDER BY time ASC, heartbeat.id ASC`,
-                            [monitorID, userID, Math.floor(now / 1000), -hours]
+                            [monitorID, userID, Math.floor(now / 1000), -Number(hours)]
                         )
                 ),
                 importantCount: Effect.fn("HeartbeatRepository.importantCount")(function* (
                     userID: UserID,
-                    monitorID: number | null
+                    monitorID: SentMonitorID
                 ) {
                     const { condition, params } = ofMonitor(monitorID);
                     const [row] = yield* sqlite.getAll(
@@ -279,7 +288,7 @@ export class HeartbeatRepository extends Context.Service<
                     return row?.count ?? 0;
                 }),
                 importantPage: Effect.fn("HeartbeatRepository.importantPage")(
-                    (userID: UserID, monitorID: number | null, offset: number, count: number) => {
+                    (userID: UserID, monitorID: SentMonitorID, offset: SentNumber, count: SentNumber) => {
                         const { condition, params } = ofMonitor(monitorID);
                         return sqlite.getAll(
                             BeatRow,
@@ -296,23 +305,25 @@ export class HeartbeatRepository extends Context.Service<
                         day: yield* loadUnit("day", monitorID, now),
                     };
                 }),
-                add: (monitorID, beat, endTime, stats) =>
-                    sqlite.transaction(
-                        Effect.gen(function* () {
-                            const id = yield* insertBeat(monitorID, beat, endTime);
-                            for (const unit of ["day", "hour", "minute"] as const) {
-                                yield* storeStat(unit, monitorID, stats.buckets[unit]);
-                            }
-                            for (const unit of ["minute", "hour"] as const) {
-                                yield* sqlite.exec(
-                                    `DELETE FROM ${STAT_TABLES[unit]} WHERE monitor_id = ? AND timestamp < ?`,
-                                    [monitorID, stats.keepFrom[unit]]
-                                );
-                            }
-                            return id;
-                        })
-                    ),
-                clearEvents: Effect.fn("HeartbeatRepository.clearEvents")((userID: UserID, monitorID: number) =>
+                add: Effect.fnUntraced(function* (
+                    monitorID: number,
+                    beat: NewBeat,
+                    endTime: string,
+                    stats: UptimeChange
+                ) {
+                    const id = yield* insertBeat(monitorID, beat, endTime);
+                    for (const unit of ["day", "hour", "minute"] as const) {
+                        yield* storeStat(unit, monitorID, stats.buckets[unit]);
+                    }
+                    for (const unit of ["minute", "hour"] as const) {
+                        yield* sqlite.exec(`DELETE FROM ${STAT_TABLES[unit]} WHERE monitor_id = ? AND timestamp < ?`, [
+                            monitorID,
+                            stats.keepFrom[unit],
+                        ]);
+                    }
+                    return id;
+                }),
+                clearEvents: Effect.fn("HeartbeatRepository.clearEvents")((userID: UserID, monitorID: SentMonitorID) =>
                     sqlite.transaction(
                         Effect.andThen(
                             requireOwner(userID, monitorID),
