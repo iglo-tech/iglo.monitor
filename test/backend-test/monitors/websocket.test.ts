@@ -1,95 +1,87 @@
-// @ts-nocheck
-
-/**
- * Simulates non compliant WS Server, doesnt send Sec-WebSocket-Accept header
- * @returns {Promise<{server: net.Server, port: number}>} Promise that resolves to the created server and its port
- */
 import { describe, test, expect } from "bun:test";
 import { webSocketOptionsOf, webSocketType } from "@/../test/socket-checks";
 import { UP, PENDING } from "@/constants";
 import net from "node:net";
 import http from "node:http";
 
+async function listen<Server extends net.Server>(server: Server) {
+    await new Promise<void>((resolve) => {
+        server.listen(0, () => resolve());
+    });
+    const address = server.address();
+    if (address === null || typeof address === "string") {
+        throw new TypeError("The server has no port");
+    }
+    return { server, port: address.port };
+}
+
+/** Does not send the Sec-WebSocket-Accept header. */
 function nonCompliantWS() {
     const srv = net.createServer((socket) => {
-        socket.once("data", (buf) => {
+        socket.once("data", () => {
             socket.write(
                 "HTTP/1.1 101 Switching Protocols\r\n" + "Upgrade: websocket\r\n" + "Connection: Upgrade\r\n\r\n"
             );
             socket.destroy();
         });
     });
-    return new Promise((resolve) => {
-        srv.listen(0, () => {
-            resolve({ server: srv, port: srv.address().port });
-        });
-    });
+    return listen(srv);
 }
 
-/**
- * Creates a regular HTTP server (non-WebSocket) for testing WebSocket rejection
- * @returns {Promise<{server: http.Server, port: number}>} Promise that resolves to the created server and its port
- */
+/** Knows nothing of WebSockets. */
 function httpServer() {
     const srv = http.createServer((req, res) => {
         res.writeHead(200, { "Content-Type": "text/plain" });
         res.end("This is not a WebSocket server");
     });
-    return new Promise((resolve) => {
-        srv.listen(0, () => {
-            resolve({ server: srv, port: srv.address().port });
-        });
-    });
+    return listen(srv);
 }
 
-/**
- * Creates a WebSocket server for testing
- * @param {object} options Options to pass to Bun.serve websocket handlers
- * @returns {Promise<{server: ReturnType<typeof Bun.serve>, port: number}>} Promise that resolves to the created server and its port
- */
-function createWebSocketServer(options = {}) {
-    return new Promise((resolve) => {
-        const server = Bun.serve({
-            port: 0,
-            hostname: "127.0.0.1",
-            fetch(req, bunServer) {
-                const url = new URL(req.url);
-                if (options.handleProtocols) {
-                    const requestedProtocols = req.headers.get("sec-websocket-protocol");
-                    const protocols = requestedProtocols
-                        ? requestedProtocols.split(",").map((item) => item.trim())
-                        : [];
-                    const selectedProtocol = options.handleProtocols(new Set(protocols));
-                    if (!selectedProtocol) {
-                        return new Response("Server sent no subprotocol", { status: 400 });
-                    }
-                    if (
-                        bunServer.upgrade(req, {
-                            data: {},
-                            headers: {
-                                "Sec-WebSocket-Protocol": selectedProtocol,
-                            },
-                        })
-                    ) {
-                        return undefined;
-                    }
-                    return new Response("Upgrade failed", { status: 400 });
-                }
+interface Options {
+    /** Picks one of the protocols that the client asks for, or none. */
+    handleProtocols?: (protocols: Set<string>) => string | null;
+}
 
-                if (bunServer.upgrade(req, { data: {} })) {
+async function createWebSocketServer(options: Options = {}) {
+    const server = Bun.serve<object>({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch(req, bunServer) {
+            const url = new URL(req.url);
+            if (options.handleProtocols) {
+                const requestedProtocols = req.headers.get("sec-websocket-protocol");
+                const protocols = requestedProtocols ? requestedProtocols.split(",").map((item) => item.trim()) : [];
+                const selectedProtocol = options.handleProtocols(new Set(protocols));
+                if (!selectedProtocol) {
+                    return new Response("Server sent no subprotocol", { status: 400 });
+                }
+                if (
+                    bunServer.upgrade(req, {
+                        data: {},
+                        headers: {
+                            "Sec-WebSocket-Protocol": selectedProtocol,
+                        },
+                    })
+                ) {
                     return undefined;
                 }
-                return new Response("Expected websocket", { status: 400 });
-            },
-            websocket: {
-                open(ws) {
-                    ws.close(1000);
-                },
-            },
-        });
+                return new Response("Upgrade failed", { status: 400 });
+            }
 
-        resolve({ server, port: server.port });
+            if (bunServer.upgrade(req, { data: {} })) {
+                return undefined;
+            }
+            return new Response("Expected websocket", { status: 400 });
+        },
+        websocket: {
+            open(ws) {
+                ws.close(1000);
+            },
+            message() {},
+        },
     });
+
+    return { server, port: server.port };
 }
 
 describe("WebSocket Monitor", () => {
@@ -141,7 +133,7 @@ describe("WebSocket Monitor", () => {
             await websocketMonitor.check(monitor, heartbeat, {});
             expect(heartbeat).toEqual(expected);
         } finally {
-            wss.stop();
+            void wss.stop();
         }
     });
 
@@ -169,7 +161,7 @@ describe("WebSocket Monitor", () => {
             await websocketMonitor.check(monitor, heartbeat, {});
             expect(heartbeat).toEqual(expected);
         } finally {
-            wss.stop();
+            void wss.stop();
         }
     });
 
@@ -193,7 +185,7 @@ describe("WebSocket Monitor", () => {
                 new Error("Unexpected status code: 1000")
             );
         } finally {
-            wss.stop();
+            void wss.stop();
         }
     });
 
@@ -217,7 +209,7 @@ describe("WebSocket Monitor", () => {
                 new Error("Unexpected status code: 1000")
             );
         } finally {
-            wss.stop();
+            void wss.stop();
         }
     });
 
@@ -297,7 +289,7 @@ describe("WebSocket Monitor", () => {
             await websocketMonitor.check(monitor, heartbeat, {});
             expect(heartbeat).toEqual(expected);
         } finally {
-            wss.stop();
+            void wss.stop();
         }
     });
 
@@ -346,7 +338,7 @@ describe("WebSocket Monitor", () => {
 
             await expect(websocketMonitor.check(monitor, heartbeat, {})).rejects.toThrow(/Expected 101 status code/);
         } finally {
-            wss.stop();
+            void wss.stop();
         }
     });
 
@@ -371,7 +363,7 @@ describe("WebSocket Monitor", () => {
                 /Wrong protocol for WebSocket 'ocpp2\.0\[\]'/
             );
         } finally {
-            wss.stop();
+            void wss.stop();
         }
     });
 
@@ -404,7 +396,7 @@ describe("WebSocket Monitor", () => {
             await websocketMonitor.check(monitor, heartbeat, {});
             expect(heartbeat).toEqual(expected);
         } finally {
-            wss.stop();
+            void wss.stop();
         }
     });
 
@@ -437,7 +429,7 @@ describe("WebSocket Monitor", () => {
             await websocketMonitor.check(monitor, heartbeat, {});
             expect(heartbeat).toEqual(expected);
         } finally {
-            wss.stop();
+            void wss.stop();
         }
     });
 
