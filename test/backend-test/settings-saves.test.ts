@@ -32,7 +32,7 @@ afterEach(() => handlers.dispose());
 /** Lets the checks of passwords wait until the test ends them. */
 function holdChecks() {
     const check = Promise.withResolvers<boolean>();
-    const verify = spyOn(passwordHash, "verify").mockImplementation(() => check.promise);
+    const verify = spyOn(passwordHash, "verify").mockReturnValue(Effect.promise(() => check.promise));
     return { end: () => check.resolve(true), [Symbol.dispose]: () => verify.mockRestore() };
 }
 
@@ -123,7 +123,7 @@ const sendWrong = (send: (password: string) => ReturnType<Client["request"]>, co
     Promise.all(Array.from({ length: count }, () => send("wrong")));
 
 test.each(attempts)("%s has a limit of attempts", async (_name, send) => {
-    using verify = spyOn(passwordHash, "verify").mockResolvedValue(false);
+    using verify = spyOn(passwordHash, "verify").mockReturnValue(Effect.succeed(false));
     expect(countRefused(await sendWrong(send, 30))).toBe(0);
     expect(await send(admin.password)).toMatchObject(tooMany);
     expect(verify).toHaveBeenCalledTimes(30);
@@ -132,18 +132,18 @@ test.each(attempts)("%s has a limit of attempts", async (_name, send) => {
 });
 
 test.each(attempts)("a correct password ends the penalty of %s", async (_name, send) => {
-    const verify = spyOn(passwordHash, "verify").mockResolvedValue(false);
+    const verify = spyOn(passwordHash, "verify").mockReturnValue(Effect.succeed(false));
     await sendWrong(send, 25);
     verify.mockRestore();
     expect(await send(admin.password)).toMatchObject({ ok: true });
-    using _wrongAgain = spyOn(passwordHash, "verify").mockResolvedValue(false);
+    using _wrongAgain = spyOn(passwordHash, "verify").mockReturnValue(Effect.succeed(false));
     expect(countRefused(await sendWrong(attempts[1][1], 25))).toBe(0);
 });
 
 test("the settings of an account have their own limit", async () => {
     await handlers.store.exec("UPDATE user SET twofa_status = 1, twofa_secret = 'secret' WHERE id = ?", [admin.id]);
     const stranger = await handlers.connect();
-    const verify = spyOn(passwordHash, "verify").mockResolvedValue(true);
+    const verify = spyOn(passwordHash, "verify").mockReturnValue(Effect.succeed(true));
     let requests = 0;
     using _address = spyOn(handlers.server, "getClientIP").mockImplementation(async () => `198.51.100.${++requests}`);
     for (const _ of Array.from({ length: 31 })) {
@@ -159,7 +159,7 @@ test("the settings of an account have their own limit", async () => {
 test("wrong passwords of one session do not block another one", async () => {
     const second = await handlers.connect();
     await second.loginAs(admin);
-    const verify = spyOn(passwordHash, "verify").mockResolvedValue(false);
+    const verify = spyOn(passwordHash, "verify").mockReturnValue(Effect.succeed(false));
     const answers = await sendWrong(
         (currentPassword) => second.request("changePassword", { currentPassword, newPassword }),
         40

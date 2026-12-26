@@ -1,6 +1,3 @@
-// @ts-nocheck
-"use strict";
-
 function getRuntimeInfo() {
     return {
         name: "bun",

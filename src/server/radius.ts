@@ -82,12 +82,19 @@ type AccessRequest = {
     port: number;
     timeout: number;
     retries: number;
-    secret: string;
+    secret: string | undefined;
     attributes: Array<[string, string | null | undefined]>;
+    /** Gives up the request and closes its socket. */
+    signal?: AbortSignal | undefined;
 };
 
 /** Send a RADIUS Access-Request and wait for the code of a verified reply to it. */
-async function radiusAccessRequest({ host, port, timeout, retries, secret, attributes }: AccessRequest) {
+async function radiusAccessRequest({ host, port, timeout, retries, secret, attributes, signal }: AccessRequest) {
+    // In the words of the library, which would refuse it too.
+    if (secret === undefined) {
+        throw new Error("encode: must provide RADIUS shared secret");
+    }
+
     const packet = {
         code: "Access-Request",
         secret,
@@ -112,6 +119,8 @@ async function radiusAccessRequest({ host, port, timeout, retries, secret, attri
     const encodedPacket = radiusProtocol.encode(packet);
 
     const addresses = await lookup(host, { all: true });
+    // The lookup cannot be ended, so it may answer after the request was given up.
+    signal?.throwIfAborted();
     const server = addresses.find(({ family }) => family === 4) ?? addresses[0];
     if (!server) {
         throw new Error(`No address found for ${host}`);
@@ -137,6 +146,15 @@ async function radiusAccessRequest({ host, port, timeout, retries, secret, attri
             }
         };
 
+        signal?.addEventListener(
+            "abort",
+            () => {
+                cleanup();
+                reject(new Error("The request was given up"));
+            },
+            { once: true }
+        );
+
         const sendRequest = () => {
             if (responseReceived || socketClosed) {
                 return;
@@ -148,6 +166,11 @@ async function radiusAccessRequest({ host, port, timeout, retries, secret, attri
                 if (err) {
                     cleanup();
                     return reject(new Error(`Failed to send RADIUS request: ${err.message}`));
+                }
+
+                // The request can be given up before the datagram is sent: no timer must outlive it.
+                if (responseReceived || socketClosed) {
+                    return;
                 }
 
                 timeoutHandle = setTimeout(() => {
@@ -226,9 +249,10 @@ export function radius(
     password: string | null | undefined,
     calledStationId: string | null | undefined,
     callingStationId: string | null | undefined,
-    secret: string,
+    secret: string | undefined,
     port = 1812,
-    timeout = 2500
+    timeout = 2500,
+    signal?: AbortSignal
 ) {
     return radiusAccessRequest({
         host: hostname,
@@ -236,6 +260,7 @@ export function radius(
         timeout,
         retries: 1,
         secret,
+        signal,
         attributes: [
             [RADIUS_ATTRS.USER_NAME, username],
             [RADIUS_ATTRS.USER_PASSWORD, password],

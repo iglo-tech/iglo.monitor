@@ -10,7 +10,9 @@ const directory = fs.mkdtempSync(path.join(os.tmpdir(), "frontend-router-"));
 const runtime = ManagedRuntime.make(FrontendFiles.layerFromDirectory(directory, false));
 
 const answer = (pathname: string, init: RequestInit = {}, disableFrameSameOrigin = false) =>
-    handleFrontendRequest(new Request(`http://localhost${pathname}`, init), { runtime, disableFrameSameOrigin });
+    runtime.runPromise(
+        handleFrontendRequest(new Request(`http://localhost${pathname}`, init), { disableFrameSameOrigin })
+    );
 
 beforeAll(() => {
     for (const name of ["index.html", "app.js", "app.js.br", "icon.svg", "LICENSE", "old.js", "old.js.br"]) {

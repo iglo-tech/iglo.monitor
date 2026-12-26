@@ -1,7 +1,7 @@
 import * as Result from "effect/Result";
 import { CheckError, checkError } from "@/server/connection-error";
-import { ConditionExpression, LOGICAL } from "@/server/monitor-conditions/expression";
-import type { Condition, ConditionExpressionGroup } from "@/server/monitor-conditions/expression";
+import { LOGICAL } from "@/server/monitor-conditions/expression";
+import type { Condition, ConditionExpression, ConditionExpressionGroup } from "@/server/monitor-conditions/expression";
 import { operatorMap } from "@/server/monitor-conditions/operators";
 import type { ConditionValue } from "@/server/monitor-conditions/operators";
 
@@ -42,7 +42,7 @@ export const evaluateConditions = (
     });
 
 const evaluateChild = (child: Condition, context: Context) =>
-    child instanceof ConditionExpression ? evaluateExpression(child, context) : evaluateConditions(child, context);
+    "children" in child ? evaluateConditions(child, context) : evaluateExpression(child, context);
 
 /** The same for the monitor types that are not effects yet: it throws the `CheckError`. */
 export const evaluateExpressionGroup = (group: ConditionExpressionGroup, context: Context) =>

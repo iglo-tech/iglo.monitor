@@ -13,6 +13,7 @@ let client: Client;
 const A = 1;
 const MX = 15;
 const TXT = 16;
+const CAA = 257;
 
 const uint16 = (value: number) => Buffer.from([value >> 8, value & 0xff]);
 const name = (text: string) =>
@@ -21,7 +22,11 @@ const name = (text: string) =>
         Buffer.from([0]),
     ]);
 
+const caa = (tag: string, value: string) => Buffer.concat([Buffer.from([0, tag.length]), Buffer.from(tag + value)]);
+
 const records = new Map<number, Array<Buffer>>([
+    // The record without "issue" comes first.
+    [CAA, [caa("issuewild", "wild.test"), caa("issue", "ca.test")]],
     [A, [Buffer.from([192, 0, 2, 1]), Buffer.from([192, 0, 2, 2])]],
     [MX, [Buffer.concat([uint16(10), name("mail.test")])]],
     [TXT, [Buffer.concat([Buffer.from([5]), Buffer.from("hello")])]],
@@ -40,7 +45,9 @@ function answer(query: Buffer) {
     const question = query.subarray(12, end + 5);
     const type = query.readUInt16BE(end + 1);
     const code = { missing: 3, broken: 2 }[first] ?? 0;
-    const found = code === 0 && first !== "empty" ? (records.get(type) ?? []) : [];
+    const all = code === 0 && first !== "empty" ? (records.get(type) ?? []) : [];
+    // A name that only allows wildcard certificates has the first CAA record alone.
+    const found = first === "wild" ? all.slice(0, 1) : all;
     return Buffer.concat([
         query.subarray(0, 2),
         uint16(0x81_80 | code),
@@ -109,6 +116,17 @@ test("a condition on the records decides", async () => {
     const wrong = await check("up.test", condition("192.0.2.9"));
     expect(wrong.status).toBe(DOWN);
     expect(wrong.msg).toMatchSnapshot();
+});
+
+const contains = (value: string) => ({
+    dns_resolve_type: "CAA",
+    conditions: [{ type: "expression", andOr: "and", variable: "record", operator: "contains", value }],
+});
+
+test('a CAA record without "issue" is not compared', async () => {
+    expect(await check("up.test", contains("ca.test"))).toEqual({ status: UP, msg: "Records: ca.test" });
+    expect(await check("wild.test", contains("test"))).toEqual({ status: DOWN, msg: "Records: " });
+    expect(await check("wild.test", { dns_resolve_type: "CAA" })).toEqual({ status: UP, msg: "Records: " });
 });
 
 test("no such name, a failing resolver, no records and no answer are down", async () => {

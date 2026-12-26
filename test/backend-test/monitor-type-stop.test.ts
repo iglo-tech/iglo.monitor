@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import dgram from "node:dgram";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import { makeRunner } from "@/../test/monitor-checks";
 import { UP } from "@/constants";
@@ -87,4 +88,28 @@ test("a stop does not wait for the check of another old type", async () => {
     expect(events).toEqual(["stopped"]);
     expect(await results()).toBe(0);
     release.resolve();
+});
+
+test("a stop ends a running RADIUS check and stores nothing", async () => {
+    const silent = dgram.createSocket("udp4");
+    silent.on("message", () => started.resolve());
+    await new Promise<void>((resolve) => {
+        silent.bind(0, "127.0.0.1", resolve);
+    });
+    await handlers.store.exec(
+        "UPDATE monitor SET type = 'radius', hostname = '127.0.0.1', port = ?, timeout = 60, radius_secret = 's' WHERE id = 1",
+        [silent.address().port]
+    );
+    try {
+        const monitor = await runner.load(1);
+        if (!monitor) {
+            throw new TypeError("There is no such monitor");
+        }
+        await runner.start(monitor);
+        await started.promise;
+        await runner.stop(monitor);
+        expect(await results()).toBe(0);
+    } finally {
+        silent.close();
+    }
 });

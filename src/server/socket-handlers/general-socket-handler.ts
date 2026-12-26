@@ -1,19 +1,20 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type { createVersionChecker } from "@/server/check-version";
+import type { VersionChecker } from "@/server/check-version";
 import { sendInfo } from "@/server/client";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { getPushExample, pushExampleTypes } from "@/server/push-examples";
 import { logModule } from "@/server/services/logging";
 import type { Settings } from "@/server/settings";
-import { legacyRequest, NoArguments, onNotice, onRequest } from "@/server/socket-session";
+import { legacyRequest, NoArguments, onNotice, onRequest, RequestRefused } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
 
-type GeneralSocket = Parameters<typeof onRequest>[1] & Parameters<typeof sendInfo>[3] & { readonly id: string };
+type GeneralSocket = Parameters<typeof onRequest>[1] & Parameters<typeof sendInfo>[2] & { readonly id: string };
 
 const TimezoneArguments = Schema.Tuple([Schema.String]);
 /** Without a path, the server looks for the program. */
 const ChromeArguments = Schema.Tuple([Schema.NullOr(Schema.String)]);
+const UNKNOWN_EXAMPLE = "Unknown push example.";
 const PushExampleArguments = Schema.Tuple([Schema.String]);
 
 const compare = (a: string, b: string) => {
@@ -34,10 +35,9 @@ const gameList = legacyRequest(() => import("gamedig")).pipe(
 
 export function generalSocketHandler(
     socket: GeneralSocket,
-    runtime: SessionRuntime<never>,
+    runtime: SessionRuntime<VersionChecker>,
     server: IgloMonitorServer,
-    settings: Settings,
-    versionChecker: ReturnType<typeof createVersionChecker>
+    settings: Settings
 ): void {
     onNotice(
         runtime,
@@ -47,7 +47,7 @@ export function generalSocketHandler(
             yield* Effect.annotateLogs(Effect.logDebug(`Timezone: ${timezone}`), logModule("generalSocketHandler"));
             yield* legacyRequest(() => settings.set("initServerTimezone", true));
             yield* legacyRequest(() => server.setTimezone(timezone));
-            yield* sendInfo(server, settings, versionChecker, socket);
+            yield* sendInfo(server, settings, socket);
         })
     );
 
@@ -76,12 +76,13 @@ export function generalSocketHandler(
     onRequest(
         runtime,
         socket,
-        { event: "getPushExample", args: PushExampleArguments, invalid: "Unknown push example." },
-        (_userID, [type]) =>
-            Effect.map(
-                legacyRequest(() => getPushExample(type)),
-                (content) => ({ content })
-            )
+        { event: "getPushExample", args: PushExampleArguments, invalid: UNKNOWN_EXAMPLE },
+        (_userID, [type]) => {
+            const content = getPushExample(type);
+            return content === undefined
+                ? Effect.fail(new RequestRefused({ message: UNKNOWN_EXAMPLE }))
+                : Effect.succeed({ content });
+        }
     );
 
     onRequest(runtime, socket, { event: "getPushExampleList", args: NoArguments }, () =>

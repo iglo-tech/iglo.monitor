@@ -1,11 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
+import * as Effect from "effect/Effect";
+import { VersionChecker } from "@/server/check-version";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { BackgroundJobs } from "@/server/jobs";
 import { MonitorRunner } from "@/server/services/monitor-runner";
-import { Settings } from "@/server/settings";
 
-type Owner = BackgroundJobs | IgloMonitorServer | Settings;
+type Owner = BackgroundJobs | IgloMonitorServer;
 type Method = (this: Owner, ...args: Array<unknown>) => Promise<void>;
 
 const read: (prototype: Owner, name: string) => Method = Reflect.get;
@@ -27,15 +28,16 @@ function hold(prototype: Owner, name: string, text: string, held: string) {
 hold(BackgroundJobs.prototype, "start", "The jobs start", "jobs");
 hold(IgloMonitorServer.prototype, "stop", "The server stops", "stop");
 
-const getSetting = read(Settings.prototype, "get");
-const announceVersionCheck: Method = function announceVersionCheck(...args) {
-    // Only the version check reads it.
-    if (args[0] === "checkUpdate") {
-        console.log("The version check starts");
-    }
-    return call(getSetting, this, args);
-};
-Reflect.set(Settings.prototype, "get", announceVersionCheck);
+const makeVersionChecker = VersionChecker.of;
+const announceVersionCheck: typeof makeVersionChecker = (checker) =>
+    makeVersionChecker({
+        ...checker,
+        start: Effect.andThen(
+            Effect.sync(() => console.log("The version check starts")),
+            checker.start
+        ),
+    });
+Reflect.set(VersionChecker, "of", announceVersionCheck);
 
 const makeRunner = MonitorRunner.of;
 const announceStart: typeof makeRunner = (runner) =>
