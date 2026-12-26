@@ -2,8 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import grpc from "@grpc/grpc-js";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { grpcTarget } from "@/../test/grpc-target";
+import { asClass } from "@/../test/prepared-checks";
 import { UP } from "@/constants";
-import { GrpcKeywordMonitorType } from "@/server/monitor-types/grpc";
+import { grpcKeywordCheck } from "@/server/monitor-types/grpc";
 import { inspectRemoteCertificate } from "@/server/tls-cert";
 
 // Valid for localhost, 127.0.0.1 and ::1.
@@ -15,31 +17,13 @@ const { createSsl } = grpc.credentials;
 let trusted: Buffer | null = cert;
 const trust = spyOn(grpc.credentials, "createSsl").mockImplementation(() => createSsl(trusted));
 
-const servers: Array<grpc.Server> = [];
-async function listen(address: string) {
-    const server = new grpc.Server();
-    servers.push(server);
-    const bytes = { requestSerialize: Buffer.from, requestDeserialize: Buffer.from };
-    server.addService(
-        {
-            Send: {
-                path: "/raw.Raw/Send",
-                requestStream: false,
-                responseStream: false,
-                ...bytes,
-                responseSerialize: Buffer.from,
-                responseDeserialize: Buffer.from,
-            },
-        },
-        {
-            Send: (_call: unknown, callback: (error: null, reply: Buffer) => void) =>
-                callback(null, Buffer.from([0x0a, 2, 0x6f, 0x6b])),
-        }
-    );
+const targets: Array<{ stop(): void }> = [];
+async function listen(host: string) {
     const credentials = grpc.ServerCredentials.createSsl(null, [{ private_key: key, cert_chain: cert }]);
-    return new Promise<number>((resolve, reject) => {
-        server.bindAsync(`${address}:0`, credentials, (error, port) => (error ? reject(error) : resolve(port)));
-    });
+    const answer = Buffer.from([0x0a, 2, 0x6f, 0x6b]);
+    const target = await grpcTarget("/raw.Raw/Send", (_request, reply) => reply(null, answer), { host, credentials });
+    targets.push(target);
+    return target.port;
 }
 
 let ports: Record<"127.0.0.1" | "127.0.0.2" | "[::1]", number>;
@@ -49,8 +33,8 @@ beforeAll(async () => {
 });
 afterAll(() => {
     trust.mockRestore();
-    for (const server of servers) {
-        server.forceShutdown();
+    for (const target of targets) {
+        target.stop();
     }
 });
 
@@ -59,7 +43,7 @@ const refusal = (grpcUrl: string) => check(grpcUrl).then(() => "up", String);
 
 async function check(grpcUrl: string) {
     const heartbeat = { msg: "", status: 0 };
-    await new GrpcKeywordMonitorType().check(
+    await asClass(grpcKeywordCheck).check(
         {
             grpcUrl,
             grpcProtobuf: `syntax = "proto3"; package raw; message Request {} message Reply { string text = 1; }
@@ -70,10 +54,8 @@ async function check(grpcUrl: string) {
             keyword: "ok",
             grpcEnableTls: true,
             timeout: 5,
-            isInvertKeyword: () => false,
         },
-        heartbeat,
-        undefined
+        heartbeat
     );
     return heartbeat.status;
 }

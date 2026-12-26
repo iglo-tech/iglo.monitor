@@ -123,6 +123,11 @@ src/server/monitor-types/pending.ts
 src/server/monitor-types/dns.ts
 src/server/monitor-types/snmp.ts
 src/server/monitor-types/radius.ts
+src/server/monitor-types/smtp.ts
+src/server/monitor-types/rabbitmq.ts
+src/server/monitor-types/grpc.ts
+src/server/monitor-types/mqtt.ts
+src/server/monitor-types/kafka-producer.ts
 src/wire
 src/composables/requests.ts
 src/composables/useSocket.ts

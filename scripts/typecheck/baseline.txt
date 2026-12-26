@@ -132,15 +132,10 @@ src/router.ts	0	nocheck
 src/server/docker.ts	0	nocheck
 src/server/http-utils.ts	0	nocheck
 src/server/iglo-monitor-server.ts	0	nocheck
-src/server/kafka.ts	0	nocheck
 src/server/monitor-types/gamedig.ts	0	nocheck
 src/server/monitor-types/globalping.ts	0	nocheck
-src/server/monitor-types/grpc.ts	0	nocheck
 src/server/monitor-types/monitor-type.ts	0	nocheck
-src/server/monitor-types/mqtt.ts	0	nocheck
-src/server/monitor-types/rabbitmq.ts	0	nocheck
 src/server/monitor-types/real-browser-monitor-type.ts	0	nocheck
-src/server/monitor-types/smtp.ts	0	nocheck
 src/server/monitor-types/steam.ts	0	nocheck
 src/server/oauth-client-credentials.ts	11
 src/server/process-helper.ts	0	nocheck
@@ -162,8 +157,6 @@ test/backend-test/monitor-provider-timeout.test.ts	0	nocheck
 test/backend-test/monitor-response.test.ts	0	nocheck
 test/backend-test/monitor-runtime-loading.test.ts	0	nocheck
 test/backend-test/monitors/gamedig.test.ts	0	nocheck
-test/backend-test/monitors/grpc.test.ts	0	nocheck
-test/backend-test/monitors/kafka-producer.test.ts	0	nocheck
 test/backend-test/monitors/steam.test.ts	0	nocheck
 test/backend-test/monitors/tcp.test.ts	0	nocheck
 test/backend-test/monitors/websocket.test.ts	0	nocheck
