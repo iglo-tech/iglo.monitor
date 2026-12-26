@@ -132,11 +132,9 @@ src/pages/ManageMaintenance.vue	18
 src/pages/Settings.vue	20
 src/pages/Setup.vue	8
 src/router.ts	0	nocheck
-src/server/check-version.ts	0	nocheck
 src/server/docker.ts	0	nocheck
 src/server/http-utils.ts	0	nocheck
 src/server/iglo-monitor-server.ts	0	nocheck
-src/server/jobs/incremental-vacuum.ts	0	nocheck
 src/server/kafka.ts	0	nocheck
 src/server/monitor-types/gamedig.ts	0	nocheck
 src/server/monitor-types/globalping.ts	0	nocheck

@@ -6,7 +6,6 @@ import * as Effect from "effect/Effect";
 import { defaultAppConfig } from "@/../test/app-config";
 import { makeRealtime } from "@/../test/realtime";
 import type { Connection } from "@/server/bun-websocket-server";
-import { createVersionChecker } from "@/server/check-version";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { makeHeartbeats } from "@/../test/heartbeats";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
@@ -115,7 +114,6 @@ export async function createSocketHandlers() {
         realtime
     );
     Object.assign(server, { jwtSecret });
-    const versionChecker = createVersionChecker(settings);
     const heartbeats = makeHeartbeats(store);
 
     const automaticLogins = new WeakMap<object, ReturnType<typeof authSocketHandler>["logInAutomatically"]>();
@@ -134,12 +132,11 @@ export async function createSocketHandlers() {
                 sendMonitorList: (client) => server.sendMonitorList(client),
             },
             realtime,
-            settings,
-            versionChecker
+            settings
         );
         automaticLogins.set(socket, logInAutomatically);
         twoFactorSocketHandler(socket, repositories, server);
-        settingsSocketHandler(socket, repositories, realtime, server, settings, versionChecker);
+        settingsSocketHandler(socket, repositories, realtime, server, settings);
         notificationSocketHandler(socket, repositories, realtime, server, testRegistry());
     };
 

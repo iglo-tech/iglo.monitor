@@ -78,6 +78,9 @@ src/util/random.ts
 src/util/sleep.ts
 src/util/status.ts
 src/util/time.ts
+src/server/check-version.ts
+src/server/jobs/incremental-vacuum.ts
+src/modules/dayjs/plugin/timezone/index.ts
 src/server/http-listener.ts
 src/server/server-urls.ts
 src/server/monitor-types/ping.ts

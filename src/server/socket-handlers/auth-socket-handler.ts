@@ -7,7 +7,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { createSession, findSession, login } from "@/server/auth";
 import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
-import type { createVersionChecker } from "@/server/check-version";
 import {
     sendAPIKeyList,
     sendDockerHostList,
@@ -92,8 +91,7 @@ export function authSocketHandler(
     io: Pick<BunRealtimeAdapter, "to"> & {
         sockets: { sockets: ReadonlyMap<string, AuthSocket> };
     },
-    settings: Settings,
-    versionChecker: ReturnType<typeof createVersionChecker>
+    settings: Settings
 ) {
     const left = Deferred.makeUnsafe<void>();
     socket.on("disconnect", () => {
@@ -117,7 +115,7 @@ export function authSocketHandler(
         // A list that fails is left out, and the login goes on.
         yield* Effect.all(
             [
-                Effect.exit(sendInfo(server, settings, versionChecker, socket)),
+                Effect.exit(sendInfo(server, settings, socket)),
                 Effect.exit(sendMaintenanceList(io, current)),
                 Effect.exit(sendNotificationList(io, current)),
                 Effect.exit(sendProxyList(io, current)),
