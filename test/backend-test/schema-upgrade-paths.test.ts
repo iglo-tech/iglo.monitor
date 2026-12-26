@@ -5,7 +5,6 @@ import path from "node:path";
 import { Database as BunDatabase } from "bun:sqlite";
 import { expectedTableColumns } from "@/db/schema/expected-schema";
 import { LATEST_SCHEMA_VERSION } from "@/server/db-migrations";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { connectAndUpgrade, setSchemaVersion, startingSchemas, storedVersion } from "./starting-schemas";
 
@@ -19,7 +18,7 @@ function sampleValue(table: string, { name, type }: ColumnInfo, position: number
         return "3";
     }
     if (/bool/i.test(type)) {
-        // The caller saves both values, because column defaults are 0 or 1.
+        // The caller stores both values, because column defaults are 0 or 1.
         return position % 2;
     }
     if (/int|real|float|double/i.test(type)) {
@@ -34,7 +33,7 @@ describe.each(Object.entries(startingSchemas))("Starting from %s", (_name, { ver
     let store: SQLiteStore;
 
     async function connect() {
-        store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+        store = new SQLiteStore();
         await connectAndUpgrade(store, dbPath);
     }
 
@@ -100,30 +99,27 @@ describe.each(Object.entries(startingSchemas))("Starting from %s", (_name, { ver
         }
     });
 
-    test.each(Object.keys(tables))("saves and loads every mapped column of %s", async (table) => {
+    test.each(Object.keys(tables))("stores a value in every mapped column of %s", async (table) => {
         await store.exec("PRAGMA foreign_keys = OFF");
         const columns = (await store.getAll(`PRAGMA table_info("${table}")`)) as Array<ColumnInfo>;
         const mapped = tables[table].filter((column) => column !== "id");
 
         for (const offset of [0, 1]) {
             const expected: Record<string, unknown> = {};
-            const model = store.createModel(table);
             for (const [position, name] of mapped.entries()) {
                 const column = columns.find((candidate) => candidate.name === name) as ColumnInfo;
                 expected[name] = sampleValue(table, column, position + offset);
-                model[name] = expected[name];
             }
 
-            const id = await store.saveModel(model);
             const selected = mapped.map((column) => `"${column}"`).join(", ");
-            const readRow = () => store.getRow(`SELECT ${selected} FROM "${table}" WHERE id = ?`, [id]);
-            expect(await readRow()).toEqual(expected);
-
-            const loaded = await store.load(table, id);
-            expect(loaded).toBeInstanceOf(SQLITE_MODEL_MAPPING[table as keyof typeof SQLITE_MODEL_MAPPING] ?? Object);
-            await store.saveModel(loaded!);
-            expect(await readRow()).toEqual(expected);
-            await store.deleteModel(loaded!);
+            const values = mapped.map((column) => expected[column]);
+            const id = 100 + offset;
+            await store.exec(
+                `INSERT INTO "${table}" (id, ${selected}) VALUES (?, ${values.map(() => "?").join(", ")})`,
+                [id, ...values]
+            );
+            expect(await store.getRow(`SELECT ${selected} FROM "${table}" WHERE id = ?`, [id])).toEqual(expected);
+            await store.exec(`DELETE FROM "${table}" WHERE id = ?`, [id]);
         }
     });
 });

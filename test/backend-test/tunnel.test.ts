@@ -20,7 +20,7 @@ const runtimes: Array<{ dispose(): Promise<void> }> = [];
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-tunnel-"));
-    store = new SQLiteStore({ modelMapping: {} });
+    store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),

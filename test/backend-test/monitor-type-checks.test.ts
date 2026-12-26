@@ -86,7 +86,7 @@ describe("manual", () => {
 
 describe("group", () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-group-"));
-    const store = new SQLiteStore({ modelMapping: {} });
+    const store = new SQLiteStore();
     let runtime: ReturnType<typeof makeRepositories>;
     let check: PreparedCheck;
 

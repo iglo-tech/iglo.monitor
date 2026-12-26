@@ -28,7 +28,7 @@ let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
 
 const inDays = (days: number) => Date.now() + (days + 0.5) * DAY_MS;
 const daysAhead = (days: number) => new Date(inDays(days)).toISOString();
-const stored = (date: string | number = Date.now()) => testDb.store.isoDateTimeMillis(date);
+const stored = (date: string | number = Date.now()) => new Date(date).toISOString().slice(0, -1).replace("T", " ");
 const history = () => testDb.store.getAll("SELECT type, monitor_id, days FROM notification_sent_history ORDER BY id");
 const rowOf = (domain: string) => testDb.store.getRow("SELECT * FROM domain_expiry WHERE domain = ?", [domain]);
 const link = (id: number, name: string, config: string): LinkedNotification => ({

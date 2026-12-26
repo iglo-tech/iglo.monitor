@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import { Database as BunDatabase } from "bun:sqlite";
 import { applySqlFile } from "@/db/schema/sql-utils";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { connectAndUpgrade, hasColumn, hasTable, setSchemaVersion, startingSchemas } from "./starting-schemas";
 
@@ -139,7 +138,7 @@ function dump(file: string) {
 
 /** Starts a store on the file, and returns the error of the upgrade instead of throwing it. */
 async function start(file: string, databaseFactory = (sqlitePath: string) => new FastDatabase(sqlitePath)) {
-    const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING, databaseFactory });
+    const store = new SQLiteStore({ databaseFactory });
     try {
         await connectAndUpgrade(store, file);
     } catch (error) {
