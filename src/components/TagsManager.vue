@@ -582,7 +582,8 @@ export default {
 
             for (const deleteTag of this.deleteTags) {
                 const { tag_id: tagId, monitor_id: tagMonitorId, value } = deleteTag;
-                if (this.isRetry && !isOnMonitor(tagId, value)) {
+                // Another client can have deleted the tag, or an earlier save removed it before its reply was lost.
+                if (this.appStore.monitorList[monitorId] && !isOnMonitor(tagId, value)) {
                     this.deleteTags = this.deleteTags.filter((tag) => tag !== deleteTag);
                     continue;
                 }

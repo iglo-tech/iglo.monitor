@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import { monitorOf } from "@/../test/monitors";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { withMonitorLifecycle } from "@/../test/monitor-lifecycle";
 import { unusedDataPaths } from "@/../test/app-config";
 import { RealBrowserMonitorType } from "@/server/monitor-types/real-browser-monitor-type";
 import passwordHash from "@/server/password-hash";
@@ -60,21 +61,23 @@ describe("clearing the history", () => {
             loaded.push(new LoadedMonitor(monitorOf({ id, user_id: owner.id })));
         }
 
-        clearSocketHandler(client.socket, heartbeats.runtime, realtime, {
-            suspend: async (isSelected = () => true) => {
-                const ids = loaded.flatMap((monitor) => (isSelected(monitor) ? [monitor.id] : []));
+        const suspend = async (isSelected: (monitor: LoadedMonitor) => boolean) => {
+            const ids = loaded.flatMap((monitor) => (isSelected(monitor) ? [monitor.id] : []));
+            for (const id of ids) {
+                running.delete(id);
+            }
+            await onStop();
+            return Effect.promise(async () => {
                 for (const id of ids) {
-                    running.delete(id);
+                    running.add(id);
                 }
-                await onStop();
-                return async () => {
-                    for (const id of ids) {
-                        running.add(id);
-                    }
-                    await onRestart();
-                };
-            },
+                await onRestart();
+            });
+        };
+        const runtime = withMonitorLifecycle(heartbeats.runtime, {
+            suspend: (isSelected = () => true) => Effect.promise(() => suspend(isSelected)),
         });
+        clearSocketHandler(client.socket, runtime, realtime);
     });
 
     const events: Array<[string, Array<unknown>]> = [

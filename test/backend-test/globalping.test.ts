@@ -797,7 +797,16 @@ describe("GlobalpingMonitorType", () => {
                 ping: null,
             };
 
-            await monitorType.dns(mockClient, monitor, heartbeat, false, storeMock, {}, undefined, AbortSignal.abort());
+            await monitorType.dns(
+                mockClient,
+                monitor,
+                heartbeat,
+                false,
+                storeMock,
+                undefined,
+                undefined,
+                AbortSignal.abort()
+            );
 
             expect(storeMock.exec.mock.calls).toEqual([]);
         });

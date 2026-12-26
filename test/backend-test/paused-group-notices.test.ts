@@ -9,6 +9,7 @@ import { loadMonitor } from "@/../test/monitors";
 import { DOWN, PENDING, UP } from "@/constants";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { observeUntil } from "@/server/certificate-observer";
+import { STOPPED } from "@/server/notifications/delivery-failed";
 import { areGroupsActive, readMonitorTree } from "@/server/monitor-tree";
 import { Notification } from "@/server/notification";
 import { Heartbeats } from "@/server/services/heartbeats";
@@ -413,7 +414,8 @@ test("a stop does not wait for the domain lookup, and no expiry notice follows",
         },
     });
     await checkStopped({
-        observeDomain: ({ id, name }) => domains.observe({ id, name, type: "ping", hostname: "example.com" }),
+        observeDomain: ({ id, name }, isStopped) =>
+            domains.observe({ id, name, type: "ping", hostname: "example.com" }, isStopped),
     });
     answer.resolve(Date.now() + 5.5 * 86_400_000);
     await Bun.sleep(50);
@@ -421,6 +423,34 @@ test("a stop does not wait for the domain lookup, and no expiry notice follows",
     await domains.dispose();
     expect(notices).toEqual([]);
 });
+
+test("no domain alert starts for a check that was given up, and the next check sends it", async () => {
+    const notices: Array<string> = [];
+    const domains = makeDomains(handlers.store, {
+        deliver: async (_config, text) => {
+            notices.push(text);
+        },
+        rdap: {
+            serverOf: () => Effect.succeed("https://rdap.test/"),
+            expiryOf: () => Effect.succeed(Date.now() + 5.5 * 86_400_000),
+        },
+    });
+    const seen = { id: child, name: "child", type: "ping", hostname: "example.com" };
+    await domains.check(seen, () => true);
+    expect(notices).toEqual([]);
+    await domains.check(seen);
+    expect(notices).toHaveLength(1);
+    await domains.dispose();
+});
+
+/** Keeps the end of an observation that a stop does not wait for. */
+function tracked({ observe }: ReturnType<typeof makeCertificates>) {
+    const observing = {
+        ended: Promise.resolve(),
+        observe: (...seen: Parameters<typeof observe>) => (observing.ended = observe(...seen)),
+    };
+    return observing;
+}
 
 const seenChild = { id: child, name: "child", getIgnoreTls: () => false, isEnabledExpiryNotification: () => true };
 
@@ -454,7 +484,8 @@ async function stopDuringNotice(happens: (typeof meanwhile)[keyof typeof meanwhi
         await answer.promise;
     });
     try {
-        await observeUntil(certificates, stop.signal).observe(seenChild, { certInfo: certificate() });
+        const observing = tracked(certificates);
+        await observeUntil(observing, stop.signal).observe(seenChild, { certInfo: certificate() });
         // Saves what the next check of the monitor reads, without sending anything.
         await happens((fingerprint256) =>
             certificates.observe(
@@ -463,7 +494,7 @@ async function stopDuringNotice(happens: (typeof meanwhile)[keyof typeof meanwhi
             )
         );
         answer.resolve();
-        await Bun.sleep(50);
+        await observing.ended;
         return await handlers.store.getCol("SELECT days FROM notification_sent_history");
     } finally {
         await certificates.dispose();
@@ -500,4 +531,104 @@ test("a stop does not wait for a certificate notice that gets no answer", async 
     // Not disposed of: that would wait for the delivery.
     await observeUntil(certificates, stop.signal).observe(seen, { certInfo: certificate({ daysRemaining: 5 }) });
     expect(await handlers.store.getCol("SELECT days FROM notification_sent_history")).toEqual([]);
+});
+
+/** A check is stopped while its notice waits for `answer`. `next` sees the certificate as the check after it does. */
+async function replaceDuringNotice(answer: Promise<void>, fingerprint256 = "AA") {
+    const stop = new AbortController();
+    const logged: Array<string> = [];
+    const certificates = makeCertificates(
+        handlers.store,
+        async (_settings, text) => {
+            sent.push(text);
+            // Only the first one is slow.
+            if (sent.length === 1) {
+                stop.abort();
+                await answer;
+            }
+        },
+        [],
+        (_module, level) => logged.push(level)
+    );
+    const observing = tracked(certificates);
+    await observeUntil(observing, stop.signal).observe(seenChild, { certInfo: certificate({ fingerprint256 }) });
+    return {
+        certificates,
+        logged,
+        ended: () => observing.ended,
+        next: () => certificates.observe(seenChild, { certInfo: certificate() }),
+        records: () => handlers.store.getCol("SELECT days FROM notification_sent_history"),
+    };
+}
+
+test("the check after a stopped one does not send the notice that is under way", async () => {
+    const answer = Promise.withResolvers<void>();
+    const { certificates, next, ended, records, logged } = await replaceDuringNotice(answer.promise);
+    await next();
+    expect(sent).toHaveLength(1);
+    answer.resolve();
+    await ended();
+    await next();
+    expect(sent).toHaveLength(1);
+    expect(await records()).toEqual([7]);
+    expect(logged).not.toContain("error");
+    await certificates.dispose();
+});
+
+test("a notice that was under way at a stop and then fails is sent by a later check", async () => {
+    const answer = Promise.withResolvers<void>();
+    const { certificates, next, ended, records, logged } = await replaceDuringNotice(answer.promise);
+    await next();
+    answer.reject(new Error("refused"));
+    await ended();
+    expect(logged).toContain("error");
+    expect(await records()).toEqual([]);
+    await next();
+    expect(sent).toHaveLength(2);
+    expect(await records()).toEqual([7]);
+    await certificates.dispose();
+});
+
+test("a notice that the end of the server cuts off is no error and stays due", async () => {
+    const answer = Promise.withResolvers<void>();
+    const { certificates, ended, records, logged } = await replaceDuringNotice(answer.promise);
+    answer.reject(new Error(STOPPED));
+    await ended();
+    expect(await records()).toEqual([]);
+    expect(logged).not.toContain("error");
+    await certificates.dispose();
+});
+
+test("an accepted notice of a stopped check is not recorded if its certificate has no fingerprint", async () => {
+    const answer = Promise.withResolvers<void>();
+    const { certificates, ended, records } = await replaceDuringNotice(answer.promise, "");
+    answer.resolve();
+    await ended();
+    expect(await records()).toEqual([]);
+    await certificates.dispose();
+});
+
+test("a notice that is already recorded is recorded without an error", async () => {
+    const both = Promise.withResolvers<void>();
+    const logged: Array<string> = [];
+    // Two servers on one database, so that neither knows what the other sends.
+    const observers = [0, 1].map(() =>
+        makeCertificates(
+            handlers.store,
+            async (_settings, text) => {
+                sent.push(text);
+                if (sent.length === 2) {
+                    both.resolve();
+                }
+                await both.promise;
+            },
+            [],
+            (_module, level) => logged.push(level)
+        )
+    );
+    await Promise.all(observers.map(({ observe }) => observe(seenChild, { certInfo: certificate() })));
+    expect(sent).toHaveLength(2);
+    expect(await handlers.store.getCol("SELECT days FROM notification_sent_history")).toEqual([7]);
+    expect(logged).not.toContain("error");
+    await Promise.all(observers.map(({ dispose }) => dispose()));
 });

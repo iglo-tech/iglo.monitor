@@ -479,6 +479,15 @@ describe("environment", () => {
         timeout
     );
 
+    test.skipIf(!isBinary)("the executable does not contain the snapshot routes of the browser tests", () => {
+        const executable = fs.readFileSync(path.resolve(projectRoot, process.env.IGLO_MONITOR_BINARY ?? ""));
+        // A text that every build has, so that a changed format of the executable fails here.
+        expect(executable.includes("WebSocket upgrade rejected.")).toBe(true);
+        for (const text of ["restore-sqlite-snapshot", "Snapshot restore and recovery failed"]) {
+            expect([text, executable.includes(text)]).toEqual([text, false]);
+        }
+    });
+
     test.concurrent.skipIf(!isBinary)(
         "NODE_ENV cannot switch the executable to development mode",
         async () => {
@@ -487,7 +496,10 @@ describe("environment", () => {
             const port = await server.listening();
 
             expect(server.output.text).toContain("Env: production");
-            expect((await fetch(`http://127.0.0.1:${port}/_e2e/sqlite-snapshot-state`)).status).toBe(404);
+            for (const route of ["sqlite-snapshot-state", "take-sqlite-snapshot", "restore-sqlite-snapshot"]) {
+                const { status } = await fetch(`http://127.0.0.1:${port}/_e2e/${route}`);
+                expect([route, status]).toEqual([route, 404]);
+            }
         },
         timeout
     );

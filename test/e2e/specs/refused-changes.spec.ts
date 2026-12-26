@@ -314,7 +314,7 @@ test.describe("Refused changes", () => {
         });
     }
 
-    test("removing a tag that the monitor no longer has is refused only once", async ({ page }) => {
+    test("removing a tag that the monitor no longer has is not an error", async ({ page }) => {
         await createManualMonitor(page, "tagged");
         const id = Number(new URL(page.url()).pathname.split("/").pop());
         const gone = { tag_id: missing, monitor_id: id, name: "Gone tag", color: "#4B5563", value: "" };
@@ -322,18 +322,10 @@ test.describe("Refused changes", () => {
         await page.goto(`./edit/${id}`);
         await expect(formTags(page)).toHaveText(["Gone tag"]);
         await formTags(page).locator(".btn-remove").click();
-        const refusal = page.getByText("The monitor does not have this tag.");
-        await page.getByTestId("save-button").click();
-        await expect(refusal).toBeVisible();
-        await expect(page.getByTestId("save-button")).toBeEnabled();
-        await refusal.click();
-        await expect(refusal).toHaveCount(0);
-        await page.getByText("Saved.").click();
-        await expect(page.getByText("Saved.")).toHaveCount(0);
-
         await page.getByTestId("save-button").click();
         await expect(page.getByText("Saved.")).toBeVisible();
-        await expect(refusal).toHaveCount(0);
+        await expect(page.getByTestId("save-button")).toBeEnabled();
+        await expect(page.getByText("The monitor does not have this tag.")).toHaveCount(0);
     });
 
     test("the tag dialog removes only its own tag from a monitor", async ({ page }) => {

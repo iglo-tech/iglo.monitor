@@ -84,7 +84,8 @@ export class CertificateRepository extends Context.Service<
                     (monitorID: number, days: number, onlyFor?: string) =>
                         onlyFor === undefined
                             ? sqlite.exec(
-                                  "INSERT INTO notification_sent_history (type, monitor_id, days) VALUES ('certificate', ?, ?)",
+                                  `INSERT INTO notification_sent_history (type, monitor_id, days) VALUES ('certificate', ?, ?)
+                                   ON CONFLICT DO NOTHING`,
                                   [monitorID, days]
                               )
                             : sqlite.exec(
@@ -92,7 +93,8 @@ export class CertificateRepository extends Context.Service<
                                    SELECT 'certificate', monitor.id, ? FROM monitor
                                    JOIN monitor_tls_info ON monitor_tls_info.monitor_id = monitor.id
                                    WHERE monitor.id = ? AND json_extract(info_json, '$.certInfo.fingerprint256') = ?
-                                   LIMIT 1`,
+                                   LIMIT 1
+                                   ON CONFLICT DO NOTHING`,
                                   [days, monitorID, onlyFor]
                               )
                 ),
