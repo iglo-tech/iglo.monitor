@@ -2,6 +2,7 @@
 import { snmpType } from "@/../test/socket-checks";
 
 import { afterEach, beforeAll, describe, expect, jest, test } from "bun:test";
+import { asClass } from "@/../test/prepared-checks";
 import { checkedMonitorOf, newMonitor } from "@/../test/monitors";
 import grpc from "@grpc/grpc-js";
 import protoLoader from "@grpc/proto-loader";
@@ -13,11 +14,11 @@ import os from "node:os";
 import path from "node:path";
 import snmp from "net-snmp";
 import { GrpcKeywordMonitorType } from "@/server/monitor-types/grpc";
-import { MongodbMonitorType } from "@/server/monitor-types/mongodb";
+import { mongodbCheck } from "@/server/monitor-types/mongodb";
 import { MqttMonitorType } from "@/server/monitor-types/mqtt";
 import { MysqlMonitorType } from "@/server/monitor-types/mysql";
-import { PostgresMonitorType } from "@/server/monitor-types/postgres";
-import { RedisMonitorType } from "@/server/monitor-types/redis";
+import { postgresCheck } from "@/server/monitor-types/postgres";
+import { redisCheck } from "@/server/monitor-types/redis";
 import { SMTPMonitorType } from "@/server/monitor-types/smtp";
 import { runCommand } from "@/server/process-helper";
 
@@ -476,7 +477,7 @@ describe("monitor provider timeout cleanup", () => {
             databaseQuery: "SELECT 1",
         });
         try {
-            await expectProviderStop(monitor, () => new PostgresMonitorType().check(monitor, {}), fixture);
+            await expectProviderStop(monitor, () => asClass(postgresCheck).check(monitor, {}), fixture);
         } finally {
             await fixture.close();
         }
@@ -491,7 +492,9 @@ describe("monitor provider timeout cleanup", () => {
             database_connection_string: `postgresql://user:pass@127.0.0.1:${fixture.port}/db`,
             database_query: "SELECT 1",
         });
-        const result = new PostgresMonitorType().check(monitor, {}).catch((error) => error);
+        const result = asClass(postgresCheck)
+            .check(monitor, {})
+            .catch((error) => error);
         let stopping;
         let stoppedByDeadline;
         try {
@@ -523,7 +526,7 @@ describe("monitor provider timeout cleanup", () => {
             databaseConnectionString: `mongodb://127.0.0.1:${fixture.port}/db?directConnection=true`,
         });
         try {
-            await expectProviderStop(monitor, () => new MongodbMonitorType().check(monitor, {}), fixture);
+            await expectProviderStop(monitor, () => asClass(mongodbCheck).check(monitor, {}), fixture);
         } finally {
             await fixture.close();
         }
@@ -551,7 +554,7 @@ describe("monitor provider timeout cleanup", () => {
             ignoreTls: false,
         });
         try {
-            await expectProviderStop(monitor, () => new RedisMonitorType().check(monitor, {}), fixture);
+            await expectProviderStop(monitor, () => asClass(redisCheck).check(monitor, {}), fixture);
         } finally {
             await fixture.close();
         }

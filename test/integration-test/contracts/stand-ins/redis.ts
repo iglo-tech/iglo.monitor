@@ -16,14 +16,16 @@ function commands(data: Buffer) {
 
 export function redisStandIn(
     password: string,
-    refusal = "WRONGPASS invalid username-password pair or user is disabled."
+    refusal = "WRONGPASS invalid username-password pair or user is disabled.",
+    /** Without it, a PING gets no answer. */
+    isAnswering = true
 ) {
     return new StandIn({
         data: (socket, data) => {
             for (const [name = "", ...args] of commands(data)) {
                 if (name.toUpperCase() === "AUTH" && args.at(-1) !== password) {
                     socket.write(`-${refusal}\r\n`);
-                } else {
+                } else if (isAnswering || name.toUpperCase() !== "PING") {
                     socket.write(name.toUpperCase() === "PING" ? "+PONG\r\n" : "+OK\r\n");
                 }
             }

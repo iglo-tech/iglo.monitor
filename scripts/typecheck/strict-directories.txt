@@ -38,7 +38,6 @@ src/server/monitor-id.ts
 src/server/monitor-config.ts
 src/server/monitor-json.ts
 src/server/monitor-record.ts
-src/server/translatable-error.ts
 src/server/monitor-fields.ts
 src/server/auth.ts
 src/server/rate-limiter.ts
@@ -92,6 +91,9 @@ test/backend-test/command.test.ts
 test/backend-test/tailscale-ping.test.ts
 test/backend-test/system-service.test.ts
 src/server/monitor-types/connection.ts
+src/server/monitor-types/postgres.ts
+src/server/monitor-types/redis.ts
+src/server/monitor-types/mongodb.ts
 src/server/monitor-types/tcp.ts
 src/server/monitor-types/websocket-upgrade.ts
 test/socket-checks.ts
