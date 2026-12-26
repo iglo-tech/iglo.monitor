@@ -78,7 +78,7 @@ finished rewrite against them, with `52750c2d` as the base, a control in the sam
 ### Interim state on 2026-12-26
 
 After is `f0165622`, which has the same files as `c7243ddd` on `main`: the first parts of #112 to #116 and #119. Measured
-with the method below on an almost idle host. Growth is the median of the paired differences with its 95% interval.
+with the method below. Growth is the median of the paired differences with its 95% interval.
 
 | Metric (median)               | Base     | After     | Growth                     | Control                 | Limit   |
 | ----------------------------- | -------- | --------- | -------------------------- | ----------------------- | ------- |
@@ -92,8 +92,8 @@ with the method below on an almost idle host. Growth is the median of the paired
 
 **Compare only the growth over the base from the same run with a limit, never a total.** The base itself needs 8.46 MiB
 here, not the 6.5 MiB of the table above. The same machine measured both values, three days apart, and the cause is not
-known. A second machine gave 6.3 MiB for the base and almost the same growth, +1.9 MiB. A total of 10.4 MiB is
-therefore not "close to 6.5 + 4".
+known. In a separate run, whose raw data is not kept, a second machine gave 6.3 MiB for the base and almost the same
+growth, +1.9 MiB. A total of 10.4 MiB is therefore not "close to 6.5 + 4".
 
 Idle anonymous memory after each step, in the same run:
 
@@ -108,6 +108,8 @@ Idle anonymous memory after each step, in the same run:
 - More than half of the growth came with the runtime. The steps also contain fixes that were merged between them, so
   the numbers are not the cost of the rewrites alone.
 - Idle RSS has used the largest part of its limit, two thirds.
+- The host was not quiet during the startup rounds, so take Ready as a rough value. The load average was 0.3 to 8.6 then,
+  and below 1.2 during the scheduler rounds.
 
 There were 10 startup rounds and 8 scheduler rounds. Raw data: [startup](effect-runtime-interim-startup.ndjson),
 [scheduler](effect-runtime-interim-scheduler.ndjson).
