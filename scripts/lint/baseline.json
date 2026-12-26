@@ -617,7 +617,6 @@
             "src/server/process-helper.ts",
             "src/server/server-urls.ts",
             "src/server/server.ts",
-            "src/server/socket-auth.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
             "src/server/time-object.ts",
             "src/server/tls-cert.ts",

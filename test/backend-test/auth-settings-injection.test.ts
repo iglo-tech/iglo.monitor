@@ -11,7 +11,6 @@ import passwordHash from "@/server/password-hash";
 import jwt from "@/server/jwt";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
-import { checkLogin } from "@/server/socket-auth";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 
@@ -36,11 +35,6 @@ afterEach(async () => {
 });
 
 describe("auth and settings storage injection", () => {
-    test("rejects an unauthenticated socket", () => {
-        expect(() => checkLogin({ userID: null })).toThrow("You are not logged in.");
-        expect(() => checkLogin({ userID: 1 })).not.toThrow();
-    });
-
     test("keeps auth, persistent sessions, 2FA, and settings isolated per store", async () => {
         const first = await createStore();
         const second = await createStore();
