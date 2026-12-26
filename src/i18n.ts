@@ -78,7 +78,7 @@ const rtlLangs = new Set(["he-IL", "fa", "ar-SY", "ur"]);
  * If no locale can be matched, the default is "en"
  */
 export function currentLocale(): string {
-    for (const locale of [localStorage.locale, navigator.language, ...navigator.languages]) {
+    for (const locale of [localStorage.getItem("locale"), navigator.language, ...navigator.languages]) {
         // localstorage might not have a value or there might not be a language in `navigator.language`
         if (!locale) {
             continue;
@@ -114,5 +114,5 @@ export const i18n = createI18n({
     fallbackLocale: "en",
     silentFallbackWarn: true,
     silentTranslationWarn: true,
-    messages: messages,
+    messages,
 });

@@ -11,6 +11,7 @@
         "lib": ["es2022", "ES2025.Intl", "DOM"],
         "module": "Preserve",
         "moduleDetection": "force",
+        "noImplicitThis": true,
         "moduleResolution": "Bundler",
         "newLine": "LF",
         "noEmit": true,

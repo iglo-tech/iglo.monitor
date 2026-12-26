@@ -4,7 +4,7 @@
 export type IconDefinition = {
     width: number;
     height: number;
-    paths: string[];
+    paths: Array<string>;
 };
 
 export const iconPaths = {

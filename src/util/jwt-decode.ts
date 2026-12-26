@@ -7,5 +7,6 @@ export default function jwtDecode(token: string): { username?: string } {
     // `atob` returns one character per byte, and other letters than ASCII have several bytes.
     const binary = atob(payload.replaceAll("-", "+").replaceAll("_", "/"));
     const bytes = Uint8Array.from(binary, (byte) => byte.charCodeAt(0));
+    // oxlint-disable-next-line typescript/no-unsafe-return -- The server made the token, and callers accept a missing name.
     return JSON.parse(new TextDecoder().decode(bytes));
 }

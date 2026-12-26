@@ -26,7 +26,7 @@ export function initLang() {
     initialized = true;
 
     if (language.value !== "en") {
-        changeLang(language.value);
+        void changeLang(language.value);
     }
 
     watch(language, async (lang) => {
