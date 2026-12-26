@@ -38,7 +38,6 @@ src/server/monitor-id.ts
 src/server/monitor-config.ts
 src/server/monitor-json.ts
 src/server/monitor-record.ts
-src/server/translatable-error.ts
 src/server/monitor-fields.ts
 src/server/auth.ts
 src/server/rate-limiter.ts
@@ -59,6 +58,16 @@ src/server/monitor-types/check.ts
 src/server/monitor-types/from-legacy.ts
 src/server/monitor-types/manual.ts
 src/server/monitor-types/group.ts
+src/server/monitor-types/ping.ts
+src/server/monitor-types/system-service.ts
+src/server/monitor-types/tailscale-ping.ts
+src/server/monitor-types/sip-options.ts
+src/server/command.ts
+src/server/ping.ts
+test/backend-test/ping.test.ts
+test/backend-test/command.test.ts
+test/backend-test/tailscale-ping.test.ts
+test/backend-test/system-service.test.ts
 src/server/sqlite-store.ts
 src/server/monitor-tree.ts
 src/server/monitor-conditions

@@ -3,7 +3,6 @@
 import { CheckError, checkError } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP, PING_COUNT_DEFAULT, PING_PER_REQUEST_TIMEOUT_DEFAULT } from "@/constants";
-import { ping } from "@/server/ping";
 import { checkStatusCode } from "@/server/http-utils";
 import httpClient from "@/server/http-client";
 import dns from "node:dns/promises";
@@ -26,7 +25,7 @@ class SteamMonitorType extends MonitorType {
         this.steamApiClient = options.steamApiClient || httpClient;
         this.lookup = options.lookup || dns.lookup;
         this.getSteamAPIKey = options.getSteamAPIKey || (() => options.settings.get("steamAPIKey"));
-        this.ping = options.ping || ping;
+        this.ping = options.ping;
     }
 
     /**
@@ -72,15 +71,12 @@ class SteamMonitorType extends MonitorType {
 
             try {
                 const pingTimeout = this.remaining(deadline) / 1000;
-                heartbeat.ping = await this.ping(
-                    monitor.hostname,
-                    PING_COUNT_DEFAULT,
-                    "",
-                    true,
-                    monitor.packetSize,
-                    pingTimeout,
-                    Math.min(pingTimeout, PING_PER_REQUEST_TIMEOUT_DEFAULT)
-                );
+                heartbeat.ping = await this.ping(monitor.hostname, {
+                    count: PING_COUNT_DEFAULT,
+                    size: monitor.packetSize,
+                    deadline: pingTimeout,
+                    timeout: Math.min(pingTimeout, PING_PER_REQUEST_TIMEOUT_DEFAULT),
+                });
             } catch (_) {}
         } else {
             throw new CheckError("Server not found on Steam");
