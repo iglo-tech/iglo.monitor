@@ -68,6 +68,12 @@ type MatchesObjects<Page, Server> = Both<
     MatchesRecords<Records<Page>, Exclude<Records<Server>, Date | Uint8Array>>
 >;
 
+/**
+ * Whether the type can be any JSON. Without `strict`, JSON also fits into `{}`, but that is only an object. `any` counts as
+ * an object too, and it is the only type that `1 & Server` turns into something that `0` fits into.
+ */
+type AcceptsJson<Server> = [Json] extends [Server] ? ([Server] extends [object] ? Fits<0, 1 & Server> : true) : false;
+
 /** Any type can stand for any JSON, but the page has to know that the value can be missing. */
 type MatchesJson<Page, Server> = unknown extends Server ? true : Fits<Extract<Server, undefined>, Page>;
 
@@ -75,12 +81,13 @@ type MatchesJson<Page, Server> = unknown extends Server ? true : Fits<Extract<Se
  * One call sends only some of the values that an event can have, so for text, numbers and booleans it is enough that the
  * page expects what is sent.
  */
-type MatchesArgument<Page, Server> = [Json] extends [Server]
-    ? MatchesJson<Page, Server>
-    : Both<
-          Fits<SentPlain<Server>, Plain<Page>>,
-          [Extract<Server, object>] extends [Date] ? true : MatchesObjects<Page, Server>
-      >;
+type MatchesArgument<Page, Server> =
+    AcceptsJson<Server> extends true
+        ? MatchesJson<Page, Server>
+        : Both<
+              Fits<SentPlain<Server>, Plain<Page>>,
+              [Extract<Server, object>] extends [Date] ? true : MatchesObjects<Page, Server>
+          >;
 
 /** Compares all arguments of an event that the server sends. */
 export type MatchesArguments<Page extends ReadonlyArray<unknown>, Server extends ReadonlyArray<unknown>> =
@@ -98,6 +105,7 @@ export type MatchesArguments<Page extends ReadonlyArray<unknown>, Server extends
  * Whether the page knows exactly the fields and the values that the server sends. A field that can be any JSON on the
  * server allows any type. The page has a narrower type there, and `events.ts` says why.
  */
-export type Matches<Page, Server> = [Json] extends [Server]
-    ? MatchesJson<Page, Server>
-    : Both<MatchesPlain<Page, Server>, MatchesObjects<Page, Server>>;
+export type Matches<Page, Server> =
+    AcceptsJson<Server> extends true
+        ? MatchesJson<Page, Server>
+        : Both<MatchesPlain<Page, Server>, MatchesObjects<Page, Server>>;

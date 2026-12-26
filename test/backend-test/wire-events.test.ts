@@ -8,6 +8,7 @@ import type { monitorJson } from "@/server/monitor-json";
 import type { StoredValue } from "@/server/monitor-record";
 import type { Emitter } from "@/server/bun-websocket-server";
 import { NoArguments, onNotice, onOpenRequest, onRequest } from "@/server/socket-session";
+import type { AnswerCheck } from "@/server/socket-session";
 import type { Json, RequestName, ServerEventName, ServerEvents } from "@/wire/events";
 import type { Matches, MatchesArguments } from "@/wire/matches";
 
@@ -151,17 +152,44 @@ test("an event that differs from the page cannot be registered", () => {
             // @ts-expect-error -- An argument that the page does not send.
             Effect.succeed({ tags: [tag] })
         );
+        // @ts-expect-error -- A reply without its field.
+        onRequest(runtime, socket, { event: "getTags", args: NoArguments }, () => Effect.succeed({}));
+        // @ts-expect-error -- An object instead of a list.
+        onRequest(runtime, socket, { event: "getTags", args: NoArguments }, () => Effect.succeed({ tags: {} }));
+        onRequest(
+            runtime,
+            socket,
+            { event: "getTags", args: NoArguments, refusal: () => ({ ok: false as const, message: "a" }) },
+            // @ts-expect-error -- Another name of a field in the refusal.
+            () => Effect.succeed({ tags: [tag] })
+        );
+        onRequest(
+            runtime,
+            socket,
+            { event: "getTags", args: NoArguments, refusal: () => false as const },
+            // @ts-expect-error -- A refusal of another type.
+            () => Effect.succeed({ tags: [tag] })
+        );
         // @ts-expect-error -- An event that the page does not know.
         onRequest(runtime, socket, { event: "getTag", args: NoArguments }, () => Effect.succeed({ tags: [tag] }));
         // @ts-expect-error -- An event that has a reply.
         onNotice(runtime, socket, { event: "getTags", args: NoArguments, module: "tags" }, () => Effect.void);
+        onNotice(runtime, socket, { event: "cloudflared_leave", args: NoArguments, module: "a" }, () => Effect.void);
+        const text = Schema.Tuple([Schema.String]);
+        // @ts-expect-error -- An argument that the page does not send.
+        onNotice(runtime, socket, { event: "cloudflared_leave", args: text, module: "a" }, () => Effect.void);
         onOpenRequest(runtime, socket, { event: "needSetup", count: 0 }, () => Effect.succeed(true));
+        // @ts-expect-error -- Another number of arguments.
+        onOpenRequest(runtime, socket, { event: "needSetup", count: 1 }, () => Effect.succeed(true));
         // @ts-expect-error -- Another type of reply.
         onOpenRequest(runtime, socket, { event: "needSetup", count: 0 }, () => Effect.succeed("yes"));
         // @ts-expect-error -- An event that needs a login.
         onOpenRequest(runtime, socket, { event: "twoFAStatus", count: 0 }, () =>
             Effect.succeed({ ok: true as const, status: true })
         );
+        const loggedIn = { ok: true as const, key: "a" };
+        // @ts-expect-error -- Another name of a field in a reply that is sent without `onOpenRequest`.
+        return loggedIn satisfies AnswerCheck<"login", typeof loggedIn>;
     };
     expect(register).toBeFunction();
 });
@@ -174,6 +202,8 @@ const sendEvents = (page: Emitter, sent: { at: Date; count: number; maybe: numbe
     page.emit("maintenanceList", {} as ServerEvents["maintenanceList"][0]);
     // @ts-expect-error -- An event that the page does not know.
     page.emit("reload");
+    // @ts-expect-error -- An object without its fields.
+    page.emit("info", {});
     // @ts-expect-error -- A period that the page does not know.
     page.emit("uptime", 1, 48, sent.count);
     // @ts-expect-error -- A value that the page does not expect.
