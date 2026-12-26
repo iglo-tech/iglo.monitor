@@ -1,4 +1,3 @@
-// @ts-nocheck
 import "bootstrap";
 import { createApp, h } from "vue";
 import Toast from "vue-toastification";
@@ -21,6 +20,14 @@ import timezone from "@/modules/dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import relativeTime from "dayjs/plugin/relativeTime";
 import { loadToastSettings } from "@/util-frontend";
+
+declare global {
+    interface Window {
+        /** Only in development. */
+        app?: unknown;
+    }
+}
+
 dayjs.extend(utc);
 dayjs.extend(timezone);
 dayjs.extend(relativeTime);

@@ -235,13 +235,15 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
             let accepted = 0;
             let isSilent = false;
             let isAsked = false;
+            let sent = "";
             const answers = Promise.withResolvers<void>();
             const proxy = await listen((socket) => {
                 accepted++;
                 const target = net.connect(Number(port), host);
                 socket.pipe(target);
                 socket.on("data", (chunk) => {
-                    isAsked ||= chunk.includes(databaseQuery);
+                    sent = (sent + chunk.toString("latin1")).slice(-10_000);
+                    isAsked ||= sent.includes(databaseQuery);
                 });
                 void answers.promise.then(() => target.on("data", (chunk) => isSilent || socket.write(chunk)));
                 socket.on("close", () => target.destroy());

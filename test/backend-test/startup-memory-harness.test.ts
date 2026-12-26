@@ -1,5 +1,4 @@
-// @ts-nocheck
-
+/* oxlint-disable typescript/await-thenable -- Bun's types do not say that a `rejects` matcher returns a promise. */
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import {
@@ -13,7 +12,7 @@ import {
 
 const decoder = new TextDecoder();
 
-async function waitForProcessStopped(pid, timeoutMs = 1_500) {
+async function waitForProcessStopped(pid: number, timeoutMs = 1500) {
     const deadline = Date.now() + timeoutMs;
     let lastState = "unknown";
 
@@ -54,12 +53,12 @@ describe("startup memory benchmark harness", () => {
     test("parses readiness and external memory samples", () => {
         expect(parseReadyLine('{"event":"ready","synthetic":{}}')).toEqual({ event: "ready", synthetic: {} });
         expect(parseReadyLine("not json")).toBeNull();
-        expect(parseRssKb(" 123456\n")).toBe(123456);
+        expect(parseRssKb(" 123456\n")).toBe(123_456);
         expect(parseRssKb("RSS unavailable")).toBeNull();
         expect(parseFootprintBytes("Physical footprint: 1.5M")).toBe(1.5 * 1024 * 1024);
         expect(median([3, 1, 2])).toBe(2);
         expect(median([4, 1, 3, 2])).toBe(2.5);
-        expect(() => median([])).toThrow("without values");
+        expect(() => void median([])).toThrow("without values");
     });
 
     test("runTrial cleans up the child process and fresh data directory", async () => {
@@ -68,7 +67,7 @@ describe("startup memory benchmark harness", () => {
             command: () => [process.execPath, "-e", 'console.log("READY"); setInterval(() => {}, 1000);'],
             readiness: () => ({ kind: "stdout", marker: "READY" }),
             warmupMs: 1,
-            timeoutMs: 2_000,
+            timeoutMs: 2000,
             measureMetrics: false,
         });
 
@@ -82,7 +81,7 @@ describe("startup memory benchmark harness", () => {
                 name: "start-error",
                 command: () => [process.execPath, "-e", 'console.error("startup failed"); process.exit(7);'],
                 readiness: () => ({ kind: "stdout", marker: "READY" }),
-                timeoutMs: 2_000,
+                timeoutMs: 2000,
             })
         ).rejects.toThrow("Process exited before readiness");
     });
@@ -102,7 +101,6 @@ describe("startup memory benchmark harness", () => {
     test(
         "runTrial force-kills a SIGTERM-ignoring process and its child",
         async () => {
-            let childPid;
             const childScript = 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);';
             const parentScript = `
             const child = Bun.spawn([${JSON.stringify(process.execPath)}, "-e", ${JSON.stringify(childScript)}], {
@@ -118,13 +116,13 @@ describe("startup memory benchmark harness", () => {
                 command: () => [process.execPath, "-e", parentScript],
                 readiness: () => ({ kind: "stdout", marker: "READY" }),
                 warmupMs: 1,
-                timeoutMs: 2_000,
+                timeoutMs: 2000,
                 processGroup: true,
                 measureMetrics: false,
             });
 
-            childPid = Number(result.stdout.match(/CHILD=(\d+)/)?.[1]);
-            expect(result.forcedKill).toBe(true);
+            const childPid = Number(/CHILD=(\d+)/.exec(String(result.stdout))?.[1]);
+            expect(result).toHaveProperty("forcedKill", true);
             expect(Number.isInteger(childPid)).toBe(true);
             await waitForProcessStopped(childPid);
         },

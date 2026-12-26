@@ -1,5 +1,3 @@
-// @ts-nocheck
-
 import { describe, test, expect } from "bun:test";
 import {
     genericNotificationFormTypes,
@@ -40,7 +38,7 @@ describe("notification provider metadata", () => {
 
         for (const [providerKey, meta] of Object.entries(NOTIFICATION_PROVIDER_REGISTRY)) {
             expect(meta.module).toBeTruthy();
-            expect(meta.label || meta.labelKey).toBeTruthy();
+            expect("label" in meta ? meta.label : meta.labelKey).toBeTruthy();
             expect(meta.categories.length).toBeGreaterThan(0);
             for (const category of meta.categories) {
                 expect(categoryIds.has(category)).toBe(true);
@@ -50,15 +48,15 @@ describe("notification provider metadata", () => {
     });
 
     test("buildNotificationNameList groups providers by category", () => {
-        const groups = buildNotificationNameList((key) => key);
+        const groups = buildNotificationNameList((key: string) => key);
 
         for (const category of NOTIFICATION_PROVIDER_CATEGORIES) {
             expect(groups[category.id]).toBeTruthy();
         }
 
-        expect(groups.universal.apprise).toBe("apprise");
-        expect(groups.chatPlatforms.telegram).toBe("Telegram");
-        expect(groups.pushServices.gorush).toBe("Gorush");
-        expect(groups.incidentManagement.gorush).toBeUndefined();
+        expect(groups.universal).toHaveProperty("apprise", "apprise");
+        expect(groups.chatPlatforms).toHaveProperty("telegram", "Telegram");
+        expect(groups.pushServices).toHaveProperty("gorush", "Gorush");
+        expect(groups.incidentManagement).not.toHaveProperty("gorush");
     });
 });

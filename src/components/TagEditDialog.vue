@@ -204,13 +204,13 @@ export default {
 
     computed: {
         colorOptions() {
-            if (!colorOptions(this).find((option) => option.color === this.tag.color)) {
-                return colorOptions(this).concat({
+            if (!colorOptions().find((option) => option.color === this.tag.color)) {
+                return colorOptions().concat({
                     name: "custom",
                     color: this.tag.color,
                 });
             } else {
-                return colorOptions(this);
+                return colorOptions();
             }
         },
         selectedMonitors() {
@@ -232,7 +232,7 @@ export default {
     watch: {
         // Set color option to "Custom" when a unknown color is entered
         "tag.color"(to, from) {
-            if (to !== "" && colorOptions(this).find((x) => x.color === to) == null) {
+            if (to !== "" && colorOptions().find((x) => x.color === to) == null) {
                 this.selectedColor.name = this.$t("Custom");
                 this.selectedColor.color = to;
             }
