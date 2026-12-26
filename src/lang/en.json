@@ -1075,6 +1075,7 @@
     "GrafanaOncallUrl": "Grafana Oncall URL",
     "systemService": "System Service",
     "systemServiceName": "Service Name",
+    "systemServiceNameDash": "A service name cannot start with a dash.",
     "systemServiceDescription": "Checks if system service {service_name} is active",
     "systemServiceDescriptionLinux": "Checks if Linux systemd service {service_name} is active",
     "systemServiceDescriptionWindows": "Checks if Windows Service Manager {service_name} is running",

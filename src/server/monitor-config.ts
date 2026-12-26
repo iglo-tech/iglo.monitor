@@ -173,6 +173,9 @@ export const checkSettings = Effect.fnUntraced(function* (monitor: MonitorValues
             return yield* refuse(`Screenshot delay must be less than ${longest}ms (${part} × interval)`);
         }
     }
+    if (type === "system-service" && String(monitor.system_service_name ?? "").startsWith("-")) {
+        return yield* refuse("Service name must not start with a dash");
+    }
     if (type === "mongodb") {
         yield* checkJson(monitor.database_query, "Invalid JSON in database query");
     }

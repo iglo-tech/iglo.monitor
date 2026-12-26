@@ -21,7 +21,7 @@ const run = (command: string, args: ReadonlyArray<string>, timeout: number) =>
     runCommand(command, args, timeout).pipe(Effect.mapError(({ cause }) => checkFailed(cause)));
 
 const checkSystemd = Effect.fnUntraced(function* (name: string, timeout: number) {
-    // Nothing that systemctl could take for an option or a second name.
+    // Nothing that systemctl could take for a second name.
     if (!/^[a-zA-Z0-9._\-@]+$/.test(name)) {
         return yield* checkFailed(
             new CheckError("Invalid service name. Please use the internal Service Name (no spaces).")
@@ -60,6 +60,10 @@ export const systemServiceCheck: MonitorCheck<typeof SystemServiceSettings.Type>
     check: Effect.fnUntraced(function* ({ system_service_name: stored, timeout }) {
         if (!stored) {
             return yield* checkFailed(new CheckError("Service Name is required."));
+        }
+        // The program that is asked would take it for an option.
+        if (String(stored).startsWith("-")) {
+            return yield* checkFailed(new CheckError("Invalid service name. It must not start with a dash."));
         }
         if (process.platform === "linux") {
             return yield* checkSystemd(String(stored), timeout * 1000);

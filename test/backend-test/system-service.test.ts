@@ -47,6 +47,12 @@ describe("the system service check", () => {
         expect(runCommand).not.toHaveBeenCalled();
     });
 
+    test.each(["linux", "win32"] as const)("refuses a name that starts with a dash on %s", async (platform) => {
+        runOn(platform);
+        await expect(checkService("-dash")).rejects.toThrow("It must not start with a dash");
+        expect(runCommand).not.toHaveBeenCalled();
+    });
+
     test("fails on a platform without a service manager", async () => {
         runOn("darwin");
         await expect(checkService("test-service")).rejects.toThrow(/not supported/);

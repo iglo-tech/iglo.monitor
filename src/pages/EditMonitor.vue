@@ -1331,8 +1331,10 @@
                                         <input
                                             id="system-service-name"
                                             v-model="monitor.system_service_name"
+                                            :title="$t('systemServiceNameDash')"
                                             type="text"
                                             class="form-control"
+                                            pattern="[^\-].*"
                                             required
                                             placeholder="nginx"
                                         />
@@ -1363,7 +1365,9 @@
                                             <template
                                                 v-if="
                                                     !monitor.system_service_name ||
-                                                    /^[a-zA-Z0-9_\-\.\@\ ]+$/.test(monitor.system_service_name)
+                                                    /^[a-zA-Z0-9_\.\@\ ][a-zA-Z0-9_\-\.\@\ ]*$/.test(
+                                                        monitor.system_service_name
+                                                    )
                                                 "
                                             >
                                                 <div v-if="$root.info.runtime.platform === 'linux'" class="mt-2">
