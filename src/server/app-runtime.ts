@@ -3,6 +3,7 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import type { Arguments } from "@/server/args";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { DataRetention } from "@/server/jobs/clear-old-data";
+import { HttpListener } from "@/server/http-listener";
 import { ListenerTls } from "@/server/listener-tls";
 import { makeMonitorChecks } from "@/server/monitor-check";
 import type { CheckContext } from "@/server/monitor-check";
@@ -99,31 +100,30 @@ export function makeAppRuntime(
         Layer.provideMerge(Layer.effectDiscard(DataDirectory.use(({ create }) => create))),
         recordStartFailure
     );
-    return ManagedRuntime.make(
-        Layer.mergeAll(
-            AuthLimits.layer,
-            DataRetention.layer,
-            MonitorCertificates.layerFromLegacy(certificates),
-            MonitorLifecycle.layer,
-            Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer)),
-            Pushes.layer,
-            Tunnel.layer,
-            SettingsSaves.layer,
-            Setup.layer,
-            VapidKeys.layer
-        ).pipe(
-            Layer.provide(MonitorRunner.layerFromChecks(makeMonitorChecks(checks))),
-            Layer.provide(MonitorResults.layerFromServer(timezone)),
-            Layer.provideMerge(Maintenances.layerFromServer(maintenances)),
-            Layer.provideMerge(Layer.merge(MonitorAlerts.layerFromLegacy(alerts), MonitorStats.layer)),
-            Layer.provideMerge(DomainExpiry.layerFromLegacy(domains).pipe(Layer.provide(Rdap.layer))),
-            Layer.provideMerge(Realtime.layer),
-            Layer.provideMerge(Layer.merge(Heartbeats.layer, SettingsStore.layer)),
-            Layer.provideMerge(repositories),
-            Layer.provideMerge(database),
-            Layer.provideMerge(foundation)
-        )
+    const services = Layer.mergeAll(
+        AuthLimits.layer,
+        DataRetention.layer,
+        MonitorCertificates.layerFromLegacy(certificates),
+        MonitorLifecycle.layer,
+        Notifications.layer.pipe(Layer.provide(OutgoingHttp.layer)),
+        Pushes.layer,
+        Tunnel.layer,
+        SettingsSaves.layer,
+        Setup.layer,
+        VapidKeys.layer
+    ).pipe(
+        Layer.provide(MonitorRunner.layerFromChecks(makeMonitorChecks(checks))),
+        Layer.provide(MonitorResults.layerFromServer(timezone)),
+        Layer.provideMerge(Maintenances.layerFromServer(maintenances)),
+        Layer.provideMerge(Layer.merge(MonitorAlerts.layerFromLegacy(alerts), MonitorStats.layer)),
+        Layer.provideMerge(DomainExpiry.layerFromLegacy(domains).pipe(Layer.provide(Rdap.layer))),
+        Layer.provideMerge(Realtime.layer),
+        Layer.provideMerge(Layer.merge(Heartbeats.layer, SettingsStore.layer)),
+        Layer.provideMerge(repositories),
+        Layer.provideMerge(database),
+        Layer.provideMerge(foundation)
     );
+    return ManagedRuntime.make(HttpListener.layer.pipe(Layer.provideMerge(services)));
 }
 
 /** What a socket handler needs to call a repository, or several of them in one transaction. */

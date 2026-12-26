@@ -137,10 +137,9 @@ export function checksOf(monitor: PlainMonitor, parts: Parts) {
 /** Answers a request to the push route as the server does. */
 export async function answerPush(request: Request, parts: Parts) {
     const layer = Pushes.layer.pipe(Layer.provideMerge(servicesOf(parts)));
-    const response = await handleApiRequest(request, {
-        runtime: { runPromise: (effect) => Effect.runPromise(Effect.provide(effect, layer)) },
-        disableFrameSameOrigin: false,
-    });
+    const response = await Effect.runPromise(
+        Effect.provide(handleApiRequest(request, { disableFrameSameOrigin: false }), layer)
+    );
     if (!response) {
         throw new TypeError("This is not a push");
     }

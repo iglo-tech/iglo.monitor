@@ -6,10 +6,11 @@ import { Database as BunDatabase } from "bun:sqlite";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createBunFetchHandler } from "@/server/bun-http-server";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { makeDatabaseSnapshot, SnapshotError } from "@/server/database-snapshot";
+import { answerWith } from "../request-handler";
 import { makeSnapshotRoutes } from "@/server/snapshot-routes";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { KumaDatabase } from "@/server/services/kuma-database";
 import { makeDatabaseConnection } from "@/server/services/database-connection";
@@ -90,6 +91,13 @@ function makeMaintenanceGate() {
     const runtime = ManagedRuntime.make(DatabaseMaintenance.layer);
     return Object.assign(makeGate(runtime), { runtime });
 }
+
+/** The same gate for a request, which waits for the maintenance of `coordinator`. */
+const gateOf = ({ runtime }: { runtime: ManagedRuntime.ManagedRuntime<DatabaseMaintenance, never> }) =>
+    Layer.effect(
+        DatabaseMaintenance,
+        Effect.map(runtime.contextEffect, (context) => Context.get(context, DatabaseMaintenance))
+    );
 
 const fromPromise = (work) => Effect.promise(async () => void (await work()));
 const usersOf = ({ stop, reload }) => ({ stop: fromPromise(stop), start: fromPromise(reload) });
@@ -262,21 +270,14 @@ describe("database lifecycle wiring", () => {
 
     test("wires HTTP dispatch through the coordinator", async () => {
         const calls = [];
-        const coordinator = {
-            run: async (operation) => {
-                calls.push("run");
-                return operation();
-            },
-            maintain: async (operation) => {
-                calls.push("maintain");
-                return operation();
-            },
-        };
-        const fetchHandler = createBunFetchHandler({
-            databaseMaintenance: coordinator,
-            disableFrameSameOrigin: false,
-        });
-        const response = await fetchHandler(new Request("http://localhost/"), {});
+        const record = (name) => (work) =>
+            Effect.suspend(() => {
+                calls.push(name);
+                return work;
+            });
+        const gate = Layer.mock(DatabaseMaintenance, { run: record("run"), maintain: record("maintain") });
+        const fetchHandler = answerWith({ gate });
+        const response = await fetchHandler(new Request("http://localhost/"));
 
         expect(response.status).toBe(302);
         expect(calls).toEqual(["run"]);
@@ -336,11 +337,7 @@ describe("database maintenance coordination", () => {
             return originalExec(sql);
         };
         scheduleBackgroundJobs(store, coordinator, "UTC", null, FakeCron, scheduledJobs);
-        const fetchHandler = createBunFetchHandler({
-            appRuntime: connectionTo(store, dataPaths).runtime,
-            databaseMaintenance: coordinator,
-            disableFrameSameOrigin: false,
-        });
+        const fetchHandler = answerWith({ gate: gateOf(coordinator) });
 
         const active = callbacks.get("incremental-vacuum")();
         await activeStarted.promise;
@@ -356,7 +353,7 @@ describe("database maintenance coordination", () => {
                 fs.cpSync(source, destination);
             }
         );
-        const newWork = fetchHandler(new Request("http://localhost/"), {}).then((response) => {
+        const newWork = fetchHandler(new Request("http://localhost/")).then((response) => {
             newWorkFinished = true;
             return response;
         });
@@ -700,14 +697,12 @@ describe("database maintenance coordination", () => {
             );
             pausedMonitor.isStop = true;
             calls.length = 0;
-            const fetchHandler = createBunFetchHandler({
-                appRuntime,
-                databaseMaintenance: coordinator,
-                disableFrameSameOrigin: false,
+            const fetchHandler = answerWith({
+                gate: gateOf(coordinator),
                 answerSnapshot: snapshotRoutes(appRuntime, coordinator, store, dataPaths),
             });
 
-            const request = fetchHandler(new Request("http://localhost/_e2e/take-sqlite-snapshot"), {});
+            const request = fetchHandler(new Request("http://localhost/_e2e/take-sqlite-snapshot"));
             if (copyFails) {
                 await expect(request).rejects.toThrow("Unable to copy SQLite DB.");
             } else {
@@ -749,15 +744,13 @@ describe("database maintenance coordination", () => {
         };
         const appRuntime = await runtimeWithMonitors(connectionTo(store, dataPaths), [monitor], io);
         runtimeCalls.length = 0;
-        const fetchHandler = createBunFetchHandler({
-            appRuntime,
-            databaseMaintenance: coordinator,
-            disableFrameSameOrigin: false,
+        const fetchHandler = answerWith({
+            gate: gateOf(coordinator),
             answerSnapshot: snapshotRoutes(appRuntime, coordinator, store, dataPaths),
         });
 
         const response = await Promise.race([
-            fetchHandler(new Request("http://localhost/_e2e/take-sqlite-snapshot"), {}),
+            fetchHandler(new Request("http://localhost/_e2e/take-sqlite-snapshot")),
             Bun.sleep(1000).then(() => {
                 throw new Error("maintenance request deadlocked");
             }),

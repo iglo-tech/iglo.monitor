@@ -6,8 +6,7 @@ import { REQUEST_FAILED } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
 import { Pushes } from "@/server/services/pushes";
 
-interface ApiContext {
-    readonly runtime: { runPromise<A>(effect: Effect.Effect<A, never, Pushes>): Promise<A> };
+interface ApiOptions {
     readonly disableFrameSameOrigin: boolean;
 }
 
@@ -29,11 +28,14 @@ function describe(error: unknown) {
 }
 
 /** Answers a push. Null if the request is something else. */
-export function handleApiRequest(request: Request, { runtime, disableFrameSameOrigin }: ApiContext) {
+export function handleApiRequest(
+    request: Request,
+    { disableFrameSameOrigin }: ApiOptions
+): Effect.Effect<Response | null, never, Pushes> {
     const { pathname, searchParams } = new URL(request.url);
     const token = /^\/api\/push\/([^/]+)$/.exec(pathname)?.[1];
     if (token === undefined) {
-        return null;
+        return Effect.succeed<Response | null>(null);
     }
     const ping = searchParams.get("ping");
     const push = {
@@ -42,14 +44,12 @@ export function handleApiRequest(request: Request, { runtime, disableFrameSameOr
         ping: ping ? Number.parseFloat(ping) : null,
     };
     const refuse = (msg: string) => jsonResponse({ ok: false, msg }, { status: 404, disableFrameSameOrigin });
-    return runtime.runPromise(
-        Pushes.use((pushes) => pushes.receive(decodePathParam(token), push)).pipe(
-            Effect.map(() => jsonResponse({ ok: true }, { disableFrameSameOrigin })),
-            Effect.catchTag("PushRefused", ({ message }) => Effect.succeed(refuse(message))),
-            Effect.catchCause((cause) =>
-                Effect.as(Effect.logError(`A push failed: ${describe(Cause.squash(cause))}`), refuse(REQUEST_FAILED))
-            ),
-            Effect.annotateLogs(logModule("router"))
-        )
+    return Pushes.use((pushes) => pushes.receive(decodePathParam(token), push)).pipe(
+        Effect.map(() => jsonResponse({ ok: true }, { disableFrameSameOrigin })),
+        Effect.catchTag("PushRefused", ({ message }) => Effect.succeed(refuse(message))),
+        Effect.catchCause((cause) =>
+            Effect.as(Effect.logError(`A push failed: ${describe(Cause.squash(cause))}`), refuse(REQUEST_FAILED))
+        ),
+        Effect.annotateLogs(logModule("router"))
     );
 }
