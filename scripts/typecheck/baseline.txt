@@ -3,7 +3,7 @@ config/vite.config.ts	0	nocheck
 scripts/admin/remove-2fa.ts	2
 scripts/admin/reset-password.ts	3
 scripts/benchmark/startup-memory.ts	34
-scripts/dev/simple-dns-server.ts	5
+scripts/dev/simple-dns-server.ts	1
 src/components/APIKeyDialog.vue	24
 src/components/ActionInput.vue	1
 src/components/ActionSelect.vue	5
@@ -158,15 +158,5 @@ test/backend-test/monitors/websocket.test.ts	0	nocheck
 test/backend-test/oauth-client-credentials.test.ts	0	nocheck
 test/backend-test/real-browser-monitor-lifecycle.test.ts	0	nocheck
 test/backend-test/runtime-registry-callsite.test.ts	0	nocheck
-test/e2e/specs/auth-security.spec.ts	0	nocheck
-test/e2e/specs/domain-expiry-notification.spec.ts	0	nocheck
-test/e2e/specs/example.spec.ts	0	nocheck
-test/e2e/specs/fridendly-name.spec.ts	0	nocheck
-test/e2e/specs/maintenance.spec.ts	0	nocheck
-test/e2e/specs/monitor-form.spec.ts	0	nocheck
-test/e2e/specs/notification-dialog.spec.ts	0	nocheck
-test/e2e/specs/setup-process.once.ts	0	nocheck
-test/e2e/specs/sqlite-snapshot.spec.ts	0	nocheck
-test/e2e/util-test.ts	0	nocheck
 test/manual-test-grpc/simple-grpc-server.ts	2
 test/mock-testdb.ts	1

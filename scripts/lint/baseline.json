@@ -98,11 +98,7 @@
     },
     "no-useless-assignment": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
-        "files": [
-            "src/components/PingChart.vue",
-            "src/pages/EditMonitor.vue",
-            "test/e2e/specs/domain-expiry-notification.spec.ts"
-        ]
+        "files": ["src/components/PingChart.vue", "src/pages/EditMonitor.vue"]
     },
     "object-shorthand": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
@@ -301,7 +297,6 @@
             "scripts/benchmark/probes/minimal-bun.ts",
             "scripts/benchmark/startup-memory.ts",
             "scripts/build/smoke-aot.ts",
-            "scripts/dev/simple-dns-server.ts",
             "src/composables/useLang.ts",
             "src/composables/useSocket.ts",
             "src/composables/useTheme.ts",
@@ -327,7 +322,6 @@
             "src/stores/app.ts",
             "src/util-frontend.ts",
             "src/util/native-websocket-client.ts",
-            "test/e2e/util-test.ts",
             "test/manual-test-grpc/simple-grpc-server.ts"
         ]
     },
@@ -339,7 +333,6 @@
             "scripts/benchmark/probes/minimal-bun.ts",
             "scripts/benchmark/startup-memory.ts",
             "scripts/build/smoke-aot.ts",
-            "scripts/dev/simple-dns-server.ts",
             "src/composables/useLang.ts",
             "src/composables/useSocket.ts",
             "src/i18n.ts",
@@ -369,13 +362,7 @@
             "test/backend-test/oauth-client-credentials.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/backend-test/runtime-registry-callsite.test.ts",
-            "test/e2e/specs/auth-security.spec.ts",
-            "test/e2e/specs/domain-expiry-notification.spec.ts",
-            "test/e2e/specs/maintenance.spec.ts",
-            "test/e2e/specs/monitor-form.spec.ts",
-            "test/e2e/specs/notification-dialog.spec.ts",
             "test/e2e/specs/sqlite-snapshot.spec.ts",
-            "test/e2e/util-test.ts",
             "test/manual-test-grpc/simple-grpc-server.ts",
             "test/mock-testdb.ts"
         ]
@@ -388,7 +375,6 @@
             "scripts/admin/reset-password.ts",
             "scripts/benchmark/startup-memory.ts",
             "scripts/build/smoke-aot.ts",
-            "scripts/dev/simple-dns-server.ts",
             "src/composables/useLang.ts",
             "src/composables/useSocket.ts",
             "src/composables/useTheme.ts",
@@ -409,7 +395,6 @@
             "src/serviceWorker.ts",
             "src/stores/app.ts",
             "src/util-frontend.ts",
-            "test/e2e/util-test.ts",
             "test/manual-test-grpc/simple-grpc-server.ts"
         ]
     },
@@ -444,11 +429,7 @@
             "test/backend-test/oauth-client-credentials.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/backend-test/runtime-registry-callsite.test.ts",
-            "test/e2e/specs/maintenance.spec.ts",
-            "test/e2e/specs/monitor-form.spec.ts",
-            "test/e2e/specs/notification-dialog.spec.ts",
-            "test/e2e/specs/sqlite-snapshot.spec.ts",
-            "test/e2e/util-test.ts"
+            "test/e2e/specs/sqlite-snapshot.spec.ts"
         ]
     },
     "typescript/no-unsafe-type-assertion": {
