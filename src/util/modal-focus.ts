@@ -14,11 +14,10 @@ class PatientModal extends Modal {
     isWanted = false;
     private isFading = false;
     private isDisposing = false;
-    /** The dialog that opened last. It is on top, so only that one takes the Escape key. */
-    private static latest: PatientModal | undefined;
+    /** The dialogs that open or are open, in the order in which they opened. The last one is on top. */
+    private static stack: ReadonlyArray<PatientModal> = [];
     private readonly listeners = new AbortController();
     // Fields of Bootstrap that its types leave out.
-    declare private readonly _config: { keyboard: boolean };
     declare private readonly _dialog: HTMLElement;
     declare private readonly _backdrop: { _element: HTMLElement | null };
     declare private readonly _focustrap: { activate: () => void; deactivate: () => void };
@@ -43,15 +42,16 @@ class PatientModal extends Modal {
         };
         on("show.bs.modal", () => {
             this.isFading = true;
-            PatientModal.latest = this;
-            document.addEventListener("keydown", this.closeOnEscape, { capture: true, signal: this.listeners.signal });
+            PatientModal.stack = [...PatientModal.stack, this];
+            document.addEventListener("keydown", this.takeEscape, { capture: true, signal: this.listeners.signal });
         });
         on("hide.bs.modal", () => {
             this.isFading = true;
+            this.leaveStack();
         });
         on("shown.bs.modal", () => {
             this.isFading = false;
-            this.ignoreEscape();
+            document.removeEventListener("keydown", this.takeEscape, { capture: true });
             if (this.isWanted) {
                 // Bootstrap tried it while the trap of a dialog below was active, which took the focus back.
                 this.trapFocus();
@@ -61,7 +61,6 @@ class PatientModal extends Modal {
         });
         on("hidden.bs.modal", () => {
             this.isFading = false;
-            this.ignoreEscape();
             // Bootstrap has just removed it, although another dialog can still be open.
             document.body.classList.toggle("modal-open", document.querySelector(".modal-backdrop") !== null);
             if (this.isWanted) {
@@ -105,25 +104,26 @@ class PatientModal extends Modal {
     }
 
     /**
-     * Until the end of the opening fade the focus is outside, where Bootstrap does not hear the key. It listens before
-     * all others, because a dialog below this one can have the focus and would close instead.
+     * Until the end of the opening fade the focus is outside, where Bootstrap does not hear the key. This listens before
+     * all others, because a dialog below can have the focus. That one must not get the key, even if this one ignores it.
+     * This one gets it as if it had the focus already, so its own listeners and Bootstrap decide what becomes of it.
      */
-    private readonly closeOnEscape = (event: KeyboardEvent) => {
+    private readonly takeEscape = (event: KeyboardEvent) => {
         const isInside = event.composedPath().includes(this.element);
-        const isPress = event.key === "Escape" && !event.repeat && !event.isComposing && !event.defaultPrevented;
-        if (isPress && !isInside && this._config.keyboard && PatientModal.latest === this) {
+        if (event.key !== "Escape" || isInside || PatientModal.stack.at(-1) !== this) {
+            return;
+        }
+        event.stopPropagation();
+        if (!event.repeat && !event.isComposing && !event.defaultPrevented) {
             event.preventDefault();
-            event.stopPropagation();
-            this.hide();
+            this.element.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
         }
     };
 
-    private ignoreEscape() {
-        document.removeEventListener("keydown", this.closeOnEscape, { capture: true });
-        if (PatientModal.latest === this) {
-            PatientModal.latest = undefined;
-        }
-    }
+    // An arrow function, because `this` is a Vue proxy in a method that a component calls, and not the one in the list.
+    private readonly leaveStack = () => {
+        PatientModal.stack = PatientModal.stack.filter((modal) => modal !== this);
+    };
 
     private close() {
         super.hide();
@@ -162,7 +162,7 @@ class PatientModal extends Modal {
         for (const part of [this._backdrop._element, this._dialog, this.element, this._backdrop._element]) {
             part?.dispatchEvent(new Event("transitionend"));
         }
-        this.ignoreEscape();
+        this.leaveStack();
         this.listeners.abort();
         super.dispose();
         // Bootstrap has just cleared every field.
