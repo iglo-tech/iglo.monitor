@@ -5,9 +5,14 @@ declare module "net-snmp" {
         readonly value: unknown;
     }
 
+    /** With an error, the library passes no varbinds, not an empty list. */
+    export type Respond = (
+        ...result: [error: Error, varbinds: undefined] | [error: null, varbinds: ReadonlyArray<Varbind>]
+    ) => void;
+
     export interface Session {
         on(event: "error", listener: (error: unknown) => void): void;
-        get(oids: ReadonlyArray<string>, callback: (error: unknown, varbinds: ReadonlyArray<Varbind>) => void): void;
+        get(oids: ReadonlyArray<string>, callback: Respond): void;
         cancelRequests(error: Error): void;
         close(): void;
     }

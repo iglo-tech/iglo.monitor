@@ -11,7 +11,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import snmp from "net-snmp";
-import type { Options, Session, Varbind } from "net-snmp";
+import type { Options, Respond, Session } from "net-snmp";
 import type { CheckFindings } from "@/server/monitor-record";
 import { grpcKeywordCheck } from "@/server/monitor-types/grpc";
 import { mongodbCheck } from "@/server/monitor-types/mongodb";
@@ -219,17 +219,18 @@ async function captureRealSnmpSession(run: (created: Deferred<Capture>) => Promi
         captures.push(capture);
         // net-snmp arms a request's retry timer once the datagram has been sent.
         session.registerRequest = (request) => {
-            originalRegisterRequest(request);
+            const result = originalRegisterRequest(request);
             requestRegistered.resolve();
+            return result;
         };
         session.cancelRequests = (error) => {
             capture.canceledPendingRequestCounts.push(session.reqCount);
             capture.cancelErrors.push(error);
-            originalCancelRequests(error);
+            return originalCancelRequests(error);
         };
         session.close = () => {
             capture.closeCalls++;
-            originalClose();
+            return originalClose();
         };
         session.once("close", () => socketClosed.resolve());
         created.resolve(capture);
@@ -286,8 +287,6 @@ async function expectProviderStop(
         jest.useRealTimers();
     }
 }
-
-type Respond = (error: unknown, varbinds: ReadonlyArray<Varbind>) => void;
 
 const beforeRequest: Respond = () => {
     throw new Error("Nothing was asked yet");
@@ -419,9 +418,9 @@ describe("monitor provider timeout cleanup", () => {
                     callbacks++;
                     if (outcome === "success") {
                         callback(null, [{ type: snmp.ObjectType.OctetString, value: "ok" }]);
-                        callback(new Error("late callback"), []);
+                        callback(new Error("late callback"), undefined);
                     } else if (outcome === "error") {
-                        callback(new Error("expected callback error"), []);
+                        callback(new Error("expected callback error"), undefined);
                         callback(null, [{ type: snmp.ObjectType.OctetString, value: "late" }]);
                     } else {
                         callback(null, []);
@@ -464,7 +463,7 @@ describe("monitor provider timeout cleanup", () => {
             },
             cancelRequests: (error: Error) => {
                 cancelCalls++;
-                callback(error, []);
+                callback(error, undefined);
             },
             close: () => {
                 closeCalls++;
