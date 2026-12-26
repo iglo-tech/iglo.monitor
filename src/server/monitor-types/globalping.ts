@@ -8,6 +8,7 @@
  *
  * API documentation: https://globalping.io/docs/api.globalping.io
  */
+import { observeUntil } from "@/server/certificate-observer";
 import { checkedText, CheckError, checkError, Excerpt } from "@/server/connection-error";
 import { parseJsonSetting } from "@/server/json-setting";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
@@ -37,7 +38,7 @@ class GlobalpingMonitorType extends MonitorType {
     /**
      * @inheritdoc
      */
-    async check(monitor, heartbeat, server) {
+    async check(monitor, heartbeat, server, _heartbeatData?, signal?: AbortSignal) {
         const apiKey = await this.settings.get("globalpingApiToken");
         const timeout = (monitor.timeout ?? 20) * 1000;
         const deadline = Date.now() + timeout;
@@ -53,10 +54,21 @@ class GlobalpingMonitorType extends MonitorType {
                 await this.ping(client, monitor, heartbeat, hasAPIToken, clientOptions, deadline);
                 break;
             case "http":
-                await this.http(client, monitor, heartbeat, hasAPIToken, clientOptions, deadline, server);
+                await this.http(
+                    client,
+                    monitor,
+                    heartbeat,
+                    hasAPIToken,
+                    clientOptions,
+                    deadline,
+                    {
+                        certificates: server?.certificates && observeUntil(server.certificates, signal),
+                    },
+                    signal
+                );
                 break;
             case "dns":
-                await this.dns(client, monitor, heartbeat, hasAPIToken, this.store, clientOptions, deadline);
+                await this.dns(client, monitor, heartbeat, hasAPIToken, this.store, clientOptions, deadline, signal);
                 break;
         }
     }
@@ -140,7 +152,7 @@ class GlobalpingMonitorType extends MonitorType {
      * @param {boolean} hasAPIToken - Whether the monitor has an API token.
      * @returns {Promise<void>} A promise that resolves when the HTTP monitor is handled.
      */
-    async http(client, monitor, heartbeat, hasAPIToken, clientOptions, deadline, server) {
+    async http(client, monitor, heartbeat, hasAPIToken, clientOptions, deadline, server, signal?: AbortSignal) {
         const url = new URL(monitor.url);
 
         let protocol = url.protocol.replace(":", "").toUpperCase();
@@ -152,7 +164,8 @@ class GlobalpingMonitorType extends MonitorType {
         const bearerAuthHeader = this.getBearerAuthHeader(monitor);
         const oauth2AuthHeader = await this.getOauth2AuthHeader(
             monitor,
-            deadline ? this.remaining(deadline) : undefined
+            deadline ? this.remaining(deadline) : undefined,
+            signal
         );
         const headers = {
             ...basicAuthHeader,
@@ -265,7 +278,7 @@ class GlobalpingMonitorType extends MonitorType {
      * @param {object} store - The SQLite store.
      * @returns {Promise<void>} A promise that resolves when the HTTP monitor is handled.
      */
-    async dns(client, monitor, heartbeat, hasAPIToken, store, clientOptions, deadline) {
+    async dns(client, monitor, heartbeat, hasAPIToken, store, clientOptions, deadline, signal?: AbortSignal) {
         const opts = {
             type: "dns",
             target: monitor.hostname,
@@ -334,7 +347,7 @@ class GlobalpingMonitorType extends MonitorType {
             recordMatched = this.checkDNSRecordValueMatch(monitor, values, monitor.keyword);
         }
 
-        if (monitor.dns_last_result !== dnsMessage && dnsMessage !== undefined) {
+        if (monitor.dns_last_result !== dnsMessage && dnsMessage !== undefined && !signal?.aborted) {
             await store.exec("UPDATE `monitor` SET dns_last_result = ? WHERE id = ? ", [dnsMessage, monitor.id]);
         }
 
@@ -526,7 +539,7 @@ class GlobalpingMonitorType extends MonitorType {
      * @param {object} monitor - The monitor object containing authentication information.
      * @returns {Promise<object>} The OAuth2 authorization header.
      */
-    async getOauth2AuthHeader(monitor, timeout) {
+    async getOauth2AuthHeader(monitor, timeout, signal?: AbortSignal) {
         if (monitor.auth_method !== "oauth2-cc") {
             return {};
         }
@@ -547,6 +560,8 @@ class GlobalpingMonitorType extends MonitorType {
                     `[${monitor.name}] Obtained oauth access-token. Expires at ${new Date(oAuthAccessToken.expires_at * 1000)}`
                 );
 
+                // The monitor may run again by now, with a newer token.
+                signal?.throwIfAborted();
                 monitor.oauthAccessToken = oAuthAccessToken;
             }
             return {

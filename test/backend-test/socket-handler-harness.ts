@@ -15,6 +15,7 @@ import passwordHash from "@/server/password-hash";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { dataPathsIn } from "@/server/services/data-directory";
+import { withMonitorLifecycle } from "@/../test/monitor-lifecycle";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { authSocketHandler } from "@/server/socket-handlers/auth-socket-handler";
@@ -35,6 +36,9 @@ type Reply = {
     msgi18n?: boolean;
     maintenanceID?: number;
     monitor?: object;
+    gameList?: ReadonlyArray<{ pretty: string }>;
+    list?: ReadonlyArray<string>;
+    content?: string;
 };
 
 const password = "correct horse battery staple";
@@ -45,30 +49,41 @@ export const accounts = {
 
 type Start = (userID: number | null, monitorID: number) => Promise<void>;
 
-/** Stands in for the service that runs the monitors. It changes the database as the service does, but runs no check. */
-export function fakeMonitorLifecycle(store: SQLiteStore, start: Start) {
-    const remove: Start = async (userID, monitorID) => {
-        await store.exec("DELETE FROM monitor WHERE id = ? AND user_id = ? ", [monitorID, userID]);
-    };
-    const startAndAnnounce = async (userID: number | null, monitorID: number, announce?: () => Promise<void>) => {
-        await start(userID, monitorID);
-        await announce?.();
-    };
-    return {
+/**
+ * The repositories with a stand-in for the service that runs the monitors. It changes the database as the service does,
+ * but runs no check. `onTurn` runs before a monitor gets its turn.
+ */
+export function withFakeMonitorLifecycle(
+    store: SQLiteStore,
+    repositories: ReturnType<typeof makeRepositories>,
+    start: Start,
+    onTurn: () => Promise<void> = async () => {}
+) {
+    const startNow = (userID: number | null, monitorID: number) => Effect.promise(() => start(userID, monitorID));
+    const startAndAnnounce = <E = never>(
+        userID: number | null,
+        monitorID: number,
+        announce: Effect.Effect<void, E> = Effect.void
+    ) => Effect.andThen(startNow(userID, monitorID), announce);
+    const remove = (userID: number | null, monitorID: number) =>
+        Effect.promise(() => store.exec("DELETE FROM monitor WHERE id = ? AND user_id = ? ", [monitorID, userID]));
+    const change = <A, E>(
+        userID: number | null,
+        monitorID: number,
+        work: (inTurn: Record<"restart" | "remove", Effect.Effect<void>>) => Effect.Effect<A, E>
+    ) =>
+        Effect.andThen(
+            Effect.promise(onTurn),
+            Effect.suspend(() => work({ restart: startNow(userID, monitorID), remove: remove(userID, monitorID) }))
+        );
+    return withMonitorLifecycle(repositories, {
         start: startAndAnnounce,
         pause: startAndAnnounce,
-        change: <A>(
-            userID: number | null,
-            monitorID: number,
-            work: (inTurn: Record<"restart" | "remove", () => Promise<void>>) => Promise<A>
-        ) => work({ restart: () => start(userID, monitorID), remove: () => remove(userID, monitorID) }),
+        change,
         remove,
-        removeFromGroup: async (userID: number | null, _groupID: number, monitorID: number) => {
-            await remove(userID, monitorID);
-            return [monitorID];
-        },
-        refresh: async () => {},
-    };
+        removeFromGroup: (userID, _groupID, monitorID) => Effect.as(remove(userID, monitorID), [monitorID]),
+        refresh: () => Effect.void,
+    });
 }
 
 /** The login and settings handlers with a real store and real sockets, but without a network. */
@@ -118,7 +133,6 @@ export async function createSocketHandlers() {
                 monitorTypeList: {},
                 getClientIP: (client) => server.getClientIP(client),
                 sendMonitorList: (client) => server.sendMonitorList(client),
-                sendMaintenanceList: (client) => server.sendMaintenanceList(client),
             },
             realtime,
             settings,
@@ -126,7 +140,7 @@ export async function createSocketHandlers() {
         );
         automaticLogins.set(socket, logInAutomatically);
         twoFactorSocketHandler(socket, repositories, server);
-        settingsSocketHandler(socket, repositories, server, settings, versionChecker);
+        settingsSocketHandler(socket, repositories, realtime, server, settings, versionChecker);
         notificationSocketHandler(socket, repositories, realtime, server, testRegistry());
     };
 

@@ -21,7 +21,7 @@ src/components/HeartbeatBar.vue	52
 src/components/HiddenInput.vue	2
 src/components/Login.vue	6
 src/components/MonitorList.vue	55
-src/components/MonitorListFilter.vue	20
+src/components/MonitorListFilter.vue	19
 src/components/MonitorListFilterDropdown.vue	1
 src/components/MonitorListItem.vue	13
 src/components/NotificationDialog.vue	29
@@ -143,11 +143,6 @@ src/server/jobs/incremental-vacuum.ts	0	nocheck
 src/server/kafka.ts	0	nocheck
 src/server/model/heartbeat.ts	0	nocheck
 src/server/model/monitor.ts	0	nocheck
-src/server/monitor-conditions/evaluator.ts	0	nocheck
-src/server/monitor-conditions/expression.ts	0	nocheck
-src/server/monitor-conditions/operators.ts	0	nocheck
-src/server/monitor-conditions/variables.ts	0	nocheck
-src/server/monitor-runtime-registry.ts	6
 src/server/monitor-types/dns.ts	0	nocheck
 src/server/monitor-types/gamedig.ts	0	nocheck
 src/server/monitor-types/globalping.ts	0	nocheck
@@ -195,9 +190,6 @@ test/backend-test/gamedig-map.test.ts	0	nocheck
 test/backend-test/globalping.test.ts	0	nocheck
 test/backend-test/http-client.test.ts	0	nocheck
 test/backend-test/maintenance.test.ts	0	nocheck
-test/backend-test/monitor-conditions/evaluator.test.ts	0	nocheck
-test/backend-test/monitor-conditions/expressions.test.ts	0	nocheck
-test/backend-test/monitor-conditions/operators.test.ts	0	nocheck
 test/backend-test/monitor-lifecycle.test.ts	0	nocheck
 test/backend-test/monitor-provider-timeout.test.ts	0	nocheck
 test/backend-test/monitor-response.test.ts	0	nocheck

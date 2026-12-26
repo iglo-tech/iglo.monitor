@@ -12,6 +12,7 @@ import {
     sendAPIKeyList,
     sendDockerHostList,
     sendInfo,
+    sendMaintenanceList,
     sendMonitorTypeList,
     sendNotificationList,
     sendProxyList,
@@ -83,7 +84,7 @@ export function authSocketHandler(
     socket: AuthSocket,
     runtime: SessionRuntime<AuthLimits | ManagedRuntime.Services<RepositoryRuntime> | MonitorStats | Setup>,
     server: InfoServer &
-        Pick<IgloMonitorServer, "sendMonitorList" | "sendMaintenanceList"> & {
+        Pick<IgloMonitorServer, "sendMonitorList"> & {
             getClientIP(client: AuthSocket): Promise<string>;
             jwtSecret: string | null;
             monitorTypeList: MonitorRuntimeRegistry["monitorTypeList"];
@@ -117,7 +118,7 @@ export function authSocketHandler(
         yield* Effect.all(
             [
                 Effect.exit(sendInfo(server, settings, versionChecker, socket)),
-                Effect.exit(Effect.promise(() => server.sendMaintenanceList({ userID: current }))),
+                Effect.exit(sendMaintenanceList(io, current)),
                 Effect.exit(sendNotificationList(io, current)),
                 Effect.exit(sendProxyList(io, current)),
                 Effect.exit(sendDockerHostList(io, current)),

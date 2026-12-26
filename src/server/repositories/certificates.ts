@@ -28,7 +28,11 @@ export class CertificateRepository extends Context.Service<
         save(monitorID: number, info: string): Effect.Effect<void, SqliteError>;
         /** Whether a notice for this limit or a tighter one was sent. */
         wasAnnounced(monitorID: number, days: number): Effect.Effect<boolean, SqliteError>;
-        recordNotice(monitorID: number, days: number): Effect.Effect<void, SqliteError>;
+        /**
+         * With `onlyFor`, a fingerprint, nothing is recorded if the monitor is gone or has seen another certificate
+         * since, whose notices this one would hold back.
+         */
+        recordNotice(monitorID: number, days: number, onlyFor?: string): Effect.Effect<void, SqliteError>;
     }
 >()("iglo.monitor/repositories/CertificateRepository") {
     static readonly layer = Layer.effect(
@@ -76,11 +80,23 @@ export class CertificateRepository extends Context.Service<
                         (rows) => rows.length > 0
                     )
                 ),
-                recordNotice: Effect.fn("CertificateRepository.recordNotice")((monitorID: number, days: number) =>
-                    sqlite.exec(
-                        "INSERT INTO notification_sent_history (type, monitor_id, days) VALUES ('certificate', ?, ?)",
-                        [monitorID, days]
-                    )
+                recordNotice: Effect.fn("CertificateRepository.recordNotice")(
+                    (monitorID: number, days: number, onlyFor?: string) =>
+                        onlyFor === undefined
+                            ? sqlite.exec(
+                                  `INSERT INTO notification_sent_history (type, monitor_id, days) VALUES ('certificate', ?, ?)
+                                   ON CONFLICT DO NOTHING`,
+                                  [monitorID, days]
+                              )
+                            : sqlite.exec(
+                                  `INSERT INTO notification_sent_history (type, monitor_id, days)
+                                   SELECT 'certificate', monitor.id, ? FROM monitor
+                                   JOIN monitor_tls_info ON monitor_tls_info.monitor_id = monitor.id
+                                   WHERE monitor.id = ? AND json_extract(info_json, '$.certInfo.fingerprint256') = ?
+                                   LIMIT 1
+                                   ON CONFLICT DO NOTHING`,
+                                  [days, monitorID, onlyFor]
+                              )
                 ),
             });
         })

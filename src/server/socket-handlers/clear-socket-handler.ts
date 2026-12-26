@@ -7,19 +7,16 @@ import { HeartbeatRepository } from "@/server/repositories/heartbeats";
 import type { HeartbeatsNotOwned } from "@/server/repositories/heartbeats";
 import { Heartbeats } from "@/server/services/heartbeats";
 import { logModule } from "@/server/services/logging";
-import type { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
+import { MonitorLifecycle } from "@/server/services/monitor-lifecycle";
 import type { LoadedMonitor } from "@/server/services/monitor-runner";
 import type { SqliteError } from "@/server/services/sqlite";
 import { legacyRequest, NoArguments, onRequest } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
 
-type ClearableMonitors = Pick<MonitorLifecycleClient, "suspend">;
-
 export function clearSocketHandler(
     socket: Parameters<typeof onRequest>[1],
-    runtime: SessionRuntime<HeartbeatRepository | Heartbeats>,
-    io: BunRealtimeAdapter,
-    monitors: ClearableMonitors
+    runtime: SessionRuntime<HeartbeatRepository | Heartbeats | MonitorLifecycle>,
+    io: BunRealtimeAdapter
 ): void {
     /**
      * The monitors go on afterwards, also if the clearing fails. One that does not start is logged and tried again, and
@@ -30,10 +27,10 @@ export function clearSocketHandler(
         isAffected: (monitor: LoadedMonitor) => boolean,
         clear: Effect.Effect<void, HeartbeatsNotOwned | SqliteError, Heartbeats>
     ) {
-        const resume = yield* legacyRequest(() =>
-            monitors.suspend((monitor) => monitor.user_id === userID && isAffected(monitor))
+        const resume = yield* MonitorLifecycle.use((lifecycle) =>
+            lifecycle.suspend((monitor) => monitor.user_id === userID && isAffected(monitor))
         );
-        yield* Effect.ensuring(clear, Effect.exit(legacyRequest(resume)));
+        yield* Effect.ensuring(clear, Effect.exit(resume));
     }, Effect.uninterruptible);
 
     onRequest(

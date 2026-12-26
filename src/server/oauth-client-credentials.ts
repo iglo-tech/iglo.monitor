@@ -55,7 +55,8 @@ export async function getOAuthClientCredentialsToken(
     audience,
     authMethod = "client_secret_basic",
     timeout = DEFAULT_TIMEOUT_MS,
-    proxy?: BunFetchRequestInit["proxy"]
+    proxy?: BunFetchRequestInit["proxy"],
+    interruption?: AbortSignal
 ) {
     if (typeof clientId !== "string" || !clientId) {
         throw new CheckError("OAuth client ID must be a non-empty string");
@@ -99,7 +100,7 @@ export async function getOAuthClientCredentialsToken(
             headers,
             body: form,
             redirect: "manual",
-            signal: controller.signal,
+            signal: interruption ? AbortSignal.any([controller.signal, interruption]) : controller.signal,
             proxy,
         });
         body = await response.text();
