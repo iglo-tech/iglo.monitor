@@ -291,14 +291,14 @@ secret in `Redacted`, and take the service as a dependency. Modules that are not
 
 These reads stay outside:
 
-| Read                                                    | Reason                                                                                                       |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `NODE_ENV` in `runtime-flags.ts` and `server.ts`        | The build replaces the literal. `Config` would let the environment open the `/_e2e` routes of the executable |
-| The defaults set in `runtime-flags.ts`                  | Child processes inherit them                                                                                 |
-| `process-helper.ts`, `command.ts`, `apprise-program.ts` | They pass the environment on to child processes                                                              |
-| `logger.ts`                                             | It prints before the services exist. It reads the environment once, when it loads                            |
-| The proxies in `http-client.ts`                         | An error hides their logins. `fetch` of Bun reads `http_proxy` and `https_proxy` itself                      |
-| Windows browser paths, the test hooks of `tls-cert.ts`  | Until the rewrite of these modules (#113, #118)                                                              |
+| Read                                                                          | Reason                                                                                                       |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `NODE_ENV` in `runtime-flags.ts` and `server.ts`                              | The build replaces the literal. `Config` would let the environment open the `/_e2e` routes of the executable |
+| The defaults set in `runtime-flags.ts`                                        | Child processes inherit them                                                                                 |
+| `process-helper.ts`, `command.ts`, `apprise-program.ts`, `services/tunnel.ts` | They pass the environment on to child processes. `apprise-program.ts` also looks for the program in `PATH`   |
+| `logger.ts`                                                                   | It prints before the services exist. It reads the environment once, when it loads                            |
+| The proxies in `http-client.ts`                                               | An error hides their logins. `fetch` of Bun reads `http_proxy` and `https_proxy` itself                      |
+| Windows browser paths, the test hooks of `tls-cert.ts`                        | Until the rewrite of these modules (#113, #118)                                                              |
 
 Embedded files have two owners, and the generated entry registers their paths. [`DatabaseTemplate`](../src/server/services/database-template.ts) provides the template
 of `kuma.db`. [`FrontendFiles`](../src/server/services/frontend-files.ts) provides the files of the frontend. A source

@@ -14,7 +14,7 @@ iglo.monitor is growing from an uptime monitor into one self-hosted place for **
 
 ## Current Stack
 
-- Backend: Bun 1.5 runtime, native ESM modules (`import`/`export`), Express compatibility routes, and Bun-native HTTP/WebSocket paths. The process runs through an Effect 4 `ManagedRuntime` (`src/server/app-runtime.ts`, `src/server/app-lifecycle.ts`); most modules are not rewritten into Effect yet.
+- Backend: Bun 1.5 runtime, native ESM modules (`import`/`export`), and the HTTP and WebSocket server of Bun (`src/server/http-listener.ts`). The process runs through an Effect 4 `ManagedRuntime` (`src/server/app-runtime.ts`, `src/server/app-lifecycle.ts`); the modules that are not rewritten into Effect yet are listed in #118.
 - Frontend: Vue 3, Vite, Bootstrap-based UI.
 - Database layer: SQLite only through the Bun-native compatibility store; MariaDB/MySQL are not supported as application databases.
 - Package manager today: Bun with `bun.lock`.
