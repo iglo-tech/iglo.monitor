@@ -227,6 +227,37 @@ test("sqlserver: up, and a refused login", async () => {
     expect(refused.msg).toMatchSnapshot();
 });
 
+test("mysql, sqlserver: send the query of the monitor, or one of their own", async () => {
+    for (const [databaseQuery, sent] of [
+        ["SELECT 2", "SELECT 2"],
+        ["", "SELECT 1"],
+        ["  ", "SELECT 1"],
+        [null, "SELECT 1"],
+    ] as const) {
+        const mysql = startMysql(() => [ok]);
+        const mssql = startMssql();
+        expect((await check({ ...mysqlAt(mysql.address), databaseQuery })).status).toBe(UP);
+        expect((await check({ ...mssqlAt(mssql.address), databaseQuery })).status).toBe(UP);
+        const [, query, goodbye] = mysql.received;
+        expect(query?.toString()).toEndWith(sent);
+        expect(goodbye).toEqual(Buffer.from([1]));
+        expect(mssql.received.at(-1)?.body.toString("utf16le")).toEndWith(sent);
+    }
+});
+
+test("mysql, sqlserver: silent after the login is down at the timeout, and the connection is closed", async () => {
+    const mysql = startMysql(() => [ok], { result: [] });
+    const mssql = startMssql({ silence: "query" });
+    for (const values of [mysqlAt(mysql.address), mssqlAt(mssql.address)]) {
+        for (const conditions of [[], [expression("equals", "1")]]) {
+            const { status, msg } = await within(4, () => check({ ...values, conditions, timeout: 1 }));
+            expect(status).toBe(DOWN);
+            expect(withoutTime(msg)).toMatchSnapshot(values.type);
+        }
+    }
+    expect(await eventually(() => mysql.openConnections() + mssql.openConnections() === 0)).toBe(true);
+});
+
 test("mongodb: up, and a refused login", async () => {
     const open = await startMongo();
     const closed = await startMongo({ reply: { ok: 0, code: 18, errmsg: "Authentication failed." } });
