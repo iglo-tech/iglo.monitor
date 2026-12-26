@@ -4,6 +4,7 @@ import type { ServerWebSocket } from "bun";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { describeFailure } from "@/server/listener-failure";
+import { MessagePieces } from "@/server/message-pieces";
 import type { ServerEventName, ServerEvents } from "@/wire/events";
 import type { MatchesArguments } from "@/wire/matches";
 
@@ -14,7 +15,7 @@ export interface ConnectionData {
     socket?: BunRealtimeSocket;
 }
 
-export type Connection = Pick<ServerWebSocket<ConnectionData>, "data" | "readyState" | "send" | "close">;
+export type Connection = Pick<ServerWebSocket<ConnectionData>, "data" | "readyState" | "send" | "close" | "terminate">;
 
 /** The ID of an account, or the name of a group of clients. `null` is no room. */
 type Room = number | string | null;
@@ -22,7 +23,9 @@ type Room = number | string | null;
 type Frame =
     | { type: "event"; event: string; args: ReadonlyArray<unknown> }
     | { type: "reply"; id: unknown; args: ReadonlyArray<unknown> }
-    | { type: "error"; id?: unknown; message: string };
+    | { type: "error"; id?: unknown; message: string }
+    /** Asks the page to open a new connection and close this one. */
+    | { type: "renew" };
 
 /** The name of an event, if its data is what the page expects in `src/wire/events.ts`. Nothing of this is left at run time. */
 export type EventCheck<Name extends ServerEventName, Sent extends ReadonlyArray<unknown>> =
@@ -38,6 +41,15 @@ export interface Emitter {
 
 type Listener = Parameters<EventEmitter["on"]>[1];
 
+/** A listener for clients that are logged in. `refuse` runs instead for all others, and must not wait for anything. */
+interface GuardedListener extends Listener {
+    readonly refuse: Listener;
+}
+
+type Registered = ReturnType<EventEmitter["listeners"]>[number];
+
+const isGuarded = (listener: Registered): listener is GuardedListener => "refuse" in listener;
+
 /** Its message goes to the log, so it has nothing in it that the client sent. */
 export class ListenerError extends Schema.TaggedError<ListenerError>()("ListenerError", {
     message: Schema.String,
@@ -51,13 +63,21 @@ export class BunRealtimeSocket extends EventEmitter {
     readonly client;
     readonly #adapter: BunRealtimeAdapter;
 
-    userID: number | null = null;
     sessionID: string | null = null;
     pendingTwoFASecret: string | null = null;
     twoFAVerified = false;
     twoFAVerifiedSecret: string | null = null;
     /** How many bytes the client has sent since it connected or was last logged in. */
     lengthBeforeLogin = 0;
+    /** Whether its last message before a login was one too many. */
+    isOverLimit = false;
+    /** How many events of the client are not done yet. */
+    runningEvents = 0;
+    hasToRenew = false;
+    readonly pieces = new MessagePieces();
+    #userID: number | null = null;
+    #withoutLoginSince = performance.now();
+    #isDisplaced = false;
 
     constructor(adapter: BunRealtimeAdapter, ws: Connection) {
         super();
@@ -67,9 +87,27 @@ export class BunRealtimeSocket extends EventEmitter {
         this.client = { conn: { remoteAddress, request: { headers } } };
     }
 
+    get userID() {
+        return this.#userID;
+    }
+
+    set userID(userID: number | null) {
+        if (userID === this.#userID) {
+            return;
+        }
+        this.#userID = userID;
+        this.#withoutLoginSince = performance.now();
+        this.hasToRenew = false;
+    }
+
+    /** When the client connected or was last logged out. */
+    get withoutLoginSince() {
+        return this.#withoutLoginSince;
+    }
+
     /** Whether the client can still get a reply. It is false as soon as either side closes the connection. */
     get connected(): boolean {
-        return this.ws.readyState === WebSocket.OPEN;
+        return !this.#isDisplaced && this.ws.readyState === WebSocket.OPEN;
     }
 
     send(frame: Frame) {
@@ -92,11 +130,18 @@ export class BunRealtimeSocket extends EventEmitter {
         return true;
     }
 
+    /** Whether the event does nothing without a login except to refuse it. */
+    needsLogin(event: string) {
+        const listeners = this.listeners(event);
+        return listeners.length > 0 && listeners.every(isGuarded);
+    }
+
     /**
-     * Runs the listeners of an event that the client sent. A listener cannot be stopped, so an interruption waits for
-     * it.
+     * Runs the listeners of an event that the client sent. Whether it is logged in counts from this call, also if the
+     * work starts later. A listener cannot be stopped, so an interruption waits for it.
      */
     dispatch(event: string, args: ReadonlyArray<unknown>) {
+        const isLoggedIn = this.userID !== null;
         // The listeners exist once the connection is prepared, which can be after this call.
         return Effect.suspend(() =>
             Effect.forEach(
@@ -104,7 +149,8 @@ export class BunRealtimeSocket extends EventEmitter {
                 (listener) =>
                     Effect.tryPromise({
                         try: async () => {
-                            await listener.apply(this, args);
+                            const isRefused = !isLoggedIn && isGuarded(listener);
+                            await (isRefused ? listener.refuse : listener).apply(this, args);
                         },
                         catch: (cause) =>
                             new ListenerError({
@@ -137,6 +183,24 @@ export class BunRealtimeSocket extends EventEmitter {
     disconnect() {
         this.ws.close();
     }
+
+    /** Ends the connection at once, without waiting for the client. */
+    terminate() {
+        this.ws.terminate();
+    }
+
+    /**
+     * Takes the place of the connection for a new one. It gets nothing more, but closes only after the new connections
+     * that Bun has at hand. Otherwise clients that connect again at once keep Bun there.
+     */
+    displace() {
+        this.#isDisplaced = true;
+        setTimeout(() => this.terminate(), 0);
+    }
+
+    get isDisplaced() {
+        return this.#isDisplaced;
+    }
 }
 
 /** The connected clients and their rooms. */
@@ -148,6 +212,9 @@ export class BunRealtimeAdapter {
 
     /** Registers the handlers of a new client and tells it whether it has to log in. */
     initialize: (socket: BunRealtimeSocket) => PromiseLike<void> | void = () => {};
+
+    /** The session in a login token, if this server made the token. It is only read from the token. */
+    sessionOf: (token: unknown) => string | undefined = () => undefined;
 
     /** `emit` sends an event to every client in the room. */
     to(room: Room): Emitter {
@@ -193,6 +260,7 @@ export class BunRealtimeAdapter {
             socket.leave(room);
         }
         this.sockets.sockets.delete(socket.id);
+        socket.pieces.clear();
         socket.disconnected();
     }
 

@@ -1,4 +1,4 @@
-import { MAX_MESSAGE_LENGTH } from "@/util/message-limit";
+import { MAX_FRAME_LENGTH, MAX_MESSAGE_LENGTH, PIECE } from "@/util/message-limit";
 
 type Listener = (...args: Array<unknown>) => void;
 
@@ -135,12 +135,37 @@ class NativeWebSocketClient {
 
     private send(message: EventMessage) {
         const text = JSON.stringify(message);
-        if (new Blob([text]).size > MAX_MESSAGE_LENGTH) {
+        const bytes = new TextEncoder().encode(text);
+        if (bytes.length > MAX_MESSAGE_LENGTH) {
             this.refuse(message);
         } else if (this.ws.readyState === WebSocket.OPEN) {
-            this.ws.send(text);
+            if (bytes.length > MAX_FRAME_LENGTH) {
+                this.sendInPieces(bytes);
+            } else {
+                this.ws.send(text);
+            }
         } else {
             this.queue.push(message);
+        }
+    }
+
+    private sendInPieces(bytes: Uint8Array) {
+        const length = MAX_FRAME_LENGTH - 1;
+        for (let start = 0; start < bytes.length; start += length) {
+            const part = bytes.subarray(start, start + length);
+            const piece = new Uint8Array(part.length + 1);
+            piece[0] = start + length < bytes.length ? PIECE.more : PIECE.last;
+            piece.set(part, 1);
+            this.ws.send(piece);
+        }
+    }
+
+    /** Opens a new connection without telling the page. While an event waits for its reply, nothing happens. */
+    private renew() {
+        if (this.callbacks.size === 0 && this.requests.size === 0) {
+            const { ws } = this;
+            this.connect();
+            ws.close();
         }
     }
 
@@ -166,6 +191,8 @@ class NativeWebSocketClient {
             this.dispatch(event, ...args);
         } else if (type === "reply" && id !== undefined) {
             this.answer(id, args);
+        } else if (type === "renew") {
+            this.renew();
         } else if (type === "error") {
             const isAnswer = id !== undefined && this.answer(id, [{ ok: false, msg: message.message }]);
             if (!isAnswer) {

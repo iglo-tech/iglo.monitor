@@ -4,8 +4,9 @@ import path from "node:path";
 
 /**
  * Controls the clock of a server that loads `preload-fake-clock.ts`. It stands still until a test moves it. Waits below
- * 100 ms, `setInterval`, `Bun.sleep` and `performance.now` keep the real time. `advance` waits for what the server does
- * at once, but not for a module or a file that it loads: a timer that is set after that counts from the new time.
+ * 100 ms, the wait between two looks at the open connections, `setInterval`, `Bun.sleep` and `performance.now` keep the
+ * real time. `advance` waits for what the server does at once, but not for a module or a file that it loads: a timer
+ * that is set after that counts from the new time.
  */
 export class FakeClock implements Disposable {
     readonly start = Date.parse("2027-01-15T12:00:00Z");

@@ -7,6 +7,11 @@ const construct: (target: DateConstructor, args: Array<unknown>) => Date = Refle
  * control something that waits less than this.
  */
 const shortestFakeDelay = 100;
+/**
+ * The server looks this often for connections that waited too long. It reads their age from `performance.now`, which
+ * keeps the real time. Moving the clock by days would only repeat this many thousand times.
+ */
+const connectionCheckDelay = 10_000;
 /** A longer delay does not fit into a timer, which then ends at once. */
 const longestDelay = 2 ** 31 - 1;
 /** Turns of the event loop in which the server does everything that does not wait for an answer from outside. */
@@ -96,7 +101,7 @@ globalThis.Date = new Proxy(Date, {
 
 Object.assign(globalThis, {
     setTimeout: (callback: (...args: Array<unknown>) => void, delay = 0, ...args: Array<unknown>) =>
-        delay < shortestFakeDelay
+        delay < shortestFakeDelay || delay === connectionCheckDelay
             ? realSetTimeout(callback, delay, ...args)
             : new FakeTimer(() => callback(...args), delay),
     clearTimeout: (timer?: NodeJS.Timeout) => {

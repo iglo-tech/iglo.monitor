@@ -16,7 +16,7 @@ import { AppConfig } from "@/server/services/app-config";
 import type { FrontendFiles } from "@/server/services/frontend-files";
 import { logModule } from "@/server/services/logging";
 import type { Pushes } from "@/server/services/pushes";
-import { MAX_MESSAGE_LENGTH } from "@/util/message-limit";
+import { MAX_FRAME_LENGTH } from "@/util/message-limit";
 
 type RequestServices = DatabaseMaintenance | FrontendFiles | Pushes | Realtime;
 
@@ -50,7 +50,7 @@ export class HttpListener extends Context.Service<
                     ...(tls !== undefined && { tls }),
                     fetch: (request, connections) => run(handleRequest(request, connections, options)),
                     websocket: {
-                        maxPayloadLength: MAX_MESSAGE_LENGTH,
+                        maxPayloadLength: MAX_FRAME_LENGTH,
                         open: (ws) => void fork(realtime.open(ws)),
                         message: (ws, message) => void fork(realtime.receive(ws, message)),
                         close: (ws) => realtime.adapter.remove(ws),

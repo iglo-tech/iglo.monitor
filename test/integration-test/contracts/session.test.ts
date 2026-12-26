@@ -271,6 +271,156 @@ describe("login", () => {
         expect(await other.request("twoFAStatus")).toMatchObject({ ok: true });
     });
 
+    test("a frame over 64 KiB or a compressed one ends the connection, also after a login", async () => {
+        const token = await (await connect()).login();
+        for (const frame of ["x".repeat(64 * 1024), "x".repeat(64 * 1024 + 1)]) {
+            const client = await connect();
+            expect(await client.request("loginByToken", token)).toMatchObject({ ok: true });
+            client.sendRaw(frame);
+            if (frame.length > 64 * 1024) {
+                await until(() => client.closed, "the connection to close");
+            } else {
+                await until(() => client.errors.length > 0, "an answer");
+                expect(client.errors.splice(0)).toEqual([{ type: "error", message: "Invalid JSON WebSocket message" }]);
+            }
+        }
+
+        const handshake = await fetch(`${server.url}/ws`, {
+            headers: {
+                connection: "Upgrade",
+                upgrade: "websocket",
+                "sec-websocket-version": "13",
+                "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
+                "sec-websocket-extensions": "permessage-deflate; client_max_window_bits",
+            },
+        });
+        expect(handshake.status).toBe(101);
+        expect(handshake.headers.get("sec-websocket-extensions")).toBeNull();
+    });
+
+    test("an address has 128 places before a login, and its logged-in clients take none", async () => {
+        const headers = { "x-forwarded-for": "2001:db8:1::1" };
+        const others = { "x-forwarded-for": "2001:db8:1::2" };
+        const token = await (await connect()).login();
+        for (const _ of Array.from({ length: 3 })) {
+            expect(await (await server.connect(headers)).request("loginByToken", token)).toMatchObject({ ok: true });
+        }
+        const clients = await Promise.all(Array.from({ length: 128 }, () => server.connect(headers)));
+        expect(clients.filter(({ closed }) => closed)).toEqual([]);
+        const next = await server.connect(others);
+        await until(() => clients.some(({ closed }) => closed), "the oldest connection to close");
+        expect(clients.filter(({ closed }) => closed)).toHaveLength(1);
+        expect(await next.request("loginByToken", token)).toMatchObject({ ok: true });
+        await server.connect(others);
+        expect(clients.filter(({ closed }) => closed)).toHaveLength(1);
+        clients.forEach((client) => client.close());
+    });
+
+    test("many tabs log in at once, and too many messages before a login are refused for a moment", async () => {
+        const headers = { "x-forwarded-for": "2001:db8:4::1" };
+        const token = await (await connect()).login();
+        const tabs = await Promise.all(Array.from({ length: 32 }, () => server.connect(headers)));
+        const logins = await Promise.all(tabs.map((tab) => tab.request("loginByToken", token)));
+        expect(logins).toHaveLength(32);
+        for (const login of logins) {
+            expect(login).toMatchObject({ ok: true });
+        }
+
+        const visitor = await server.connect(headers);
+        for (const _ of Array.from({ length: 5 })) {
+            expect(await visitor.request("login", { username: credentials.username, password: "wrong" })).toMatchObject(
+                {
+                    msg: "authIncorrectCreds",
+                }
+            );
+        }
+        const client = await server.connect(headers);
+        const refusal = await until(
+            () =>
+                client.request("needSetup").then(
+                    () => undefined,
+                    (error: unknown) => error
+                ),
+            "a refusal"
+        );
+        expect(refusal).toEqual(new Error("Too frequently, try again later."));
+        await Bun.sleep(1000);
+        const again = await server.connect(headers);
+        expect(await again.request("login", credentials)).toMatchObject({ ok: true });
+        [...tabs, visitor, client, again].forEach((each) => each.close());
+    });
+
+    test("pages with a token log in again although others use up the limit of their address", async () => {
+        const headers = { "x-forwarded-for": "2001:db8:5::1" };
+        const token = await (await connect()).login();
+        const former = await connect();
+        const ended = await former.login();
+        await former.request("logout");
+        const others: Array<Client> = [];
+        const isDone = new AbortController();
+        /** 100 messages at once and then 100 a second, over 50 new connections a second. */
+        const busy = (async () => {
+            for (let count = 100; !isDone.signal.aborted; count = 2) {
+                void server.connect(headers).then(
+                    (client) => {
+                        others.push(client);
+                        Array.from({ length: count }).forEach(() => client.sendRaw(""));
+                    },
+                    () => {}
+                );
+                await Bun.sleep(20);
+            }
+        })();
+        await Bun.sleep(1000);
+        /** Tries again after 2 seconds, as the page does. */
+        const reload = async (by = token, tries = 4): Promise<boolean> => {
+            const client: Client | undefined = await server.connect(headers).catch(() => undefined);
+            const reply = await client?.request("loginByToken", by).catch(() => undefined);
+            client?.close();
+            if (reply !== undefined) {
+                return record(reply).ok === true;
+            }
+            await Bun.sleep(2000);
+            return tries > 1 && reload(by, tries - 1);
+        };
+        for (const count of [10, 32]) {
+            const pages = await Promise.all(Array.from({ length: count }, () => reload()));
+            expect(pages.filter(Boolean)).toHaveLength(count);
+        }
+
+        expect(await reload(ended)).toBe(false);
+
+        const visitor = await server.connect({ "x-forwarded-for": "2001:db8:6::1" });
+        expect(await visitor.request("login", credentials)).toMatchObject({ ok: true });
+        isDone.abort();
+        await busy;
+        await Bun.sleep(1000);
+        const again = await server.connect(headers);
+        expect(await again.request("login", credentials)).toMatchObject({ ok: true });
+        for (const client of others) {
+            client.errors.splice(0);
+            client.close();
+        }
+        visitor.close();
+        again.close();
+    });
+
+    test("only a change of the account resets the age of a connection", async () => {
+        const headers = { "x-forwarded-for": "2001:db8:1::3" };
+        const token = await (await connect()).login();
+        const clients: Array<Client> = [];
+        for (const _ of Array.from({ length: 127 })) {
+            clients.push(await server.connect(headers));
+        }
+        const user = await server.connect(headers);
+        await clients[0]?.request("logout");
+        const next = await server.connect(headers);
+        await until(() => clients.some(({ closed }) => closed), "the oldest connection to close");
+        expect(clients.map(({ closed }) => closed).indexOf(true)).toBe(0);
+        expect(await user.request("loginByToken", token)).toMatchObject({ ok: true });
+        [...clients, user, next].forEach((client) => client.close());
+    });
+
     test("a client that leaves during its login disturbs nobody", async () => {
         const other = await connect();
         await other.login();

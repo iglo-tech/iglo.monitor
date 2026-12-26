@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -13,6 +13,7 @@ import type { Connection } from "@/server/bun-websocket-server";
 import { layerLoggingWith } from "@/server/services/logging";
 import { NoArguments, RequestRefused } from "@/server/socket-session";
 import { SQLiteStore } from "@/server/sqlite-store";
+import { MAX_FRAME_LENGTH, MAX_MESSAGE_LENGTH } from "@/util/message-limit";
 
 const FAILED = "The server could not process the request. See the server log for details.";
 
@@ -63,6 +64,7 @@ function connection() {
         readyState: WebSocket.OPEN,
         send: (frame) => sent.push(JSON.parse(String(frame))),
         close: () => {},
+        terminate: () => {},
     };
     return { ws, sent };
 }
@@ -92,12 +94,26 @@ async function connectListener() {
     ws.close = () => {
         state = WebSocket.CLOSING;
     };
+    ws.terminate = () => {
+        state = WebSocket.CLOSED;
+    };
     /** Sends the message and returns how many have reached the listener, and whether the client is connected. */
     const receive = async (message: string | Buffer) => {
         await realtime.receive(ws, message);
         return [received, socket.connected];
     };
     return { realtime, sent, socket, receive };
+}
+
+const loginWith = (token: unknown) => JSON.stringify({ type: "event", event: "loginByToken", args: [token], id: "1" });
+const answerWith = (value: string) => (reply: (value: string) => void) => reply(value);
+
+const pieceOf = (part: Buffer, isLast: boolean) => Buffer.concat([Buffer.of(isLast ? 0 : 1), part]);
+
+async function connectLoggedIn() {
+    const listener = await connectListener();
+    listener.socket.userID = 1;
+    return listener;
 }
 
 async function addressOf(realtime: Realtime, peer: string, headers: Record<string, string>) {
@@ -212,6 +228,188 @@ describe("a message", () => {
         expect(realtime.logs).toEqual([]);
     });
 
+    describe("in pieces", () => {
+        const size = MAX_FRAME_LENGTH - 1;
+        const text = messageOf(3 * size - 1000, "😀");
+        const whole = Buffer.from(text);
+        const [first, second, last] = [
+            pieceOf(whole.subarray(0, size), false),
+            pieceOf(whole.subarray(size, 2 * size), false),
+            pieceOf(whole.subarray(2 * size), true),
+        ];
+
+        test("runs once with its last piece, also if a piece ends within a character", async () => {
+            const { socket, receive } = await connectLoggedIn();
+            const texts: Array<unknown> = [];
+            socket.on("ask", (value: string) => void texts.push(value));
+            expect(await receive(first)).toEqual([0, true]);
+            expect(await receive(second)).toEqual([0, true]);
+            expect(await receive(last)).toEqual([1, true]);
+            expect(texts).toEqual([JSON.parse(text).args[0]]);
+            expect(await receive(messageOf(100))).toEqual([2, true]);
+        });
+
+        test("closes the connection before a login", async () => {
+            const { receive } = await connectListener();
+            expect(await receive(first)).toEqual([0, false]);
+        });
+
+        test("closes the connection if another message, a logout or another account comes between them", async () => {
+            for (const userID of [1, null, 2]) {
+                const { socket, receive } = await connectLoggedIn();
+                await receive(first);
+                socket.userID = userID;
+                expect(await receive(userID === 1 ? messageOf(100) : last)).toEqual([0, false]);
+            }
+        });
+
+        test("closes the connection if they are longer than 4 MiB together", async () => {
+            const { receive } = await connectLoggedIn();
+            const full = pieceOf(Buffer.alloc(size, " "), false);
+            const count = Math.floor(MAX_MESSAGE_LENGTH / size);
+            for (const _ of Array.from({ length: count })) {
+                expect(await receive(full)).toEqual([0, true]);
+            }
+            const rest = Buffer.alloc(MAX_MESSAGE_LENGTH - count * size + 1, " ");
+            expect(await receive(pieceOf(rest, true))).toEqual([0, false]);
+        });
+
+        test("closes the connection if one before the last is not full", async () => {
+            for (const length of [0, 1, size - 1]) {
+                const { receive } = await connectLoggedIn();
+                expect(await receive(first)).toEqual([0, true]);
+                expect(await receive(pieceOf(Buffer.alloc(length, " "), false))).toEqual([0, false]);
+            }
+        });
+    });
+
+    test("is followed by another request to renew, unless it was a login", async () => {
+        const realtime = await start();
+        realtime.adapter.initialize = (socket) => {
+            socket.on("login", (isRight: boolean, reply: (value: string) => void) => {
+                if (isRight) {
+                    socket.userID = 1;
+                }
+                reply("done");
+            });
+            socket.on("fail", () => Promise.reject(new Error("broken")));
+        };
+        const { sent, socket, receive } = await connect(realtime);
+        const renew = { type: "renew" };
+        const login = (isRight: boolean) => receive({ type: "event", event: "login", args: [isRight], id: "1" });
+        const done = { type: "reply", id: "1", args: ["done"] };
+        await login(false);
+        expect(sent.splice(0)).toEqual([done]);
+        socket.hasToRenew = true;
+        await login(false);
+        expect(sent.splice(0)).toEqual([done, renew]);
+        await receive({ type: "event", event: "fail", args: [], id: "2" });
+        expect(sent.splice(0)).toEqual([{ type: "error", id: "2", message: FAILED }, renew]);
+        await login(true);
+        expect(sent).toEqual([done]);
+        expect(socket.runningEvents).toBe(0);
+    });
+
+    test("does not change how long the client is without a login if it only logs out again", async () => {
+        const { socket } = await connect(await start());
+        const since = socket.withoutLoginSince;
+        socket.hasToRenew = true;
+        await Bun.sleep(5);
+        socket.userID = null;
+        expect(socket).toMatchObject({ hasToRenew: true, withoutLoginSince: since });
+        socket.userID = 1;
+        expect(socket.hasToRenew).toBe(false);
+        socket.userID = null;
+        expect(socket.withoutLoginSince).toBeGreaterThan(since);
+    });
+
+    describe("over the number before a login", () => {
+        const ask = JSON.stringify({ type: "event", event: "ask", args: [], id: "1" });
+        const refused = { type: "error", id: "1", message: "Too frequently, try again later." };
+
+        /** A client that has sent as many as it may. */
+        async function connectAtLimit() {
+            const listener = await connectListener();
+            for (const _ of Array.from({ length: 99 })) {
+                await listener.receive("");
+            }
+            expect(await listener.receive(ask)).toEqual([1, true]);
+            listener.sent.splice(0);
+            return listener;
+        }
+
+        test("gets an error, and the next one closes the connection", async () => {
+            using _ = spyOn(performance, "now").mockReturnValue(1000);
+            const { sent, receive } = await connectAtLimit();
+            expect(await receive(ask)).toEqual([1, true]);
+            expect(sent).toEqual([refused]);
+            expect(await receive("")).toEqual([1, false]);
+        });
+
+        test("closes the connection if it is long", async () => {
+            using _ = spyOn(performance, "now").mockReturnValue(1000);
+            const { sent, receive } = await connectAtLimit();
+            expect(await receive(messageOf(5000))).toEqual([1, false]);
+            expect(sent).toEqual([]);
+        });
+
+        test("closes the connection if it is a token, unless the token has a session", async () => {
+            using _ = spyOn(performance, "now").mockReturnValue(1000);
+            const { realtime, sent, receive } = await connectAtLimit();
+            const seen: Array<unknown> = [];
+            realtime.adapter.sessionOf = (token) => (token === "of a" || token === "of b" ? token : undefined);
+            realtime.adapter.initialize = (socket) => {
+                socket.on("loginByToken", (token: unknown) => void seen.push(token));
+            };
+            /** Whether a new connection of the same address may try the token. */
+            const isTried = async (token: unknown) => {
+                const { ws } = await connect(realtime);
+                let isEnded = false;
+                ws.terminate = () => {
+                    isEnded = true;
+                };
+                const count = seen.length;
+                await realtime.receive(ws, loginWith(token));
+                expect(isEnded).toBe(seen.length === count);
+                return !isEnded;
+            };
+            expect(await receive(loginWith("wrong"))).toEqual([1, false]);
+            expect(sent).toEqual([]);
+            expect(await isTried(null)).toBe(false);
+
+            // One session can only use up its own limit.
+            for (const _attempt of Array.from({ length: 100 })) {
+                expect(await isTried("of a")).toBe(true);
+            }
+            expect(await isTried("of a")).toBe(false);
+            expect(await isTried("of b")).toBe(true);
+        });
+
+        test("works again soon, and does not count after a login", async () => {
+            using now = spyOn(performance, "now").mockReturnValue(1000);
+            const { sent, socket, receive } = await connectAtLimit();
+            expect(await receive(ask)).toEqual([1, true]);
+            now.mockReturnValue(1200);
+            expect(await receive(ask)).toEqual([2, true]);
+            expect(await receive(ask)).toEqual([3, true]);
+            expect(await receive(ask)).toEqual([3, true]);
+            socket.userID = 1;
+            for (const count of [4, 5, 6]) {
+                expect(await receive(ask)).toEqual([count, true]);
+            }
+            expect(sent).toEqual([refused, refused]);
+        });
+
+        test("counts for all connections of an address", async () => {
+            using _ = spyOn(performance, "now").mockReturnValue(1000);
+            const { realtime, receive } = await connectAtLimit();
+            expect(await receive(ask)).toEqual([1, true]);
+            const next = await connect(realtime);
+            await next.receive({ type: "event", event: "ask", args: [], id: "1" });
+            expect(next.sent).toEqual([refused]);
+        });
+    });
+
     describe("before the login", () => {
         const limit = 64 * 1024;
 
@@ -226,7 +424,7 @@ describe("a message", () => {
             async (character, _name, encode) => {
                 const { realtime, sent, receive } = await connectListener();
                 expect(await receive(encode(messageOf(limit, character)))).toEqual([1, true]);
-                expect(await receive(encode(messageOf(limit + 1, character)))).toEqual([1, false]);
+                expect(await receive(encode(messageOf(3 * limit + 1, character)))).toEqual([1, false]);
                 expect(await receive(encode(messageOf(100)))).toEqual([1, false]);
                 expect(sent).toEqual([]);
                 expect(realtime.logs).toEqual([expect.stringContaining("A client sent too much before its login")]);
@@ -458,7 +656,8 @@ describe("the database gate", () => {
         async (clear) => {
             const realtime = await start();
             const { order, release } = holdListeners(realtime, ["one", "two", clear]);
-            const { receive } = await connect(realtime);
+            const { socket, receive } = await connect(realtime);
+            socket.userID = 1;
             const work = [receive({ type: "event", event: "one" }), receive({ type: "event", event: clear })];
             await Bun.sleep(5);
             work.push(receive({ type: "event", event: "two" }));
@@ -473,6 +672,30 @@ describe("the database gate", () => {
             expect(order.slice(3)).toEqual([`${clear} ends`, "two starts", "two ends"]);
         }
     );
+
+    test("a client without a login does not hold it, and is only refused, also if it logs in meanwhile", async () => {
+        const realtime = await start();
+        const { order, release } = holdListeners(realtime, ["one"]);
+        const { receive } = await connect(realtime);
+        const work = [receive({ type: "event", event: "one" })];
+        await Bun.sleep(5);
+
+        realtime.adapter.initialize = (socket) => {
+            socket.on("clearStatistics", Object.assign(answerWith("cleared"), { refuse: answerWith("refused") }));
+        };
+        const visitor = await connect(realtime);
+        const maintenance = realtime.gate.maintain(() => {});
+        const refusal = visitor.receive({ type: "event", event: "clearStatistics", id: "1" });
+        visitor.socket.userID = 1;
+        await refusal;
+        expect(visitor.sent).toEqual([{ type: "reply", id: "1", args: ["refused"] }]);
+        expect(order).toEqual(["one starts"]);
+
+        release("one");
+        await Promise.all([...work, maintenance]);
+        await visitor.receive({ type: "event", event: "clearStatistics", id: "2" });
+        expect(visitor.sent.at(-1)).toEqual({ type: "reply", id: "2", args: ["cleared"] });
+    });
 
     test("other events run side by side", async () => {
         const realtime = await start();
@@ -596,6 +819,29 @@ test("an event reaches the clients in the room, until they leave it or close", a
     expect(disconnects).toBe(1);
     expect([...adapter.rooms.keys()]).toEqual([one.socket.id, three.socket.id, 2]);
     expect([...adapter.sockets.sockets.values()]).toEqual([one.socket, three.socket]);
+});
+
+test("a connection that loses its place gets nothing more at once, but closes only later", async () => {
+    const realtime = await start();
+    const ended: Array<number> = [];
+    const first = await connect(realtime);
+    first.ws.terminate = () => void ended.push(0);
+    const opened = Array.from({ length: 130 }, (_unused, index) => {
+        const { ws } = connection();
+        ws.terminate = () => void ended.push(index + 1);
+        // The next connection comes before the server has had time for anything else.
+        const isOpen = realtime.open(ws);
+        expect(ended).toEqual([]);
+        return isOpen;
+    });
+    expect(first.socket.connected).toBe(false);
+    // One that still sends is closed at once, so that the server does not read all it has sent.
+    void first.receive(loginWith("token"));
+    expect(ended).toEqual([0]);
+    expect(first.sent).toEqual([]);
+    await Promise.all(opened);
+    await Bun.sleep(5);
+    expect(new Set(ended)).toEqual(new Set([0, 1, 2]));
 });
 
 test("a connection that has closed does not join a room", async () => {

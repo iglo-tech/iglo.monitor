@@ -210,9 +210,14 @@ export function onRequest<Args extends Arguments, A extends object, R>(
 ) {
     const { event, args, isLastOptional = false, refusal = messageOnly, afterReply } = definition;
     const answerTo = definition.answer ?? ((result: A) => ({ ok: true, ...result }));
-    socket.on(event, (...sent) => {
+    const countArguments = (sent: ReadonlyArray<unknown>) => {
         const last = args.elements.length - 1;
-        const count = isLastOptional && isReplyFunction(sent[last]) ? last : last + 1;
+        return isLastOptional && isReplyFunction(sent[last]) ? last : last + 1;
+    };
+    const refuse = (...sent: ReadonlyArray<unknown>) =>
+        runtime.runPromise(respond(event, sent[countArguments(sent)], refusal(notLoggedIn())));
+    const listener = (...sent: ReadonlyArray<unknown>) => {
+        const count = countArguments(sent);
         return runtime.runPromise(
             handleEvent(socket, definition, sent.slice(0, count), (userID, decoded) =>
                 Effect.map(handle(userID, decoded), (result) => ({
@@ -230,7 +235,8 @@ export function onRequest<Args extends Arguments, A extends object, R>(
                 Effect.asVoid
             )
         );
-    });
+    };
+    socket.on(event, Object.assign(listener, { refuse }));
 }
 
 /** Registers an event that only a logged-in client may send, and that has no reply. The log gets the error. */
@@ -246,17 +252,17 @@ export function onNotice<Args extends Arguments, A, R>(
     definition: SessionEvent<Args> & { readonly module: string },
     handle: Handle<Args, A, R>
 ) {
-    socket.on(definition.event, (...sent) =>
+    const warn = ({ message }: Refusal) =>
+        Effect.annotateLogs(Effect.logWarning(message), logModule(definition.module));
+    const refuse = () => runtime.runPromise(warn(notLoggedIn()));
+    const listener = (...sent: ReadonlyArray<unknown>) =>
         runtime.runPromise(
             handleEvent(socket, definition, sent, handle).pipe(
-                Effect.matchEffect({
-                    onSuccess: () => Effect.void,
-                    onFailure: ({ message }) => Effect.logWarning(message),
-                }),
-                Effect.annotateLogs(logModule(definition.module))
+                Effect.annotateLogs(logModule(definition.module)),
+                Effect.matchEffect({ onSuccess: () => Effect.void, onFailure: warn })
             )
-        )
-    );
+        );
+    socket.on(definition.event, Object.assign(listener, { refuse }));
 }
 
 /**

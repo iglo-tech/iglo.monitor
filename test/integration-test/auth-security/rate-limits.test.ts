@@ -92,7 +92,7 @@ describe("production authentication boundaries", () => {
         const setup = await connectRealtime(port);
         expect((await setup.request("setup", "admin", "admin-password")).ok).toBe(true);
         await stopApp();
-        await addLowCostUsers(Array.from({ length: 100 }, (_, identity) => `identity-${identity}`));
+        await addLowCostUsers(Array.from({ length: 90 }, (_, identity) => `identity-${identity}`));
         port = await startApp();
         const spoofedSockets = await Promise.all(
             Array.from({ length: 5 }, (_, index) =>
@@ -103,10 +103,11 @@ describe("production authentication boundaries", () => {
             )
         );
 
+        // Fewer than the messages that an address may send before a login.
         // Each identity has a bucket of its own, but all of them come from one address.
         const startedAt = performance.now();
         const responses = await Promise.all(
-            Array.from({ length: 100 }, (_, identity) =>
+            Array.from({ length: 90 }, (_, identity) =>
                 spoofedSockets[identity % spoofedSockets.length].request("login", {
                     username: `identity-${identity}`,
                     password: "wrong-password",
@@ -115,7 +116,7 @@ describe("production authentication boundaries", () => {
             )
         );
 
-        expectBlocked(responses, 80, startedAt, 1000);
+        expectBlocked(responses, 70, startedAt, 1000);
         expect(
             await spoofedSockets[0].request("login", {
                 username: "admin",
