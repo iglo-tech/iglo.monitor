@@ -10,7 +10,44 @@ const defaultTimeoutMs = 30_000;
 const defaultWarmupMs = 1_000;
 const sigtermGraceMs = 5_000;
 
-function median(values) {
+type Server = Bun.Subprocess<"ignore", "pipe", "pipe">;
+type Readiness = { kind: "stdout"; marker: string } | { kind: "http"; url: string; expectedStatus?: number };
+
+/** Changes while the process runs. */
+interface Current<T> {
+    value: T;
+}
+
+interface TrialOptions {
+    name: string;
+    command: (server: { port: number; dataDir: string }) => Array<string>;
+    readiness: (server: { port: number }) => Readiness;
+    requiresPort?: boolean;
+    timeoutMs?: number;
+    warmupMs?: number;
+    processGroup?: boolean;
+    measureMetrics?: boolean;
+}
+
+interface Trial {
+    name: string;
+    port: number;
+    readinessMs: number;
+    rssKb: number | null;
+    footprintBytes: number | null;
+    synthetic: unknown;
+    stdout: string;
+    stderr: string;
+    dataDir: string;
+    /** Known only once the process has stopped. */
+    forcedKill?: boolean;
+}
+
+interface Variant extends TrialOptions {
+    synthetic: boolean;
+}
+
+function median(values: Array<number>) {
     if (!values.length) {
         throw new Error("Cannot calculate a median without values.");
     }
@@ -20,7 +57,7 @@ function median(values) {
     return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-function parseReadyLine(line) {
+function parseReadyLine(line: string): { event: "ready"; synthetic?: unknown } | null {
     try {
         const value = JSON.parse(line);
         return value?.event === "ready" ? value : null;
@@ -29,12 +66,12 @@ function parseReadyLine(line) {
     }
 }
 
-function parseRssKb(text) {
+function parseRssKb(text: string) {
     const value = Number.parseInt(text.trim(), 10);
     return Number.isFinite(value) ? value : null;
 }
 
-function parseFootprintBytes(text) {
+function parseFootprintBytes(text: string) {
     const match = text.match(/(?:physical\s+)?footprint\s*:\s*([\d,.]+)\s*([KMGT]?)/i);
     if (!match) {
         return null;
@@ -45,7 +82,7 @@ function parseFootprintBytes(text) {
     return Number.isFinite(value) ? Math.round(value * multiplier) : null;
 }
 
-function commandOutput(command) {
+function commandOutput(command: Array<string>) {
     try {
         const result = Bun.spawnSync(command);
         return result.exitCode === 0 ? decoder.decode(result.stdout) : "";
@@ -54,7 +91,7 @@ function commandOutput(command) {
     }
 }
 
-function readExternalMetrics(pid) {
+function readExternalMetrics(pid: number) {
     const rssKb = parseRssKb(commandOutput(["ps", "-o", "rss=", "-p", String(pid)]));
     const footprintBytes =
         process.platform === "darwin"
@@ -73,7 +110,7 @@ function assertExternalMetricsAvailable() {
     }
 }
 
-async function readStream(stream, onChunk) {
+async function readStream(stream: ReadableStream<Uint8Array>, onChunk: (chunk: string) => void) {
     const reader = stream.getReader();
     try {
         while (true) {
@@ -88,7 +125,7 @@ async function readStream(stream, onChunk) {
     }
 }
 
-function signalProcess(processHandle, signal, processGroup) {
+function signalProcess(processHandle: Server, signal: "SIGTERM" | "SIGKILL", processGroup: boolean) {
     if (processGroup) {
         try {
             process.kill(-processHandle.pid, signal);
@@ -100,7 +137,7 @@ function signalProcess(processHandle, signal, processGroup) {
     processHandle.kill(signal);
 }
 
-async function stopProcess(processHandle, exited, { processGroup = false } = {}) {
+async function stopProcess(processHandle: Server, exited: Current<boolean>, { processGroup = false } = {}) {
     let forcedKill = false;
     const isExited = () => exited.value || processHandle.exitCode !== null;
     if (!isExited()) {
@@ -116,7 +153,19 @@ async function stopProcess(processHandle, exited, { processGroup = false } = {})
     return forcedKill;
 }
 
-async function waitForReady({ processHandle, exited, stdout, readiness, timeoutMs }) {
+async function waitForReady({
+    processHandle,
+    exited,
+    stdout,
+    readiness,
+    timeoutMs,
+}: {
+    processHandle: Server;
+    exited: Current<boolean>;
+    stdout: Current<string>;
+    readiness: Readiness;
+    timeoutMs: number;
+}) {
     const deadline = Date.now() + timeoutMs;
 
     while (Date.now() < deadline) {
@@ -168,16 +217,16 @@ async function runTrial({
     warmupMs = defaultWarmupMs,
     processGroup = false,
     measureMetrics = true,
-}) {
+}: TrialOptions) {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-startup-"));
     let port = 0;
     const stdout = { value: "" };
     const stderr = { value: "" };
     const exited = { value: false };
-    let processHandle;
-    let stdoutReader;
-    let stderrReader;
-    let result;
+    let processHandle: Server | undefined;
+    let stdoutReader: Promise<void> | undefined;
+    let stderrReader: Promise<void> | undefined;
+    let result: Trial | undefined;
 
     try {
         if (requiresPort) {
@@ -190,7 +239,7 @@ async function runTrial({
             stderr: "pipe",
             detached: processGroup,
         });
-        processHandle.exited.then(() => {
+        void processHandle.exited.then(() => {
             exited.value = true;
         });
         stdoutReader = readStream(processHandle.stdout, (chunk) => {
@@ -242,7 +291,7 @@ async function runTrial({
     }
 }
 
-const variants = [
+const variants: Array<Variant> = [
     {
         name: "minimal-bun",
         synthetic: true,
@@ -284,6 +333,14 @@ const variants = [
         readiness: ({ port }) => ({ kind: "http", url: `http://127.0.0.1:${port}/` }),
     },
 ];
+
+/** A trial fails without its metrics, so a missing one is a mistake in this script. */
+function measured(value: number | null) {
+    if (value === null) {
+        throw new Error("A trial has no value for a metric.");
+    }
+    return value;
+}
 
 async function runBenchmark({
     trials = 3,
@@ -342,9 +399,11 @@ async function runBenchmark({
             })),
             median: {
                 readinessMs: median(samples.map((sample) => sample.readinessMs)),
-                rssKb: median(samples.map((sample) => sample.rssKb)),
+                rssKb: median(samples.map((sample) => measured(sample.rssKb))),
                 footprintBytes:
-                    process.platform === "darwin" ? median(samples.map((sample) => sample.footprintBytes)) : null,
+                    process.platform === "darwin"
+                        ? median(samples.map((sample) => measured(sample.footprintBytes)))
+                        : null,
             },
         });
     }
@@ -372,7 +431,7 @@ async function runBenchmark({
     };
 }
 
-function getOption(name, fallback) {
+function getOption(name: string, fallback: string) {
     const value = process.argv.find((arg) => arg.startsWith(`--${name}=`));
     return value ? value.slice(name.length + 3) : fallback;
 }
@@ -380,9 +439,9 @@ function getOption(name, fallback) {
 async function main() {
     const baselineSha = getOption("baseline-sha", "");
     const report = await runBenchmark({
-        trials: Number(getOption("trials", 3)),
-        timeoutMs: Number(getOption("timeout-ms", defaultTimeoutMs)),
-        warmupMs: Number(getOption("warmup-ms", defaultWarmupMs)),
+        trials: Number(getOption("trials", "3")),
+        timeoutMs: Number(getOption("timeout-ms", String(defaultTimeoutMs))),
+        warmupMs: Number(getOption("warmup-ms", String(defaultWarmupMs))),
         variantName: getOption("variant", ""),
         baselineSha,
     });

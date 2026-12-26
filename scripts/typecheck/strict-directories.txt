@@ -147,3 +147,7 @@ src/util/dev-base-url.ts
 src/util/event-emitter.ts
 src/util/native-websocket-client.ts
 test/e2e
+config
+scripts/admin
+scripts/benchmark/startup-memory.ts
+scripts/dev/simple-dns-server.ts
