@@ -24,6 +24,8 @@ import { scheduleBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { incrementalVacuum } from "@/server/jobs/incremental-vacuum";
 import { databaseSocketHandler } from "@/server/socket-handlers/database-socket-handler";
 
+const sqliteRuntime = (store) => ManagedRuntime.make(Sqlite.layerFromStore(store));
+
 const temporaryDirectories = [];
 let scheduledJobs;
 
@@ -208,7 +210,7 @@ describe("database lifecycle wiring", () => {
             },
         };
 
-        scheduleBackgroundJobs(store, coordinator, "UTC", null, FakeCron, scheduledJobs);
+        scheduleBackgroundJobs(coordinator, "UTC", sqliteRuntime(store), FakeCron, scheduledJobs);
         await callbacks.get("incremental-vacuum")();
 
         expect(coordinated).toBe(1);
@@ -222,7 +224,7 @@ describe("database lifecycle wiring", () => {
             maintain: async (operation) => operation(),
         };
 
-        scheduledJobs = scheduleBackgroundJobs(store, coordinator, "UTC", null);
+        scheduledJobs = scheduleBackgroundJobs(coordinator, "UTC", sqliteRuntime(store));
         expect(scheduledJobs).toHaveLength(2);
         expect(typeof scheduledJobs[0].stop).toBe("function");
         stopBackgroundJobs(scheduledJobs);
@@ -243,7 +245,7 @@ describe("database lifecycle wiring", () => {
                 events.push("stop");
             }
         }
-        expect(() => scheduleBackgroundJobs(null, null, "UTC", null, LimitedCron)).toThrow("no second job");
+        expect(() => scheduleBackgroundJobs(null, "UTC", null, LimitedCron)).toThrow("no second job");
         expect(events).toEqual(["start clear-old-data", "stop"]);
     });
 
@@ -302,7 +304,7 @@ describe("database lifecycle wiring", () => {
             exec: async (sql) => calls.push(sql),
         };
 
-        await incrementalVacuum(store);
+        await sqliteRuntime(store).runPromise(incrementalVacuum);
 
         expect(calls).toEqual(["PRAGMA incremental_vacuum(200)", "PRAGMA wal_checkpoint(PASSIVE)"]);
     });
@@ -336,7 +338,7 @@ describe("database maintenance coordination", () => {
             }
             return originalExec(sql);
         };
-        scheduleBackgroundJobs(store, coordinator, "UTC", null, FakeCron, scheduledJobs);
+        scheduleBackgroundJobs(coordinator, "UTC", sqliteRuntime(store), FakeCron, scheduledJobs);
         const fetchHandler = answerWith({ gate: gateOf(coordinator) });
 
         const active = callbacks.get("incremental-vacuum")();

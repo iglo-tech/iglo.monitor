@@ -2,8 +2,10 @@ const getRandomBytes = (
     typeof window !== "undefined" && window.crypto
         ? () => (numBytes: number) => {
               const randomBytes = new Uint8Array(numBytes);
-              for (let index = 0; index < numBytes; index += 65536) {
-                  window.crypto.getRandomValues(randomBytes.subarray(index, index + Math.min(numBytes - index, 65536)));
+              for (let index = 0; index < numBytes; index += 65_536) {
+                  window.crypto.getRandomValues(
+                      randomBytes.subarray(index, index + Math.min(numBytes - index, 65_536))
+                  );
               }
               return randomBytes;
           }
@@ -20,12 +22,9 @@ export function getRandomInt(min: number, max: number) {
     return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
-export function getCryptoRandomInt(min: number, max: number): number {
+/** The range must be smaller than 2 ** 32. */
+function getCryptoRandomInt(min: number, max: number): number {
     const range = max - min;
-    if (range >= 2 ** 32) {
-        console.log("Warning! Range is too large.");
-    }
-
     let tmpRange = range;
     let bitsNeeded = 0;
     let bytesNeeded = 0;

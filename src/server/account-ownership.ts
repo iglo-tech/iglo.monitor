@@ -13,6 +13,7 @@ export const otherOwnerSql = (table: OwnedTable) =>
  * Whether a row belongs to a different account than the given one. A row or account without an existing
  * owner, as old databases may have, belongs to nobody, so it does not count.
  */
+// oxlint-disable-next-line iglo/no-raw-async -- `monitor-check.ts` awaits it until its rewrite (#113).
 export async function belongsToOtherAccount(
     store: Pick<SQLiteStore, "getCell">,
     table: OwnedTable,

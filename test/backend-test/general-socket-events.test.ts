@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { accounts, createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
-import { createVersionChecker } from "@/server/check-version";
 import { generalSocketHandler } from "@/server/socket-handlers/general-socket-handler";
 
 let handlers: Awaited<ReturnType<typeof createSocketHandlers>>;
@@ -12,7 +11,7 @@ beforeEach(async () => {
     const { repositories, server, settings } = handlers;
     client = await handlers.connect();
     expect(await client.loginAs(accounts.admin)).toEqual({ ok: true });
-    generalSocketHandler(client.socket, repositories, server, settings, createVersionChecker(settings));
+    generalSocketHandler(client.socket, repositories, server, settings);
     client.received.length = 0;
 });
 

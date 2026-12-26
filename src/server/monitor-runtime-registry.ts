@@ -107,7 +107,7 @@ const optionalMonitorDefinitions = {
         }),
     },
     postgres: {
-        load: async () => new (await import("@/server/monitor-types/postgres")).PostgresMonitorType(),
+        load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/postgres")).postgresCheck) }),
     },
     mqtt: {
         supportsConditions: true,
@@ -135,7 +135,7 @@ const optionalMonitorDefinitions = {
         load: async () => new (await import("@/server/monitor-types/grpc")).GrpcKeywordMonitorType(),
     },
     mongodb: {
-        load: async () => new (await import("@/server/monitor-types/mongodb")).MongodbMonitorType(),
+        load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/mongodb")).mongodbCheck) }),
     },
     rabbitmq: {
         load: async () => new (await import("@/server/monitor-types/rabbitmq")).RabbitMqMonitorType(),
@@ -173,7 +173,7 @@ const optionalMonitorDefinitions = {
             ),
     },
     redis: {
-        load: async () => new (await import("@/server/monitor-types/redis")).RedisMonitorType(),
+        load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/redis")).redisCheck) }),
     },
     "system-service": {
         load: async () => ({

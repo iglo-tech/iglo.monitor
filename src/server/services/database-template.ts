@@ -35,9 +35,11 @@ const generateTemplate = Effect.try({
         }),
 });
 
-const embeddedTemplate = Effect.try({
-    try: getEmbeddedDatabaseTemplatePath,
-    catch: (cause) => new DatabaseTemplateError({ message: errorMessage(cause), cause }),
+const embeddedTemplate = Effect.suspend(() => {
+    const templatePath = getEmbeddedDatabaseTemplatePath();
+    return templatePath === null
+        ? Effect.fail(new DatabaseTemplateError({ message: "Compiled database template was not registered." }))
+        : Effect.succeed(templatePath);
 });
 
 /** The empty `kuma.db` that a new installation starts with. */

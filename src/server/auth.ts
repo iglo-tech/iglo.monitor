@@ -26,7 +26,7 @@ const decodeClaims = Schema.decodeUnknownEffect(Claims);
 /** Without a stored hash it does the same work and matches nothing. */
 const matches = (password: string, account: Account | undefined) =>
     Effect.map(
-        Effect.promise(() => passwordHash.verify(password, account?.password ?? passwordHash.placeholder)),
+        passwordHash.verify(password, account?.password ?? passwordHash.placeholder),
         (isMatch) => isMatch && typeof account?.password === "string"
     );
 const hashOf = (password: string) => Effect.promise(() => passwordHash.generate(password));
@@ -175,11 +175,10 @@ export const findSession = Effect.fn("findSession")(function* (token: unknown, j
     if (typeof token !== "string") {
         return yield* new TokenRefused({ message: "The token is not a text" });
     }
-    const payload = yield* Effect.try({
-        try: () => jwt.verify(token, jwtSecret),
-        // The error can quote the token.
-        catch: () => new TokenRefused({ message: "The token is malformed, or this server did not sign it" }),
-    });
+    const payload = yield* Effect.mapError(
+        Effect.fromResult(jwt.verify(token, jwtSecret)),
+        () => new TokenRefused({ message: "The token is malformed, or this server did not sign it" })
+    );
     const { username, h, sid } = yield* Effect.mapError(
         decodeClaims(payload),
         () => new TokenRefused({ message: "The token belongs to no login" })
