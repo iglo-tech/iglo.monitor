@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
-import { ContractServer, number, record, until } from "./harness";
+import { ContractServer, number, openDatabase, record, until } from "./harness";
 import type { Client, Fields } from "./harness";
 import { manualMaintenance, monitorPayload } from "./payloads";
 
@@ -344,7 +343,7 @@ describe("a running maintenance", () => {
         ]);
         // The API takes whole minutes. A two-second window every five seconds shows both transitions quickly.
         await server.restart(() => {
-            const database = new Database(server.databasePath);
+            const database = openDatabase(server.databasePath);
             database.run("UPDATE maintenance SET duration = 2 WHERE id = ?", [id]);
             database.close();
         });
@@ -397,7 +396,7 @@ test("a stored date that nobody can read stops only its own maintenance, until i
             ids.push(number(reply.maintenanceID));
         }
         await server.restart(() => {
-            const database = new Database(server.databasePath, { strict: true });
+            const database = openDatabase(server.databasePath);
             database.run("DELETE FROM heartbeat");
             for (const [index, [column]] of damaged.entries()) {
                 database.run(`UPDATE maintenance SET ${column} = 'not a date' WHERE id = ?`, [ids[index] ?? null]);

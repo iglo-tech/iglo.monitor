@@ -21,10 +21,7 @@
             "src/pages/DashboardHome.vue",
             "src/pages/Details.vue",
             "src/pages/EditMonitor.vue",
-            "src/server/http-utils.ts",
-            "src/server/monitor-types/mqtt.ts",
-            "src/server/tls-cert.ts",
-            "test/backend-test/ping-chart.test.ts"
+            "src/server/tls-cert.ts"
         ]
     },
     "import/consistent-type-specifier-style": {
@@ -35,7 +32,6 @@
             "test/backend-test/docker/monitors/mssql.test.ts",
             "test/backend-test/docker/monitors/mysql.test.ts",
             "test/backend-test/docker/monitors/oracledb.test.ts",
-            "test/backend-test/docker/monitors/rabbitmq.test.ts",
             "test/backend-test/frontend-entry-assets.test.ts",
             "test/backend-test/public-feature-removal.test.ts",
             "test/e2e/specs/default-notifications.spec.ts",
@@ -71,16 +67,13 @@
             "test/backend-test/monitor-lifecycle.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
-            "test/e2e/specs/sqlite-snapshot.spec.ts",
-            "test/integration-test/notification-provider-binary.test.ts"
+            "test/e2e/specs/sqlite-snapshot.spec.ts"
         ]
     },
     "no-unused-expressions": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
         "files": [
             "src/components/CopyableInput.vue",
-            "src/server/kafka.ts",
-            "src/server/monitor-types/mqtt.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
             "test/mock-testdb.ts"
         ]
@@ -88,32 +81,21 @@
     "no-unused-vars": {
         "reason": "temporary: unused parameters and catch bindings in files the rewrites replace",
         "files": [
-            "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/monitor-types/mqtt.ts",
-            "src/server/monitor-types/rabbitmq.ts",
-            "src/server/monitor-types/steam.ts",
             "src/server/process-helper.ts",
             "test/backend-test/monitors/websocket.test.ts"
         ]
     },
     "no-useless-assignment": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
-        "files": [
-            "src/components/PingChart.vue",
-            "src/pages/EditMonitor.vue",
-            "src/server/monitor-types/rabbitmq.ts",
-            "test/e2e/specs/domain-expiry-notification.spec.ts"
-        ]
+        "files": ["src/components/PingChart.vue", "src/pages/EditMonitor.vue"]
     },
     "object-shorthand": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
             "src/components/PingChart.vue",
             "src/components/TagsManager.vue",
-            "src/server/http-utils.ts",
             "src/server/monitor-types/globalping.ts",
-            "src/server/monitor-types/steam.ts",
             "src/server/tls-cert.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/docker/monitors/mqtt.test.ts",
@@ -134,14 +116,9 @@
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-http.ts",
             "src/server/monitor-types/globalping.ts",
-            "src/server/monitor-types/grpc.ts",
-            "src/server/monitor-types/mqtt.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/monitor-types/smtp.ts",
-            "src/server/monitor-types/steam.ts",
             "src/server/server.ts",
-            "src/server/tls-cert.ts",
-            "test/backend-test/startup-memory-harness.test.ts"
+            "src/server/tls-cert.ts"
         ]
     },
     "prefer-promise-reject-errors": {
@@ -150,15 +127,11 @@
     },
     "preserve-caught-error": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
-        "files": [
-            "src/server/iglo-monitor-server.ts",
-            "src/server/monitor-types/gamedig.ts",
-            "src/server/monitor-types/real-browser-monitor-type.ts"
-        ]
+        "files": ["src/server/iglo-monitor-server.ts", "src/server/monitor-types/real-browser-monitor-type.ts"]
     },
     "promise/no-multiple-resolved": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
-        "files": ["src/components/CopyableInput.vue", "src/server/kafka.ts", "src/server/monitor-types/mqtt.ts"]
+        "files": ["src/components/CopyableInput.vue"]
     },
     "quality/no-array-filter-map": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
@@ -183,7 +156,7 @@
     },
     "quality/no-reflect-get": {
         "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
-        "files": ["src/server/monitor-runtime-registry.ts", "test/backend-test/upgrade.test.ts"]
+        "files": ["src/server/monitor-runtime-registry.ts"]
     },
     "quality/no-unknown-returns": {
         "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
@@ -205,7 +178,6 @@
             "src/server/jobs.ts",
             "src/server/monitor-http.ts",
             "src/server/monitor-runtime-registry.ts",
-            "test/backend-test/docker/monitors/rabbitmq.test.ts",
             "test/backend-test/import-boundaries.test.ts",
             "test/backend-test/ping.test.ts",
             "test/backend-test/public-feature-removal.test.ts",
@@ -232,20 +204,15 @@
             "test/backend-test/monitor-runtime-loading.test.ts",
             "test/backend-test/monitors/gamedig.test.ts",
             "test/backend-test/monitors/grpc.test.ts",
-            "test/backend-test/monitors/kafka-producer.test.ts",
             "test/backend-test/monitors/steam.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
             "test/backend-test/monitors/websocket.test.ts",
-            "test/backend-test/native-utils.test.ts",
-            "test/backend-test/notification-provider-loading.test.ts",
             "test/backend-test/oauth-client-credentials.test.ts",
             "test/backend-test/ping.test.ts",
             "test/backend-test/radius.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/backend-test/sqlite-store.test.ts",
-            "test/backend-test/startup-memory-harness.test.ts",
             "test/backend-test/system-service.test.ts",
-            "test/backend-test/upgrade.test.ts",
             "test/backend-test/user-resources-injection.test.ts"
         ]
     },
@@ -258,7 +225,6 @@
             "src/server/assets/push-examples/javascript-fetch/index.ts",
             "src/server/assets/push-examples/typescript-fetch/index.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
-            "test/integration-test/monitor-null-json-fields.test.ts",
             "test/integration-test/upgraded-heartbeat-response.test.ts"
         ]
     },
@@ -282,16 +248,10 @@
             "scripts/benchmark/startup-memory.ts",
             "scripts/build/smoke-aot.ts",
             "src/server/docker.ts",
-            "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/json-query.ts",
-            "src/server/monitor-types/gamedig.ts",
             "src/server/monitor-types/globalping.ts",
-            "src/server/monitor-types/grpc.ts",
-            "src/server/monitor-types/mqtt.ts",
-            "src/server/monitor-types/rabbitmq.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/monitor-types/steam.ts",
             "src/server/oauth-client-credentials.ts",
             "src/server/process-helper.ts",
             "src/server/server.ts",
@@ -307,20 +267,14 @@
             "scripts/benchmark/probes/minimal-bun.ts",
             "scripts/benchmark/startup-memory.ts",
             "scripts/build/smoke-aot.ts",
-            "scripts/dev/simple-dns-server.ts",
             "src/server/docker.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/json-query.ts",
-            "src/server/kafka.ts",
             "src/server/monitor-http.ts",
             "src/server/monitor-types/globalping.ts",
-            "src/server/monitor-types/grpc.ts",
             "src/server/monitor-types/mongodb.ts",
             "src/server/monitor-types/mqtt.ts",
-            "src/server/monitor-types/rabbitmq.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/monitor-types/smtp.ts",
-            "src/server/monitor-types/steam.ts",
             "src/server/monitor-types/tcp.ts",
             "src/server/monitor-types/websocket-upgrade.ts",
             "src/server/oauth-client-credentials.ts",
@@ -328,7 +282,6 @@
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
             "src/server/tls-cert.ts",
-            "test/e2e/util-test.ts",
             "test/manual-test-grpc/simple-grpc-server.ts"
         ]
     },
@@ -340,15 +293,9 @@
             "scripts/benchmark/probes/minimal-bun.ts",
             "scripts/benchmark/startup-memory.ts",
             "scripts/build/smoke-aot.ts",
-            "scripts/dev/simple-dns-server.ts",
-            "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-types/globalping.ts",
-            "src/server/monitor-types/grpc.ts",
-            "src/server/monitor-types/mqtt.ts",
-            "src/server/monitor-types/rabbitmq.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/monitor-types/steam.ts",
             "src/server/monitor-types/tcp.ts",
             "src/server/oauth-client-credentials.ts",
             "src/server/process-helper.ts",
@@ -363,23 +310,12 @@
             "test/backend-test/monitor-lifecycle.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
             "test/backend-test/monitor-runtime-loading.test.ts",
-            "test/backend-test/monitors/grpc.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
             "test/backend-test/monitors/websocket.test.ts",
             "test/backend-test/oauth-client-credentials.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/backend-test/runtime-registry-callsite.test.ts",
-            "test/backend-test/schema.test.ts",
-            "test/backend-test/startup-memory-harness.test.ts",
-            "test/backend-test/upgrade.test.ts",
-            "test/e2e/specs/auth-security.spec.ts",
-            "test/e2e/specs/domain-expiry-notification.spec.ts",
-            "test/e2e/specs/maintenance.spec.ts",
-            "test/e2e/specs/monitor-form.spec.ts",
-            "test/e2e/specs/notification-dialog.spec.ts",
             "test/e2e/specs/sqlite-snapshot.spec.ts",
-            "test/e2e/util-test.ts",
-            "test/integration-test/notification-provider-binary.test.ts",
             "test/manual-test-grpc/simple-grpc-server.ts",
             "test/mock-testdb.ts"
         ]
@@ -392,27 +328,18 @@
             "scripts/admin/reset-password.ts",
             "scripts/benchmark/startup-memory.ts",
             "scripts/build/smoke-aot.ts",
-            "scripts/dev/simple-dns-server.ts",
             "src/server/docker.ts",
-            "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/json-query.ts",
             "src/server/monitor-http.ts",
-            "src/server/monitor-types/gamedig.ts",
             "src/server/monitor-types/globalping.ts",
-            "src/server/monitor-types/grpc.ts",
-            "src/server/monitor-types/mqtt.ts",
-            "src/server/monitor-types/rabbitmq.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/monitor-types/smtp.ts",
-            "src/server/monitor-types/steam.ts",
             "src/server/monitor-types/tcp.ts",
             "src/server/oauth-client-credentials.ts",
             "src/server/process-helper.ts",
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
             "src/server/tls-cert.ts",
-            "test/e2e/util-test.ts",
             "test/manual-test-grpc/simple-grpc-server.ts"
         ]
     },
@@ -425,7 +352,6 @@
             "src/server/monitor-http.ts",
             "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/monitor-types/steam.ts",
             "src/server/oauth-client-credentials.ts",
             "src/server/process-helper.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
@@ -438,19 +364,10 @@
             "test/backend-test/monitor-provider-timeout.test.ts",
             "test/backend-test/monitor-runtime-loading.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
-            "test/backend-test/notification-provider-loading.test.ts",
             "test/backend-test/oauth-client-credentials.test.ts",
-            "test/backend-test/ping-chart.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/backend-test/runtime-registry-callsite.test.ts",
-            "test/backend-test/schema.test.ts",
-            "test/backend-test/startup-memory-harness.test.ts",
-            "test/backend-test/upgrade.test.ts",
-            "test/e2e/specs/maintenance.spec.ts",
-            "test/e2e/specs/monitor-form.spec.ts",
-            "test/e2e/specs/notification-dialog.spec.ts",
-            "test/e2e/specs/sqlite-snapshot.spec.ts",
-            "test/e2e/util-test.ts"
+            "test/e2e/specs/sqlite-snapshot.spec.ts"
         ]
     },
     "typescript/no-unsafe-type-assertion": {
@@ -495,17 +412,12 @@
             "src/server/iglo-monitor-server.ts",
             "src/server/json-query.ts",
             "src/server/monitor-http.ts",
-            "src/server/monitor-types/gamedig.ts",
             "src/server/monitor-types/globalping.ts",
-            "src/server/monitor-types/grpc.ts",
-            "src/server/monitor-types/mqtt.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/monitor-types/smtp.ts",
             "src/server/process-helper.ts",
             "src/server/server.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
-            "test/backend-test/http-client.test.ts",
-            "test/backend-test/monitors/grpc.test.ts"
+            "test/backend-test/http-client.test.ts"
         ]
     },
     "unicorn/consistent-function-scoping": {
@@ -515,7 +427,6 @@
             "src/pages/EditMaintenance.vue",
             "test/backend-test/maintenance.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
-            "test/backend-test/notification-provider-loading.test.ts",
             "test/e2e/specs/sqlite-snapshot.spec.ts"
         ]
     },
@@ -563,16 +474,9 @@
             "test/backend-test/globalping.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
-            "test/backend-test/monitors/gamedig.test.ts",
-            "test/backend-test/monitors/steam.test.ts",
-            "test/backend-test/native-utils.test.ts",
-            "test/backend-test/proxy-validation.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
-            "test/backend-test/startup-memory-harness.test.ts",
             "test/e2e/specs/auth-security.spec.ts",
-            "test/e2e/specs/monitor-form.spec.ts",
-            "test/integration-test/monitor-null-json-fields.test.ts",
-            "test/integration-test/notification-provider-binary.test.ts"
+            "test/e2e/specs/monitor-form.spec.ts"
         ]
     },
     "unicorn/prefer-array-some": {
@@ -591,7 +495,6 @@
             "src/components/notifications/Bale.vue",
             "src/components/notifications/Telegram.vue",
             "src/pages/Settings.vue",
-            "test/backend-test/native-utils.test.ts",
             "test/e2e/specs/auth-security.spec.ts"
         ]
     },
@@ -610,7 +513,6 @@
             "src/server/process-helper.ts",
             "src/server/shared-helpers.ts",
             "src/server/tls-cert.ts",
-            "test/backend-test/monitors/grpc.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
             "test/prepare-test-server.ts"
         ]
@@ -624,7 +526,6 @@
             "src/components/PingChart.vue",
             "src/components/settings/Notifications.vue",
             "src/pages/EditMaintenance.vue",
-            "src/server/http-utils.ts",
             "src/server/monitor-types/globalping.ts",
             "test/backend-test/user-resources-injection.test.ts"
         ]
@@ -638,11 +539,7 @@
             "src/components/notifications/GoogleSheets.vue",
             "src/pages/Details.vue",
             "src/pages/EditMonitor.vue",
-            "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/monitor-types/mqtt.ts",
-            "src/server/monitor-types/rabbitmq.ts",
-            "src/server/monitor-types/steam.ts",
             "src/server/process-helper.ts"
         ]
     },
@@ -666,8 +563,7 @@
             "src/server/monitor-http.ts",
             "src/server/monitor-types/globalping.ts",
             "src/server/oauth-client-credentials.ts",
-            "src/server/tls-cert.ts",
-            "test/backend-test/native-utils.test.ts"
+            "src/server/tls-cert.ts"
         ]
     },
     "unicorn/prefer-string-slice": {
@@ -675,8 +571,7 @@
         "files": [
             "src/components/TagsManager.vue",
             "src/server/monitor-http.ts",
-            "src/server/monitor-types/globalping.ts",
-            "src/server/monitor-types/mqtt.ts"
+            "src/server/monitor-types/globalping.ts"
         ]
     },
     "unicorn/prefer-top-level-await": {

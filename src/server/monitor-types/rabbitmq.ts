@@ -1,116 +1,85 @@
-// @ts-nocheck
-
-import { CheckError, checkError, describeConnectionError, hostOf, secretsOfMonitor } from "@/server/connection-error";
-import { MonitorType } from "@/server/monitor-types/monitor-type";
-import { log } from "@/server/logger";
+import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import { UP } from "@/constants";
-import { axiosAbortSignal } from "@/server/http-utils";
+import { CheckError, describeConnectionError, hostOf, secretsOfMonitor } from "@/server/connection-error";
 import httpClient from "@/server/http-client";
+import { checkFailed } from "@/server/monitor-types/check";
+import type { MonitorCheck } from "@/server/monitor-types/check";
+import { attempt } from "@/server/monitor-types/connection";
+import { logModule } from "@/server/services/logging";
 
-class RabbitMqMonitorType extends MonitorType {
-    name = "rabbitmq";
+/** The other columns stay, so that the reason of a node hides what is private in them. */
+const RabbitMqSettings = Schema.StructWithRest(
+    Schema.Struct({
+        rabbitmq_nodes: Schema.Unknown,
+        rabbitmq_username: Schema.Unknown,
+        rabbitmq_password: Schema.Unknown,
+        timeout: Schema.Number,
+    }),
+    [Schema.Record(Schema.String, Schema.Unknown)]
+);
+type RabbitMqSettings = typeof RabbitMqSettings.Type;
 
-    /**
-     * @inheritdoc
-     */
-    async check(monitor, heartbeat, server) {
-        let baseUrls = [];
-        try {
-            baseUrls = JSON.parse(monitor.rabbitmqNodes);
-        } catch (error) {
-            throw new CheckError("Invalid RabbitMQ Nodes");
-        }
+const decodeNodes = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)));
 
-        if (baseUrls.length === 0) {
-            throw new CheckError("No RabbitMQ nodes configured");
-        }
+/** The answer of a node that has an alarm. */
+const reasonOf = (data: unknown) =>
+    // Bug #639: without a reason, the message is empty.
+    typeof data === "object" && data !== null && "reason" in data && data.reason !== undefined
+        ? String(data.reason)
+        : "";
 
-        const errors = [];
-        const nodeTimeout = (monitor.timeout ?? 20) / baseUrls.length;
-
-        for (let i = 0; i < baseUrls.length; i++) {
-            const baseUrl = baseUrls[i];
-            const nodeIndex = i + 1;
-
-            try {
-                await this.checkSingleNode(monitor, baseUrl, `${nodeIndex}/${baseUrls.length}`, nodeTimeout);
-                // If checkSingleNode succeeds (doesn't throw), set heartbeat to UP
-                heartbeat.status = UP;
-                heartbeat.msg =
-                    baseUrls.length === 1
-                        ? "Node is reachable and there are no alerts in the cluster"
-                        : `One of the ${baseUrls.length} nodes is reachable and there are no alerts in the cluster`;
-                return;
-            } catch (error) {
-                const reason = describeConnectionError(error, secretsOfMonitor(monitor), hostOf(baseUrl));
-                log.warn(this.name, `Node ${nodeIndex}: ${reason}`);
-                errors.push(`Node ${nodeIndex}: ${reason}`);
-            }
-        }
-
-        // If we reach here, all nodes failed
-        throw new CheckError(`All ${errors.length} nodes failed because ${errors.join("; ")}`);
-    }
-
-    /**
-     * Check a single RabbitMQ node
-     * @param {object} monitor Monitor configuration
-     * @param {string} baseUrl Base URL of the RabbitMQ node
-     * @param {string} nodeInfo Node index info for logging (e.g., "1/3")
-     * @param {number} timeout Node timeout in seconds
-     * @returns {Promise<void>}
-     * @throws {Error} If the node check fails
-     */
-    async checkSingleNode(monitor, baseUrl, nodeInfo, timeout = monitor.timeout) {
-        // Without a trailing slash, path in baseUrl will be removed. https://example.com/api -> https://example.com
-        let normalizedUrl = baseUrl;
-        if (!normalizedUrl.endsWith("/")) {
-            normalizedUrl += "/";
-        }
-
-        const options = {
-            // Do not start with slash, it will strip the trailing slash from baseUrl
-            url: new URL("api/health/checks/alarms/", normalizedUrl).href,
+const askNode = Effect.fnUntraced(function* (settings: RabbitMqSettings, node: unknown, timeoutMs: number) {
+    const base = String(node);
+    const login = `${String(settings.rabbitmq_username || "")}:${String(settings.rabbitmq_password || "")}`;
+    const response = yield* attempt((interruption) =>
+        httpClient.request({
+            // Without a slash at the end, the last part of the path would be replaced.
+            url: new URL("api/health/checks/alarms/", base.endsWith("/") ? base : `${base}/`).href,
             method: "get",
-            timeout: timeout * 1000,
+            timeout: timeoutMs,
             headers: {
                 Accept: "application/json",
-                Authorization:
-                    "Basic " +
-                    Buffer.from(`${monitor.rabbitmqUsername || ""}:${monitor.rabbitmqPassword || ""}`).toString(
-                        "base64"
-                    ),
+                Authorization: `Basic ${Buffer.from(login).toString("base64")}`,
             },
-            signal: axiosAbortSignal(timeout * 1000),
-            // Capture reason for 503 status
+            interruption,
+            // An alarm has a reason in its body.
             validateStatus: (status) => status === 200 || status === 503,
-        };
-
-        log.debug("monitor", `[${monitor.name}] Checking node ${nodeInfo}: ${hostOf(baseUrl)}`);
-
-        try {
-            const res = await httpClient.request(options);
-            log.debug("monitor", `[${monitor.name}] Axios Response: status=${res.status}`);
-
-            if (res.status === 200) {
-                log.debug("monitor", `[${monitor.name}] Node ${nodeInfo} is healthy`);
-                // Success - return without error
-            } else if (res.status === 503) {
-                throw Object.assign(new Error(res.data.reason), { code: "HTTP 503" });
-            } else {
-                throw checkError`${res.status} - ${res.statusText}`;
-            }
-        } catch (error) {
-            if (httpClient.isCancel(error)) {
-                throw new CheckError("Request timed out");
-            } else if (error instanceof CheckError || error.name === "HttpClientError") {
-                // Re-throw with the original error message if it's already formatted
-                throw error;
-            } else {
-                throw Object.assign(new Error(error.message), { code: error.code });
-            }
-        }
+        })
+    );
+    if (response.status === 503) {
+        return yield* checkFailed(Object.assign(new Error(reasonOf(response.data)), { code: "HTTP 503" }));
     }
-}
+});
 
-export { RabbitMqMonitorType };
+/** Asks the nodes one after another until one is healthy. They share the time limit. */
+export const rabbitMqCheck: MonitorCheck<RabbitMqSettings> = {
+    config: RabbitMqSettings,
+    check: Effect.fnUntraced(function* (settings) {
+        const nodes = yield* decodeNodes(settings.rabbitmq_nodes).pipe(
+            Effect.mapError(() => checkFailed(new CheckError("Invalid RabbitMQ Nodes")))
+        );
+        if (nodes.length === 0) {
+            return yield* checkFailed(new CheckError("No RabbitMQ nodes configured"));
+        }
+        const timeoutMs = (settings.timeout * 1000) / nodes.length;
+        const errors: Array<string> = [];
+        for (const [index, node] of nodes.entries()) {
+            const answer = yield* Effect.result(askNode(settings, node, timeoutMs));
+            if (Result.isSuccess(answer)) {
+                const which =
+                    nodes.length === 1 ? "Node is reachable" : `One of the ${nodes.length} nodes is reachable`;
+                return { status: UP, msg: `${which} and there are no alerts in the cluster` };
+            }
+            const { cause } = answer.failure;
+            const reason = httpClient.isCancel(cause)
+                ? "Request timed out"
+                : describeConnectionError(cause, secretsOfMonitor(settings), hostOf(node));
+            const error = `Node ${index + 1}: ${reason}`;
+            yield* Effect.logWarning(error).pipe(Effect.annotateLogs(logModule("rabbitmq")));
+            errors.push(error);
+        }
+        return yield* checkFailed(new CheckError(`All ${errors.length} nodes failed because ${errors.join("; ")}`));
+    }),
+};

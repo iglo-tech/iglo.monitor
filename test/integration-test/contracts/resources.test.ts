@@ -1,8 +1,7 @@
-import { Database } from "bun:sqlite";
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { ContractServer, credentials, number, projectRoot, record, string, until } from "./harness";
+import { ContractServer, credentials, number, openDatabase, projectRoot, record, string, until } from "./harness";
 import type { Client, Fields } from "./harness";
 import { monitorPayload } from "./payloads";
 
@@ -493,7 +492,7 @@ test("the server lists games and push examples, and measures and shrinks the dat
     }
 
     // Leaves free pages in the file, so that there is something to shrink.
-    const database = new Database(server.databasePath);
+    const database = openDatabase(server.databasePath);
     database.run("CREATE TABLE filler AS SELECT zeroblob(1000000) AS content");
     database.run("DROP TABLE filler");
     database.close();

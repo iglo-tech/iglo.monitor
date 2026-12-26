@@ -36,6 +36,7 @@ function expectBlocked(results: Array<Fields>, expected: number, startedAt: numb
 async function addLowCostUsers(usernames: Array<string>) {
     const hash = await lowCostPasswordHash("other-password");
     const database = new Database(path.join(ctx.dataDir, "kuma.db"));
+    database.run("PRAGMA busy_timeout = 5000");
     const insert = database.query("INSERT INTO user (username, password) VALUES (?, ?)");
     database.transaction(() => usernames.forEach((username) => insert.run(username, hash)))();
     database.close();
@@ -136,6 +137,7 @@ describe("production authentication boundaries", () => {
         // all users get a low-cost Argon2id hash (verification cost is read from
         // the stored hash). The production parameters are covered in native-utils.
         const database = new Database(path.join(ctx.dataDir, "kuma.db"));
+        database.run("PRAGMA busy_timeout = 5000");
         database
             .query("UPDATE user SET password = ? WHERE username = ?")
             .run(await lowCostPasswordHash("admin-password"), "admin");

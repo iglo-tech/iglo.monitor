@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
-import { ContractServer, number, record, until } from "./harness";
+import { ContractServer, number, openDatabase, record, until } from "./harness";
 import type { Client, Fields } from "./harness";
 import { monitorPayload } from "./payloads";
 
@@ -44,7 +43,7 @@ async function add(client: Client, values: Fields) {
 
 /** Changes rows the way an old version may have left them, without foreign key checks. */
 function write(sql: string, ...params: Array<string | number | null>) {
-    const database = new Database(server.databasePath, { strict: true });
+    const database = openDatabase(server.databasePath);
     database.run(sql, params);
     database.close();
 }
@@ -200,7 +199,7 @@ test("a link of an old database to a deleted notification is not sent, and is re
     const hook = number(record(await admin.request("addNotification", { name: "Hook", type: "webhook" }, null)).id);
     const id = await add(admin, push({ notificationIDList: { [hook]: true } }));
     const deleted = 999;
-    const database = new Database(server.databasePath, { strict: true });
+    const database = openDatabase(server.databasePath);
     database.run("PRAGMA foreign_keys = OFF");
     database.run("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (?, ?)", [id, deleted]);
     database.close();

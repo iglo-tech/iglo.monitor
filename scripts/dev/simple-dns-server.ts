@@ -117,7 +117,7 @@ server.on("request", (request, send, _rinfo) => {
             }
         }
 
-        send(response);
+        void send(response);
     }
 });
 
@@ -130,7 +130,7 @@ server.on("close", () => {
     console.log("server closed");
 });
 
-server.listen({
+void server.listen({
     udp: 5300,
 });
 

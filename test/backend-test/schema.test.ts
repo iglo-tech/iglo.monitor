@@ -1,5 +1,3 @@
-// @ts-nocheck
-
 import { describe, test, expect } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
@@ -12,28 +10,32 @@ const projectRoot = path.join(import.meta.dirname, "../..");
 const kumaDbPath = path.join(projectRoot, "out/kuma.db");
 const currentSqlPath = path.join(projectRoot, "src/db/schema/current.sql");
 
-function getTables(db) {
+function getTables(db: BunDatabase) {
     return db
-        .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+        .query<{ name: string }, []>(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        )
         .all()
         .map((row) => row.name);
 }
 
-function getColumns(db, table) {
+function getColumns(db: BunDatabase, table: string) {
     return db
-        .query(`PRAGMA table_info("${table}")`)
+        .query<{ name: string }, []>(`PRAGMA table_info("${table}")`)
         .all()
         .map((row) => row.name);
 }
 
-function getIndexes(db) {
+function getIndexes(db: BunDatabase) {
     return db
-        .query("SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+        .query<{ name: string }, []>(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        )
         .all()
         .map((row) => row.name);
 }
 
-function assertExactSchemaContract(db) {
+function assertExactSchemaContract(db: BunDatabase) {
     const tables = getTables(db);
     expect(tables).toEqual(expectedTables);
 
@@ -66,7 +68,9 @@ describe("Database schema contract", () => {
         try {
             assertExactSchemaContract(db);
 
-            const schemaVersion = db.query('SELECT value FROM setting WHERE "key" = ?').get(SCHEMA_VERSION_KEY)?.value;
+            const schemaVersion = db
+                .query<{ value: string }, [string]>('SELECT value FROM setting WHERE "key" = ?')
+                .get(SCHEMA_VERSION_KEY)?.value;
             expect(schemaVersion).toBe(String(LATEST_SCHEMA_VERSION));
         } finally {
             db.close();

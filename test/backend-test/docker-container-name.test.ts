@@ -85,3 +85,39 @@ describe.each(["socket", "tcp"])("a Docker monitor over %s", (dockerType) => {
         expect(requests).toEqual([]);
     });
 });
+
+test("a stop of the monitor ends the request to the Docker daemon", async () => {
+    const { heartbeats, repositories, server, store } = handlers;
+    const asked = Promise.withResolvers<void>();
+    const gone = Promise.withResolvers<void>();
+    using daemon = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: (request) => {
+            request.signal.addEventListener("abort", () => gone.resolve());
+            asked.resolve();
+            return new Promise<Response>(() => {});
+        },
+    });
+    const hostID = await repositories.runPromise(
+        DockerHostRepository.use((hosts) =>
+            hosts.add({ name: "silent", dockerType: "tcp", dockerDaemon: `tcp://127.0.0.1:${daemon.port}` }, 1)
+        )
+    );
+    await store.exec(
+        `INSERT INTO monitor (id, name, user_id, interval, type, docker_host, docker_container, timeout, maxretries)
+         VALUES (1, 'container', 1, 60, 'docker', ?, 'web', 30, 0)`,
+        [hostID]
+    );
+    const stop = new AbortController();
+    const check = checksOf(await loadMonitor(store, 1), {
+        server,
+        heartbeats,
+        signal: stop.signal,
+        isStopped: () => stop.signal.aborted,
+    })();
+    await asked.promise;
+    stop.abort();
+    await Promise.all([check, gone.promise]);
+    expect(await heartbeats.latest(1)).toBeUndefined();
+});

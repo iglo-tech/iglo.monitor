@@ -1,10 +1,9 @@
-// @ts-nocheck
 import { expect, test } from "@playwright/test";
 import { login, restoreSqliteSnapshot, screenshot } from "../util-test";
 
 test.describe("Domain Expiry Notification", () => {
-    test.beforeEach(async ({ page }) => {
-        await restoreSqliteSnapshot(page);
+    test.beforeEach(async () => {
+        await restoreSqliteSnapshot();
     });
 
     test("TLD enabled for new monitor", async ({ page }, testInfo) => {
@@ -24,42 +23,34 @@ test.describe("Domain Expiry Notification", () => {
 });
 
 test.describe("Domain expiry check after leaving the page", () => {
-    test.beforeEach(async ({ page }) => {
-        await restoreSqliteSnapshot(page);
+    test.beforeEach(async () => {
+        await restoreSqliteSnapshot();
     });
 
     // vue-i18n deletes this.$t when a component unmounts. A checkDomain reply that
     // arrives after the monitor form is gone must not call it (or anything else).
     test("ignores a checkDomain reply that arrives after the form unmounts", async ({ page }) => {
-        const pageErrors = [];
+        const pageErrors: Array<string> = [];
         page.on("pageerror", (error) => pageErrors.push(error.message));
 
-        let releaseHeld;
-        let heldArrived;
-        const held = new Promise((resolve) => {
-            heldArrived = resolve;
-        });
-        let replyDelivered;
-        const delivered = new Promise((resolve) => {
-            replyDelivered = resolve;
-        });
-        let heldID = null;
+        const { promise: held, resolve: hold } = Promise.withResolvers<() => void>();
+        const { promise: delivered, resolve: replyDelivered } = Promise.withResolvers<void>();
+        let heldID: string | null = null;
 
         await page.routeWebSocket(/\/ws$/, (ws) => {
             const server = ws.connectToServer();
             ws.onMessage((message) => {
-                const parsed = JSON.parse(message);
+                const parsed = JSON.parse(String(message));
                 if (parsed.event === "checkDomain" && heldID === null) {
                     heldID = parsed.id;
-                    releaseHeld = () => server.send(message);
-                    heldArrived();
+                    hold(() => server.send(message));
                     return;
                 }
                 server.send(message);
             });
             server.onMessage((message) => {
                 ws.send(message);
-                if (heldID !== null && JSON.parse(message).id === heldID) {
+                if (heldID !== null && JSON.parse(String(message)).id === heldID) {
                     replyDelivered();
                 }
             });
@@ -71,7 +62,7 @@ test.describe("Domain expiry check after leaving the page", () => {
         await page.getByTestId("friendly-name-input").fill("Late checkDomain reply");
         // An IP address has no domain, so the server answers with a translatable error.
         await page.getByTestId("url-input").fill("http://127.0.0.1:9");
-        await held;
+        const releaseHeld = await held;
 
         await page.getByTestId("save-button").click();
         await page.waitForURL("/dashboard/*");
@@ -86,32 +77,26 @@ test.describe("Domain expiry check after leaving the page", () => {
 });
 
 test.describe("Domain expiry check during an edit save", () => {
-    test.beforeEach(async ({ page }) => {
-        await restoreSqliteSnapshot(page);
+    test.beforeEach(async () => {
+        await restoreSqliteSnapshot();
     });
 
     // Saving in Edit mode re-runs init() while the form stays mounted. A checkDomain
     // reply still in flight is for the URL that was just saved, so it must still apply.
     test("applies a checkDomain reply that arrives after an edit save", async ({ page }) => {
         let holdCheckDomain = false;
-        let heldMessage = null;
-        let heldArrived;
-        let held = null;
-        let afterSaveGetMonitor;
-        const getMonitorReplied = new Promise((resolve) => {
-            afterSaveGetMonitor = resolve;
-        });
-        let watchGetMonitorID = null;
+        const { promise: held, resolve: hold } = Promise.withResolvers<() => void>();
+        const { promise: getMonitorReplied, resolve: afterSaveGetMonitor } = Promise.withResolvers<void>();
+        let watchGetMonitorID: string | null = null;
         let saveSent = false;
-        let server;
 
         await page.routeWebSocket(/\/ws$/, (ws) => {
-            server = ws.connectToServer();
+            const server = ws.connectToServer();
             ws.onMessage((message) => {
-                const parsed = JSON.parse(message);
-                if (holdCheckDomain && parsed.event === "checkDomain" && heldMessage === null) {
-                    heldMessage = message;
-                    heldArrived();
+                const parsed = JSON.parse(String(message));
+                if (holdCheckDomain && parsed.event === "checkDomain") {
+                    holdCheckDomain = false;
+                    hold(() => server.send(message));
                     return;
                 }
                 if (parsed.event === "editMonitor") {
@@ -124,7 +109,7 @@ test.describe("Domain expiry check during an edit save", () => {
             });
             server.onMessage((message) => {
                 ws.send(message);
-                if (watchGetMonitorID !== null && JSON.parse(message).id === watchGetMonitorID) {
+                if (watchGetMonitorID !== null && JSON.parse(String(message)).id === watchGetMonitorID) {
                     afterSaveGetMonitor();
                 }
             });
@@ -144,17 +129,14 @@ test.describe("Domain expiry check during an edit save", () => {
         // names the host, so each URL has its own text.
         await expect(page.getByText('The domain "127.0.0.1" is not a candidate')).toBeVisible();
 
-        held = new Promise((resolve) => {
-            heldArrived = resolve;
-        });
         holdCheckDomain = true;
         await page.getByTestId("url-input").fill("http://localhost:9");
-        await held;
+        const releaseHeld = await held;
 
         await page.getByTestId("save-button").click();
         await getMonitorReplied;
 
-        server.send(heldMessage);
+        releaseHeld();
         await expect(page.getByText('The domain "localhost" is not a candidate')).toBeVisible();
     });
 });

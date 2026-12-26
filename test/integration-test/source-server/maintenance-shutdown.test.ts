@@ -21,6 +21,7 @@ test("maintenance that fails while the server stops recovers and answers before 
     expect((await fetch(`${url}/take-sqlite-snapshot`)).status).toBe(200);
     {
         using db = new Database(databasePath);
+        db.run("PRAGMA busy_timeout = 5000");
         db.run("INSERT INTO setting (key, value) VALUES ('later', '1')");
     }
 

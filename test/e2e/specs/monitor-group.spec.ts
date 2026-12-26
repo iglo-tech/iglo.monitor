@@ -27,6 +27,7 @@ function storedMonitors(): Array<StoredMonitor> {
     const script = [
         'import { Database } from "bun:sqlite";',
         "const db = new Database(process.argv[1]);",
+        'db.run("PRAGMA busy_timeout = 5000");',
         "console.log(JSON.stringify(db.query(process.argv[2]).all()));",
         "db.close();",
     ].join(" ");
@@ -411,6 +412,7 @@ function storedTags(): Array<string> {
     const script = [
         'import { Database } from "bun:sqlite";',
         "const db = new Database(process.argv[1]);",
+        'db.run("PRAGMA busy_timeout = 5000");',
         "console.log(JSON.stringify(db.query(process.argv[2]).all().map((row) => row.entry)));",
         "db.close();",
     ].join(" ");
