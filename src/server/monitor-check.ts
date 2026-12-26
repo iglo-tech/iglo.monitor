@@ -329,7 +329,7 @@ async function runType(
         const beat = { ...model };
         check = fromLegacy(type, beat, [checked, beat, server, { store }, signal]);
     }
-    // An old class ends by itself after a stop, so that the stop waits for what it still has to close.
+    // An old class gets the signal itself, and the stop waits for the one that ends itself on it.
     const outcome = await server.runtime.runPromise(Effect.result(check), "run" in type ? { signal } : {});
     if (Result.isFailure(outcome)) {
         Object.assign(model, outcome.failure.findings);
@@ -350,7 +350,7 @@ async function checkTarget(target: Target, model: CheckedBeat, signal: AbortSign
     const { server, store } = context;
     if (monitor.type === "http" || monitor.type === "keyword" || monitor.type === "json-query") {
         const { checkHttpMonitor } = await import("@/server/monitor-http");
-        await checkHttpMonitor(monitor, model, store, server);
+        await checkHttpMonitor(monitor, model, store, server, signal);
     } else if (monitor.type === "ping") {
         const { ping } = await import("@/server/ping");
         model.ping = await ping(
@@ -370,11 +370,15 @@ async function checkTarget(target: Target, model: CheckedBeat, signal: AbortSign
         await checkRadius(monitor, model);
     } else if (monitor.type in server.monitorTypeList) {
         const startTime = dayjs().valueOf();
-        const monitorType = await server.getMonitorType(monitor.type);
+        const monitorType = await unlessStopped(server.getMonitorType(monitor.type), signal);
         if (!monitorType) {
             throw new CheckError("Unknown Monitor Type");
         }
-        await runType(monitorType, target, model, signal, context);
+        // A stop during the load must not start the check: a type only listens for a later one.
+        signal.throwIfAborted();
+        const check = runType(monitorType, target, model, signal, context);
+        // A rewritten type is interrupted, and the stop waits for what it releases then.
+        await ("run" in monitorType || endsItself.has(monitor.type) ? check : unlessStopped(check, signal));
 
         model.ping ??= dayjs().valueOf() - startTime;
     } else if (monitor.type === "kafka-producer") {
@@ -382,6 +386,31 @@ async function checkTarget(target: Target, model: CheckedBeat, signal: AbortSign
     } else {
         throw new CheckError("Unknown Monitor Type");
     }
+}
+
+/** These end their own requests when the monitor is stopped, and then what they still write. */
+const endsItself = new Set(["http", "keyword", "json-query", "real-browser"]);
+
+/**
+ * `checkTarget`, but a stop of the monitor does not wait for a check that cannot be ended. That one goes on unheard until
+ * a limit of its own ends it, and closes what it has opened then.
+ */
+function checkUntilStopped(target: Target, model: CheckedBeat, signal: AbortSignal, context: CheckContext) {
+    const { type } = target.monitor;
+    const check = checkTarget(target, model, signal, context);
+    // `checkTarget` decides for a type of the registry itself.
+    return endsItself.has(type) || type in context.server.monitorTypeList ? check : unlessStopped(check, signal);
+}
+
+/** `work`, but a stop of the monitor does not wait for it. It goes on unheard. */
+function unlessStopped<A>(work: Promise<A>, signal: AbortSignal): Promise<A> {
+    const stopped = Promise.withResolvers<never>();
+    const stop = () => stopped.reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) {
+        stop();
+    }
+    return Promise.race([work, stopped.promise]).finally(() => signal.removeEventListener("abort", stop));
 }
 
 /** Fails if the last push is too old. Returns the milliseconds until the next look if it is not. */
@@ -472,7 +501,7 @@ async function runCheck(
             if (run.isStopped()) {
                 return null;
             }
-            await checkTarget({ monitor, checked }, model, signal, context);
+            await checkUntilStopped({ monitor, checked }, model, signal, context);
         }
 
         if (monitor.upside_down) {
@@ -485,6 +514,10 @@ async function runCheck(
 
         run.retries = 0;
     } catch (error) {
+        // A check that the stop has ended says nothing about the target.
+        if (run.isStopped()) {
+            return null;
+        }
         await describeFailure(checked, model, error);
         const isJsonQueryError =
             monitor.type === "json-query" &&
@@ -574,6 +607,16 @@ function logResult(monitor: PlainMonitor, model: CheckedBeat, retries: number, i
     }
 }
 
+const untilAborted = (signal: AbortSignal) =>
+    Effect.callback<void>((resume) => {
+        const stop = () => resume(Effect.void);
+        signal.addEventListener("abort", stop, { once: true });
+        if (signal.aborted) {
+            stop();
+        }
+        return Effect.sync(() => signal.removeEventListener("abort", stop));
+    });
+
 /** The checks of the monitors: one asks the target, stores the result and tells the owner about it. */
 export const makeMonitorChecks = (contextOf: () => CheckContext) =>
     Effect.gen(function* () {
@@ -634,7 +677,9 @@ export const makeMonitorChecks = (contextOf: () => CheckContext) =>
                 return nextLook;
             }
             if (!run.isStopped() && model.status !== MAINTENANCE && monitor.domain_expiry_notification) {
-                yield* domains.observe({ ...monitor, grpcUrl: monitor.grpc_url });
+                // A stop does not wait for the lookup, and no alert starts after it. Other monitors share the lookup.
+                const observed = domains.observe({ ...monitor, grpcUrl: monitor.grpc_url }, run.isStopped);
+                yield* Effect.interruptible(Effect.raceFirst(observed, untilAborted(signal)));
             }
             if (run.isStopped()) {
                 return null;

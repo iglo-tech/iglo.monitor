@@ -37,6 +37,8 @@ interface Parts {
     isMaintained?: (monitorID: number) => Promise<boolean>;
     /** Whether the monitor was paused or removed meanwhile. */
     isStopped?: () => boolean;
+    /** Ends the check as a stop of the monitor does. */
+    signal?: AbortSignal;
 }
 
 type CheckParts = ReturnType<Parameters<typeof makeMonitorChecks>[0]>;
@@ -108,13 +110,13 @@ const checksWith = (parts: Parts) => makeMonitorChecks(() => legacyOf(parts));
  * milliseconds until the next.
  */
 export function checksOf(monitor: PlainMonitor, parts: Parts) {
-    const { signal } = new AbortController();
+    const signal = parts.signal ?? new AbortController().signal;
     let isAsleep = false;
     const run: CheckRun = {
         previousBeat: undefined,
         retries: 0,
         memory: {},
-        isStopped: parts.isStopped ?? (() => false),
+        isStopped: parts.isStopped ?? (() => signal.aborted),
         fallAsleep: () => {
             isAsleep = true;
         },

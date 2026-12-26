@@ -52,7 +52,8 @@ test("a stop interrupts the check of a rewritten type and waits until it has clo
     expect(await results()).toBe(0);
 });
 
-test("a stop waits until the check of an old type has ended by itself", async () => {
+test("a stop waits until the check of an old type that ends itself on the signal has ended", async () => {
+    await handlers.store.exec("UPDATE monitor SET type = 'real-browser', url = 'http://target.test' WHERE id = 1");
     await stopDuring({
         check: async (
             _monitor: unknown,
@@ -72,4 +73,18 @@ test("a stop waits until the check of an old type has ended by itself", async ()
     });
     expect(events).toEqual(["closed", "stopped"]);
     expect(await results()).toBe(0);
+});
+
+test("a stop does not wait for the check of another old type", async () => {
+    const release = Promise.withResolvers<void>();
+    await stopDuring({
+        check: async () => {
+            started.resolve();
+            await release.promise;
+            events.push("closed");
+        },
+    });
+    expect(events).toEqual(["stopped"]);
+    expect(await results()).toBe(0);
+    release.resolve();
 });

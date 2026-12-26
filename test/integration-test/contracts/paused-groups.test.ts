@@ -242,46 +242,43 @@ async function addSlow() {
 
 const slowRequests = () => requests.filter(({ path }) => path === "/slow").length;
 
-test("resuming a group does not wait for a check that still runs, and starts the monitor once after it", async () => {
+// Bug #503: a pause used to wait for the check that was running. It ends it now, so a resume starts a new one at once.
+test("resuming a group whose check was running starts a new one, and only the last one stores a beat", async () => {
     const { group, child, answer } = await addSlow();
-    // The reply would arrive only after the answer.
-    for (const event of ["pauseMonitor", "resumeMonitor", "pauseMonitor", "resumeMonitor"]) {
+    for (const [index, event] of ["pauseMonitor", "resumeMonitor", "pauseMonitor", "resumeMonitor"].entries()) {
         expect(await client.request(event, group)).toMatchObject(ok);
+        if (event === "resumeMonitor") {
+            await until(() => slowRequests() === (index + 1) / 2 + 1, "the new check");
+        }
     }
-    await Bun.sleep(quietTime);
-    expect(slowRequests()).toBe(1);
     answer();
-    await until(() => slowRequests() > 1, "the next check");
     await Bun.sleep(quietTime);
-    expect(slowRequests()).toBe(2);
+    expect(slowRequests()).toBe(3);
     expect(server.query("SELECT status FROM heartbeat WHERE monitor_id = ?", child)).toEqual([{ status: UP }]);
 });
 
 test.each(["deleted", "stopped with the server"])(
-    "a monitor that waits for its last check does not start again when it is %s",
+    "a monitor that was resumed during a check does not start again when it is %s",
     async (end) => {
         const { group, child, answer } = await addSlow();
         expect(await client.request("pauseMonitor", group)).toMatchObject(ok);
         expect(await client.request("resumeMonitor", group)).toMatchObject(ok);
+        await until(() => slowRequests() === 2, "the new check");
         if (end === "deleted") {
-            const deletion = client.request("deleteMonitor", child, false);
-            await Bun.sleep(quietTime);
+            expect(await client.request("deleteMonitor", child, false)).toMatchObject(ok);
             answer();
-            expect(await deletion).toMatchObject(ok);
             await Bun.sleep(quietTime);
-            expect(slowRequests()).toBe(1);
+            expect(slowRequests()).toBe(2);
         } else {
             client.close();
             let atExit = 0;
-            const restart = server.restart(() => {
+            await server.restart(() => {
                 atExit = slowRequests();
             });
-            await Bun.sleep(quietTime);
             answer();
-            await restart;
             client = await server.connect();
             await client.login();
-            expect(atExit).toBe(1);
+            expect(atExit).toBe(2);
         }
     }
 );

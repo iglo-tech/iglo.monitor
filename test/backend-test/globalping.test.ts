@@ -767,6 +767,50 @@ describe("GlobalpingMonitorType", () => {
             ]);
         });
 
+        test("does not save the result of a check that was given up", async () => {
+            const monitorType = createMonitorType();
+            const mockClient = createGlobalpingClientMock();
+            const createResponse = createMockResponse({
+                id: "2g8T7V3OwXG3JV6Y10011zF2v",
+            });
+            const measurement = createDnsMeasurement();
+            const awaitResponse = createMockResponse(measurement);
+
+            mockClient.createMeasurement.mockImplementation(() => createMockResponse(createResponse));
+            mockClient.awaitMeasurement.mockImplementation(() => awaitResponse);
+
+            const storeMock = createStoreMock();
+            storeMock.exec.mockImplementation(() => Promise.resolve());
+
+            const monitor = {
+                id: "1",
+                hostname: "example.com",
+                location: "us-east-1",
+                dns_resolve_type: "A",
+                port: 53,
+                protocol: "udp",
+            };
+
+            const heartbeat = {
+                status: PENDING,
+                msg: "",
+                ping: null,
+            };
+
+            await monitorType.dns(
+                mockClient,
+                monitor,
+                heartbeat,
+                false,
+                storeMock,
+                undefined,
+                undefined,
+                AbortSignal.abort()
+            );
+
+            expect(storeMock.exec.mock.calls).toEqual([]);
+        });
+
         test("should handle failed dns with status failed", async () => {
             const monitorType = createMonitorType();
             const mockClient = createGlobalpingClientMock();
@@ -1368,3 +1412,28 @@ function createDnsMeasurement() {
         ],
     };
 }
+
+/** A token server that lets the test stop the monitor before it answers. */
+function tokenServer(stop: AbortController) {
+    return Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: () => {
+            stop.abort();
+            return Response.json({ access_token: "late", token_type: "Bearer", expires_in: 3600 });
+        },
+    });
+}
+
+test("a token that arrives after the check was given up does not replace the one of a newer check", async () => {
+    const stop = new AbortController();
+    using tokens = tokenServer(stop);
+    const monitor = {
+        auth_method: "oauth2-cc",
+        oauth_token_url: tokens.url.href,
+        oauth_client_id: "a",
+        oauth_client_secret: "b",
+    };
+    await expect(createMonitorType().getOauth2AuthHeader(monitor, 5000, stop.signal)).rejects.toThrow();
+    expect(monitor.oauthAccessToken).toBeUndefined();
+});
