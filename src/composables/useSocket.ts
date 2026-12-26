@@ -6,7 +6,7 @@ import { router } from "@/router";
 import type { AppState } from "@/stores/app-state";
 import { getDevBaseURL } from "@/util/dev-base-url";
 import { getToastSuccessTimeout, getToastErrorTimeout } from "@/util-frontend";
-import type { Answer, AnsweredName, Monitor, RequestName, Requests, ServerEvents } from "@/wire/events";
+import type { Answer, AnsweredName, RequestName, Requests, ServerEvents } from "@/wire/events";
 
 const toast = useToast();
 
@@ -36,7 +36,6 @@ interface PageSocket {
 interface SocketStore extends AppState {
     storage(): Storage;
     loginByToken(token: string): void;
-    assignMonitorUrlParser(monitors: Record<string, Monitor>): void;
     clearData(): void;
 }
 
@@ -90,13 +89,11 @@ function registerSocketHandlers(store: SocketStore) {
     });
 
     socket.on("monitorList", (data) => {
-        store.assignMonitorUrlParser(data);
         store.monitorList = data;
         store.monitorListReceived = true;
     });
 
     socket.on("updateMonitorIntoList", (data) => {
-        store.assignMonitorUrlParser(data);
         Object.entries(data).forEach(([monitorID, updatedMonitor]) => {
             store.monitorList[monitorID] = updatedMonitor;
         });
