@@ -10,6 +10,7 @@ import { checkedText, CheckError, checkError, Excerpt } from "@/server/connectio
 import { checkStatusCode, encodeBase64 } from "@/server/http-utils";
 import { evaluateJsonQuery } from "@/server/json-query";
 import { parseJsonSetting } from "@/server/json-setting";
+import type { CheckFindings } from "@/server/monitor-record";
 import { CheckFailed, checkFailed } from "@/server/monitor-types/check";
 import type { MonitorCheck, TypeMemory } from "@/server/monitor-types/check";
 import { attempt } from "@/server/monitor-types/connection";
@@ -159,9 +160,9 @@ const outOfCredits = (hasToken: boolean) =>
             : `You have run out of credits. Get higher limits by creating an account. Sign up at ${CREDITS}.`
     );
 
-/** Fails like a check that has found how long the target took. */
-const failedAfter = (ping: number) => (cause: unknown) =>
-    new CheckFailed({ message: checkFailed(cause).message, cause, findings: { ping } });
+/** Fails like a check that has found something. */
+const failedWith = (findings: Partial<CheckFindings>) => (cause: unknown) =>
+    new CheckFailed({ message: checkFailed(cause).message, cause, findings });
 
 /** The milliseconds until the deadline, or a failure. */
 const remainingUntil = (deadline: number) =>
@@ -458,7 +459,7 @@ const makeCheckHttp = (certificates: CertificateObserver) => {
             }
             return `${location} : OK`;
         });
-        const msg = yield* Effect.mapError(judge, ({ cause }) => failedAfter(ping)(cause));
+        const msg = yield* Effect.mapError(judge, ({ cause }) => failedWith({ ping })(cause));
         return { status: UP, msg, ping };
     });
 };
@@ -517,7 +518,7 @@ export const makeGlobalpingCheck = ({
             const message = found || `No records found. ${String(result.statusCodeName)}`;
             return isMatched
                 ? { status: UP, msg: `${location} : ${message}`, ping }
-                : yield* failedAfter(ping)(checkError`${location} : No record matched. ${message}`);
+                : yield* failedWith({ ping })(checkError`${location} : No record matched. ${message}`);
         });
 
         const check: MonitorCheck<GlobalpingSettings>["check"] = Effect.fnUntraced(function* (settings, memory) {
@@ -532,7 +533,8 @@ export const makeGlobalpingCheck = ({
                 case "dns":
                     return yield* checkDns(api, settings);
                 default:
-                    return { status: DOWN, msg: "" };
+                    // Also upside down: that nobody checked is no good news.
+                    return yield* failedWith({ status: DOWN })(new CheckError("Unknown kind of Globalping check"));
             }
         });
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import { globalpingCheck, globalpingMonitor } from "@/../test/globalping-check";
 import type { GlobalpingValues } from "@/../test/globalping-check";
-import { UP } from "@/constants";
+import { DOWN, UP } from "@/constants";
 import type { SeenCertificate } from "@/server/services/monitor-certificates";
 import type { TypeMemory } from "@/server/monitor-types/check";
 
@@ -135,8 +135,12 @@ test("an answer without a result is a failure that says so", async () => {
     expect(await check({ subtype: "ping" })).toMatchObject({ failed: "Globalping sent a result that cannot be read" });
 });
 
-test("a monitor of an unknown kind asks nothing and is down", async () => {
-    expect(await check({ subtype: "traceroute" })).toEqual({ status: 0, msg: "" });
+test.each(["traceroute", "", null])("a monitor of the unknown kind %p asks nothing and is down", async (subtype) => {
+    // The status is for a monitor that is upside down.
+    expect(await check({ subtype })).toEqual({
+        failed: "Unknown kind of Globalping check",
+        findings: { status: DOWN },
+    });
     expect(requests).toEqual([]);
 });
 
