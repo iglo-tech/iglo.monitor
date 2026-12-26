@@ -15,7 +15,6 @@ import { makeDatabaseConnection } from "@/server/services/database-connection";
 import { DatabaseTemplate } from "@/server/services/database-template";
 import { KumaDatabase } from "@/server/services/kuma-database";
 import { Sqlite } from "@/server/services/sqlite";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { connectAndUpgrade, startingSchemas, storedVersion } from "./starting-schemas";
 
@@ -32,7 +31,7 @@ beforeEach(() => {
 
 afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
 
-const createStore = () => new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+const createStore = () => new SQLiteStore();
 
 function makeRuntime(store = createStore(), prepare: Effect.Effect<string> = Effect.succeed(template)) {
     const runtime = ManagedRuntime.make(

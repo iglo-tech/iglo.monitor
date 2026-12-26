@@ -1,4 +1,5 @@
 import { noCertificates } from "@/../test/certificates";
+import { snmpType, webSocketType } from "@/../test/socket-checks";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { asClass } from "@/../test/prepared-checks";
 import net from "node:net";
@@ -30,8 +31,6 @@ import { postgresCheck } from "@/server/monitor-types/postgres";
 import { RabbitMqMonitorType } from "@/server/monitor-types/rabbitmq";
 import { RealBrowserMonitorType } from "@/server/monitor-types/real-browser-monitor-type";
 import { redisCheck } from "@/server/monitor-types/redis";
-import { SNMPMonitorType } from "@/server/monitor-types/snmp";
-import { WebSocketMonitorType } from "@/server/monitor-types/websocket-upgrade";
 import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credentials";
 
 const SECRET = "fixtureSecret7";
@@ -325,10 +324,10 @@ const globalping = new GlobalpingMonitorType({}, { get: () => Promise.resolve(nu
 const addresses: Array<[Checked, () => Settings & Record<string, string | number>, string]> = [
     [new MqttMonitorType(), () => ({ hostname: `mqtt://me:${SECRET}@h h`, port: 1, mqttPassword: SECRET }), ""],
     [new MqttMonitorType(), () => ({ hostname: "127.0.0.1", port: 1, mqttPassword: SECRET }), "ECONNREFUSED"],
-    [new WebSocketMonitorType(), () => ({ url: `ws://me:${SECRET}@:x/` }), "Invalid WebSocket URL"],
-    [new WebSocketMonitorType(), () => ({ url: `h/${SECRET}` }), "Invalid WebSocket URL"],
-    [new WebSocketMonitorType(), () => ({ url: `ws://127.0.0.1:1/?token=${SECRET}` }), "ECONNREFUSED"],
-    [new WebSocketMonitorType(), () => ({ url: `ws://127.0.0.1:${ports.http}/?token=${SECRET}` }), "401"],
+    [webSocketType(), () => ({ url: `ws://me:${SECRET}@:x/` }), "Invalid WebSocket URL"],
+    [webSocketType(), () => ({ url: `h/${SECRET}` }), "Invalid WebSocket URL"],
+    [webSocketType(), () => ({ url: `ws://127.0.0.1:1/?token=${SECRET}` }), "ECONNREFUSED"],
+    [webSocketType(), () => ({ url: `ws://127.0.0.1:${ports.http}/?token=${SECRET}` }), "401"],
     [new RabbitMqMonitorType(), () => ({ rabbitmqNodes: `["me:${SECRET}@h h"]`, rabbitmqPassword: SECRET }), "Node 1"],
     [
         new RabbitMqMonitorType(),
@@ -344,11 +343,7 @@ const addresses: Array<[Checked, () => Settings & Record<string, string | number
     [new GrpcKeywordMonitorType(), () => ({ ...grpc, grpcUrl: "127.0.0.1:1", grpcBody: `{${SECRET}` }), "JSON"],
     [globalping, () => ({ subtype: "http", url: `me:${SECRET}@h h`, location: "x" }), ""],
     [globalping, () => ({ subtype: "http", url: "http://x.test", headers: `{${SECRET}`, location: "x" }), "JSON"],
-    [
-        new SNMPMonitorType(),
-        () => ({ hostname: "h h", radiusPassword: SECRET, snmpVersion: "2c", snmpOid: "1.3.6" }),
-        "ENOTFOUND",
-    ],
+    [snmpType(), () => ({ hostname: "h h", radiusPassword: SECRET, snmpVersion: "2c", snmpOid: "1.3.6" }), "ENOTFOUND"],
 ];
 
 test.each(addresses)("address %#", async (type, configure, reason) => {
@@ -711,6 +706,25 @@ describe("the sensitive settings of a monitor", () => {
     };
     test.each(Object.entries(SENSITIVE_SETTINGS))("%s is read as %s", (name, reading) => {
         expect(secretsOfMonitor({ [name]: values[reading] }).isIn(`a ${SECRET} b`)).toBe(reading !== "public");
+    });
+
+    test("a setting is read by the name of its column too", () => {
+        const columns = {
+            radius_password: values.password,
+            database_connection_string: values.address,
+            grpc_body: values.named,
+            grpc_url: values.address,
+            rabbitmq_nodes: JSON.stringify([values.address]),
+        };
+        for (const [column, value] of Object.entries(columns)) {
+            expect(secretsOfMonitor({ [column]: value }).isIn(`a ${SECRET} b`)).toBe(true);
+        }
+    });
+
+    test("the token that a type keeps in its memory is hidden in an error", () => {
+        const memory = { oauthAccessToken: { access_token: SECRET } };
+        const error = new Error(`the server repeats ${SECRET}`);
+        expect(describeConnectionError(error, secretsOfMonitor({}, memory))).not.toContain(SECRET);
     });
 
     test.each([

@@ -13,7 +13,7 @@ export interface CertificateMonitor {
 /** The part of the runtime of the server that knows the certificates. */
 type Runtime = { runPromise<A, E>(effect: Effect.Effect<A, E, MonitorCertificates>): Promise<A> };
 
-/** The certificates for code that still works with models and promises. */
+/** The certificates for code that still works with promises. */
 export interface CertificateObserver {
     /** See `MonitorCertificates.observe`. */
     observe(monitor: CertificateMonitor, info: SeenCertificate["info"], isStopped?: () => boolean): Promise<void>;

@@ -16,7 +16,6 @@ import { nodeEnv, removeOwnSettingsFromEnvironment, setEnvironmentDefaults } fro
 import { createVersionChecker } from "@/server/check-version";
 import { version } from "@/package-meta";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { Settings } from "@/server/settings";
 
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
@@ -81,7 +80,7 @@ log.info("server", "Env: " + nodeEnv);
 log.info("server", "iglo.monitor Version:", version);
 
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
-const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+const store = new SQLiteStore();
 const appRuntime = makeAppRuntime(args, {
     store,
     checks: () => ({ server, store }),

@@ -131,13 +131,6 @@ const monitorBooleanColumns = new Set(
         .map(([column]) => column)
 );
 
-const monitorSnakePrecedenceColumns = new Set([
-    "response_max_length",
-    "retry_only_on_status_code_failure",
-    "save_error_response",
-    "save_response",
-]);
-
 export function normalizeBoolean(value: unknown) {
     if (value === true || value === 1 || value === "1") {
         return true;
@@ -146,13 +139,6 @@ export function normalizeBoolean(value: unknown) {
         return false;
     }
     return Boolean(value);
-}
-
-export function normalizeMonitorColumnValue(column: string, value: unknown) {
-    if (monitorBooleanColumns.has(column)) {
-        return normalizeBoolean(value);
-    }
-    return value;
 }
 
 /** Why this text must not become a column type in a statement, or null. */
@@ -166,12 +152,7 @@ export function findColumnTypeProblem(type: string) {
     return /^[A-Za-z0-9_()'"[\],\s.-]+$/.test(type) ? null : "Column type contains disallowed characters";
 }
 
-export function isAllowedStoreColumn(table: string, column: string) {
-    const allowed = tableColumns[table];
-    return Array.isArray(allowed) && allowed.includes(column);
-}
-
-export { monitorPropertyColumns, monitorBooleanColumns, monitorSnakePrecedenceColumns };
+export { monitorPropertyColumns, monitorBooleanColumns };
 
 /** The first name that is no column of the table, or undefined. A table that is not mapped takes every name. */
 export function findUnknownColumn(table: string, names: Array<string>) {

@@ -13,6 +13,7 @@ import { prepareCheck } from "@/server/monitor-types/check";
 import type { PreparedCheck } from "@/server/monitor-types/check";
 import { ConditionVariable } from "@/server/monitor-conditions/variables";
 import { defaultStringOperators } from "@/server/monitor-conditions/operators";
+import type { CertificateObserver } from "@/server/certificate-observer";
 
 type MonitorRuntimeServer = {
     store: SQLiteStore;
@@ -20,6 +21,7 @@ type MonitorRuntimeServer = {
     config: Pick<AppConfigValues, "allowAnyChromeExecutable" | "hasContainerServices" | "searchPath">;
     dataPaths: Pick<DataPaths, "screenshotDir">;
     getUserAgent: () => string;
+    certificates: CertificateObserver;
     runtime: ManagedRuntime.ManagedRuntime<HeartbeatRepository | Sqlite, unknown>;
 };
 
@@ -85,15 +87,23 @@ const optionalMonitorDefinitions = {
             ),
     },
     "tailscale-ping": {
-        load: async () => new (await import("@/server/monitor-types/tailscale-ping")).TailscalePing(),
+        load: async () => ({
+            run: prepareCheck((await import("@/server/monitor-types/tailscale-ping")).tailscalePingCheck),
+        }),
     },
     "websocket-upgrade": {
-        load: async () => new (await import("@/server/monitor-types/websocket-upgrade")).WebSocketMonitorType(),
+        load: async () => ({
+            run: prepareCheck((await import("@/server/monitor-types/websocket-upgrade")).webSocketCheck),
+        }),
     },
     dns: {
         supportsConditions: true,
         conditionVariables: [new ConditionVariable("record", defaultStringOperators)],
-        load: async (server) => new (await import("@/server/monitor-types/dns")).DnsMonitorType(server.store),
+        load: async (server) => ({
+            run: prepareCheck(
+                await server.runtime.runPromise((await import("@/server/monitor-types/dns")).makeDnsCheck)
+            ),
+        }),
     },
     postgres: {
         load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/postgres")).postgresCheck) }),
@@ -118,7 +128,7 @@ const optionalMonitorDefinitions = {
         }),
     },
     snmp: {
-        load: async () => new (await import("@/server/monitor-types/snmp")).SNMPMonitorType(),
+        load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/snmp")).snmpCheck) }),
     },
     "grpc-keyword": {
         load: async () => new (await import("@/server/monitor-types/grpc")).GrpcKeywordMonitorType(),
@@ -130,17 +140,24 @@ const optionalMonitorDefinitions = {
         load: async () => new (await import("@/server/monitor-types/rabbitmq")).RabbitMqMonitorType(),
     },
     "sip-options": {
-        load: async () => new (await import("@/server/monitor-types/sip-options")).SIPMonitorType(),
+        load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/sip-options")).sipCheck) }),
     },
     gamedig: {
         load: async () => new (await import("@/server/monitor-types/gamedig")).GameDigMonitorType(),
     },
     steam: {
-        load: async (server) =>
-            new (await import("@/server/monitor-types/steam")).SteamMonitorType({ settings: server.settings }),
+        load: async (server) => {
+            const { ping } = await import("@/server/ping");
+            return new (await import("@/server/monitor-types/steam")).SteamMonitorType({
+                settings: server.settings,
+                ping: (...args: Parameters<typeof ping>) => server.runtime.runPromise(ping(...args)),
+            });
+        },
     },
     port: {
-        load: async () => new (await import("@/server/monitor-types/tcp")).TCPMonitorType(),
+        load: async (server) => ({
+            run: prepareCheck((await import("@/server/monitor-types/tcp")).makePortCheck(server.certificates)),
+        }),
     },
     manual: {
         allowCustomStatus: true,
@@ -158,7 +175,9 @@ const optionalMonitorDefinitions = {
         load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/redis")).redisCheck) }),
     },
     "system-service": {
-        load: async () => new (await import("@/server/monitor-types/system-service")).SystemServiceMonitorType(),
+        load: async () => ({
+            run: prepareCheck((await import("@/server/monitor-types/system-service")).systemServiceCheck),
+        }),
     },
     sqlserver: {
         supportsConditions: true,

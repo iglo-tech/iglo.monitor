@@ -1,130 +1,154 @@
-// @ts-nocheck
-
-import { checkedText, CheckError, checkError } from "@/server/connection-error";
-import { MonitorType } from "@/server/monitor-types/monitor-type";
-import { MAX_INTERVAL_SECOND, MAX_MONITOR_RETRIES, MIN_PROVIDER_TIMEOUT_SECOND, UP } from "@/constants";
-import { evaluateJsonQuery } from "@/server/json-query";
-import { log } from "@/server/logger";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import snmp from "net-snmp";
+import type { Varbind } from "net-snmp";
+import { MAX_INTERVAL_SECOND, MAX_MONITOR_RETRIES, MIN_PROVIDER_TIMEOUT_SECOND, UP } from "@/constants";
+import { checkedText, CheckError, checkError } from "@/server/connection-error";
+import { evaluateJsonQuery } from "@/server/json-query";
+import { checkFailed } from "@/server/monitor-types/check";
+import type { MonitorCheck } from "@/server/monitor-types/check";
+import { attempt, failed, withConnection } from "@/server/monitor-types/connection";
+import { pending } from "@/server/monitor-types/pending";
+import { logModule } from "@/server/services/logging";
 
-class SNMPMonitorType extends MonitorType {
-    name = "snmp";
+/**
+ * Any value, because an imported database can hold anything. The other columns stay, so that the message of an up
+ * check hides what is private in them.
+ */
+const SnmpSettings = Schema.StructWithRest(
+    Schema.Struct({
+        hostname: Schema.Unknown,
+        port: Schema.Unknown,
+        timeout: Schema.Unknown,
+        maxretries: Schema.Unknown,
+        snmp_version: Schema.Unknown,
+        snmp_v3_username: Schema.Unknown,
+        radius_password: Schema.Unknown,
+        snmp_oid: Schema.Unknown,
+        json_path: Schema.Unknown,
+        json_path_operator: Schema.Unknown,
+        expected_value: Schema.Unknown,
+    }),
+    [Schema.Record(Schema.String, Schema.Unknown)]
+);
+type SnmpSettings = typeof SnmpSettings.Type;
 
-    /**
-     * @inheritdoc
-     */
-    async check(monitor, heartbeat, _server) {
-        let session;
-        let sessionClosed = false;
-        const closeSession = () => {
-            if (session && !sessionClosed) {
-                session.close();
-                sessionClosed = true;
-            }
-        };
-        try {
-            const configuredRetries = Number(monitor.maxretries);
-            const retries =
-                Number.isSafeInteger(configuredRetries) &&
-                configuredRetries >= 0 &&
-                configuredRetries <= MAX_MONITOR_RETRIES
-                    ? configuredRetries
-                    : 0;
-            const configuredTimeout = monitor.getEffectiveTimeout?.() ?? Number(monitor.timeout);
-            const timeout =
-                Number.isFinite(configuredTimeout) &&
-                configuredTimeout >= MIN_PROVIDER_TIMEOUT_SECOND &&
-                configuredTimeout <= MAX_INTERVAL_SECOND
-                    ? configuredTimeout * 1000
-                    : 20_000;
-            const sessionOptions = {
-                port: monitor.port || "161",
-                retries,
-                timeout: Math.max(1, timeout / (retries + 1)),
-                version: snmp.Version[monitor.snmpVersion],
-            };
-
-            if (monitor.snmpVersion === "3") {
-                if (!monitor.snmp_v3_username) {
-                    throw new CheckError("SNMPv3 username is required");
-                }
-                // SNMPv3 currently defaults to noAuthNoPriv.
-                // Supporting authNoPriv / authPriv requires additional inputs
-                // (auth/priv protocols, passwords), validation, secure storage,
-                // and database migrations, which is intentionally left for
-                // a follow-up PR to keep this change scoped.
-                const user = { name: monitor.snmp_v3_username, level: snmp.SecurityLevel.noAuthNoPriv };
-                session = snmp.createV3Session(monitor.hostname, user, sessionOptions);
-            } else {
-                session = snmp.createSession(monitor.hostname, monitor.radiusPassword, sessionOptions);
-            }
-
-            const varbinds = await new Promise((resolve, reject) => {
-                let settled = false;
-                let timeoutID;
-                const onError = (error) => finish(checkError`Error creating SNMP session: ${error}`);
-                const finish = (error, value) => {
-                    if (settled) {
-                        return;
-                    }
-                    settled = true;
-                    clearTimeout(timeoutID);
-                    session.removeListener?.("error", onError);
-                    error ? reject(error) : resolve(value);
-                };
-
-                try {
-                    session.on("error", onError);
-                    timeoutID = setTimeout(() => {
-                        const error = checkError`SNMP request timed out after ${timeout / 1000} seconds`;
-                        try {
-                            session.cancelRequests?.(error);
-                        } catch {}
-                        finish(error);
-                        try {
-                            closeSession();
-                        } catch {}
-                    }, timeout);
-                    session.get([monitor.snmpOid], (error, value) => finish(error, value));
-                } catch (error) {
-                    finish(error);
-                }
-            });
-            if (varbinds.length === 0) {
-                throw checkError`No varbinds returned from SNMP session (OID: ${monitor.snmpOid})`;
-            }
-
-            log.debug(
-                this.name,
-                `SNMP: Received varbinds (Type: ${snmp.ObjectType[varbinds[0].type]} Length: ${String(varbinds[0].value).length})`
-            );
-
-            if (varbinds[0].type === snmp.ObjectType.NoSuchInstance) {
-                throw checkError`The SNMP query returned that no instance exists for OID ${monitor.snmpOid}`;
-            }
-
-            // We restrict querying to one OID per monitor, therefore `varbinds[0]` will always contain the value we're interested in.
-            const value = varbinds[0].value;
-
-            const { status, response } = await evaluateJsonQuery(
-                value,
-                monitor.jsonPath,
-                monitor.jsonPathOperator,
-                monitor.expectedValue
-            );
-
-            if (status) {
-                heartbeat.status = UP;
-                heartbeat.msg = checkedText(
-                    monitor
-                )`JSON query passes (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
-            } else {
-                throw checkError`JSON query does not pass (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
-            }
-        } finally {
-            closeSession();
-        }
-    }
+/** How often a request is sent again, and how long all of the tries have together. */
+function limitsOf({ maxretries, timeout }: SnmpSettings) {
+    const retries = Number(maxretries);
+    const seconds = Number(timeout);
+    return {
+        retries: Number.isSafeInteger(retries) && retries >= 0 && retries <= MAX_MONITOR_RETRIES ? retries : 0,
+        timeoutMs:
+            Number.isFinite(seconds) && seconds >= MIN_PROVIDER_TIMEOUT_SECOND && seconds <= MAX_INTERVAL_SECOND
+                ? seconds * 1000
+                : 20_000,
+    };
 }
 
-export { SNMPMonitorType };
+/** Prepares the session. The library looks up the host name only when it sends. */
+function openSession(settings: SnmpSettings) {
+    const { retries, timeoutMs } = limitsOf(settings);
+    const options = {
+        port: settings.port || "161",
+        retries,
+        timeout: Math.max(1, timeoutMs / (retries + 1)),
+        version: snmp.Version[String(settings.snmp_version)],
+    };
+    // SNMPv3 is used without authentication and privacy, which need settings that a monitor does not have.
+    const session =
+        settings.snmp_version === "3"
+            ? snmp.createV3Session(
+                  settings.hostname,
+                  { name: settings.snmp_v3_username, level: snmp.SecurityLevel.noAuthNoPriv },
+                  options
+              )
+            : snmp.createSession(
+                  settings.hostname,
+                  settings.radius_password === null || settings.radius_password === undefined
+                      ? undefined
+                      : String(settings.radius_password),
+                  options
+              );
+    const { outcome, succeed, fail } = pending<ReadonlyArray<Varbind>>();
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    /** One limit for all of the tries. A timer of its own cancels the request at that very moment. */
+    const send = (oid: string) => {
+        deadline = setTimeout(() => {
+            const error = checkError`SNMP request timed out after ${timeoutMs / 1000} seconds`;
+            session.cancelRequests(error);
+            fail(error);
+        }, timeoutMs);
+        session.get([oid], (error, found) => {
+            if (error) {
+                fail(error);
+            } else {
+                succeed(found);
+            }
+        });
+    };
+    const close = () => {
+        clearTimeout(deadline);
+        session.close();
+    };
+    session.on("error", (error) => {
+        fail(checkError`Error creating SNMP session: ${error}`);
+    });
+    return { outcome, send, close };
+}
+
+/** Reads one value of an agent, and asks the JSON query about it. */
+export const snmpCheck: MonitorCheck<SnmpSettings> = {
+    config: SnmpSettings,
+    check: Effect.fnUntraced(function* (settings) {
+        if (settings.snmp_version === "3" && !settings.snmp_v3_username) {
+            return yield* checkFailed(new CheckError("SNMPv3 username is required"));
+        }
+        const { timeoutMs } = limitsOf(settings);
+        const oid = String(settings.snmp_oid);
+        const varbinds = yield* withConnection(
+            {
+                name: "SNMP",
+                open: Effect.try({ try: () => openSession(settings), catch: checkFailed }),
+                // Closing also ends the requests that are waiting.
+                cut: ({ close }) => close(),
+            },
+            timeoutMs,
+            ({ outcome, send }) => Effect.try({ try: () => send(oid), catch: failed }).pipe(Effect.andThen(outcome))
+        );
+
+        const [first] = varbinds;
+        if (first === undefined) {
+            return yield* checkFailed(checkError`No varbinds returned from SNMP session (OID: ${oid})`);
+        }
+        yield* Effect.logDebug(
+            `SNMP: Received varbinds (Type: ${snmp.ObjectType[first.type]} Length: ${String(first.value).length})`
+        ).pipe(Effect.annotateLogs(logModule("snmp")));
+        if (first.type === snmp.ObjectType.NoSuchInstance) {
+            return yield* checkFailed(checkError`The SNMP query returned that no instance exists for OID ${oid}`);
+        }
+        const { expected_value: expectedValue } = settings;
+        if (expectedValue === null || expectedValue === undefined) {
+            return yield* checkFailed(new CheckError("The monitor has no expected value"));
+        }
+        const operator = String(settings.json_path_operator ?? undefined);
+        // One OID per monitor, so the first value is the one that was asked for.
+        const { status, response } = yield* attempt(() =>
+            evaluateJsonQuery(
+                first.value,
+                settings.json_path ? String(settings.json_path) : "",
+                operator,
+                String(expectedValue)
+            )
+        );
+        if (!status) {
+            return yield* checkFailed(
+                checkError`JSON query does not pass (comparing ${response} ${operator} ${expectedValue})`
+            );
+        }
+        return {
+            status: UP,
+            msg: checkedText(settings)`JSON query passes (comparing ${response} ${operator} ${expectedValue})`,
+        };
+    }),
+};

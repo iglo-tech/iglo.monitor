@@ -38,7 +38,6 @@ src/server/monitor-id.ts
 src/server/monitor-config.ts
 src/server/monitor-json.ts
 src/server/monitor-record.ts
-src/server/translatable-error.ts
 src/server/monitor-fields.ts
 src/server/auth.ts
 src/server/rate-limiter.ts
@@ -57,6 +56,18 @@ src/server/monitor-types/check.ts
 src/server/monitor-types/from-legacy.ts
 src/server/monitor-types/manual.ts
 src/server/monitor-types/group.ts
+src/server/monitor-types/ping.ts
+src/server/monitor-types/system-service.ts
+src/server/monitor-types/tailscale-ping.ts
+src/server/monitor-types/sip-options.ts
+src/server/command.ts
+src/server/ping.ts
+test/backend-test/ping.test.ts
+test/backend-test/command.test.ts
+test/backend-test/tailscale-ping.test.ts
+test/backend-test/system-service.test.ts
+src/server/sqlite-store.ts
+src/server/monitor-tree.ts
 src/server/monitor-conditions
 src/server/alert-details.ts
 src/server/monitor-types/connection.ts
@@ -68,3 +79,10 @@ src/server/monitor-types/mssql.ts
 src/server/monitor-types/mysql.ts
 src/server/monitor-types/mysql-options.ts
 src/server/monitor-types/oracledb.ts
+src/server/monitor-types/tcp.ts
+src/server/monitor-types/websocket-upgrade.ts
+test/socket-checks.ts
+src/server/monitor-types/pending.ts
+src/server/monitor-types/dns.ts
+src/server/monitor-types/snmp.ts
+src/server/monitor-types/radius.ts

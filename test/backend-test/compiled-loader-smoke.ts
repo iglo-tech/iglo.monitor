@@ -1,3 +1,4 @@
+import { noCertificates } from "@/../test/certificates";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
@@ -12,11 +13,10 @@ import { Rdap } from "@/server/services/rdap";
 import { SettingsStore } from "@/server/services/settings-store";
 import { Sqlite } from "@/server/services/sqlite";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { makeSettings } from "@/../test/settings";
 import { testRegistry } from "@/../test/notification-registry";
 
-const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+const store = new SQLiteStore();
 const vapidSettings = new Map();
 const settingsStore = Layer.mock(SettingsStore, {
     read: (key) => Effect.sync(() => vapidSettings.get(key)),
@@ -28,6 +28,7 @@ const server = {
     config: defaultAppConfig,
     dataPaths: unusedDataPaths,
     getUserAgent: () => "iglo.monitor compiled loader smoke",
+    certificates: noCertificates,
     // No database is open here, so without the services that read one when they are built.
     runtime: ManagedRuntime.make(
         DomainExpiry.layerFromLegacy({ deliver: async () => {} }).pipe(
