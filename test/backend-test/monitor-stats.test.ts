@@ -6,7 +6,6 @@ import path from "node:path";
 import * as Effect from "effect/Effect";
 import { makeStats } from "@/../test/stats";
 import { DomainUnsupported } from "@/server/services/domain-expiry";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 const periods = {
@@ -28,7 +27,7 @@ let store: SQLiteStore;
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-stats-"));
-    store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),

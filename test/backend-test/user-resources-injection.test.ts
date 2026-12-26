@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { makeRepositories } from "@/../test/repositories";
 import {
     sendAPIKeyList,
@@ -25,7 +24,7 @@ const directories: Array<string> = [];
 async function createStore() {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-user-resources-"));
     directories.push(directory);
-    const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    const store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),
@@ -97,11 +96,11 @@ describe("user resource storage injection", () => {
                     ["remoteBrowserList", [expect.objectContaining({ id: browser, name: "browser" })]],
                 ])
             );
-            expect(await second.count("api_key")).toBe(1);
-            expect(await second.count("proxy")).toBe(0);
-            expect(await second.count("notification")).toBe(0);
-            expect(await second.count("docker_host")).toBe(0);
-            expect(await second.count("remote_browser")).toBe(0);
+            expect(await second.getCell("SELECT COUNT(*) FROM api_key")).toBe(1);
+            expect(await second.getCell("SELECT COUNT(*) FROM proxy")).toBe(0);
+            expect(await second.getCell("SELECT COUNT(*) FROM notification")).toBe(0);
+            expect(await second.getCell("SELECT COUNT(*) FROM docker_host")).toBe(0);
+            expect(await second.getCell("SELECT COUNT(*) FROM remote_browser")).toBe(0);
         } finally {
             await first.close();
             await second.close();

@@ -43,7 +43,7 @@ const uptimeToday = (monitorID: number) =>
         (stats) => stats.year.uptime
     );
 const messages = () => store.getAll("SELECT monitor_id, msg FROM heartbeat ORDER BY id");
-const countOf = (table: string) => store.count(table);
+const countOf = (table: string) => store.getCell(`SELECT COUNT(*) FROM ${table}`);
 
 const addRow = (table: string, monitorID: number, timestamp: number) =>
     store.exec(`INSERT INTO ${table} (monitor_id, timestamp, ping, up, down) VALUES (?, ?, 1, 1, 0)`, [
@@ -53,7 +53,7 @@ const addRow = (table: string, monitorID: number, timestamp: number) =>
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-heartbeats-"));
-    store = new SQLiteStore({ modelMapping: {} });
+    store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),
