@@ -69,4 +69,5 @@ src/server/monitor-types/check.ts
 src/server/monitor-types/from-legacy.ts
 src/server/monitor-types/manual.ts
 src/server/monitor-types/group.ts
+src/server/monitor-conditions
 src/server/alert-details.ts

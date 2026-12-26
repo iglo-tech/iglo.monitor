@@ -48,3 +48,64 @@ exports[`sqlserver: up, and a refused login 1`] = `"Database connection/query fa
 exports[`mongodb: up, and a refused login: up 1`] = `"Command executed successfully"`;
 
 exports[`mongodb: up, and a refused login: refused 1`] = `"Authentication failed."`;
+
+exports[`mysql with conditions an unknown operator is down 1`] = `"Database connection/query failed: Unexpected expression operator ID 'resembles'. Expected one of [equals,not_equals,contains,not_contains,starts_with,not_starts_with,ends_with,not_ends_with,num_equals,num_not_equals,lt,gt,lte,gte]"`;
+
+exports[`mysql with conditions an unknown variable is down 1`] = `"Database connection/query failed: Variable missing in context: record"`;
+
+exports[`mysql with conditions an empty group is down 1`] = `"Database connection/query failed: ConditionExpressionGroup must contain at least one child."`;
+
+exports[`mysql with conditions a result of no row is down only with a condition 1`] = `"Database connection/query failed: Query returned no results"`;
+
+exports[`mysql with conditions a result of two rows is down only with a condition 1`] = `"Database connection/query failed: Multiple values were found, expected only one value"`;
+
+exports[`mysql with conditions a result of two columns is down only with a condition 1`] = `"Database connection/query failed: Multiple columns were found, expected only one value"`;
+
+exports[`mysql with conditions a result that holds the password is not shown 1`] = `"Query result did not meet the specified conditions ([hidden])"`;
+
+exports[`sqlserver with conditions an unknown operator is down 1`] = `"Database connection/query failed: Unexpected expression operator ID 'resembles'. Expected one of [equals,not_equals,contains,not_contains,starts_with,not_starts_with,ends_with,not_ends_with,num_equals,num_not_equals,lt,gt,lte,gte]"`;
+
+exports[`sqlserver with conditions an unknown variable is down 1`] = `"Database connection/query failed: Variable missing in context: record"`;
+
+exports[`sqlserver with conditions an empty group is down 1`] = `"Database connection/query failed: ConditionExpressionGroup must contain at least one child."`;
+
+exports[`sqlserver with conditions a result of no row is down only with a condition 1`] = `"Database connection/query failed: Query returned no results"`;
+
+exports[`sqlserver with conditions a result of two rows is down only with a condition 1`] = `"Database connection/query failed: Multiple values were found, expected only one value"`;
+
+exports[`sqlserver with conditions a result of two columns is down only with a condition 1`] = `"Database connection/query failed: Multiple columns were found, expected only one value"`;
+
+exports[`sqlserver with conditions a result that holds the password is not shown 1`] = `"Query result did not meet the specified conditions ([hidden])"`;
+
+exports[`mongodb: the result decides with a query and an expected value 1`] = `
+{
+  "a command that is no object": {
+    "msg": "The command must be a JSON object, such as {"ping": 1}",
+    "status": 0,
+  },
+  "a query that cannot be read": {
+    "msg": "Expected ")" before end of expression",
+    "status": 0,
+  },
+  "a query without a result": {
+    "msg": "Queried value not found.",
+    "status": 0,
+  },
+  "another value": {
+    "msg": "Query executed, but value is not equal to expected value, value was: [42]",
+    "status": 0,
+  },
+  "another value without a query": {
+    "msg": "Query executed, but value is not equal to expected value, value was: [{"ok":1,"shop":{"orders":42}}]",
+    "status": 0,
+  },
+  "query": {
+    "msg": "Command executed successfully and the jsonata expression produces a result.",
+    "status": 1,
+  },
+  "the expected value": {
+    "msg": "Command executed successfully and expected value was found",
+    "status": 1,
+  },
+}
+`;
