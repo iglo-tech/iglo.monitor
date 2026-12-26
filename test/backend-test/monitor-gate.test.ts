@@ -7,6 +7,7 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { withMonitorLifecycle } from "@/../test/monitor-lifecycle";
 import { makeAlerts } from "@/../test/alerts";
 import { defaultAppConfig } from "@/../test/app-config";
 import { BunRealtimeAdapter } from "@/server/bun-websocket-server";
@@ -100,15 +101,17 @@ async function startUntilGate(id: number) {
 async function clearStatistics(startAgain = startUntilGate) {
     const events = new Map<string, (...args: Array<unknown>) => Promise<void>>();
     const socket = { userID: 1, on: events.set.bind(events) };
-    clearSocketHandler(socket, heartbeats.runtime, new BunRealtimeAdapter(), {
-        suspend: async (isSelected = () => true) => {
-            const selected = monitors.filter(isSelected);
-            await Promise.all(selected.map((monitor) => runner.stop(monitor)));
-            return async () => {
-                await Promise.all(selected.map(({ id }) => startAgain(id)));
-            };
-        },
+    const suspend = async (isSelected: (monitor: LoadedMonitor) => boolean) => {
+        const selected = monitors.filter(isSelected);
+        await Promise.all(selected.map((monitor) => runner.stop(monitor)));
+        return Effect.promise(async () => {
+            await Promise.all(selected.map(({ id }) => startAgain(id)));
+        });
+    };
+    const runtime = withMonitorLifecycle(heartbeats.runtime, {
+        suspend: (isSelected = () => true) => Effect.promise(() => suspend(isSelected)),
     });
+    clearSocketHandler(socket, runtime, new BunRealtimeAdapter());
     const { promise: replied, resolve } = Promise.withResolvers<unknown>();
     await events.get("clearStatistics")?.(resolve);
     return replied;

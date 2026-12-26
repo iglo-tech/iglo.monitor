@@ -6,7 +6,10 @@ import { Database as BunDatabase } from "bun:sqlite";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createBunFetchHandler, restoreSqliteSnapshot, takeSqliteSnapshot } from "@/server/bun-http-server";
+import { createBunFetchHandler } from "@/server/bun-http-server";
+import { DatabaseMaintenance } from "@/server/database-maintenance";
+import { makeDatabaseSnapshot, SnapshotError } from "@/server/database-snapshot";
+import { makeSnapshotRoutes } from "@/server/snapshot-routes";
 import * as Effect from "effect/Effect";
 import { KumaDatabase } from "@/server/services/kuma-database";
 import { makeDatabaseConnection } from "@/server/services/database-connection";
@@ -15,7 +18,7 @@ import { fakeRunnerLayer } from "@/../test/monitor-checks";
 import { Sqlite } from "@/server/services/sqlite";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
-import { makeMaintenanceGate } from "../maintenance-gate";
+import { makeMaintenanceGate as makeGate } from "../maintenance-gate";
 import { scheduleBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { incrementalVacuum } from "@/server/jobs/incremental-vacuum";
 import { databaseSocketHandler } from "@/server/socket-handlers/database-socket-handler";
@@ -82,6 +85,41 @@ function readMarker(filePath) {
     }
 }
 
+/** The gate for Promise code, with the runtime that owns it. */
+function makeMaintenanceGate() {
+    const runtime = ManagedRuntime.make(DatabaseMaintenance.layer);
+    return Object.assign(makeGate(runtime), { runtime });
+}
+
+const fromPromise = (work) => Effect.promise(async () => void (await work()));
+const usersOf = ({ stop, reload }) => ({ stop: fromPromise(stop), start: fromPromise(reload) });
+
+function takeSqliteSnapshot({ snapshotConnection }, { sqlitePath }, gate, users, copy) {
+    const snapshot = makeDatabaseSnapshot({ sqlitePath, connection: snapshotConnection, copy });
+    return gate.runtime.runPromise(snapshot.take(usersOf(users)));
+}
+
+function restoreSqliteSnapshot({ snapshotConnection }, { sqlitePath }, gate, users) {
+    const snapshot = makeDatabaseSnapshot({ sqlitePath, connection: snapshotConnection });
+    return gate.runtime.runPromise(snapshot.restore(usersOf(users)));
+}
+
+/** The snapshot routes as the server has them in development. */
+const snapshotRoutes = (appRuntime, gate, store, { sqlitePath }) =>
+    makeSnapshotRoutes({
+        runtime: {
+            runPromise: (effect) =>
+                appRuntime.runPromise(
+                    Effect.flatMap(gate.runtime.contextEffect, (context) => Effect.provide(effect, context))
+                ),
+        },
+        server: {},
+        backgroundJobs: {},
+        store,
+        sqlitePath,
+        disableFrameSameOrigin: false,
+    });
+
 /** The connection as the runtime of the server owns it, over a store that the test watches. */
 function connectionTo(store, dataPaths) {
     const connection = makeDatabaseConnection({
@@ -95,6 +133,7 @@ function connectionTo(store, dataPaths) {
         isOpen: () => store.isOpen(),
         open: () => Effect.runPromise(connection.open),
         close: () => Effect.runPromise(connection.close),
+        snapshotConnection: { isOpen: () => store.isOpen(), open: connection.open, close: connection.close },
         runtime: {
             runPromise: (effect) => Effect.runPromise(Effect.provideService(effect, KumaDatabase, connection)),
         },
@@ -234,11 +273,8 @@ describe("database lifecycle wiring", () => {
             },
         };
         const fetchHandler = createBunFetchHandler({
-            server: { io: {} },
-            store: {},
             databaseMaintenance: coordinator,
             disableFrameSameOrigin: false,
-            development: false,
         });
         const response = await fetchHandler(new Request("http://localhost/"), {});
 
@@ -301,13 +337,9 @@ describe("database maintenance coordination", () => {
         };
         scheduleBackgroundJobs(store, coordinator, "UTC", null, FakeCron, scheduledJobs);
         const fetchHandler = createBunFetchHandler({
-            server: { io: {} },
-            store,
-            dataPaths,
             appRuntime: connectionTo(store, dataPaths).runtime,
             databaseMaintenance: coordinator,
             disableFrameSameOrigin: false,
-            development: false,
         });
 
         const active = callbacks.get("incremental-vacuum")();
@@ -459,7 +491,7 @@ describe("database maintenance coordination", () => {
         const coordinator = makeMaintenanceGate();
         const runtimeCalls = [];
 
-        await restoreSqliteSnapshot(null, store, connectionTo(store, dataPaths), dataPaths, coordinator, {
+        await restoreSqliteSnapshot(connectionTo(store, dataPaths), dataPaths, coordinator, {
             stop: async () => runtimeCalls.push("stop"),
             reload: async () => runtimeCalls.push("reload"),
         });
@@ -480,7 +512,7 @@ describe("database maintenance coordination", () => {
         const runtimeCalls = [];
 
         await expect(
-            restoreSqliteSnapshot(null, store, connectionTo(store, dataPaths), dataPaths, coordinator, {
+            restoreSqliteSnapshot(connectionTo(store, dataPaths), dataPaths, coordinator, {
                 stop: async () => runtimeCalls.push("stop"),
                 reload: async () => runtimeCalls.push("reload"),
             })
@@ -490,6 +522,67 @@ describe("database maintenance coordination", () => {
         expect(store.isOpen()).toBe(true);
         expect(store.calls.filter(([name]) => name === "connect")).toHaveLength(2);
         expect(runtimeCalls).toEqual(["stop", "stop", "reload"]);
+        expect(await coordinator.run(() => "resumed")).toBe("resumed");
+    });
+
+    test("take reports a database that cannot be opened again, and leaves the runtime stopped", async () => {
+        const dataPaths = useTemporaryDatabase();
+        fs.writeFileSync(dataPaths.sqlitePath, "database");
+        const store = createFakeStore({ failConnectCalls: [1] });
+        const coordinator = makeMaintenanceGate();
+        const runtimeCalls = [];
+
+        const error = await takeSqliteSnapshot(
+            connectionTo(store, dataPaths),
+            dataPaths,
+            coordinator,
+            {
+                stop: async () => runtimeCalls.push("stop"),
+                reload: async () => runtimeCalls.push("reload"),
+            },
+            () => {
+                throw new Error("copy failed");
+            }
+        ).catch((caught) => caught);
+
+        expect(error.message).toBe("Snapshot copy and recovery failed");
+        expect(error.cause.errors.map(({ message }) => message)).toEqual([
+            "Unable to copy SQLite DB.",
+            expect.stringContaining("connect failed 1"),
+        ]);
+        expect(runtimeCalls).toEqual(["stop"]);
+        expect(await coordinator.run(() => "resumed")).toBe("resumed");
+    });
+
+    test("restore reports every failure of its recovery, and the old database is back", async () => {
+        const dataPaths = useTemporaryDatabase();
+        const { sqlitePath } = dataPaths;
+        createSnapshotDatabase(sqlitePath, "current");
+        createSnapshotDatabase(`${sqlitePath}.e2e-snapshot`, "snapshot");
+        const store = createFakeStore();
+        const coordinator = makeMaintenanceGate();
+        const { snapshotConnection } = connectionTo(store, dataPaths);
+        const snapshot = makeDatabaseSnapshot({ sqlitePath, connection: snapshotConnection });
+        let starts = 0;
+
+        const error = await coordinator.runtime
+            .runPromise(
+                snapshot.restore({
+                    stop: Effect.void,
+                    start: Effect.suspend(() => {
+                        starts += 1;
+                        return Effect.fail(new SnapshotError({ message: `start failed ${starts}` }));
+                    }),
+                })
+            )
+            .catch((caught: unknown) => caught);
+
+        expect(error.message).toBe("Snapshot restore and recovery failed");
+        expect(error.cause.errors.map(({ message }) => message)).toEqual(["start failed 1", "start failed 2"]);
+        expect(readMarker(sqlitePath)).toBe("current");
+        expect(store.isOpen()).toBe(true);
+        expect(fs.readdirSync(path.dirname(sqlitePath)).filter((name) => /restore|backup/.test(name))).toEqual([]);
+        expect(snapshot.phase()).toBe("idle");
         expect(await coordinator.run(() => "resumed")).toBe("resumed");
     });
 
@@ -505,7 +598,7 @@ describe("database maintenance coordination", () => {
         const coordinator = makeMaintenanceGate();
         const runtimeCalls = [];
 
-        const error = await restoreSqliteSnapshot(null, store, connectionTo(store, dataPaths), dataPaths, coordinator, {
+        const error = await restoreSqliteSnapshot(connectionTo(store, dataPaths), dataPaths, coordinator, {
             stop: async () => runtimeCalls.push("stop"),
             reload: async () => runtimeCalls.push("reload"),
         }).catch((caught) => caught);
@@ -545,7 +638,7 @@ describe("database maintenance coordination", () => {
             }
         );
         await copyStarted.promise;
-        const restore = restoreSqliteSnapshot(null, store, connectionTo(store, dataPaths), dataPaths, coordinator, {
+        const restore = restoreSqliteSnapshot(connectionTo(store, dataPaths), dataPaths, coordinator, {
             stop: async () => events.push("restore-stop"),
             reload: async () => events.push("restore-reload"),
         });
@@ -608,13 +701,10 @@ describe("database maintenance coordination", () => {
             pausedMonitor.isStop = true;
             calls.length = 0;
             const fetchHandler = createBunFetchHandler({
-                server: { io },
-                store,
-                dataPaths,
                 appRuntime,
                 databaseMaintenance: coordinator,
                 disableFrameSameOrigin: false,
-                development: true,
+                answerSnapshot: snapshotRoutes(appRuntime, coordinator, store, dataPaths),
             });
 
             const request = fetchHandler(new Request("http://localhost/_e2e/take-sqlite-snapshot"), {});
@@ -628,7 +718,10 @@ describe("database maintenance coordination", () => {
                 ["stop", runningMonitor],
                 ["start", runningMonitor, io],
             ]);
-            expect(await new MonitorLifecycleClient(appRuntime).loaded()).toEqual([runningMonitor, pausedMonitor]);
+            expect(await appRuntime.runPromise(MonitorLifecycle.use(({ loaded }) => loaded))).toEqual([
+                runningMonitor,
+                pausedMonitor,
+            ]);
             expect(runningMonitor.isStop).toBe(false);
             expect(pausedMonitor.isStop).toBe(true);
             expect(store.isOpen()).toBe(true);
@@ -657,13 +750,10 @@ describe("database maintenance coordination", () => {
         const appRuntime = await runtimeWithMonitors(connectionTo(store, dataPaths), [monitor], io);
         runtimeCalls.length = 0;
         const fetchHandler = createBunFetchHandler({
-            server: { io },
-            store,
-            dataPaths,
             appRuntime,
             databaseMaintenance: coordinator,
             disableFrameSameOrigin: false,
-            development: true,
+            answerSnapshot: snapshotRoutes(appRuntime, coordinator, store, dataPaths),
         });
 
         const response = await Promise.race([
