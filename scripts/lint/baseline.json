@@ -175,32 +175,7 @@
     },
     "typescript/await-thenable": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
-        "files": [
-            "test/backend-test/db-lifecycle-injection.test.ts",
-            "test/backend-test/docker/monitors/mqtt.test.ts",
-            "test/backend-test/docker/monitors/mssql.test.ts",
-            "test/backend-test/docker/monitors/mysql.test.ts",
-            "test/backend-test/docker/monitors/oracledb.test.ts",
-            "test/backend-test/docker/monitors/postgres.test.ts",
-            "test/backend-test/docker/monitors/rabbitmq.test.ts",
-            "test/backend-test/docker/snmp.test.ts",
-            "test/backend-test/http-client.test.ts",
-            "test/backend-test/maintenance.test.ts",
-            "test/backend-test/monitor-provider-timeout.test.ts",
-            "test/backend-test/monitor-runtime-loading.test.ts",
-            "test/backend-test/monitors/gamedig.test.ts",
-            "test/backend-test/monitors/grpc.test.ts",
-            "test/backend-test/monitors/steam.test.ts",
-            "test/backend-test/monitors/tcp.test.ts",
-            "test/backend-test/monitors/websocket.test.ts",
-            "test/backend-test/oauth-client-credentials.test.ts",
-            "test/backend-test/ping.test.ts",
-            "test/backend-test/radius.test.ts",
-            "test/backend-test/real-browser-monitor-lifecycle.test.ts",
-            "test/backend-test/sqlite-store.test.ts",
-            "test/backend-test/system-service.test.ts",
-            "test/backend-test/user-resources-injection.test.ts"
-        ]
+        "files": ["test/backend-test/http-client.test.ts"]
     },
     "typescript/no-floating-promises": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",

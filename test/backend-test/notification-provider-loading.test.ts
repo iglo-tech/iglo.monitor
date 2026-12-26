@@ -1,4 +1,3 @@
-/* oxlint-disable typescript/await-thenable -- Bun's types do not say that a `rejects` matcher returns a promise. */
 import { describe, test, expect, spyOn } from "bun:test";
 import * as Effect from "effect/Effect";
 import fs from "node:fs";

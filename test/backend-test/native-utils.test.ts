@@ -1,4 +1,3 @@
-/* oxlint-disable typescript/await-thenable -- Bun's types do not say that a `rejects` matcher returns a promise. */
 import { describe, test, expect } from "bun:test";
 import { createHmac } from "node:crypto";
 import net from "node:net";

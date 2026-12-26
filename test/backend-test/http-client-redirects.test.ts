@@ -1,4 +1,3 @@
-/* oxlint-disable typescript/await-thenable -- Bun's types do not say that a `rejects` matcher returns a promise. */
 import { noCertificates } from "@/../test/certificates";
 import { defaultAppConfig } from "@/../test/app-config";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
