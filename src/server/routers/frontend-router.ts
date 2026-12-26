@@ -33,8 +33,7 @@ const pageRoutes = [
     /^\/maintenance(?:\/(?:edit|clone)\/[^/]+)?\/?$/i,
 ] as const;
 
-interface FrontendContext {
-    readonly runtime: { runPromise<A>(effect: Effect.Effect<A, never, FrontendFiles>): Promise<A> };
+interface FrontendOptions {
     readonly disableFrameSameOrigin: boolean;
 }
 
@@ -86,16 +85,17 @@ const fileResponse = Effect.fnUntraced(function* (
 });
 
 /** Answers a request for a page or a file of the frontend. Null if there is no such thing. */
-export function handleFrontendRequest(request: Request, { runtime, disableFrameSameOrigin }: FrontendContext) {
+export function handleFrontendRequest(
+    request: Request,
+    { disableFrameSameOrigin }: FrontendOptions
+): Effect.Effect<Response | null, never, FrontendFiles> {
     if (request.method !== "GET" && request.method !== "HEAD") {
-        return null;
+        return Effect.succeed<Response | null>(null);
     }
     const { pathname } = new URL(request.url);
-    return runtime.runPromise(
-        FrontendFiles.use(({ page, paths }) =>
-            pageRoutes.some((route) => route.test(pathname))
-                ? Effect.succeed(htmlResponse(page, { disableFrameSameOrigin }))
-                : fileResponse(request, pathname.slice(1), paths, disableFrameSameOrigin)
-        )
+    return FrontendFiles.use(({ page, paths }) =>
+        pageRoutes.some((route) => route.test(pathname))
+            ? Effect.succeed(htmlResponse(page, { disableFrameSameOrigin }))
+            : fileResponse(request, pathname.slice(1), paths, disableFrameSameOrigin)
     );
 }

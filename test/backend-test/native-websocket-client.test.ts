@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { MAX_MESSAGE_LENGTH } from "@/util/message-limit";
 import { createNativeWebSocket } from "@/util/native-websocket-client";
 
 interface Message {
@@ -89,4 +90,23 @@ test("every open request ends when the connection is lost, and is not sent again
     // The event that was sent before the loss does not wait for a reply any more.
     expect(client).toHaveProperty("callbacks.size", 0);
     expect(connections).toHaveLength(2);
+});
+
+test("a message that is too large is refused without sending it, and the connection stays", async () => {
+    using logged = spyOn(console, "error").mockImplementation(() => {});
+    const refused = { ok: false, msg: "messageTooLarge", msgi18n: true };
+    // Each character takes two bytes.
+    const long = "ą".repeat(MAX_MESSAGE_LENGTH / 2);
+
+    expect(await client.request("save", [long])).toEqual({ reply: refused });
+    const answer = Promise.withResolvers<unknown>();
+    client.emit("save", long, answer.resolve);
+    expect(await answer.promise).toEqual(refused);
+    client.emit("nobody waits", long);
+    expect(logged).toHaveBeenCalledTimes(3);
+
+    const fitting = long.slice(0, -100);
+    expect(await client.request("save", [fitting])).toEqual({ reply: { ok: true, args: [fitting] } });
+    expect(received).toHaveLength(1);
+    expect(connections).toHaveLength(1);
 });
