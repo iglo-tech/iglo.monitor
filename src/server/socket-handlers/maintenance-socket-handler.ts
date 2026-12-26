@@ -1,8 +1,9 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { sendMaintenanceList } from "@/server/client";
 import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { Maintenances } from "@/server/services/maintenances";
-import { legacyRequest, NoArguments, onRequest, RequestRefused } from "@/server/socket-session";
+import { NoArguments, onRequest, RequestRefused } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
 
 /** Whatever is no ID counts as the ID of nothing. */
@@ -14,17 +15,13 @@ const formID = (form: unknown) => idOf(typeof form === "object" && form !== null
 
 const done = (msg: string) => ({ msg, msgi18n: true });
 
-interface Server {
-    sendMaintenanceList(socket: { userID: number }): Promise<object>;
-}
-
 /** The maintenances of an account. */
 export function maintenanceSocketHandler(
     socket: Parameters<typeof onRequest>[1],
     runtime: SessionRuntime<Maintenances | MaintenanceRepository>,
-    server: Server
+    io: Parameters<typeof sendMaintenanceList>[0]
 ): void {
-    const sendList = (userID: number) => legacyRequest(() => server.sendMaintenanceList({ userID }));
+    const sendList = (userID: number) => sendMaintenanceList(io, userID);
 
     onRequest(
         runtime,

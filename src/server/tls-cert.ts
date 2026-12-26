@@ -119,11 +119,13 @@ export function checkCertificate(socket) {
  * @param {number} [port=443] Target port
  * @param {number} [timeoutMs=10000] Limit for the whole inspection
  * @param {object} [tunnel] Connection to the target through a proxy, used instead of a direct one
+ * @param {AbortSignal} [signal] Ends the inspection
  * @returns {Promise<{valid: boolean, certInfo: object}|null>}
  */
-export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000, tunnel?) {
+export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000, tunnel?, signal?: AbortSignal) {
     return new Promise((resolve) => {
-        if (!hostname) {
+        if (!hostname || signal?.aborted) {
+            tunnel?.destroy();
             resolve(null);
             return;
         }
@@ -171,12 +173,18 @@ export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000
             socket.destroy();
             finish(null);
         }, timeoutMs);
+        const stop = () => {
+            socket.destroy();
+            finish(null);
+        };
+        signal?.addEventListener("abort", stop, { once: true });
         socket.on("error", (error) => {
             log.debug("cert", `Certificate socket error for ${hostname}:${port}: ${error.message}`);
             finish(null);
         });
         socket.on("close", () => {
             clearTimeout(timer);
+            signal?.removeEventListener("abort", stop);
             finish(null);
         });
     });

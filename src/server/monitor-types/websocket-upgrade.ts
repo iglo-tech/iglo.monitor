@@ -34,8 +34,8 @@ class WebSocketMonitorType extends MonitorType {
     /**
      * @inheritdoc
      */
-    async check(monitor, heartbeat, _server) {
-        const [message, code] = await this.attemptUpgrade(monitor);
+    async check(monitor, heartbeat, _server, _heartbeatData?, signal?: AbortSignal) {
+        const [message, code] = await this.attemptUpgrade(monitor, signal);
 
         if (typeof code !== "undefined") {
             // If returned status code matches user controlled accepted status code(default 1000), return success
@@ -63,7 +63,7 @@ class WebSocketMonitorType extends MonitorType {
      * @param {object} monitor The monitor object for input parameters.
      * @returns {Promise<object>} The options object to pass to the WebSocket constructor.
      */
-    async buildWsOptions(monitor) {
+    async buildWsOptions(monitor, signal?: AbortSignal) {
         const options = {};
 
         const timeoutMs = (monitor.timeout ?? 20) * 1000;
@@ -94,7 +94,7 @@ class WebSocketMonitorType extends MonitorType {
             }
         } else if (monitor.authMethod === "oauth2-cc") {
             if (new Date((monitor.oauthAccessToken?.expires_at || 0) * 1000) <= new Date()) {
-                monitor.oauthAccessToken = await getOAuthClientCredentialsToken(
+                const token = await getOAuthClientCredentialsToken(
                     monitor.oauth_token_url,
                     monitor.oauth_client_id,
                     monitor.oauth_client_secret,
@@ -103,6 +103,9 @@ class WebSocketMonitorType extends MonitorType {
                     monitor.oauth_auth_method,
                     timeoutMs
                 );
+                // The monitor may run again by now, with a newer token.
+                signal?.throwIfAborted();
+                monitor.oauthAccessToken = token;
             }
             options.headers.Authorization = `${monitor.oauthAccessToken.token_type} ${monitor.oauthAccessToken.access_token}`;
         } else if (monitor.authMethod === "mtls") {
@@ -117,11 +120,11 @@ class WebSocketMonitorType extends MonitorType {
      * @param {object} monitor The monitor object for input parameters.
      * @returns {Promise<[ string, int ]>} Array containing a status message and response code
      */
-    async attemptUpgrade(monitor) {
+    async attemptUpgrade(monitor, signal?: AbortSignal) {
         if (!URL.parse(monitor.url)?.host) {
             throw new CheckError("Invalid WebSocket URL");
         }
-        const authOptions = await this.buildWsOptions(monitor);
+        const authOptions = await this.buildWsOptions(monitor, signal);
 
         return new Promise((resolve) => {
             const subprotocol = monitor.wsSubprotocol ? monitor.wsSubprotocol.replace(/\s/g, "").split(",") : undefined;

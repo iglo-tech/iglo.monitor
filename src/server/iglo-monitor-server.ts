@@ -167,15 +167,6 @@ class IgloMonitorServer {
     }
 
     /**
-     * Send maintenance list to client
-     * @param {Socket} socket Socket.io instance to send to
-     * @returns {Promise<object>} Maintenance list
-     */
-    async sendMaintenanceList(socket) {
-        return await this.sendMaintenanceListByUserID(socket.userID);
-    }
-
-    /**
      * Send list of maintenances to user
      * @param {number} userID User to send list to
      * @returns {Promise<object>} Maintenance list

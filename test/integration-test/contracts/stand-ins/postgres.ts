@@ -26,7 +26,8 @@ const row = Buffer.concat([
 const refusal = (login: string) =>
     message("E", text("SFATAL"), text("C28P01"), text(`Mpassword authentication failed for user "${login}"`), text(""));
 
-export function postgresStandIn(password: string) {
+/** A refused login gets a text with `login` in it. */
+export function postgresStandIn(password: string, login = "user") {
     return new StandIn({
         data: (socket, data) => {
             // The first message of a client has no type.
@@ -34,7 +35,7 @@ export function postgresStandIn(password: string) {
                 socket.write(passwordWanted);
             } else if (data.subarray(0, 1).toString() === "p") {
                 const sent = data.subarray(5, data.indexOf(0, 5)).toString();
-                socket.write(sent === password ? loggedIn : refusal("user"));
+                socket.write(sent === password ? loggedIn : refusal(login));
             } else if (data.subarray(0, 1).toString() === "Q") {
                 socket.write(row);
             } else {

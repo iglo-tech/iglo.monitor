@@ -37,16 +37,16 @@ export function makeDomains(store: SQLiteStore, { deliver = async () => {}, link
             Layer.provideMerge(layerLoggingWith((module, level, ...parts) => logged.push({ module, level, parts })))
         )
     );
-    const observe = (monitor: Parameters<DomainExpiry["Service"]["observe"]>[0]) =>
-        DomainExpiry.use((domains) => domains.observe(monitor)).pipe(
+    const observe = (...[monitor, isStopped]: Parameters<DomainExpiry["Service"]["observe"]>) =>
+        DomainExpiry.use((domains) => domains.observe(monitor, isStopped)).pipe(
             Effect.provide(Layer.effectContext(Effect.orDie(runtime.contextEffect)))
         );
     return {
         logged,
         observe,
         /** Waits also for the alerts. */
-        check: (monitor: Parameters<typeof observe>[0]) =>
-            runtime.runPromise(Effect.flatMap(observe(monitor), ({ sent }) => sent)),
+        check: (...seen: Parameters<typeof observe>) =>
+            runtime.runPromise(Effect.flatMap(observe(...seen), ({ sent }) => sent)),
         support: (target: DomainTarget) => runtime.runPromise(DomainExpiry.use((domains) => domains.support(target))),
         find: (target: DomainTarget) => runtime.runPromise(DomainExpiry.use((domains) => domains.find(target))),
         setLimits: (limits: unknown) =>

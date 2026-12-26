@@ -497,3 +497,29 @@ describe("WebSocket Monitor", () => {
         });
     });
 });
+
+/** A token server that lets the test stop the monitor before it answers. */
+function tokenServer(stop: AbortController) {
+    return Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: () => {
+            stop.abort();
+            return Response.json({ access_token: "late", token_type: "Bearer", expires_in: 3600 });
+        },
+    });
+}
+
+test("a token that arrives after the check was given up does not replace the one of a newer check", async () => {
+    const stop = new AbortController();
+    using tokens = tokenServer(stop);
+    const monitor = {
+        url: "ws://127.0.0.1:1/",
+        authMethod: "oauth2-cc",
+        oauth_token_url: tokens.url.href,
+        oauth_client_id: "a",
+        oauth_client_secret: "b",
+    };
+    await expect(new WebSocketMonitorType().check(monitor, {}, {}, undefined, stop.signal)).rejects.toThrow();
+    expect(monitor.oauthAccessToken).toBeUndefined();
+});

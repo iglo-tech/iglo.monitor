@@ -1,73 +1,49 @@
-// @ts-nocheck
-
-/**
- * @param {ConditionExpression} expression Expression to evaluate
- * @param {object} context Context to evaluate against; These are values for variables in the expression
- * @returns {boolean} Whether the expression evaluates true or false
- * @throws {Error}
- */
+import * as Result from "effect/Result";
 import { CheckError, checkError } from "@/server/connection-error";
-import { ConditionExpressionGroup, ConditionExpression, LOGICAL } from "@/server/monitor-conditions/expression";
+import { ConditionExpression, LOGICAL } from "@/server/monitor-conditions/expression";
+import type { Condition, ConditionExpressionGroup } from "@/server/monitor-conditions/expression";
 import { operatorMap } from "@/server/monitor-conditions/operators";
+import type { ConditionValue } from "@/server/monitor-conditions/operators";
 
-function evaluateExpression(expression, context) {
-    /**
-     * @type {import("@/server/monitor-conditions/operators").ConditionOperator|null}
-     */
-    const operator = operatorMap.get(expression.operator) || null;
-    if (operator === null) {
-        throw checkError`Unexpected expression operator ID '${expression.operator}'. Expected one of [${operatorMap.keys().join(",")}]`;
+/** What a check found, by the name of the variable. */
+type Context = Readonly<Record<string, ConditionValue>>;
+
+function evaluateExpression(expression: ConditionExpression, context: Context): Result.Result<boolean, CheckError> {
+    const operator = operatorMap.get(expression.operator);
+    if (operator === undefined) {
+        const known = [...operatorMap.keys()].join(",");
+        return Result.fail(
+            checkError`Unexpected expression operator ID '${expression.operator}'. Expected one of [${known}]`
+        );
     }
-
-    if (!Object.hasOwn(context, expression.variable)) {
-        throw checkError`Variable missing in context: ${expression.variable}`;
-    }
-
-    return operator.test(context[expression.variable], expression.value);
+    const variable = String(expression.variable);
+    return Object.hasOwn(context, variable)
+        ? Result.succeed(operator.test(context[variable], expression.value))
+        : Result.fail(checkError`Variable missing in context: ${variable}`);
 }
 
-/**
- * @param {ConditionExpressionGroup} group Group of expressions to evaluate
- * @param {object} context Context to evaluate against; These are values for variables in the expression
- * @returns {boolean} Whether the group evaluates true or false
- * @throws {Error}
- */
-function evaluateExpressionGroup(group, context) {
-    if (!group.children.length) {
-        throw new CheckError("ConditionExpressionGroup must contain at least one child.");
-    }
-
-    let result = null;
-
-    for (const child of group.children) {
-        let childResult;
-
-        if (child instanceof ConditionExpression) {
-            childResult = evaluateExpression(child, context);
-        } else if (child instanceof ConditionExpressionGroup) {
-            childResult = evaluateExpressionGroup(child, context);
-        } else {
-            throw new CheckError(
-                "Invalid child type in ConditionExpressionGroup. Expected ConditionExpression or ConditionExpressionGroup"
-            );
+/** Joins the results from left to right, without a precedence of "and". Fails if a condition cannot be evaluated. */
+export const evaluateConditions = (
+    group: ConditionExpressionGroup,
+    context: Context
+): Result.Result<boolean, CheckError> =>
+    Result.gen(function* () {
+        const [first, ...others] = group.children;
+        if (first === undefined) {
+            return yield* Result.fail(new CheckError("ConditionExpressionGroup must contain at least one child."));
         }
-
-        if (result === null) {
-            result = childResult; // Initialize result with the first child's result
-        } else if (child.andOr === LOGICAL.OR) {
-            result = result || childResult;
-        } else if (child.andOr === LOGICAL.AND) {
-            result = result && childResult;
-        } else {
-            throw checkError`Invalid logical operator in child of ConditionExpressionGroup. Expected 'and' or 'or'. Got '${group.andOr}'`;
+        let isMet = yield* evaluateChild(first, context);
+        for (const child of others) {
+            // A condition that cannot be evaluated is an error, also if the result is known without it.
+            const isChildMet = yield* evaluateChild(child, context);
+            isMet = child.andOr === LOGICAL.OR ? isMet || isChildMet : isMet && isChildMet;
         }
-    }
+        return isMet;
+    });
 
-    if (result === null) {
-        throw new CheckError("ConditionExpressionGroup did not result in a boolean.");
-    }
+const evaluateChild = (child: Condition, context: Context) =>
+    child instanceof ConditionExpression ? evaluateExpression(child, context) : evaluateConditions(child, context);
 
-    return result;
-}
-
-export { evaluateExpression, evaluateExpressionGroup };
+/** The same for the monitor types that are not effects yet: it throws the `CheckError`. */
+export const evaluateExpressionGroup = (group: ConditionExpressionGroup, context: Context) =>
+    Result.getOrThrow(evaluateConditions(group, context));

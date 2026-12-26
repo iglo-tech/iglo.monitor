@@ -33,14 +33,20 @@ export function error(code: number, message: string) {
     return Buffer.concat([Buffer.from([0xff, code & 0xff, code >>> 8]), Buffer.from(`#28000${message}`)]);
 }
 
-/** A result with one text column. */
-export function rows(...values: Array<string>) {
-    const column = Buffer.concat([
-        ...["def", "", "", "", "value", ""].map(text),
-        Buffer.from([0x0c, 0xff, 0, 0xff, 0, 0, 0, 0xfd, 0, 0, 0, 0, 0]),
-    ]);
-    return [Buffer.from([1]), column, eof, ...values.map(text), eof];
+/** A result with text columns. */
+export function table(columns: Array<string>, ...values: Array<Array<string>>) {
+    const definitions = columns.map((name) =>
+        Buffer.concat([
+            ...["def", "", "", "", name, ""].map(text),
+            Buffer.from([0x0c, 0xff, 0, 0xff, 0, 0, 0, 0xfd, 0, 0, 0, 0, 0]),
+        ])
+    );
+    const rowPackets = values.map((row) => Buffer.concat(row.map(text)));
+    return [Buffer.from([columns.length]), ...definitions, eof, ...rowPackets, eof];
 }
+
+/** A result with one text column. */
+export const rows = (...values: Array<string>) => table(["value"], ...values.map((value) => [value]));
 
 type Reply = Array<Buffer>;
 export type Login = (packet: Buffer, step: number) => Reply;
