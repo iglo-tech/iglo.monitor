@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 const lazyMonitorInputs = [
     "src/server/ping.ts",
     "src/server/radius.ts",
-    "src/server/kafka.ts",
+    "src/server/monitor-types/kafka-producer.ts",
     "src/server/json-query.ts",
     "src/server/tls-cert.ts",
 ];
@@ -12,7 +12,7 @@ const lazyCoreHttpMonitorInputs = [
     "src/server/oauth-client-credentials.ts",
     "src/server/proxy-validation.ts",
 ];
-const sharedCoreHttpInputs = ["src/server/http-client.ts", "src/server/http-utils.ts"];
+const sharedCoreHttpInputs = ["src/server/http-client.ts"];
 
 type Metafile = NonNullable<Awaited<ReturnType<typeof Bun.build>>["metafile"]>;
 

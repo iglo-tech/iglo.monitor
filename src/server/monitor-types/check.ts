@@ -26,6 +26,8 @@ export class CheckFailed extends Schema.TaggedError<CheckFailed>()("CheckFailed"
 /** What a check keeps for the next one of the same running monitor. */
 export interface TypeMemory {
     oauthAccessToken?: { readonly token_type?: unknown; readonly access_token?: unknown; readonly expires_at?: number };
+    /** An empty kind of MQTT check counts as this one, once there was a message. */
+    mqttCheckType?: "keyword";
 }
 
 /** The check of a monitor type. */
