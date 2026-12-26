@@ -23,9 +23,7 @@
             "src/pages/EditMonitor.vue",
             "src/server/tls-cert.ts",
             "src/stores/app.ts",
-            "src/util-frontend.ts",
-            "src/util/favicon-badge.ts",
-            "test/backend-test/ping-chart.test.ts"
+            "src/util-frontend.ts"
         ]
     },
     "import/consistent-type-specifier-style": {
@@ -78,8 +76,7 @@
             "test/backend-test/monitor-lifecycle.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
-            "test/e2e/specs/sqlite-snapshot.spec.ts",
-            "test/integration-test/notification-provider-binary.test.ts"
+            "test/e2e/specs/sqlite-snapshot.spec.ts"
         ]
     },
     "no-unused-expressions": {
@@ -95,7 +92,6 @@
         "files": [
             "src/server/iglo-monitor-server.ts",
             "src/server/process-helper.ts",
-            "src/stores/app.ts",
             "src/util-frontend.ts",
             "test/backend-test/monitors/websocket.test.ts"
         ]
@@ -142,8 +138,7 @@
             "src/server/server.ts",
             "src/server/tls-cert.ts",
             "src/serviceWorker.ts",
-            "src/util-frontend.ts",
-            "test/backend-test/startup-memory-harness.test.ts"
+            "src/util-frontend.ts"
         ]
     },
     "prefer-promise-reject-errors": {
@@ -183,7 +178,7 @@
     },
     "quality/no-reflect-get": {
         "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
-        "files": ["src/server/monitor-runtime-registry.ts", "test/backend-test/upgrade.test.ts"]
+        "files": ["src/server/monitor-runtime-registry.ts"]
     },
     "quality/no-unknown-returns": {
         "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
@@ -236,16 +231,12 @@
             "test/backend-test/monitors/steam.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
             "test/backend-test/monitors/websocket.test.ts",
-            "test/backend-test/native-utils.test.ts",
-            "test/backend-test/notification-provider-loading.test.ts",
             "test/backend-test/oauth-client-credentials.test.ts",
             "test/backend-test/ping.test.ts",
             "test/backend-test/radius.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/backend-test/sqlite-store.test.ts",
-            "test/backend-test/startup-memory-harness.test.ts",
             "test/backend-test/system-service.test.ts",
-            "test/backend-test/upgrade.test.ts",
             "test/backend-test/user-resources-injection.test.ts"
         ]
     },
@@ -260,7 +251,6 @@
             "src/server/assets/push-examples/javascript-fetch/index.ts",
             "src/server/assets/push-examples/typescript-fetch/index.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
-            "test/integration-test/monitor-null-json-fields.test.ts",
             "test/integration-test/upgraded-heartbeat-response.test.ts"
         ]
     },
@@ -300,8 +290,7 @@
             "src/server/shared-helpers.ts",
             "src/server/tls-cert.ts",
             "src/stores/app.ts",
-            "src/util-frontend.ts",
-            "src/util/favicon-badge.ts"
+            "src/util-frontend.ts"
         ]
     },
     "typescript/no-unsafe-assignment": {
@@ -337,7 +326,6 @@
             "src/serviceWorker.ts",
             "src/stores/app.ts",
             "src/util-frontend.ts",
-            "src/util/favicon-badge.ts",
             "src/util/native-websocket-client.ts",
             "test/e2e/util-test.ts",
             "test/manual-test-grpc/simple-grpc-server.ts"
@@ -355,7 +343,6 @@
             "src/composables/useLang.ts",
             "src/composables/useSocket.ts",
             "src/i18n.ts",
-            "src/mixins/appStore.ts",
             "src/notification-provider-metadata.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-types/globalping.ts",
@@ -369,7 +356,6 @@
             "src/serviceWorker.ts",
             "src/stores/app.ts",
             "src/util-frontend.ts",
-            "src/util/favicon-badge.ts",
             "test/backend-test/composition-root.test.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/globalping.test.ts",
@@ -383,9 +369,6 @@
             "test/backend-test/oauth-client-credentials.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/backend-test/runtime-registry-callsite.test.ts",
-            "test/backend-test/schema.test.ts",
-            "test/backend-test/startup-memory-harness.test.ts",
-            "test/backend-test/upgrade.test.ts",
             "test/e2e/specs/auth-security.spec.ts",
             "test/e2e/specs/domain-expiry-notification.spec.ts",
             "test/e2e/specs/maintenance.spec.ts",
@@ -393,7 +376,6 @@
             "test/e2e/specs/notification-dialog.spec.ts",
             "test/e2e/specs/sqlite-snapshot.spec.ts",
             "test/e2e/util-test.ts",
-            "test/integration-test/notification-provider-binary.test.ts",
             "test/manual-test-grpc/simple-grpc-server.ts",
             "test/mock-testdb.ts"
         ]
@@ -411,7 +393,6 @@
             "src/composables/useSocket.ts",
             "src/composables/useTheme.ts",
             "src/i18n.ts",
-            "src/mixins/appStore.ts",
             "src/notification-provider-metadata.ts",
             "src/server/docker.ts",
             "src/server/iglo-monitor-server.ts",
@@ -428,7 +409,6 @@
             "src/serviceWorker.ts",
             "src/stores/app.ts",
             "src/util-frontend.ts",
-            "src/util/favicon-badge.ts",
             "test/e2e/util-test.ts",
             "test/manual-test-grpc/simple-grpc-server.ts"
         ]
@@ -440,7 +420,6 @@
             "src/composables/useDatetime.ts",
             "src/composables/useTheme.ts",
             "src/i18n.ts",
-            "src/mixins/appStore.ts",
             "src/notification-provider-metadata.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/json-query.ts",
@@ -453,7 +432,6 @@
             "src/server/tls-cert.ts",
             "src/stores/app.ts",
             "src/util-frontend.ts",
-            "src/util/favicon-badge.ts",
             "src/util/jwt-decode.ts",
             "test/backend-test/compiled-loader-smoke.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
@@ -463,15 +441,9 @@
             "test/backend-test/monitor-provider-timeout.test.ts",
             "test/backend-test/monitor-runtime-loading.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
-            "test/backend-test/notification-provider-loading.test.ts",
-            "test/backend-test/notification-provider-metadata.test.ts",
             "test/backend-test/oauth-client-credentials.test.ts",
-            "test/backend-test/ping-chart.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/backend-test/runtime-registry-callsite.test.ts",
-            "test/backend-test/schema.test.ts",
-            "test/backend-test/startup-memory-harness.test.ts",
-            "test/backend-test/upgrade.test.ts",
             "test/e2e/specs/maintenance.spec.ts",
             "test/e2e/specs/monitor-form.spec.ts",
             "test/e2e/specs/notification-dialog.spec.ts",
@@ -538,7 +510,6 @@
             "src/pages/EditMaintenance.vue",
             "test/backend-test/maintenance.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
-            "test/backend-test/notification-provider-loading.test.ts",
             "test/e2e/specs/sqlite-snapshot.spec.ts"
         ]
     },
@@ -593,14 +564,9 @@
             "test/backend-test/globalping.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
-            "test/backend-test/native-utils.test.ts",
-            "test/backend-test/proxy-validation.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
-            "test/backend-test/startup-memory-harness.test.ts",
             "test/e2e/specs/auth-security.spec.ts",
-            "test/e2e/specs/monitor-form.spec.ts",
-            "test/integration-test/monitor-null-json-fields.test.ts",
-            "test/integration-test/notification-provider-binary.test.ts"
+            "test/e2e/specs/monitor-form.spec.ts"
         ]
     },
     "unicorn/prefer-array-some": {
@@ -619,7 +585,6 @@
             "src/components/notifications/Bale.vue",
             "src/components/notifications/Telegram.vue",
             "src/pages/Settings.vue",
-            "test/backend-test/native-utils.test.ts",
             "test/e2e/specs/auth-security.spec.ts"
         ]
     },
@@ -667,7 +632,6 @@
             "src/pages/EditMonitor.vue",
             "src/server/iglo-monitor-server.ts",
             "src/server/process-helper.ts",
-            "src/stores/app.ts",
             "src/util-frontend.ts"
         ]
     },
@@ -692,8 +656,7 @@
             "src/server/monitor-http.ts",
             "src/server/monitor-types/globalping.ts",
             "src/server/oauth-client-credentials.ts",
-            "src/server/tls-cert.ts",
-            "test/backend-test/native-utils.test.ts"
+            "src/server/tls-cert.ts"
         ]
     },
     "unicorn/prefer-string-slice": {
