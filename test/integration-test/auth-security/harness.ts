@@ -1,9 +1,9 @@
-// @ts-nocheck
-
 import { afterEach } from "bun:test";
 import { createHmac } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { record, string } from "@/../test/integration-test/contracts/harness";
+import type { Fields, Json } from "@/../test/integration-test/contracts/harness";
 import { launchServer } from "@/../test/integration-test/server-process";
 
 export const projectRoot = path.join(import.meta.dirname, "../../..");
@@ -12,15 +12,15 @@ export const binaryPath = process.env.IGLO_MONITOR_BINARY
     : null;
 
 // Per-file state shared by the helpers and the tests that use them.
-export const ctx = { dataDir: null };
-let appProcess;
-let sockets = [];
+export const ctx = { dataDir: "" };
+let appProcess: ReturnType<typeof launchServer>["child"] | null = null;
+const sockets: Array<WebSocket> = [];
 
-export function withTimeout(promise, timeout, message) {
-    let timeoutID;
+export function withTimeout<T>(promise: Promise<T>, timeout: number, message: string) {
+    let timeoutID: Timer | undefined;
     return Promise.race([
         promise,
-        new Promise((_, reject) => {
+        new Promise<never>((_, reject) => {
             timeoutID = setTimeout(() => reject(new Error(message)), timeout);
         }),
     ]).finally(() => clearTimeout(timeoutID));
@@ -54,7 +54,7 @@ export async function stopApp({ discard = false } = {}) {
     } else if (processToStop.exitCode === null) {
         processToStop.kill("SIGTERM");
         try {
-            await withTimeout(processToStop.exited, 5_000, "iglo.monitor did not stop after SIGTERM");
+            await withTimeout(processToStop.exited, 5000, "iglo.monitor did not stop after SIGTERM");
         } catch {
             processToStop.kill("SIGKILL");
             await processToStop.exited;
@@ -64,28 +64,33 @@ export async function stopApp({ discard = false } = {}) {
     appProcess = null;
 }
 
-export async function connectRealtime(port, headers) {
-    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, headers ? { headers } : undefined);
+export async function connectRealtime(port: number, headers: Record<string, string> = {}) {
+    // The DOM types that this project loads do not know Bun's `headers` option.
+    const construct: (target: typeof WebSocket, args: [string, Bun.WebSocketOptions]) => WebSocket = Reflect.construct;
+    const socket = construct(WebSocket, [`ws://127.0.0.1:${port}/ws`, { headers }]);
     sockets.push(socket);
-    const callbacks = new Map();
+    const callbacks = new Map<string, { resolve: (reply: Json) => void; reject: (error: Error) => void }>();
     let nextID = 1;
 
-    const ready = new Promise((resolve, reject) => {
+    const ready = new Promise<void>((resolve, reject) => {
         socket.addEventListener("error", () => reject(new Error("WebSocket connection failed")), { once: true });
         socket.addEventListener("close", () => reject(new Error("WebSocket closed before handlers were ready")), {
             once: true,
         });
         socket.addEventListener("message", (event) => {
-            const message = JSON.parse(String(event.data));
+            const message = record(JSON.parse(String(event.data)));
             if (message.type === "event" && (message.event === "loginRequired" || message.event === "autoLogin")) {
                 resolve();
             } else if ((message.type === "reply" || message.type === "error") && message.id) {
-                const callback = callbacks.get(message.id);
+                const id = string(message.id);
+                const callback = callbacks.get(id);
                 if (callback) {
-                    callbacks.delete(message.id);
-                    message.type === "error"
-                        ? callback.reject(new Error(message.message))
-                        : callback.resolve(message.args?.[0]);
+                    callbacks.delete(id);
+                    if (message.type === "error") {
+                        callback.reject(new Error(String(message.message)));
+                    } else {
+                        callback.resolve(Array.isArray(message.args) ? message.args[0] : undefined);
+                    }
                 }
             }
         });
@@ -93,13 +98,21 @@ export async function connectRealtime(port, headers) {
 
     await withTimeout(ready, 10_000, "WebSocket handlers were not ready");
 
+    /** Sends an event and returns its reply, whatever its type is. */
+    const exchange = (event: string, ...args: Array<unknown>) => {
+        const id = String(nextID++);
+        const reply = new Promise<Json>((resolve, reject) => {
+            callbacks.set(id, { resolve, reject });
+        });
+        socket.send(JSON.stringify({ type: "event", event, args, id }));
+        return withTimeout(reply, 15_000, `No reply for WebSocket event ${event}`);
+    };
     return {
         socket,
-        request(event, ...args) {
-            const id = String(nextID++);
-            const reply = new Promise((resolve, reject) => callbacks.set(id, { resolve, reject }));
-            socket.send(JSON.stringify({ type: "event", event, args, id }));
-            return withTimeout(reply, 15_000, `No reply for WebSocket event ${event}`);
+        exchange,
+        /** As `exchange`, but fails if the reply is no object. */
+        async request(event: string, ...args: Array<unknown>): Promise<Fields> {
+            return record(await exchange(event, ...args));
         },
     };
 }
@@ -108,31 +121,29 @@ export async function connectRealtime(port, headers) {
  * Test-only Argon2id hash with minimal cost, for fixtures written straight into
  * the database. Bun reads the cost from the stored hash, so verifying against
  * it is fast while the server code path stays the production one.
- * @param {string} password Password to hash
- * @returns {Promise<string>} `$argon2id$` hash
  */
-export function lowCostPasswordHash(password) {
+export function lowCostPasswordHash(password: string) {
     return Bun.password.hash(password, { algorithm: "argon2id", memoryCost: 256, timeCost: 1 });
 }
 
-export function totp(uri, offset = 0) {
-    const encoded = new URL(uri).searchParams.get("secret");
+export function totp(uri: Json, offset = 0) {
+    const encoded = string(new URL(string(uri)).searchParams.get("secret"));
     const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     let bits = "";
     for (const character of encoded) {
         bits += alphabet.indexOf(character).toString(2).padStart(5, "0");
     }
-    const secret = Buffer.from(bits.match(/.{8}/g).map((byte) => Number.parseInt(byte, 2)));
+    const secret = Buffer.from(Array.from(bits.matchAll(/.{8}/g), ([byte]) => Number.parseInt(byte, 2)));
     const counter = Math.floor(Date.now() / 30_000) + offset;
     const buffer = Buffer.alloc(8);
-    buffer.writeUInt32BE(Math.floor(counter / 0x100000000), 0);
+    buffer.writeUInt32BE(Math.floor(counter / 0x1_00_00_00_00), 0);
     buffer.writeUInt32BE(counter >>> 0, 4);
     const digest = createHmac("sha1", secret).update(buffer).digest();
-    const index = digest[digest.length - 1] & 0x0f;
-    return String((digest.readUInt32BE(index) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+    const index = digest.readUInt8(digest.length - 1) & 0x0f;
+    return String((digest.readUInt32BE(index) & 0x7f_ff_ff_ff) % 1_000_000).padStart(6, "0");
 }
 
-export async function runAdminScript(script, args = [], stdin = null) {
+export async function runAdminScript(script: string, args: Array<string> = [], stdin: string | null = null) {
     const child = Bun.spawn([process.execPath, script, ...args], {
         cwd: projectRoot,
         env: { ...process.env, NODE_ENV: "production" },
