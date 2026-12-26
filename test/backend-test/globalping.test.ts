@@ -123,6 +123,13 @@ test.each(["ping", "http", "dns"])("%s: a probe that failed is a failure, also w
     expect(await check({ subtype })).toEqual({ failed: `${place} : Failed: refused`, findings: undefined });
 });
 
+test.each([null, undefined])("ping: times without statistics (%p) are no result", async (stats) => {
+    measurement = () => measured({ status: "finished", timings: [{ rtt: 1 }], stats });
+    expect(await check({ subtype: "ping" })).toMatchObject({ failed: "Globalping sent a result that cannot be read" });
+    measurement = () => measured({ status: "finished", timings: [{ rtt: 1 }], stats: { avg: null } });
+    expect(await check({ subtype: "ping" })).toMatchObject({ status: UP, ping: 0 });
+});
+
 test("an answer without a result is a failure that says so", async () => {
     measurement = () => Response.json({ id: "m1", status: "finished", results: [] });
     expect(await check({ subtype: "ping" })).toMatchObject({ failed: "Globalping sent a result that cannot be read" });
@@ -348,6 +355,22 @@ test("http: a passed JSON query does not show a password, also one of another ty
     const { msg } = { msg: "", ...(await check(query)) };
     expect(msg).toStartWith(`${place} : JSON query passes (comparing `);
     expect(msg).not.toContain("walrus99quokka");
+});
+
+test("http: a passed JSON query does not show the token of the check", async () => {
+    token = () => Response.json({ access_token: "walrus99quokka", token_type: "Bearer" });
+    measurement = () => measured({ ...page, rawOutput: '{"state":"walrus99quokka"}' });
+    const query = { json_path: "state", json_path_operator: "!=", expected_value: "x" };
+    const { msg } = { msg: "", ...(await check({ ...oauth, ...query })) };
+    expect(msg).toStartWith(`${place} : JSON query passes (comparing `);
+    expect(msg).not.toContain("walrus99quokka");
+});
+
+test("http: a JSON query without an operator is named as before", async () => {
+    measurement = () => measured({ ...page, rawOutput: '{"state":"on"}' });
+    expect(await check({ json_path: "state", expected_value: "on" })).toMatchObject({
+        failed: expect.stringContaining("Invalid condition undefined"),
+    });
 });
 
 test("http: a certificate that cannot be stored fails the check", async () => {

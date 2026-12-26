@@ -12,8 +12,8 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 export interface OAuthAccessToken {
     readonly access_token: string;
     readonly token_type?: unknown;
-    /** Seconds since 1970, if the endpoint says how long the token lasts. */
-    readonly expires_at?: number;
+    /** Seconds since 1970, if the endpoint says how long the token lasts. It can also send `null` here itself. */
+    readonly expires_at?: number | null;
 }
 
 const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));

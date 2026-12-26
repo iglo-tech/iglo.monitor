@@ -203,6 +203,8 @@ const awaitMeasurement = Effect.fnUntraced(function* (api: Api, id: string) {
     return answer;
 });
 
+const unreadable = () => checkFailed(new CheckError("Globalping sent a result that cannot be read"));
+
 const notMeasured = (location: string, { rawOutput }: { readonly rawOutput?: unknown }) =>
     checkFailed(checkError`${location} : Failed: ${rawOutput}`);
 
@@ -247,7 +249,7 @@ const measure = Effect.fnUntraced(function* <
 
     const Results = Schema.NonEmptyArray(Schema.Struct({ probe: Probe, result: Result }));
     const [{ probe, result }] = yield* Schema.decodeUnknownEffect(Results)(data.results).pipe(
-        Effect.mapError(() => checkFailed(new CheckError("Globalping sent a result that cannot be read")))
+        Effect.mapError(unreadable)
     );
     const location = locationOf(probe);
     return result.status === "failed" ? yield* notMeasured(location, result) : { location, result };
@@ -277,7 +279,10 @@ const checkPing = Effect.fnUntraced(function* (api: Api, settings: GlobalpingSet
     if (!result.timings?.length) {
         return yield* notMeasured(location, result);
     }
-    return { status: UP, msg: `${location} : OK`, ping: result.stats?.avg || 0 };
+    if (!result.stats) {
+        return yield* unreadable();
+    }
+    return { status: UP, msg: `${location} : OK`, ping: result.stats.avg || 0 };
 });
 
 const oauthHeader = Effect.fnUntraced(function* (settings: GlobalpingSettings, memory: TypeMemory, timeout: number) {
@@ -334,9 +339,14 @@ function judgeKeyword(settings: GlobalpingSettings, output: string, answer: stri
     );
 }
 
-const judgeJson = Effect.fnUntraced(function* (settings: GlobalpingSettings, output: unknown, location: string) {
+const judgeJson = Effect.fnUntraced(function* (
+    settings: GlobalpingSettings,
+    { oauthAccessToken }: TypeMemory,
+    output: unknown,
+    location: string
+) {
     const { json_path, expected_value } = settings;
-    const operator = String(settings.json_path_operator);
+    const operator = String(settings.json_path_operator ?? undefined);
     const { status, response } = yield* evaluateJsonQuery(
         output,
         json_path ? String(json_path) : "",
@@ -344,7 +354,10 @@ const judgeJson = Effect.fnUntraced(function* (settings: GlobalpingSettings, out
         String(expected_value)
     );
     return status
-        ? checkedText(settings)`${location} : JSON query passes (comparing ${response} ${operator} ${expected_value})`
+        ? checkedText({
+              ...settings,
+              oauthAccessToken,
+          })`${location} : JSON query passes (comparing ${response} ${operator} ${expected_value})`
         : yield* checkFailed(
               checkError`${location} : JSON query does not pass (comparing ${response} ${operator} ${expected_value})`
           );
@@ -433,7 +446,7 @@ const makeCheckHttp = (certificates: CertificateObserver) => {
                 return yield* judgeKeyword(settings, String(rawOutput), answer);
             }
             if (settings.expected_value) {
-                return yield* judgeJson(settings, rawOutput, location);
+                return yield* judgeJson(settings, memory, rawOutput, location);
             }
             if (tls) {
                 if (!settings.ignore_tls && protocol === "HTTPS" && !tls.authorized) {

@@ -32,6 +32,8 @@ check with `runPromise` here, which costs 1 to 3 µs of the "before".
 | 201 to 1,200        | 0.35 → 0.41 | 0.24 → 0.39 | 0.29 → 0.44 |
 | 4,001 to 8,000      | 0.28 → 0.33 | 0.18 → 0.25 | 0.20 → 0.27 |
 
+The differences are of the exact values, so they can be 0.1 off the rounded ones.
+
 | Anonymous memory (MiB) | Before | After | Difference |
 | ---------------------- | ------ | ----- | ---------- |
 | Redis, 200 checks      | 31.2   | 34.2  | +3.0       |
@@ -60,14 +62,16 @@ Effect, against 11 µs before. They are spread over many small functions. The dr
 ## Result
 
 - **A check costs clearly more than the 10% that the [budget](effect-runtime.md#budget-for-stage-f) allows for CPU:** 17%
-  (SQL Server) to 64% (Redis) in the first 1,200 checks, and 18% (Redis) to 39% (PostgreSQL) after 4,000.
+  (SQL Server) to 64% (Redis) over the 1,000 checks after the first 200, and 18% (Redis) to 39% (PostgreSQL) after
+  4,000.
 - **That is not yet the figure of the budget,** which is for a whole server with 50 monitors and a 1 s interval. 50 checks
-  of a database each second would add about 0.3% of a core once the code is warm, and up to 1.7% for MongoDB in the first
-  table. The budget allows 0.5% for all of Stage F. A server run with these types is still missing.
-- **Much of the difference is warm-up.** After 4,000 checks it is 0.05 to 0.07 ms per check.
+  each second would add about 0.3% of a core for the three types that were measured warm, and up to 1.7% for MongoDB in
+  the first table. The budget allows 0.5% for all of Stage F. A server run with these types is still missing.
+- **Much of the difference is warm-up.** After 4,000 checks it is 0.05 to 0.07 ms per check for Redis, PostgreSQL and
+  MySQL. MongoDB and SQL Server were not measured that far.
 - **No single part stands out as a cheap saving.** Keeping the settings that were read would save about 2 µs per check.
   Of the parts, the time limit costs the most at first, and `withConnection` sets two of them, but once warm that is a few
   µs, too.
-- **Memory levels off.** It grows on both sides for about 16,000 checks and then stays, 4 to 5 MiB apart for Redis. This is
-  a small process with one type. The budget of +4 MiB is for the anonymous memory of an idle server, so these numbers
-  neither meet nor break it.
+- **Memory seems to level off for Redis.** In one run it was about the same after 16,000 and 40,000 checks on both sides,
+  4 to 5 MiB apart. The other types were measured only up to 8,000. This is a small process with one type.
+  The budget of +4 MiB is for the anonymous memory of an idle server, so these numbers neither meet nor break it.

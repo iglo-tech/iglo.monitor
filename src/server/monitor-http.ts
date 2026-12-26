@@ -255,7 +255,8 @@ async function checkHttpMonitor(
             // A token that does not say when it ends is used for good.
             if (
                 monitor.oauthAccessToken === undefined ||
-                new Date((monitor.oauthAccessToken.expires_at ?? Number.NaN) * 1000) <= new Date()
+                (monitor.oauthAccessToken.expires_at !== undefined &&
+                    new Date((monitor.oauthAccessToken.expires_at ?? 0) * 1000) <= new Date())
             ) {
                 monitor.oauthAccessToken = await makeOAuthClientCredentialsRequest(
                     monitor,
